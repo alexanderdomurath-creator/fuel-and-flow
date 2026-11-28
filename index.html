@@ -67,31 +67,40 @@
     html.light .text-rose-300, html.light .text-rose-400 { color: #be123c !important; }
     html.light input, html.light select, html.light textarea { color: #18181b; }
     html.light input::placeholder, html.light textarea::placeholder { color: #71717a !important; }
+
+    @keyframes barcodeScanLine {
+      0%, 100% { transform: translateY(0%); opacity: 0.55; }
+      50% { transform: translateY(100%); opacity: 1; }
+    }
+    .barcode-scan-line {
+      animation: barcodeScanLine 2.2s ease-in-out infinite;
+    }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-emerald-500/30">
 
   <!-- Header -->
-  <header class="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-border px-4 py-3">
+  <header class="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-border px-4 py-2.5">
     <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5">
-        <button id="back-btn" onclick="goBack()" class="hidden px-2.5 py-1.5 rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-xs font-medium text-zinc-200 border border-zinc-700/70 transition">
-          ← Zurück
+      <div class="flex items-center gap-2.5 min-w-0">
+        <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/70 transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m15 18-6-6 6-6"/>
+          </svg>
         </button>
-        <div class="flex items-center gap-2.5">
-          <div id="header-icon-box" class="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-bold text-zinc-950 text-sm shadow-lg shadow-emerald-500/20">
-            F&F
-          </div>
-          <div>
-            <h1 class="text-sm font-semibold tracking-tight text-white leading-none">Fuel & Flow</h1>
-            <p class="text-[11px] text-zinc-400 mt-0.5">Kalorien · Rezepte · Habits</p>
-          </div>
+        <div id="header-brand" class="flex items-center">
+          <button type="button" onclick="switchTab('dashboard')" id="header-icon-box" title="Fuel & Flow — Startseite" aria-label="Fuel & Flow Startseite" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-bold text-zinc-950 text-xs shadow-lg shadow-emerald-500/20">
+            F&amp;F
+          </button>
         </div>
       </div>
 
       <div class="flex items-center gap-1.5">
-        <button id="themeToggleBtn" onclick="toggleAppTheme()" class="w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 text-xs transition" title="Bright Mode / Dark Mode wechseln" aria-label="Farbschema wechseln">
-          ☀️
+        <button id="themeToggleBtn" onclick="toggleAppTheme()" class="w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Bright Mode / Dark Mode wechseln" aria-label="Farbschema wechseln">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="4"/>
+            <path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>
+          </svg>
         </button>
         <button id="langToggleBtn" onclick="toggleAppLanguage()" class="px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 text-xs font-medium transition flex items-center gap-1" title="Sprache wechseln / Cambiar idioma">
           <span id="langBadgeDe" class="text-emerald-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span>
@@ -163,48 +172,97 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=20261128-27"></script>
-  <script src="sport.js?v=20261128-27"></script>
+  <script src="app.js?v=20261128-28"></script>
+  <script src="sport.js?v=20261128-28"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
-  <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
-    <div class="w-full max-w-md rounded-2xl bg-zinc-900 border border-zinc-800 p-4 space-y-4 shadow-2xl">
-      <div class="flex items-center justify-between">
-        <h3 class="text-sm font-semibold text-zinc-100">Barcode-Scanner & Portion</h3>
-        <button onclick="closeBarcodeModal()" class="px-2 py-1 rounded-lg text-zinc-400 hover:text-zinc-100 hover:bg-zinc-800 text-xs">✕</button>
+  <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
+    <div class="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-card border-t sm:border border-border p-4 sm:p-5 space-y-3.5 max-h-[94vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
+            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
+              <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
+              <path d="M21 17v2a2 2 0 0 1-2 2h-2"/>
+              <path d="M7 21H5a2 2 0 0 1-2-2v-2"/>
+              <path d="M8 7v10"/><path d="M12 7v10"/><path d="M16 7v10"/>
+            </svg>
+          </div>
+          <h3 class="text-sm font-semibold text-white">Barcode-Scanner</h3>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button id="btnRescanBarcode" type="button" onclick="restartBarcodeScan()"
+            class="hidden px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
+            ↻ Neu scannen
+          </button>
+          <button type="button" onclick="closeBarcodeModal()" aria-label="Schließen"
+            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white text-xs transition">✕</button>
+        </div>
       </div>
 
-      <!-- Kamera-Viewport -->
-      <div id="scannerCamWrapper" class="relative rounded-xl overflow-hidden bg-black border border-zinc-800 aspect-video flex items-center justify-center">
+      <!-- Großer, moderner Kamera-Viewport -->
+      <div id="scannerCamWrapper" class="relative rounded-2xl overflow-hidden bg-black border border-border h-[48vh] min-h-[270px] max-h-[400px] flex items-center justify-center">
         <video id="barcodeVideo" class="w-full h-full object-cover" autoplay muted playsinline></video>
-        <div class="pointer-events-none absolute inset-x-8 top-1/2 -translate-y-1/2 h-16 border-2 border-sky-400/70 rounded-lg shadow-[0_0_0_9999px_rgba(0,0,0,0.35)]"></div>
-        <div id="scannerStatus" class="absolute bottom-2 inset-x-2 text-center text-[11px] text-zinc-200 bg-black/70 px-2 py-1 rounded-md">
+
+        <!-- Taschenlampe (nur wenn vom Gerät unterstützt) -->
+        <button id="scannerTorchBtn" type="button" onclick="toggleBarcodeTorch()" title="Licht umschalten" aria-label="Licht umschalten"
+          class="hidden absolute top-3 right-3 z-10 w-10 h-10 rounded-2xl bg-black/55 hover:bg-black/75 backdrop-blur-md border border-white/15 text-zinc-200 flex items-center justify-center transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>
+          </svg>
+        </button>
+
+        <!-- Großzügiges Erfassungsfeld mit 4 Eck-Markern & Scan-Linie -->
+        <div class="pointer-events-none absolute inset-x-5 inset-y-8 rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.42)]">
+          <span class="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-xl"></span>
+          <span class="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-xl"></span>
+          <span class="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-xl"></span>
+          <span class="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-xl"></span>
+          <div class="absolute inset-x-3 top-3 bottom-3 overflow-hidden">
+            <div class="barcode-scan-line h-0.5 w-full bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_rgba(52,211,153,0.9)]"></div>
+          </div>
+        </div>
+
+        <div id="scannerStatus" class="absolute bottom-3 left-1/2 -translate-x-1/2 max-w-[90%] truncate text-center text-[11px] font-medium text-zinc-100 bg-black/65 backdrop-blur-md border border-white/10 px-3.5 py-1.5 rounded-full">
           Kamera wird gestartet…
         </div>
       </div>
 
       <!-- Manueller EAN-Fallback -->
       <form onsubmit="handleManualBarcodeSubmit(event)" class="flex gap-2">
-        <input id="manualBarcodeInput" type="text" inputmode="numeric" placeholder="EAN-Code manuell eingeben (z. B. 4000417025005)"
-               class="flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none focus:border-sky-500" />
-        <button type="submit" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium transition">
+        <input id="manualBarcodeInput" type="search" name="ff_ean_lookup" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" inputmode="numeric" placeholder="EAN-Code manuell eingeben…"
+               class="flex-1 bg-zinc-900 border border-border rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+        <button type="submit" class="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
           Suchen
         </button>
       </form>
 
       <!-- Ergebnis & Schnell-Portionierung -->
-      <div id="scannedFoodPanel" class="hidden rounded-2xl bg-zinc-950 border border-zinc-800 p-4 space-y-3.5">
-        <div>
-          <div id="scannedFoodName" class="text-sm font-semibold text-zinc-100 leading-snug"></div>
-          <div id="scannedFoodBaseMacros" class="text-[11px] text-zinc-400 mt-0.5"></div>
+      <div id="scannedFoodPanel" class="hidden rounded-2xl bg-zinc-950/90 border border-border p-4 space-y-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div id="scannedFoodName" class="text-sm font-semibold text-white leading-snug"></div>
+            <div id="scannedFoodBaseMacros" class="text-[11px] text-zinc-400 mt-0.5"></div>
+          </div>
+          <!-- Einheit umschalten (ml / g) -->
+          <div class="flex items-center bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
+            <button id="scanUnitBtnMl" type="button" onclick="setScannedUnit('ml')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400">ml / L</button>
+            <button id="scanUnitBtnG" type="button" onclick="setScannedUnit('g')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950">g</button>
+          </div>
         </div>
 
-        <!-- Quick-Buttons -->
+        <!-- Quick-Buttons (z. B. 0,33 L / 0,5 L bei Getränken oder 50g / 100g bei Speisen) -->
         <div id="portionQuickButtons" class="flex flex-wrap gap-1.5"></div>
 
-        <!-- Vergrößerte Gramm-Eingabe mit Plus/Minus & Bestätigen -->
+        <!-- Vergrößerte Mengen-Eingabe mit Plus/Minus & Bestätigen -->
         <div class="space-y-2">
-          <label class="text-xs font-medium text-zinc-300 block">Menge in Gramm</label>
+          <div class="flex items-center justify-between">
+            <label id="scannedAmountLabel" class="text-xs font-medium text-zinc-300 block">Menge in Gramm</label>
+            <span id="scannedAmountFormatted" class="text-xs font-semibold text-emerald-400"></span>
+          </div>
           <div class="flex items-center gap-2">
             <button id="scanStepDownBtn" type="button" onclick="stepScannedGrams(-1)"
               class="px-3.5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">−10</button>
@@ -212,15 +270,15 @@
               <input id="scannedGramsInput" type="number" inputmode="decimal" min="1" max="5000" value="100"
                 oninput="updateScannedPreview()"
                 onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmScannedPrimary();}"
-                class="w-full bg-transparent text-lg font-bold text-white text-center focus:outline-none" />
-              <span class="text-xs font-semibold text-zinc-400 shrink-0">g</span>
+                class="w-full bg-transparent text-xl font-bold text-white text-center focus:outline-none" />
+              <span id="scannedUnitSuffix" class="text-xs font-semibold text-zinc-400 shrink-0">g</span>
             </div>
             <button id="scanStepUpBtn" type="button" onclick="stepScannedGrams(1)"
               class="px-3.5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">+10</button>
-            <button type="button" onclick="confirmScannedPrimary()" title="Gramm-Angabe bestätigen" aria-label="Bestätigen"
+            <button type="button" onclick="confirmScannedPrimary()" title="Menge bestätigen" aria-label="Bestätigen"
               class="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-bold shrink-0 transition">✓</button>
           </div>
-          <div id="scannedLiveMacros" class="rounded-xl bg-zinc-900/90 border border-zinc-800 px-3 py-2 text-center text-xs font-semibold text-emerald-400"></div>
+          <div id="scannedLiveMacros" class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 text-center text-xs font-semibold text-emerald-400"></div>
         </div>
 
         <!-- Übernehmen-Buttons -->
@@ -229,7 +287,7 @@
             ✓ Ins Rezept übernehmen
           </button>
           <button id="btnAddScannedToSnack" onclick="confirmScannedFood('snack')" class="hidden flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-            🍫 Als Snack speichern
+            + Als Snack speichern
           </button>
           <button id="btnAddScannedToLog" onclick="confirmScannedFood('log')" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">
             + Ins Tages-Log

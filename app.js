@@ -1,3 +1,33 @@
+// ---------- MINIMALISTISCHE UI-ICONS (STROKE SVG) ----------
+const UI_ICONS = {
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  barcode: '<path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><path d="M8 7v10"/><path d="M12 7v10"/><path d="M16 7v10"/>',
+  mic: '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/>',
+  sparkles: '<path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/>',
+  calendar: '<rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>',
+  cart: '<circle cx="9" cy="20" r="1"/><circle cx="18" cy="20" r="1"/><path d="M2 3h3l2.4 11.2a2 2 0 0 0 2 1.6h7.8a2 2 0 0 0 2-1.5L21 7H6"/>',
+  droplet: '<path d="M12 2.7 6.3 9.4a7 7 0 1 0 11.4 0Z"/>',
+  flame: '<path d="M12 3c.5 3-2 4.5-2 7a4 4 0 0 0 8 0c0-3.5-2.5-5.5-6-7Z"/><path d="M9.5 11.5c-1.8 1.3-3 3-3 5a5.5 5.5 0 0 0 11 0"/>',
+  scale: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10a5 5 0 0 1 10 0"/><path d="M12 10l2-2"/>',
+  sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+  moon: '<path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z"/>',
+  sliders: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
+  camera: '<path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5Z"/><circle cx="12" cy="13" r="3.5"/>',
+  image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  dumbbell: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>',
+  activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
+  user: '<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>',
+  trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.7V17c0 .6-.5 1-1 1.4-.5.4-1 1-1 1.6h8c0-.6-.5-1.2-1-1.6-.5-.4-1-.8-1-1.4v-2.3"/><path d="M18 2H6v7a6 6 0 0 0 12 0Z"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>'
+};
+
+function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
+  const path = UI_ICONS[name];
+  if (!path) return '';
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
 // ---------- PWA ICON & MANIFEST SETUP ----------
 let deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -255,6 +285,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
+    foodTabConfig: { showPlan: false },
     autoRestConfig: { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
@@ -296,6 +327,9 @@ let state = (() => {
         parsed.shoppingHistory = Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [];
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
+        parsed.foodTabConfig = (parsed.foodTabConfig && typeof parsed.foodTabConfig === 'object')
+          ? { showPlan: parsed.foodTabConfig.showPlan === true }
+          : { showPlan: false };
         parsed.autoRestConfig = (parsed.autoRestConfig && typeof parsed.autoRestConfig === 'object')
           ? {
               enabled: parsed.autoRestConfig.enabled !== false,
@@ -427,6 +461,9 @@ function normalizeLoadedState(obj) {
   obj.shoppingHistory = Array.isArray(obj.shoppingHistory) ? obj.shoppingHistory : [];
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
+  obj.foodTabConfig = (obj.foodTabConfig && typeof obj.foodTabConfig === 'object')
+    ? { showPlan: obj.foodTabConfig.showPlan === true }
+    : { showPlan: false };
   obj.autoRestConfig = (obj.autoRestConfig && typeof obj.autoRestConfig === 'object')
     ? {
         enabled: obj.autoRestConfig.enabled !== false,
@@ -3567,10 +3604,13 @@ function renderCalorieMacroHistoryCard() {
 // ---------- RENDERING ----------
 function render() {
   const backBtn = document.getElementById('back-btn');
-  if (currentTab !== 'dashboard' || editingRecipe || viewingRecipeId) {
-    backBtn.classList.remove('hidden');
-  } else {
-    backBtn.classList.add('hidden');
+  if (backBtn) {
+    // Auf Haupt-Tabs (Heute, Food, Sport, Habits) keinen Zurück-Button im Header zeigen – nur in Unteransichten (Rezept-Editor)
+    if (editingRecipe) {
+      backBtn.classList.remove('hidden');
+    } else {
+      backBtn.classList.add('hidden');
+    }
   }
 
   document.querySelectorAll('.nav-btn').forEach(btn => {
@@ -4028,7 +4068,7 @@ function renderWaterWidgetHtml(log) {
       <div class="flex items-center justify-between gap-2">
         <div>
           <div class="flex items-center gap-1.5">
-            <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">💧 Wasser</h2>
+            <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold inline-flex items-center gap-1.5">${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400 shrink-0')}<span>Wasser</span></h2>
             ${renderInfoBtn("openSectionInfoModal('water')", 'Wasser-Details & Gläser anzeigen')}
             <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
               reached
@@ -4103,8 +4143,8 @@ function renderDashboard() {
   }
 
   const dashTabs = [
-    { id: 'bilanz', icon: '🔥', label: 'Tagesbilanz' },
-    { id: 'koerper', icon: '⚖️', label: 'Gewicht & Körperwerte' }
+    { id: 'bilanz', icon: uiIcon('flame', 'w-3.5 h-3.5 shrink-0'), label: 'Tagesbilanz' },
+    { id: 'koerper', icon: uiIcon('scale', 'w-3.5 h-3.5 shrink-0'), label: 'Gewicht & Körperwerte' }
   ];
 
   const dashSwitcherHtml = `
@@ -5015,23 +5055,19 @@ function renderRecipeDetailPage(rec) {
             + ½ Portion (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
           </button>
           <button type="button" onclick="addSingleRecipeToShoppingList('${rec.id}', ${scale})"
-            class="py-2.5 px-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-xs transition">
-            🛒 Einkaufsliste (${scaleLabel})
+            class="py-2.5 px-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('cart')}<span>Einkaufsliste (${scaleLabel})</span>
           </button>
           <button type="button" onclick="addRecipeToTodayPlanFromDetail('${rec.id}', ${scale})"
-            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
-            📅 Für heute planen
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('calendar')}<span>Für heute planen</span>
           </button>
         </div>
 
         <button type="button" onclick="openRecipeAiAssistantModal('${rec.id}')"
           class="w-full py-2.5 px-3.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
-          <svg class="w-4 h-4 shrink-0 text-violet-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="9" y="2" width="6" height="12" rx="3"/>
-            <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
-            <line x1="12" y1="19" x2="12" y2="22"/>
-          </svg>
-          <span>✨ KI-Assistent fragen &amp; Zutaten ergänzen</span>
+          ${uiIcon('mic', 'w-4 h-4 shrink-0 text-violet-300')}
+          <span>KI-Assistent fragen &amp; Zutaten ergänzen</span>
         </button>
       </section>
 
@@ -5078,11 +5114,11 @@ function renderRecipeDetailPage(rec) {
         ${canAddMorePhotos ? `
           <div class="flex gap-2">
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              <span>📸 Kamera</span>
+              ${uiIcon('camera')}<span>Kamera</span>
               <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
             </label>
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              <span>🖼️ Foto auswählen</span>
+              ${uiIcon('image')}<span>Foto auswählen</span>
               <input type="file" accept="image/*" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
             </label>
           </div>
@@ -5433,7 +5469,7 @@ function renderRecipeAiAssistantModal() {
         <div class="rounded-2xl bg-zinc-950/80 border border-amber-500/35 p-3 space-y-2">
           <div class="text-xs font-semibold text-amber-300">🔑 Gemini API Key hinterlegen</div>
           <div class="flex gap-1.5">
-            <input id="recipeAiKeyInput" type="password" placeholder="AIzaSy…"
+            <input id="recipeAiKeyInput" type="password" name="ff_recipe_ai_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy…"
               class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
             <button type="button" onclick="saveRecipeAiKeyInline()"
               class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
@@ -5787,7 +5823,7 @@ function renderRecipesTab() {
 
         <div class="space-y-1.5">
           <label class="text-xs text-zinc-400">Rezeptname</label>
-          <input id="rec-name-input" type="text" value="${String(editingRecipe.name || '').replace(/"/g, '&quot;')}"
+          <input id="rec-name-input" type="text" name="ff_recipe_title" autocomplete="off" data-lpignore="true" data-1p-ignore="true" value="${String(editingRecipe.name || '').replace(/"/g, '&quot;')}"
             oninput="editingRecipe.name = this.value; editingRecipe._autoNamed = false;"
             class="w-full mt-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
           ${nameSuggestions.length > 0 ? `
@@ -5886,8 +5922,8 @@ function renderRecipesTab() {
                   <div class="text-xs font-semibold text-white leading-snug">${it.name}</div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${Math.round(it.kcal100 * it.grams / 100)} kcal · P ${Math.round(it.p100 * it.grams / 100)}g · C ${Math.round(it.c100 * it.grams / 100)}g · F ${Math.round(it.f100 * it.grams / 100)}g</div>
                 </div>
-                <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400 text-xs" title="Entfernen">
-                  🗑
+                <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
+                  ${uiIcon('trash')}
                 </button>
               </div>
               <div class="flex items-center gap-1.5">
@@ -5915,17 +5951,17 @@ function renderRecipesTab() {
             <div class="flex items-center gap-1.5">
               <button type="button" onclick="openVoiceRecipeModal(true)"
                 class="px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold flex items-center gap-1.5 transition">
-                <span>🎙️</span><span>Einsprechen</span>
+                ${uiIcon('mic')}<span>Einsprechen</span>
               </button>
               <button type="button" onclick="openBarcodeModal()"
                 class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition">
-                <span>📷</span><span>Barcode scannen</span>
+                ${uiIcon('barcode')}<span>Barcode</span>
               </button>
             </div>
           </div>
           <div class="relative flex items-center min-w-0">
-            <span class="pointer-events-none absolute left-3.5 text-zinc-400 text-sm">🔍</span>
-            <input id="builder-search-input" type="text" placeholder="Zutat eintippen (z. B. rote Zwiebeln, Olivenöl, Tofu…)"
+            <span class="pointer-events-none absolute left-3.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-4 h-4')}</span>
+            <input id="builder-search-input" type="search" name="ff_ingredient_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Zutat eintippen (z. B. rote Zwiebeln, Olivenöl, Tofu…)"
               oninput="renderFoodSuggestions('builder', this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); runBuilderSearch();}"
               class="w-full min-w-0 pl-10 pr-12 py-3.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
@@ -5984,7 +6020,7 @@ function renderRecipesTab() {
         </div>
         <div class="flex items-center gap-1.5">
           <button onclick="openVoiceRecipeModal(false)" class="px-3 py-2 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 font-semibold text-xs flex items-center gap-1.5 transition">
-            <span>🎙️</span><span>Diktieren</span>
+            ${uiIcon('mic')}<span>Diktieren</span>
           </button>
           <button onclick="startNewRecipe()" class="px-3.5 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
             + Neues Rezept
@@ -6010,7 +6046,7 @@ function renderRecipesTab() {
                     active
                       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                       : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
-                  }">🏷️ ${escapeHtmlAttr(tag)}</button>
+                  }">#${escapeHtmlAttr(tag)}</button>
               `;
             }).join('')}
           </div>
@@ -6018,7 +6054,7 @@ function renderRecipesTab() {
             ${[
               { id: 'default', label: 'Standard' },
               { id: 'rating', label: '★ Top' },
-              { id: 'eaten', label: '🔥 Häufig' }
+              { id: 'eaten', label: 'Häufig' }
             ].map(s => `
               <button type="button" onclick="setRecipeSort('${s.id}')"
                 class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
@@ -6058,12 +6094,12 @@ function renderRecipesTab() {
                 <div class="flex items-center flex-wrap gap-2 mt-1.5">
                   ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
                   <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium ${eatenCount > 0 ? 'text-emerald-300 border-emerald-500/30' : 'text-zinc-500'}">
-                    🍽️ ${eatenCount}× gegessen
+                    ${eatenCount}× gegessen
                   </span>
                   ${photos.length > 0 ? `
-                    <button type="button" onclick="openRecipeDetail('${rec.id}')"
-                      class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-300">
-                      📸 ${photos.length}
+                    <button type="button" onclick="openRecipeDetail('${rec.id}')" data-photo-count="${photos.length}"
+                      class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-300 inline-flex items-center gap-1">
+                      ${uiIcon('camera', 'w-3 h-3')}<span>${photos.length}</span>
                     </button>
                   ` : ''}
                 </div>
@@ -6126,6 +6162,7 @@ function addSnackItem(snackObj) {
     id: 'snk_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     name: cleanName,
     grams,
+    ...(snackObj.unit === 'ml' ? { unit: 'ml' } : {}),
     kcal100: Math.max(0, Math.round(Number(snackObj.kcal100) || 0)),
     p100: Math.max(0, Math.round((Number(snackObj.p100) || 0) * 10) / 10),
     c100: Math.max(0, Math.round((Number(snackObj.c100) || 0) * 10) / 10),
@@ -6221,11 +6258,14 @@ function logSnackToDay(snackId) {
   const snack = ensureSnacksArray().find(s => s.id === snackId);
   if (!snack) return;
   const g = Math.max(1, Number(snack.grams) || 50);
+  const amtLabel = typeof formatScannedAmountLabel === 'function'
+    ? formatScannedAmountLabel(g, snack.unit === 'ml' ? 'ml' : 'g')
+    : `${g}g`;
   const factor = g / 100;
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now(),
-    name: `${snack.name} (${g}g)`,
+    name: `${snack.name} (${amtLabel})`,
     kcal: Math.round(snack.kcal100 * factor),
     p: Math.round(snack.p100 * factor * 10) / 10,
     c: Math.round(snack.c100 * factor * 10) / 10,
@@ -6234,7 +6274,7 @@ function logSnackToDay(snackId) {
   saveState();
   render();
   if (typeof showToast === 'function') {
-    showToast(`✓ „${snack.name} (${g}g)“ in die Tagesbilanz übernommen`);
+    showToast(`✓ „${snack.name} (${amtLabel})“ in die Tagesbilanz übernommen`);
   }
 }
 
@@ -6279,21 +6319,19 @@ function renderSnacksSection() {
     <section class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
-          <h2 class="text-base font-semibold text-white flex items-center gap-1.5">
-            <span>🍫</span><span>Schnelle Snacks</span>
-          </h2>
+          <h2 class="text-base font-semibold text-white">Schnelle Snacks</h2>
           ${renderInfoBtn("openSectionInfoModal('snacks')", 'Info zu Schnelle Snacks')}
         </div>
         <button type="button" onclick="openBarcodeModal('snack')"
           class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition">
-          <span>📷</span><span>Barcode</span>
+          ${uiIcon('barcode')}<span>Barcode</span>
         </button>
       </div>
 
       <div class="space-y-2.5">
         <div class="relative flex items-center min-w-0">
-          <span class="pointer-events-none absolute left-3.5 text-zinc-400 text-sm">🔍</span>
-          <input id="snack-search-input" type="text" placeholder="Snack eintippen (z. B. Snickers, Proteinriegel, Apfel…)"
+          <span class="pointer-events-none absolute left-3.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-4 h-4')}</span>
+          <input id="snack-search-input" type="search" name="ff_snack_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Snack eintippen (z. B. Snickers, Proteinriegel, Apfel…)"
             oninput="renderFoodSuggestions('snack', this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault(); runSnackSearch();}"
             class="w-full min-w-0 pl-10 pr-12 py-3.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 transition" />
@@ -6315,7 +6353,10 @@ function renderSnacksSection() {
             const p = Math.round(s.p100 * factor * 10) / 10;
             const c = Math.round(s.c100 * factor * 10) / 10;
             const f = Math.round(s.f100 * factor * 10) / 10;
-            const step = g <= 25 ? 5 : 10;
+            const step = s.unit === 'ml' ? (g <= 100 ? 25 : 50) : (g <= 25 ? 5 : 10);
+            const snackAmtLabel = typeof formatScannedAmountLabel === 'function'
+              ? formatScannedAmountLabel(g, s.unit === 'ml' ? 'ml' : 'g')
+              : `${g}g`;
             const isEditing = editingSnackId === s.id;
             return `
               <div class="bg-zinc-900/90 border border-border rounded-2xl p-3 space-y-2">
@@ -6323,7 +6364,7 @@ function renderSnacksSection() {
                   <div class="min-w-0 flex-1">
                     <div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(s.name)}</div>
                     <div class="text-[11px] text-zinc-400 mt-0.5">
-                      <span class="text-amber-300 font-medium">${g}g</span> · ${kcal} kcal · P ${p}g · C ${c}g · F ${f}g
+                      <span class="text-amber-300 font-medium">${snackAmtLabel}</span> · ${kcal} kcal · P ${p}g · C ${c}g · F ${f}g
                     </div>
                   </div>
                   <div class="flex items-center gap-1.5 shrink-0">
@@ -6362,7 +6403,7 @@ function renderSnacksSection() {
                       <input id="snack-grams-${s.id}" type="number" inputmode="decimal" value="${g}" min="1"
                         onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmSnackGrams('${s.id}');}"
                         class="w-full bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
-                      <span class="text-[11px] text-zinc-400 shrink-0">g</span>
+                      <span class="text-[11px] text-zinc-400 shrink-0">${s.unit === 'ml' ? 'ml' : 'g'}</span>
                     </div>
                     <button type="button" onclick="updateSnackGrams('${s.id}', ${g + step})"
                       class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">+${step}</button>
@@ -8250,7 +8291,7 @@ function openShoppingListModal() {
       <div class="max-w-3xl mx-auto space-y-2">
         <div id="shopping-suggestions" class="flex flex-wrap gap-1.5"></div>
         <form onsubmit="addManualShoppingItem(event)" class="flex gap-2 min-w-0">
-          <input id="shopping-manual-input" type="text" placeholder="Artikel eingeben (z. B. Avocado, Milch, Skyr, 500g Reis…)"
+          <input id="shopping-manual-input" type="search" name="ff_shopping_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" placeholder="Artikel eingeben (z. B. Avocado, Milch, Skyr, 500g Reis…)"
             oninput="renderShoppingSuggestions(this.value)"
             class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
           <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm shrink-0 transition">
@@ -8367,21 +8408,86 @@ function setFoodSubTab(sub) {
   render();
 }
 
+function getFoodTabConfig() {
+  if (!state.foodTabConfig || typeof state.foodTabConfig !== 'object') {
+    state.foodTabConfig = { showPlan: false };
+  }
+  return { showPlan: state.foodTabConfig.showPlan === true };
+}
+
+function toggleFoodPlanButton() {
+  const cfg = getFoodTabConfig();
+  state.foodTabConfig = { showPlan: !cfg.showPlan };
+  saveState();
+  render();
+  openFoodTabSettingsModal();
+}
+
+function openFoodTabSettingsModal() {
+  const cfg = getFoodTabConfig();
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Food-Ansicht anpassen</h3>
+          <p class="text-[11px] text-zinc-400">Schnellzugriffe im Food-Tab ein- oder ausblenden</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <button type="button" onclick="toggleFoodPlanButton()"
+        class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
+          cfg.showPlan
+            ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+            : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
+        }">
+        <div class="text-left min-w-0">
+          <div class="text-xs font-semibold">📅 Ernährungsplan-Button</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben KI-Analyse &amp; Einkauf</div>
+        </div>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${
+          cfg.showPlan ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
+        }">${cfg.showPlan ? 'An' : 'Aus'}</span>
+      </button>
+
+      <button type="button" onclick="closeModal(); openMealPlanModal();"
+        class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
+        📅 Ernährungsplan jetzt direkt öffnen
+      </button>
+
+      <button type="button" onclick="closeModal()"
+        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        Fertig
+      </button>
+    </div>
+  `);
+}
+
 function renderFoodTab() {
   if (editingRecipe || viewingRecipeId) {
     return renderRecipesTab();
   }
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
+  const foodCfg = getFoodTabConfig();
   return `
-    <div class="grid grid-cols-3 gap-2">
-      <button onclick="openAiMealModal()" class="px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
-        <span>✨</span><span class="truncate">KI-Analyse</span>
+    <div class="flex items-center gap-2">
+      <button onclick="openAiMealModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
+        ${uiIcon('sparkles')}<span class="truncate">KI-Analyse</span>
       </button>
-      <button onclick="openMealPlanModal()" class="px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
-        <span>📅</span><span class="truncate">Plan</span>
+      ${foodCfg.showPlan ? `
+        <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
+          ${uiIcon('calendar')}<span class="truncate">Plan</span>
+        </button>
+      ` : ''}
+      <button onclick="openShoppingListModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300">
+        ${uiIcon('cart')}<span class="truncate">Einkauf${openShopCount > 0 ? ` (${openShopCount})` : ''}</span>
       </button>
-      <button onclick="openShoppingListModal()" class="px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300">
-        <span>🛒</span><span class="truncate">Einkauf${openShopCount > 0 ? ` (${openShopCount})` : ''}</span>
+      <button type="button" onclick="openFoodTabSettingsModal()" title="Food-Ansicht anpassen" aria-label="Food-Ansicht anpassen"
+        class="w-10 h-10 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
       </button>
     </div>
     ${renderSnacksSection()}
@@ -8700,8 +8806,8 @@ function renderHabitsTab() {
           </div>
           <div class="flex flex-col items-end gap-1 shrink-0">
             <button onclick="openHabitCustomizerModal()"
-              class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">
-              ⚙️ Anpassen
+              class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1.5 transition">
+              ${uiIcon('sliders', 'w-3 h-3')}<span>Anpassen</span>
             </button>
             ${selectedHeatmapMetric ? `
               <div class="text-right text-[11px] text-zinc-400">
@@ -9901,8 +10007,107 @@ function importJsonBackup(event) {
 // === BARCODE-SCANNER & SCHNELL-PORTIONIERUNG ===
 let scannerStream = null;
 let scannerRafId = null;
+let scannerTorchOn = false;
 let currentScannedFood = null;
 let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack'
+
+function parseLiquidVolumeMl(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return null;
+  // Bei Multipacks wie "6 x 0,33 l" oder "20 x 500 ml" Einzelgebinde nehmen
+  const multi = s.match(/\d+\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|liter|litre)\b/);
+  const m = multi || s.match(/(\d+(?:[.,]\d+)?)\s*(ml|cl|dl|l|liter|litre)\b/);
+  if (!m) return null;
+  const val = parseFloat(m[1].replace(',', '.'));
+  if (!Number.isFinite(val) || val <= 0) return null;
+  const unit = m[2];
+  if (unit === 'ml') return Math.round(val);
+  if (unit === 'cl') return Math.round(val * 10);
+  if (unit === 'dl') return Math.round(val * 100);
+  return Math.round(val * 1000);
+}
+
+function formatScannedAmountLabel(amount, unit = 'g') {
+  const amt = Math.max(1, Math.round(Number(amount) || 0));
+  if (unit !== 'ml') return `${amt}g`;
+  if (amt >= 1000) {
+    const l = (amt / 1000).toFixed(2).replace(/0$/, '').replace(/\.0$/, '').replace('.', ',');
+    return `${l} L`;
+  }
+  if (amt === 330 || (amt >= 100 && amt % 50 === 0)) {
+    const l = (amt / 1000).toFixed(2).replace(/0$/, '').replace('.', ',');
+    return `${l} L`;
+  }
+  return `${amt} ml`;
+}
+
+function detectScannedProductUnitInfo(product) {
+  const p = product || {};
+  const name = String(p.product_name || '').toLowerCase();
+  const cats = [
+    ...(Array.isArray(p.categories_tags) ? p.categories_tags : []),
+    ...(Array.isArray(p.categories_hierarchy) ? p.categories_hierarchy : []),
+    String(p.categories || '')
+  ].join(' ').toLowerCase();
+  const qtyRaw = String(p.quantity || '');
+  const servingRaw = String(p.serving_size || '');
+  const unitRaw = String(p.product_quantity_unit || '').trim().toLowerCase();
+
+  const qtyMl = parseLiquidVolumeMl(qtyRaw);
+  const servingMl = parseLiquidVolumeMl(servingRaw);
+
+  const beerRx = /\b(bier|beer|pils|pilsner|helles|weizen|weißbier|weissbier|radler|lager|ipa|ale|kölsch|koelsch|altbier|stout|porter|bockbier|cider|cidre|mate|club-mate|malzbier|alkoholfreies\s*bier|en:beers|de:bier)\b/i;
+  const wineRx = /\b(wein|wine|rotwein|weißwein|weisswein|rosé|rosewein|sekt|prosecco|champagner|cava|crémant|cremant|spritz|aperol|en:wines|en:sparkling-wines)\b/i;
+  const drinkCatRx = /\b(en:beverages|en:alcoholic-beverages|en:waters|en:sodas|en:carbonated-drinks|en:fruit-juices|en:juices|en:plant-based-beverages|en:milks|en:dairy-drinks|en:energy-drinks|en:iced-teas|en:coffees|en:beers|en:wines|de:getränke|de:getraenke)\b/i;
+  const drinkNameRx = /\b(bier|pils|helles|weizen|radler|cola|fanta|sprite|spezi|mezzo|limo|limonade|saft|nektar|schorle|wasser|sprudel|mineralwasser|mate|eistee|ice\s*tea|energy|red\s*bull|monster|milch|haferdrink|mandeldrink|sojadrink|kokosdrink|kaffee|espresso|latte|cappuccino|smoothie|drink|shake|kefir|ayran|buttermilch|kombucha|tonic|ginger|wein|sekt|prosecco|cider|gin|vodka|wodka|rum|whisky|likör|likoer)\b/i;
+
+  const isBeerLike = beerRx.test(name) || beerRx.test(cats);
+  const isWineLike = !isBeerLike && (wineRx.test(name) || wineRx.test(cats));
+  const hasLiquidUnit = ['ml', 'cl', 'dl', 'l'].includes(unitRaw) || qtyMl !== null || servingMl !== null;
+  const isBeverage = isBeerLike || isWineLike || drinkCatRx.test(cats) || drinkNameRx.test(name) || hasLiquidUnit;
+
+  if (!isBeverage) {
+    const servingGrams = Math.round(Number(p.serving_quantity) || 0);
+    return {
+      unit: 'g',
+      beverageKind: null,
+      presets: [50, 100, 150, 250, 500],
+      defaultAmount: servingGrams > 0 ? servingGrams : 100,
+      servingAmount: servingGrams > 0 ? servingGrams : null
+    };
+  }
+
+  let presets = [200, 250, 330, 500, 1000];
+  let defaultAmount = 330;
+  let beverageKind = 'drink';
+
+  if (isBeerLike) {
+    beverageKind = 'beer';
+    presets = [330, 500, 250, 1000];
+    defaultAmount = (qtyMl && qtyMl >= 150 && qtyMl <= 1000) ? qtyMl : (servingMl && servingMl >= 150 && servingMl <= 1000 ? servingMl : 500);
+  } else if (isWineLike) {
+    beverageKind = 'wine';
+    presets = [100, 150, 200, 250, 750];
+    defaultAmount = (servingMl && servingMl >= 50 && servingMl <= 500) ? servingMl : 150;
+  } else {
+    if (servingMl && servingMl >= 50 && servingMl <= 1000) {
+      defaultAmount = servingMl;
+    } else if (qtyMl && qtyMl >= 100 && qtyMl <= 500) {
+      defaultAmount = qtyMl;
+    } else {
+      defaultAmount = 250;
+    }
+  }
+
+  const bottleAmount = (qtyMl && qtyMl >= 100 && qtyMl <= 1500 && !presets.includes(qtyMl)) ? qtyMl : null;
+  return {
+    unit: 'ml',
+    beverageKind,
+    presets,
+    defaultAmount,
+    servingAmount: bottleAmount || ((servingMl && servingMl >= 50 && servingMl <= 1500 && !presets.includes(servingMl)) ? servingMl : null)
+  };
+}
 
 async function openBarcodeModal(mode = 'auto') {
   if (mode === 'snack') {
@@ -9915,8 +10120,20 @@ async function openBarcodeModal(mode = 'auto') {
   const modal = document.getElementById('barcodeModal');
   if (!modal) return;
   modal.classList.remove('hidden');
-  document.getElementById('scannedFoodPanel').classList.add('hidden');
-  document.getElementById('manualBarcodeInput').value = '';
+  document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('scannerCamWrapper')?.classList.remove('hidden');
+  document.getElementById('btnRescanBarcode')?.classList.add('hidden');
+  const manualInp = document.getElementById('manualBarcodeInput');
+  if (manualInp) manualInp.value = '';
+  startBarcodeCamera();
+}
+
+function restartBarcodeScan() {
+  document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('scannerCamWrapper')?.classList.remove('hidden');
+  document.getElementById('btnRescanBarcode')?.classList.add('hidden');
+  const manualInp = document.getElementById('manualBarcodeInput');
+  if (manualInp) manualInp.value = '';
   startBarcodeCamera();
 }
 
@@ -9931,9 +10148,33 @@ function stopBarcodeCamera() {
     cancelAnimationFrame(scannerRafId);
     scannerRafId = null;
   }
+  scannerTorchOn = false;
+  const torchBtn = document.getElementById('scannerTorchBtn');
+  if (torchBtn) {
+    torchBtn.classList.add('hidden');
+    torchBtn.classList.remove('bg-amber-400/25', 'border-amber-400/60', 'text-amber-300');
+  }
   if (scannerStream) {
     scannerStream.getTracks().forEach(t => t.stop());
     scannerStream = null;
+  }
+}
+
+async function toggleBarcodeTorch() {
+  if (!scannerStream) return;
+  const track = scannerStream.getVideoTracks()[0];
+  if (!track || typeof track.applyConstraints !== 'function') return;
+  try {
+    scannerTorchOn = !scannerTorchOn;
+    await track.applyConstraints({ advanced: [{ torch: scannerTorchOn }] });
+    const torchBtn = document.getElementById('scannerTorchBtn');
+    if (torchBtn) {
+      torchBtn.classList.toggle('bg-amber-400/25', scannerTorchOn);
+      torchBtn.classList.toggle('border-amber-400/60', scannerTorchOn);
+      torchBtn.classList.toggle('text-amber-300', scannerTorchOn);
+    }
+  } catch (e) {
+    scannerTorchOn = false;
   }
 }
 
@@ -9942,18 +10183,39 @@ async function startBarcodeCamera() {
   const videoEl = document.getElementById('barcodeVideo');
 
   if (!('BarcodeDetector' in window)) {
-    statusEl.textContent = 'Kamera-Scanner auf diesem Browser nicht verfügbar – bitte EAN unten eingeben.';
+    if (statusEl) statusEl.textContent = 'Kamera-Scanner nicht verfügbar – EAN unten eingeben.';
     return;
   }
 
   try {
-    scannerStream = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: { ideal: 'environment' } },
-      audio: false
-    });
+    try {
+      scannerStream = await navigator.mediaDevices.getUserMedia({
+        video: {
+          facingMode: { ideal: 'environment' },
+          width: { ideal: 1280 },
+          height: { ideal: 720 }
+        },
+        audio: false
+      });
+    } catch (_) {
+      scannerStream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: 'environment' } },
+        audio: false
+      });
+    }
     videoEl.srcObject = scannerStream;
     await videoEl.play();
-    statusEl.textContent = 'Barcode mittig in den Rahmen halten…';
+    if (statusEl) statusEl.textContent = 'Barcode ins Feld halten…';
+
+    // Taschenlampen-Button einblenden, falls Kamera Torch unterstützt
+    try {
+      const track = scannerStream.getVideoTracks()[0];
+      const caps = track && typeof track.getCapabilities === 'function' ? track.getCapabilities() : null;
+      const torchBtn = document.getElementById('scannerTorchBtn');
+      if (torchBtn && caps && caps.torch) {
+        torchBtn.classList.remove('hidden');
+      }
+    } catch (_) {}
 
     const detector = new BarcodeDetector({
       formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
@@ -9968,7 +10230,8 @@ async function startBarcodeCamera() {
           if (codes.length > 0 && codes[0].rawValue) {
             isLookingUp = true;
             const ean = codes[0].rawValue;
-            statusEl.textContent = `Erkannt: ${ean} – lade Produktdaten…`;
+            if (statusEl) statusEl.textContent = `Erkannt: ${ean} – lade Produkt…`;
+            try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) {}
             await lookupBarcodeProduct(ean);
             stopBarcodeCamera();
             return;
@@ -9979,16 +10242,17 @@ async function startBarcodeCamera() {
     };
     scannerRafId = requestAnimationFrame(scanLoop);
   } catch (err) {
-    statusEl.textContent = 'Kamera blockiert (HTTPS/localhost nötig) – EAN manuell eingeben.';
+    if (statusEl) statusEl.textContent = 'Kamera blockiert – EAN unten eingeben.';
   }
 }
 
 function handleManualBarcodeSubmit(e) {
-  e.preventDefault();
-  const ean = (document.getElementById('manualBarcodeInput').value || '').trim();
+  if (e) e.preventDefault();
+  const ean = (document.getElementById('manualBarcodeInput')?.value || '').trim();
   if (!ean) return;
   stopBarcodeCamera();
-  document.getElementById('scannerStatus').textContent = `Suche EAN ${ean}…`;
+  const statusEl = document.getElementById('scannerStatus');
+  if (statusEl) statusEl.textContent = `Suche EAN ${ean}…`;
   lookupBarcodeProduct(ean);
 }
 
@@ -9998,7 +10262,7 @@ async function lookupBarcodeProduct(ean) {
     const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}.json`);
     const data = await res.json();
     if (data.status !== 1 || !data.product) {
-      statusEl.textContent = `Kein Produkt für EAN ${ean} gefunden.`;
+      if (statusEl) statusEl.textContent = `Kein Produkt für EAN ${ean} gefunden.`;
       return;
     }
 
@@ -10006,7 +10270,7 @@ async function lookupBarcodeProduct(ean) {
     const n = p.nutriments || {};
     const kcal = Number(n['energy-kcal_100g'] || n['energy-kcal'] || 0);
     const brand = p.brands ? ` (${p.brands.split(',')[0].trim()})` : '';
-    const servingGrams = Math.round(Number(p.serving_quantity) || 0);
+    const unitInfo = detectScannedProductUnitInfo(p);
 
     currentScannedFood = {
       name: (p.product_name || `Produkt ${ean}`) + brand,
@@ -10014,38 +10278,92 @@ async function lookupBarcodeProduct(ean) {
       p100: Math.round((Number(n.proteins_100g) || 0) * 10) / 10,
       c100: Math.round((Number(n.carbohydrates_100g) || 0) * 10) / 10,
       f100: Math.round((Number(n.fat_100g) || 0) * 10) / 10,
-      servingGrams: servingGrams > 0 ? servingGrams : null
+      unit: unitInfo.unit,
+      beverageKind: unitInfo.beverageKind,
+      presets: unitInfo.presets,
+      defaultAmount: unitInfo.defaultAmount,
+      servingGrams: unitInfo.servingAmount
     };
 
-    statusEl.textContent = `Gefunden: ${currentScannedFood.name}`;
+    if (statusEl) statusEl.textContent = `Gefunden: ${currentScannedFood.name}`;
     renderScannedFoodPanel();
   } catch (err) {
-    statusEl.textContent = 'Netzwerkfehler bei der Open Food Facts Abfrage.';
+    if (statusEl) statusEl.textContent = 'Netzwerkfehler bei der Open Food Facts Abfrage.';
   }
+}
+
+function setScannedUnit(unit) {
+  if (!currentScannedFood) return;
+  const nextUnit = unit === 'ml' ? 'ml' : 'g';
+  if (currentScannedFood.unit === nextUnit) return;
+  currentScannedFood.unit = nextUnit;
+  if (nextUnit === 'ml') {
+    currentScannedFood.presets = currentScannedFood.beverageKind === 'beer'
+      ? [330, 500, 250, 1000]
+      : (currentScannedFood.beverageKind === 'wine' ? [100, 150, 200, 250, 750] : [200, 250, 330, 500, 1000]);
+    currentScannedFood.defaultAmount = currentScannedFood.beverageKind === 'beer' ? 500 : 330;
+  } else {
+    currentScannedFood.presets = [50, 100, 150, 250, 500];
+    currentScannedFood.defaultAmount = 100;
+  }
+  renderScannedFoodPanel();
 }
 
 function renderScannedFoodPanel() {
   if (!currentScannedFood) return;
   const panel = document.getElementById('scannedFoodPanel');
-  panel.classList.remove('hidden');
+  if (panel) panel.classList.remove('hidden');
+  document.getElementById('scannerCamWrapper')?.classList.add('hidden');
+  document.getElementById('btnRescanBarcode')?.classList.remove('hidden');
 
-  document.getElementById('scannedFoodName').textContent = currentScannedFood.name;
-  document.getElementById('scannedFoodBaseMacros').textContent =
-    `Pro 100g: ${currentScannedFood.kcal100} kcal · ${currentScannedFood.p100}g P · ${currentScannedFood.c100}g KH · ${currentScannedFood.f100}g F`;
-
-  // Quick-Portions-Buttons aufbauen
-  const presets = [50, 100, 150, 250, 500];
-  let btnsHtml = presets.map(g =>
-    `<button type="button" onclick="setScannedGrams(${g})" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[11px] text-zinc-200 transition">${g}g</button>`
-  ).join('');
-
-  if (currentScannedFood.servingGrams) {
-    const sg = currentScannedFood.servingGrams;
-    btnsHtml = `<button type="button" onclick="setScannedGrams(${sg})" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-[11px] text-sky-300 font-medium transition">1 Portion (${sg}g)</button>` + btnsHtml;
+  const isMl = currentScannedFood.unit === 'ml';
+  const nameEl = document.getElementById('scannedFoodName');
+  const baseEl = document.getElementById('scannedFoodBaseMacros');
+  if (nameEl) nameEl.textContent = currentScannedFood.name;
+  if (baseEl) {
+    baseEl.textContent = `Pro 100 ${isMl ? 'ml' : 'g'}: ${currentScannedFood.kcal100} kcal · ${currentScannedFood.p100}g P · ${currentScannedFood.c100}g KH · ${currentScannedFood.f100}g F`;
   }
 
-  document.getElementById('portionQuickButtons').innerHTML = btnsHtml;
-  document.getElementById('scannedGramsInput').value = currentScannedFood.servingGrams || 100;
+  const mlBtn = document.getElementById('scanUnitBtnMl');
+  const gBtn = document.getElementById('scanUnitBtnG');
+  if (mlBtn && gBtn) {
+    mlBtn.className = isMl
+      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950'
+      : 'px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-white';
+    gBtn.className = !isMl
+      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950'
+      : 'px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-white';
+  }
+
+  const lblEl = document.getElementById('scannedAmountLabel');
+  const sufEl = document.getElementById('scannedUnitSuffix');
+  if (lblEl) lblEl.textContent = isMl ? 'Menge in Milliliter (ml)' : 'Menge in Gramm (g)';
+  if (sufEl) sufEl.textContent = isMl ? 'ml' : 'g';
+
+  // Quick-Portions-Buttons aufbauen (bei Getränken z. B. 0,33 L / 0,5 L)
+  const presets = Array.isArray(currentScannedFood.presets) && currentScannedFood.presets.length
+    ? currentScannedFood.presets
+    : (isMl ? [200, 250, 330, 500, 1000] : [50, 100, 150, 250, 500]);
+  const defAmt = currentScannedFood.defaultAmount || currentScannedFood.servingGrams || (isMl ? 330 : 100);
+
+  let btnsHtml = presets.map(amt => {
+    const label = formatScannedAmountLabel(amt, currentScannedFood.unit);
+    const activeCls = amt === defAmt
+      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-semibold'
+      : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200';
+    return `<button type="button" onclick="setScannedGrams(${amt})" class="px-3 py-1.5 rounded-xl border text-xs transition ${activeCls}">${label}</button>`;
+  }).join('');
+
+  if (currentScannedFood.servingGrams && !presets.includes(currentScannedFood.servingGrams)) {
+    const sg = currentScannedFood.servingGrams;
+    const sgLabel = formatScannedAmountLabel(sg, currentScannedFood.unit);
+    btnsHtml = `<button type="button" onclick="setScannedGrams(${sg})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs text-sky-300 font-semibold transition">1 ${isMl ? 'Gebinde' : 'Portion'} (${sgLabel})</button>` + btnsHtml;
+  }
+
+  const quickBox = document.getElementById('portionQuickButtons');
+  if (quickBox) quickBox.innerHTML = btnsHtml;
+  const amtInp = document.getElementById('scannedGramsInput');
+  if (amtInp) amtInp.value = defAmt;
 
   // Ziel-Buttons je nach Kontext anzeigen (Rezept vs. Schnelle Snacks vs. Tages-Log)
   const recipeBtn = document.getElementById('btnAddScannedToRecipe');
@@ -10071,15 +10389,17 @@ function renderScannedFoodPanel() {
 }
 
 function setScannedGrams(grams) {
-  document.getElementById('scannedGramsInput').value = grams;
+  const inp = document.getElementById('scannedGramsInput');
+  if (inp) inp.value = grams;
   updateScannedPreview();
 }
 
 function stepScannedGrams(dir) {
   const inp = document.getElementById('scannedGramsInput');
   if (!inp) return;
-  const cur = Math.max(1, Number(inp.value) || 100);
-  const step = cur <= 25 ? 5 : 10;
+  const isMl = currentScannedFood && currentScannedFood.unit === 'ml';
+  const cur = Math.max(1, Number(inp.value) || (isMl ? 330 : 100));
+  const step = isMl ? (cur <= 100 ? 25 : 50) : (cur <= 25 ? 5 : 10);
   inp.value = Math.max(1, cur + dir * step);
   updateScannedPreview();
 }
@@ -10096,29 +10416,36 @@ function confirmScannedPrimary() {
 
 function updateScannedPreview() {
   if (!currentScannedFood) return;
-  const g = Math.max(1, Number(document.getElementById('scannedGramsInput').value) || 0);
-  const step = g <= 25 ? 5 : 10;
+  const isMl = currentScannedFood.unit === 'ml';
+  const g = Math.max(1, Number(document.getElementById('scannedGramsInput')?.value) || 0);
+  const step = isMl ? (g <= 100 ? 25 : 50) : (g <= 25 ? 5 : 10);
   const downBtn = document.getElementById('scanStepDownBtn');
   const upBtn = document.getElementById('scanStepUpBtn');
   if (downBtn) downBtn.textContent = `−${step}`;
   if (upBtn) upBtn.textContent = `+${step}`;
+  const fmtEl = document.getElementById('scannedAmountFormatted');
+  if (fmtEl) fmtEl.textContent = isMl ? `= ${formatScannedAmountLabel(g, 'ml')}` : '';
   const factor = g / 100;
   const kcal = Math.round(currentScannedFood.kcal100 * factor);
   const p = Math.round(currentScannedFood.p100 * factor * 10) / 10;
   const c = Math.round(currentScannedFood.c100 * factor * 10) / 10;
   const f = Math.round(currentScannedFood.f100 * factor * 10) / 10;
-  document.getElementById('scannedLiveMacros').textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${f}g`;
+  const liveEl = document.getElementById('scannedLiveMacros');
+  if (liveEl) liveEl.textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${f}g`;
 }
 
 function confirmScannedFood(target) {
   if (!currentScannedFood) return;
-  const g = Math.max(1, Number(document.getElementById('scannedGramsInput').value) || 100);
+  const unit = currentScannedFood.unit === 'ml' ? 'ml' : 'g';
+  const g = Math.max(1, Number(document.getElementById('scannedGramsInput')?.value) || (unit === 'ml' ? 330 : 100));
   const factor = g / 100;
+  const amtLabel = formatScannedAmountLabel(g, unit);
 
   if (target === 'snack') {
     const saved = addSnackItem({
       name: currentScannedFood.name,
       grams: g,
+      unit,
       kcal100: currentScannedFood.kcal100,
       p100: currentScannedFood.p100,
       c100: currentScannedFood.c100,
@@ -10127,7 +10454,7 @@ function confirmScannedFood(target) {
     closeBarcodeModal();
     render();
     if (saved && typeof showToast === 'function') {
-      showToast(`🍫 „${saved.name}“ gespeichert — per + in die Bilanz loggen`);
+      showToast(`🍫 „${saved.name}“ (${amtLabel}) gespeichert — per + in die Bilanz loggen`);
     }
     return;
   }
@@ -10137,6 +10464,7 @@ function confirmScannedFood(target) {
       id: 'it_' + Date.now(),
       name: currentScannedFood.name,
       grams: g,
+      ...(unit === 'ml' ? { unit: 'ml' } : {}),
       kcal100: currentScannedFood.kcal100,
       p100: currentScannedFood.p100,
       c100: currentScannedFood.c100,
@@ -10151,7 +10479,7 @@ function confirmScannedFood(target) {
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now(),
-    name: `${currentScannedFood.name} (${g}g)`,
+    name: `${currentScannedFood.name} (${amtLabel})`,
     kcal: Math.round(currentScannedFood.kcal100 * factor),
     p: Math.round(currentScannedFood.p100 * factor * 10) / 10,
     c: Math.round(currentScannedFood.c100 * factor * 10) / 10,
@@ -10413,7 +10741,7 @@ function openAiMealModal() {
         <details id="aiKeyDetails" style="margin-bottom:12px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:8px 12px;">
           <summary style="cursor:pointer;font-size:0.8rem;color:#a1a1aa;">🔑 Gemini API Key konfigurieren</summary>
           <div style="display:flex;gap:6px;margin-top:8px;">
-            <input type="password" id="aiApiKeyInput" placeholder="AIzaSy..."
+            <input type="password" id="aiApiKeyInput" name="ff_gemini_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy..."
               style="flex:1;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 8px;font-size:0.8rem;">
             <button type="button" onclick="saveGeminiApiKey()" style="background:#27272a;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 10px;font-size:0.8rem;cursor:pointer;">
               Speichern
@@ -12618,7 +12946,7 @@ function applyAppTheme() {
   }
   const btn = document.getElementById('themeToggleBtn');
   if (btn) {
-    btn.textContent = appTheme === 'light' ? '🌙' : '☀️';
+    btn.innerHTML = uiIcon(appTheme === 'light' ? 'moon' : 'sun', 'w-4 h-4');
     btn.title = appTheme === 'light' ? 'In den Dark Mode wechseln' : 'In den Bright Mode wechseln';
   }
   const metaTheme = document.querySelector?.('meta[name="theme-color"]');

@@ -1202,8 +1202,8 @@ function renderPerformanceKpis() {
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportKpi')", 'Info zu Aktuelle Leistungen') : ''}
         </div>
         <button onclick="openPinnedExercisesModal()" title="Favoriten-Übungen anpassen"
-          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium transition">
-          ⚙ Auswahl
+          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium inline-flex items-center gap-1.5 transition">
+          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Auswahl</span>
         </button>
       </div>
 
@@ -1235,14 +1235,14 @@ function renderPerformanceKpis() {
                   const maxS = Math.max(...sets.map(s => Number(s.sec) || 0));
                   headline = `${maxS} s`;
                   subline = `${sets.length}× · ${sets.map(s => `${Math.round(Number(s.sec) || 0)}s`).join(' / ')}`;
-                  prLine = `🏆 PR ${c.prSec} s`;
+                  prLine = `PR ${c.prSec} s`;
                 } else {
                   const topKg = Math.max(...sets.map(s => Number(s.kg) || 0));
                   const topSets = sets.filter(s => (Number(s.kg) || 0) === topKg);
                   const repsStr = topSets.map(s => Number(s.reps) || 0).join(' / ');
                   headline = topKg > 0 ? `${fmtNum(topKg, 1)} kg` : 'Bodyweight';
                   subline = `${topSets.length} Sätze: ${repsStr} Wdh.`;
-                  prLine = c.prKg > 0 ? `🏆 ${fmtNum(c.prKg, 1)} kg × ${c.prKgReps}` : `🏆 ${c.prReps} Wdh.`;
+                  prLine = c.prKg > 0 ? `PR ${fmtNum(c.prKg, 1)} kg × ${c.prKgReps}` : `PR ${c.prReps} Wdh.`;
                 }
               }
 
@@ -1258,7 +1258,7 @@ function renderPerformanceKpis() {
                   </div>
                   <div class="text-sm font-bold text-emerald-400 leading-tight">${headline}</div>
                   <div class="text-[11px] text-zinc-300 truncate">${subline}</div>
-                  ${prLine ? `<div class="text-[10px] text-amber-300/90 pt-0.5">${prLine}</div>` : ''}
+                  ${prLine ? `<div class="text-[10px] text-amber-300/90 pt-0.5 inline-flex items-center gap-1">${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}<span>${prLine}</span></div>` : ''}
                 </button>
               `;
             }).join('')}
@@ -1390,7 +1390,7 @@ function renderSportTab() {
             ${templates.map(t => `
               <button onclick="startWorkoutFromTemplate('${t.workout.id}')"
                 class="shrink-0 text-left px-3 py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-emerald-500/40 transition min-w-[130px]">
-                <div class="text-xs font-semibold text-white truncate">🏋️ ${sportEsc(t.label)}</div>
+                <div class="text-xs font-semibold text-white truncate flex items-center gap-1.5">${typeof uiIcon === 'function' ? uiIcon('dumbbell', 'w-3.5 h-3.5 text-zinc-400 shrink-0') : ''}<span class="truncate">${sportEsc(t.label)}</span></div>
                 <div class="text-[10px] text-zinc-400 mt-0.5">${t.workout.exercises.length} Übungen · ${workoutSetCount(t.workout)} Sätze</div>
               </button>
             `).join('')}
@@ -1412,7 +1412,7 @@ function renderSportTab() {
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold text-white">Verlauf <span class="text-xs font-normal text-zinc-500">(${filtered.length})</span></h2>
         ${workouts.length > 5 ? `
-          <input type="search" value="${sportEsc(sportHistoryQuery)}" placeholder="Suche (Übung, Gym…)"
+          <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportHistoryQuery)}" placeholder="Suche (Übung, Gym…)"
             onchange="setSportHistoryQuery(this.value)"
             class="w-44 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
         ` : ''}
@@ -1689,7 +1689,9 @@ function renderMuscleGroupBreakdown(periodWorkouts) {
 
 function renderWorkoutCard(w) {
   const displayName = sportEsc(w.title || getActivityName(w.activityId));
-  const icon = w.type === 'strength' ? '🏋️' : w.type === 'cardio' ? '🏃' : '⚡';
+  const icon = typeof uiIcon === 'function'
+    ? (w.type === 'strength' ? uiIcon('dumbbell', 'w-3.5 h-3.5 text-zinc-400 shrink-0') : uiIcon('activity', 'w-3.5 h-3.5 text-zinc-400 shrink-0'))
+    : '';
   let summary = '';
   let details = '';
 
@@ -1728,12 +1730,12 @@ function renderWorkoutCard(w) {
     <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-white truncate">${icon} ${displayName}
-            <span class="text-zinc-500 font-normal ml-1">${formatDisplayDate(w.date)}</span></div>
+          <div class="text-xs font-semibold text-white truncate flex items-center gap-1.5">${icon}<span class="truncate">${displayName}</span>
+            <span class="text-zinc-500 font-normal shrink-0">${formatDisplayDate(w.date)}</span></div>
           <div class="text-[11px] text-zinc-400 mt-0.5">${summary}</div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          ${w.type === 'strength' ? `<button onclick="showWorkoutInAnatomy('${w.id}')" title="Muskel-Fokus dieser Einheit anzeigen" aria-label="Muskel-Fokus" class="${SPORT_ICON_BTN} text-xs">🧍</button>` : ''}
+          ${w.type === 'strength' ? `<button onclick="showWorkoutInAnatomy('${w.id}')" title="Muskel-Fokus dieser Einheit anzeigen" aria-label="Muskel-Fokus" class="${SPORT_ICON_BTN}">${typeof uiIcon === 'function' ? uiIcon('user', 'w-3.5 h-3.5') : '•'}</button>` : ''}
           <button onclick="startWorkoutFromTemplate('${w.id}')" title="Als Vorlage für neues Training nutzen" aria-label="Als Vorlage nutzen"
             class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 transition">${ICON_COPY}</button>
           <button onclick="openWorkoutModal('${w.id}')" title="Bearbeiten" aria-label="Bearbeiten" class="${SPORT_ICON_BTN}">${ICON_EDIT}</button>
@@ -4383,7 +4385,7 @@ function renderExerciseLibrarySection() {
         </button>
       </div>
 
-      <input type="search" value="${sportEsc(sportExLibQuery)}" placeholder="Übung suchen (z. B. Bankdrücken, Klimmzüge, Plank…)"
+      <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportExLibQuery)}" placeholder="Übung suchen (z. B. Bankdrücken, Klimmzüge, Plank…)"
         onchange="setSportExLibQuery(this.value)" class="${SPORT_INPUT}" />
 
       <div class="flex gap-1 overflow-x-auto pb-0.5">

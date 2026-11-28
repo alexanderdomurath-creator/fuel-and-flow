@@ -1,40 +1,40 @@
 # Fuel & Flow — Kurz-Handbuch für Tester
 
-**Fuel & Flow** ist eine schlanke, offline-fähige Web-App (PWA) für **Ernährung, Rezepte, Einkaufsliste, Kraft-/Ausdauertraining und Habits** – optimiert fürs Smartphone (inkl. Bright & Dark Mode, Deutsch/Spanisch).
+**Fuel & Flow** ist eine schlanke, offline-fähige Web-App (PWA) für **Ernährung, Rezepte, Einkaufsliste, Training und Habits** – konzipiert fürs Smartphone (Dark & Bright Mode, Deutsch/Spanisch, aufgeräumtes Design mit kompakten `i`-Info-Buttons).
+
+![Fuel & Flow App-Übersicht](docs/app-overview.svg)
 
 ---
 
-## Überblick auf einen Blick
+## Auf einen Blick: Was alles geht
+
+| Bereich | Kurz erklärt |
+| :--- | :--- |
+| **Heute (Dashboard)** | Dynamischer Tagesbedarf (Grundumsatz + Sportbonus, Berechnung hinter dem `i`-Button), Kalorien-/Makro-Bilanz, **Wasser-Widget** (`+250/+500/+750 ml` + Gläser-Übersicht hinter `i`), **Gewicht & Körperwerte** (inkl. FitDays CSV-Import) und **Schnell-Check** für tägliche Habits. |
+| **Sprach-Quick-Log** | Schwebender **Mikrofon-Button unten rechts**: Mahlzeiten oder Habits frei einsprechen (z. B. *„250g Skyr mit Banane gegessen“*) – wird automatisch strukturiert geloggt. |
+| **Food & Rezepte** | **KI-Foto-Analyse** (Foto hängt automatisch am gespeicherten Rezept), **Schnelle Snacks** mit modernem **Barcode-Scanner** (großes Suchfeld, Taschenlampe & automatische **Liter-Presets** wie `0,33 L` / `0,5 L` bei Getränken) und optionaler **Ernährungsplan** (über das Zahnrad oben rechts einblendbar). |
+| **Rezept-Detailseite** | Eigene Detailansicht mit **Ankerleiste** (Übersicht · Fotos · Zutaten · Zubereitung), **Portions-Skalierer** (`0,5×`–`4×`), Bewertung, Tags, eigenen Fotos und dem **KI-Rezept-Assistenten per Sprache** (fragen z. B. *„Passt Avocado dazu?“*, Vorschläge auswählen & direkt inkl. angepasster Zubereitung übernehmen). |
+| **Einkaufsliste** | Vollbild im **Bring!-Stil** mit quadratischen Kacheln, **Supermarkt-Abteilungen**, **Mengen-Zwischenfenster** (`g` / `Stk.`) und **„Zuletzt gekauft“** zum 1-Klick-Nachlegen. |
+| **Sport & Training** | Live-Training mit **großer Fokus-Eingabe** (letzte Werte als Standard, keine störende `0`), **Supersatz-Pausentimer** (`3:30` nach 2 Übungen, umschaltbar auf Einzelmodus), **Drag-&-Drop-Sortierung**, **Sprachdiktat**, **RepCount CSV-Import** sowie eigenen **Übungs-Detailseiten** mit **Muskelfokus-Grafik**, PRs, Notizen & Fotos. |
+| **Habits** | **30-Tage-Heatmap** (Antippen schaltet Grün / Rot / Gelb), anpassbare & eigene Habits und automatische Korrelations-Insights. |
+
+---
+
+## Architektur im Schnelldurchlauf
 
 ```mermaid
 flowchart LR
-    U["📱 Fuel & Flow (PWA)"]
-    U --> H["📊 Heute\nKalorien · Makros · Wasser\nGewicht & Körperwerte"]
-    U --> F["🍽️ Food\nRezepte · Snacks · KI-Plan\n🛒 Bring!-Einkaufsliste"]
-    U --> S["🏋️ Sport\nLive-Training · Supersätze\nÜbungen & Muskelfokus"]
-    U --> B["⚡ Habits\n30-Tage-Heatmap\nRoutinen & Insights"]
-    U -.-> C["☁️ Optional:\nSupabase Cloud-Sync\n& Gemini KI (Sprache/Foto)"]
+    U["📱 Browser / PWA (Handy)"] --> L["💾 Lokal (localStorage)\nSofort & offline nutzbar"]
+    U -.->|optional| S["☁️ Supabase Cloud-Sync\nSync-Key unter Backup"]
+    U -.->|optional| G["✨ Gemini KI\nFoto · Sprache · Rezept-Assistent"]
+    U -.-> B["📷 Open Food Facts\nBarcode- & Produktsuche"]
 ```
-
----
-
-## Was alles funktioniert
-
-| Bereich | Highlights zum Ausprobieren |
-| :--- | :--- |
-| **📊 Heute (Dashboard)** | Dynamischer Tagesbedarf (BMR + Sportbonus), Kalorien-/Makro-Bilanz, interaktives **💧 Wasser-Widget** (Gläser & Schnellbuttons), **Gewicht & Körperwerte** (inkl. FitDays CSV-Import & Verlaufsgrafik) und **Schnell-Check** für tägliche Habits. |
-| **🎙️ Sprach-Quick-Log** | Schwebender **Mikrofon-Button unten rechts**: Mahlzeiten oder Habits einfach einsprechen (z. B. *„250g Skyr mit Banane gegessen“*) – wird automatisch strukturiert und geloggt. |
-| **🍽️ Food & Rezepte** | **Schnelle Snacks** (inkl. Barcode-Scanner), **KI-Foto-Analyse** (Foto wird beim Speichern direkt ans Rezept gehängt), **KI-Tages-/Wochenplan** per Sprache/Text. Jedes Rezept hat eine eigene **Detailseite** mit **SAP-Fiori-Ankerleiste**, **Portions-Skalierer** (`0,5×`–`4×`), Bewertung (`★`), Tags, Gegessen-Zähler und bis zu **6 eigenen Fotos**. |
-| **🛒 Einkaufsliste** | Vollbild im **Bring!-Stil** mit quadratischen Kacheln, automatischen **Lebensmittel-Icons**, **Supermarkt-Abteilungen**, **Mengen-Zwischenfenster** (`g` / `Stk.`) und **„Zuletzt gekauft“** zum 1-Klick-Wiederhinzufügen. |
-| **🏋️ Sport & Training** | Live-Training mit Stoppuhr, **großer Fokus-Eingabe** für Gewicht & Wdh. (mit letzten Werten als Default), **Drag-&-Drop-Sortierung** (Griff oben rechts), **Übungs-Übersicht** im Trainingskopf, **Sprachdiktat** für Sätze/Übungen, **Auto-Pausen-Timer** (**Normal** & **Supersatz** mit `3:30` Standardpause) sowie **RepCount CSV-Import**. Jede Übung hat eine eigene **Detailseite** mit **Muskelfokus-Abbildung**, PRs, Notizen & Fotos. |
-| **⚡ Habits** | 30-Tage-Heatmap (Antippen wechselt Grün / Rot / Gelb), anpassbare & eigene Habits (positiv oder Verzicht) und automatische Korrelations-Insights. |
-| **⚙️ Komfort & Sync** | **☀️ Bright Mode / 🌙 Dark Mode** oben rechts, **DE/ES**-Umschalter, Smartphone-Zurück-Button auf allen Detailseiten & Einkaufsliste, Offline-Warteschlange und optionaler **Supabase Cloud-Sync** + JSON/Excel-Backup. |
 
 ---
 
 ## Gut zu wissen (Was optional ist / Grenzen)
 
-- **Kein Account nötig:** Alle Daten liegen sofort lokal im Browser (`localStorage`). Für Geräte-Sync genügt ein eigener Sync-Key unter **Backup**.
-- **KI-Funktionen optional:** Foto-Analyse, KI-Essensplan und komplexes Sprachdiktat nutzen deinen eigenen **Gemini API Key** (einmalig unter *Food → KI-Analyse* hinterlegen). Alles andere (inkl. Barcode-Scanner, Einkaufsliste, Trainings-Logger & Offline-Textparser) funktioniert komplett ohne Key.
-- **Als App installieren:** Im Handy-Browser über *„Zum Startbildschirm hinzufügen“* installieren – danach startet Fuel & Flow im Vollbild wie eine native App.
-- **Keine automatische Wearable-Anbindung:** Apple Health / Google Fit / Garmin werden nicht live ausgelesen; Körperwerte lassen sich per FitDays-CSV oder Schnellpflege importieren, Workouts per RepCount-CSV.
+- **Sofort startklar ohne Login:** Alle Daten bleiben lokal im Browser. Für Geräte-Sync genügt ein eigener Sync-Key unter **Backup** (oben rechts).
+- **Als App auf dem Homescreen:** Im Handy-Browser *„Zum Startbildschirm hinzufügen“* wählen – startet danach im Vollbild wie eine native App.
+- **KI-Features optional:** Foto-Scan, KI-Rezept-Assistent und KI-Wochenplan nutzen deinen eigenen **Gemini API Key** (einmalig im jeweiligen KI-Dialog hinterlegen). Alles andere (Tracking, Rezepte, Barcode-Scanner, Einkaufsliste, Sport-Logger inkl. Offline-Diktat-Parser & Habits) funktioniert komplett ohne Key.
+- **Was bewusst nicht enthalten ist:** Kein direkter Live-Sync mit Apple Health / Google Fit / Garmin (Körperwerte per FitDays-CSV, Workouts per RepCount-CSV importierbar) und kein zentrales Benutzerkonto.
