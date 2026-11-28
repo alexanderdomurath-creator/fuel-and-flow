@@ -678,11 +678,40 @@ function toggleSportWorkoutTimer() {
   render();
 }
 
-function startSportRestTimer(seconds) {
-  sportRestEndMs = Date.now() + seconds * 1000;
+function getSportAutoRestConfig() {
+  if (!state.autoRestConfig || typeof state.autoRestConfig !== 'object') {
+    state.autoRestConfig = { enabled: true, seconds: 90 };
+  }
+  return {
+    enabled: state.autoRestConfig.enabled !== false,
+    seconds: Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.seconds) || 90)))
+  };
+}
+
+function toggleSportAutoRest() {
+  const cur = getSportAutoRestConfig();
+  state.autoRestConfig = { enabled: !cur.enabled, seconds: cur.seconds };
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(state.autoRestConfig.enabled
+      ? `⚡ Auto-Pause nach Satz aktiv (${cur.seconds}s)`
+      : 'Auto-Pause nach Satz deaktiviert');
+  }
+}
+
+function startSportRestTimer(seconds, rememberAsDefault = false) {
+  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || 90)));
+  if (rememberAsDefault) {
+    const cur = getSportAutoRestConfig();
+    state.autoRestConfig = { enabled: cur.enabled, seconds: secs };
+    saveState();
+  }
+  sportRestEndMs = Date.now() + secs * 1000;
   if (sportRestInterval) clearInterval(sportRestInterval);
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
+  if (rememberAsDefault) render();
 }
 
 function stopSportRestTimer() {
@@ -2376,13 +2405,20 @@ function sportCycleSetType(i, j) {
 
 function sportToggleSetDone(i, j) {
   const s = sportDraft.exercises[i].sets[j];
-  s.done = !s.done;
+  const wasDone = Boolean(s.done);
+  s.done = !wasDone;
   if (s.done && !sportDraft.id && !sportDraft.timerRunning && !sportDraft.firstStartedAt) {
     const now = Date.now();
     sportDraft.firstStartedAt = now;
     sportDraft.timerRunning = true;
     sportDraft.timerStartedAt = now;
     ensureSportClockTicker();
+  }
+  if (s.done && !wasDone && !sportDraft.id) {
+    const autoCfg = getSportAutoRestConfig();
+    if (autoCfg.enabled) {
+      startSportRestTimer(autoCfg.seconds, false);
+    }
   }
   saveSportDraftLocal();
   render();
@@ -2578,20 +2614,41 @@ function renderLiveWorkoutView() {
 
   let body = '';
   if (d.type === 'strength') {
+    const autoRest = getSportAutoRestConfig();
+    const restPresets = [
+      { sec: 60, lbl: '60s' },
+      { sec: 90, lbl: '90s' },
+      { sec: 120, lbl: '2m' },
+      { sec: 180, lbl: '3m' }
+    ];
     body = `
-      <!-- Pausen-Timer -->
-      <section class="bg-card border border-border rounded-3xl p-3.5 flex items-center justify-between gap-2">
-        <div class="flex items-center gap-2 min-w-0">
-          <span class="text-sm">⏱</span>
-          <span id="sport-rest-display" class="text-xs font-medium text-zinc-400 tabular-nums">Pausen-Timer</span>
-          ${totalSets > 0 ? `<span class="text-[11px] text-zinc-500">· ${doneSets}/${totalSets} ✓</span>` : ''}
+      <!-- Pausen-Timer & Auto-Pause -->
+      <section class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm">⏱</span>
+            <span id="sport-rest-display" class="text-xs font-medium text-zinc-400 tabular-nums">Pausen-Timer</span>
+            ${totalSets > 0 ? `<span class="text-[11px] text-zinc-500">· ${doneSets}/${totalSets} ✓</span>` : ''}
+          </div>
+          <button type="button" onclick="toggleSportAutoRest()" title="Pausen-Timer nach abgehaktem Satz automatisch starten"
+            class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition shrink-0 ${
+              autoRest.enabled
+                ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
+            }">
+            ${autoRest.enabled ? `⚡ Auto ${autoRest.seconds >= 120 && autoRest.seconds % 60 === 0 ? `${autoRest.seconds / 60}m` : `${autoRest.seconds}s`}` : 'Auto aus'}
+          </button>
         </div>
-        <div class="flex items-center gap-1 shrink-0">
-          <button type="button" onclick="startSportRestTimer(60)" class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200">60s</button>
-          <button type="button" onclick="startSportRestTimer(90)" class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200">90s</button>
-          <button type="button" onclick="startSportRestTimer(120)" class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200">2m</button>
-          <button type="button" onclick="startSportRestTimer(180)" class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200">3m</button>
-          ${sportRestEndMs ? '<button type="button" onclick="stopSportRestTimer()" class="px-2 py-1 rounded-xl bg-rose-500/15 text-rose-300 text-[11px]">✕</button>' : ''}
+        <div class="flex items-center gap-1.5">
+          ${restPresets.map(p => `
+            <button type="button" onclick="startSportRestTimer(${p.sec}, true)"
+              class="flex-1 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
+                autoRest.seconds === p.sec
+                  ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'
+              }">${p.lbl}</button>
+          `).join('')}
+          ${sportRestEndMs ? '<button type="button" onclick="stopSportRestTimer()" title="Timer stoppen" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">✕</button>' : ''}
         </div>
       </section>
 

@@ -255,6 +255,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
+    autoRestConfig: { enabled: true, seconds: 90 },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
     logs: {}
@@ -295,6 +296,9 @@ let state = (() => {
         parsed.shoppingHistory = Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [];
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
+        parsed.autoRestConfig = (parsed.autoRestConfig && typeof parsed.autoRestConfig === 'object')
+          ? { enabled: parsed.autoRestConfig.enabled !== false, seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 90))) }
+          : { enabled: true, seconds: 90 };
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
         const rawW = Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [];
@@ -417,6 +421,9 @@ function normalizeLoadedState(obj) {
   obj.shoppingHistory = Array.isArray(obj.shoppingHistory) ? obj.shoppingHistory : [];
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
+  obj.autoRestConfig = (obj.autoRestConfig && typeof obj.autoRestConfig === 'object')
+    ? { enabled: obj.autoRestConfig.enabled !== false, seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 90))) }
+    : { enabled: true, seconds: 90 };
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
   obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
@@ -4323,6 +4330,22 @@ function renderRecipeStarsHtml(rating, clickFnExpr) {
 
 let viewingRecipeId = null;
 let recipeDetailHistoryPushed = false;
+let recipeDetailScale = 1;
+
+function formatRecipeScaleLabel(mult) {
+  const n = Math.max(0.25, Math.round((Number(mult) || 1) * 100) / 100);
+  return `${String(n).replace('.', ',')}×`;
+}
+
+function setRecipeDetailScale(mult) {
+  recipeDetailScale = Math.max(0.25, Math.min(10, Math.round((Number(mult) || 1) * 4) / 4));
+  render();
+}
+
+function stepRecipeDetailScale(dir) {
+  const step = recipeDetailScale < 1 ? 0.25 : 0.5;
+  setRecipeDetailScale(recipeDetailScale + dir * step);
+}
 
 function getRecipePhotos(rec) {
   if (!rec || !Array.isArray(rec.photos)) return [];
@@ -4332,6 +4355,7 @@ function getRecipePhotos(rec) {
 function openRecipeDetail(recipeId) {
   const found = (state.recipes || []).find(r => r.id === recipeId);
   if (!found) return;
+  if (viewingRecipeId !== found.id) recipeDetailScale = 1;
   editingRecipe = null;
   viewingRecipeId = found.id;
   currentTab = 'food';
@@ -4385,26 +4409,49 @@ function handleAppPopState(event) {
   }
 }
 
-function addSingleRecipeToShoppingList(recipeId) {
+function addSingleRecipeToShoppingList(recipeId, scale = 1) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
+  const mult = Math.max(0.25, Number(scale) || 1);
   const items = (rec.items || []).map(it => ({
     name: it.name,
-    grams: Math.max(1, Math.round(Number(it.grams) || 100))
+    grams: Math.max(1, Math.round((Number(it.grams) || 100) * mult))
   }));
   if (!items.length) {
     showToast('Dieses Rezept hat noch keine Zutaten.');
     return;
   }
-  const cnt = mergeIngredientsIntoShoppingList(items, rec.name);
-  showToast(`🛒 ${cnt} Zutat(en) auf die Einkaufsliste gesetzt`);
+  const cnt = mergeIngredientsIntoShoppingList(items, mult !== 1 ? `${rec.name} (${formatRecipeScaleLabel(mult)})` : rec.name);
+  showToast(`🛒 ${cnt} Zutat(en)${mult !== 1 ? ` (${formatRecipeScaleLabel(mult)})` : ''} auf die Einkaufsliste gesetzt`);
 }
 
-function addRecipeToTodayPlanFromDetail(recipeId) {
+function addRecipeToTodayPlanFromDetail(recipeId, scale = 1) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
-  addRecipeToMealPlan(getTodayStr(), rec.id, false);
-  showToast(`📅 „${rec.name}“ für heute eingeplant`);
+  const mult = Math.max(0.25, Number(scale) || 1);
+  if (mult === 1) {
+    addRecipeToMealPlan(getTodayStr(), rec.id, false);
+    showToast(`📅 „${rec.name}“ für heute eingeplant`);
+    return;
+  }
+  const tot = calcRecipeTotals(rec);
+  const mp = ensureMealPlan();
+  const dateStr = getTodayStr();
+  if (!Array.isArray(mp.days[dateStr])) mp.days[dateStr] = [];
+  mp.days[dateStr].push({
+    id: 'mp_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    kind: 'recipe',
+    refId: rec.id,
+    name: `${rec.name} (${formatRecipeScaleLabel(mult)})`,
+    kcal: Math.round(tot.kcal * mult),
+    p: Math.round(tot.p * mult * 10) / 10,
+    c: Math.round(tot.c * mult * 10) / 10,
+    f: Math.round(tot.f * mult * 10) / 10,
+    items: (rec.items || []).map(it => ({ name: it.name, grams: Math.max(1, Math.round((Number(it.grams) || 100) * mult)) }))
+  });
+  saveState();
+  render();
+  showToast(`📅 „${rec.name} (${formatRecipeScaleLabel(mult)})“ für heute eingeplant`);
 }
 
 async function handleRecipePhotoUpload(event, recipeId) {
@@ -4624,7 +4671,16 @@ function renderFioriAnchorBar(barId, sections) {
 }
 
 function renderRecipeDetailPage(rec) {
-  const tot = calcRecipeTotals(rec);
+  const baseTot = calcRecipeTotals(rec);
+  const scale = Math.max(0.25, Number(recipeDetailScale) || 1);
+  const scaleLabel = formatRecipeScaleLabel(scale);
+  const tot = {
+    kcal: baseTot.kcal * scale,
+    p: baseTot.p * scale,
+    c: baseTot.c * scale,
+    f: baseTot.f * scale
+  };
+  const scalePresets = [0.5, 1, 1.5, 2, 3, 4];
   const rating = getRecipeRating(rec);
   const tags = getRecipeTags(rec);
   const eatenCount = getRecipeEatenCount(rec);
@@ -4697,6 +4753,30 @@ function renderRecipeDetailPage(rec) {
           </div>
         </div>
 
+        <!-- Portions-Skalierer (Meal Prep & Einkaufsliste) -->
+        <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] font-semibold text-zinc-300">Portionen skalieren</span>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="stepRecipeDetailScale(-1)" title="Weniger"
+                class="w-6 h-6 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-bold text-zinc-300">−</button>
+              <span class="px-2 text-xs font-bold text-emerald-400 tabular-nums">${scaleLabel}</span>
+              <button type="button" onclick="stepRecipeDetailScale(1)" title="Mehr"
+                class="w-6 h-6 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-bold text-zinc-300">+</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-6 gap-1">
+            ${scalePresets.map(p => `
+              <button type="button" onclick="setRecipeDetailScale(${p})"
+                class="py-1 rounded-xl text-[11px] font-semibold border transition ${
+                  Math.abs(scale - p) < 0.01
+                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
+                }">${formatRecipeScaleLabel(p)}</button>
+            `).join('')}
+          </div>
+        </div>
+
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
@@ -4717,19 +4797,19 @@ function renderRecipeDetailPage(rec) {
         </div>
 
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="logRecipeToDay('${rec.id}', 1)"
+          <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale})"
             class="py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-            + Heute loggen (1×)
+            + Heute loggen (${scaleLabel})
           </button>
-          <button type="button" onclick="logRecipeToDay('${rec.id}', 0.5)"
+          <button type="button" onclick="logRecipeToDay('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)})"
             class="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-xs transition">
-            + ½ Portion loggen
+            + ½ Portion (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
           </button>
-          <button type="button" onclick="addSingleRecipeToShoppingList('${rec.id}')"
+          <button type="button" onclick="addSingleRecipeToShoppingList('${rec.id}', ${scale})"
             class="py-2.5 px-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-xs transition">
-            🛒 Auf Einkaufsliste
+            🛒 Einkaufsliste (${scaleLabel})
           </button>
-          <button type="button" onclick="addRecipeToTodayPlanFromDetail('${rec.id}')"
+          <button type="button" onclick="addRecipeToTodayPlanFromDetail('${rec.id}', ${scale})"
             class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
             📅 Für heute planen
           </button>
@@ -4801,14 +4881,15 @@ function renderRecipeDetailPage(rec) {
         </div>
         <div class="space-y-1.5">
           ${(rec.items || []).map(it => {
-            const g = Math.max(0, Number(it.grams) || 0);
+            const baseG = Math.max(0, Number(it.grams) || 0);
+            const g = Math.max(1, Math.round(baseG * scale));
             const kcal = Math.round((Number(it.kcal100) || 0) * g / 100);
             const p = Math.round((Number(it.p100) || 0) * g / 100 * 10) / 10;
             return `
               <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs">
                 <div class="min-w-0 flex-1">
                   <div class="font-medium text-zinc-100 truncate">${escapeHtmlAttr(it.name)}</div>
-                  <div class="text-[10px] text-zinc-400">${kcal} kcal · P ${p}g</div>
+                  <div class="text-[10px] text-zinc-400">${kcal} kcal · P ${p}g${scale !== 1 ? ` · Basis ${baseG}g` : ''}</div>
                 </div>
                 <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${g}g</span>
               </div>
@@ -6525,6 +6606,45 @@ function openMealPlanModal(dateOverride = null) {
 
 let editingShoppingItemId = null;
 
+const SHOPPING_DEPARTMENTS = [
+  { id: 'produce',   icon: '🥬', label: 'Obst & Gemüse' },
+  { id: 'bakery',    icon: '🍞', label: 'Backwaren' },
+  { id: 'chilled',   icon: '🧀', label: 'Kühlregal & Proteine' },
+  { id: 'pantry',    icon: '🥫', label: 'Vorrat & Snacks' },
+  { id: 'drinks',    icon: '🥤', label: 'Getränke' },
+  { id: 'household', icon: '🧴', label: 'Haushalt & Sonstiges' }
+];
+
+let shoppingGroupByDepartment = true;
+
+function toggleShoppingGroupByDepartment() {
+  shoppingGroupByDepartment = !shoppingGroupByDepartment;
+  openShoppingListModal();
+}
+
+function getShoppingDepartment(rawName) {
+  const n = String(rawName || '').toLowerCase();
+  if (/avocado|banan|apfel|äpfel|birne|orange|mandarine|clementine|grapefruit|zitrone|limette|erdbeer|kirsch|pfirsich|nektarine|aprikose|melone|beere|heidelbeer|blaubeer|himbeer|brombeer|traube|mango|ananas|kiwi|kokos|brokkoli|blumenkohl|tomate|paprika|chili|peperoni|gurke|zucchini|aubergine|salat|spinat|rucola|feldsalat|kohl|mangold|kräuter|basilikum|petersilie|koriander|schnittlauch|möhre|karotte|rübe|zwiebel|lauch|porree|schalotte|knoblauch|ingwer|kartoffel|süßkartoffel|mais|pilz|champignon|pfifferling/.test(n)) {
+    return 'produce';
+  }
+  if (/brot|vollkornbrot|toast|baguette|ciabatta|brötchen|croissant|brezel|laugen|wrap|tortilla|fladen|pita|kuchen|torte|muffin|donut/.test(n)) {
+    return 'bakery';
+  }
+  if (/(^|\b)(eier|ei|eigelb|eiweiß)(\b|$)|milch|hafermilch|sojamilch|mandelmilch|kokosmilch|sahne|schmand|buttermilch|kefir|skyr|quark|magerquark|joghurt|pudding|käse|feta|mozzarella|gouda|parmesan|frischkäse|hüttenkäse|halloumi|cheddar|ricotta|burrata|butter|margarine|hähnchen|pute|huhn|geflügel|rind|hack|steak|fleisch|schwein|wurst|schinken|salami|speck|bacon|lachs|fisch|thunfisch|forelle|kabeljau|hering|makrele|garnele|shrimp|scampi|tofu|tempeh|seitan|hummus/.test(n)) {
+    return 'chilled';
+  }
+  if (/kaffee|espresso|cappuccino|tee|matcha|bier|pils|weizen|wein|prosecco|sekt|wasser|mineralwasser|saft|cola|limo|eistee|energy|proteinshake|shake|drink/.test(n)) {
+    return 'drinks';
+  }
+  if (/toilettenpapier|klopapier|küchenrolle|taschentuch|serviette|seife|shampoo|duschgel|zahnpasta|creme|lotion|deo|spülmittel|waschmittel|reiniger|putz|schwamm|tabs|müllbeutel|backpapier|alufolie|frischhalte/.test(n)) {
+    return 'household';
+  }
+  if (/reis|basmati|risotto|quinoa|couscous|bulgur|nudel|pasta|spaghetti|penne|fusilli|gnocchi|lasagne|hafer|müsli|porridge|cornflakes|granola|mehl|nuss|nüsse|mandel|walnuss|cashew|erdnuss|pistazie|haselnuss|kern|samen|chia|leinsamen|sesam|honig|sirup|marmelade|konfitüre|nutella|aufstrich|öl|olivenöl|essig|balsamico|sojasauce|senf|ketchup|mayo|passata|pesto|salz|pfeffer|gewürz|curry|zimt|kurkuma|brühe|bohne|linse|erbse|kichererbse|olive|schoko|riegel|snickers|twix|mars|knoppers|hanuta|duplo|keks|cookie|chips|cracker|popcorn|whey|proteinpulver|pizza|suppe|eis/.test(n)) {
+    return 'pantry';
+  }
+  return 'pantry';
+}
+
 function getShoppingItemIcon(rawName) {
   const n = String(rawName || '').toLowerCase();
   // Obst
@@ -7080,13 +7200,21 @@ function openShoppingListModal() {
           <p class="text-[11px] text-zinc-400">${openItems.length} offen · ${doneItems.length} erledigt</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="toggleShoppingGroupByDepartment()" title="Nach Supermarkt-Abteilungen gruppieren"
+            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
+              shoppingGroupByDepartment
+                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                : 'bg-card hover:bg-cardHover border-border text-zinc-400'
+            }">
+            🏪 Abteilungen
+          </button>
           <button type="button" onclick="toggleShoppingImportDrawer()"
-            class="px-3 py-1.5 rounded-xl text-xs font-semibold border transition ${
+            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
               shoppingImportDrawerOpen
                 ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-200'
             }">
-            ${shoppingImportDrawerOpen ? '▲ Füllen' : '+ Aus Plan / Rezepten'}
+            ${shoppingImportDrawerOpen ? '▲ Füllen' : '+ Plan / Rezepte'}
           </button>
           <button type="button" onclick="closeShoppingListModal()" title="Schließen" aria-label="Einkaufsliste schließen"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-semibold">
@@ -7138,29 +7266,51 @@ function openShoppingListModal() {
         ` : ''}
 
         ${list.length > 0 ? `
-          ${openItems.length > 0 ? `
-            <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-              ${openItems.map(it => {
-                const qtyStr = formatShoppingQty(it);
-                const icon = getShoppingItemIcon(it.name);
-                return `
-                  <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-emerald-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
-                    <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
-                      class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 text-[11px] transition z-10">✕</button>
-                    <button type="button" onclick="toggleShoppingItem('${it.id}')"
-                      class="w-full flex-1 flex flex-col items-center justify-center gap-1 pt-2 px-0.5 min-h-0">
-                      <span class="text-2xl leading-none">${icon}</span>
-                      <span class="text-xs font-semibold text-white leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
-                    </button>
-                    <button type="button" onclick="openEditShoppingItemQtyPrompt('${it.id}')" title="Menge / Einheit anpassen"
-                      class="w-full mt-1 py-1 px-1.5 rounded-xl bg-zinc-900/90 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/45 text-[11px] font-semibold text-emerald-400 truncate transition">
-                      ${qtyStr || 'Menge'}
-                    </button>
-                  </div>
-                `;
-              }).join('')}
-            </div>
-          ` : ''}
+          ${openItems.length > 0 ? (() => {
+            const renderOpenTile = (it) => {
+              const qtyStr = formatShoppingQty(it);
+              const icon = getShoppingItemIcon(it.name);
+              return `
+                <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-emerald-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
+                  <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
+                    class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 text-[11px] transition z-10">✕</button>
+                  <button type="button" onclick="toggleShoppingItem('${it.id}')"
+                    class="w-full flex-1 flex flex-col items-center justify-center gap-1 pt-2 px-0.5 min-h-0">
+                    <span class="text-2xl leading-none">${icon}</span>
+                    <span class="text-xs font-semibold text-white leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
+                  </button>
+                  <button type="button" onclick="openEditShoppingItemQtyPrompt('${it.id}')" title="Menge / Einheit anpassen"
+                    class="w-full mt-1 py-1 px-1.5 rounded-xl bg-zinc-900/90 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/45 text-[11px] font-semibold text-emerald-400 truncate transition">
+                    ${qtyStr || 'Menge'}
+                  </button>
+                </div>
+              `;
+            };
+
+            if (!shoppingGroupByDepartment) {
+              return `<div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">${openItems.map(renderOpenTile).join('')}</div>`;
+            }
+
+            return `
+              <div class="space-y-3.5">
+                ${SHOPPING_DEPARTMENTS.map(dept => {
+                  const deptItems = openItems.filter(it => getShoppingDepartment(it.name) === dept.id);
+                  if (!deptItems.length) return '';
+                  return `
+                    <div class="space-y-2" data-shop-dept="${dept.id}">
+                      <div class="flex items-center justify-between px-0.5">
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">${dept.icon} ${dept.label}</span>
+                        <span class="text-[10px] text-zinc-500">${deptItems.length}</span>
+                      </div>
+                      <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                        ${deptItems.map(renderOpenTile).join('')}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            `;
+          })() : ''}
 
           ${doneItems.length > 0 ? `
             <div class="${openItems.length > 0 ? 'pt-3 mt-2 border-t border-border/70' : ''} space-y-2">
