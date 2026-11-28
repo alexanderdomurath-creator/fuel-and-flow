@@ -443,11 +443,187 @@ function getDefaultStrengthActivityId() {
 }
 
 const SPORT_CARDIO_PRESETS = [
-  { id: 'Joggen', label: 'Joggen', met: 9.0, unit: 'km', dists: [3, 5, 7.5, 10] },
-  { id: 'Radfahren', label: 'Radfahren', met: 7.5, unit: 'km', dists: [15, 25, 40, 60] },
-  { id: 'Schwimmen', label: 'Schwimmen', met: 7.0, unit: 'km', dists: [0.5, 1, 1.5, 2] },
-  { id: 'Wandern', label: 'Wandern', met: 5.8, unit: 'km', dists: [5, 8, 12, 16] }
+  { id: 'Joggen', label: 'Joggen', mode: 'distance', met: 9.0, dists: [3, 5, 7.5, 10] },
+  { id: 'Fußball', label: 'Fußball', mode: 'duration', met: 7.5, mins: [45, 60, 90, 120] },
+  { id: 'Radfahren', label: 'Radfahren', mode: 'distance', met: 7.5, dists: [15, 25, 40, 60] },
+  { id: 'Schwimmen', label: 'Schwimmen', mode: 'distance', met: 7.0, dists: [0.5, 1, 1.5, 2] },
+  { id: 'Wandern', label: 'Wandern', mode: 'distance', met: 5.8, dists: [5, 8, 12, 16] },
+  { id: 'Tennis', label: 'Tennis', mode: 'duration', met: 7.0, mins: [45, 60, 90, 120] },
+  { id: 'Basketball', label: 'Basketball', mode: 'duration', met: 7.5, mins: [45, 60, 90] },
+  { id: 'Yoga', label: 'Yoga', mode: 'duration', met: 3.0, mins: [20, 30, 45, 60] }
 ];
+
+function getSportStartConfig() {
+  const raw = state.sportStartConfig && typeof state.sportStartConfig === 'object' ? state.sportStartConfig : null;
+  const activities = raw && Array.isArray(raw.activities)
+    ? [...new Set(raw.activities.map(x => String(x || '').trim()).filter(Boolean))]
+    : ['Joggen', 'Fußball'];
+  const customActivities = raw && Array.isArray(raw.customActivities)
+    ? raw.customActivities.filter(x => x && x.id && x.label)
+    : [];
+  const cfg = {
+    showFitness: raw ? raw.showFitness !== false : true,
+    activities,
+    customActivities
+  };
+  state.sportStartConfig = cfg;
+  return cfg;
+}
+
+function getAllSportStartActivityDefs() {
+  const cfg = getSportStartConfig();
+  const map = new Map();
+  SPORT_CARDIO_PRESETS.forEach(p => map.set(p.id.toLowerCase(), p));
+  cfg.customActivities.forEach(c => {
+    const key = String(c.id || c.label).toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        id: c.id || c.label,
+        label: c.label || c.id,
+        mode: c.mode === 'distance' ? 'distance' : 'duration',
+        met: Number(c.met) || (c.mode === 'distance' ? 7.5 : 6.0),
+        dists: c.mode === 'distance' ? [3, 5, 10, 15] : undefined,
+        mins: c.mode !== 'distance' ? [30, 45, 60, 90] : undefined,
+        custom: true
+      });
+    }
+  });
+  return [...map.values()];
+}
+
+function getSportStartActivityDef(nameOrId) {
+  const target = String(nameOrId || 'Joggen').trim().toLowerCase();
+  const all = getAllSportStartActivityDefs();
+  const found = all.find(a => a.id.toLowerCase() === target || a.label.toLowerCase() === target);
+  if (found) return found;
+  return {
+    id: String(nameOrId || 'Aktivität').trim() || 'Joggen',
+    label: String(nameOrId || 'Aktivität').trim() || 'Joggen',
+    mode: sportKindFromName(nameOrId) === 'cardio' ? 'distance' : 'duration',
+    met: 6.5,
+    dists: [3, 5, 7.5, 10],
+    mins: [30, 45, 60, 90]
+  };
+}
+
+function toggleSportStartFitness() {
+  const cfg = getSportStartConfig();
+  cfg.showFitness = !cfg.showFitness;
+  saveState();
+  render();
+  openSportStartCustomizerModal();
+}
+
+function toggleSportStartActivity(actId) {
+  const cfg = getSportStartConfig();
+  const idx = cfg.activities.findIndex(x => x.toLowerCase() === String(actId || '').toLowerCase());
+  if (idx >= 0) {
+    cfg.activities.splice(idx, 1);
+  } else {
+    cfg.activities.push(actId);
+  }
+  saveState();
+  render();
+  openSportStartCustomizerModal();
+}
+
+function addCustomSportStartActivity(event) {
+  if (event) event.preventDefault();
+  const nameInp = document.getElementById('sport-custom-act-name');
+  const modeSel = document.getElementById('sport-custom-act-mode');
+  const label = String(nameInp?.value || '').trim();
+  if (!label) return;
+  const mode = modeSel && modeSel.value === 'distance' ? 'distance' : 'duration';
+  const cfg = getSportStartConfig();
+  if (!getAllSportStartActivityDefs().some(a => a.label.toLowerCase() === label.toLowerCase())) {
+    cfg.customActivities.push({ id: label, label, mode, met: mode === 'distance' ? 7.5 : 6.5 });
+  }
+  if (!cfg.activities.some(x => x.toLowerCase() === label.toLowerCase())) {
+    cfg.activities.push(label);
+  }
+  saveState();
+  render();
+  openSportStartCustomizerModal();
+  if (typeof showToast === 'function') showToast(`✓ „${label}“ zum Startmenü hinzugefügt`);
+}
+
+function openSportStartCustomizerModal() {
+  const cfg = getSportStartConfig();
+  const all = getAllSportStartActivityDefs();
+  const activeSet = new Set(cfg.activities.map(x => x.toLowerCase()));
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Training starten anpassen</h3>
+          <p class="text-[11px] text-zinc-400">Wähle genau die Sportarten, die oben erscheinen sollen</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <!-- Fitness / Krafttraining Schalter -->
+      <button type="button" onclick="toggleSportStartFitness()"
+        class="w-full flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-2.5 text-left transition ${
+          cfg.showFitness
+            ? 'bg-emerald-500/12 border-emerald-500/40'
+            : 'bg-zinc-900 border-border'
+        }">
+        <div>
+          <div class="text-xs font-semibold text-white">Fitness / Krafttraining</div>
+          <div class="text-[10px] text-zinc-400">Detail-Maske mit Übungen, Sätzen, Gewichten &amp; Vorlagen</div>
+        </div>
+        <span class="px-2 py-0.5 rounded-lg text-[10px] font-bold ${cfg.showFitness ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
+          ${cfg.showFitness ? 'Aktiv' : 'Aus'}
+        </span>
+      </button>
+
+      <!-- Schnellstart-Sportarten -->
+      <div class="space-y-2">
+        <div class="text-xs font-medium text-zinc-300">Schnellstart-Aktivitäten (${cfg.activities.length} gewählt)</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          ${all.map(a => {
+            const on = activeSet.has(a.id.toLowerCase()) || activeSet.has(a.label.toLowerCase());
+            const safe = a.id.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `
+              <button type="button" onclick="toggleSportStartActivity('${safe}')"
+                class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left transition ${
+                  on
+                    ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400'
+                }">
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold truncate">${sportEsc(a.label)}</div>
+                  <div class="text-[10px] ${on ? 'text-emerald-300/80' : 'text-zinc-500'}">${a.mode === 'distance' ? 'km & Zeit/Pace' : 'Dauer (min)'}</div>
+                </div>
+                <span class="text-xs font-bold shrink-0 ${on ? 'text-emerald-400' : 'text-zinc-600'}">${on ? '✓' : '+'}</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+
+      <!-- Eigene Sportart hinzufügen -->
+      <form onsubmit="addCustomSportStartActivity(event)" class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
+        <div class="text-[11px] font-medium text-zinc-300">Eigene Sportart hinzufügen</div>
+        <div class="flex gap-1.5">
+          <input id="sport-custom-act-name" type="text" autocomplete="off" data-lpignore="true" placeholder="z. B. Padel, Bouldern…"
+            class="${SPORT_INPUT} flex-1 text-xs" />
+          <select id="sport-custom-act-mode" class="bg-zinc-950 border border-border rounded-xl px-2 text-[11px] text-zinc-200 focus:outline-none focus:border-emerald-500">
+            <option value="duration">Minuten</option>
+            <option value="distance">km / Pace</option>
+          </select>
+          <button type="submit" class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">+</button>
+        </div>
+      </form>
+
+      <button type="button" onclick="closeModal()"
+        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        Fertig
+      </button>
+    </div>
+  `);
+}
 
 function getOrCreateCardioActivityId(presetName = 'Joggen') {
   if (!Array.isArray(state.sportHabits)) state.sportHabits = [];
@@ -466,33 +642,75 @@ function getOrCreateCardioActivityId(presetName = 'Joggen') {
 
 let cardioQuickPreset = 'Joggen';
 
+function parsePaceStringToMinPerKm(raw) {
+  const s = String(raw || '').trim().replace(',', '.');
+  if (!s) return 0;
+  const colon = s.match(/^(\d{1,2})\s*:\s*(\d{1,2})$/);
+  if (colon) {
+    const m = Number(colon[1]);
+    const sec = Number(colon[2]);
+    if (m >= 0 && sec >= 0 && sec < 60 && (m > 0 || sec > 0)) {
+      return m + sec / 60;
+    }
+    return 0;
+  }
+  const dec = Number(s);
+  return (dec > 0 && dec < 60) ? dec : 0;
+}
+
+function formatMinPerKmInput(minPerKm) {
+  if (!(minPerKm > 0) || !isFinite(minPerKm)) return '';
+  let m = Math.floor(minPerKm);
+  let s = Math.round((minPerKm - m) * 60);
+  if (s === 60) { m++; s = 0; }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function estimateCardioKcal(presetName, durationMin, distanceKm) {
   const weightKg = typeof getLatestWeightKg === 'function' ? getLatestWeightKg() : 74;
-  const p = SPORT_CARDIO_PRESETS.find(x => x.id.toLowerCase() === String(presetName || '').toLowerCase()) || SPORT_CARDIO_PRESETS[0];
+  const def = getSportStartActivityDef(presetName);
   const min = Number(durationMin) || 0;
   const km = Number(distanceKm) || 0;
-  if (p.id === 'Joggen' && km > 0 && min <= 0) {
+  if (def.id === 'Joggen' && km > 0 && min <= 0) {
     return Math.round(km * weightKg * 1.03);
   }
   if (min > 0) {
-    return Math.round(p.met * weightKg * (min / 60));
+    return Math.round((def.met || 6.5) * weightKg * (min / 60));
   }
   if (km > 0) {
-    const estMin = p.id === 'Radfahren' ? km * 2.6 : (p.id === 'Schwimmen' ? km * 30 : km * 12);
-    return Math.round(p.met * weightKg * (estMin / 60));
+    const estMin = def.id === 'Radfahren' ? km * 2.6 : (def.id === 'Schwimmen' ? km * 30 : km * 6);
+    return Math.round((def.met || 7.5) * weightKg * (estMin / 60));
   }
   return 0;
 }
 
-function updateCardioQuickModalPreview() {
-  const dist = Number(String(document.getElementById('cardio-quick-dist')?.value || '').replace(',', '.')) || 0;
-  const dur = Number(String(document.getElementById('cardio-quick-dur')?.value || '').replace(',', '.')) || 0;
+function updateCardioQuickModalPreview(changedField = '') {
+  const distEl = document.getElementById('cardio-quick-dist');
+  const durEl = document.getElementById('cardio-quick-dur');
+  const paceInpEl = document.getElementById('cardio-quick-pace-input');
   const paceEl = document.getElementById('cardio-quick-pace');
   const kcalEl = document.getElementById('cardio-quick-kcal');
+
+  let dist = Number(String(distEl?.value || '').replace(',', '.')) || 0;
+  let dur = Number(String(durEl?.value || '').replace(',', '.')) || 0;
+  let paceMin = parsePaceStringToMinPerKm(paceInpEl?.value || '');
+
+  // Bidirektionale Berechnung: Zeit <-> Pace
+  if (changedField === 'pace' && dist > 0 && paceMin > 0 && durEl) {
+    dur = Math.round(dist * paceMin * 10) / 10;
+    durEl.value = String(dur);
+  } else if ((changedField === 'dist' || changedField === 'dur' || changedField === '') && dist > 0 && dur > 0 && paceInpEl) {
+    paceMin = dur / dist;
+    if (changedField !== 'pace') paceInpEl.value = formatMinPerKmInput(paceMin);
+  } else if (changedField === 'dist' && dist > 0 && dur <= 0 && paceMin > 0 && durEl) {
+    dur = Math.round(dist * paceMin * 10) / 10;
+    durEl.value = String(dur);
+  }
+
   if (paceEl) {
     paceEl.textContent = (dist > 0 && dur > 0)
       ? `${fmtPace(dur / dist)} · Ø ${fmtNum(dist / (dur / 60), 1)} km/h`
-      : '—';
+      : (paceMin > 0 ? `${fmtPace(paceMin)}` : '—');
   }
   if (kcalEl) {
     const kcal = estimateCardioKcal(cardioQuickPreset, dur, dist);
@@ -503,12 +721,161 @@ function updateCardioQuickModalPreview() {
 function setCardioQuickDistance(km) {
   const el = document.getElementById('cardio-quick-dist');
   if (el) el.value = String(km);
-  updateCardioQuickModalPreview();
+  updateCardioQuickModalPreview('dist');
+}
+
+function setCardioQuickDuration(mins) {
+  const el = document.getElementById('cardio-quick-dur');
+  if (el) el.value = String(mins);
+  updateCardioQuickModalPreview('dur');
+}
+
+function haversineKm(lat1, lon1, lat2, lon2) {
+  const R = 6371;
+  const toRad = d => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLon = toRad(lon2 - lon1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Offline-Parser für adidas Running (Runtastic) GPX- und JSON-Exporte
+function parseCardioImportText(text, fileName = '') {
+  const raw = String(text || '').trim();
+  if (!raw) return null;
+
+  // 1) adidas Running JSON-Export (Sport-sessions/*.json)
+  if (raw.startsWith('{') || raw.startsWith('[') || /\.json$/i.test(fileName)) {
+    try {
+      const parsed = JSON.parse(raw);
+      const obj = Array.isArray(parsed) ? parsed[0] : parsed;
+      if (obj && typeof obj === 'object') {
+        const distM = Number(obj.distance ?? obj.distance_in_m ?? 0);
+        const durMs = Number(obj.duration ?? obj.duration_in_ms ?? 0);
+        const distKm = distM > 200 ? Math.round((distM / 1000) * 100) / 100 : Math.round(distM * 100) / 100;
+        const durMin = durMs > 10000 ? Math.round((durMs / 60000) * 10) / 10 : Math.round(durMs * 10) / 10;
+        const startTs = obj.start_time || obj.created_at || obj.date;
+        let dateStr = '';
+        if (typeof startTs === 'number' && startTs > 1000000000) {
+          dateStr = formatDateStr(new Date(startTs > 1e12 ? startTs : startTs * 1000));
+        } else if (typeof startTs === 'string' && /^\d{4}-\d{2}-\d{2}/.test(startTs)) {
+          dateStr = startTs.slice(0, 10);
+        }
+        const hr = Math.round(Number(obj.pulse_avg ?? obj.heart_rate_avg ?? obj.average_heart_rate ?? 0));
+        const elev = Math.round(Number(obj.elevation_gain ?? obj.total_elevation_gain ?? 0));
+        if (distKm > 0 || durMin > 0) {
+          return { distance: distKm, duration: durMin, date: dateStr, hr, elev, source: 'adidas Running JSON' };
+        }
+      }
+    } catch (e) {}
+  }
+
+  // 2) GPX-Export (adidas Running, Garmin, Strava, Komoot)
+  if (raw.includes('<trkpt') || /\.gpx$/i.test(fileName)) {
+    const ptRegex = /<trkpt\b[^>]*lat=["']([^"']+)["'][^>]*lon=["']([^"']+)["'][^>]*>([\s\S]*?)<\/trkpt>/gi;
+    let m;
+    let prevLat = null, prevLon = null, prevEle = null;
+    let totalKm = 0;
+    let totalElev = 0;
+    let firstTimeMs = null, lastTimeMs = null;
+    let hrSum = 0, hrCnt = 0;
+    let ptCount = 0;
+
+    while ((m = ptRegex.exec(raw)) !== null) {
+      const lat = Number(m[1]);
+      const lon = Number(m[2]);
+      const body = m[3] || '';
+      if (!isFinite(lat) || !isFinite(lon)) continue;
+      ptCount++;
+      if (prevLat !== null) {
+        const seg = haversineKm(prevLat, prevLon, lat, lon);
+        if (seg < 2) totalKm += seg;
+      }
+      prevLat = lat;
+      prevLon = lon;
+
+      const eleM = body.match(/<ele>([^<]+)<\/ele>/i);
+      if (eleM) {
+        const ele = Number(eleM[1]);
+        if (isFinite(ele)) {
+          if (prevEle !== null && ele > prevEle && (ele - prevEle) < 50) {
+            totalElev += (ele - prevEle);
+          }
+          prevEle = ele;
+        }
+      }
+
+      const timeM = body.match(/<time>([^<]+)<\/time>/i);
+      if (timeM) {
+        const ts = Date.parse(timeM[1].trim());
+        if (isFinite(ts)) {
+          if (firstTimeMs === null || ts < firstTimeMs) firstTimeMs = ts;
+          if (lastTimeMs === null || ts > lastTimeMs) lastTimeMs = ts;
+        }
+      }
+
+      const hrM = body.match(/<(?:[\w-]+:)?hr>(\d+(?:\.\d+)?)<\/(?:[\w-]+:)?hr>/i);
+      if (hrM) {
+        const hv = Number(hrM[1]);
+        if (hv > 30 && hv < 240) { hrSum += hv; hrCnt++; }
+      }
+    }
+
+    if (ptCount >= 2) {
+      const durMin = (firstTimeMs && lastTimeMs && lastTimeMs > firstTimeMs)
+        ? Math.round(((lastTimeMs - firstTimeMs) / 60000) * 10) / 10
+        : 0;
+      const dateStr = firstTimeMs ? formatDateStr(new Date(firstTimeMs)) : '';
+      return {
+        distance: Math.round(totalKm * 100) / 100,
+        duration: durMin,
+        date: dateStr,
+        hr: hrCnt > 0 ? Math.round(hrSum / hrCnt) : 0,
+        elev: Math.round(totalElev),
+        source: 'GPX'
+      };
+    }
+  }
+
+  return null;
+}
+
+function applyParsedCardioImport(parsed) {
+  if (!parsed) {
+    if (typeof showToast === 'function') showToast('Datei konnte nicht gelesen werden (unterstützt: GPX & adidas Running JSON)');
+    return false;
+  }
+  const distEl = document.getElementById('cardio-quick-dist');
+  const durEl = document.getElementById('cardio-quick-dur');
+  const dateEl = document.getElementById('cardio-quick-date');
+  const hrEl = document.getElementById('cardio-quick-hr');
+  const elevEl = document.getElementById('cardio-quick-elev');
+  if (distEl && parsed.distance > 0) distEl.value = String(parsed.distance);
+  if (durEl && parsed.duration > 0) durEl.value = String(parsed.duration);
+  if (dateEl && parsed.date) dateEl.value = parsed.date;
+  if (hrEl && parsed.hr > 0) hrEl.value = String(parsed.hr);
+  if (elevEl && parsed.elev > 0) elevEl.value = String(parsed.elev);
+  updateCardioQuickModalPreview('dur');
+  if (typeof showToast === 'function') {
+    showToast(`✓ Daten aus ${parsed.source} übernommen (${fmtNum(parsed.distance, 2)} km)`);
+  }
+  return true;
+}
+
+function importAdidasRunningFile(event) {
+  const file = event && event.target && event.target.files && event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const parsed = parseCardioImportText(reader.result, file.name);
+    applyParsedCardioImport(parsed);
+  };
+  reader.readAsText(file);
 }
 
 function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
-  const cleanName = String(presetName || 'Joggen').trim() || 'Joggen';
-  const actId = getOrCreateCardioActivityId(cleanName);
+  const def = getSportStartActivityDef(presetName);
+  const actId = getOrCreateCardioActivityId(def.label);
   const now = Date.now();
   sportPickerState = null;
   viewingExerciseName = null;
@@ -520,9 +887,9 @@ function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
     timerRunning: true,
     timerStartedAt: now,
     elapsedMs: 0,
-    title: cleanName,
+    title: def.label,
     activityId: actId,
-    type: 'cardio',
+    type: def.mode === 'distance' ? 'cardio' : 'other',
     duration: '',
     notes: '',
     exercises: [],
@@ -540,31 +907,42 @@ function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
 
 function saveCardioQuickLog(event) {
   if (event) event.preventDefault();
-  const presetName = cardioQuickPreset || 'Joggen';
-  const titleVal = String(document.getElementById('cardio-quick-title')?.value || presetName).trim() || presetName;
+  const def = getSportStartActivityDef(cardioQuickPreset || 'Joggen');
+  const titleVal = String(document.getElementById('cardio-quick-title')?.value || def.label).trim() || def.label;
   const dateVal = String(document.getElementById('cardio-quick-date')?.value || state.selectedDate || getTodayStr()).trim();
   const distVal = Number(String(document.getElementById('cardio-quick-dist')?.value || '').replace(',', '.')) || 0;
-  const durVal = Number(String(document.getElementById('cardio-quick-dur')?.value || '').replace(',', '.')) || 0;
+  let durVal = Number(String(document.getElementById('cardio-quick-dur')?.value || '').replace(',', '.')) || 0;
+  const paceMin = parsePaceStringToMinPerKm(document.getElementById('cardio-quick-pace-input')?.value || '');
+  if (durVal <= 0 && distVal > 0 && paceMin > 0) {
+    durVal = Math.round(distVal * paceMin * 10) / 10;
+  }
   const hrVal = Number(String(document.getElementById('cardio-quick-hr')?.value || '').replace(',', '.')) || 0;
   const elevVal = Number(String(document.getElementById('cardio-quick-elev')?.value || '').replace(',', '.')) || 0;
   const notesVal = String(document.getElementById('cardio-quick-notes')?.value || '').trim();
 
-  if (!(distVal > 0) && !(durVal > 0)) {
-    if (typeof showToast === 'function') showToast('Bitte mindestens Distanz oder Zeit eingeben.');
+  if (def.mode === 'distance' && !(distVal > 0) && !(durVal > 0)) {
+    if (typeof showToast === 'function') showToast('Bitte mindestens Kilometer oder Zeit/Pace eingeben.');
+    return;
+  }
+  if (def.mode !== 'distance' && !(durVal > 0)) {
+    if (typeof showToast === 'function') showToast('Bitte Dauer in Minuten angeben.');
     return;
   }
 
-  const actId = getOrCreateCardioActivityId(presetName);
+  const actId = getOrCreateCardioActivityId(def.label);
+  const isCardioType = def.mode === 'distance';
   const workout = {
     id: 'wo_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     date: dateVal,
     title: titleVal,
     activityId: actId,
-    type: 'cardio',
+    type: isCardioType ? 'cardio' : 'other',
     duration: Math.round(durVal * 10) / 10,
-    distance: Math.round(distVal * 100) / 100,
-    hr: Math.round(hrVal),
-    elev: Math.round(elevVal),
+    ...(isCardioType ? {
+      distance: Math.round(distVal * 100) / 100,
+      hr: Math.round(hrVal),
+      elev: Math.round(elevVal)
+    } : {}),
     notes: notesVal,
     exercises: []
   };
@@ -586,115 +964,179 @@ function saveCardioQuickLog(event) {
 }
 
 function openCardioQuickLogModal(presetName = 'Joggen') {
-  const matched = SPORT_CARDIO_PRESETS.find(p => p.id.toLowerCase() === String(presetName || '').toLowerCase()) || SPORT_CARDIO_PRESETS[0];
-  cardioQuickPreset = matched.id;
+  const def = getSportStartActivityDef(presetName);
+  cardioQuickPreset = def.id;
 
-  // Letzte ähnliche Ausdauer-Einheit als dezenten Orientierungswert suchen
   const lastSame = [...getWorkouts()]
-    .filter(w => w && w.type === 'cardio' && String(w.title || getActivityName(w.activityId) || '').toLowerCase().includes(matched.id.toLowerCase().slice(0, 4)))
+    .filter(w => w && String(w.title || getActivityName(w.activityId) || '').toLowerCase().includes(def.label.toLowerCase().slice(0, 4)))
     .sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')))[0];
 
-  openModal(`
-    <form onsubmit="saveCardioQuickLog(event)" class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Ausdauer erfassen</h3>
-          <p class="text-[11px] text-zinc-400">Zählt direkt für Wochenziel, Verlauf &amp; Sport-Kalorienbonus</p>
+  if (def.mode !== 'distance') {
+    // Ultra-schlanke Dauer-Maske (z. B. Fußball, Tennis, Yoga)
+    const minsList = Array.isArray(def.mins) && def.mins.length ? def.mins : [45, 60, 90, 120];
+    openModal(`
+      <form onsubmit="saveCardioQuickLog(event)" class="space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-base font-semibold text-white">${sportEsc(def.label)} erfassen</h3>
+            <p class="text-[11px] text-zinc-400">Zählt für Wochenziel, Verlauf &amp; Kalorienbonus</p>
+          </div>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
 
-      <!-- Aktivitäts-Auswahl -->
-      <div class="grid grid-cols-4 gap-1.5">
-        ${SPORT_CARDIO_PRESETS.map(p => `
-          <button type="button" onclick="openCardioQuickLogModal('${p.id}')"
-            class="py-2 px-1.5 rounded-xl text-[11px] font-semibold border transition truncate ${
-              p.id === matched.id
-                ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
-                : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
-            }">${p.label}</button>
-        `).join('')}
-      </div>
-
-      <!-- Schnell-Distanz-Chips -->
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between text-[11px] text-zinc-400">
-          <span>Distanz-Schnellwahl</span>
-          ${lastSame && lastSame.distance > 0 ? `<span class="text-zinc-500">Letztes Mal: ${fmtNum(lastSame.distance, 1)} km${lastSame.duration > 0 ? ` in ${Math.round(lastSame.duration)} min` : ''}</span>` : ''}
-        </div>
         <div class="grid grid-cols-4 gap-1.5">
-          ${matched.dists.map(d => `
-            <button type="button" onclick="setCardioQuickDistance(${d})"
-              class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
-              ${String(d).replace('.', ',')} km
+          ${minsList.map(m => `
+            <button type="button" onclick="setCardioQuickDuration(${m})"
+              class="py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+              ${m} min
             </button>
           `).join('')}
         </div>
+
+        <div class="flex items-end gap-2.5">
+          <div class="flex-1">
+            <label for="cardio-quick-dur" class="text-[11px] text-zinc-400">Dauer (Minuten)</label>
+            <input id="cardio-quick-dur" type="number" inputmode="numeric" min="1" placeholder="${lastSame?.duration ? Math.round(lastSame.duration) : '90'}"
+              oninput="updateCardioQuickModalPreview('dur')"
+              class="${SPORT_INPUT} mt-1 text-lg font-bold" />
+          </div>
+          <div class="rounded-2xl bg-zinc-900/80 border border-border px-3.5 py-2.5 text-right shrink-0">
+            <div class="text-[10px] text-zinc-500">Verbrauch</div>
+            <div id="cardio-quick-kcal" class="text-xs font-bold text-sky-400 mt-0.5">—</div>
+          </div>
+        </div>
+
+        <details class="rounded-2xl bg-zinc-900/50 border border-border px-3 py-2">
+          <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">Optional: Datum, Titel &amp; Notiz</summary>
+          <div class="grid grid-cols-2 gap-2 pt-2.5">
+            <div>
+              <label for="cardio-quick-date" class="text-[10px] text-zinc-500">Datum</label>
+              <input id="cardio-quick-date" type="date" value="${state.selectedDate || getTodayStr()}" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+            <div>
+              <label for="cardio-quick-title" class="text-[10px] text-zinc-500">Titel</label>
+              <input id="cardio-quick-title" type="text" autocomplete="off" data-lpignore="true" value="${sportEsc(def.label)}" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+            <div class="col-span-2">
+              <label for="cardio-quick-notes" class="text-[10px] text-zinc-500">Notiz</label>
+              <input id="cardio-quick-notes" type="text" autocomplete="off" data-lpignore="true" placeholder="z. B. Trainingsspiel / Liga" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+          </div>
+        </details>
+
+        <div class="flex gap-2">
+          <button type="button" onclick="startLiveCardioWorkout('${sportEsc(def.id)}')"
+            class="px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition shrink-0">
+            ⏱ Live
+          </button>
+          <button type="submit"
+            class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+            ✓ ${sportEsc(def.label)} speichern
+          </button>
+        </div>
+      </form>
+    `);
+    return;
+  }
+
+  // Ultra-schlanke Distanz- & Pace-Maske (z. B. Joggen + adidas Running / GPX Import)
+  const distsList = Array.isArray(def.dists) && def.dists.length ? def.dists : [3, 5, 7.5, 10];
+  openModal(`
+    <form onsubmit="saveCardioQuickLog(event)" class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white">${sportEsc(def.label)} erfassen</h3>
+          <p class="text-[11px] text-zinc-400">
+            ${lastSame && lastSame.distance > 0 ? `Letztes Mal: ${fmtNum(lastSame.distance, 1)} km${lastSame.duration > 0 ? ` in ${Math.round(lastSame.duration)} min` : ''}` : 'Kilometer + Zeit oder Pace — fertig'}
+          </p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <label title="Lauf aus adidas Running (.gpx oder .json) importieren"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-sky-300 cursor-pointer transition">
+            adidas / GPX
+            <input type="file" accept=".gpx,.json,.xml,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
+          </label>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        </div>
       </div>
 
-      <!-- Hauptfelder: Distanz & Zeit -->
-      <div class="grid grid-cols-2 gap-2.5">
-        <div>
-          <label for="cardio-quick-dist" class="text-[11px] text-zinc-400">Distanz (km)</label>
-          <input id="cardio-quick-dist" type="number" inputmode="decimal" step="0.01" min="0" placeholder="z. B. 5,0"
-            oninput="updateCardioQuickModalPreview()"
-            class="${SPORT_INPUT} mt-1 text-base font-semibold" />
-        </div>
-        <div>
-          <label for="cardio-quick-dur" class="text-[11px] text-zinc-400">Zeit (Minuten)</label>
-          <input id="cardio-quick-dur" type="number" inputmode="decimal" step="0.5" min="0" placeholder="z. B. 28"
-            oninput="updateCardioQuickModalPreview()"
-            class="${SPORT_INPUT} mt-1 text-base font-semibold" />
-        </div>
+      <!-- Distanz-Schnellwahl -->
+      <div class="grid grid-cols-4 gap-1.5">
+        ${distsList.map(d => `
+          <button type="button" onclick="setCardioQuickDistance(${d})"
+            class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            ${String(d).replace('.', ',')} km
+          </button>
+        `).join('')}
       </div>
 
-      <!-- Live Pace & Kalorien-Schätzung -->
-      <div class="grid grid-cols-2 gap-2">
-        <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2">
-          <div class="text-[10px] text-zinc-500">Pace · Tempo</div>
-          <div id="cardio-quick-pace" class="text-xs font-semibold text-emerald-400 mt-0.5">—</div>
-        </div>
-        <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2">
-          <div class="text-[10px] text-zinc-500">Gesch. Verbrauch</div>
-          <div id="cardio-quick-kcal" class="text-xs font-semibold text-sky-400 mt-0.5">—</div>
-        </div>
-      </div>
-
-      <!-- Optionale Details -->
+      <!-- Schlanke Kernfelder: km · Zeit · Pace (bidirektional) -->
       <div class="grid grid-cols-3 gap-2">
         <div>
-          <label for="cardio-quick-date" class="text-[10px] text-zinc-500">Datum</label>
-          <input id="cardio-quick-date" type="date" value="${state.selectedDate || getTodayStr()}" class="${SPORT_INPUT} mt-1 text-xs" />
+          <label for="cardio-quick-dist" class="text-[11px] text-zinc-400">Distanz (km)</label>
+          <input id="cardio-quick-dist" type="number" inputmode="decimal" step="0.01" min="0" placeholder="5,0"
+            oninput="updateCardioQuickModalPreview('dist')"
+            class="${SPORT_INPUT} mt-1 text-base font-bold text-center" />
         </div>
         <div>
-          <label for="cardio-quick-hr" class="text-[10px] text-zinc-500">Ø Puls</label>
-          <input id="cardio-quick-hr" type="number" inputmode="numeric" min="0" placeholder="optional" class="${SPORT_INPUT} mt-1 text-xs" />
+          <label for="cardio-quick-dur" class="text-[11px] text-zinc-400">Zeit (min)</label>
+          <input id="cardio-quick-dur" type="number" inputmode="decimal" step="0.1" min="0" placeholder="28"
+            oninput="updateCardioQuickModalPreview('dur')"
+            class="${SPORT_INPUT} mt-1 text-base font-bold text-center" />
         </div>
         <div>
-          <label for="cardio-quick-elev" class="text-[10px] text-zinc-500">Höhenm. (m)</label>
-          <input id="cardio-quick-elev" type="number" inputmode="numeric" min="0" placeholder="optional" class="${SPORT_INPUT} mt-1 text-xs" />
+          <label for="cardio-quick-pace-input" class="text-[11px] text-zinc-400">Pace (/km)</label>
+          <input id="cardio-quick-pace-input" type="text" inputmode="text" autocomplete="off" data-lpignore="true" placeholder="5:30"
+            oninput="updateCardioQuickModalPreview('pace')"
+            class="${SPORT_INPUT} mt-1 text-base font-bold text-center" />
         </div>
       </div>
 
-      <div class="grid grid-cols-2 gap-2">
-        <div>
-          <label for="cardio-quick-title" class="text-[10px] text-zinc-500">Titel</label>
-          <input id="cardio-quick-title" type="text" autocomplete="off" data-lpignore="true" value="${matched.label}" class="${SPORT_INPUT} mt-1 text-xs" />
-        </div>
-        <div>
-          <label for="cardio-quick-notes" class="text-[10px] text-zinc-500">Notiz</label>
-          <input id="cardio-quick-notes" type="text" autocomplete="off" data-lpignore="true" placeholder="z. B. lockerer Lauf" class="${SPORT_INPUT} mt-1 text-xs" />
-        </div>
+      <!-- Kompakte Live-Zeile -->
+      <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span id="cardio-quick-pace" class="font-semibold text-emerald-400 truncate">—</span>
+        <span id="cardio-quick-kcal" class="font-semibold text-sky-400 shrink-0">—</span>
       </div>
 
-      <div class="flex gap-2 pt-1">
-        <button type="button" onclick="startLiveCardioWorkout('${matched.id}')"
+      <!-- Optionale Zusatzfelder (eingeklappt für maximale Ruhe) -->
+      <details class="rounded-2xl bg-zinc-900/50 border border-border px-3 py-2">
+        <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">Optional: Datum, Puls, Höhenmeter &amp; Notiz</summary>
+        <div class="space-y-2 pt-2.5">
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="cardio-quick-date" class="text-[10px] text-zinc-500">Datum</label>
+              <input id="cardio-quick-date" type="date" value="${state.selectedDate || getTodayStr()}" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+            <div>
+              <label for="cardio-quick-hr" class="text-[10px] text-zinc-500">Ø Puls</label>
+              <input id="cardio-quick-hr" type="number" inputmode="numeric" min="0" placeholder="—" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+            <div>
+              <label for="cardio-quick-elev" class="text-[10px] text-zinc-500">Höhenm.</label>
+              <input id="cardio-quick-elev" type="number" inputmode="numeric" min="0" placeholder="—" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label for="cardio-quick-title" class="text-[10px] text-zinc-500">Titel</label>
+              <input id="cardio-quick-title" type="text" autocomplete="off" data-lpignore="true" value="${sportEsc(def.label)}" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+            <div>
+              <label for="cardio-quick-notes" class="text-[10px] text-zinc-500">Notiz</label>
+              <input id="cardio-quick-notes" type="text" autocomplete="off" data-lpignore="true" placeholder="z. B. lockerer Lauf" class="${SPORT_INPUT} mt-1 text-xs" />
+            </div>
+          </div>
+        </div>
+      </details>
+
+      <div class="flex gap-2">
+        <button type="button" onclick="startLiveCardioWorkout('${sportEsc(def.id)}')"
           class="px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition shrink-0">
-          ⏱ Live-Timer
+          ⏱ Live
         </button>
         <button type="submit"
           class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
-          ✓ ${matched.label} speichern
+          ✓ ${sportEsc(def.label)} speichern
         </button>
       </div>
     </form>
@@ -1896,11 +2338,15 @@ function renderSportTab() {
     <!-- Training starten & Vorlagen -->
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
-          <h2 class="text-sm font-semibold text-white">Training starten</h2>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-sm font-semibold text-white truncate">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
-        <div class="flex items-center gap-1.5">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
+            class="h-9 px-2.5 flex items-center gap-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition">
+            ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span class="hidden sm:inline">Anpassen</span>
+          </button>
           <button onclick="openSportVoiceDictationModal(true)" title="Neues Training per Sprache diktieren" aria-label="Training diktieren"
             class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
             ${ICON_MIC}<span>Diktieren</span>
@@ -1909,27 +2355,35 @@ function renderSportTab() {
             class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
             ${ICON_UPLOAD}<span>CSV</span>
           </button>
-          <button onclick="openWorkoutModal()" title="Freie Einheit starten" aria-label="Neue Einheit"
-            class="h-9 px-3 flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
-            ${ICON_PLUS}<span>Neu</span>
-          </button>
-        </div>
-      </div>
-
-      <!-- Schnellstart Ausdauer (Joggen, Radfahren, Schwimmen, Wandern) -->
-      <div class="space-y-1.5">
-        <div class="text-[11px] text-zinc-400">Ausdauer &amp; Cardio direkt erfassen</div>
-        <div class="grid grid-cols-4 gap-1.5">
-          ${SPORT_CARDIO_PRESETS.map(p => `
-            <button type="button" onclick="openCardioQuickLogModal('${p.id}')"
-              class="py-2 px-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-emerald-500/40 text-xs font-medium text-zinc-200 hover:text-white transition truncate text-center">
-              ${p.label}
+          ${getSportStartConfig().showFitness ? `
+            <button onclick="openWorkoutModal()" title="Fitness / Krafttraining starten" aria-label="Fitness starten"
+              class="h-9 px-3 flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+              ${ICON_PLUS}<span>Fitness</span>
             </button>
-          `).join('')}
+          ` : ''}
         </div>
       </div>
 
-      ${templates.length > 0 ? `
+      ${getSportStartConfig().activities.length > 0 ? `
+        <div class="grid ${getSportStartConfig().activities.length === 1 ? 'grid-cols-1' : (getSportStartConfig().activities.length === 2 ? 'grid-cols-2' : (getSportStartConfig().activities.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'))} gap-1.5">
+          ${getSportStartConfig().activities.map(actId => {
+            const def = getSportStartActivityDef(actId);
+            const safe = def.id.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `
+              <button type="button" onclick="openCardioQuickLogModal('${safe}')"
+                class="py-2 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-emerald-500/40 text-left transition flex items-center justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
+                  <div class="text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Zeit / Pace' : 'Minuten loggen'}</div>
+                </div>
+                <span class="text-emerald-400 text-xs font-bold shrink-0">+</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+
+      ${getSportStartConfig().showFitness && templates.length > 0 ? `
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <span class="text-[11px] text-zinc-400">Auf Basis bisheriger Einheiten (vorbefüllt)</span>

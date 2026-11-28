@@ -785,6 +785,7 @@ function buildInitialState() {
     exerciseMeta: {},
     waterGoalMl: 2500,
     sportWeeklyGoal: 3,
+    sportStartConfig: { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] },
     foodTabConfig: { showPlan: false },
     reminderConfig: {
       enabled: false,
@@ -838,6 +839,15 @@ let state = (() => {
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
+        parsed.sportStartConfig = (parsed.sportStartConfig && typeof parsed.sportStartConfig === 'object')
+          ? {
+              showFitness: parsed.sportStartConfig.showFitness !== false,
+              activities: Array.isArray(parsed.sportStartConfig.activities)
+                ? [...new Set(parsed.sportStartConfig.activities.map(x => String(x || '').trim()).filter(Boolean))]
+                : ['Joggen', 'Fußball'],
+              customActivities: Array.isArray(parsed.sportStartConfig.customActivities) ? parsed.sportStartConfig.customActivities : []
+            }
+          : { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] };
         parsed.foodTabConfig = (parsed.foodTabConfig && typeof parsed.foodTabConfig === 'object')
           ? { showPlan: parsed.foodTabConfig.showPlan === true }
           : { showPlan: false };
@@ -974,6 +984,15 @@ function normalizeLoadedState(obj) {
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
+  obj.sportStartConfig = (obj.sportStartConfig && typeof obj.sportStartConfig === 'object')
+    ? {
+        showFitness: obj.sportStartConfig.showFitness !== false,
+        activities: Array.isArray(obj.sportStartConfig.activities)
+          ? [...new Set(obj.sportStartConfig.activities.map(x => String(x || '').trim()).filter(Boolean))]
+          : ['Joggen', 'Fußball'],
+        customActivities: Array.isArray(obj.sportStartConfig.customActivities) ? obj.sportStartConfig.customActivities : []
+      }
+    : { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] };
   obj.foodTabConfig = (obj.foodTabConfig && typeof obj.foodTabConfig === 'object')
     ? { showPlan: obj.foodTabConfig.showPlan === true }
     : { showPlan: false };
@@ -5302,6 +5321,9 @@ function getSportActivityKcal(sportName, weightKg) {
   // Durchschnittswerte für ca. 60 Min. Training (Mann, 1,75 m, gewichtsabhängig nach MET)
   if (name.includes('jogg') || name.includes('lauf') || name.includes('run')) {
     return Math.round(8.5 * weightKg); // ~630 kcal bei 74 kg
+  }
+  if (name.includes('fußball') || name.includes('fussball') || name.includes('soccer') || name.includes('football')) {
+    return Math.round(7.5 * weightKg); // ~555 kcal bei 74 kg
   }
   if (name.includes('gym') || name.includes('kraft') || name.includes('weight') || name.includes('fitness')) {
     return Math.round(5.0 * weightKg); // ~370 kcal bei 74 kg
