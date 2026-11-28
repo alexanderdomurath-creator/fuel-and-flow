@@ -79,12 +79,15 @@
     .anatomy-muscle-idle { fill: #252530; stroke: #3f3f4c; stroke-width: 0.85; }
     html.light .anatomy-body-base { fill: #e4e4e7; stroke: #a1a1aa; }
     html.light .anatomy-muscle-idle { fill: #d4d4d8; stroke: #a1a1aa; }
+    .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+    .no-scrollbar::-webkit-scrollbar { display: none; }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-emerald-500/30">
 
-  <!-- Header -->
-  <header class="sticky top-0 z-30 bg-bg/90 backdrop-blur-md border-b border-border px-4 py-2.5">
+  <!-- Sticky Top Chrome: Header + SAP Fiori Anchor Bar -->
+  <div id="app-top-chrome" class="sticky top-0 z-30">
+  <header class="bg-bg/90 backdrop-blur-md border-b border-border px-4 py-2.5">
     <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
         <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/70 transition">
@@ -123,6 +126,9 @@
       </div>
     </div>
   </header>
+  <!-- SAP Fiori Ankerleiste (dynamisch pro Tab) -->
+  <nav id="fiori-anchor-bar" aria-label="Abschnittsnavigation" class="hidden bg-bg/95 backdrop-blur-md border-b border-border"></nav>
+  </div>
 
   <!-- Main Container -->
   <main id="app-content" class="max-w-3xl mx-auto px-4 pt-4 space-y-5"></main>
@@ -184,8 +190,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=20261128-40"></script>
-  <script src="sport.js?v=20261128-40"></script>
+  <script src="app.js?v=20261128-41"></script>
+  <script src="sport.js?v=20261128-41"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

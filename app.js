@@ -4068,7 +4068,7 @@ function renderWeeklyRecapCard() {
     : (r.hasRoutines ? `${r.routinePct} % Routinen` : `${r.waterHitDays}/7 Ziel`);
 
   return `
-    <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-recap" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold truncate">Wochen-Rückblick</h2>
@@ -5010,7 +5010,7 @@ function renderCalorieMacroHistoryCard() {
   const avgFPct = avgMSum > 0 ? Math.max(0, 100 - avgPPct - avgCPct) : 0;
 
   return `
-    <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Kalorien- &amp; Makro-Verlauf</h2>
@@ -5085,6 +5085,177 @@ function renderCalorieMacroHistoryCard() {
   `;
 }
 
+// ---------- SAP FIORI ANKERLEISTE (STICKY ANCHOR BAR) ----------
+let fioriActiveAnchorId = '';
+let fioriScrollLockUntil = 0;
+let fioriScrollRaf = null;
+let fioriScrollBound = false;
+
+function getFioriAnchorsForCurrentView() {
+  // In Vollbild-Unteransichten (Editor, Detailseiten, Live-Training) Ankerleiste ausblenden
+  if (editingRecipe || viewingRecipeId) return [];
+  if (currentTab === 'sport') {
+    if ((typeof sportLiveOpen !== 'undefined' && sportLiveOpen) || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName)) {
+      return [];
+    }
+    return [
+      { id: 'sec-sport-start', label: 'Start' },
+      { id: 'sec-sport-goal', label: 'Wochenziel' },
+      { id: 'sec-sport-kpi', label: 'Leistungen' },
+      { id: 'sec-sport-exercises', label: 'Übungen' },
+      { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
+      { id: 'sec-sport-progress', label: 'Fortschritt' },
+      { id: 'sec-sport-history', label: 'Verlauf' }
+    ];
+  }
+  if (currentTab === 'dashboard') {
+    if (dashboardSection === 'koerper') {
+      return [
+        { id: 'sec-dash-body', label: 'Körperwerte' },
+        { id: 'sec-dash-body-chart', label: 'Verlauf' }
+      ];
+    }
+    return [
+      { id: 'sec-dash-bilanz', label: 'Bilanz' },
+      { id: 'sec-dash-water', label: 'Wasser' },
+      { id: 'sec-dash-history', label: 'Verlauf' },
+      { id: 'sec-dash-habits', label: 'Schnell-Check' },
+      { id: 'sec-dash-recap', label: 'Rückblick' }
+    ];
+  }
+  if (currentTab === 'food') {
+    return [
+      { id: 'sec-food-actions', label: 'Aktionen' },
+      { id: 'sec-food-snacks', label: 'Snacks' },
+      { id: 'sec-food-recipes', label: 'Rezepte' }
+    ];
+  }
+  if (currentTab === 'habits') {
+    return [
+      { id: 'sec-heatmap', label: 'Heatmap' },
+      { id: 'sec-routines', label: 'Routinen' },
+      { id: 'sec-insights', label: 'Insights' },
+      { id: 'sec-konsum', label: 'Konsum' }
+    ];
+  }
+  return [];
+}
+
+function setFioriAnchorVisualState(activeId) {
+  const bar = document.getElementById('fiori-anchor-bar');
+  if (!bar) return;
+  fioriActiveAnchorId = activeId || '';
+  const btns = bar.querySelectorAll ? bar.querySelectorAll('[data-anchor-id]') : [];
+  btns.forEach(btn => {
+    const isActive = btn.dataset && btn.dataset.anchorId === fioriActiveAnchorId;
+    btn.setAttribute('aria-current', isActive ? 'true' : 'false');
+    btn.className = `relative shrink-0 px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition ${
+      isActive
+        ? 'border-emerald-400 text-emerald-400'
+        : 'border-transparent text-zinc-400 hover:text-zinc-200'
+    }`;
+    if (isActive && typeof btn.scrollIntoView === 'function') {
+      try {
+        btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+      } catch (e) {}
+    }
+  });
+}
+
+function scrollToFioriAnchor(sectionId) {
+  if (!sectionId) return;
+  fioriScrollLockUntil = Date.now() + 650;
+  setFioriAnchorVisualState(sectionId);
+  const el = document.getElementById(sectionId);
+  if (!el) return;
+  const chrome = document.getElementById('app-top-chrome');
+  const offset = (chrome && typeof chrome.getBoundingClientRect === 'function' ? chrome.getBoundingClientRect().height : 96) + 10;
+  if (typeof el.getBoundingClientRect === 'function' && typeof window.scrollTo === 'function') {
+    const top = el.getBoundingClientRect().top + (window.scrollY || window.pageYOffset || 0) - offset;
+    window.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+  } else if (typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function syncFioriAnchorOnScroll() {
+  if (Date.now() < fioriScrollLockUntil) return;
+  const bar = document.getElementById('fiori-anchor-bar');
+  if (!bar || bar.classList.contains('hidden')) return;
+  const anchors = getFioriAnchorsForCurrentView();
+  if (anchors.length < 2) return;
+  const chrome = document.getElementById('app-top-chrome');
+  const threshold = (chrome && typeof chrome.getBoundingClientRect === 'function' ? chrome.getBoundingClientRect().height : 96) + 28;
+
+  let current = anchors[0].id;
+  for (let i = 0; i < anchors.length; i++) {
+    const el = document.getElementById(anchors[i].id);
+    if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+    const rect = el.getBoundingClientRect();
+    if (rect.top <= threshold) {
+      current = anchors[i].id;
+    }
+  }
+  if (current && current !== fioriActiveAnchorId) {
+    setFioriAnchorVisualState(current);
+  }
+}
+
+function bindFioriAnchorScrollSpy() {
+  if (fioriScrollBound || typeof window === 'undefined' || !window.addEventListener) return;
+  fioriScrollBound = true;
+  window.addEventListener('scroll', () => {
+    if (fioriScrollRaf) return;
+    const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 60);
+    fioriScrollRaf = schedule(() => {
+      fioriScrollRaf = null;
+      syncFioriAnchorOnScroll();
+    });
+  }, { passive: true });
+}
+
+function updateFioriAnchorBar() {
+  bindFioriAnchorScrollSpy();
+  const bar = document.getElementById('fiori-anchor-bar');
+  if (!bar) return;
+  const container = document.getElementById('app-content');
+  const rawHtml = container ? String(container.innerHTML || '') : '';
+  const candidates = getFioriAnchorsForCurrentView();
+  const visible = candidates.filter(a => Boolean(document.getElementById(a.id) || rawHtml.includes(`id="${a.id}"`)));
+
+  if (visible.length < 2) {
+    bar.classList.add('hidden');
+    bar.innerHTML = '';
+    fioriActiveAnchorId = '';
+    return;
+  }
+
+  const activeId = visible.some(a => a.id === fioriActiveAnchorId) ? fioriActiveAnchorId : visible[0].id;
+  fioriActiveAnchorId = activeId;
+  bar.classList.remove('hidden');
+  bar.innerHTML = `
+    <div class="max-w-3xl mx-auto px-3 flex items-center gap-0.5 overflow-x-auto no-scrollbar" role="tablist">
+      ${visible.map(a => {
+        const isActive = a.id === activeId;
+        return `
+          <button type="button" role="tab" data-anchor-id="${a.id}" aria-current="${isActive ? 'true' : 'false'}"
+            onclick="scrollToFioriAnchor('${a.id}')"
+            class="relative shrink-0 px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition ${
+              isActive
+                ? 'border-emerald-400 text-emerald-400'
+                : 'border-transparent text-zinc-400 hover:text-zinc-200'
+            }">
+            ${escapeHtmlAttr(a.label)}
+          </button>
+        `;
+      }).join('')}
+    </div>
+  `;
+  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
+    applyI18nToSubtree(bar, false);
+  }
+}
+
 // ---------- RENDERING ----------
 function render() {
   const backBtn = document.getElementById('back-btn');
@@ -5112,6 +5283,7 @@ function render() {
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
   }
+  updateFioriAnchorBar();
   if (typeof updateReminderBellBadge === 'function') {
     updateReminderBellBadge();
   }
@@ -5551,7 +5723,7 @@ function renderWaterWidgetHtml(log) {
   const reached = waterMl >= goalMl;
 
   return `
-    <section class="bg-card border ${reached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-water" class="bg-card border ${reached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
           <div class="flex items-center gap-1.5">
@@ -5745,7 +5917,7 @@ function renderDashboard() {
   });
 
   const quickHabitsHtml = quickBtns.length > 0 ? `
-    <section class="bg-card border border-border rounded-2xl px-3.5 py-3 space-y-2.5">
+    <section id="sec-dash-habits" class="bg-card border border-border rounded-2xl px-3.5 py-3 space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
           <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Check</span>
@@ -5784,7 +5956,7 @@ function renderDashboard() {
 
   const bilanzSectionHtml = `
     <!-- Calories & Macros Card -->
-    <section class="bg-card border ${isOverKcal ? 'border-rose-500/40' : 'border-border'} rounded-3xl p-4 space-y-4">
+    <section id="sec-dash-bilanz" class="bg-card border ${isOverKcal ? 'border-rose-500/40' : 'border-border'} rounded-3xl p-4 space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
@@ -5880,7 +6052,7 @@ function renderDashboard() {
 
   const koerperSectionHtml = `
     <!-- Gewicht & Körperwerte -->
-    <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-body" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Gewicht &amp; Körperwerte</h2>
@@ -5925,7 +6097,7 @@ function renderDashboard() {
         </div>
       </div>
 
-      ${renderWeightCalorieChart()}
+      <div id="sec-dash-body-chart">${renderWeightCalorieChart()}</div>
     </section>
   `;
 
@@ -7547,7 +7719,7 @@ function renderRecipesTab() {
   }
 
   return `
-    <div class="space-y-3">
+    <div id="sec-food-recipes" class="space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
           <h2 class="text-base font-semibold text-white">Meine Rezepte</h2>
@@ -7851,7 +8023,7 @@ function deleteSnackById(snackId) {
 function renderSnacksSection() {
   const snacks = ensureSnacksArray();
   return `
-    <section class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
+    <section id="sec-food-snacks" class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
           <h2 class="text-base font-semibold text-white">Schnelle Snacks</h2>
@@ -10001,7 +10173,7 @@ function renderFoodTab() {
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
   const foodCfg = getFoodTabConfig();
   return `
-    <div class="flex items-center gap-2">
+    <div id="sec-food-actions" class="flex items-center gap-2">
       <button onclick="openAiMealModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
         ${uiIcon('sparkles')}<span class="truncate">KI-Analyse</span>
       </button>
