@@ -4275,43 +4275,90 @@ function renderDashboard() {
     </section>
   ` : '';
 
+  const eatenKcal = Math.round(totals.kcal);
+  const kcalDiff = eatenKcal - effectiveCalorieGoal;
+  const isOverKcal = kcalDiff > 0;
+  const rawKcalPct = effectiveCalorieGoal > 0 ? Math.round((eatenKcal / effectiveCalorieGoal) * 100) : 0;
+  // Skala mit sichtbarer Bedarf-Grenze (bei 85% im Normalbereich, skaliert dynamisch bei starkem Überschuss)
+  const barScaleMax = Math.max(effectiveCalorieGoal / 0.85, eatenKcal, 1);
+  const goalMarkerPct = Math.max(30, Math.min(85, Math.round((effectiveCalorieGoal / barScaleMax) * 100)));
+  const totalFillPct = Math.min(100, Math.round((eatenKcal / barScaleMax) * 100));
+  const normalFillPct = isOverKcal ? goalMarkerPct : totalFillPct;
+  const overFillPct = isOverKcal ? Math.max(2, totalFillPct - goalMarkerPct) : 0;
+  const kcalStatusBadge = isOverKcal
+    ? `<span class="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 text-[11px] font-semibold">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</span>`
+    : (kcalDiff === 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold">✓ Bedarf erreicht</span>`
+      : `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span>`);
+
+  const pBarPct = Math.min(100, Math.round((totals.p / Math.max(1, state.proteinGoal || 150)) * 100));
+  const cBarPct = Math.min(100, Math.round((totals.c / Math.max(1, state.carbsGoal || 250)) * 100));
+  const fBarPct = Math.min(100, Math.round((totals.f / Math.max(1, state.fatGoal || 70)) * 100));
+
   const bilanzSectionHtml = `
     <!-- Calories & Macros Card -->
-    <section class="bg-card border border-border rounded-3xl p-4 space-y-4">
-      <div class="flex items-start justify-between">
-        <div>
-          <div class="flex items-center gap-1.5">
+    <section class="bg-card border ${isOverKcal ? 'border-rose-500/40' : 'border-border'} rounded-3xl p-4 space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
             <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Tagesbilanz</h2>
             ${renderInfoBtn('openCalorieInfoModal()', 'Berechnung des Tagesbedarfs anzeigen')}
+            ${kcalStatusBadge}
           </div>
-          <div class="mt-1 flex items-baseline gap-2">
-            <span class="text-2xl font-bold text-white">${Math.round(totals.kcal)}</span>
-            <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal} kcal</span>
+          <div class="mt-1.5 flex items-baseline gap-2">
+            <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
+            <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf</span>
           </div>
         </div>
-        <div class="flex gap-1.5">
+        <div class="flex gap-1.5 shrink-0">
           <button onclick="openQuickLogModal()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
             + Mahlzeit
           </button>
         </div>
       </div>
 
-      <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden">
-        <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all" style="width:${kcalPct}%"></div>
+      <!-- Fortschrittsbalken mit sichtbarer Bedarf-Grenze & Überschuss-Zone -->
+      <div class="space-y-1.5">
+        <div class="relative h-3.5 flex items-center">
+          <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden flex">
+            <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300" style="width:${normalFillPct}%"></div>
+            ${isOverKcal ? `<div class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300" style="width:${overFillPct}%"></div>` : ''}
+          </div>
+          <!-- Markierung der exakten Bedarf-Grenze -->
+          <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-zinc-200 dark:bg-white rounded-full shadow-[0_0_6px_rgba(255,255,255,0.65)]"
+            style="left:${goalMarkerPct}%" title="Tagesbedarf: ${effectiveCalorieGoal} kcal"></div>
+        </div>
+        <div class="flex items-center justify-between text-[11px]">
+          <span class="${isOverKcal ? 'text-rose-400 font-semibold' : 'text-zinc-400'}">
+            ${rawKcalPct} % ${isOverKcal ? 'vom Bedarf (überschritten)' : 'vom Bedarf'}
+          </span>
+          <span class="text-zinc-400">
+            Grenze: <strong class="text-zinc-200">${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</strong>
+          </span>
+        </div>
       </div>
 
       <div class="grid grid-cols-3 gap-2.5 pt-1">
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
           <div class="text-[11px] text-zinc-400">Protein</div>
-          <div class="text-sm font-semibold text-sky-400 mt-0.5">${Math.round(totals.p)}g <span class="text-[11px] text-zinc-500">/ ${state.proteinGoal}g</span></div>
+          <div class="text-sm font-semibold text-sky-400">${Math.round(totals.p)}g <span class="text-[11px] text-zinc-500">/ ${state.proteinGoal}g</span></div>
+          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${totals.p >= state.proteinGoal ? 'bg-emerald-400' : 'bg-sky-400'}" style="width:${pBarPct}%"></div>
+          </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
           <div class="text-[11px] text-zinc-400">Carbs</div>
-          <div class="text-sm font-semibold text-amber-400 mt-0.5">${Math.round(totals.c)}g <span class="text-[11px] text-zinc-500">/ ${state.carbsGoal}g</span></div>
+          <div class="text-sm font-semibold text-amber-400">${Math.round(totals.c)}g <span class="text-[11px] text-zinc-500">/ ${state.carbsGoal}g</span></div>
+          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${totals.c > state.carbsGoal ? 'bg-rose-400' : 'bg-amber-400'}" style="width:${cBarPct}%"></div>
+          </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
           <div class="text-[11px] text-zinc-400">Fett</div>
-          <div class="text-sm font-semibold text-rose-400 mt-0.5">${Math.round(totals.f)}g <span class="text-[11px] text-zinc-500">/ ${state.fatGoal}g</span></div>
+          <div class="text-sm font-semibold text-rose-400">${Math.round(totals.f)}g <span class="text-[11px] text-zinc-500">/ ${state.fatGoal}g</span></div>
+          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${totals.f > state.fatGoal ? 'bg-rose-500' : 'bg-rose-400/80'}" style="width:${fBarPct}%"></div>
+          </div>
         </div>
       </div>
 
