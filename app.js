@@ -784,6 +784,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
+    userProfile: { sex: 'male', heightCm: 175, age: 36, activityFactor: 1.35 },
     sportWeeklyGoal: 3,
     sportStartConfig: { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] },
     foodTabConfig: { showPlan: false },
@@ -838,6 +839,7 @@ let state = (() => {
         parsed.shoppingHistory = Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [];
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
+        parsed.userProfile = normalizeUserProfile(parsed.userProfile);
         parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
         parsed.sportStartConfig = (parsed.sportStartConfig && typeof parsed.sportStartConfig === 'object')
           ? {
@@ -983,6 +985,7 @@ function normalizeLoadedState(obj) {
   obj.shoppingHistory = Array.isArray(obj.shoppingHistory) ? obj.shoppingHistory : [];
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
+  obj.userProfile = normalizeUserProfile(obj.userProfile);
   obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
   obj.sportStartConfig = (obj.sportStartConfig && typeof obj.sportStartConfig === 'object')
     ? {
@@ -5308,7 +5311,37 @@ function render() {
   }
 }
 
-// ---------- DYNAMISCHES KALORIENZIEL ----------
+// ---------- DYNAMISCHES KALORIENZIEL & PROFIL ----------
+const ACTIVITY_FACTOR_PRESETS = [
+  { factor: 1.25, label: 'Sitzend', desc: 'Wenig Alltagsbewegung' },
+  { factor: 1.35, label: 'Büro / Remote', desc: 'Überwiegend sitzend' },
+  { factor: 1.5, label: 'Aktiv', desc: 'Viel zu Fuß / stehend' },
+  { factor: 1.7, label: 'Sehr aktiv', desc: 'Körperliche Arbeit' }
+];
+
+function normalizeUserProfile(raw) {
+  const src = raw && typeof raw === 'object' ? raw : {};
+  const sex = src.sex === 'female' ? 'female' : 'male';
+  const heightCm = Math.max(120, Math.min(230, Math.round(Number(src.heightCm) || 175)));
+  const age = Math.max(14, Math.min(100, Math.round(Number(src.age) || 36)));
+  const rawAct = Number(src.activityFactor);
+  const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2)
+    ? Math.round(rawAct * 100) / 100
+    : 1.35;
+  return { sex, heightCm, age, activityFactor };
+}
+
+function getUserProfile() {
+  state.userProfile = normalizeUserProfile(state.userProfile);
+  return state.userProfile;
+}
+
+function getActivityFactorLabel(factor) {
+  const f = Number(factor) || 1.35;
+  const hit = ACTIVITY_FACTOR_PRESETS.find(p => Math.abs(p.factor - f) < 0.03);
+  return hit ? hit.label : `Faktor ${String(f).replace('.', ',')}`;
+}
+
 function getLatestWeightKg() {
   if (!Array.isArray(state.weightHistory) || state.weightHistory.length === 0) return 74.0;
   const sorted = [...state.weightHistory].sort((a, b) => a.date.localeCompare(b.date));
@@ -5318,27 +5351,31 @@ function getLatestWeightKg() {
 
 function getSportActivityKcal(sportName, weightKg) {
   const name = String(sportName || '').toLowerCase();
-  // Durchschnittswerte für ca. 60 Min. Training (Mann, 1,75 m, gewichtsabhängig nach MET)
+  // Durchschnittswerte für ca. 60 Min. Training (gewichtsabhängig nach MET)
   if (name.includes('jogg') || name.includes('lauf') || name.includes('run')) {
-    return Math.round(8.5 * weightKg); // ~630 kcal bei 74 kg
+    return Math.round(8.5 * weightKg);
   }
   if (name.includes('fußball') || name.includes('fussball') || name.includes('soccer') || name.includes('football')) {
-    return Math.round(7.5 * weightKg); // ~555 kcal bei 74 kg
+    return Math.round(7.5 * weightKg);
   }
   if (name.includes('gym') || name.includes('kraft') || name.includes('weight') || name.includes('fitness')) {
-    return Math.round(5.0 * weightKg); // ~370 kcal bei 74 kg
+    return Math.round(5.0 * weightKg);
   }
-  return Math.round(6.0 * weightKg);   // ~445 kcal bei 74 kg für sonstige Aktivitäten
+  return Math.round(6.0 * weightKg);
 }
 
 function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const weightKg = getLatestWeightKg();
-  const heightCm = 175;
-  const age = 36;
+  const prof = getUserProfile();
+  const heightCm = prof.heightCm;
+  const age = prof.age;
+  const sex = prof.sex;
+  const activityFactor = prof.activityFactor;
 
-  // Mifflin-St Jeor Grundumsatz (Mann) + Alltagsfaktor 1,35 (Remote/Büro ohne Sport)
-  const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + 5;
-  const baseTdee = Math.round(bmr * 1.35);
+  // Mifflin-St Jeor Grundumsatz (Mann: +5, Frau: -161) × individueller Alltagsfaktor
+  const sexOffset = sex === 'female' ? -161 : 5;
+  const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
+  const baseTdee = Math.round(bmr * activityFactor);
 
   const log = state.logs[dateStr];
   const doneIds = Array.isArray(log?.sportDone) ? log.sportDone : [];
@@ -5357,7 +5394,8 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
     bmr: Math.round(bmr),
     heightCm,
     age,
-    activityFactor: 1.35,
+    sex,
+    activityFactor,
     baseTdee,
     sportBonus,
     sportDetails: doneIds.map(id => {
@@ -5372,6 +5410,7 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
 
 function openCalorieInfoModal() {
   const t = getDynamicCalorieTarget(state.selectedDate);
+  const sexFormula = t.sex === 'female' ? '− 161' : '+ 5';
   const sportRows = t.sportDetails.length
     ? t.sportDetails.map(s => `
         <div class="flex items-center justify-between text-xs py-1">
@@ -5397,7 +5436,7 @@ function openCalorieInfoModal() {
         <div class="flex items-center justify-between text-xs py-1">
           <div>
             <div class="text-zinc-200 font-medium">Grundumsatz (BMR)</div>
-            <div class="text-[10px] text-zinc-500">Mifflin-St Jeor: 10×${t.weightKg.toFixed(1)}kg + 6,25×${t.heightCm}cm − 5×${t.age} + 5</div>
+            <div class="text-[10px] text-zinc-500">Mifflin-St Jeor: 10×${t.weightKg.toFixed(1)}kg + 6,25×${t.heightCm}cm − 5×${t.age} ${sexFormula}</div>
           </div>
           <span class="font-semibold text-white shrink-0">${t.bmr} kcal</span>
         </div>
@@ -5405,7 +5444,7 @@ function openCalorieInfoModal() {
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
           <div>
             <div class="text-zinc-200 font-medium">Alltagsbedarf (Basis)</div>
-            <div class="text-[10px] text-zinc-500">Grundumsatz × ${String(t.activityFactor).replace('.', ',')} (Büro / Alltag ohne Sport)</div>
+            <div class="text-[10px] text-zinc-500">Grundumsatz × ${String(t.activityFactor).replace('.', ',')} (${getActivityFactorLabel(t.activityFactor)})</div>
           </div>
           <span class="font-semibold text-sky-300 shrink-0">${t.baseTdee} kcal</span>
         </div>
@@ -5431,9 +5470,14 @@ function openCalorieInfoModal() {
         Dein Gewicht (${t.weightKg.toFixed(1)} kg) wird automatisch aus dem letzten Messwert übernommen. Abgehakte Sport-Einheiten addieren ihren geschätzten Kalorienverbrauch automatisch oben drauf.
       </p>
 
-      <button onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-        Verstanden
-      </button>
+      <div class="flex gap-2">
+        <button type="button" onclick="openGoalModal()" class="flex-1 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
+          Profil &amp; Ziele anpassen
+        </button>
+        <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          OK
+        </button>
+      </div>
     </div>
   `);
 }
@@ -5992,6 +6036,10 @@ function renderDashboard() {
           </div>
         </div>
         <div class="flex gap-1.5 shrink-0">
+          <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
+            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
+            ${uiIcon('sliders', 'w-3.5 h-3.5')}
+          </button>
           <button onclick="openQuickLogModal()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
             + Mahlzeit
           </button>
@@ -11546,47 +11594,239 @@ function saveBulkWeights() {
   render();
 }
 
+let goalModalSexDraft = 'male';
+let goalModalActivityDraft = 1.35;
+
+function setGoalModalSex(sex) {
+  goalModalSexDraft = sex === 'female' ? 'female' : 'male';
+  const mBtn = document.getElementById('p-sex-male');
+  const fBtn = document.getElementById('p-sex-female');
+  if (mBtn && fBtn) {
+    mBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'male' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    fBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'female' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  }
+  updateGoalModalPreview();
+}
+
+function setGoalModalActivity(factor) {
+  const clean = Math.max(1.1, Math.min(2.2, Math.round((Number(factor) || 1.35) * 100) / 100));
+  goalModalActivityDraft = clean;
+  const inp = document.getElementById('p-activity');
+  if (inp) inp.value = String(clean);
+  ACTIVITY_FACTOR_PRESETS.forEach((p, idx) => {
+    const b = document.getElementById('p-act-btn-' + idx);
+    if (!b) return;
+    const active = Math.abs(p.factor - clean) < 0.03;
+    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
+  });
+  updateGoalModalPreview();
+}
+
+function setGoalModalOffset(val) {
+  const inp = document.getElementById('g-offset');
+  if (inp) inp.value = String(val);
+  updateGoalModalPreview();
+}
+
+function computeGoalModalPreviewValues() {
+  const weightKg = getLatestWeightKg();
+  const heightCm = Math.max(120, Math.min(230, Math.round(Number(document.getElementById('p-height')?.value) || getUserProfile().heightCm)));
+  const age = Math.max(14, Math.min(100, Math.round(Number(document.getElementById('p-age')?.value) || getUserProfile().age)));
+  const rawAct = Number(String(document.getElementById('p-activity')?.value || goalModalActivityDraft).replace(',', '.'));
+  const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2) ? Math.round(rawAct * 100) / 100 : goalModalActivityDraft;
+  const offset = Number(document.getElementById('g-offset')?.value) || 0;
+  const sexOffset = goalModalSexDraft === 'female' ? -161 : 5;
+  const bmr = Math.round(10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset);
+  const baseTdee = Math.round(bmr * activityFactor);
+  const targetKcal = Math.max(1200, baseTdee + offset);
+  const p = Math.max(0, Math.round(Number(document.getElementById('g-p')?.value) || 0));
+  const c = Math.max(0, Math.round(Number(document.getElementById('g-c')?.value) || 0));
+  const f = Math.max(0, Math.round(Number(document.getElementById('g-f')?.value) || 0));
+  const macroKcal = p * 4 + c * 4 + f * 9;
+  return { weightKg, heightCm, age, activityFactor, offset, bmr, baseTdee, targetKcal, macroKcal };
+}
+
+function updateGoalModalPreview() {
+  const el = document.getElementById('goal-live-preview');
+  const macroEl = document.getElementById('goal-macro-kcal');
+  const v = computeGoalModalPreviewValues();
+  if (el) {
+    el.innerHTML = `
+      <span class="text-zinc-400">Grundumsatz <strong class="text-white">${v.bmr}</strong> · Basis <strong class="text-sky-400">${v.baseTdee}</strong></span>
+      <span class="font-bold text-emerald-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>
+    `;
+  }
+  if (macroEl) {
+    macroEl.textContent = `Makro-Summe: ${v.macroKcal.toLocaleString('de-DE')} kcal`;
+  }
+}
+
+function autoCalcMacrosInGoalModal() {
+  const v = computeGoalModalPreviewValues();
+  const recP = Math.max(80, Math.round(v.weightKg * 2.0));
+  const recF = Math.max(45, Math.round(v.weightKg * 0.9));
+  const remKcal = Math.max(200, v.targetKcal - recP * 4 - recF * 9);
+  const recC = Math.max(50, Math.round(remKcal / 4));
+  const pEl = document.getElementById('g-p');
+  const cEl = document.getElementById('g-c');
+  const fEl = document.getElementById('g-f');
+  if (pEl) pEl.value = String(recP);
+  if (cEl) cEl.value = String(recC);
+  if (fEl) fEl.value = String(recF);
+  updateGoalModalPreview();
+}
+
 function openGoalModal() {
+  const prof = getUserProfile();
+  const weightKg = getLatestWeightKg();
+  goalModalSexDraft = prof.sex;
+  goalModalActivityDraft = prof.activityFactor;
+  const curOffset = Number(state.calorieOffset) || 0;
+  const initT = getDynamicCalorieTarget(state.selectedDate);
+  const initMacroKcal = Math.round((Number(state.proteinGoal) || 160) * 4 + (Number(state.carbsGoal) || 260) * 4 + (Number(state.fatGoal) || 75) * 9);
+
   openModal(`
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">Tagesziele anpassen</h3>
-        <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
+    <form onsubmit="event.preventDefault(); saveGoals();" class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Profil &amp; Tagesziele</h3>
+          <p class="text-[11px] text-zinc-400">Basis für Mifflin-St-Jeor-Bedarf (${weightKg.toFixed(1)} kg aktuell) &amp; Makros</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      <div class="grid grid-cols-2 gap-2.5">
-        <div>
-          <label class="text-[11px] text-zinc-400">Ziel-Offset (kcal zur dynamischen Basis ${getDynamicCalorieTarget(getTodayStr()).baseTdee} kcal)</label>
-          <input id="g-offset" type="number" step="50" value="${Number(state.calorieOffset) || 0}" placeholder="0 = Erhalt, -300 = Defizit" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white" />
+
+      <!-- Körperprofil -->
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
+        <div class="text-xs font-semibold text-white">Körperprofil</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="p-sex-male" type="button" onclick="setGoalModalSex('male')"
+            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'male' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
+            Männlich
+          </button>
+          <button id="p-sex-female" type="button" onclick="setGoalModalSex('female')"
+            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'female' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
+            Weiblich
+          </button>
         </div>
-        <div>
-          <label class="text-[11px] text-zinc-400">Protein (g)</label>
-          <input id="g-p" type="number" value="${state.proteinGoal}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white" />
+
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label for="p-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
+            <input id="p-height" type="number" inputmode="numeric" min="120" max="230" value="${prof.heightCm}"
+              oninput="updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="p-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
+            <input id="p-age" type="number" inputmode="numeric" min="14" max="100" value="${prof.age}"
+              oninput="updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div>
+            <label for="p-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
+            <input id="p-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}"
+              oninput="goalModalActivityDraft = Number(this.value) || 1.35; updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+          </div>
         </div>
-        <div>
-          <label class="text-[11px] text-zinc-400">Carbs (g)</label>
-          <input id="g-c" type="number" value="${state.carbsGoal}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white" />
-        </div>
-        <div>
-          <label class="text-[11px] text-zinc-400">Fett (g)</label>
-          <input id="g-f" type="number" value="${state.fatGoal}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white" />
+
+        <div class="grid grid-cols-2 gap-1.5">
+          ${ACTIVITY_FACTOR_PRESETS.map((p, idx) => {
+            const active = Math.abs(p.factor - prof.activityFactor) < 0.03;
+            return `
+              <button id="p-act-btn-${idx}" type="button" onclick="setGoalModalActivity(${p.factor})"
+                class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
+                <div class="text-[11px] font-semibold">${p.label} (${String(p.factor).replace('.', ',')})</div>
+                <div class="text-[9px] text-zinc-500">${p.desc}</div>
+              </button>
+            `;
+          }).join('')}
         </div>
       </div>
-      <button onclick="saveGoals()" class="w-full py-2.5 rounded-2xl bg-emerald-500 text-zinc-950 font-semibold text-xs">
-        Ziele speichern
+
+      <!-- Kalorien-Offset & Live-Vorschau -->
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <label for="g-offset" class="text-xs font-semibold text-white">Ziel-Offset (kcal)</label>
+          <input id="g-offset" type="number" step="50" value="${curOffset}" oninput="updateGoalModalPreview()"
+            class="w-24 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs font-bold text-white text-center focus:outline-none focus:border-emerald-500" />
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${[
+            { val: -400, lbl: '−400' },
+            { val: -200, lbl: '−200' },
+            { val: 0, lbl: 'Erhalt' },
+            { val: 250, lbl: '+250' }
+          ].map(o => `
+            <button type="button" onclick="setGoalModalOffset(${o.val})"
+              class="py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">
+              ${o.lbl}
+            </button>
+          `).join('')}
+        </div>
+        <div id="goal-live-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-zinc-400">Grundumsatz <strong class="text-white">${initT.bmr}</strong> · Basis <strong class="text-sky-400">${initT.baseTdee}</strong></span>
+          <span class="font-bold text-emerald-400">Ziel ${Math.max(1200, initT.baseTdee + curOffset).toLocaleString('de-DE')} kcal</span>
+        </div>
+      </div>
+
+      <!-- Makro-Ziele -->
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-white">Makro-Ziele (g / Tag)</span>
+          <button type="button" onclick="autoCalcMacrosInGoalModal()"
+            class="text-[11px] font-medium text-sky-400 hover:text-sky-300 transition">
+            Auto berechnen
+          </button>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label for="g-p" class="text-[10px] text-sky-400">Protein (g)</label>
+            <input id="g-p" type="number" inputmode="numeric" value="${state.proteinGoal}" oninput="updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-sky-400" />
+          </div>
+          <div>
+            <label for="g-c" class="text-[10px] text-amber-400">Carbs (g)</label>
+            <input id="g-c" type="number" inputmode="numeric" value="${state.carbsGoal}" oninput="updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-400" />
+          </div>
+          <div>
+            <label for="g-f" class="text-[10px] text-rose-400">Fett (g)</label>
+            <input id="g-f" type="number" inputmode="numeric" value="${state.fatGoal}" oninput="updateGoalModalPreview()"
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-rose-400" />
+          </div>
+        </div>
+        <div id="goal-macro-kcal" class="text-[10px] text-zinc-500 text-right">Makro-Summe: ${initMacroKcal.toLocaleString('de-DE')} kcal</div>
+      </div>
+
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        ✓ Profil &amp; Ziele speichern
       </button>
-    </div>
+    </form>
   `);
 }
 
 function saveGoals() {
-  state.calorieOffset = Number(document.getElementById('g-offset').value) || 0;
+  const heightVal = document.getElementById('p-height')?.value;
+  const ageVal = document.getElementById('p-age')?.value;
+  const actVal = String(document.getElementById('p-activity')?.value || goalModalActivityDraft).replace(',', '.');
+  state.userProfile = normalizeUserProfile({
+    sex: goalModalSexDraft,
+    heightCm: heightVal ?? getUserProfile().heightCm,
+    age: ageVal ?? getUserProfile().age,
+    activityFactor: actVal
+  });
+  state.calorieOffset = Number(document.getElementById('g-offset')?.value) || 0;
   state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
-  state.proteinGoal = Number(document.getElementById('g-p').value) || 160;
-  state.carbsGoal = Number(document.getElementById('g-c').value) || 260;
-  state.fatGoal = Number(document.getElementById('g-f').value) || 75;
+  state.proteinGoal = Math.max(40, Math.round(Number(document.getElementById('g-p')?.value) || 160));
+  state.carbsGoal = Math.max(20, Math.round(Number(document.getElementById('g-c')?.value) || 260));
+  state.fatGoal = Math.max(20, Math.round(Number(document.getElementById('g-f')?.value) || 75));
   saveState();
   closeModal();
   render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`);
+  }
 }
 
 function openPwaModal() {
