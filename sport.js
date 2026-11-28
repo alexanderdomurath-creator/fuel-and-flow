@@ -547,7 +547,29 @@ function addCustomSportStartActivity(event) {
   if (typeof showToast === 'function') showToast(`✓ „${label}“ zum Startmenü hinzugefügt`);
 }
 
+let sportFitnessMenuOpen = false;
+
+function toggleFitnessStartMenu() {
+  sportFitnessMenuOpen = !sportFitnessMenuOpen;
+  render();
+}
+
+function closeFitnessStartMenu() {
+  if (!sportFitnessMenuOpen) return;
+  sportFitnessMenuOpen = false;
+  render();
+}
+
+function runFitnessStartAction(action) {
+  sportFitnessMenuOpen = false;
+  if (action === 'new') openWorkoutModal();
+  else if (action === 'template') openTemplatePickerModal();
+  else if (action === 'voice') openSportVoiceDictationModal(true);
+  else if (action === 'csv') openRepCountImportModal();
+}
+
 function openSportStartCustomizerModal() {
+  sportFitnessMenuOpen = false;
   const cfg = getSportStartConfig();
   const all = getAllSportStartActivityDefs();
   const activeSet = new Set(cfg.activities.map(x => x.toLowerCase()));
@@ -2337,29 +2359,51 @@ function renderSportTab() {
 
     <!-- Training starten & Vorlagen -->
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5 min-w-0">
-          <h2 class="text-sm font-semibold text-white truncate">Training starten</h2>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <h2 class="text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 ml-auto">
           <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
-            class="h-9 px-2.5 flex items-center gap-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition">
+            class="w-8 h-8 sm:w-auto sm:px-2.5 flex items-center justify-center gap-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition">
             ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span class="hidden sm:inline">Anpassen</span>
           </button>
           <button onclick="openSportVoiceDictationModal(true)" title="Neues Training per Sprache diktieren" aria-label="Training diktieren"
-            class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
-            ${ICON_MIC}<span>Diktieren</span>
-          </button>
-          <button onclick="openRepCountImportModal()" title="RepCount CSV importieren" aria-label="RepCount CSV importieren"
-            class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
-            ${ICON_UPLOAD}<span>CSV</span>
+            class="w-8 h-8 sm:w-auto sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 hover:text-white text-xs font-medium transition">
+            ${ICON_MIC}<span class="hidden sm:inline">Diktieren</span>
           </button>
           ${getSportStartConfig().showFitness ? `
-            <button onclick="openWorkoutModal()" title="Fitness / Krafttraining starten" aria-label="Fitness starten"
-              class="h-9 px-3 flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
-              ${ICON_PLUS}<span>Fitness</span>
-            </button>
+            <div class="relative">
+              <button type="button" onclick="toggleFitnessStartMenu()" title="Fitness-Menü öffnen" aria-label="Fitness-Menü öffnen" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
+                class="h-8 px-2.5 flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition whitespace-nowrap">
+                ${ICON_PLUS}<span>Fitness</span><span class="text-[10px] opacity-80">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
+              </button>
+              ${sportFitnessMenuOpen ? `
+                <div onclick="closeFitnessStartMenu()" class="fixed inset-0 z-20"></div>
+                <div role="menu" class="absolute right-0 top-10 z-30 w-56 bg-card border border-border rounded-2xl p-1.5 shadow-2xl space-y-0.5">
+                  <button type="button" role="menuitem" onclick="runFitnessStartAction('new')"
+                    class="w-full px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold flex items-center gap-2 text-left transition">
+                    ${ICON_PLUS}<span>Freies Training starten</span>
+                  </button>
+                  ${templates.length > 0 ? `
+                    <button type="button" role="menuitem" onclick="runFitnessStartAction('template')"
+                      class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
+                      ${ICON_TEMPLATE}<span>Aus Vorlage starten</span>
+                    </button>
+                  ` : ''}
+                  <button type="button" role="menuitem" onclick="runFitnessStartAction('voice')"
+                    class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
+                    ${ICON_MIC}<span>Per Sprache diktieren</span>
+                  </button>
+                  <div class="border-t border-border my-1"></div>
+                  <button type="button" role="menuitem" onclick="runFitnessStartAction('csv')"
+                    class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 text-left transition">
+                    ${ICON_UPLOAD}<span>RepCount CSV importieren</span>
+                  </button>
+                </div>
+              ` : ''}
+            </div>
           ` : ''}
         </div>
       </div>
