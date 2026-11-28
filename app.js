@@ -28,6 +28,356 @@ function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
 
+// ---------- SMARTE ADAPTIVE ERINNERUNGEN (LOKALE PWA-BENACHRICHTIGUNGEN) ----------
+const REMINDER_FIRED_STORAGE_KEY = 'fuel_and_flow_rem_fired_v1';
+
+function createDefaultReminderConfig() {
+  return {
+    enabled: false,
+    waterEnabled: true,
+    waterIntervalHours: 2,
+    routineEnabled: true,
+    routineTime: '09:00',
+    eveningEnabled: true,
+    eveningCheckTime: '20:30',
+    restTimerNotify: true
+  };
+}
+
+function normalizeReminderConfig(raw) {
+  const def = createDefaultReminderConfig();
+  if (!raw || typeof raw !== 'object') return def;
+  const hhmm = (v, fb) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : fb);
+  return {
+    enabled: raw.enabled === true,
+    waterEnabled: raw.waterEnabled !== false,
+    waterIntervalHours: Math.max(1, Math.min(6, Math.round(Number(raw.waterIntervalHours) || 2))),
+    routineEnabled: raw.routineEnabled !== false,
+    routineTime: hhmm(raw.routineTime, def.routineTime),
+    eveningEnabled: raw.eveningEnabled !== false,
+    eveningCheckTime: hhmm(raw.eveningCheckTime, def.eveningCheckTime),
+    restTimerNotify: raw.restTimerNotify !== false
+  };
+}
+
+function getReminderConfig() {
+  state.reminderConfig = normalizeReminderConfig(state.reminderConfig);
+  return state.reminderConfig;
+}
+
+function updateReminderBellBadge() {
+  const dot = typeof document !== 'undefined' ? document.getElementById('reminderBellDot') : null;
+  if (!dot) return;
+  const cfg = getReminderConfig();
+  dot.classList.toggle('hidden', !cfg.enabled);
+}
+
+function playGentleChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ac = new AudioCtx();
+    const now = ac.currentTime;
+    [523.25, 659.25].forEach((freq, i) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + i * 0.14);
+      gain.gain.setValueAtTime(0.0001, now + i * 0.14);
+      gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.14 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.14 + 0.22);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + i * 0.14);
+      osc.stop(now + i * 0.14 + 0.24);
+    });
+  } catch (e) {}
+}
+
+async function sendLocalSmartNotification(title, body, tag = 'fuel-flow-reminder') {
+  if (typeof showToast === 'function') {
+    showToast(`${title} ${body}`);
+  }
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  try {
+    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.ready) {
+      const reg = await navigator.serviceWorker.ready;
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title, { body, icon: './icon-192.png', badge: './icon-192.png', tag, renotify: true });
+        return true;
+      }
+    }
+    new Notification(title, { body, icon: './icon-192.png', tag });
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
+
+function notifyRestTimerFinished() {
+  const cfg = getReminderConfig();
+  if (!cfg.restTimerNotify) return;
+  playGentleChime();
+  if (cfg.enabled) {
+    sendLocalSmartNotification('Pause vorbei!', 'Nächster Satz wartet – weiter geht’s.', 'ff-rest-timer');
+  }
+}
+
+function getReminderFiredLog() {
+  try {
+    const raw = localStorage.getItem(REMINDER_FIRED_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function setReminderFiredMark(key, val) {
+  try {
+    const map = getReminderFiredLog();
+    map[key] = val;
+    localStorage.setItem(REMINDER_FIRED_STORAGE_KEY, JSON.stringify(map));
+  } catch (e) {}
+}
+
+function parseHhMmToMinutes(str) {
+  const m = String(str || '').match(/^(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function evaluateSmartReminders(nowDate = new Date()) {
+  const cfg = getReminderConfig();
+  if (!cfg.enabled) return [];
+  const today = formatDateStr(nowDate);
+  const nowMin = nowDate.getHours() * 60 + nowDate.getMinutes();
+  const fired = getReminderFiredLog();
+  const log = state.logs && state.logs[today] ? state.logs[today] : null;
+  const triggered = [];
+
+  // 1. Adaptiver Wasser-Reminder (nur wenn Ziel noch nicht erreicht, tagsüber 09:00-21:00)
+  if (cfg.waterEnabled && nowMin >= 9 * 60 && nowMin <= 21 * 60) {
+    const waterMl = getDayWaterMl(today);
+    const goalMl = getWaterGoalMl();
+    const lastWaterMs = Number(fired.waterMs) || 0;
+    const intervalMs = cfg.waterIntervalHours * 3600 * 1000;
+    if (waterMl < goalMl && (nowDate.getTime() - lastWaterMs) >= intervalMs) {
+      const remMl = goalMl - waterMl;
+      triggered.push({
+        key: 'waterMs',
+        val: nowDate.getTime(),
+        title: 'Trinkpause',
+        body: `Aktuell ${formatLitersDe(waterMl)} L / ${formatLitersDe(goalMl)} L – noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen.`,
+        tag: 'ff-water'
+      });
+    }
+  }
+
+  // 2. Morgen-Routine-Reminder (nur wenn aktivierte Routinen noch offen sind)
+  if (cfg.routineEnabled) {
+    const rMin = parseHhMmToMinutes(cfg.routineTime);
+    if (rMin !== null && nowMin >= rMin && fired.routineDate !== today) {
+      const enabledRoutines = getEnabledBuiltinRoutines();
+      const openRoutines = enabledRoutines.filter(r => normalizeRoutineStatus(log?.routines?.[r.id]) === null);
+      if (openRoutines.length > 0) {
+        triggered.push({
+          key: 'routineDate',
+          val: today,
+          title: 'Tägliche Routinen',
+          body: `Noch offen für heute: ${openRoutines.map(r => r.name).join(', ')}.`,
+          tag: 'ff-routine'
+        });
+      }
+    }
+  }
+
+  // 3. Abend-Check-in (nur wenn noch Habits offen oder weniger als 50% der Kalorien geloggt)
+  if (cfg.eveningEnabled) {
+    const eMin = parseHhMmToMinutes(cfg.eveningCheckTime);
+    if (eMin !== null && nowMin >= eMin && fired.eveningDate !== today) {
+      const kcalToday = (log?.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0);
+      const target = getDynamicCalorieTarget(today).total;
+      const missingMeals = kcalToday < target * 0.5;
+      const openRoutines = getEnabledBuiltinRoutines().filter(r => normalizeRoutineStatus(log?.routines?.[r.id]) === null).length;
+      if (missingMeals || openRoutines > 0) {
+        const parts = [];
+        if (missingMeals) parts.push(`${Math.round(kcalToday)} / ${target} kcal geloggt`);
+        if (openRoutines > 0) parts.push(`${openRoutines} Routine${openRoutines > 1 ? 'n' : ''} offen`);
+        triggered.push({
+          key: 'eveningDate',
+          val: today,
+          title: 'Abend-Check-in',
+          body: parts.join(' · ') + ' – kurz abhaken?',
+          tag: 'ff-evening'
+        });
+      }
+    }
+  }
+
+  return triggered;
+}
+
+function checkSmartReminders() {
+  const due = evaluateSmartReminders(new Date());
+  due.forEach(item => {
+    setReminderFiredMark(item.key, item.val);
+    sendLocalSmartNotification(item.title, item.body, item.tag);
+  });
+}
+
+async function requestBrowserNotificationPermission() {
+  if (typeof Notification === 'undefined') {
+    showToast('Dieser Browser unterstützt keine System-Benachrichtigungen (In-App-Hinweise bleiben aktiv).');
+    return;
+  }
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      state.reminderConfig = { ...getReminderConfig(), enabled: true };
+      saveState();
+      updateReminderBellBadge();
+      await sendLocalSmartNotification('Fuel & Flow Erinnerungen aktiv', 'Du bekommst jetzt smarte Hinweise passend zu deinem Tagesstand.');
+    } else {
+      showToast('Browser-Benachrichtigungen wurden nicht freigegeben.');
+    }
+  } catch (e) {
+    showToast('Benachrichtigungs-Freigabe fehlgeschlagen.');
+  }
+  openReminderSettingsModal();
+}
+
+function updateReminderSettingField(field, value) {
+  const cfg = { ...getReminderConfig() };
+  cfg[field] = value;
+  state.reminderConfig = normalizeReminderConfig(cfg);
+  saveState();
+  updateReminderBellBadge();
+  openReminderSettingsModal();
+}
+
+function openReminderSettingsModal() {
+  const cfg = getReminderConfig();
+  const hasNotifApi = typeof Notification !== 'undefined';
+  const perm = hasNotifApi ? Notification.permission : 'unsupported';
+  const permLabel = perm === 'granted' ? 'System-Benachrichtigungen aktiv' : (perm === 'denied' ? 'Im Browser blockiert' : 'Noch nicht freigegeben');
+  const permTone = perm === 'granted'
+    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+    : (perm === 'denied' ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : 'bg-zinc-900 border-border text-zinc-300');
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Smarte Erinnerungen</h3>
+          <p class="text-[11px] text-zinc-400">Melden sich nur, wenn für heute wirklich noch etwas offen ist</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="flex items-center justify-between gap-2 rounded-2xl border p-3 ${permTone}">
+        <span class="text-xs font-medium">${permLabel}</span>
+        ${perm !== 'granted' && perm !== 'unsupported' ? `
+          <button type="button" onclick="requestBrowserNotificationPermission()"
+            class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
+            Freigeben
+          </button>
+        ` : (perm === 'granted' ? `
+          <button type="button" onclick="sendLocalSmartNotification('Fuel & Flow Test', 'Smarte Erinnerungen funktionieren einwandfrei!')"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-[11px] shrink-0 transition">
+            Testen
+          </button>
+        ` : '')}
+      </div>
+
+      <button type="button" onclick="updateReminderSettingField('enabled', ${!cfg.enabled})"
+        class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
+          cfg.enabled ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
+        }">
+        <div class="text-left">
+          <div class="text-xs font-semibold">Erinnerungen aktivieren</div>
+          <div class="text-[11px] text-zinc-400">Adaptiv nach Wasserstand, Routinen &amp; Tagesbilanz</div>
+        </div>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.enabled ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
+          ${cfg.enabled ? 'An' : 'Aus'}
+        </span>
+      </button>
+
+      <div class="space-y-2 ${cfg.enabled ? '' : 'opacity-60'}">
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">Wasser-Erinnerung</div>
+            <div class="text-[11px] text-zinc-400">Nur solange Tagesziel noch offen ist (09–21 Uhr)</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            ${[1, 2, 3].map(h => `
+              <button type="button" onclick="updateReminderSettingField('waterIntervalHours', ${h})"
+                class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                  cfg.waterEnabled && cfg.waterIntervalHours === h
+                    ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
+                    : 'bg-zinc-950 border-border text-zinc-400'
+                }">${h}h</button>
+            `).join('')}
+            <button type="button" onclick="updateReminderSettingField('waterEnabled', ${!cfg.waterEnabled})"
+              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.waterEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+              ${cfg.waterEnabled ? 'An' : 'Aus'}
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">Morgen-Routinen</div>
+            <div class="text-[11px] text-zinc-400">Erinnert an offene Supplements &amp; Basics</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input type="time" value="${cfg.routineTime}" onchange="updateReminderSettingField('routineTime', this.value)"
+              class="px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white" />
+            <button type="button" onclick="updateReminderSettingField('routineEnabled', ${!cfg.routineEnabled})"
+              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.routineEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+              ${cfg.routineEnabled ? 'An' : 'Aus'}
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">Abend-Check-in</div>
+            <div class="text-[11px] text-zinc-400">Falls Mahlzeiten oder Habits noch fehlen</div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <input type="time" value="${cfg.eveningCheckTime}" onchange="updateReminderSettingField('eveningCheckTime', this.value)"
+              class="px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white" />
+            <button type="button" onclick="updateReminderSettingField('eveningEnabled', ${!cfg.eveningEnabled})"
+              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.eveningEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+              ${cfg.eveningEnabled ? 'An' : 'Aus'}
+            </button>
+          </div>
+        </div>
+
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">Pausentimer-Signal im Training</div>
+            <div class="text-[11px] text-zinc-400">Sanfter Ton &amp; Hinweis nach Ablauf der Pause</div>
+          </div>
+          <button type="button" onclick="updateReminderSettingField('restTimerNotify', ${!cfg.restTimerNotify})"
+            class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+            ${cfg.restTimerNotify ? 'An' : 'Aus'}
+          </button>
+        </div>
+      </div>
+
+      <p class="text-[10px] text-zinc-500 leading-relaxed">
+        Hinweis: Als reine statische PWA ohne externen Push-Server greifen Erinnerungen, sobald die App geöffnet, minimiert oder wieder aufgerufen wird.
+      </p>
+
+      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        Fertig
+      </button>
+    </div>
+  `);
+}
+
 // ---------- PWA ICON & MANIFEST SETUP ----------
 let deferredInstallPrompt = null;
 window.addEventListener('beforeinstallprompt', (e) => {
@@ -286,6 +636,16 @@ function buildInitialState() {
     exerciseMeta: {},
     waterGoalMl: 2500,
     foodTabConfig: { showPlan: false },
+    reminderConfig: {
+      enabled: false,
+      waterEnabled: true,
+      waterIntervalHours: 2,
+      routineEnabled: true,
+      routineTime: '09:00',
+      eveningEnabled: true,
+      eveningCheckTime: '20:30',
+      restTimerNotify: true
+    },
     autoRestConfig: { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
@@ -330,6 +690,7 @@ let state = (() => {
         parsed.foodTabConfig = (parsed.foodTabConfig && typeof parsed.foodTabConfig === 'object')
           ? { showPlan: parsed.foodTabConfig.showPlan === true }
           : { showPlan: false };
+        parsed.reminderConfig = normalizeReminderConfig(parsed.reminderConfig);
         parsed.autoRestConfig = (parsed.autoRestConfig && typeof parsed.autoRestConfig === 'object')
           ? {
               enabled: parsed.autoRestConfig.enabled !== false,
@@ -464,6 +825,7 @@ function normalizeLoadedState(obj) {
   obj.foodTabConfig = (obj.foodTabConfig && typeof obj.foodTabConfig === 'object')
     ? { showPlan: obj.foodTabConfig.showPlan === true }
     : { showPlan: false };
+  obj.reminderConfig = normalizeReminderConfig(obj.reminderConfig);
   obj.autoRestConfig = (obj.autoRestConfig && typeof obj.autoRestConfig === 'object')
     ? {
         enabled: obj.autoRestConfig.enabled !== false,
@@ -13010,9 +13372,16 @@ function toggleAppTheme() {
 }
 
 applyAppTheme();
+updateReminderBellBadge();
 restoreActiveViewState();
 syncStaticShellLanguage();
 render();
+checkSmartReminders();
+setInterval(() => {
+  if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+    checkSmartReminders();
+  }
+}, 60000);
 if (appLang === 'es' && typeof document !== 'undefined') {
   applyI18nToSubtree(document.getElementById('app-content'), false);
 }
@@ -13032,6 +13401,7 @@ pullStateFromCloud();
 updateOfflineBanner();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    checkSmartReminders();
     pullStateFromCloud();
   } else if (hasPendingLocalPush && !isAppOffline()) {
     clearTimeout(syncTimer);

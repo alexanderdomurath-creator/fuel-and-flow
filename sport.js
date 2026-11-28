@@ -820,6 +820,9 @@ function updateSportRestTimerDom() {
     el.textContent = 'Pause vorbei!';
     el.className = 'text-xs font-bold text-emerald-400 animate-pulse';
     try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {}
+    if (typeof notifyRestTimerFinished === 'function') {
+      notifyRestTimerFinished();
+    }
     return;
   }
   const m = Math.floor(rem / 60);
