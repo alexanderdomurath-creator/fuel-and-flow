@@ -1047,12 +1047,7 @@ function saveCardioQuickLog(event) {
   saveState();
   closeModal();
   render();
-  if (typeof showToast === 'function') {
-    const parts = [];
-    if (workout.distance > 0) parts.push(`${fmtNum(workout.distance, 1)} km`);
-    if (workout.duration > 0) parts.push(`${Math.round(workout.duration)} min`);
-    showToast(`✓ ${workout.title} gespeichert${parts.length ? ' (' + parts.join(' · ') + ')' : ''}`);
-  }
+  openWorkoutSummaryModal(workout, []);
 }
 
 function openCardioQuickLogModal(presetName = 'Joggen') {
@@ -2691,17 +2686,23 @@ function computeMuscleRecoveryStatus(workouts, refDateStr) {
   return { items, readyGroups, recoveringGroups };
 }
 
+const MUSCLE_HEAT_PALETTE = {
+  top: { level: 'top', label: 'Fokus', fill: '#0284c7', glow: '#0ea5e9', badge: '#0284c7', opacity: '0.95', glowOpacity: '0.30' },
+  mid: { level: 'mid', label: 'Mittel', fill: '#38bdf8', glow: '#38bdf8', badge: '#38bdf8', opacity: '0.70', glowOpacity: '0.18' },
+  low: { level: 'low', label: 'Wenig', fill: '#7dd3fc', glow: '#bae6fd', badge: '#7dd3fc', opacity: '0.45', glowOpacity: '0.10' },
+  idle: { level: 'idle', label: 'Bereit', fill: '#252530', glow: '#38bdf8', badge: '#52525b', opacity: '0', glowOpacity: '0' }
+};
+
 function muscleHeatFill(count, maxVal) {
-  if (!count || count <= 0 || !maxVal) return { level: 'idle', fill: '#252530', glow: '#38bdf8', badge: '#52525b', stroke: '#3f3f4c', opacity: '0' };
+  if (!count || count <= 0 || !maxVal) return MUSCLE_HEAT_PALETTE.idle;
   const ratio = count / maxVal;
-  // Einheitliche Intensitäts-Skala im FitnessAI-Stil (Hellblau = leicht -> Blau = mittel -> Kräftig Blau = Hauptfokus)
-  if (ratio >= 0.72) return { level: 'top', fill: '#0284c7', glow: '#38bdf8', badge: '#0ea5e9', stroke: '#7dd3fc', opacity: '0.94' }; // Hauptfokus
-  if (ratio >= 0.38) return { level: 'mid', fill: '#38bdf8', glow: '#7dd3fc', badge: '#38bdf8', stroke: '#bae6fd', opacity: '0.68' }; // Mittel
-  return { level: 'low', fill: '#7dd3fc', glow: '#bae6fd', badge: '#bae6fd', stroke: '#e0f2fe', opacity: '0.42' }; // Leicht
+  if (ratio >= 0.72) return MUSCLE_HEAT_PALETTE.top;
+  if (ratio >= 0.38) return MUSCLE_HEAT_PALETTE.mid;
+  return MUSCLE_HEAT_PALETTE.low;
 }
 
-function renderAnatomicalBodySvg(counts) {
-  const vals = Object.values(counts).filter(v => v > 0);
+function renderAnatomicalBodySvg(counts, customHeatByGroup = null) {
+  const vals = Object.values(counts || {}).filter(v => v > 0);
   const maxVal = vals.length ? Math.max(...vals) : 0;
   const uid = 'anat' + Math.floor(Math.random() * 100000);
 
@@ -2779,13 +2780,13 @@ function renderAnatomicalBodySvg(counts) {
   const activeMultiply = [];
   const activeGlow = [];
   Object.entries(musclePaths).forEach(([group, def]) => {
-    const cnt = counts[group] || 0;
-    const heat = muscleHeatFill(cnt, maxVal);
-    if (heat.level === 'idle') return;
-    const titleTag = `<title>${def.label}: ${cnt} Sätze</title>`;
+    const cnt = (counts && counts[group]) || 0;
+    const heat = customHeatByGroup ? (customHeatByGroup[group] || MUSCLE_HEAT_PALETTE.idle) : muscleHeatFill(cnt, maxVal);
+    if (!heat || heat.level === 'idle') return;
+    const titleTag = `<title>${def.label}: ${cnt}</title>`;
     const pathsHtml = def.d.map(d => `<path d="${d}">${titleTag}</path>`).join('');
     activeMultiply.push(`<g fill="${heat.fill}" fill-opacity="${heat.opacity}" filter="url(#${uid}-soft)">${pathsHtml}</g>`);
-    activeGlow.push(`<g fill="${heat.glow}" fill-opacity="${heat.level === 'top' ? '0.28' : (heat.level === 'mid' ? '0.16' : '0.09')}" filter="url(#${uid}-soft2)">${pathsHtml}</g>`);
+    activeGlow.push(`<g fill="${heat.glow}" fill-opacity="${heat.glowOpacity || '0.16'}" filter="url(#${uid}-soft2)">${pathsHtml}</g>`);
   });
 
   return `
@@ -2895,10 +2896,21 @@ function renderMuscleAnatomyCard(workouts) {
     subtitle = activeWorkout ? `${activeWorkout.title || getActivityName(activeWorkout.activityId)} · ${formatDisplayDate(activeWorkout.date)}` : '';
   }
 
-  // Im Erholungsmodus färbt die 3D-Figur die noch beanspruchten Muskelgruppen (höhere Ermüdung = kräftigeres Blau)
+  // Im Erholungsmodus färbt die 3D-Figur exakt nach absolutem Erholungsstatus (nicht relativ zum Max):
+  // Belastet (<60 %) = Tiefblau (#0369a1), Fast fit (60–89 %) = Hellblau (#7dd3fc), Bereit (>=90 %) = neutral/ungefärbt
+  let recoveryHeatMap = null;
+  if (isRecoveryMode) {
+    recoveryHeatMap = {};
+    recovery.items.forEach(it => {
+      if (it.status === 'recovering') recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.top;
+      else if (it.status === 'almost') recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.mid;
+      else recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.idle;
+    });
+  }
+
   const counts = isRecoveryMode
     ? recovery.items.reduce((acc, it) => {
-        acc[it.group] = it.fatigueScore > 10 ? it.fatigueScore : 0;
+        acc[it.group] = it.fatigueScore;
         return acc;
       }, { Back: 0, Chest: 0, Legs: 0, Shoulders: 0, Triceps: 0, Biceps: 0, Abs: 0 })
     : computeMuscleSetCounts(selectedList);
@@ -2907,6 +2919,11 @@ function renderMuscleAnatomyCard(workouts) {
     .filter(([, cnt]) => cnt > 0)
     .sort((a, b) => b[1] - a[1]);
   const maxVal = ranked.length ? ranked[0][1] : 0;
+  const intensityTiers = !isRecoveryMode ? [
+    { key: 'top', palette: MUSCLE_HEAT_PALETTE.top, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'top') },
+    { key: 'mid', palette: MUSCLE_HEAT_PALETTE.mid, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'mid') },
+    { key: 'low', palette: MUSCLE_HEAT_PALETTE.low, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'low') }
+  ].filter(t => t.items.length > 0) : [];
   const isSingleMode = !isRecoveryMode && sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d';
   const hasOlder = curWorkoutIdx < strengthWorkouts.length - 1;
   const hasNewer = curWorkoutIdx > 0;
@@ -2967,17 +2984,17 @@ function renderMuscleAnatomyCard(workouts) {
       ` : ''}
 
       <div class="bg-[#141418] border border-border rounded-2xl p-2">
-        ${renderAnatomicalBodySvg(counts)}
+        ${renderAnatomicalBodySvg(counts, recoveryHeatMap)}
       </div>
 
       ${isRecoveryMode ? `
         <div class="space-y-2.5">
-          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
-            <span>Erholungsstatus (100 % offline)</span>
+          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5 flex-wrap gap-1.5">
+            <span>Erholungsstatus</span>
             <div class="flex items-center gap-2.5">
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Belastet</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-300"></span>Fast fit</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Bereit</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.top.badge}"></span>Belastet</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.mid.badge}"></span>Fast fit</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border border-zinc-500 bg-zinc-700/60"></span>Bereit</span>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
@@ -2985,20 +3002,26 @@ function renderMuscleAnatomyCard(workouts) {
               .slice()
               .sort((a, b) => a.recoveryPct - b.recoveryPct)
               .map(it => {
-                const barCls = it.status === 'ready'
-                  ? 'bg-emerald-400'
-                  : (it.status === 'almost' ? 'bg-sky-300' : 'bg-sky-500');
+                const barColor = it.status === 'ready'
+                  ? '#34d399'
+                  : (it.status === 'almost' ? MUSCLE_HEAT_PALETTE.mid.badge : MUSCLE_HEAT_PALETTE.top.badge);
+                const dotStyle = it.status === 'ready'
+                  ? 'border:1px solid #71717a;background:rgba(82,82,91,0.5);'
+                  : `background:${barColor};`;
                 const txtCls = it.status === 'ready'
                   ? 'text-emerald-400'
-                  : (it.status === 'almost' ? 'text-sky-300' : 'text-amber-300');
+                  : (it.status === 'almost' ? 'text-sky-300' : 'text-sky-400');
                 return `
                   <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2 space-y-1.5">
                     <div class="flex items-center justify-between gap-1">
-                      <span class="text-xs font-semibold text-white truncate">${sportEsc(it.label)}</span>
+                      <span class="inline-flex items-center gap-1.5 min-w-0">
+                        <span class="w-2 h-2 rounded-full shrink-0" style="${dotStyle}"></span>
+                        <span class="text-xs font-semibold text-white truncate">${sportEsc(it.label)}</span>
+                      </span>
                       <span class="text-[10px] font-bold ${txtCls} shrink-0">${it.status === 'ready' ? 'Bereit' : `${it.recoveryPct} %`}</span>
                     </div>
                     <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                      <div class="h-full rounded-full ${barCls} transition-all" style="width:${it.recoveryPct}%"></div>
+                      <div class="h-full rounded-full transition-all" style="width:${it.recoveryPct}%;background:${barColor}"></div>
                     </div>
                     <div class="text-[10px] text-zinc-500">${it.timeText}${it.lastSets > 0 ? ` · ${it.lastSets} S.` : ''}</div>
                   </div>
@@ -3007,27 +3030,37 @@ function renderMuscleAnatomyCard(workouts) {
           </div>
         </div>
       ` : (ranked.length > 0 ? `
-        <div class="space-y-2">
-          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5 flex-wrap gap-1.5">
             <span>Intensität nach Satzanzahl</span>
             <div class="flex items-center gap-2.5">
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-200/70"></span>Wenig</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Mittel</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Fokus</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.top.badge}"></span>Fokus</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.mid.badge}"></span>Mittel</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.low.badge}"></span>Wenig</span>
             </div>
           </div>
-          <div class="flex flex-wrap gap-1.5">
-            ${ranked.map(([g, cnt]) => {
-              const info = muscleGroupInfo(g);
-              const heat = muscleHeatFill(cnt, maxVal);
-              return `
-                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-border text-zinc-200">
-                  <span class="w-2 h-2 rounded-full" style="background:${heat.badge}"></span>
-                  <span>${info.label}</span>
-                  <span class="text-zinc-400">${cnt} S.</span>
+          <!-- Einheitlich nach Intensitätsstufe gruppierte Muskelgruppen mit exakt derselben Farbe wie an der Figur -->
+          <div class="space-y-1.5">
+            ${intensityTiers.map(tier => `
+              <div class="flex items-center gap-2 flex-wrap">
+                <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400 w-14 shrink-0">
+                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${tier.palette.badge}"></span>
+                  <span>${tier.palette.label}</span>
                 </span>
-              `;
-            }).join('')}
+                <div class="flex flex-wrap gap-1.5 flex-1">
+                  ${tier.items.map(([g, cnt]) => {
+                    const info = muscleGroupInfo(g);
+                    return `
+                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-border text-zinc-200">
+                        <span class="w-2 h-2 rounded-full shrink-0" style="background:${tier.palette.badge}"></span>
+                        <span>${info.label}</span>
+                        <span class="text-zinc-400">${cnt} S.</span>
+                      </span>
+                    `;
+                  }).join('')}
+                </div>
+              </div>
+            `).join('')}
           </div>
           <button type="button" onclick="setSportAnatomyTarget('recovery')"
             class="w-full flex items-center justify-between gap-2 rounded-2xl bg-zinc-900/65 hover:bg-zinc-900 border border-border px-3 py-2 text-left transition">
@@ -4963,6 +4996,150 @@ function renderLiveWorkoutView() {
   `;
 }
 
+function openWorkoutSummaryModal(workout, prHits = []) {
+  if (!workout) return;
+  const stats = computeSportWeeklyGoalStats(workout.date);
+  const title = workout.title || getActivityName(workout.activityId) || 'Training';
+  const radius = 20;
+  const circ = 2 * Math.PI * radius;
+  const dashOffset = circ * (1 - stats.pct / 100);
+  const ringStroke = stats.goalReached ? '#34d399' : '#38bdf8';
+
+  let kpisHtml = '';
+  let extraHtml = '';
+
+  if (workout.type === 'strength') {
+    const setsCount = workoutSetCount(workout);
+    const volKg = Math.round(workoutVolume(workout));
+    const volLabel = volKg >= 1000 ? `${(volKg / 1000).toFixed(1).replace('.', ',')} t` : `${volKg.toLocaleString('de-DE')} kg`;
+    kpisHtml = `
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Dauer</div>
+          <div class="text-sm font-bold text-white mt-0.5">${workout.duration > 0 ? `${Math.round(workout.duration)} min` : '—'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Sätze</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${setsCount}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Volumen</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${volKg > 0 ? volLabel : '—'}</div>
+        </div>
+      </div>
+    `;
+    const mCounts = computeMuscleSetCounts([workout]);
+    const topM = Object.entries(mCounts).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    if (topM.length > 0) {
+      extraHtml += `
+        <div class="flex flex-wrap gap-1.5">
+          ${topM.map(([g, n]) => `
+            <span class="px-2.5 py-1 rounded-full bg-zinc-900 border border-border text-[11px] font-medium text-zinc-200">
+              ${sportEsc(muscleGroupInfo(g).label)} <span class="text-zinc-400">${n} S.</span>
+            </span>
+          `).join('')}
+        </div>
+      `;
+    }
+  } else if (workout.type === 'cardio') {
+    const dist = Number(workout.distance) || 0;
+    const dur = Number(workout.duration) || 0;
+    const paceStr = (dist > 0 && dur > 0) ? fmtPace(dur / dist) : '—';
+    const estKcal = estimateCardioKcal(title, dur, dist);
+    kpisHtml = `
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Distanz</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${dist > 0 ? `${fmtNum(dist, 2)} km` : '—'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Zeit</div>
+          <div class="text-sm font-bold text-white mt-0.5">${dur > 0 ? `${Math.round(dur)} min` : '—'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">${paceStr !== '—' ? 'Pace' : 'Verbrauch'}</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${paceStr !== '—' ? paceStr : (estKcal > 0 ? `~${estKcal} kcal` : '—')}</div>
+        </div>
+      </div>
+    `;
+  } else {
+    const dur = Number(workout.duration) || 0;
+    const estKcal = estimateCardioKcal(title, dur, 0);
+    kpisHtml = `
+      <div class="grid grid-cols-2 gap-2 text-center">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Dauer</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${dur > 0 ? `${Math.round(dur)} min` : '—'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Gesch. Verbrauch</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${estKcal > 0 ? `~${estKcal.toLocaleString('de-DE')} kcal` : '—'}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  const prHtml = Array.isArray(prHits) && prHits.length > 0 ? `
+    <div class="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-3 space-y-1.5">
+      <div class="text-xs font-bold text-amber-300 inline-flex items-center gap-1.5">
+        ${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3.5 h-3.5 shrink-0') : ''}
+        <span>${prHits.length} ${prHits.length === 1 ? 'neue Bestleistung' : 'neue Bestleistungen'} geknackt</span>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        ${prHits.map(p => `
+          <span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-semibold text-amber-200">
+            ${sportEsc(p.exercise)} · ${sportEsc(p.label)}${p.deltaText ? ` (${sportEsc(p.deltaText)})` : ''}
+          </span>
+        `).join('')}
+      </div>
+    </div>
+  ` : '';
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-bold">
+            ✓ Training abgeschlossen
+          </span>
+          <h3 class="text-base font-bold text-white mt-1.5">${sportEsc(title)}</h3>
+          <p class="text-[11px] text-zinc-400">${formatDisplayDate(workout.date)}</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      ${kpisHtml}
+      ${prHtml}
+      ${extraHtml}
+
+      <!-- Aktualisiertes Wochenziel & Streak -->
+      <div class="rounded-2xl bg-zinc-900/75 border ${stats.goalReached ? 'border-emerald-500/40' : 'border-border'} p-3 flex items-center gap-3">
+        <div class="relative w-12 h-12 shrink-0 flex items-center justify-center">
+          <svg class="w-12 h-12 -rotate-90" viewBox="0 0 48 48" aria-hidden="true">
+            <circle cx="24" cy="24" r="${radius}" fill="none" stroke="currentColor" stroke-width="4.5" class="text-zinc-800" />
+            <circle cx="24" cy="24" r="${radius}" fill="none" stroke="${ringStroke}" stroke-width="4.5" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}" />
+          </svg>
+          <span class="absolute text-xs font-bold ${stats.goalReached ? 'text-emerald-400' : 'text-white'} tabular-nums">${stats.doneThisWeek}/${stats.goal}</span>
+        </div>
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-semibold ${stats.goalReached ? 'text-emerald-400' : 'text-white'}">
+            ${stats.goalReached ? 'Wochenziel erreicht!' : `Noch ${stats.remaining} ${stats.remaining === 1 ? 'Einheit' : 'Einheiten'} bis zum Wochenziel`}
+          </div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">
+            ${stats.currentStreak > 0 ? `${stats.currentStreak} ${stats.currentStreak === 1 ? 'Woche' : 'Wochen'} Streak · ` : ''}Sport-Kalorienbonus auf der Tagesbilanz aktiv
+          </div>
+        </div>
+      </div>
+
+      <button type="button" onclick="closeModal()"
+        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+        Fertig
+      </button>
+    </div>
+  `);
+}
+
 function saveWorkout() {
   const d = sportDraft;
   if (!d) return;
@@ -5016,19 +5193,26 @@ function saveWorkout() {
     return alert('Bitte Dauer oder Notiz angeben.');
   }
 
-  // Neue PRs dieses Trainings vor dem Speichern zählen
-  let savedPrCount = 0;
+  // Neue PRs dieses Trainings vor dem Speichern ermitteln
+  const savedPrHits = [];
   if (w.type === 'strength' && Array.isArray(w.exercises)) {
     w.exercises.forEach(ex => {
       const hist = getExerciseHistoricalPrs(ex.name, w.id);
-      if (ex.sets.some(s => Boolean(detectLiveSetPr({ timed: ex.sets.every(x => Number(x.sec) > 0 && !(Number(x.reps) > 0)) }, { ...s, done: true }, hist)))) {
-        savedPrCount++;
+      const isTimedEx = ex.sets.every(x => Number(x.sec) > 0 && !(Number(x.reps) > 0));
+      let bestPr = null;
+      ex.sets.forEach(s => {
+        const hit = detectLiveSetPr({ timed: isTimedEx }, { ...s, done: true }, hist);
+        if (hit && !bestPr) bestPr = hit;
+      });
+      if (bestPr) {
+        savedPrHits.push({ exercise: ex.name, label: bestPr.label, deltaText: bestPr.deltaText });
       }
     });
   }
 
   const list = getWorkouts();
   const idx = list.findIndex(x => x.id === w.id);
+  const wasNewWorkout = idx < 0;
   if (idx >= 0) {
     const old = list[idx];
     list[idx] = w;
@@ -5050,10 +5234,12 @@ function saveWorkout() {
   sportDraft = null;
   sportLiveOpen = false;
   sportPickerState = null;
-  if (savedPrCount > 0 && typeof showToast === 'function') {
-    showToast(`Workout gespeichert · ${savedPrCount} ${savedPrCount === 1 ? 'neuer PR' : 'neue PRs'}!`);
-  }
   render();
+  if (wasNewWorkout) {
+    openWorkoutSummaryModal(w, savedPrHits);
+  } else if (savedPrHits.length > 0 && typeof showToast === 'function') {
+    showToast(`Workout aktualisiert · ${savedPrHits.length} ${savedPrHits.length === 1 ? 'PR' : 'PRs'}`);
+  }
 }
 
 function deleteWorkout(id) {

@@ -3371,6 +3371,176 @@ function duplicateDayEntry(entryId) {
   }
 }
 
+function resolveDayEntryEntity(entry) {
+  if (!entry) return { kind: 'none' };
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  if (entry.recipeId) {
+    const byId = recipes.find(r => r && r.id === entry.recipeId);
+    if (byId) return { kind: 'recipe', recipe: byId };
+  }
+  const cleanName = String(entry.name || '')
+    .replace(/^✨\s*/, '')
+    .replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*[x×]\s*\)\s*$/i, '')
+    .trim()
+    .toLowerCase();
+  if (cleanName) {
+    const byName = recipes.find(r => {
+      const rn = String(r?.name || '').trim().toLowerCase();
+      return rn && (rn === cleanName || cleanName.startsWith(rn + ' ('));
+    });
+    if (byName) return { kind: 'recipe', recipe: byName };
+
+    const snacks = typeof ensureSnacksArray === 'function' ? ensureSnacksArray() : [];
+    const bySnack = snacks.find(s => {
+      const sn = String(s?.name || '').trim().toLowerCase();
+      return sn && (sn === cleanName || cleanName.startsWith(sn + ' ('));
+    });
+    if (bySnack) return { kind: 'snack', snack: bySnack };
+  }
+  return { kind: 'entry', entry };
+}
+
+function updateDayEntryFromDetailModal(entryId) {
+  const log = ensureDayLog(state.selectedDate);
+  const entry = (log.entries || []).find(e => e.id === entryId);
+  if (!entry) return;
+  const nameVal = String(document.getElementById('day-ent-name')?.value || '').trim();
+  const kcalVal = Math.max(0, Math.round(Number(document.getElementById('day-ent-kcal')?.value) || 0));
+  const pVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-p')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
+  const cVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-c')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
+  const fVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-f')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
+  if (nameVal) entry.name = nameVal;
+  entry.kcal = kcalVal;
+  entry.p = pVal;
+  entry.c = cVal;
+  entry.f = fVal;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`✓ „${entry.name}“ aktualisiert`);
+}
+
+function openDayEntryDetailModal(entry, matchedSnack = null) {
+  if (!entry) return;
+  const dynTarget = getDynamicCalorieTarget(state.selectedDate).total || 2200;
+  const kcalShare = Math.round(((Number(entry.kcal) || 0) / Math.max(1, dynTarget)) * 100);
+  const pShare = Math.round(((Number(entry.p) || 0) / Math.max(1, state.proteinGoal || 150)) * 100);
+  const safeId = escapeHtmlAttr(entry.id);
+
+  openModal(`
+    <form onsubmit="event.preventDefault(); updateDayEntryFromDetailModal('${safeId}');" class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${matchedSnack ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300' : 'bg-zinc-800 border border-zinc-700 text-zinc-300'}">
+              ${matchedSnack ? 'Schneller Snack' : 'Mahlzeit-Eintrag'}
+            </span>
+            <span class="text-[11px] text-zinc-500">${formatDisplayDate(state.selectedDate)}</span>
+          </div>
+          <h3 class="text-base font-semibold text-white mt-1 break-words">${escapeHtmlAttr(entry.name)}</h3>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <!-- Makro-Übersicht -->
+      <div class="grid grid-cols-4 gap-1.5 text-center">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Kalorien</div>
+          <div class="text-sm font-bold text-white mt-0.5">${Math.round(entry.kcal || 0)}</div>
+          <div class="text-[9px] text-emerald-400">${kcalShare} % Bed.</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Protein</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${entry.p || 0}g</div>
+          <div class="text-[9px] text-zinc-500">${pShare} % Ziel</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Carbs</div>
+          <div class="text-sm font-bold text-amber-400 mt-0.5">${entry.c || 0}g</div>
+          <div class="text-[9px] text-zinc-500">KH</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+          <div class="text-[10px] text-zinc-400">Fett</div>
+          <div class="text-sm font-bold text-rose-400 mt-0.5">${entry.f || 0}g</div>
+          <div class="text-[9px] text-zinc-500">Fett</div>
+        </div>
+      </div>
+
+      <!-- Werte bearbeiten -->
+      <details class="rounded-2xl bg-zinc-900/55 border border-border px-3 py-2.5">
+        <summary class="text-xs font-medium text-zinc-300 cursor-pointer select-none">Werte oder Namen bearbeiten</summary>
+        <div class="space-y-2.5 pt-2.5">
+          <div>
+            <label for="day-ent-name" class="text-[10px] text-zinc-500">Name</label>
+            <input id="day-ent-name" type="text" value="${escapeHtmlAttr(entry.name)}"
+              class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            <div>
+              <label for="day-ent-kcal" class="text-[10px] text-zinc-500">kcal</label>
+              <input id="day-ent-kcal" type="number" inputmode="numeric" value="${Math.round(entry.kcal || 0)}"
+                class="w-full mt-1 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white text-center" />
+            </div>
+            <div>
+              <label for="day-ent-p" class="text-[10px] text-sky-400">Protein</label>
+              <input id="day-ent-p" type="number" step="0.1" inputmode="decimal" value="${entry.p || 0}"
+                class="w-full mt-1 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white text-center" />
+            </div>
+            <div>
+              <label for="day-ent-c" class="text-[10px] text-amber-400">Carbs</label>
+              <input id="day-ent-c" type="number" step="0.1" inputmode="decimal" value="${entry.c || 0}"
+                class="w-full mt-1 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white text-center" />
+            </div>
+            <div>
+              <label for="day-ent-f" class="text-[10px] text-rose-400">Fett</label>
+              <input id="day-ent-f" type="number" step="0.1" inputmode="decimal" value="${entry.f || 0}"
+                class="w-full mt-1 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white text-center" />
+            </div>
+          </div>
+          <button type="submit" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+            ✓ Änderungen speichern
+          </button>
+        </div>
+      </details>
+
+      <!-- Schnellaktionen -->
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="duplicateDayEntry('${safeId}'); closeModal();"
+          class="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">
+          + Noch einmal loggen
+        </button>
+        ${matchedSnack ? `
+          <button type="button" onclick="closeModal(); switchTab('food');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zu Schnelle Snacks ›
+          </button>
+        ` : `
+          <button type="button" onclick="closeModal(); saveDayEntryAsRecipe('${safeId}');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Als Rezept speichern
+          </button>
+        `}
+      </div>
+      <button type="button" onclick="deleteDayEntry('${safeId}'); closeModal();"
+        class="w-full py-2 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold transition">
+        Eintrag aus Tagesbilanz entfernen
+      </button>
+    </form>
+  `);
+}
+
+function openDayEntryEntity(entryId) {
+  const log = ensureDayLog(state.selectedDate);
+  const entry = (log.entries || []).find(e => e.id === entryId);
+  if (!entry) return;
+  const resolved = resolveDayEntryEntity(entry);
+  if (resolved.kind === 'recipe' && resolved.recipe) {
+    openRecipeDetail(resolved.recipe.id, 'dashboard');
+    return;
+  }
+  openDayEntryDetailModal(entry, resolved.kind === 'snack' ? resolved.snack : null);
+}
+
 // ---------- RESTBUDGET-MATCHER (OFFLINE) ----------
 let restbudgetMatcherFilter = 'all'; // 'all' | 'recipe' | 'snack'
 
@@ -6123,12 +6293,19 @@ function renderDashboard() {
 
       ${log.entries.length > 0 ? `
         <div class="space-y-1.5 pt-1 border-t border-border">
-          ${log.entries.map(e => `
-            <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-xl bg-zinc-900/50">
-              <div class="min-w-0 pr-2">
-                <span class="font-medium text-zinc-200">${e.name}</span>
-                <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
-              </div>
+          ${log.entries.map(e => {
+            const entRes = resolveDayEntryEntity(e);
+            const isRec = entRes.kind === 'recipe';
+            return `
+            <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 border border-transparent hover:border-border transition">
+              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
+                class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
+                <div class="min-w-0 truncate">
+                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${e.name}</span>
+                  <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
+                </div>
+                <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
+              </button>
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" onclick="duplicateDayEntry('${e.id}')" title="Noch einmal loggen" aria-label="Noch einmal loggen"
                   class="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 text-xs font-bold transition">+</button>
@@ -6136,7 +6313,8 @@ function renderDashboard() {
                   class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition">✕</button>
               </div>
             </div>
-          `).join('')}
+          `;
+          }).join('')}
         </div>
       ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
     </section>
@@ -6401,7 +6579,9 @@ function getRecipePhotos(rec) {
   return rec.photos.filter(p => p && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:image/'));
 }
 
-function openRecipeDetail(recipeId) {
+let recipeDetailReturnTab = null;
+
+function openRecipeDetail(recipeId, returnTab = null) {
   const found = (state.recipes || []).find(r => r.id === recipeId);
   if (!found) return;
   const shopOverlay = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
@@ -6411,6 +6591,7 @@ function openRecipeDetail(recipeId) {
     shopOverlay.remove();
   }
   if (viewingRecipeId !== found.id) recipeDetailScale = 1;
+  recipeDetailReturnTab = returnTab || null;
   editingRecipe = null;
   viewingRecipeId = found.id;
   currentTab = 'food';
@@ -6431,6 +6612,10 @@ function closeRecipeDetail(fromPopState = false) {
   const hadHistoryEntry = recipeDetailHistoryPushed;
   viewingRecipeId = null;
   recipeDetailHistoryPushed = false;
+  if (recipeDetailReturnTab) {
+    currentTab = recipeDetailReturnTab;
+    recipeDetailReturnTab = null;
+  }
   persistActiveViewState('replace');
   render();
   if (!fromPopState && hadHistoryEntry && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
