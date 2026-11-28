@@ -3774,6 +3774,505 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
   `);
 }
 
+// ---------- KOMPAKTER WOCHEN-RÜCKBLICK (7 TAGE) ----------
+const WEEKLY_RECAP_DAY_NAMES = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const WEEKLY_MUSCLE_LABELS = {
+  Chest: 'Brust',
+  Back: 'Rücken',
+  Legs: 'Beine',
+  Shoulders: 'Schultern',
+  Biceps: 'Bizeps',
+  Triceps: 'Trizeps',
+  Abs: 'Bauch',
+  Other: 'Sonstige'
+};
+
+function jumpToDashboardDate(dateStr) {
+  if (!dateStr) return;
+  state.selectedDate = dateStr;
+  dashboardSection = 'bilanz';
+  currentTab = 'dashboard';
+  saveState();
+  closeModal();
+  render();
+}
+
+function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) {
+  const safeOffset = Math.min(0, Math.round(Number(weekOffset) || 0));
+  const baseStr = anchorDateStr || getTodayStr();
+  const baseParts = baseStr.split('-').map(Number);
+  const endDate = new Date(baseParts[0], (baseParts[1] || 1) - 1, baseParts[2] || 1);
+  endDate.setDate(endDate.getDate() + safeOffset * 7);
+
+  const waterGoal = getWaterGoalMl();
+  const proteinGoal = Math.max(1, Number(state.proteinGoal) || 150);
+  const habitCfg = getHabitConfig();
+  const activeRoutines = [];
+  if (habitCfg.categories.routine !== false) {
+    ['sertraline', 'creatine', 'skincare'].forEach(id => {
+      if (habitCfg.routineItems[id] !== false) activeRoutines.push({ kind: 'builtin', id });
+    });
+  }
+  getCustomHabits(true).forEach(h => {
+    if (h.type === 'check') activeRoutines.push({ kind: 'custom', habit: h });
+  });
+
+  const workouts = Array.isArray(state.workouts) ? state.workouts : [];
+  const days = [];
+  const muscleCounts = {};
+  let totalGymWorkouts = 0;
+  let totalSets = 0;
+  let totalVolumeKg = 0;
+  let totalRoutineSlots = 0;
+  let totalRoutineDone = 0;
+  let alcoholCleanDays = 0;
+  let alcoholConsumedDays = 0;
+
+  for (let i = 6; i >= 0; i--) {
+    const d = new Date(endDate);
+    d.setDate(endDate.getDate() - i);
+    const dateStr = formatDateStr(d);
+    const log = (state.logs && state.logs[dateStr]) || null;
+    const entries = Array.isArray(log?.entries) ? log.entries : [];
+    const totals = entries.reduce((a, e) => {
+      a.kcal += Number(e.kcal) || 0;
+      a.p += Number(e.p) || 0;
+      a.c += Number(e.c) || 0;
+      a.f += Number(e.f) || 0;
+      return a;
+    }, { kcal: 0, p: 0, c: 0, f: 0 });
+
+    const hasFood = entries.length > 0;
+    const targetKcal = Math.max(1, Math.round(getDynamicCalorieTarget(dateStr).total));
+    const kcal = Math.round(totals.kcal);
+    const p = Math.round(totals.p * 10) / 10;
+    const c = Math.round(totals.c * 10) / 10;
+    const f = Math.round(totals.f * 10) / 10;
+    const kcalInRange = hasFood && kcal <= targetKcal * 1.05;
+    const proteinHit = hasFood && p >= proteinGoal * 0.9;
+
+    const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
+    const waterHit = waterMl >= waterGoal;
+
+    // Training: Gym-Workouts aus state.workouts + Sport-Habits aus log.sportDone
+    const dayWorkouts = workouts.filter(w => w && w.date === dateStr);
+    let daySets = 0;
+    let dayVol = 0;
+    dayWorkouts.forEach(w => {
+      totalGymWorkouts++;
+      (w.exercises || []).forEach(ex => {
+        const sets = Array.isArray(ex.sets) ? ex.sets : [];
+        const completedSets = sets.filter(s => s && (s.done !== false) && ((Number(s.reps) || 0) > 0 || (Number(s.kg) || 0) > 0 || (Number(s.durationSec) || 0) > 0));
+        const usedSets = completedSets.length > 0 ? completedSets : sets;
+        daySets += usedSets.length;
+        usedSets.forEach(s => {
+          const kg = Number(s.kg) || 0;
+          const reps = Number(s.reps) || 0;
+          if (kg > 0 && reps > 0) dayVol += kg * reps;
+        });
+        const cat = (typeof normalizeMuscleGroup === 'function')
+          ? normalizeMuscleGroup(ex.category)
+          : (ex.category || 'Other');
+        if (cat && cat !== 'Other' && usedSets.length > 0) {
+          muscleCounts[cat] = (muscleCounts[cat] || 0) + usedSets.length;
+        }
+      });
+    });
+    totalSets += daySets;
+    totalVolumeKg += dayVol;
+
+    const sportDoneCount = Array.isArray(log?.sportDone) ? log.sportDone.length : 0;
+    const trained = dayWorkouts.length > 0 || sportDoneCount > 0;
+
+    // Routinen
+    let dayRoutinesDone = 0;
+    activeRoutines.forEach(r => {
+      totalRoutineSlots++;
+      if (!log) return;
+      if (r.kind === 'builtin') {
+        if (normalizeRoutineStatus(log.routines?.[r.id]) === true) {
+          dayRoutinesDone++;
+          totalRoutineDone++;
+        }
+      } else if (getCustomHabitValue(log, r.habit) === true) {
+        dayRoutinesDone++;
+        totalRoutineDone++;
+      }
+    });
+
+    if (habitCfg.categories.alcohol !== false && log) {
+      const alc = normalizeHabitStatus(log.badHabits?.alcohol);
+      if (alc === 'clean') alcoholCleanDays++;
+      else if (alc === 'consumed') alcoholConsumedDays++;
+    }
+
+    const dd = String(d.getDate()).padStart(2, '0');
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    days.push({
+      dateStr,
+      shortDay: WEEKLY_RECAP_DAY_NAMES[d.getDay()],
+      shortDate: `${dd}.${mm}.`,
+      hasFood,
+      kcal,
+      targetKcal,
+      p,
+      c,
+      f,
+      kcalInRange,
+      proteinHit,
+      waterMl,
+      waterHit,
+      trained,
+      workoutCount: dayWorkouts.length || (sportDoneCount > 0 ? 1 : 0),
+      sets: daySets,
+      volumeKg: Math.round(dayVol),
+      routinesDone: dayRoutinesDone,
+      routinesTotal: activeRoutines.length
+    });
+  }
+
+  const startStr = days[0].dateStr;
+  const endStr = days[6].dateStr;
+  const rangeLabel = `${days[0].shortDate}–${days[6].shortDate}`;
+
+  const foodDays = days.filter(d => d.hasFood);
+  const loggedFoodDays = foodDays.length;
+  const avgKcal = loggedFoodDays > 0 ? Math.round(foodDays.reduce((s, d) => s + d.kcal, 0) / loggedFoodDays) : 0;
+  const avgTargetKcal = loggedFoodDays > 0
+    ? Math.round(foodDays.reduce((s, d) => s + d.targetKcal, 0) / loggedFoodDays)
+    : Math.round(days.reduce((s, d) => s + d.targetKcal, 0) / 7);
+  const avgKcalDiff = loggedFoodDays > 0 ? (avgKcal - avgTargetKcal) : 0;
+  const totalKcalBalance = foodDays.reduce((s, d) => s + (d.kcal - d.targetKcal), 0);
+  const avgP = loggedFoodDays > 0 ? Math.round(foodDays.reduce((s, d) => s + d.p, 0) / loggedFoodDays) : 0;
+  const avgC = loggedFoodDays > 0 ? Math.round(foodDays.reduce((s, d) => s + d.c, 0) / loggedFoodDays) : 0;
+  const avgF = loggedFoodDays > 0 ? Math.round(foodDays.reduce((s, d) => s + d.f, 0) / loggedFoodDays) : 0;
+  const kcalInRangeDays = foodDays.filter(d => d.kcalInRange).length;
+  const proteinHitDays = foodDays.filter(d => d.proteinHit).length;
+
+  const waterLoggedDays = days.filter(d => d.waterMl > 0);
+  const avgWaterMl = waterLoggedDays.length > 0
+    ? Math.round(waterLoggedDays.reduce((s, d) => s + d.waterMl, 0) / waterLoggedDays.length)
+    : 0;
+  const waterHitDays = days.filter(d => d.waterHit).length;
+
+  const workoutDays = days.filter(d => d.trained).length;
+  const totalSessions = Math.max(totalGymWorkouts, workoutDays);
+  const topMuscles = Object.entries(muscleCounts)
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 3)
+    .map(([id, sets]) => ({
+      id,
+      label: WEEKLY_MUSCLE_LABELS[id] || id,
+      sets
+    }));
+
+  const routinePct = totalRoutineSlots > 0 ? Math.round((totalRoutineDone / totalRoutineSlots) * 100) : 0;
+
+  // Gewichtstrend innerhalb der 7 Tage (falls Messungen vorhanden)
+  const sortedWeights = (Array.isArray(state.weightHistory) ? [...state.weightHistory] : [])
+    .filter(w => w && w.date && Number(w.weight) > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const inWindowWeights = sortedWeights.filter(w => w.date >= startStr && w.date <= endStr);
+  const beforeWindowWeights = sortedWeights.filter(w => w.date < startStr);
+  let weightDelta = null;
+  let weightStart = null;
+  let weightEnd = null;
+  if (inWindowWeights.length >= 2) {
+    weightStart = Number(inWindowWeights[0].weight);
+    weightEnd = Number(inWindowWeights[inWindowWeights.length - 1].weight);
+    weightDelta = Math.round((weightEnd - weightStart) * 10) / 10;
+  } else if (inWindowWeights.length === 1 && beforeWindowWeights.length >= 1) {
+    weightStart = Number(beforeWindowWeights[beforeWindowWeights.length - 1].weight);
+    weightEnd = Number(inWindowWeights[0].weight);
+    weightDelta = Math.round((weightEnd - weightStart) * 10) / 10;
+  }
+
+  // Kurzes, datenbasiertes Offline-Fazit (1–2 Sätze)
+  const highlights = [];
+  if (workoutDays >= 4) highlights.push(`Starke Trainingswoche mit ${totalSessions} Einheiten`);
+  else if (workoutDays >= 2) highlights.push(`${totalSessions} solide Trainingseinheiten absolviert`);
+  else if (workoutDays === 1) highlights.push('1 Trainingseinheit diese Woche — vielleicht passt noch eine zweite rein');
+
+  if (loggedFoodDays >= 3 && proteinHitDays >= Math.ceil(loggedFoodDays * 0.7)) {
+    highlights.push(`Protein stark im Schnitt (${avgP}g/Tag)`);
+  } else if (loggedFoodDays >= 3 && avgP < proteinGoal * 0.8) {
+    highlights.push(`Protein im Schnitt bei ${avgP}g (Ziel ${proteinGoal}g)`);
+  }
+
+  if (waterHitDays >= 5) highlights.push(`Wasserziel an ${waterHitDays}/7 Tagen geknackt`);
+  else if (loggedFoodDays === 0 && workoutDays === 0) highlights.push('Noch wenige Einträge in diesem Zeitraum — starte einfach mit deiner nächsten Mahlzeit oder Einheit');
+
+  const takeaway = highlights.slice(0, 2).join(' · ') + (highlights.length ? '.' : 'Alle 7-Tage-Werte im Überblick.');
+
+  return {
+    weekOffset: safeOffset,
+    startStr,
+    endStr,
+    rangeLabel,
+    days,
+    loggedFoodDays,
+    avgKcal,
+    avgTargetKcal,
+    avgKcalDiff,
+    totalKcalBalance,
+    avgP,
+    avgC,
+    avgF,
+    proteinGoal,
+    kcalInRangeDays,
+    proteinHitDays,
+    avgWaterMl,
+    waterGoal,
+    waterHitDays,
+    waterLoggedDays: waterLoggedDays.length,
+    workoutDays,
+    totalSessions,
+    totalSets,
+    totalVolumeKg: Math.round(totalVolumeKg),
+    topMuscles,
+    routinePct,
+    hasRoutines: activeRoutines.length > 0,
+    alcoholCleanDays,
+    alcoholConsumedDays,
+    weightStart,
+    weightEnd,
+    weightDelta,
+    takeaway
+  };
+}
+
+function formatVolumeCompact(kg) {
+  const n = Math.round(Number(kg) || 0);
+  if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')} t`;
+  return `${n.toLocaleString('de-DE')} kg`;
+}
+
+function renderWeeklyRecapCard() {
+  const r = computeWeeklyRecap(0, state.selectedDate);
+  const kcalDiffStr = r.loggedFoodDays > 0
+    ? `${r.avgKcalDiff > 0 ? '+' : ''}${r.avgKcalDiff.toLocaleString('de-DE')} Ø`
+    : 'keine Daten';
+  const kcalDiffCls = r.loggedFoodDays === 0
+    ? 'text-zinc-500'
+    : (r.avgKcalDiff <= 80 ? 'text-emerald-400' : 'text-amber-400');
+
+  const fourthTileLabel = r.weightDelta !== null ? 'Gewicht' : (r.hasRoutines ? 'Wasser & Habits' : 'Wasser');
+  const fourthTileMain = r.weightDelta !== null
+    ? `${r.weightDelta > 0 ? '+' : ''}${r.weightDelta.toFixed(1).replace('.', ',')} kg`
+    : (r.waterLoggedDays > 0 ? `${formatLitersDe(r.avgWaterMl)} L` : '—');
+  const fourthTileSub = r.weightDelta !== null
+    ? `${r.waterLoggedDays > 0 ? formatLitersDe(r.avgWaterMl) + ' L Ø' : `${r.weightEnd.toFixed(1).replace('.', ',')} kg`}`
+    : (r.hasRoutines ? `${r.routinePct} % Routinen` : `${r.waterHitDays}/7 Ziel`);
+
+  return `
+    <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold truncate">Wochen-Rückblick</h2>
+          <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-400 shrink-0">${r.rangeLabel}</span>
+        </div>
+        <button type="button" onclick="openWeeklyRecapModal(0)"
+          class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-0.5 shrink-0 transition">
+          <span>Details</span><span class="text-xs leading-none">›</span>
+        </button>
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Ø Kalorien</div>
+          <div class="text-sm font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-[10px] ${kcalDiffCls}">${kcalDiffStr}</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Ø Protein</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP} g` : '—'}</div>
+          <div class="text-[10px] text-zinc-500">${r.proteinHitDays}/7 Tage Ziel</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Training</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
+          <div class="text-[10px] text-zinc-500">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">${fourthTileLabel}</div>
+          <div class="text-sm font-bold text-zinc-100 mt-0.5">${fourthTileMain}</div>
+          <div class="text-[10px] text-zinc-500">${fourthTileSub}</div>
+        </div>
+      </div>
+
+      <!-- Kompakter 7-Tage-Rhythmus -->
+      <div class="grid grid-cols-7 gap-1 pt-0.5">
+        ${r.days.map(d => {
+          const isSelected = d.dateStr === state.selectedDate;
+          return `
+            <button type="button" onclick="jumpToDashboardDate('${d.dateStr}')" title="${d.shortDay} ${d.shortDate}"
+              class="flex flex-col items-center gap-1 py-1.5 rounded-xl border transition ${
+                isSelected
+                  ? 'bg-emerald-500/10 border-emerald-500/40'
+                  : 'bg-zinc-900/50 border-transparent hover:border-border'
+              }">
+              <span class="text-[10px] font-medium ${isSelected ? 'text-emerald-300' : 'text-zinc-400'}">${d.shortDay}</span>
+              <div class="flex items-center gap-0.5">
+                <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}" title="Training"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.waterHit ? 'bg-cyan-300' : (d.waterMl > 0 ? 'bg-cyan-400/35' : 'bg-zinc-700')}" title="Wasser"></span>
+              </div>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </section>
+  `;
+}
+
+function openWeeklyRecapModal(weekOffset = 0) {
+  const r = computeWeeklyRecap(weekOffset, state.selectedDate);
+  const canGoNext = r.weekOffset < 0;
+  const balSign = r.totalKcalBalance > 0 ? '+' : '';
+  const balCls = r.loggedFoodDays === 0 ? 'text-zinc-400' : (r.totalKcalBalance <= 400 ? 'text-emerald-400' : 'text-amber-400');
+
+  const topMusclesHtml = r.topMuscles.length > 0
+    ? `<div class="flex flex-wrap gap-1.5 pt-1">
+        ${r.topMuscles.map(m => `
+          <span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-semibold">
+            ${escapeHtmlAttr(m.label)} · ${m.sets} Sätze
+          </span>
+        `).join('')}
+      </div>`
+    : '';
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">7-Tage-Rückblick</h3>
+          <p class="text-[11px] text-zinc-400">${r.weekOffset === 0 ? 'Aktuelle 7 Tage' : `${Math.abs(r.weekOffset)} ${Math.abs(r.weekOffset) === 1 ? 'Woche' : 'Wochen'} zurück`} · ${r.rangeLabel}</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <!-- Schlanker Wochen-Stepper -->
+      <div class="flex items-center justify-between bg-zinc-900/90 border border-border rounded-2xl px-2 py-1.5">
+        <button type="button" onclick="openWeeklyRecapModal(${r.weekOffset - 1})"
+          class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 font-semibold transition">‹ Vorwoche</button>
+        <span class="text-xs font-semibold text-white">${r.rangeLabel}</span>
+        <button type="button" ${canGoNext ? `onclick="openWeeklyRecapModal(${r.weekOffset + 1})"` : 'disabled'}
+          class="px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
+            canGoNext
+              ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+              : 'bg-zinc-900 text-zinc-600 cursor-not-allowed'
+          }">Nächste ›</button>
+      </div>
+
+      <!-- 7-Tage-Rhythmus mit Direkt-Sprung -->
+      <div class="space-y-1.5">
+        <div class="grid grid-cols-7 gap-1">
+          ${r.days.map(d => `
+            <button type="button" onclick="jumpToDashboardDate('${d.dateStr}')"
+              class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border ${
+                d.dateStr === state.selectedDate ? 'border-emerald-500/45' : 'border-border'
+              } transition">
+              <span class="text-[10px] font-semibold text-zinc-300">${d.shortDay}</span>
+              <span class="text-[9px] text-zinc-500">${d.shortDate.slice(0, 5)}</span>
+              <div class="flex items-center gap-1 mt-0.5">
+                <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.waterHit ? 'bg-cyan-300' : (d.waterMl > 0 ? 'bg-cyan-400/35' : 'bg-zinc-700')}"></span>
+              </div>
+            </button>
+          `).join('')}
+        </div>
+        <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-500">
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>Protein</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Training</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-cyan-300"></span>Wasser</span>
+        </div>
+      </div>
+
+      <!-- Ernährung -->
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-white">Ernährung (${r.loggedFoodDays}/7 Tage getrackt)</span>
+          <span class="text-xs font-bold ${balCls}">
+            ${r.loggedFoodDays > 0 ? `Saldo ${balSign}${r.totalKcalBalance.toLocaleString('de-DE')} kcal` : 'Noch offen'}
+          </span>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5 text-center">
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Ø kcal</div>
+            <div class="text-xs font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
+            <div class="text-[9px] text-zinc-500">Bed. ${r.avgTargetKcal.toLocaleString('de-DE')}</div>
+          </div>
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Ø Protein</div>
+            <div class="text-xs font-bold text-sky-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP}g` : '—'}</div>
+            <div class="text-[9px] text-zinc-500">${r.proteinHitDays}/7 Ziel</div>
+          </div>
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Ø Carbs</div>
+            <div class="text-xs font-bold text-amber-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgC}g` : '—'}</div>
+            <div class="text-[9px] text-zinc-500">${r.kcalInRangeDays}/${r.loggedFoodDays || 7} im Ziel</div>
+          </div>
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Ø Fett</div>
+            <div class="text-xs font-bold text-rose-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgF}g` : '—'}</div>
+            <div class="text-[9px] text-zinc-500">pro Tag</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Training & Kraft -->
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2">
+        <div class="flex items-center justify-between">
+          <span class="text-xs font-semibold text-white">Training &amp; Kraft</span>
+          <span class="text-xs font-bold text-emerald-400">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5 text-center">
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Aktive Tage</div>
+            <div class="text-xs font-bold text-white mt-0.5">${r.workoutDays} / 7</div>
+          </div>
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Sätze</div>
+            <div class="text-xs font-bold text-zinc-100 mt-0.5">${r.totalSets}</div>
+          </div>
+          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
+            <div class="text-[10px] text-zinc-500">Volumen</div>
+            <div class="text-xs font-bold text-sky-400 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : '—'}</div>
+          </div>
+        </div>
+        ${topMusclesHtml}
+      </div>
+
+      <!-- Wasser, Gewicht & Routinen -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
+          <div class="text-[10px] text-zinc-400">Ø Wasser</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${r.waterLoggedDays > 0 ? `${formatLitersDe(r.avgWaterMl)} L` : '—'}</div>
+          <div class="text-[10px] text-zinc-500">${r.waterHitDays}/7 Ziel</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
+          <div class="text-[10px] text-zinc-400">Gewicht</div>
+          <div class="text-sm font-bold ${r.weightDelta === null ? 'text-zinc-400' : (r.weightDelta <= 0 ? 'text-emerald-400' : 'text-amber-400')} mt-0.5">
+            ${r.weightDelta !== null ? `${r.weightDelta > 0 ? '+' : ''}${r.weightDelta.toFixed(1).replace('.', ',')} kg` : '—'}
+          </div>
+          <div class="text-[10px] text-zinc-500">${r.weightEnd !== null ? `${r.weightEnd.toFixed(1).replace('.', ',')} kg` : 'keine Messung'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
+          <div class="text-[10px] text-zinc-400">Routinen</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${r.hasRoutines ? `${r.routinePct} %` : '—'}</div>
+          <div class="text-[10px] text-zinc-500">${r.alcoholCleanDays > 0 ? `${r.alcoholCleanDays}T ohne Alk.` : '7-Tage-Quote'}</div>
+        </div>
+      </div>
+
+      <!-- Kurzes Wochen-Fazit -->
+      <div class="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+        <span class="font-semibold text-emerald-400">Fazit:</span> ${escapeHtmlAttr(r.takeaway)}
+      </div>
+    </div>
+  `);
+}
+
 function saveDayEntryAsRecipe(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const entry = log.entries.find(e => e.id === entryId);
@@ -5372,6 +5871,8 @@ function renderDashboard() {
     ${renderCalorieMacroHistoryCard()}
 
     ${quickHabitsHtml}
+
+    ${renderWeeklyRecapCard()}
   `;
 
   const koerperSectionHtml = `
