@@ -2012,6 +2012,125 @@ function sportLineChart(series, labels, tooltips, independentScales = false) {
   `;
 }
 
+const SPORT_PROGRESS_RANGES = [
+  ['30', '30T'],
+  ['90', '90T'],
+  ['180', '6M'],
+  ['365', '1J'],
+  ['1825', '5J'],
+  ['ALL', 'Alle']
+];
+
+function getSportProgressRangeCutoff(rangeVal) {
+  const days = Number(rangeVal);
+  if (!Number.isFinite(days) || days <= 0) return '';
+  return getPastDateStr(days - 1);
+}
+
+function getActiveSportProgressRange() {
+  if (state && typeof state.sportProgressRange === 'string' && SPORT_PROGRESS_RANGES.some(([v]) => v === state.sportProgressRange)) {
+    sportProgressRange = state.sportProgressRange;
+  }
+  return sportProgressRange || 'ALL';
+}
+
+function setSportProgressRange(val) {
+  sportProgressRange = val;
+  if (state && typeof state === 'object') {
+    state.sportProgressRange = val;
+    saveState();
+  }
+  render();
+}
+
+function renderSportProgressRangeBar(activeRange) {
+  return `
+    <div class="grid grid-cols-6 gap-1 bg-zinc-950/70 border border-border rounded-2xl p-1">
+      ${SPORT_PROGRESS_RANGES.map(([val, lbl]) => `
+        <button type="button" onclick="setSportProgressRange('${val}')"
+          class="py-1.5 rounded-xl text-[11px] font-semibold transition ${
+            activeRange === val
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45'
+              : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+          }">${lbl}</button>
+      `).join('')}
+    </div>
+  `;
+}
+
+function getFilteredProgressExerciseNames() {
+  const metaMap = getExerciseMetaMap();
+  const allTrained = [...metaMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
+  const filteredList = sportProgressGroup === 'ALL'
+    ? allTrained
+    : allTrained.filter(x => x.category === sportProgressGroup);
+  return { metaMap, list: filteredList.length ? filteredList : allTrained };
+}
+
+function stepSportProgressExercise(delta) {
+  const { list } = getFilteredProgressExerciseNames();
+  if (!list.length) return;
+  const names = list.map(x => x.name);
+  let idx = names.indexOf(sportProgressEx);
+  if (idx < 0) idx = 0;
+  const nextIdx = (idx + delta + names.length) % names.length;
+  sportProgressEx = names[nextIdx];
+  render();
+}
+
+function selectSportProgressExercise(name) {
+  sportProgressEx = name;
+  closeModal();
+  render();
+}
+
+function filterProgressExercisePicker(query) {
+  const q = String(query || '').trim().toLowerCase();
+  const box = document.getElementById('sport-prog-ex-list');
+  if (!box) return;
+  const { list } = getFilteredProgressExerciseNames();
+  const hits = q ? list.filter(x => x.name.toLowerCase().includes(q)) : list;
+  if (!hits.length) {
+    box.innerHTML = '<p class="text-xs text-zinc-500 text-center py-4">Keine passende Übung gefunden.</p>';
+    return;
+  }
+  box.innerHTML = hits.map(item => {
+    const info = muscleGroupInfo(item.category);
+    const isSel = item.name === sportProgressEx;
+    const safe = item.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    return `
+      <button type="button" onclick="selectSportProgressExercise('${safe}')"
+        class="w-full text-left px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition ${
+          isSel
+            ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+            : 'bg-zinc-900/90 hover:bg-zinc-800 border-border text-zinc-200'
+        }">
+        <span class="flex items-center gap-2 min-w-0">
+          <span class="w-2 h-2 rounded-full shrink-0" style="background:${info.color}"></span>
+          <span class="text-xs font-semibold truncate">${sportEsc(item.name)}</span>
+        </span>
+        <span class="text-[11px] ${isSel ? 'text-emerald-300 font-semibold' : 'text-zinc-400'} shrink-0">${item.count} Sätze</span>
+      </button>
+    `;
+  }).join('');
+}
+
+function openProgressExercisePickerModal() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-white">Übung für Fortschritt wählen</h3>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-xs">✕</button>
+      </div>
+      <input id="sport-prog-ex-search" type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search"
+        oninput="filterProgressExercisePicker(this.value)" placeholder="Übung filtern…"
+        class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+      <div id="sport-prog-ex-list" class="space-y-1.5 max-h-[54vh] overflow-y-auto pr-0.5"></div>
+    </div>
+  `);
+  filterProgressExercisePicker('');
+}
+
 function setSportProgressGroup(grp) {
   sportProgressGroup = grp;
   sportProgressEx = null;
@@ -2024,6 +2143,9 @@ function renderSportProgress() {
   const hasCardio = getWorkouts().some(w => w.type === 'cardio' && w.distance > 0);
   if (allTrained.length === 0 && !hasCardio) return '';
 
+  const activeRange = getActiveSportProgressRange();
+  const cutoff = getSportProgressRangeCutoff(activeRange);
+
   let strengthHtml = '';
   if (allTrained.length > 0) {
     const usedGroups = new Set(allTrained.map(x => x.category));
@@ -2034,13 +2156,19 @@ function renderSportProgress() {
     if (!sportProgressEx || !names.includes(sportProgressEx)) sportProgressEx = names[0];
 
     const key = sportProgressEx.toLowerCase();
-    const cutoff = sportProgressRange === '90' ? getPastDateStr(89) : (sportProgressRange === '365' ? getPastDateStr(364) : '');
     const perDay = {};
     let prKg = 0, pr1rm = 0, prReps = 0, prSec = 0, prVol = 0;
+    let allTimedCheck = false, allKgCheck = 0;
 
     getWorkouts().forEach(w => {
       (w.exercises || []).forEach(ex => {
         if (String(ex.name).trim().toLowerCase() !== key) return;
+        (ex.sets || []).forEach(s => {
+          if (Number(s.sec) > 0 && !(Number(s.reps) > 0)) allTimedCheck = true;
+          allKgCheck = Math.max(allKgCheck, Number(s.kg) || 0);
+        });
+        if (cutoff && w.date < cutoff) return;
+        const d = perDay[w.date] || (perDay[w.date] = { maxKg: 0, rm: 0, volume: 0, maxReps: 0, maxSec: 0, sets: [] });
         let dayVol = 0;
         (ex.sets || []).forEach(s => {
           const kg = Number(s.kg) || 0;
@@ -2051,14 +2179,6 @@ function renderSportProgress() {
           prReps = Math.max(prReps, reps);
           prSec = Math.max(prSec, sec);
           dayVol += kg * reps;
-        });
-        prVol = Math.max(prVol, dayVol);
-        if (cutoff && w.date < cutoff) return;
-        const d = perDay[w.date] || (perDay[w.date] = { maxKg: 0, rm: 0, volume: 0, maxReps: 0, maxSec: 0, sets: [] });
-        (ex.sets || []).forEach(s => {
-          const kg = Number(s.kg) || 0;
-          const reps = Number(s.reps) || 0;
-          const sec = Number(s.sec) || 0;
           d.maxKg = Math.max(d.maxKg, kg);
           d.rm = Math.max(d.rm, epley1RM(kg, reps));
           d.volume += kg * reps;
@@ -2066,12 +2186,13 @@ function renderSportProgress() {
           d.maxSec = Math.max(d.maxSec, sec);
           d.sets.push(s);
         });
+        prVol = Math.max(prVol, dayVol);
       });
     });
 
     const dates = Object.keys(perDay).sort();
-    const isTimed = prSec > 0 && prReps === 0;
-    const isBodyweightOnly = !isTimed && prKg === 0;
+    const isTimed = (prSec > 0 && prReps === 0) || (dates.length === 0 && allTimedCheck);
+    const isBodyweightOnly = !isTimed && prKg === 0 && (dates.length > 0 || allKgCheck === 0);
     const activeChartLines = getSportChartMetrics();
 
     let series = [];
@@ -2155,19 +2276,21 @@ function renderSportProgress() {
           </div>
         ` : ''}
 
-        <div class="flex items-center gap-1.5">
-          <select onchange="sportProgressEx=this.value; render();" class="${SPORT_INPUT} flex-1">
-            ${names.map(n => `<option value="${sportEsc(n)}" ${n === sportProgressEx ? 'selected' : ''}>${sportEsc(n)} (${metaMap.get(n)?.count || 0})</option>`).join('')}
-          </select>
-          <div class="flex gap-1 shrink-0">
-            ${[['90', '90T'], ['365', '1J'], ['ALL', 'Alle']].map(([val, lbl]) => `
-              <button onclick="sportProgressRange='${val}'; render();"
-                class="px-2 py-2 rounded-xl text-[11px] font-medium border transition ${
-                  sportProgressRange === val ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
-                }">${lbl}</button>
-            `).join('')}
-          </div>
+        <div class="flex items-center justify-between gap-1 bg-zinc-900/80 border border-border rounded-2xl px-1.5 py-1">
+          <button type="button" onclick="stepSportProgressExercise(-1)" ${names.length <= 1 ? 'disabled' : ''} title="Vorherige Übung" aria-label="Vorherige Übung"
+            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
+          <button type="button" onclick="openProgressExercisePickerModal()"
+            class="flex-1 min-w-0 px-2 py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
+            <span class="w-2 h-2 rounded-full shrink-0" style="background:${muscleGroupInfo(metaMap.get(sportProgressEx)?.category || 'Other').color}"></span>
+            <span class="text-xs font-semibold text-zinc-100 truncate">${sportEsc(sportProgressEx)}</span>
+            <span class="text-[11px] text-zinc-400 shrink-0">(${metaMap.get(sportProgressEx)?.count || 0})</span>
+            <span class="text-[10px] text-zinc-500 shrink-0">▾</span>
+          </button>
+          <button type="button" onclick="stepSportProgressExercise(1)" ${names.length <= 1 ? 'disabled' : ''} title="Nächste Übung" aria-label="Nächste Übung"
+            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
         </div>
+
+        ${renderSportProgressRangeBar(activeRange)}
 
         <div class="flex flex-wrap items-center gap-2 text-[11px]">${controlsLine}</div>
         ${dates.length > 0
@@ -4552,8 +4675,11 @@ function renderExerciseDetailPage(rawName) {
   const muscleCounts = getExerciseMuscleFocusCounts(meta.name);
   const isPinned = getPinnedExercises().includes(meta.name);
 
-  // Historie & Statistiken dieser Übung sammeln
+  // Historie & Statistiken dieser Übung sammeln (gefiltert nach aktivem Zeitraum für Bestleistungen & Graph)
+  const activeRange = getActiveSportProgressRange();
+  const rangeCutoff = getSportProgressRangeCutoff(activeRange);
   const sessions = [];
+  let filteredSessionsCount = 0;
   let totalSets = 0;
   let prKg = 0;
   let prKgReps = 0;
@@ -4568,6 +4694,8 @@ function renderExerciseDetailPage(rawName) {
       const ex = (w.exercises || []).find(e => canonicalizeExercise(e.name, e.category).name.toLowerCase() === meta.key);
       if (!ex || !(ex.sets || []).length) return;
       sessions.push({ date: w.date, title: w.title || getActivityName(w.activityId), sets: ex.sets, workoutId: w.id });
+      if (rangeCutoff && w.date < rangeCutoff) return;
+      filteredSessionsCount++;
       const d = perDay[w.date] || (perDay[w.date] = { maxKg: 0, rm: 0, maxReps: 0, maxSec: 0, sets: [] });
       ex.sets.forEach(s => {
         totalSets++;
@@ -4713,6 +4841,7 @@ function renderExerciseDetailPage(rawName) {
       <!-- Section 2: Leistungs-KPIs & Fortschrittskurve -->
       <section id="ex-sec-progress" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-3">
         <h3 class="text-sm font-semibold text-white">Bestleistungen &amp; Fortschritt</h3>
+        ${renderSportProgressRangeBar(activeRange)}
         <div class="grid grid-cols-4 gap-2 text-center">
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
             <div class="text-[10px] text-zinc-400">${meta.timed ? 'Max. Zeit' : 'Bestgewicht'}</div>
@@ -4723,7 +4852,7 @@ function renderExerciseDetailPage(rawName) {
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
             <div class="text-[10px] text-zinc-400">${meta.timed ? 'Einheiten' : (prKg > 0 ? 'Est. 1RM' : 'Max Wdh.')}</div>
             <div class="text-sm font-bold text-sky-400 mt-0.5">
-              ${meta.timed ? sessions.length : (prKg > 0 ? `${fmtNum(pr1rm, 1)} kg` : (prReps ? `${prReps}` : '—'))}
+              ${meta.timed ? filteredSessionsCount : (prKg > 0 ? `${fmtNum(pr1rm, 1)} kg` : (prReps ? `${prReps}` : '—'))}
             </div>
           </div>
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
@@ -4732,10 +4861,10 @@ function renderExerciseDetailPage(rawName) {
           </div>
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
             <div class="text-[10px] text-zinc-400">Einheiten</div>
-            <div class="text-sm font-bold text-zinc-100 mt-0.5">${sessions.length}</div>
+            <div class="text-sm font-bold text-zinc-100 mt-0.5">${filteredSessionsCount}</div>
           </div>
         </div>
-        ${chartHtml || '<p class="text-xs text-zinc-500 text-center py-2">Noch keine Sätze für diese Übung erfasst.</p>'}
+        ${chartHtml || '<p class="text-xs text-zinc-500 text-center py-2">Keine Sätze in diesem Zeitraum erfasst.</p>'}
       </section>
 
       <!-- Section 3: Technik-Notizen & Eigene Fotos -->
@@ -4762,11 +4891,11 @@ function renderExerciseDetailPage(rawName) {
         ${meta.photos.length < 4 ? `
           <div class="flex gap-2">
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              <span>📸 Kamera</span>
+              ${typeof uiIcon === 'function' ? uiIcon('camera') : ''}<span>Kamera</span>
               <input type="file" accept="image/*" capture="environment" onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              <span>🖼️ Foto hinzufügen</span>
+              ${typeof uiIcon === 'function' ? uiIcon('image') : ''}<span>Foto hinzufügen</span>
               <input type="file" accept="image/*" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
           </div>
