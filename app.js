@@ -873,12 +873,29 @@ let state = (() => {
         }
         parsed.logs = parsed.logs && typeof parsed.logs === 'object' ? parsed.logs : {};
         parsed.habitConfig = normalizeHabitConfig(parsed.habitConfig);
+        // Beim App-Start immer auf das heutige Datum starten (nie auf einem alten Datum aus Cache/Sync hängen bleiben)
+        parsed.selectedDate = getTodayStr();
         return parsed;
       }
     }
   } catch (e) {}
   return buildInitialState();
 })();
+
+let lastAutoTodayDate = getTodayStr();
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const nowToday = getTodayStr();
+    if (nowToday !== lastAutoTodayDate) {
+      if (state.selectedDate === lastAutoTodayDate) {
+        state.selectedDate = nowToday;
+        if (typeof render === 'function') render();
+      }
+      lastAutoTodayDate = nowToday;
+    }
+  });
+}
 
 // ---------- SUPABASE CLOUD SYNC & OFFLINE-QUEUE ----------
 const SYNC_CFG_KEY = 'fuel_and_flow_sync_cfg';
@@ -1044,6 +1061,8 @@ function mergeCloudStates(localSt, remoteSt) {
   const isDeleted = (id) => Boolean(id && Object.prototype.hasOwnProperty.call(mergedDeleted, String(id)));
 
   const merged = { ...secondary, ...primary };
+  // selectedDate ist ein lokaler Ansichts-Status – darf nie von einem anderen Gerät auf ein altes Datum überschrieben werden
+  merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
   merged._deletedIds = pruneDeletedIds(mergedDeleted);
   merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
   merged.workouts = mergeByKey(primary.workouts, secondary.workouts, w => w.id)
@@ -1499,7 +1518,9 @@ async function pullStateFromCloud(forceOverwrite = false) {
     );
 
     if (forceOverwrite) {
+      const keepDate = state.selectedDate || getTodayStr();
       state = remotePayload;
+      state.selectedDate = keepDate;
       if (remoteTs) state._updatedAt = remoteTs;
       setPendingLocalPush(false);
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
@@ -5888,12 +5909,21 @@ function renderDashboard() {
     </div>
   `;
 
+  const isViewingToday = state.selectedDate === getTodayStr();
   const dateSelectorHtml = `
     <div class="flex items-center justify-between bg-card border border-border rounded-2xl px-3.5 py-2.5">
       <button onclick="changeSelectedDate(-1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">←</button>
-      <div class="text-center">
-        <div class="text-sm font-semibold text-white">${formatDisplayDate(state.selectedDate)}</div>
-        <div class="text-[11px] text-zinc-400">${state.selectedDate}</div>
+      <div class="text-center flex items-center gap-2">
+        <div>
+          <div class="text-sm font-semibold text-white">${formatDisplayDate(state.selectedDate)}</div>
+          <div class="text-[11px] text-zinc-400">${state.selectedDate}</div>
+        </div>
+        ${!isViewingToday ? `
+          <button type="button" onclick="jumpToDashboardDate(getTodayStr())"
+            class="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold transition">
+            Heute
+          </button>
+        ` : ''}
       </div>
       <button onclick="changeSelectedDate(1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">→</button>
     </div>

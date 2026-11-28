@@ -884,15 +884,85 @@ function applyParsedCardioImport(parsed) {
   return true;
 }
 
+function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || 'Joggen') {
+  const def = getSportStartActivityDef(presetName);
+  const actId = getOrCreateCardioActivityId(def.label);
+  const existing = getWorkouts();
+  let added = 0;
+  let skipped = 0;
+
+  (parsedList || []).forEach((p, idx) => {
+    if (!p || (!(p.distance > 0) && !(p.duration > 0))) return;
+    const dateStr = p.date || state.selectedDate || getTodayStr();
+    const dist = Math.round((Number(p.distance) || 0) * 100) / 100;
+    const dur = Math.round((Number(p.duration) || 0) * 10) / 10;
+    const isDup = existing.some(w =>
+      w && w.type === 'cardio' && w.date === dateStr &&
+      Math.abs((Number(w.distance) || 0) - dist) < 0.05 &&
+      Math.abs((Number(w.duration) || 0) - dur) < 0.6
+    );
+    if (isDup) {
+      skipped++;
+      return;
+    }
+    const workout = {
+      id: 'wo_' + Date.now() + '_imp_' + idx + '_' + Math.floor(Math.random() * 1000),
+      date: dateStr,
+      title: def.label,
+      activityId: actId,
+      type: 'cardio',
+      duration: dur,
+      distance: dist,
+      hr: Math.round(Number(p.hr) || 0),
+      elev: Math.round(Number(p.elev) || 0),
+      notes: p.source ? `Import (${p.source})` : '',
+      exercises: []
+    };
+    existing.push(workout);
+    const log = ensureDayLog(dateStr);
+    if (!Array.isArray(log.sportDone)) log.sportDone = [];
+    if (!log.sportDone.includes(actId)) log.sportDone.push(actId);
+    added++;
+  });
+
+  if (added > 0) {
+    saveState();
+    closeModal();
+    render();
+  }
+  return { added, skipped };
+}
+
 function importAdidasRunningFile(event) {
-  const file = event && event.target && event.target.files && event.target.files[0];
-  if (!file) return;
-  const reader = new FileReader();
-  reader.onload = () => {
-    const parsed = parseCardioImportText(reader.result, file.name);
-    applyParsedCardioImport(parsed);
-  };
-  reader.readAsText(file);
+  const files = event && event.target && event.target.files ? Array.from(event.target.files) : [];
+  if (!files.length) return;
+  if (files.length === 1) {
+    const file = files[0];
+    const reader = new FileReader();
+    reader.onload = () => {
+      const parsed = parseCardioImportText(reader.result, file.name);
+      applyParsedCardioImport(parsed);
+    };
+    reader.readAsText(file);
+    return;
+  }
+  // Mehrere GPX/JSON-Dateien gleichzeitig (z. B. komplette adidas Running Historie)
+  Promise.all(files.map(file => new Promise(resolve => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(parseCardioImportText(reader.result, file.name));
+    reader.onerror = () => resolve(null);
+    reader.readAsText(file);
+  }))).then(results => {
+    const valid = results.filter(Boolean);
+    if (!valid.length) {
+      if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
+      return;
+    }
+    const res = importParsedCardioBatch(valid, cardioQuickPreset || 'Joggen');
+    if (typeof showToast === 'function') {
+      showToast(`✓ ${res.added} ${res.added === 1 ? 'Lauf' : 'Läufe'} importiert${res.skipped ? ` (${res.skipped} Duplikate übersprungen)` : ''}`);
+    }
+  });
 }
 
 function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
@@ -1073,10 +1143,10 @@ function openCardioQuickLogModal(presetName = 'Joggen') {
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <label title="Lauf aus adidas Running (.gpx oder .json) importieren"
+          <label title="Einen oder mehrere Läufe aus adidas Running (.gpx oder .json) importieren"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-sky-300 cursor-pointer transition">
             adidas / GPX
-            <input type="file" accept=".gpx,.json,.xml,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
+            <input type="file" multiple accept=".gpx,.json,.xml,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
           </label>
           <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
@@ -2527,6 +2597,100 @@ function computeMuscleSetCounts(workoutList) {
   return counts;
 }
 
+const MUSCLE_RECOVERY_BASE_DAYS = {
+  Legs: 3.0,
+  Back: 2.8,
+  Chest: 2.8,
+  Shoulders: 2.2,
+  Triceps: 2.0,
+  Biceps: 2.0,
+  Abs: 1.5
+};
+
+function computeMuscleRecoveryStatus(workouts, refDateStr) {
+  const todayStr = refDateStr || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
+  const todayParts = todayStr.split('-').map(Number);
+  const todayMs = new Date(todayParts[0], (todayParts[1] || 1) - 1, todayParts[2] || 1).getTime();
+
+  const strength = (workouts || [])
+    .filter(w => w && w.type === 'strength' && w.date && w.date <= todayStr && Array.isArray(w.exercises))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+  const groups = ['Chest', 'Back', 'Legs', 'Shoulders', 'Biceps', 'Triceps', 'Abs'];
+  const items = groups.map(group => {
+    let lastDate = null;
+    let lastSets = 0;
+    let recentSets3d = 0;
+
+    strength.forEach(w => {
+      let wSets = 0;
+      (w.exercises || []).forEach(ex => {
+        if (normalizeMuscleGroup(ex.category) === group) {
+          wSets += (ex.sets || []).length;
+        }
+      });
+      if (wSets <= 0) return;
+      const wp = String(w.date).split('-').map(Number);
+      const wMs = new Date(wp[0], (wp[1] || 1) - 1, wp[2] || 1).getTime();
+      const dAgo = Math.max(0, Math.round((todayMs - wMs) / 86400000));
+      if (lastDate === null) {
+        lastDate = w.date;
+        lastSets = wSets;
+      }
+      if (dAgo <= 3) recentSets3d += wSets;
+    });
+
+    const info = muscleGroupInfo(group);
+    if (!lastDate) {
+      return {
+        group,
+        label: info.label,
+        daysAgo: null,
+        lastDate: null,
+        lastSets: 0,
+        recoveryPct: 100,
+        fatigueScore: 0,
+        status: 'ready',
+        timeText: 'Bereit'
+      };
+    }
+
+    const lp = lastDate.split('-').map(Number);
+    const lastMs = new Date(lp[0], (lp[1] || 1) - 1, lp[2] || 1).getTime();
+    const daysAgo = Math.max(0, Math.round((todayMs - lastMs) / 86400000));
+    const baseDays = MUSCLE_RECOVERY_BASE_DAYS[group] || 2.5;
+    // Höheres Satzvolumen verlängert die Erholung leicht, sehr leichtes Volumen verkürzt sie
+    const volFactor = recentSets3d >= 10 ? 1.2 : (recentSets3d <= 4 ? 0.75 : 1.0);
+    const neededDays = Math.max(1.2, baseDays * volFactor);
+
+    let recoveryPct = 100;
+    if (daysAgo === 0) {
+      recoveryPct = Math.max(10, Math.min(35, Math.round(35 - Math.min(25, lastSets * 2))));
+    } else {
+      recoveryPct = Math.min(100, Math.round((daysAgo / neededDays) * 100));
+    }
+
+    const status = recoveryPct >= 90 ? 'ready' : (recoveryPct >= 60 ? 'almost' : 'recovering');
+    const timeText = daysAgo === 0 ? 'Heute' : (daysAgo === 1 ? 'Gestern' : `Vor ${daysAgo} T.`);
+
+    return {
+      group,
+      label: info.label,
+      daysAgo,
+      lastDate,
+      lastSets,
+      recoveryPct,
+      fatigueScore: Math.max(0, 100 - recoveryPct),
+      status,
+      timeText
+    };
+  });
+
+  const readyGroups = items.filter(it => it.status === 'ready');
+  const recoveringGroups = items.filter(it => it.status !== 'ready').sort((a, b) => a.recoveryPct - b.recoveryPct);
+  return { items, readyGroups, recoveringGroups };
+}
+
 function muscleHeatFill(count, maxVal) {
   if (!count || count <= 0 || !maxVal) return { level: 'idle', fill: '#252530', glow: '#38bdf8', badge: '#52525b', stroke: '#3f3f4c', opacity: '0' };
   const ratio = count / maxVal;
@@ -2704,11 +2868,16 @@ function renderMuscleAnatomyCard(workouts) {
   const strengthWorkouts = (workouts || []).filter(w => w.type === 'strength' && (w.exercises || []).length > 0);
   if (!strengthWorkouts.length) return '';
 
+  const recovery = computeMuscleRecoveryStatus(strengthWorkouts);
+  const isRecoveryMode = sportAnatomyTarget === 'recovery';
+
   let selectedList = [];
   let subtitle = '';
   let curWorkoutIdx = 0;
   let activeWorkout = strengthWorkouts[0];
-  if (sportAnatomyTarget === '7d') {
+  if (isRecoveryMode) {
+    subtitle = `Erholungsstatus · ${recovery.readyGroups.length}/7 Muskelgruppen bereit`;
+  } else if (sportAnatomyTarget === '7d') {
     const cut = getPastDateStr(6);
     selectedList = strengthWorkouts.filter(w => w.date >= cut);
     subtitle = `Letzte 7 Tage (${selectedList.length} Einheiten)`;
@@ -2726,18 +2895,27 @@ function renderMuscleAnatomyCard(workouts) {
     subtitle = activeWorkout ? `${activeWorkout.title || getActivityName(activeWorkout.activityId)} · ${formatDisplayDate(activeWorkout.date)}` : '';
   }
 
-  const counts = computeMuscleSetCounts(selectedList);
+  // Im Erholungsmodus färbt die 3D-Figur die noch beanspruchten Muskelgruppen (höhere Ermüdung = kräftigeres Blau)
+  const counts = isRecoveryMode
+    ? recovery.items.reduce((acc, it) => {
+        acc[it.group] = it.fatigueScore > 10 ? it.fatigueScore : 0;
+        return acc;
+      }, { Back: 0, Chest: 0, Legs: 0, Shoulders: 0, Triceps: 0, Biceps: 0, Abs: 0 })
+    : computeMuscleSetCounts(selectedList);
+
   const ranked = Object.entries(counts)
     .filter(([, cnt]) => cnt > 0)
     .sort((a, b) => b[1] - a[1]);
   const maxVal = ranked.length ? ranked[0][1] : 0;
-  const isSingleMode = sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d';
+  const isSingleMode = !isRecoveryMode && sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d';
   const hasOlder = curWorkoutIdx < strengthWorkouts.length - 1;
   const hasNewer = curWorkoutIdx > 0;
 
+  const readyLabels = recovery.readyGroups.slice(0, 3).map(x => x.label).join(', ');
+
   return `
     <section id="sec-sport-anatomy" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-start justify-between gap-2">
+      <div class="flex items-start justify-between gap-2 flex-wrap">
         <div class="min-w-0">
           <div class="flex items-center gap-1.5">
             <h2 class="text-sm font-semibold text-white">Muskel-Fokus</h2>
@@ -2764,6 +2942,12 @@ function renderMuscleAnatomyCard(workouts) {
                 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
             }">30T</button>
+          <button onclick="setSportAnatomyTarget('recovery')"
+            class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+              isRecoveryMode
+                ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                : 'bg-zinc-900 text-zinc-400 border-border'
+            }">Erholung</button>
         </div>
       </div>
 
@@ -2786,7 +2970,43 @@ function renderMuscleAnatomyCard(workouts) {
         ${renderAnatomicalBodySvg(counts)}
       </div>
 
-      ${ranked.length > 0 ? `
+      ${isRecoveryMode ? `
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
+            <span>Erholungsstatus (100 % offline)</span>
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Belastet</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-300"></span>Fast fit</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-400"></span>Bereit</span>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            ${recovery.items
+              .slice()
+              .sort((a, b) => a.recoveryPct - b.recoveryPct)
+              .map(it => {
+                const barCls = it.status === 'ready'
+                  ? 'bg-emerald-400'
+                  : (it.status === 'almost' ? 'bg-sky-300' : 'bg-sky-500');
+                const txtCls = it.status === 'ready'
+                  ? 'text-emerald-400'
+                  : (it.status === 'almost' ? 'text-sky-300' : 'text-amber-300');
+                return `
+                  <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2 space-y-1.5">
+                    <div class="flex items-center justify-between gap-1">
+                      <span class="text-xs font-semibold text-white truncate">${sportEsc(it.label)}</span>
+                      <span class="text-[10px] font-bold ${txtCls} shrink-0">${it.status === 'ready' ? 'Bereit' : `${it.recoveryPct} %`}</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+                      <div class="h-full rounded-full ${barCls} transition-all" style="width:${it.recoveryPct}%"></div>
+                    </div>
+                    <div class="text-[10px] text-zinc-500">${it.timeText}${it.lastSets > 0 ? ` · ${it.lastSets} S.` : ''}</div>
+                  </div>
+                `;
+              }).join('')}
+          </div>
+        </div>
+      ` : (ranked.length > 0 ? `
         <div class="space-y-2">
           <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
             <span>Intensität nach Satzanzahl</span>
@@ -2809,8 +3029,16 @@ function renderMuscleAnatomyCard(workouts) {
               `;
             }).join('')}
           </div>
+          <button type="button" onclick="setSportAnatomyTarget('recovery')"
+            class="w-full flex items-center justify-between gap-2 rounded-2xl bg-zinc-900/65 hover:bg-zinc-900 border border-border px-3 py-2 text-left transition">
+            <span class="text-[11px] text-zinc-300 truncate">
+              <span class="text-emerald-400 font-semibold">Erholung:</span>
+              ${readyLabels ? `Frisch für heute: ${sportEsc(readyLabels)}` : `${recovery.readyGroups.length}/7 Gruppen bereit`}
+            </span>
+            <span class="text-[11px] text-emerald-400 font-semibold shrink-0">Status ›</span>
+          </button>
         </div>
-      ` : '<p class="text-[11px] text-zinc-500 text-center">Keine Kraftsätze in diesem Zeitraum.</p>'}
+      ` : '<p class="text-[11px] text-zinc-500 text-center">Keine Kraftsätze in diesem Zeitraum.</p>')}
     </section>
   `;
 }
