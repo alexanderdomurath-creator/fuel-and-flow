@@ -316,6 +316,11 @@ let sportProgressGroup = 'ALL';
 let sportProgressRange = 'ALL'; // '90' | '365' | 'ALL'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
+let viewingExerciseName = null;
+let exerciseDetailHistoryPushed = false;
+let sportExLibQuery = '';
+let sportExLibGroup = 'ALL';
+let sportExLibLimit = 12;
 
 const ICON_EDIT = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
 const ICON_TRASH = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
@@ -513,20 +518,41 @@ function getExerciseMetaMap() {
 
 function getAllCatalogExercises() {
   const metaMap = getExerciseMetaMap();
+  const customMeta = (state.exerciseMeta && typeof state.exerciseMeta === 'object') ? state.exerciseMeta : {};
   const byKey = new Map();
   EXERCISE_CATALOG.forEach(c => {
     const used = metaMap.get(c.name);
+    const saved = customMeta[c.name.toLowerCase()];
     byKey.set(c.name.toLowerCase(), {
       name: c.name,
-      category: c.category,
-      timed: Boolean(c.timed),
+      category: saved?.category ? normalizeMuscleGroup(saved.category) : c.category,
+      timed: saved?.timed !== undefined ? Boolean(saved.timed) : Boolean(c.timed),
       count: used ? used.count : 0
     });
   });
   metaMap.forEach(m => {
     const k = m.name.toLowerCase();
+    const saved = customMeta[k];
     if (!byKey.has(k)) {
-      byKey.set(k, { name: m.name, category: m.category, timed: false, count: m.count });
+      byKey.set(k, {
+        name: m.name,
+        category: saved?.category ? normalizeMuscleGroup(saved.category) : m.category,
+        timed: saved?.timed !== undefined ? Boolean(saved.timed) : false,
+        count: m.count
+      });
+    }
+  });
+  Object.values(customMeta).forEach(cm => {
+    const clean = String(cm?.name || '').trim();
+    if (!clean) return;
+    const k = clean.toLowerCase();
+    if (!byKey.has(k)) {
+      byKey.set(k, {
+        name: clean,
+        category: normalizeMuscleGroup(cm.category || 'Other'),
+        timed: Boolean(cm.timed),
+        count: 0
+      });
     }
   });
   return [...byKey.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
@@ -1110,14 +1136,14 @@ function renderPerformanceKpis() {
               }
 
               return `
-                <button onclick="selectProgressExerciseFromKpi('${safe}')"
+                <button onclick="openExerciseDetail('${safe}')"
                   class="text-left bg-zinc-900/80 hover:bg-zinc-800/80 border border-border hover:border-emerald-500/35 rounded-2xl p-3 space-y-1 transition">
                   <div class="flex items-center justify-between gap-1">
                     <span class="flex items-center gap-1.5 min-w-0">
                       <span class="w-2 h-2 rounded-full shrink-0" style="background:${info.color}"></span>
                       <span class="text-xs font-semibold text-white truncate">${sportEsc(c.name)}</span>
                     </span>
-                    ${c.latest ? `<span class="text-[10px] text-zinc-500 shrink-0">${formatDisplayDate(c.latest.date)}</span>` : ''}
+                    <span class="text-[10px] text-zinc-500 shrink-0">${c.latest ? formatDisplayDate(c.latest.date) : '›'}</span>
                   </div>
                   <div class="text-sm font-bold text-emerald-400 leading-tight">${headline}</div>
                   <div class="text-[11px] text-zinc-300 truncate">${subline}</div>
@@ -1163,6 +1189,9 @@ function discardSavedWorkoutDraft() {
 }
 
 function renderSportTab() {
+  if (viewingExerciseName) {
+    return renderExerciseDetailPage(viewingExerciseName);
+  }
   if (sportLiveOpen && sportDraft) {
     if (sportDraft.timerRunning) ensureSportClockTicker();
     setTimeout(() => {
@@ -1260,6 +1289,8 @@ function renderSportTab() {
     </section>
 
     ${renderPerformanceKpis()}
+
+    ${renderExerciseLibrarySection()}
 
     ${renderMuscleAnatomyCard(workouts)}
 
@@ -1560,12 +1591,14 @@ function renderWorkoutCard(w) {
     summary = `${exCount} Übungen · ${setCount} Sätze${vol > 0 ? ' · ' + vol + ' kg Vol.' : ''}${w.duration ? ' · ' + fmtDuration(w.duration) : ''}`;
     details = (w.exercises || []).map(ex => {
       const catInfo = ex.category && ex.category !== 'Other' ? muscleGroupInfo(normalizeMuscleGroup(ex.category)) : null;
+      const safeEx = String(ex.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
       return `
         <div class="flex items-baseline gap-2 text-[11px] py-0.5">
-          <span class="text-zinc-200 font-medium shrink-0 flex items-center gap-1">
+          <button type="button" onclick="openExerciseDetail('${safeEx}')"
+            class="text-zinc-200 hover:text-emerald-300 font-medium shrink-0 flex items-center gap-1 text-left transition">
             ${catInfo ? `<span class="w-1.5 h-1.5 rounded-full inline-block" style="background:${catInfo.color}"></span>` : ''}
-            ${sportEsc(ex.name)}
-          </span>
+            <span>${sportEsc(ex.name)}</span>
+          </button>
           <span class="text-zinc-400 truncate">${(ex.sets || []).map(fmtSetCompact).join(' · ')}</span>
         </div>`;
     }).join('');
@@ -2176,69 +2209,107 @@ function startSportExerciseDrag(event, fromIndex) {
 
   const listEl = document.getElementById('sport-exercises-list');
   const cards = listEl ? Array.from(listEl.querySelectorAll('.sport-ex-card')) : [];
-  const rects = cards.map(el => {
-    const r = el.getBoundingClientRect();
-    return { idx: Number(el.dataset.sportExIdx), el, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 };
-  });
 
   sportDragState = {
     pointerId: event.pointerId,
     fromIndex,
     targetIndex: fromIndex,
     startY: event.clientY,
+    currentY: event.clientY,
+    startScrollY: typeof window !== 'undefined' ? (window.scrollY || 0) : 0,
     card,
-    rects
+    cards,
+    rafId: null
   };
 
   card.style.position = 'relative';
   card.style.zIndex = '30';
   card.style.transition = 'none';
+  card.style.willChange = 'transform';
   card.style.boxShadow = '0 18px 40px rgba(0, 0, 0, 0.55)';
   card.classList.add('ring-2', 'ring-emerald-400', 'opacity-95');
 
   const clearIndicators = () => {
-    rects.forEach(r => {
-      r.el.style.borderTopColor = '';
-      r.el.style.borderBottomColor = '';
-      r.el.classList.remove('border-t-2', 'border-b-2');
+    cards.forEach(el => {
+      el.style.borderTopColor = '';
+      el.style.borderBottomColor = '';
+      el.style.boxShadow = el === card ? '0 18px 40px rgba(0, 0, 0, 0.55)' : '';
     });
+  };
+
+  const updateDragLayout = () => {
+    if (!sportDragState) return;
+    const st = sportDragState;
+    const curScrollY = typeof window !== 'undefined' ? (window.scrollY || 0) : 0;
+    const dy = (st.currentY - st.startY) + (curScrollY - st.startScrollY);
+    st.card.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
+
+    // Live-Bounding-Rects aller nicht gezogenen Karten berechnen (bleibt auch beim Scrollen 100% präzise!)
+    const liveRects = st.cards.map((el, idx) => {
+      const r = el.getBoundingClientRect();
+      return { idx, el, mid: r.top + r.height / 2 };
+    });
+
+    let nextIdx = st.fromIndex;
+    for (let k = 0; k < liveRects.length; k++) {
+      if (k === st.fromIndex) continue;
+      if (st.currentY < liveRects[k].mid) {
+        nextIdx = k > st.fromIndex ? k - 1 : k;
+        break;
+      }
+      nextIdx = k < st.fromIndex ? k + 1 : k;
+    }
+    nextIdx = Math.max(0, Math.min(liveRects.length - 1, nextIdx));
+    st.targetIndex = nextIdx;
+
+    clearIndicators();
+    if (nextIdx !== st.fromIndex && liveRects[nextIdx]) {
+      const targetEl = liveRects[nextIdx].el;
+      if (nextIdx < st.fromIndex) {
+        targetEl.style.borderTopColor = '#34d399';
+        targetEl.style.boxShadow = '0 -3px 0 0 #34d399';
+      } else {
+        targetEl.style.borderBottomColor = '#34d399';
+        targetEl.style.boxShadow = '0 3px 0 0 #34d399';
+      }
+    }
+  };
+
+  // Kontinuierliche 60fps Autoscroll-Schleife (scrollt flüssig weiter, auch wenn der Finger am Rand ruhig gehalten wird!)
+  const tickAutoscroll = () => {
+    if (!sportDragState) return;
+    const vh = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800;
+    const edgeTop = 120;
+    const edgeBottom = 145;
+    let deltaScroll = 0;
+    if (sportDragState.currentY < edgeTop) {
+      const ratio = Math.min(1, (edgeTop - sportDragState.currentY) / edgeTop);
+      deltaScroll = -Math.round(8 + ratio * 22);
+    } else if (sportDragState.currentY > vh - edgeBottom) {
+      const ratio = Math.min(1, (sportDragState.currentY - (vh - edgeBottom)) / edgeBottom);
+      deltaScroll = Math.round(8 + ratio * 24);
+    }
+    if (deltaScroll !== 0 && typeof window !== 'undefined' && typeof window.scrollBy === 'function') {
+      window.scrollBy(0, deltaScroll);
+      updateDragLayout();
+    }
+    if (typeof requestAnimationFrame === 'function') {
+      sportDragState.rafId = requestAnimationFrame(tickAutoscroll);
+    }
   };
 
   const onMove = (ev) => {
     if (!sportDragState || ev.pointerId !== sportDragState.pointerId) return;
     ev.preventDefault();
-    const dy = ev.clientY - sportDragState.startY;
-    sportDragState.card.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
-
-    // Auto-Scroll am oberen/unteren Bildschirmrand
-    const vh = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800;
-    if (ev.clientY < 80) window.scrollBy?.(0, -10);
-    else if (ev.clientY > vh - 80) window.scrollBy?.(0, 10);
-
-    let nextIdx = sportDragState.fromIndex;
-    for (let k = 0; k < rects.length; k++) {
-      if (ev.clientY < rects[k].mid) {
-        nextIdx = k > sportDragState.fromIndex ? k - 1 : k;
-        break;
-      }
-      if (k === rects.length - 1) nextIdx = rects.length - 1;
-    }
-    nextIdx = Math.max(0, Math.min(rects.length - 1, nextIdx));
-    sportDragState.targetIndex = nextIdx;
-
-    clearIndicators();
-    if (nextIdx !== sportDragState.fromIndex && rects[nextIdx]) {
-      const targetEl = rects[nextIdx].el;
-      if (nextIdx < sportDragState.fromIndex) {
-        targetEl.style.borderTopColor = '#34d399';
-      } else {
-        targetEl.style.borderBottomColor = '#34d399';
-      }
-    }
+    sportDragState.currentY = ev.clientY;
+    updateDragLayout();
   };
 
   const onEnd = (ev) => {
     if (!sportDragState || (ev && ev.pointerId !== undefined && ev.pointerId !== sportDragState.pointerId)) return;
+    if (sportDragState.rafId && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(sportDragState.rafId);
+    }
     window.removeEventListener('pointermove', onMove);
     window.removeEventListener('pointerup', onEnd);
     window.removeEventListener('pointercancel', onEnd);
@@ -2250,6 +2321,7 @@ function startSportExerciseDrag(event, fromIndex) {
     draggedCard.style.position = '';
     draggedCard.style.zIndex = '';
     draggedCard.style.transition = '';
+    draggedCard.style.willChange = '';
     draggedCard.style.boxShadow = '';
     draggedCard.classList.remove('ring-2', 'ring-emerald-400', 'opacity-95');
 
@@ -2262,6 +2334,9 @@ function startSportExerciseDrag(event, fromIndex) {
   window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('pointerup', onEnd);
   window.addEventListener('pointercancel', onEnd);
+  if (typeof requestAnimationFrame === 'function') {
+    sportDragState.rafId = requestAnimationFrame(tickAutoscroll);
+  }
 }
 
 function sportRemoveExercise(i) {
@@ -2519,8 +2594,8 @@ function renderLiveWorkoutView() {
       <!-- Übungs-Liste -->
       <div id="sport-exercises-list" class="space-y-3">
         ${d.exercises.length > 1 ? `
-          <div class="text-[10px] text-zinc-500 px-1 flex items-center gap-1">
-            <span>⠿</span><span>Am Griff gedrückt halten &amp; ziehen, um Übungen per Drag &amp; Drop zu sortieren</span>
+          <div class="text-[10px] text-zinc-500 px-1 flex items-center justify-end gap-1">
+            <span>Oben rechts am Griff ziehen zum Sortieren</span><span>⠿</span>
           </div>
         ` : ''}
         ${d.exercises.length === 0 ? `
@@ -2535,25 +2610,28 @@ function renderLiveWorkoutView() {
           const prev = ex.name ? lastSetsFor(ex.name, d.id) : null;
           const catInfo = muscleGroupInfo(ex.category);
           const timed = Boolean(ex.timed);
+          const safeExName = String(ex.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           return `
           <section data-sport-ex-idx="${i}" class="sport-ex-card bg-card border border-border rounded-3xl p-3.5 space-y-2.5 transition-colors">
             <div class="flex items-center justify-between gap-1.5">
-              <div class="min-w-0 flex items-center gap-2 flex-1">
+              <button type="button" onclick="openExerciseDetail('${safeExName}')" title="Übungs-Detailseite öffnen"
+                class="min-w-0 flex items-center gap-2 flex-1 text-left group">
+                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
+                <span class="text-sm font-semibold text-white group-hover:text-emerald-300 truncate transition">${sportEsc(ex.name || 'Übung wählen')}</span>
+                <span class="text-xs text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
+              </button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="openSportExercisePicker(${i})" title="Übung austauschen"
+                  class="px-2 h-8 flex items-center gap-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-medium transition">${ICON_SWAP}<span>Tauschen</span></button>
+                <button type="button" onclick="sportRemoveExercise(${i})" title="Übung entfernen"
+                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-400 transition">${ICON_TRASH}</button>
                 ${d.exercises.length > 1 ? `
                   <button type="button" onpointerdown="startSportExerciseDrag(event, ${i})" style="touch-action:none"
                     title="Ziehen zum Verschieben (Drag & Drop)" aria-label="Übung per Drag and Drop verschieben"
-                    class="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-emerald-300 cursor-grab active:cursor-grabbing select-none transition">
+                    class="w-9 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-emerald-500/20 border border-zinc-700 hover:border-emerald-500/50 text-zinc-300 hover:text-emerald-300 cursor-grab active:cursor-grabbing select-none transition">
                     ${ICON_GRIP}
                   </button>
                 ` : ''}
-                <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
-                <span class="text-sm font-semibold text-white truncate">${sportEsc(ex.name || 'Übung wählen')}</span>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="openSportExercisePicker(${i})" title="Übung austauschen"
-                  class="px-2 h-7 flex items-center gap-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-medium transition">${ICON_SWAP}<span>Tauschen</span></button>
-                <button type="button" onclick="sportRemoveExercise(${i})" title="Übung entfernen"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-400 transition">${ICON_TRASH}</button>
               </div>
             </div>
 
@@ -3485,4 +3563,682 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
       btn.textContent = '✨ Erkennen & eintragen';
     }
   }
+}
+
+
+// ---------- ÜBUNGEN ALS EIGENE ENTITÄT (BIBLIOTHEK & DETAILSEITE MIT MUSKELFOKUS) ----------
+function ensureExerciseMetaStore() {
+  if (!state.exerciseMeta || typeof state.exerciseMeta !== 'object' || Array.isArray(state.exerciseMeta)) {
+    state.exerciseMeta = {};
+  }
+  return state.exerciseMeta;
+}
+
+function getDefaultSecondaryMuscles(exName, primaryCategory) {
+  const n = String(exName || '').toLowerCase();
+  const out = [];
+  if (/bankdrück|brustpresse|liegestütz|push[\s-]?up|fliegende|butterfly|cable crossover/.test(n)) {
+    out.push('Triceps', 'Shoulders');
+  } else if (/klimmzug|klimmzüge|pull[\s-]?up|chin[\s-]?up|muscle[\s-]?up|latzug|rudern|row/.test(n)) {
+    out.push('Biceps', 'Abs');
+  } else if (/kreuzheben|deadlift/.test(n)) {
+    out.push('Legs', 'Abs');
+  } else if (/kniebeug|squat|beinpresse|ausfallschritt|lunge|hip thrust|box jump/.test(n)) {
+    out.push('Abs', 'Back');
+  } else if (/schulterdrück|overhead|pike push|planche|shoulder walk/.test(n)) {
+    out.push('Triceps', 'Abs');
+  } else if (/face pull|reverse butterfly|vorgebeugtes seitheben/.test(n)) {
+    out.push('Back');
+  } else if (/dip/.test(n)) {
+    out.push('Chest', 'Shoulders');
+  } else if (/plank|lever|l-sit|rollout|dragon flag|toes to bar|wiper|hollow/.test(n)) {
+    out.push('Shoulders');
+  } else if (/curl|21s/.test(n)) {
+    out.push('Back');
+  }
+  return [...new Set(out)].filter(g => g !== primaryCategory && g !== 'Other');
+}
+
+function getExerciseMeta(rawName) {
+  const canon = canonicalizeExercise(rawName, 'Other');
+  const displayName = canon.name || String(rawName || '').trim();
+  const key = displayName.toLowerCase();
+  const store = ensureExerciseMetaStore();
+  const saved = store[key] || {};
+  const catHit = EXERCISE_CATALOG.find(c => c.name.toLowerCase() === key);
+  const kpi = getExerciseKpiStats(displayName);
+  const primary = saved.category
+    ? normalizeMuscleGroup(saved.category)
+    : (canon.category !== 'Other' ? canon.category : (kpi.category || 'Other'));
+  const secondary = Array.isArray(saved.secondaryCategories)
+    ? [...new Set(saved.secondaryCategories.map(normalizeMuscleGroup))].filter(g => g !== primary && g !== 'Other')
+    : getDefaultSecondaryMuscles(displayName, primary);
+  const photos = Array.isArray(saved.photos)
+    ? saved.photos.filter(p => p && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:image/'))
+    : [];
+  const timed = saved.timed !== undefined
+    ? Boolean(saved.timed)
+    : Boolean((catHit && catHit.timed) || (kpi.prSec > 0 && kpi.prReps === 0));
+
+  return {
+    key,
+    name: displayName,
+    category: primary,
+    secondaryCategories: secondary,
+    notes: String(saved.notes || ''),
+    photos,
+    timed
+  };
+}
+
+function upsertExerciseMeta(rawName, patch) {
+  const cur = getExerciseMeta(rawName);
+  if (!cur.key) return null;
+  const store = ensureExerciseMetaStore();
+  const next = {
+    name: cur.name,
+    category: cur.category,
+    secondaryCategories: cur.secondaryCategories,
+    notes: cur.notes,
+    photos: cur.photos,
+    timed: cur.timed,
+    ...patch,
+    updatedAt: new Date().toISOString()
+  };
+  next.category = normalizeMuscleGroup(next.category);
+  next.secondaryCategories = [...new Set((next.secondaryCategories || []).map(normalizeMuscleGroup))]
+    .filter(g => g !== next.category && g !== 'Other');
+  store[cur.key] = next;
+  return next;
+}
+
+function getExerciseMuscleFocusCounts(rawName) {
+  const meta = getExerciseMeta(rawName);
+  const counts = { Back: 0, Chest: 0, Legs: 0, Shoulders: 0, Triceps: 0, Biceps: 0, Abs: 0 };
+  if (counts[meta.category] !== undefined) counts[meta.category] = 10; // Hauptmuskel (Top-Fokus)
+  (meta.secondaryCategories || []).forEach(sec => {
+    if (counts[sec] !== undefined && counts[sec] === 0) counts[sec] = 5; // Hilfsmuskel (Mittel)
+  });
+  return counts;
+}
+
+function openExerciseDetail(rawName) {
+  const clean = canonicalizeExercise(rawName, 'Other').name || String(rawName || '').trim();
+  if (!clean) return;
+  viewingExerciseName = clean;
+  if (typeof currentTab !== 'undefined') currentTab = 'sport';
+  if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+    try {
+      const nextState = { ffView: 'exerciseDetail', exerciseName: clean };
+      if (!exerciseDetailHistoryPushed) {
+        window.history.pushState(nextState, '', window.location ? window.location.href : undefined);
+        exerciseDetailHistoryPushed = true;
+      } else if (typeof window.history.replaceState === 'function') {
+        window.history.replaceState(nextState, '', window.location ? window.location.href : undefined);
+      }
+    } catch (e) {}
+  }
+  render();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function closeExerciseDetail(fromPopState = false) {
+  const hadHist = exerciseDetailHistoryPushed;
+  viewingExerciseName = null;
+  exerciseDetailHistoryPushed = false;
+  render();
+  if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+    try {
+      if (window.history.state && window.history.state.ffView === 'exerciseDetail') {
+        window.history.back();
+      }
+    } catch (e) {}
+  }
+}
+
+function setExercisePrimaryMuscle(exName, newCat) {
+  upsertExerciseMeta(exName, { category: normalizeMuscleGroup(newCat) });
+  saveState();
+  render();
+}
+
+function toggleExerciseSecondaryMuscle(exName, muscleId) {
+  const cur = getExerciseMeta(exName);
+  const norm = normalizeMuscleGroup(muscleId);
+  if (norm === 'Other' || norm === cur.category) return;
+  const list = [...cur.secondaryCategories];
+  const idx = list.indexOf(norm);
+  if (idx >= 0) list.splice(idx, 1);
+  else list.push(norm);
+  upsertExerciseMeta(exName, { secondaryCategories: list });
+  saveState();
+  render();
+}
+
+function toggleExerciseTimedMeta(exName) {
+  const cur = getExerciseMeta(exName);
+  upsertExerciseMeta(exName, { timed: !cur.timed });
+  saveState();
+  render();
+}
+
+function saveExerciseNotes(exName, noteVal) {
+  upsertExerciseMeta(exName, { notes: String(noteVal || '').trim() });
+  saveState();
+}
+
+function toggleExercisePinFromDetail(exName) {
+  const cur = [...getPinnedExercises()];
+  const idx = cur.indexOf(exName);
+  if (idx >= 0) {
+    if (cur.length <= 1) return;
+    cur.splice(idx, 1);
+  } else {
+    cur.push(exName);
+  }
+  state.pinnedExercises = cur;
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(idx >= 0 ? 'Aus Leistungen entfernt' : '★ Zu Leistungen hinzugefügt');
+  }
+}
+
+async function handleExercisePhotoUpload(event, exName) {
+  const input = event?.target;
+  const files = input?.files ? Array.from(input.files) : [];
+  if (!files.length) return;
+  const meta = getExerciseMeta(exName);
+  const MAX_PHOTOS = 4;
+  const remaining = MAX_PHOTOS - meta.photos.length;
+  if (remaining <= 0) {
+    if (typeof showToast === 'function') showToast(`Maximal ${MAX_PHOTOS} Fotos pro Übung möglich.`);
+    try { input.value = ''; } catch (e) {}
+    return;
+  }
+
+  const nextPhotos = [...meta.photos];
+  let added = 0;
+  try {
+    for (let i = 0; i < Math.min(files.length, remaining); i++) {
+      const prepared = await prepareAiPhotoFile(files[i], 720, 0.72);
+      if (prepared && prepared.previewUrl) {
+        nextPhotos.unshift({
+          id: 'eph_' + (Date.now() + i) + '_' + Math.floor(Math.random() * 1000),
+          dataUrl: prepared.previewUrl,
+          addedAt: new Date().toISOString()
+        });
+        added++;
+      }
+    }
+    if (added > 0) {
+      upsertExerciseMeta(exName, { photos: nextPhotos });
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (quotaErr) {
+        upsertExerciseMeta(exName, { photos: meta.photos });
+        if (typeof showToast === 'function') showToast('Speicherplatz voll – bitte ältere Fotos entfernen.');
+        render();
+        return;
+      }
+      saveState();
+      render();
+      if (typeof showToast === 'function') showToast('📸 Übungsfoto gespeichert');
+    }
+  } catch (err) {
+    if (typeof showToast === 'function') showToast(`Foto-Fehler: ${err?.message || 'Konnte nicht geladen werden'}`);
+  } finally {
+    if (input) {
+      try { input.value = ''; } catch (e) {}
+    }
+  }
+}
+
+function deleteExercisePhoto(exName, photoId) {
+  if (!confirm('Dieses Übungsfoto entfernen?')) return;
+  const meta = getExerciseMeta(exName);
+  upsertExerciseMeta(exName, { photos: meta.photos.filter(p => p.id !== photoId) });
+  saveState();
+  render();
+  if (typeof showToast === 'function') showToast('Foto entfernt');
+}
+
+function openExercisePhotoLightbox(exName, photoId) {
+  const meta = getExerciseMeta(exName);
+  const ph = meta.photos.find(p => p.id === photoId);
+  if (!ph) return;
+  const safeEx = meta.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-white truncate">${sportEsc(meta.name)}</h3>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="rounded-2xl overflow-hidden bg-zinc-950 border border-border">
+        <img src="${ph.dataUrl}" alt="${sportEsc(meta.name)}" class="w-full max-h-[68vh] object-contain mx-auto" />
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal(); deleteExercisePhoto('${safeEx}', '${ph.id}')"
+          class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-300 text-xs font-semibold transition">
+          Foto löschen
+        </button>
+        <button type="button" onclick="closeModal()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold transition">
+          Schließen
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+function startOrAddExerciseToWorkout(exName) {
+  const meta = getExerciseMeta(exName);
+  const prev = lastSetsFor(meta.name, sportDraft ? sportDraft.id : null);
+  const nextSets = prev
+    ? prev.sets
+    : [{ kg: '', reps: meta.timed ? '' : 10, sec: meta.timed ? 30 : '', t: '', done: false }];
+
+  viewingExerciseName = null;
+  exerciseDetailHistoryPushed = false;
+
+  if (!sportDraft) {
+    openWorkoutModal();
+  }
+  sportDraft.type = 'strength';
+  const already = (sportDraft.exercises || []).some(e => canonicalizeExercise(e.name, e.category).name.toLowerCase() === meta.key);
+  if (!already) {
+    sportDraft.exercises.push({
+      name: meta.name,
+      category: meta.category,
+      timed: meta.timed,
+      sets: nextSets
+    });
+  }
+  sportLiveOpen = true;
+  saveSportDraftLocal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(already ? `🏋️ „${meta.name}“ ist bereits im Training` : `🏋️ „${meta.name}“ ins Training übernommen`);
+  }
+}
+
+function setSportExLibQuery(val) {
+  sportExLibQuery = val;
+  sportExLibLimit = 12;
+  render();
+}
+
+function setSportExLibGroup(grp) {
+  sportExLibGroup = grp;
+  sportExLibLimit = 12;
+  render();
+}
+
+function loadMoreSportExLib() {
+  sportExLibLimit += 18;
+  render();
+}
+
+function openCreateExerciseModal() {
+  openModal(`
+    <form onsubmit="saveNewExerciseEntity(event)" class="space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-semibold text-white">+ Neue Übung anlegen</h3>
+          <p class="text-[11px] text-zinc-400">Als eigene Übung mit Muskelfokus, Notizen &amp; Verlauf speichern</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div>
+        <label class="text-[11px] text-zinc-400">Übungsname</label>
+        <input id="new-ex-name" type="text" required placeholder="z. B. Kabel-Seitheben, Bulgarian Split Squats…" class="${SPORT_INPUT} mt-1" />
+      </div>
+      <div>
+        <label class="text-[11px] text-zinc-400">Hauptmuskelgruppe</label>
+        <select id="new-ex-cat" class="${SPORT_INPUT} mt-1">
+          ${MUSCLE_GROUPS.map(g => `<option value="${g.id}">${g.label}</option>`).join('')}
+        </select>
+      </div>
+      <div>
+        <label class="text-[11px] text-zinc-400">Technik-Notiz / Einstellung (optional)</label>
+        <input id="new-ex-notes" type="text" placeholder="z. B. Griffbreite, Sitzhöhe, Ausführung…" class="${SPORT_INPUT} mt-1" />
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        ✓ Übung anlegen &amp; öffnen
+      </button>
+    </form>
+  `);
+  setTimeout(() => document.getElementById('new-ex-name')?.focus(), 40);
+}
+
+function saveNewExerciseEntity(event) {
+  if (event) event.preventDefault();
+  const rawName = (document.getElementById('new-ex-name')?.value || '').trim();
+  if (!rawName) return;
+  const cat = normalizeMuscleGroup(document.getElementById('new-ex-cat')?.value || 'Other');
+  const notes = (document.getElementById('new-ex-notes')?.value || '').trim();
+  const saved = upsertExerciseMeta(rawName, { name: rawName, category: cat, notes });
+  saveState();
+  closeModal();
+  if (saved) openExerciseDetail(saved.name);
+}
+
+function renderExerciseLibrarySection() {
+  const all = getAllCatalogExercises();
+  const q = sportExLibQuery.trim().toLowerCase();
+  const filtered = all.filter(item => {
+    if (sportExLibGroup !== 'ALL' && item.category !== sportExLibGroup) return false;
+    if (q && !item.name.toLowerCase().includes(q)) return false;
+    return true;
+  });
+  const shown = filtered.slice(0, sportExLibLimit);
+
+  return `
+    <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">Meine Übungen</h2>
+          <p class="text-[11px] text-zinc-400">Tippe eine Übung an für Detailseite, Muskelfokus, Notizen &amp; PRs</p>
+        </div>
+        <button type="button" onclick="openCreateExerciseModal()"
+          class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold shrink-0 transition">
+          + Übung
+        </button>
+      </div>
+
+      <input type="search" value="${sportEsc(sportExLibQuery)}" placeholder="Übung suchen (z. B. Bankdrücken, Klimmzüge, Plank…)"
+        onchange="setSportExLibQuery(this.value)" class="${SPORT_INPUT}" />
+
+      <div class="flex gap-1 overflow-x-auto pb-0.5">
+        <button type="button" onclick="setSportExLibGroup('ALL')"
+          class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+            sportExLibGroup === 'ALL' ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
+          }">Alle (${all.length})</button>
+        ${MUSCLE_GROUPS.filter(g => g.id !== 'Other').map(g => `
+          <button type="button" onclick="setSportExLibGroup('${g.id}')"
+            class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+              sportExLibGroup === g.id ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
+            }">${g.label}</button>
+        `).join('')}
+      </div>
+
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        ${shown.map(item => {
+          const info = muscleGroupInfo(item.category);
+          const meta = getExerciseMeta(item.name);
+          const safe = item.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+          return `
+            <button type="button" onclick="openExerciseDetail('${safe}')"
+              class="text-left p-3 rounded-2xl bg-zinc-900/85 hover:bg-zinc-800/90 border border-border hover:border-emerald-500/40 flex items-center justify-between gap-2 transition">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="w-2 h-2 rounded-full shrink-0" style="background:${info.color}"></span>
+                  <span class="text-xs font-semibold text-white truncate">${sportEsc(item.name)}</span>
+                </div>
+                <div class="text-[10px] text-zinc-400 mt-0.5 flex items-center gap-1.5">
+                  <span>${info.label}</span>
+                  ${item.count > 0 ? `<span>· ${item.count} Sätze</span>` : ''}
+                  ${meta.photos.length > 0 ? `<span>· 📸 ${meta.photos.length}</span>` : ''}
+                </div>
+              </div>
+              <span class="text-xs text-zinc-500 shrink-0">›</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+
+      ${filtered.length > shown.length ? `
+        <button type="button" onclick="loadMoreSportExLib()"
+          class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">
+          Mehr Übungen anzeigen (${filtered.length - shown.length} weitere)
+        </button>
+      ` : ''}
+    </section>
+  `;
+}
+
+function renderExerciseDetailPage(rawName) {
+  const meta = getExerciseMeta(rawName);
+  const safeName = meta.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const primaryInfo = muscleGroupInfo(meta.category);
+  const muscleCounts = getExerciseMuscleFocusCounts(meta.name);
+  const isPinned = getPinnedExercises().includes(meta.name);
+
+  // Historie & Statistiken dieser Übung sammeln
+  const sessions = [];
+  let totalSets = 0;
+  let prKg = 0;
+  let prKgReps = 0;
+  let pr1rm = 0;
+  let prReps = 0;
+  let prSec = 0;
+  const perDay = {};
+
+  [...getWorkouts()]
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)))
+    .forEach(w => {
+      const ex = (w.exercises || []).find(e => canonicalizeExercise(e.name, e.category).name.toLowerCase() === meta.key);
+      if (!ex || !(ex.sets || []).length) return;
+      sessions.push({ date: w.date, title: w.title || getActivityName(w.activityId), sets: ex.sets, workoutId: w.id });
+      const d = perDay[w.date] || (perDay[w.date] = { maxKg: 0, rm: 0, maxReps: 0, maxSec: 0, sets: [] });
+      ex.sets.forEach(s => {
+        totalSets++;
+        const kg = Number(s.kg) || 0;
+        const reps = Number(s.reps) || 0;
+        const sec = Number(s.sec) || 0;
+        if (kg > prKg || (kg === prKg && reps > prKgReps)) { prKg = kg; prKgReps = reps; }
+        pr1rm = Math.max(pr1rm, epley1RM(kg, reps));
+        prReps = Math.max(prReps, reps);
+        prSec = Math.max(prSec, sec);
+        d.maxKg = Math.max(d.maxKg, kg);
+        d.rm = Math.max(d.rm, epley1RM(kg, reps));
+        d.maxReps = Math.max(d.maxReps, reps);
+        d.maxSec = Math.max(d.maxSec, sec);
+        d.sets.push(s);
+      });
+    });
+
+  const dates = Object.keys(perDay).sort();
+  let chartHtml = '';
+  if (dates.length > 0) {
+    const isTimedChart = meta.timed || (prSec > 0 && prReps === 0);
+    const isBwChart = !isTimedChart && prKg === 0;
+    const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}/${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
+    const tooltips = dates.map(dt => {
+      const p = perDay[dt];
+      const dLbl = dt.split('-').reverse().join('.');
+      const setsTxt = p.sets.map(fmtSetCompact).join(' · ');
+      if (isTimedChart) return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-teal-300 font-semibold">${p.maxSec} s</span> <span class="text-zinc-500">(${setsTxt})</span>`;
+      if (isBwChart) return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-emerald-300 font-semibold">${p.maxReps} Wdh.</span> <span class="text-zinc-500">(${setsTxt})</span>`;
+      return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-sky-300 font-semibold">${fmtNum(p.maxKg, 1)} kg</span> <span class="text-emerald-300">1RM ${fmtNum(p.rm, 1)} kg</span> <span class="text-zinc-500">(${setsTxt})</span>`;
+    });
+    const series = isTimedChart
+      ? [{ key: 'sec', color: '#14b8a6', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxSec })) }]
+      : isBwChart
+        ? [{ key: 'reps', color: '#34d399', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxReps })) }]
+        : [{ key: 'maxKg', color: '#38bdf8', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxKg })) }];
+    chartHtml = sportLineChart(series, dates.map(fmtDateLbl), tooltips, false);
+  }
+
+  const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(meta.name + ' Technik Ausführung')}`;
+  const imgUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(meta.name + ' Übung Muskeln')}`;
+
+  return `
+    <div class="space-y-4">
+      <!-- Detail-Navigation -->
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="closeExerciseDetail()"
+          class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+          <span>←</span><span>${sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht'}</span>
+        </button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In Aktuelle Leistungen anpinnen"
+            class="px-3 py-2 rounded-2xl text-xs font-semibold border transition ${
+              isPinned
+                ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
+                : 'bg-card hover:bg-cardHover border-border text-zinc-300'
+            }">
+            ${isPinned ? '★ KPI' : '☆ KPI'}
+          </button>
+          <button type="button" onclick="startOrAddExerciseToWorkout('${safeName}')"
+            class="px-3 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition">
+            ${sportDraft ? '+ Ins Training' : '▶ Trainieren'}
+          </button>
+        </div>
+      </div>
+
+      <!-- Kopfkarte + Muskelfokus-Abbildung -->
+      <section class="bg-card border border-border rounded-3xl p-4 space-y-4">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <span class="w-3 h-3 rounded-full shrink-0" style="background:${primaryInfo.color}"></span>
+              <h2 class="text-lg font-bold text-white leading-snug truncate">${sportEsc(meta.name)}</h2>
+            </div>
+            <p class="text-xs text-zinc-400 mt-0.5">
+              Hauptmuskel: <strong class="text-zinc-200">${primaryInfo.label}</strong>
+              ${meta.secondaryCategories.length ? ` · Hilfsmuskeln: ${meta.secondaryCategories.map(g => muscleGroupInfo(g).label).join(', ')}` : ''}
+            </p>
+          </div>
+          <button type="button" onclick="toggleExerciseTimedMeta('${safeName}')"
+            class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+            ${meta.timed ? '⏱ Zeit (Sek.)' : '🔢 Gewicht × Wdh.'}
+          </button>
+        </div>
+
+        <!-- Anatomische Muskelfokus-Abbildung für diese Übung -->
+        <div class="bg-zinc-950/75 border border-border rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="font-semibold text-zinc-200">Muskelfokus-Abbildung</span>
+            <div class="flex items-center gap-3 text-[10px] text-zinc-400">
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Hauptmuskel</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Hilfsmuskeln</span>
+            </div>
+          </div>
+          ${renderAnatomicalBodySvg(muscleCounts)}
+        </div>
+
+        <!-- Muskelgruppen flexibel feinjustieren -->
+        <div class="space-y-2 pt-1 border-t border-border">
+          <div class="flex items-center justify-between gap-2">
+            <label class="text-[11px] text-zinc-400">Hauptmuskel anpassen</label>
+            <select onchange="setExercisePrimaryMuscle('${safeName}', this.value)"
+              class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-emerald-500">
+              ${MUSCLE_GROUPS.map(g => `<option value="${g.id}" ${g.id === meta.category ? 'selected' : ''}>${g.label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="space-y-1">
+            <div class="text-[11px] text-zinc-400">Hilfsmuskeln (antippen zum Aktivieren):</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${MUSCLE_GROUPS.filter(g => g.id !== 'Other' && g.id !== meta.category).map(g => {
+                const isOn = meta.secondaryCategories.includes(g.id);
+                return `
+                  <button type="button" onclick="toggleExerciseSecondaryMuscle('${safeName}', '${g.id}')"
+                    class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
+                      isOn
+                        ? 'bg-amber-400/20 border-amber-400/50 text-amber-300'
+                        : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
+                    }">
+                    ${isOn ? '✓ ' : '+ '}${g.label}
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Leistungs-KPIs & Fortschrittskurve -->
+      <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        <h3 class="text-sm font-semibold text-white">Bestleistungen &amp; Fortschritt</h3>
+        <div class="grid grid-cols-4 gap-2 text-center">
+          <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
+            <div class="text-[10px] text-zinc-400">${meta.timed ? 'Max. Zeit' : 'Bestgewicht'}</div>
+            <div class="text-sm font-bold text-emerald-400 mt-0.5">
+              ${meta.timed ? (prSec ? `${prSec} s` : '—') : (prKg > 0 ? `${fmtNum(prKg, 1)} kg` : (prReps ? 'BW' : '—'))}
+            </div>
+          </div>
+          <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
+            <div class="text-[10px] text-zinc-400">${meta.timed ? 'Einheiten' : (prKg > 0 ? 'Est. 1RM' : 'Max Wdh.')}</div>
+            <div class="text-sm font-bold text-sky-400 mt-0.5">
+              ${meta.timed ? sessions.length : (prKg > 0 ? `${fmtNum(pr1rm, 1)} kg` : (prReps ? `${prReps}` : '—'))}
+            </div>
+          </div>
+          <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
+            <div class="text-[10px] text-zinc-400">Sätze ges.</div>
+            <div class="text-sm font-bold text-amber-400 mt-0.5">${totalSets}</div>
+          </div>
+          <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
+            <div class="text-[10px] text-zinc-400">Einheiten</div>
+            <div class="text-sm font-bold text-zinc-100 mt-0.5">${sessions.length}</div>
+          </div>
+        </div>
+        ${chartHtml || '<p class="text-xs text-zinc-500 text-center py-2">Noch keine Sätze für diese Übung erfasst.</p>'}
+      </section>
+
+      <!-- Technik-Notizen & Eigene Fotos -->
+      <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        <h3 class="text-sm font-semibold text-white">Notizen &amp; eigene Fotos</h3>
+        <textarea rows="2" placeholder="Sitzhöhe, Griffbreite, Technik-Hinweise…"
+          onchange="saveExerciseNotes('${safeName}', this.value)"
+          class="${SPORT_INPUT} leading-relaxed">${sportEsc(meta.notes)}</textarea>
+
+        ${meta.photos.length > 0 ? `
+          <div class="grid grid-cols-3 gap-2">
+            ${meta.photos.map(ph => `
+              <div class="relative aspect-square rounded-2xl overflow-hidden bg-zinc-950 border border-border">
+                <button type="button" onclick="openExercisePhotoLightbox('${safeName}', '${ph.id}')" class="block w-full h-full">
+                  <img src="${ph.dataUrl}" alt="${sportEsc(meta.name)}" class="w-full h-full object-cover" />
+                </button>
+                <button type="button" onclick="deleteExercisePhoto('${safeName}', '${ph.id}')" title="Foto löschen"
+                  class="absolute top-1 right-1 w-6 h-6 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">✕</button>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        ${meta.photos.length < 4 ? `
+          <div class="flex gap-2">
+            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+              <span>📸 Kamera</span>
+              <input type="file" accept="image/*" capture="environment" onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
+            </label>
+            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+              <span>🖼️ Foto hinzufügen</span>
+              <input type="file" accept="image/*" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
+            </label>
+          </div>
+        ` : ''}
+
+        <div class="flex flex-wrap gap-1.5 pt-1 border-t border-border">
+          <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-rose-300 inline-flex items-center gap-1 transition">
+            ▶ Technik-Video
+          </a>
+          <a href="${imgUrl}" target="_blank" rel="noopener noreferrer"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-sky-300 inline-flex items-center gap-1 transition">
+            🖼️ Ausführung ansehen
+          </a>
+        </div>
+      </section>
+
+      <!-- Letzte Einheiten dieser Übung -->
+      ${sessions.length > 0 ? `
+        <section class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+          <h3 class="text-sm font-semibold text-white">Verlauf (${sessions.length})</h3>
+          <div class="space-y-1.5">
+            ${sessions.slice(0, 15).map(s => `
+              <div class="bg-zinc-900/80 border border-border rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-medium text-zinc-200 truncate">${formatDisplayDate(s.date)} · ${sportEsc(s.title)}</div>
+                  <div class="text-[11px] text-zinc-400 truncate mt-0.5">${s.sets.map(fmtSetCompact).join(' · ')}</div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        </section>
+      ` : ''}
+    </div>
+  `;
 }

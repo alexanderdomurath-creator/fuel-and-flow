@@ -253,6 +253,7 @@ function buildInitialState() {
     mealPlan: { days: {} },
     shoppingList: [],
     shoppingHistory: [],
+    exerciseMeta: {},
     waterGoalMl: 2500,
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
@@ -292,6 +293,7 @@ let state = (() => {
           : { days: {} };
         parsed.shoppingList = Array.isArray(parsed.shoppingList) ? parsed.shoppingList : [];
         parsed.shoppingHistory = Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [];
+        parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
@@ -413,6 +415,7 @@ function normalizeLoadedState(obj) {
     : { days: {} };
   obj.shoppingList = Array.isArray(obj.shoppingList) ? obj.shoppingList : [];
   obj.shoppingHistory = Array.isArray(obj.shoppingHistory) ? obj.shoppingHistory : [];
+  obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
   obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
@@ -502,6 +505,15 @@ function mergeCloudStates(localSt, remoteSt) {
   });
   merged.mealPlan = { days: mergedPlanDays };
   merged.sportHabits = mergeByKey(primary.sportHabits, secondary.sportHabits, h => h.id).filter(h => !isDeleted(h.id));
+  const mergedExMeta = { ...(secondary.exerciseMeta || {}) };
+  Object.keys(primary.exerciseMeta || {}).forEach(k => {
+    const pVal = primary.exerciseMeta[k];
+    const sVal = mergedExMeta[k];
+    if (!sVal || parseSyncTs(pVal?.updatedAt) >= parseSyncTs(sVal?.updatedAt)) {
+      mergedExMeta[k] = pVal;
+    }
+  });
+  merged.exerciseMeta = mergedExMeta;
 
   // Tageslogs über ALLE Datums-Keys beider Geräte verlustfrei zusammenführen
   const allDates = new Set([
@@ -1156,11 +1168,19 @@ function switchTab(tab, pushHistory = true) {
       recipeDetailHistoryPushed = false;
     }
   }
+  if (tab !== 'sport' && typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
+    viewingExerciseName = null;
+    if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+  }
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 
 function goBack() {
+  if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
+    closeExerciseDetail();
+    return;
+  }
   if (editingRecipe) {
     editingRecipe = null;
     render();
@@ -4269,8 +4289,12 @@ function closeRecipeDetail(fromPopState = false) {
 
 function handleAppPopState(event) {
   const modalBackdrop = typeof document !== 'undefined' ? document.getElementById('modal-backdrop') : null;
-  if (modalBackdrop && !modalBackdrop.classList.contains('hidden') && viewingRecipeId) {
+  if (modalBackdrop && !modalBackdrop.classList.contains('hidden') && (viewingRecipeId || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName))) {
     closeModal();
+  }
+  if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
+    closeExerciseDetail(true);
+    return;
   }
   if (editingRecipe) {
     editingRecipe = null;
