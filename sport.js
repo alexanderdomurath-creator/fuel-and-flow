@@ -325,6 +325,7 @@ const ICON_X = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke=
 const ICON_UPLOAD = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
 const ICON_COPY = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
 const ICON_SWAP = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>';
+const ICON_GRIP = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
 
 const SPORT_ICON_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white transition';
 const SPORT_DEL_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition';
@@ -2150,6 +2151,119 @@ function sportMoveExercise(i, delta) {
   render();
 }
 
+function sportReorderExercise(fromIndex, toIndex) {
+  if (!sportDraft || !Array.isArray(sportDraft.exercises)) return;
+  const arr = sportDraft.exercises;
+  if (fromIndex < 0 || fromIndex >= arr.length || toIndex < 0 || toIndex >= arr.length || fromIndex === toIndex) return;
+  const [moved] = arr.splice(fromIndex, 1);
+  arr.splice(toIndex, 0, moved);
+  saveSportDraftLocal();
+  render();
+}
+
+let sportDragState = null;
+
+function startSportExerciseDrag(event, fromIndex) {
+  if (!sportDraft || !Array.isArray(sportDraft.exercises) || sportDraft.exercises.length < 2) return;
+  if (event.button !== undefined && event.button !== 0) return;
+  const handle = event.currentTarget;
+  const card = handle && typeof handle.closest === 'function' ? handle.closest('.sport-ex-card') : null;
+  if (!card) return;
+
+  event.preventDefault();
+  try { handle.setPointerCapture?.(event.pointerId); } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
+
+  const listEl = document.getElementById('sport-exercises-list');
+  const cards = listEl ? Array.from(listEl.querySelectorAll('.sport-ex-card')) : [];
+  const rects = cards.map(el => {
+    const r = el.getBoundingClientRect();
+    return { idx: Number(el.dataset.sportExIdx), el, top: r.top, bottom: r.bottom, mid: r.top + r.height / 2 };
+  });
+
+  sportDragState = {
+    pointerId: event.pointerId,
+    fromIndex,
+    targetIndex: fromIndex,
+    startY: event.clientY,
+    card,
+    rects
+  };
+
+  card.style.position = 'relative';
+  card.style.zIndex = '30';
+  card.style.transition = 'none';
+  card.style.boxShadow = '0 18px 40px rgba(0, 0, 0, 0.55)';
+  card.classList.add('ring-2', 'ring-emerald-400', 'opacity-95');
+
+  const clearIndicators = () => {
+    rects.forEach(r => {
+      r.el.style.borderTopColor = '';
+      r.el.style.borderBottomColor = '';
+      r.el.classList.remove('border-t-2', 'border-b-2');
+    });
+  };
+
+  const onMove = (ev) => {
+    if (!sportDragState || ev.pointerId !== sportDragState.pointerId) return;
+    ev.preventDefault();
+    const dy = ev.clientY - sportDragState.startY;
+    sportDragState.card.style.transform = `translate3d(0, ${dy}px, 0) scale(1.015)`;
+
+    // Auto-Scroll am oberen/unteren Bildschirmrand
+    const vh = typeof window !== 'undefined' ? (window.innerHeight || 800) : 800;
+    if (ev.clientY < 80) window.scrollBy?.(0, -10);
+    else if (ev.clientY > vh - 80) window.scrollBy?.(0, 10);
+
+    let nextIdx = sportDragState.fromIndex;
+    for (let k = 0; k < rects.length; k++) {
+      if (ev.clientY < rects[k].mid) {
+        nextIdx = k > sportDragState.fromIndex ? k - 1 : k;
+        break;
+      }
+      if (k === rects.length - 1) nextIdx = rects.length - 1;
+    }
+    nextIdx = Math.max(0, Math.min(rects.length - 1, nextIdx));
+    sportDragState.targetIndex = nextIdx;
+
+    clearIndicators();
+    if (nextIdx !== sportDragState.fromIndex && rects[nextIdx]) {
+      const targetEl = rects[nextIdx].el;
+      if (nextIdx < sportDragState.fromIndex) {
+        targetEl.style.borderTopColor = '#34d399';
+      } else {
+        targetEl.style.borderBottomColor = '#34d399';
+      }
+    }
+  };
+
+  const onEnd = (ev) => {
+    if (!sportDragState || (ev && ev.pointerId !== undefined && ev.pointerId !== sportDragState.pointerId)) return;
+    window.removeEventListener('pointermove', onMove);
+    window.removeEventListener('pointerup', onEnd);
+    window.removeEventListener('pointercancel', onEnd);
+    clearIndicators();
+    const { fromIndex: srcIdx, targetIndex: dstIdx, card: draggedCard } = sportDragState;
+    sportDragState = null;
+
+    draggedCard.style.transform = '';
+    draggedCard.style.position = '';
+    draggedCard.style.zIndex = '';
+    draggedCard.style.transition = '';
+    draggedCard.style.boxShadow = '';
+    draggedCard.classList.remove('ring-2', 'ring-emerald-400', 'opacity-95');
+
+    if (dstIdx !== srcIdx) {
+      try { if (navigator.vibrate) navigator.vibrate(18); } catch (e) {}
+      sportReorderExercise(srcIdx, dstIdx);
+    }
+  };
+
+  window.addEventListener('pointermove', onMove, { passive: false });
+  window.addEventListener('pointerup', onEnd);
+  window.addEventListener('pointercancel', onEnd);
+}
+
 function sportRemoveExercise(i) {
   sportDraft.exercises.splice(i, 1);
   saveSportDraftLocal();
@@ -2403,7 +2517,12 @@ function renderLiveWorkoutView() {
       </button>
 
       <!-- Übungs-Liste -->
-      <div class="space-y-3">
+      <div id="sport-exercises-list" class="space-y-3">
+        ${d.exercises.length > 1 ? `
+          <div class="text-[10px] text-zinc-500 px-1 flex items-center gap-1">
+            <span>⠿</span><span>Am Griff gedrückt halten &amp; ziehen, um Übungen per Drag &amp; Drop zu sortieren</span>
+          </div>
+        ` : ''}
         ${d.exercises.length === 0 ? `
           <div class="bg-card border border-dashed border-border rounded-3xl p-5 text-center space-y-2.5">
             <p class="text-xs text-zinc-400">Noch keine Übungen im Training. Füge Übungen hinzu oder lade eine bisherige Einheit als Vorlage.</p>
@@ -2417,17 +2536,20 @@ function renderLiveWorkoutView() {
           const catInfo = muscleGroupInfo(ex.category);
           const timed = Boolean(ex.timed);
           return `
-          <section class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
+          <section data-sport-ex-idx="${i}" class="sport-ex-card bg-card border border-border rounded-3xl p-3.5 space-y-2.5 transition-colors">
             <div class="flex items-center justify-between gap-1.5">
               <div class="min-w-0 flex items-center gap-2 flex-1">
+                ${d.exercises.length > 1 ? `
+                  <button type="button" onpointerdown="startSportExerciseDrag(event, ${i})" style="touch-action:none"
+                    title="Ziehen zum Verschieben (Drag & Drop)" aria-label="Übung per Drag and Drop verschieben"
+                    class="w-7 h-7 shrink-0 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-emerald-300 cursor-grab active:cursor-grabbing select-none transition">
+                    ${ICON_GRIP}
+                  </button>
+                ` : ''}
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
                 <span class="text-sm font-semibold text-white truncate">${sportEsc(ex.name || 'Übung wählen')}</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="sportMoveExercise(${i}, -1)" ${i === 0 ? 'disabled' : ''} title="Nach oben verschieben"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 border border-border text-xs ${i === 0 ? 'text-zinc-700' : 'text-zinc-200 hover:bg-zinc-800'}">↑</button>
-                <button type="button" onclick="sportMoveExercise(${i}, 1)" ${i === d.exercises.length - 1 ? 'disabled' : ''} title="Nach unten verschieben"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 border border-border text-xs ${i === d.exercises.length - 1 ? 'text-zinc-700' : 'text-zinc-200 hover:bg-zinc-800'}">↓</button>
                 <button type="button" onclick="openSportExercisePicker(${i})" title="Übung austauschen"
                   class="px-2 h-7 flex items-center gap-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-medium transition">${ICON_SWAP}<span>Tauschen</span></button>
                 <button type="button" onclick="sportRemoveExercise(${i})" title="Übung entfernen"
