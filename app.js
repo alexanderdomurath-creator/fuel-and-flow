@@ -4519,17 +4519,40 @@ function setActiveFioriAnchorTab(barId, sectionId) {
   bar.querySelectorAll('[data-fiori-sec]').forEach(btn => {
     const isActive = btn.getAttribute('data-fiori-sec') === sectionId;
     btn.className = isActive
-      ? 'shrink-0 px-3 py-2 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
-      : 'shrink-0 px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap';
+      ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+      : 'shrink-0 px-3 py-2.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap';
   });
+}
+
+function getFioriStickyMetrics(barId) {
+  const headerEl = typeof document !== 'undefined' ? document.querySelector?.('header') : null;
+  const barEl = typeof document !== 'undefined' ? document.getElementById(barId) : null;
+  const headerH = headerEl && typeof headerEl.getBoundingClientRect === 'function'
+    ? Math.ceil(headerEl.getBoundingClientRect().height)
+    : 64;
+  const barH = barEl && typeof barEl.getBoundingClientRect === 'function'
+    ? Math.ceil(barEl.getBoundingClientRect().height)
+    : 42;
+  return { headerH: Math.max(56, headerH), barH: Math.max(36, barH), barEl };
+}
+
+function syncFioriAnchorBarPosition(barId) {
+  const { headerH, barEl } = getFioriStickyMetrics(barId);
+  if (barEl && barEl.style) {
+    barEl.style.top = `${headerH}px`;
+  }
+  return headerH;
 }
 
 function scrollToEntitySection(sectionId, barId) {
   setActiveFioriAnchorTab(barId, sectionId);
+  syncFioriAnchorBarPosition(barId);
   const el = typeof document !== 'undefined' ? document.getElementById(sectionId) : null;
   if (!el) return;
+  const { headerH, barH } = getFioriStickyMetrics(barId);
+  const totalOffset = headerH + barH + 12;
   if (typeof window !== 'undefined' && typeof el.getBoundingClientRect === 'function' && typeof window.scrollTo === 'function') {
-    const targetTop = Math.max(0, el.getBoundingClientRect().top + (window.scrollY || 0) - 116);
+    const targetTop = Math.max(0, el.getBoundingClientRect().top + (window.scrollY || 0) - totalOffset);
     window.scrollTo({ top: targetTop, behavior: 'smooth' });
   } else {
     el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
@@ -4542,6 +4565,7 @@ function bindFioriAnchorScrollSpy(barId, sectionIds) {
     fioriScrollSpyCleanup = null;
   }
   if (typeof window === 'undefined' || typeof document === 'undefined' || !sectionIds || !sectionIds.length) return;
+  syncFioriAnchorBarPosition(barId);
   let rafPending = false;
   const onScroll = () => {
     if (rafPending) return;
@@ -4553,8 +4577,10 @@ function bindFioriAnchorScrollSpy(barId, sectionIds) {
         if (fioriScrollSpyCleanup) { fioriScrollSpyCleanup(); fioriScrollSpyCleanup = null; }
         return;
       }
+      const { headerH, barH } = getFioriStickyMetrics(barId);
+      if (bar.style) bar.style.top = `${headerH}px`;
       let activeId = sectionIds[0];
-      const offset = 136;
+      const offset = headerH + barH + 28;
       for (let i = 0; i < sectionIds.length; i++) {
         const el = document.getElementById(sectionIds[i]);
         if (!el || typeof el.getBoundingClientRect !== 'function') continue;
@@ -4567,23 +4593,29 @@ function bindFioriAnchorScrollSpy(barId, sectionIds) {
     if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
     else run();
   };
+  const onResize = () => syncFioriAnchorBarPosition(barId);
   window.addEventListener('scroll', onScroll, { passive: true });
-  fioriScrollSpyCleanup = () => window.removeEventListener('scroll', onScroll);
+  window.addEventListener('resize', onResize, { passive: true });
+  fioriScrollSpyCleanup = () => {
+    window.removeEventListener('scroll', onScroll);
+    window.removeEventListener('resize', onResize);
+  };
 }
 
 function renderFioriAnchorBar(barId, sections) {
   const valid = (sections || []).filter(Boolean);
   if (!valid.length) return '';
   const ids = valid.map(s => s.id);
+  const { headerH } = getFioriStickyMetrics(barId);
   setTimeout(() => bindFioriAnchorScrollSpy(barId, ids), 20);
   return `
-    <div id="${barId}" role="tablist" aria-label="Abschnitts-Navigation"
-      class="sticky top-[57px] z-20 -mx-4 px-4 bg-bg/95 backdrop-blur-md border-b border-border flex items-center gap-1 overflow-x-auto">
+    <div id="${barId}" role="tablist" aria-label="Abschnitts-Navigation" style="top:${headerH}px"
+      class="sticky z-20 -mx-4 px-4 bg-bg/95 backdrop-blur-md border-b border-border shadow-sm flex items-center gap-1 overflow-x-auto">
       ${valid.map((s, idx) => `
         <button type="button" role="tab" data-fiori-sec="${s.id}" onclick="scrollToEntitySection('${s.id}', '${barId}')"
           class="${idx === 0
-            ? 'shrink-0 px-3 py-2 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
-            : 'shrink-0 px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap'}">
+            ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+            : 'shrink-0 px-3 py-2.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap'}">
           ${escapeHtmlAttr(s.label)}
         </button>
       `).join('')}

@@ -1088,7 +1088,7 @@ function renderPerformanceKpis() {
       <div class="flex items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-semibold text-white">Aktuelle Leistungen</h2>
-          <p class="text-[11px] text-zinc-400">Letzte Sätze &amp; Bestleistung deiner Kernübungen</p>
+          <p class="text-[11px] text-zinc-400">Deine angepinnten ★ Favoriten-Übungen &amp; Bestleistungen</p>
         </div>
         <button onclick="openPinnedExercisesModal()" title="KPI-Übungen anpassen"
           class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium transition">
@@ -3780,7 +3780,10 @@ function toggleExercisePinFromDetail(exName) {
   const cur = [...getPinnedExercises()];
   const idx = cur.indexOf(exName);
   if (idx >= 0) {
-    if (cur.length <= 1) return;
+    if (cur.length <= 1) {
+      if (typeof showToast === 'function') showToast('Mindestens eine Übung bleibt unter „Aktuelle Leistungen“ angepinnt.');
+      return;
+    }
     cur.splice(idx, 1);
   } else {
     cur.push(exName);
@@ -3789,7 +3792,9 @@ function toggleExercisePinFromDetail(exName) {
   saveState();
   render();
   if (typeof showToast === 'function') {
-    showToast(idx >= 0 ? 'Aus Leistungen entfernt' : '★ Zu Leistungen hinzugefügt');
+    showToast(idx >= 0
+      ? 'Aus „Aktuelle Leistungen“ (Sport-Übersicht) entfernt'
+      : '★ Unter „Aktuelle Leistungen“ (Sport-Übersicht) angepinnt');
   }
 }
 
@@ -4126,13 +4131,13 @@ function renderExerciseDetailPage(rawName) {
           <span>←</span><span>${sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht'}</span>
         </button>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In Aktuelle Leistungen anpinnen"
+          <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In „Aktuelle Leistungen“ auf der Sport-Übersicht anpinnen"
             class="px-3 py-2 rounded-2xl text-xs font-semibold border transition ${
               isPinned
                 ? 'bg-amber-400/20 border-amber-400/45 text-amber-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-300'
             }">
-            ${isPinned ? '★ KPI' : '☆ KPI'}
+            ${isPinned ? '★ Favorit' : '☆ Favorit'}
           </button>
           <button type="button" onclick="startOrAddExerciseToWorkout('${safeName}')"
             class="px-3 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition">
@@ -4156,6 +4161,11 @@ function renderExerciseDetailPage(rawName) {
               Hauptmuskel: <strong class="text-zinc-200">${primaryInfo.label}</strong>
               ${meta.secondaryCategories.length ? ` · Hilfsmuskeln: ${meta.secondaryCategories.map(g => muscleGroupInfo(g).label).join(', ')}` : ''}
             </p>
+            ${isPinned ? `
+              <div class="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-lg bg-amber-400/15 border border-amber-400/35 text-[10px] font-medium text-amber-300">
+                <span>★</span><span>Angepinnt unter „Aktuelle Leistungen“ im Sport-Tab</span>
+              </div>
+            ` : ''}
           </div>
           <button type="button" onclick="toggleExerciseTimedMeta('${safeName}')"
             class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
