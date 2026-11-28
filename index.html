@@ -101,12 +101,12 @@
       </div>
 
       <div class="flex items-center gap-1.5">
-        <button id="reminderBellBtn" onclick="openReminderSettingsModal()" class="relative w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Smarte Erinnerungen" aria-label="Smarte Erinnerungen">
+        <button id="reminderBellBtn" onclick="openReminderSettingsModal('inbox')" class="relative w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Erinnerungen & Hinweise" aria-label="Erinnerungen öffnen">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
           </svg>
-          <span id="reminderBellDot" class="hidden absolute top-1.5 right-1.5 w-1.5 h-1.5 rounded-full bg-emerald-400"></span>
+          <span id="reminderBellDot" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
         </button>
         <button id="themeToggleBtn" onclick="toggleAppTheme()" class="w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Bright Mode / Dark Mode wechseln" aria-label="Farbschema wechseln">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -184,8 +184,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=20261128-34"></script>
-  <script src="sport.js?v=20261128-34"></script>
+  <script src="app.js?v=20261128-35"></script>
+  <script src="sport.js?v=20261128-35"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

@@ -65,11 +65,107 @@ function getReminderConfig() {
   return state.reminderConfig;
 }
 
+let activeReminderModalTab = 'inbox'; // 'inbox' | 'settings'
+
+function getDismissedRemindersToday(todayStr = getTodayStr()) {
+  const fired = getReminderFiredLog();
+  if (fired.dismissedDate !== todayStr || !Array.isArray(fired.dismissedIds)) return [];
+  return fired.dismissedIds;
+}
+
+function dismissReminderForToday(remId) {
+  const today = getTodayStr();
+  const fired = getReminderFiredLog();
+  const cur = fired.dismissedDate === today && Array.isArray(fired.dismissedIds) ? [...fired.dismissedIds] : [];
+  if (!cur.includes(remId)) cur.push(remId);
+  fired.dismissedDate = today;
+  fired.dismissedIds = cur;
+  try { localStorage.setItem(REMINDER_FIRED_STORAGE_KEY, JSON.stringify(fired)); } catch (e) {}
+  updateReminderBellBadge();
+  openReminderSettingsModal('inbox');
+}
+
+function getActiveSmartReminders(nowDate = new Date()) {
+  const cfg = getReminderConfig();
+  const today = formatDateStr(nowDate);
+  const dismissed = getDismissedRemindersToday(today);
+  const log = state.logs && state.logs[today] ? state.logs[today] : null;
+  const items = [];
+
+  // 1. Wasser-Status (immer live sichtbar solange Tagesziel noch offen ist)
+  if (cfg.waterEnabled && !dismissed.includes('water')) {
+    const waterMl = getDayWaterMl(today);
+    const goalMl = getWaterGoalMl();
+    if (waterMl < goalMl) {
+      const remMl = goalMl - waterMl;
+      items.push({
+        id: 'water',
+        tone: 'sky',
+        title: 'Wasserziel noch offen',
+        body: `${formatLitersDe(waterMl)} L von ${formatLitersDe(goalMl)} L getrunken – noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen.`,
+        actionsHtml: `
+          <button type="button" onclick="addWaterMl(250, '${today}'); openReminderSettingsModal('inbox');"
+            class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[11px] font-semibold transition">+250 ml</button>
+          <button type="button" onclick="addWaterMl(500, '${today}'); openReminderSettingsModal('inbox');"
+            class="px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-500/45 text-sky-200 text-[11px] font-semibold transition">+500 ml</button>
+        `
+      });
+    }
+  }
+
+  // 2. Offene tägliche Routinen
+  if (cfg.routineEnabled && !dismissed.includes('routine')) {
+    const enabledRoutines = getEnabledBuiltinRoutines();
+    const openRoutines = enabledRoutines.filter(r => normalizeRoutineStatus(log?.routines?.[r.id]) === null);
+    if (openRoutines.length > 0) {
+      items.push({
+        id: 'routine',
+        tone: 'emerald',
+        title: `${openRoutines.length} ${openRoutines.length === 1 ? 'Routine' : 'Routinen'} für heute offen`,
+        body: openRoutines.map(r => r.name).join(' · '),
+        actionsHtml: openRoutines.map(r => `
+          <button type="button" onclick="state.selectedDate='${today}'; toggleRoutine('${r.id}'); openReminderSettingsModal('inbox');"
+            class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">✓ ${escapeHtmlAttr(r.name)}</button>
+        `).join('')
+      });
+    }
+  }
+
+  // 3. Tagesbilanz / Mahlzeiten-Check
+  if (cfg.eveningEnabled && !dismissed.includes('evening')) {
+    const kcalToday = Math.round((log?.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0));
+    const target = getDynamicCalorieTarget(today).total;
+    const remKcal = target - kcalToday;
+    if (kcalToday < target * 0.75) {
+      items.push({
+        id: 'evening',
+        tone: 'amber',
+        title: kcalToday === 0 ? 'Noch keine Mahlzeiten geloggt' : 'Tagesbilanz ergänzen',
+        body: `${kcalToday.toLocaleString('de-DE')} / ${target.toLocaleString('de-DE')} kcal erfasst – noch ${Math.max(0, remKcal).toLocaleString('de-DE')} kcal im Bedarf.`,
+        actionsHtml: `
+          <button type="button" onclick="state.selectedDate='${today}'; closeModal(); openQuickLogModal();"
+            class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold transition">+ Mahlzeit</button>
+          <button type="button" onclick="closeModal(); openVoiceQuickLogModal();"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">Einsprechen</button>
+        `
+      });
+    }
+  }
+
+  return items;
+}
+
 function updateReminderBellBadge() {
   const dot = typeof document !== 'undefined' ? document.getElementById('reminderBellDot') : null;
   if (!dot) return;
-  const cfg = getReminderConfig();
-  dot.classList.toggle('hidden', !cfg.enabled);
+  const active = getActiveSmartReminders();
+  if (active.length > 0) {
+    dot.textContent = String(active.length);
+    dot.classList.remove('hidden');
+  } else {
+    dot.textContent = '';
+    dot.classList.add('hidden');
+  }
 }
 
 function playGentleChime() {
@@ -253,11 +349,13 @@ function updateReminderSettingField(field, value) {
   state.reminderConfig = normalizeReminderConfig(cfg);
   saveState();
   updateReminderBellBadge();
-  openReminderSettingsModal();
+  openReminderSettingsModal('settings');
 }
 
-function openReminderSettingsModal() {
+function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
+  activeReminderModalTab = tab === 'settings' ? 'settings' : 'inbox';
   const cfg = getReminderConfig();
+  const activeItems = getActiveSmartReminders();
   const hasNotifApi = typeof Notification !== 'undefined';
   const perm = hasNotifApi ? Notification.permission : 'unsupported';
   const permLabel = perm === 'granted' ? 'System-Benachrichtigungen aktiv' : (perm === 'denied' ? 'Im Browser blockiert' : 'Noch nicht freigegeben');
@@ -265,16 +363,39 @@ function openReminderSettingsModal() {
     ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
     : (perm === 'denied' ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : 'bg-zinc-900 border-border text-zinc-300');
 
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Smarte Erinnerungen</h3>
-          <p class="text-[11px] text-zinc-400">Melden sich nur, wenn für heute wirklich noch etwas offen ist</p>
-        </div>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+  const inboxHtml = activeItems.length > 0
+    ? `
+      <div class="space-y-2.5">
+        ${activeItems.map(it => {
+          const borderCls = it.tone === 'sky'
+            ? 'border-sky-500/30 bg-sky-500/5'
+            : (it.tone === 'emerald'
+              ? 'border-emerald-500/30 bg-emerald-500/5'
+              : 'border-amber-500/30 bg-amber-500/5');
+          return `
+            <div class="rounded-2xl border p-3.5 space-y-2.5 ${borderCls}">
+              <div class="flex items-start justify-between gap-2">
+                <div class="min-w-0">
+                  <div class="text-xs font-semibold text-white">${it.title}</div>
+                  <p class="text-[11px] text-zinc-300 mt-0.5 leading-snug">${it.body}</p>
+                </div>
+                <button type="button" onclick="dismissReminderForToday('${it.id}')" title="Für heute ausblenden" aria-label="Für heute ausblenden"
+                  class="w-6 h-6 rounded-lg text-zinc-500 hover:text-zinc-200 hover:bg-zinc-800/80 text-[11px] flex items-center justify-center shrink-0 transition">✕</button>
+              </div>
+              ${it.actionsHtml ? `<div class="flex flex-wrap gap-1.5">${it.actionsHtml}</div>` : ''}
+            </div>
+          `;
+        }).join('')}
       </div>
+    `
+    : `
+      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-1">
+        <div class="text-sm font-semibold text-emerald-300">✓ Alles erledigt für heute!</div>
+        <p class="text-xs text-zinc-400">Wasserziel erreicht, Routinen abgehakt und Tagesbilanz gut im Blick.</p>
+      </div>
+    `;
 
+  const settingsHtml = `
       <div class="flex items-center justify-between gap-2 rounded-2xl border p-3 ${permTone}">
         <span class="text-xs font-medium">${permLabel}</span>
         ${perm !== 'granted' && perm !== 'unsupported' ? `
@@ -295,19 +416,19 @@ function openReminderSettingsModal() {
           cfg.enabled ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
         }">
         <div class="text-left">
-          <div class="text-xs font-semibold">Erinnerungen aktivieren</div>
-          <div class="text-[11px] text-zinc-400">Adaptiv nach Wasserstand, Routinen &amp; Tagesbilanz</div>
+          <div class="text-xs font-semibold">Pop-up-Hinweise aktivieren</div>
+          <div class="text-[11px] text-zinc-400">Zusätzliche Browser-Benachrichtigungen nach Zeitplan</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.enabled ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
           ${cfg.enabled ? 'An' : 'Aus'}
         </span>
       </button>
 
-      <div class="space-y-2 ${cfg.enabled ? '' : 'opacity-60'}">
+      <div class="space-y-2">
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white">Wasser-Erinnerung</div>
-            <div class="text-[11px] text-zinc-400">Nur solange Tagesziel noch offen ist (09–21 Uhr)</div>
+            <div class="text-[11px] text-zinc-400">Solange Tagesziel noch offen ist</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             ${[1, 2, 3].map(h => `
@@ -328,7 +449,7 @@ function openReminderSettingsModal() {
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white">Morgen-Routinen</div>
-            <div class="text-[11px] text-zinc-400">Erinnert an offene Supplements &amp; Basics</div>
+            <div class="text-[11px] text-zinc-400">Offene Supplements &amp; Basics</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <input type="time" value="${cfg.routineTime}" onchange="updateReminderSettingField('routineTime', this.value)"
@@ -343,7 +464,7 @@ function openReminderSettingsModal() {
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white">Abend-Check-in</div>
-            <div class="text-[11px] text-zinc-400">Falls Mahlzeiten oder Habits noch fehlen</div>
+            <div class="text-[11px] text-zinc-400">Falls Mahlzeiten oder Habits fehlen</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <input type="time" value="${cfg.eveningCheckTime}" onchange="updateReminderSettingField('eveningCheckTime', this.value)"
@@ -358,7 +479,7 @@ function openReminderSettingsModal() {
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white">Pausentimer-Signal im Training</div>
-            <div class="text-[11px] text-zinc-400">Sanfter Ton &amp; Hinweis nach Ablauf der Pause</div>
+            <div class="text-[11px] text-zinc-400">Ton &amp; Hinweis nach Ablauf der Pause</div>
           </div>
           <button type="button" onclick="updateReminderSettingField('restTimerNotify', ${!cfg.restTimerNotify})"
             class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
@@ -368,11 +489,35 @@ function openReminderSettingsModal() {
       </div>
 
       <p class="text-[10px] text-zinc-500 leading-relaxed">
-        Hinweis: Als reine statische PWA ohne externen Push-Server greifen Erinnerungen, sobald die App geöffnet, minimiert oder wieder aufgerufen wird.
+        Hinweis: Als reine statische PWA ohne externen Push-Server greifen Pop-up-Hinweise, sobald die App geöffnet, minimiert oder wieder aufgerufen wird.
       </p>
+  `;
 
-      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-        Fertig
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Erinnerungen</h3>
+          <p class="text-[11px] text-zinc-400">${activeItems.length > 0 ? `${activeItems.length} offene ${activeItems.length === 1 ? 'Erinnerung' : 'Erinnerungen'} für heute` : 'Heute alles im grünen Bereich'}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1 bg-zinc-950/80 border border-border rounded-2xl p-1">
+        <button type="button" onclick="openReminderSettingsModal('inbox')"
+          class="py-1.5 rounded-xl text-xs font-semibold transition ${
+            activeReminderModalTab === 'inbox' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+          }">Aktuell (${activeItems.length})</button>
+        <button type="button" onclick="openReminderSettingsModal('settings')"
+          class="py-1.5 rounded-xl text-xs font-semibold transition ${
+            activeReminderModalTab === 'settings' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+          }">Einstellungen</button>
+      </div>
+
+      ${activeReminderModalTab === 'inbox' ? inboxHtml : settingsHtml}
+
+      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-white font-semibold text-xs transition">
+        Schließen
       </button>
     </div>
   `);
@@ -3989,6 +4134,9 @@ function render() {
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
+  }
+  if (typeof updateReminderBellBadge === 'function') {
+    updateReminderBellBadge();
   }
 }
 
