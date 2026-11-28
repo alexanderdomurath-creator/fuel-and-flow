@@ -2357,81 +2357,94 @@ function renderSportTab() {
       </section>
     ` : ''}
 
-    <!-- Training starten & Vorlagen -->
+    <!-- Training starten (aufgeräumtes Kachel-Layout) -->
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
-        <div class="flex items-center gap-1.5 shrink-0 ml-auto">
-          <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
-            class="w-8 h-8 sm:w-auto sm:px-2.5 flex items-center justify-center gap-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition">
-            ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span class="hidden sm:inline">Anpassen</span>
-          </button>
-          <button onclick="openSportVoiceDictationModal(true)" title="Neues Training per Sprache diktieren" aria-label="Training diktieren"
-            class="w-8 h-8 sm:w-auto sm:px-2.5 flex items-center justify-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 hover:text-white text-xs font-medium transition">
-            ${ICON_MIC}<span class="hidden sm:inline">Diktieren</span>
-          </button>
-          ${getSportStartConfig().showFitness ? `
-            <div class="relative">
-              <button type="button" onclick="toggleFitnessStartMenu()" title="Fitness-Menü öffnen" aria-label="Fitness-Menü öffnen" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
-                class="h-8 px-2.5 flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition whitespace-nowrap">
-                ${ICON_PLUS}<span>Fitness</span><span class="text-[10px] opacity-80">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
-              </button>
-              ${sportFitnessMenuOpen ? `
-                <div onclick="closeFitnessStartMenu()" class="fixed inset-0 z-20"></div>
-                <div role="menu" class="absolute right-0 top-10 z-30 w-56 bg-card border border-border rounded-2xl p-1.5 shadow-2xl space-y-0.5">
-                  <button type="button" role="menuitem" onclick="runFitnessStartAction('new')"
-                    class="w-full px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold flex items-center gap-2 text-left transition">
-                    ${ICON_PLUS}<span>Freies Training starten</span>
-                  </button>
-                  ${templates.length > 0 ? `
-                    <button type="button" role="menuitem" onclick="runFitnessStartAction('template')"
-                      class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
-                      ${ICON_TEMPLATE}<span>Aus Vorlage starten</span>
-                    </button>
-                  ` : ''}
-                  <button type="button" role="menuitem" onclick="runFitnessStartAction('voice')"
-                    class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
-                    ${ICON_MIC}<span>Per Sprache diktieren</span>
-                  </button>
-                  <div class="border-t border-border my-1"></div>
-                  <button type="button" role="menuitem" onclick="runFitnessStartAction('csv')"
-                    class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 text-left transition">
-                    ${ICON_UPLOAD}<span>RepCount CSV importieren</span>
-                  </button>
-                </div>
-              ` : ''}
-            </div>
-          ` : ''}
-        </div>
+        <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
+          class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
+          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Anpassen</span>
+        </button>
       </div>
 
-      ${getSportStartConfig().activities.length > 0 ? `
-        <div class="grid ${getSportStartConfig().activities.length === 1 ? 'grid-cols-1' : (getSportStartConfig().activities.length === 2 ? 'grid-cols-2' : (getSportStartConfig().activities.length === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-4'))} gap-1.5">
-          ${getSportStartConfig().activities.map(actId => {
-            const def = getSportStartActivityDef(actId);
-            const safe = def.id.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-            return `
-              <button type="button" onclick="openCardioQuickLogModal('${safe}')"
-                class="py-2 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-emerald-500/40 text-left transition flex items-center justify-between gap-2">
-                <div class="min-w-0">
-                  <div class="text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
-                  <div class="text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Zeit / Pace' : 'Minuten loggen'}</div>
-                </div>
-                <span class="text-emerald-400 text-xs font-bold shrink-0">+</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-      ` : ''}
+      ${(() => {
+        const cfg = getSportStartConfig();
+        const totalTiles = (cfg.showFitness ? 1 : 0) + cfg.activities.length;
+        if (totalTiles === 0) {
+          return `<div class="text-xs text-zinc-500">Keine Sportarten gewählt — tippe oben auf <strong>Anpassen</strong>.</div>`;
+        }
+        const gridCls = totalTiles === 1
+          ? 'grid-cols-1'
+          : (totalTiles === 2 ? 'grid-cols-2' : (totalTiles === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'));
+        return `
+          <div class="grid ${gridCls} gap-2">
+            ${cfg.showFitness ? `
+              <div class="relative">
+                <button type="button" onclick="toggleFitnessStartMenu()" title="Fitness-Optionen öffnen" aria-label="Fitness-Menü öffnen" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
+                  class="w-full h-full py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/45 text-left transition flex items-center justify-between gap-1.5">
+                  <div class="min-w-0">
+                    <div class="text-xs font-bold text-emerald-300 truncate">Fitness</div>
+                    <div class="text-[10px] text-emerald-200/75 truncate">Kraft · Sätze</div>
+                  </div>
+                  <span class="text-emerald-300 text-[11px] font-bold shrink-0">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
+                </button>
+                ${sportFitnessMenuOpen ? `
+                  <div onclick="closeFitnessStartMenu()" class="fixed inset-0 z-20"></div>
+                  <div role="menu" class="absolute left-0 top-full mt-1.5 z-30 w-56 bg-card border border-border rounded-2xl p-1.5 shadow-2xl space-y-0.5">
+                    <button type="button" role="menuitem" onclick="runFitnessStartAction('new')"
+                      class="w-full px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold flex items-center gap-2 text-left transition">
+                      ${ICON_PLUS}<span>Freies Training starten</span>
+                    </button>
+                    ${templates.length > 0 ? `
+                      <button type="button" role="menuitem" onclick="runFitnessStartAction('template')"
+                        class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
+                        ${ICON_TEMPLATE}<span>Aus Vorlage starten</span>
+                      </button>
+                    ` : ''}
+                    <button type="button" role="menuitem" onclick="runFitnessStartAction('voice')"
+                      class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
+                      ${ICON_MIC}<span>Per Sprache diktieren</span>
+                    </button>
+                    <div class="border-t border-border my-1"></div>
+                    <button type="button" role="menuitem" onclick="runFitnessStartAction('csv')"
+                      class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 text-left transition">
+                      ${ICON_UPLOAD}<span>RepCount CSV importieren</span>
+                    </button>
+                  </div>
+                ` : ''}
+              </div>
+            ` : ''}
+            ${cfg.activities.map(actId => {
+              const def = getSportStartActivityDef(actId);
+              const safe = def.id.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+              return `
+                <button type="button" onclick="openCardioQuickLogModal('${safe}')"
+                  class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-emerald-500/40 text-left transition flex items-center justify-between gap-1.5">
+                  <div class="min-w-0">
+                    <div class="text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
+                    <div class="text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Pace' : 'Minuten'}</div>
+                  </div>
+                  <span class="text-emerald-400 text-xs font-bold shrink-0">+</span>
+                </button>
+              `;
+            }).join('')}
+          </div>
+        `;
+      })()}
 
       ${getSportStartConfig().showFitness && templates.length > 0 ? `
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <span class="text-[11px] text-zinc-400">Auf Basis bisheriger Einheiten (vorbefüllt)</span>
-            <button onclick="openTemplatePickerModal()" class="text-[11px] font-medium text-emerald-400 hover:text-emerald-300">Alle wählen →</button>
+        <div class="space-y-2 pt-0.5">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] text-zinc-400">Letzte Fitness-Vorlagen</span>
+            <div class="flex items-center gap-2.5">
+              <button type="button" onclick="openSportVoiceDictationModal(true)" class="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition">
+                ${ICON_MIC}<span>Diktieren</span>
+              </button>
+              <button type="button" onclick="openTemplatePickerModal()" class="text-[11px] font-medium text-emerald-400 hover:text-emerald-300">Alle ›</button>
+            </div>
           </div>
           <div class="flex gap-1.5 overflow-x-auto pb-1">
             ${templates.map(t => `
@@ -2443,7 +2456,13 @@ function renderSportTab() {
             `).join('')}
           </div>
         </div>
-      ` : ''}
+      ` : `
+        <div class="flex justify-end">
+          <button type="button" onclick="openSportVoiceDictationModal(true)" class="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition">
+            ${ICON_MIC}<span>Training per Sprache diktieren</span>
+          </button>
+        </div>
+      `}
     </section>
 
     ${renderSportWeeklyGoalCard()}
@@ -4932,6 +4951,12 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
       ` : ''}
 
       <div id="sportVoiceStatus" class="text-xs text-zinc-400">Tippe auf „Aufnahme starten“ und sprich dein Training ein.</div>
+
+      ${typeof renderGeminiKeyGuideTrigger === 'function' ? `
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          ${renderGeminiKeyGuideTrigger(typeof hasSavedGeminiKey === 'function' && hasSavedGeminiKey() ? 'Gemini KI aktiv · Key-Info' : 'Optional: Gemini Key für freie Sprache (Anleitung)')}
+        </div>
+      ` : ''}
 
       <div class="flex gap-2">
         <button type="button" onclick="stopSportVoiceStreamOnly(); closeModal();"

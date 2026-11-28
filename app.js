@@ -7200,7 +7200,10 @@ function renderRecipeAiAssistantModal() {
 
       ${!savedKey ? `
         <div class="rounded-2xl bg-zinc-950/80 border border-amber-500/35 p-3 space-y-2">
-          <div class="text-xs font-semibold text-amber-300">🔑 Gemini API Key hinterlegen</div>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="text-xs font-semibold text-amber-300">🔑 Gemini API Key hinterlegen</div>
+            ${renderGeminiKeyGuideTrigger('Woher bekomme ich den Key?')}
+          </div>
           <div class="flex gap-1.5">
             <input id="recipeAiKeyInput" type="password" name="ff_recipe_ai_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy…"
               class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
@@ -7210,7 +7213,9 @@ function renderRecipeAiAssistantModal() {
             </button>
           </div>
         </div>
-      ` : ''}
+      ` : `
+        <div class="flex justify-end">${renderGeminiKeyGuideTrigger('Gemini Key · Info')}</div>
+      `}
 
       <div class="space-y-2.5">
         <button id="recipeAiMicBtn" type="button" onclick="toggleRecipeAiVoiceRecording()"
@@ -9111,6 +9116,9 @@ function openMealPlanModal(dateOverride = null) {
           class="w-full py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
           ⚡ Tag aus meinen bestehenden Rezepten füllen
         </button>
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          ${renderGeminiKeyGuideTrigger(hasSavedGeminiKey() ? 'Gemini Key eingerichtet · Info' : 'Gemini Key benötigt · So geht’s')}
+        </div>
         <div id="mealPlanAiStatus" class="text-[11px] text-zinc-500"></div>
       </div>
 
@@ -12385,6 +12393,120 @@ function exportCsvExcel() {
 }
 
 const GEMINI_KEY_STORAGE = 'fuel_and_flow_gemini_key';
+
+function hasSavedGeminiKey() {
+  try { return Boolean((localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim()); } catch (e) { return false; }
+}
+
+function renderGeminiKeyGuideTrigger(label) {
+  const saved = hasSavedGeminiKey();
+  const txt = label || (saved ? 'Gemini Key · Info' : 'Wie bekomme ich einen kostenlosen Gemini Key?');
+  return `
+    <button type="button" onclick="openGeminiKeyHelpModal()"
+      class="inline-flex items-center gap-1 text-[11px] font-medium ${saved ? 'text-zinc-400 hover:text-zinc-200' : 'text-sky-400 hover:text-sky-300'} transition">
+      <span class="w-4 h-4 rounded-full border ${saved ? 'border-zinc-700 text-zinc-400' : 'border-sky-500/45 bg-sky-500/15 text-sky-300'} inline-flex items-center justify-center text-[10px] font-bold leading-none shrink-0">i</span>
+      <span class="underline decoration-dotted underline-offset-2">${txt}</span>
+    </button>
+  `;
+}
+
+function closeGeminiKeyHelpModal() {
+  const el = document.getElementById('geminiKeyHelpOverlay');
+  if (el) el.remove();
+}
+
+function saveGeminiKeyFromHelpModal(event) {
+  if (event) event.preventDefault();
+  const inp = document.getElementById('geminiHelpKeyInput');
+  const val = String(inp?.value || '').trim();
+  if (!val) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst deinen Gemini API-Key einfügen.');
+    return;
+  }
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, val); } catch (e) {}
+  // Synchronisiere eventuell geöffnete Key-Felder in darunterliegenden KI-Modals
+  ['aiApiKeyInput', 'vqlGeminiKeyInput', 'voiceGeminiKeyInput', 'recipeAiKeyInput'].forEach(id => {
+    const f = document.getElementById(id);
+    if (f) f.value = val;
+  });
+  const detailsIds = ['aiKeyDetails', 'vqlKeyDetails', 'voiceKeyDetails'];
+  detailsIds.forEach(id => {
+    const d = document.getElementById(id);
+    if (d) d.open = false;
+  });
+  closeGeminiKeyHelpModal();
+  if (typeof showToast === 'function') showToast('✓ Gemini API-Key lokal gespeichert — gilt für alle KI-Funktionen');
+}
+
+function openGeminiKeyHelpModal() {
+  closeGeminiKeyHelpModal();
+  const saved = (() => { try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } })();
+  const overlay = document.createElement('div');
+  overlay.id = 'geminiKeyHelpOverlay';
+  overlay.className = 'fixed inset-0 z-[10050] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+  overlay.innerHTML = `
+    <div class="w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">So bekommst du deinen Gemini API-Key</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Kostenlos in ca. 1 Minute · Einmalig einrichten</p>
+        </div>
+        <button type="button" onclick="closeGeminiKeyHelpModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="rounded-2xl bg-sky-500/10 border border-sky-500/30 px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+        <strong class="text-sky-300">Warum ein eigener Key?</strong> Fuel &amp; Flow läuft komplett ohne Abo und ohne zentralen KI-Server direkt auf deinem Gerät. Dein persönlicher Google-Gemini-Key bleibt <strong>ausschließlich lokal in deinem Browser</strong> gespeichert.
+      </div>
+
+      <ol class="space-y-2.5 text-xs text-zinc-200">
+        <li class="flex gap-2.5 items-start">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+          <div>
+            Öffne <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 underline font-semibold">Google AI Studio (aistudio.google.com/apikey)</a> und melde dich mit deinem Google-Konto an.
+          </div>
+        </li>
+        <li class="flex gap-2.5 items-start">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+          <div>Tippe dort auf <strong>„API-Schlüssel erstellen“</strong> (<em>Create API key</em>). Für die private Nutzung reicht der kostenlose Tarif.</div>
+        </li>
+        <li class="flex gap-2.5 items-start">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+          <div>Kopiere den Schlüssel (beginnt mit <code class="px-1.5 py-0.5 rounded bg-zinc-900 text-emerald-300 text-[11px]">AIzaSy…</code>).</div>
+        </li>
+        <li class="flex gap-2.5 items-start">
+          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">4</span>
+          <div>Unten einfügen und speichern — danach funktionieren <strong>Foto-Scan, Sprach-Log, Rezept-KI, Essensplan &amp; Trainings-Diktat</strong> automatisch.</div>
+        </li>
+      </ol>
+
+      <form onsubmit="saveGeminiKeyFromHelpModal(event)" class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+        <label for="geminiHelpKeyInput" class="text-[11px] font-medium text-zinc-300 block">
+          ${saved ? 'Gespeicherter Gemini API-Key (ändern)' : 'Gemini API-Key direkt hier speichern'}
+        </label>
+        <div class="flex gap-1.5">
+          <input id="geminiHelpKeyInput" type="password" name="ff_gemini_help_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true"
+            value="${escapeHtmlAttr(saved)}" placeholder="AIzaSy…"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">
+            Speichern
+          </button>
+        </div>
+      </form>
+
+      <div class="flex gap-2">
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
+          class="flex-1 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 font-semibold text-xs text-center transition">
+          Google AI Studio öffnen ↗
+        </a>
+        <button type="button" onclick="closeGeminiKeyHelpModal()"
+          class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
+          Schließen
+        </button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+}
 const GEMINI_MODELS_TO_TRY = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
 const GEMINI_FETCH_TIMEOUT_MS = 25000;
 let aiParsedMeal = null;
@@ -12470,6 +12592,11 @@ function openAiMealModal() {
               style="flex:1;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 8px;font-size:0.8rem;">
             <button type="button" onclick="saveGeminiApiKey()" style="background:#27272a;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 10px;font-size:0.8rem;cursor:pointer;">
               Speichern
+            </button>
+          </div>
+          <div style="margin-top:8px;">
+            <button type="button" onclick="openGeminiKeyHelpModal()" style="background:none;border:none;padding:0;color:#38bdf8;font-size:0.74rem;cursor:pointer;text-decoration:underline;">
+              ℹ️ Wie bekomme ich einen kostenlosen Gemini API-Key? (Anleitung)
             </button>
           </div>
         </details>
@@ -13144,6 +13271,7 @@ function openVoiceQuickLogModal() {
             Speichern
           </button>
         </div>
+        <div class="pt-2">${renderGeminiKeyGuideTrigger('Wie bekomme ich einen kostenlosen Gemini Key?')}</div>
       </details>
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-center space-y-3">
@@ -13840,6 +13968,7 @@ function openVoiceRecipeModal(appendToCurrent = false) {
             Speichern
           </button>
         </div>
+        <div class="pt-2">${renderGeminiKeyGuideTrigger('Wie bekomme ich einen kostenlosen Gemini Key?')}</div>
       </details>
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-center space-y-3">
