@@ -2448,6 +2448,8 @@ function startWorkoutFromTemplate(sourceId) {
 
 function openWorkoutModal(id) {
   sportPickerState = null;
+  viewingExerciseName = null;
+  exerciseDetailHistoryPushed = false;
   if (id) {
     const found = getWorkouts().find(w => w.id === id);
     if (!found) return;
@@ -2731,6 +2733,156 @@ function sportCycleSetType(i, j) {
   render();
 }
 
+function getExerciseHistoricalPrs(exName, excludeWorkoutId) {
+  const out = {
+    hasHistory: false,
+    bestKg: 0,
+    best1rm: 0,
+    bestReps: 0,
+    bestSec: 0,
+    lastBestKg: 0,
+    lastBestReps: 0,
+    lastBestSec: 0
+  };
+  if (!exName) return out;
+  const key = canonicalizeExercise(exName, 'Other').name.toLowerCase();
+  const sorted = [...getWorkouts()].sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
+  let capturedLast = false;
+
+  for (const w of sorted) {
+    if (excludeWorkoutId && w.id === excludeWorkoutId) continue;
+    const ex = (w.exercises || []).find(e => canonicalizeExercise(e.name, e.category).name.toLowerCase() === key);
+    if (!ex || !(ex.sets || []).length) continue;
+    out.hasHistory = true;
+    ex.sets.forEach(s => {
+      const kg = Number(s.kg) || 0;
+      const reps = Number(s.reps) || 0;
+      const sec = Number(s.sec) || 0;
+      out.bestKg = Math.max(out.bestKg, kg);
+      out.best1rm = Math.max(out.best1rm, epley1RM(kg, reps));
+      out.bestReps = Math.max(out.bestReps, reps);
+      out.bestSec = Math.max(out.bestSec, sec);
+      if (!capturedLast) {
+        out.lastBestKg = Math.max(out.lastBestKg, kg);
+        out.lastBestReps = Math.max(out.lastBestReps, reps);
+        out.lastBestSec = Math.max(out.lastBestSec, sec);
+      }
+    });
+    capturedLast = true;
+  }
+  return out;
+}
+
+function detectLiveSetPr(ex, s, hist) {
+  if (!s || !s.done || !hist || !hist.hasHistory) return null;
+  const timed = Boolean(ex && ex.timed);
+  const kg = Number(s.kg) || 0;
+  const reps = Number(s.reps) || 0;
+  const sec = Number(s.sec) || 0;
+
+  if (timed) {
+    if (sec > 0 && hist.bestSec > 0 && sec > hist.bestSec) {
+      const diff = Math.round(sec - hist.bestSec);
+      return { kind: 'time', badge: 'PR · Bestzeit', detail: `+${diff} s`, headline: `${sec} s (+${diff} s)` };
+    }
+    return null;
+  }
+
+  if (kg > 0 && reps > 0) {
+    if (hist.bestKg > 0 && kg > hist.bestKg) {
+      const diff = Math.round((kg - hist.bestKg) * 10) / 10;
+      return { kind: 'weight', badge: 'PR · Bestgewicht', detail: `+${fmtNum(diff, 1)} kg`, headline: `${fmtNum(kg, 1)} kg (+${fmtNum(diff, 1)} kg)` };
+    }
+    const rm = epley1RM(kg, reps);
+    if (hist.best1rm > 0 && rm > hist.best1rm + 0.15) {
+      return { kind: '1rm', badge: 'PR · Neues 1RM', detail: `1RM ${fmtNum(rm, 1)} kg`, headline: `1RM ${fmtNum(rm, 1)} kg` };
+    }
+    return null;
+  }
+
+  if (kg === 0 && reps > 0 && hist.bestKg === 0 && hist.bestReps > 0 && reps > hist.bestReps) {
+    const diff = reps - hist.bestReps;
+    return { kind: 'reps', badge: 'PR · Max Wdh.', detail: `+${diff} Wdh.`, headline: `${reps} Wdh. (+${diff})` };
+  }
+  return null;
+}
+
+function getLiveSetDeltaLabel(ex, s, hist) {
+  if (!s || !s.done || !hist || !hist.hasHistory) return '';
+  const timed = Boolean(ex && ex.timed);
+  const kg = Number(s.kg) || 0;
+  const reps = Number(s.reps) || 0;
+  const sec = Number(s.sec) || 0;
+
+  if (timed) {
+    if (sec > 0 && hist.lastBestSec > 0 && sec > hist.lastBestSec) {
+      return `+${Math.round(sec - hist.lastBestSec)} s vs. letztes Mal`;
+    }
+    return '';
+  }
+  if (kg > 0 && hist.lastBestKg > 0 && kg > hist.lastBestKg) {
+    return `+${fmtNum(kg - hist.lastBestKg, 1)} kg vs. letztes Mal`;
+  }
+  if (kg === hist.lastBestKg && reps > 0 && hist.lastBestReps > 0 && reps > hist.lastBestReps) {
+    return `+${reps - hist.lastBestReps} Wdh. vs. letztes Mal`;
+  }
+  return '';
+}
+
+function playPrCelebrationChime() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ac = new AudioCtx();
+    const now = ac.currentTime;
+    [523.25, 659.25, 783.99].forEach((freq, idx) => {
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.1);
+      gain.gain.setValueAtTime(0.0001, now + idx * 0.1);
+      gain.gain.exponentialRampToValueAtTime(0.11, now + idx * 0.1 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + idx * 0.1 + 0.22);
+      osc.connect(gain);
+      gain.connect(ac.destination);
+      osc.start(now + idx * 0.1);
+      osc.stop(now + idx * 0.1 + 0.24);
+    });
+  } catch (e) {}
+}
+
+function celebrateLiveSetPrIfAny(exIdx, setIdx) {
+  if (!sportDraft || !sportDraft.exercises || !sportDraft.exercises[exIdx]) return null;
+  const ex = sportDraft.exercises[exIdx];
+  const s = ex.sets && ex.sets[setIdx];
+  if (!s || !s.done || !ex.name) return null;
+  const hist = getExerciseHistoricalPrs(ex.name, sportDraft.id);
+  const pr = detectLiveSetPr(ex, s, hist);
+  if (!pr) return null;
+
+  // Nur feiern, wenn kein anderer bereits abgehakter Satz derselben Übung heute schon gleich gut/besser war
+  const kg = Number(s.kg) || 0;
+  const reps = Number(s.reps) || 0;
+  const sec = Number(s.sec) || 0;
+  const rm = epley1RM(kg, reps);
+  const beatenToday = ex.sets.some((other, idx) => {
+    if (idx === setIdx || !other || !other.done) return false;
+    if (pr.kind === 'weight') return (Number(other.kg) || 0) >= kg;
+    if (pr.kind === '1rm') return epley1RM(Number(other.kg) || 0, Number(other.reps) || 0) >= rm;
+    if (pr.kind === 'time') return (Number(other.sec) || 0) >= sec;
+    if (pr.kind === 'reps') return (Number(other.reps) || 0) >= reps;
+    return false;
+  });
+  if (beatenToday) return pr;
+
+  playPrCelebrationChime();
+  try { if (navigator.vibrate) navigator.vibrate([60, 40, 100]); } catch (e) {}
+  if (typeof showToast === 'function') {
+    showToast(`Neuer PR bei ${ex.name}: ${pr.headline}!`);
+  }
+  return pr;
+}
+
 function sportToggleSetDone(i, j) {
   const s = sportDraft.exercises[i].sets[j];
   const wasDone = Boolean(s.done);
@@ -2742,8 +2894,11 @@ function sportToggleSetDone(i, j) {
     sportDraft.timerStartedAt = now;
     ensureSportClockTicker();
   }
-  if (s.done && !wasDone && !sportDraft.id) {
-    triggerAutoRestForCompletedSet(i);
+  if (s.done && !wasDone) {
+    celebrateLiveSetPrIfAny(i, j);
+    if (!sportDraft.id) {
+      triggerAutoRestForCompletedSet(i);
+    }
   }
   saveSportDraftLocal();
   render();
@@ -2964,8 +3119,11 @@ function saveSportSetInputModal(event, markDone = true) {
       sportDraft.timerStartedAt = now;
       ensureSportClockTicker();
     }
-    if (!wasDone && !sportDraft.id) {
-      triggerAutoRestForCompletedSet(exIdx);
+    if (!wasDone) {
+      celebrateLiveSetPrIfAny(exIdx, setIdx);
+      if (!sportDraft.id) {
+        triggerAutoRestForCompletedSet(exIdx);
+      }
     }
   }
 
@@ -3228,16 +3386,20 @@ function renderLiveWorkoutView() {
           </div>
         ` : d.exercises.map((ex, i) => {
           const prev = ex.name ? lastSetsFor(ex.name, d.id) : null;
+          const histPr = ex.name ? getExerciseHistoricalPrs(ex.name, d.id) : null;
+          const setPrs = (ex.sets || []).map(s => detectLiveSetPr(ex, s, histPr));
+          const hasExercisePr = setPrs.some(Boolean);
           const catInfo = muscleGroupInfo(ex.category);
           const timed = Boolean(ex.timed);
           const safeExName = String(ex.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           return `
-          <section id="sport-ex-card-${i}" data-sport-ex-idx="${i}" class="sport-ex-card bg-card border border-border rounded-3xl p-3.5 space-y-2.5 transition-colors">
+          <section id="sport-ex-card-${i}" data-sport-ex-idx="${i}" class="sport-ex-card bg-card border ${hasExercisePr ? 'border-amber-400/50' : 'border-border'} rounded-3xl p-3.5 space-y-2.5 transition-colors">
             <div class="flex items-center justify-between gap-1.5">
               <button type="button" onclick="openExerciseDetail('${safeExName}')" title="Übungs-Detailseite öffnen"
                 class="min-w-0 flex items-center gap-2 flex-1 text-left group">
                 <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
                 <span class="text-sm font-semibold text-white group-hover:text-emerald-300 truncate transition">${sportEsc(ex.name || 'Übung wählen')}</span>
+                ${hasExercisePr ? `<span class="shrink-0 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-amber-400/20 border border-amber-400/45 text-amber-300 text-[10px] font-bold">${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}PR</span>` : ''}
                 <span class="text-xs text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
               </button>
               <div class="flex items-center gap-1 shrink-0">
@@ -3289,26 +3451,39 @@ function renderLiveWorkoutView() {
               const defSecond = timed ? defSet.sec : defSet.reps;
               const secondDisplay = hasSecond ? String(secondVal) : (defSecond !== '' ? String(defSecond) : '—');
               const secondIsHint = !hasSecond;
+              const setPr = setPrs[j];
+              const setDelta = !setPr ? getLiveSetDeltaLabel(ex, s, histPr) : '';
               return `
-              <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-90' : ''}">
-                <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="Satz-Typ wechseln (Normal / Warm-up / Dropset)"
-                  class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
-                <button type="button" onclick="openSportSetInputModal(${i}, ${j}, 'kg')" title="Gewicht groß bearbeiten"
-                  class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-border hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${kgIsHint ? 'text-zinc-500' : 'text-white'}">
-                  <span>${kgDisplay}</span>${kgDisplay !== 'BW' ? '<span class="text-[10px] font-normal text-zinc-500">kg</span>' : ''}
-                </button>
-                <button type="button" onclick="openSportSetInputModal(${i}, ${j}, '${timed ? 'sec' : 'reps'}')" title="${timed ? 'Zeit groß bearbeiten' : 'Wiederholungen groß bearbeiten'}"
-                  class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-border hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${secondIsHint ? 'text-zinc-500' : 'text-white'}">
-                  <span>${secondDisplay}</span>${secondDisplay !== '—' ? `<span class="text-[10px] font-normal text-zinc-500">${timed ? 's' : 'Wdh.'}</span>` : ''}
-                </button>
-                <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
-                  class="h-10 rounded-xl border flex items-center justify-center transition ${
-                    s.done
-                      ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
-                      : 'bg-zinc-950 text-zinc-500 border-border hover:text-zinc-200'
-                  }">${ICON_CHECK}</button>
-                <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen"
-                  class="h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:text-rose-400 transition">${ICON_X}</button>
+              <div class="space-y-1">
+                <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-95' : ''}">
+                  <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="Satz-Typ wechseln (Normal / Warm-up / Dropset)"
+                    class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
+                  <button type="button" onclick="openSportSetInputModal(${i}, ${j}, 'kg')" title="Gewicht groß bearbeiten"
+                    class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border ${setPr ? 'border-amber-400/50' : 'border-border'} hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${kgIsHint ? 'text-zinc-500' : 'text-white'}">
+                    <span>${kgDisplay}</span>${kgDisplay !== 'BW' ? '<span class="text-[10px] font-normal text-zinc-500">kg</span>' : ''}
+                  </button>
+                  <button type="button" onclick="openSportSetInputModal(${i}, ${j}, '${timed ? 'sec' : 'reps'}')" title="${timed ? 'Zeit groß bearbeiten' : 'Wiederholungen groß bearbeiten'}"
+                    class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border ${setPr ? 'border-amber-400/50' : 'border-border'} hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${secondIsHint ? 'text-zinc-500' : 'text-white'}">
+                    <span>${secondDisplay}</span>${secondDisplay !== '—' ? `<span class="text-[10px] font-normal text-zinc-500">${timed ? 's' : 'Wdh.'}</span>` : ''}
+                  </button>
+                  <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
+                    class="h-10 rounded-xl border flex items-center justify-center transition ${
+                      s.done
+                        ? (setPr ? 'bg-amber-400 text-zinc-950 border-amber-300' : 'bg-emerald-500 text-zinc-950 border-emerald-400')
+                        : 'bg-zinc-950 text-zinc-500 border-border hover:text-zinc-200'
+                    }">${ICON_CHECK}</button>
+                  <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen"
+                    class="h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:text-rose-400 transition">${ICON_X}</button>
+                </div>
+                ${setPr ? `
+                  <div class="pl-9 flex items-center gap-1.5 text-[10px] font-semibold text-amber-300">
+                    ${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}
+                    <span>${setPr.badge}</span>
+                    <span class="text-amber-200/80">(${setPr.detail})</span>
+                  </div>
+                ` : (setDelta ? `
+                  <div class="pl-9 text-[10px] font-medium text-emerald-400/90">${setDelta}</div>
+                ` : '')}
               </div>`;
             }).join('')}
 
@@ -3540,6 +3715,17 @@ function saveWorkout() {
     return alert('Bitte Dauer oder Notiz angeben.');
   }
 
+  // Neue PRs dieses Trainings vor dem Speichern zählen
+  let savedPrCount = 0;
+  if (w.type === 'strength' && Array.isArray(w.exercises)) {
+    w.exercises.forEach(ex => {
+      const hist = getExerciseHistoricalPrs(ex.name, w.id);
+      if (ex.sets.some(s => Boolean(detectLiveSetPr({ timed: ex.sets.every(x => Number(x.sec) > 0 && !(Number(x.reps) > 0)) }, { ...s, done: true }, hist)))) {
+        savedPrCount++;
+      }
+    });
+  }
+
   const list = getWorkouts();
   const idx = list.findIndex(x => x.id === w.id);
   if (idx >= 0) {
@@ -3563,6 +3749,9 @@ function saveWorkout() {
   sportDraft = null;
   sportLiveOpen = false;
   sportPickerState = null;
+  if (savedPrCount > 0 && typeof showToast === 'function') {
+    showToast(`Workout gespeichert · ${savedPrCount} ${savedPrCount === 1 ? 'neuer PR' : 'neue PRs'}!`);
+  }
   render();
 }
 

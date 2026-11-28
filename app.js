@@ -315,6 +315,7 @@ function evaluateSmartReminders(nowDate = new Date()) {
 }
 
 function checkSmartReminders() {
+  updateReminderBellBadge();
   const due = evaluateSmartReminders(new Date());
   due.forEach(item => {
     setReminderFiredMark(item.key, item.val);
@@ -386,6 +387,9 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             </div>
           `;
         }).join('')}
+        <p class="text-[10px] text-zinc-500 text-center pt-1">
+          Gilt nur für heute – offene Hinweise verfallen automatisch um Mitternacht.
+        </p>
       </div>
     `
     : `
@@ -3299,6 +3303,28 @@ function deleteDayEntry(entryId) {
   render();
 }
 
+function duplicateDayEntry(entryId) {
+  const log = ensureDayLog(state.selectedDate);
+  const src = (log.entries || []).find(e => e.id === entryId);
+  if (!src) return;
+  const copy = {
+    ...src,
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+  };
+  log.entries.push(copy);
+  if (src.recipeId) {
+    const rec = (state.recipes || []).find(r => r.id === src.recipeId);
+    if (rec) {
+      rec.eatenCount = getRecipeEatenCount(rec);
+    }
+  }
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`+ „${src.name}“ erneut geloggt`);
+  }
+}
+
 function saveDayEntryAsRecipe(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const entry = log.entries.find(e => e.id === entryId);
@@ -4881,7 +4907,10 @@ function renderDashboard() {
                 <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
               </div>
               <div class="flex items-center gap-1 shrink-0">
-                <button onclick="deleteDayEntry('${e.id}')" title="Eintrag löschen" class="text-zinc-500 hover:text-rose-400 px-1.5">✕</button>
+                <button type="button" onclick="duplicateDayEntry('${e.id}')" title="Noch einmal loggen" aria-label="Noch einmal loggen"
+                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 text-xs font-bold transition">+</button>
+                <button type="button" onclick="deleteDayEntry('${e.id}')" title="Eintrag löschen" aria-label="Eintrag löschen"
+                  class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition">✕</button>
               </div>
             </div>
           `).join('')}
