@@ -1460,11 +1460,12 @@ function computeMuscleSetCounts(workoutList) {
 }
 
 function muscleHeatFill(count, maxVal) {
-  if (!count || count <= 0 || !maxVal) return { level: 'idle', fill: '#252530', stroke: '#3f3f4c', opacity: '0' };
+  if (!count || count <= 0 || !maxVal) return { level: 'idle', fill: '#252530', glow: '#38bdf8', badge: '#52525b', stroke: '#3f3f4c', opacity: '0' };
   const ratio = count / maxVal;
-  if (ratio >= 0.72) return { level: 'top', fill: '#f43f5e', glow: '#fb7185', stroke: '#fda4af', opacity: '0.88' }; // Top-Fokus
-  if (ratio >= 0.38) return { level: 'mid', fill: '#f59e0b', glow: '#fbbf24', stroke: '#fde68a', opacity: '0.84' }; // Mittel
-  return { level: 'low', fill: '#10b981', glow: '#34d399', stroke: '#6ee7b7', opacity: '0.78' }; // Leicht
+  // Einheitliche Intensitäts-Skala im FitnessAI-Stil (Hellblau = leicht -> Blau = mittel -> Kräftig Blau = Hauptfokus)
+  if (ratio >= 0.72) return { level: 'top', fill: '#0284c7', glow: '#38bdf8', badge: '#0ea5e9', stroke: '#7dd3fc', opacity: '0.94' }; // Hauptfokus
+  if (ratio >= 0.38) return { level: 'mid', fill: '#38bdf8', glow: '#7dd3fc', badge: '#38bdf8', stroke: '#bae6fd', opacity: '0.68' }; // Mittel
+  return { level: 'low', fill: '#7dd3fc', glow: '#bae6fd', badge: '#bae6fd', stroke: '#e0f2fe', opacity: '0.42' }; // Leicht
 }
 
 function renderAnatomicalBodySvg(counts) {
@@ -1552,7 +1553,7 @@ function renderAnatomicalBodySvg(counts) {
     const titleTag = `<title>${def.label}: ${cnt} Sätze</title>`;
     const pathsHtml = def.d.map(d => `<path d="${d}">${titleTag}</path>`).join('');
     activeMultiply.push(`<g fill="${heat.fill}" fill-opacity="${heat.opacity}" filter="url(#${uid}-soft)">${pathsHtml}</g>`);
-    activeGlow.push(`<g fill="${heat.glow}" fill-opacity="0.20" filter="url(#${uid}-soft2)">${pathsHtml}</g>`);
+    activeGlow.push(`<g fill="${heat.glow}" fill-opacity="${heat.level === 'top' ? '0.28' : (heat.level === 'mid' ? '0.16' : '0.09')}" filter="url(#${uid}-soft2)">${pathsHtml}</g>`);
   });
 
   return `
@@ -1580,12 +1581,65 @@ function renderAnatomicalBodySvg(counts) {
   `;
 }
 
+function stepSportAnatomyWorkout(delta) {
+  const workouts = [...getWorkouts()]
+    .filter(w => w.type === 'strength' && (w.exercises || []).length > 0)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
+  if (!workouts.length) return;
+  let curIdx = 0;
+  if (sportAnatomyTarget !== 'latest' && sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d') {
+    const found = workouts.findIndex(w => w.id === sportAnatomyTarget);
+    if (found >= 0) curIdx = found;
+  }
+  const nextIdx = Math.max(0, Math.min(workouts.length - 1, curIdx + delta));
+  sportAnatomyTarget = nextIdx === 0 ? 'latest' : workouts[nextIdx].id;
+  render();
+}
+
+function openAnatomyWorkoutPickerModal() {
+  const workouts = [...getWorkouts()]
+    .filter(w => w.type === 'strength' && (w.exercises || []).length > 0)
+    .sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)))
+    .slice(0, 30);
+  if (!workouts.length) return;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-sm font-semibold text-white">Einheit für Muskel-Fokus wählen</h3>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-xs">✕</button>
+      </div>
+      <div class="space-y-1.5 max-h-[58vh] overflow-y-auto pr-0.5">
+        ${workouts.map((w, idx) => {
+          const val = idx === 0 ? 'latest' : w.id;
+          const isSel = (sportAnatomyTarget === 'latest' && idx === 0) || sportAnatomyTarget === w.id;
+          return `
+            <button type="button" onclick="setSportAnatomyTarget('${val}'); closeModal();"
+              class="w-full text-left px-3 py-2.5 rounded-2xl border flex items-center justify-between gap-2 transition ${
+                isSel
+                  ? 'bg-sky-500/15 border-sky-500/45 text-white'
+                  : 'bg-zinc-900/90 hover:bg-zinc-800 border-border text-zinc-200'
+              }">
+              <div class="min-w-0">
+                <div class="text-xs font-semibold truncate">${sportEsc(w.title || getActivityName(w.activityId))}</div>
+                <div class="text-[11px] text-zinc-400">${formatDisplayDate(w.date)}</div>
+              </div>
+              <span class="text-[11px] font-medium ${isSel ? 'text-sky-300' : 'text-zinc-400'} shrink-0">${workoutSetCount(w)} Sätze</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `);
+}
+
 function renderMuscleAnatomyCard(workouts) {
   const strengthWorkouts = (workouts || []).filter(w => w.type === 'strength' && (w.exercises || []).length > 0);
   if (!strengthWorkouts.length) return '';
 
   let selectedList = [];
   let subtitle = '';
+  let curWorkoutIdx = 0;
+  let activeWorkout = strengthWorkouts[0];
   if (sportAnatomyTarget === '7d') {
     const cut = getPastDateStr(6);
     selectedList = strengthWorkouts.filter(w => w.date >= cut);
@@ -1595,11 +1649,13 @@ function renderMuscleAnatomyCard(workouts) {
     selectedList = strengthWorkouts.filter(w => w.date >= cut);
     subtitle = `Letzte 30 Tage (${selectedList.length} Einheiten)`;
   } else {
-    const w = sportAnatomyTarget === 'latest'
-      ? strengthWorkouts[0]
-      : (strengthWorkouts.find(x => x.id === sportAnatomyTarget) || strengthWorkouts[0]);
-    selectedList = w ? [w] : [];
-    subtitle = w ? `${w.title || getActivityName(w.activityId)} · ${formatDisplayDate(w.date)}` : '';
+    if (sportAnatomyTarget !== 'latest') {
+      const idx = strengthWorkouts.findIndex(x => x.id === sportAnatomyTarget);
+      if (idx >= 0) curWorkoutIdx = idx;
+    }
+    activeWorkout = strengthWorkouts[curWorkoutIdx] || strengthWorkouts[0];
+    selectedList = activeWorkout ? [activeWorkout] : [];
+    subtitle = activeWorkout ? `${activeWorkout.title || getActivityName(activeWorkout.activityId)} · ${formatDisplayDate(activeWorkout.date)}` : '';
   }
 
   const counts = computeMuscleSetCounts(selectedList);
@@ -1607,6 +1663,9 @@ function renderMuscleAnatomyCard(workouts) {
     .filter(([, cnt]) => cnt > 0)
     .sort((a, b) => b[1] - a[1]);
   const maxVal = ranked.length ? ranked[0][1] : 0;
+  const isSingleMode = sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d';
+  const hasOlder = curWorkoutIdx < strengthWorkouts.length - 1;
+  const hasNewer = curWorkoutIdx > 0;
 
   return `
     <section id="sec-sport-anatomy" class="bg-card border border-border rounded-3xl p-4 space-y-3">
@@ -1616,12 +1675,12 @@ function renderMuscleAnatomyCard(workouts) {
             <h2 class="text-sm font-semibold text-white">Muskel-Fokus</h2>
             ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportMuscle')", 'Legende & Info zum Muskel-Fokus') : ''}
           </div>
-          <p class="text-[11px] text-zinc-400 truncate mt-0.5">${sportEsc(subtitle)}</p>
+          ${!isSingleMode ? `<p class="text-[11px] text-zinc-400 truncate mt-0.5">${sportEsc(subtitle)}</p>` : ''}
         </div>
         <div class="flex gap-1 shrink-0">
           <button onclick="setSportAnatomyTarget('latest')"
             class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
-              sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d'
+              isSingleMode
                 ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
             }">Einheit</button>
@@ -1640,33 +1699,48 @@ function renderMuscleAnatomyCard(workouts) {
         </div>
       </div>
 
-      ${sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d' ? `
-        <select onchange="setSportAnatomyTarget(this.value)" class="${SPORT_INPUT}">
-          ${strengthWorkouts.slice(0, 30).map((w, idx) => {
-            const val = idx === 0 && sportAnatomyTarget === 'latest' ? 'latest' : w.id;
-            const isSel = (sportAnatomyTarget === 'latest' && idx === 0) || sportAnatomyTarget === w.id;
-            return `<option value="${val}" ${isSel ? 'selected' : ''}>${sportEsc(w.title || getActivityName(w.activityId))} · ${formatDisplayDate(w.date)} (${workoutSetCount(w)} Sätze)</option>`;
-          }).join('')}
-        </select>
+      ${isSingleMode && activeWorkout ? `
+        <div class="flex items-center justify-between gap-1 bg-zinc-900/80 border border-border rounded-2xl px-1.5 py-1">
+          <button type="button" onclick="stepSportAnatomyWorkout(1)" ${!hasOlder ? 'disabled' : ''} title="Vorherige Einheit" aria-label="Vorherige Einheit"
+            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${hasOlder ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
+          <button type="button" onclick="openAnatomyWorkoutPickerModal()"
+            class="flex-1 min-w-0 px-2 py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
+            <span class="text-xs font-semibold text-zinc-100 truncate">${sportEsc(activeWorkout.title || getActivityName(activeWorkout.activityId))}</span>
+            <span class="text-[11px] text-zinc-400 shrink-0">· ${formatDisplayDate(activeWorkout.date)}</span>
+            <span class="text-[10px] text-zinc-500 shrink-0">▾</span>
+          </button>
+          <button type="button" onclick="stepSportAnatomyWorkout(-1)" ${!hasNewer ? 'disabled' : ''} title="Neuere Einheit" aria-label="Neuere Einheit"
+            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${hasNewer ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
+        </div>
       ` : ''}
 
-      <div class="bg-zinc-950/70 border border-border rounded-2xl p-3">
+      <div class="bg-[#141418] border border-border rounded-2xl p-2">
         ${renderAnatomicalBodySvg(counts)}
       </div>
 
       ${ranked.length > 0 ? `
-        <div class="flex flex-wrap gap-1.5">
-          ${ranked.map(([g, cnt]) => {
-            const info = muscleGroupInfo(g);
-            const heat = muscleHeatFill(cnt, maxVal);
-            return `
-              <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-border text-zinc-200">
-                <span class="w-2 h-2 rounded-full" style="background:${heat.fill}"></span>
-                <span>${info.label}</span>
-                <span class="text-zinc-400">${cnt} S.</span>
-              </span>
-            `;
-          }).join('')}
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5">
+            <span>Intensität nach Satzanzahl</span>
+            <div class="flex items-center gap-2.5">
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-200/70"></span>Wenig</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400"></span>Mittel</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Fokus</span>
+            </div>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            ${ranked.map(([g, cnt]) => {
+              const info = muscleGroupInfo(g);
+              const heat = muscleHeatFill(cnt, maxVal);
+              return `
+                <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-border text-zinc-200">
+                  <span class="w-2 h-2 rounded-full" style="background:${heat.badge}"></span>
+                  <span>${info.label}</span>
+                  <span class="text-zinc-400">${cnt} S.</span>
+                </span>
+              `;
+            }).join('')}
+          </div>
         </div>
       ` : '<p class="text-[11px] text-zinc-500 text-center">Keine Kraftsätze in diesem Zeitraum.</p>'}
     </section>
@@ -1795,7 +1869,11 @@ const SPORT_CHART_LINES = [
 
 function getSportChartMetrics() {
   if (!Array.isArray(state.sportChartMetrics) || state.sportChartMetrics.length === 0) {
-    state.sportChartMetrics = ['maxKg'];
+    state.sportChartMetrics = ['maxKg', 'volume'];
+    state.sportChartMetricsVersion = 2;
+  } else if (state.sportChartMetricsVersion !== 2 && state.sportChartMetrics.length === 1 && state.sportChartMetrics[0] === 'maxKg') {
+    state.sportChartMetrics = ['maxKg', 'volume'];
+    state.sportChartMetricsVersion = 2;
   }
   return state.sportChartMetrics;
 }
@@ -1809,6 +1887,7 @@ function toggleSportChartMetric(key) {
     cur.add(key);
   }
   state.sportChartMetrics = [...cur];
+  state.sportChartMetricsVersion = 2;
   saveState();
   render();
 }
@@ -4590,12 +4669,12 @@ function renderExerciseDetailPage(rawName) {
         </div>
 
         <!-- Anatomische Muskelfokus-Abbildung für diese Übung -->
-        <div class="bg-zinc-950/75 border border-border rounded-2xl p-3 space-y-2.5">
+        <div class="bg-[#141418] border border-border rounded-2xl p-3 space-y-2.5">
           <div class="flex items-center justify-between text-[11px]">
             <span class="font-semibold text-zinc-200">Muskelfokus-Abbildung</span>
             <div class="flex items-center gap-3 text-[10px] text-zinc-400">
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Hauptmuskel</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Hilfsmuskeln</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Hauptmuskel</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-300"></span>Hilfsmuskeln</span>
             </div>
           </div>
           ${renderAnatomicalBodySvg(muscleCounts)}

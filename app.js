@@ -3927,15 +3927,15 @@ function openSectionInfoModal(key) {
     `;
   } else if (key === 'sportMuscle') {
     title = 'Muskel-Fokus';
-    subtitle = 'Farb-Legende nach Satzvolumen';
+    subtitle = 'Intensitäts-Farbskala nach Satzvolumen';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
-        <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Top-Fokus:</strong> Meiste Sätze im gewählten Zeitraum</span></div>
-        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Mittel:</strong> Mittlere Belastung</span></div>
-        <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Leicht:</strong> Geringe / ergänzende Belastung</span></div>
+        <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-600"></span><span><strong>Hauptfokus (kräftig blau):</strong> Meiste Sätze im gewählten Zeitraum</span></div>
+        <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span><span><strong>Mittel (blau):</strong> Mittlere Belastung</span></div>
+        <div class="flex items-center gap-2 text-sky-200"><span class="w-2.5 h-2.5 rounded-full bg-sky-200/80"></span><span><strong>Wenig (hellblau):</strong> Geringe / ergänzende Belastung</span></div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Wechsle oben zwischen einzelner Einheit, 7 Tagen oder 30 Tagen, um Dysbalancen sofort zu erkennen.
+        Die Blautöne zeigen immer die relative <strong>Intensität (Satzanzahl)</strong> – keine festen Farben pro Muskelgruppe. Mit <strong>‹ / ›</strong> blätterst du direkt durch deine Einheiten.
       </p>
     `;
   } else if (key === 'sportProgress') {
