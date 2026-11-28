@@ -331,6 +331,8 @@ const ICON_UPLOAD = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke
 const ICON_COPY = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
 const ICON_SWAP = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>';
 const ICON_GRIP = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
+const ICON_MIC = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>';
+const ICON_TEMPLATE = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>';
 
 const SPORT_ICON_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white transition';
 const SPORT_DEL_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition';
@@ -568,7 +570,13 @@ function lastSetsFor(name, excludeId) {
       return {
         category: ex.category ? normalizeMuscleGroup(ex.category) : canonicalizeExercise(name, 'Other').category,
         timed: isExerciseTimed(ex),
-        sets: ex.sets.map(s => ({ kg: s.kg ?? '', reps: s.reps ?? '', sec: s.sec ?? '', t: s.t || '', done: false }))
+        sets: ex.sets.map(s => ({
+          kg: Number(s.kg) > 0 ? Number(s.kg) : '',
+          reps: Number(s.reps) > 0 ? Number(s.reps) : '',
+          sec: Number(s.sec) > 0 ? Number(s.sec) : '',
+          t: s.t || '',
+          done: false
+        }))
       };
     }
   }
@@ -678,33 +686,100 @@ function toggleSportWorkoutTimer() {
   render();
 }
 
+let sportSupersetPendingExIdx = null;
+
+function fmtRestPresetLabel(sec) {
+  const s = Math.max(15, Math.round(Number(sec) || 90));
+  if (s < 120) return `${s}s`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return rem === 0 ? `${m}m` : `${m}:${String(rem).padStart(2, '0')}`;
+}
+
 function getSportAutoRestConfig() {
   if (!state.autoRestConfig || typeof state.autoRestConfig !== 'object') {
-    state.autoRestConfig = { enabled: true, seconds: 90 };
+    state.autoRestConfig = { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
   }
+  const mode = state.autoRestConfig.mode === 'normal' ? 'normal' : 'superset';
+  const normalSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.normalSeconds) || 90)));
+  const supersetSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.supersetSeconds) || 210)));
   return {
     enabled: state.autoRestConfig.enabled !== false,
-    seconds: Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.seconds) || 90)))
+    mode,
+    normalSeconds,
+    supersetSeconds,
+    seconds: mode === 'superset' ? supersetSeconds : normalSeconds
   };
+}
+
+function setSportRestMode(mode) {
+  const cur = getSportAutoRestConfig();
+  const nextMode = mode === 'normal' ? 'normal' : 'superset';
+  sportSupersetPendingExIdx = null;
+  state.autoRestConfig = {
+    ...cur,
+    mode: nextMode,
+    seconds: nextMode === 'superset' ? cur.supersetSeconds : cur.normalSeconds
+  };
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(nextMode === 'superset'
+      ? `🔗 Supersatz-Modus aktiv (Pause ${fmtRestPresetLabel(cur.supersetSeconds)} nach 2 Übungen)`
+      : `⏱ Normaler Pausenmodus (${fmtRestPresetLabel(cur.normalSeconds)} nach jedem Satz)`);
+  }
 }
 
 function toggleSportAutoRest() {
   const cur = getSportAutoRestConfig();
-  state.autoRestConfig = { enabled: !cur.enabled, seconds: cur.seconds };
+  sportSupersetPendingExIdx = null;
+  state.autoRestConfig = { ...cur, enabled: !cur.enabled };
   saveState();
   render();
   if (typeof showToast === 'function') {
     showToast(state.autoRestConfig.enabled
-      ? `⚡ Auto-Pause nach Satz aktiv (${cur.seconds}s)`
-      : 'Auto-Pause nach Satz deaktiviert');
+      ? `⚡ Auto-Pause aktiv (${cur.mode === 'superset' ? 'Supersatz ' : ''}${fmtRestPresetLabel(cur.seconds)})`
+      : 'Auto-Pause deaktiviert');
   }
 }
 
+function triggerAutoRestForCompletedSet(exIdx) {
+  if (!sportDraft || sportDraft.id) return;
+  const cfg = getSportAutoRestConfig();
+  if (!cfg.enabled) return;
+
+  if (cfg.mode === 'superset' && (sportDraft.exercises || []).length >= 2) {
+    if (sportSupersetPendingExIdx === null) {
+      // 1. Übung im Supersatz erledigt -> noch keine Pause, direkt weiter zur 2. Übung!
+      sportSupersetPendingExIdx = exIdx;
+      stopSportRestTimer(true);
+      updateSportRestTimerDom();
+      const exName = sportDraft.exercises[exIdx]?.name || 'Übung 1';
+      if (typeof showToast === 'function') {
+        showToast(`🔥 Supersatz 1/2 (${exName}) – direkt weiter zur 2. Übung!`);
+      }
+      return;
+    }
+    // 2. Übung im Supersatz (oder erneuter Satz) erledigt -> Supersatz-Pause starten!
+    sportSupersetPendingExIdx = null;
+    startSportRestTimer(cfg.supersetSeconds, false);
+    return;
+  }
+
+  sportSupersetPendingExIdx = null;
+  startSportRestTimer(cfg.normalSeconds, false);
+}
+
 function startSportRestTimer(seconds, rememberAsDefault = false) {
-  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || 90)));
+  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || 210)));
+  sportSupersetPendingExIdx = null;
   if (rememberAsDefault) {
     const cur = getSportAutoRestConfig();
-    state.autoRestConfig = { enabled: cur.enabled, seconds: secs };
+    state.autoRestConfig = {
+      ...cur,
+      seconds: secs,
+      ...(cur.mode === 'superset' ? { supersetSeconds: secs } : { normalSeconds: secs })
+    };
     saveState();
   }
   sportRestEndMs = Date.now() + secs * 1000;
@@ -714,8 +789,9 @@ function startSportRestTimer(seconds, rememberAsDefault = false) {
   if (rememberAsDefault) render();
 }
 
-function stopSportRestTimer() {
+function stopSportRestTimer(keepSupersetPending = false) {
   sportRestEndMs = 0;
+  if (!keepSupersetPending) sportSupersetPendingExIdx = null;
   if (sportRestInterval) {
     clearInterval(sportRestInterval);
     sportRestInterval = null;
@@ -727,6 +803,12 @@ function updateSportRestTimerDom() {
   const el = document.getElementById('sport-rest-display');
   if (!el) return;
   if (!sportRestEndMs) {
+    if (sportSupersetPendingExIdx !== null && sportDraft && sportDraft.exercises[sportSupersetPendingExIdx]) {
+      const doneName = sportDraft.exercises[sportSupersetPendingExIdx].name || 'Übung 1';
+      el.textContent = `🔥 Supersatz 1/2 (${doneName}) → 2. Übung!`;
+      el.className = 'text-xs font-semibold text-violet-300 truncate';
+      return;
+    }
     el.textContent = 'Pausen-Timer';
     el.className = 'text-xs font-medium text-zinc-400 tabular-nums';
     return;
@@ -1115,11 +1197,11 @@ function renderPerformanceKpis() {
   return `
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Aktuelle Leistungen</h2>
-          <p class="text-[11px] text-zinc-400">Deine angepinnten ★ Favoriten-Übungen &amp; Bestleistungen</p>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportKpi')", 'Info zu Aktuelle Leistungen') : ''}
         </div>
-        <button onclick="openPinnedExercisesModal()" title="KPI-Übungen anpassen"
+        <button onclick="openPinnedExercisesModal()" title="Favoriten-Übungen anpassen"
           class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium transition">
           ⚙ Auswahl
         </button>
@@ -1278,14 +1360,14 @@ function renderSportTab() {
     <!-- Training starten & Vorlagen -->
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Training starten</h2>
-          <p class="text-[11px] text-zinc-400">Aus bisherigem Workout starten oder frei anlegen</p>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
         <div class="flex items-center gap-1.5">
           <button onclick="openSportVoiceDictationModal(true)" title="Neues Training per Sprache diktieren" aria-label="Training diktieren"
-            class="h-9 px-2.5 flex items-center gap-1 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold transition">
-            <span>🎙️</span><span>Diktieren</span>
+            class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
+            ${ICON_MIC}<span>Diktieren</span>
           </button>
           <button onclick="openRepCountImportModal()" title="RepCount CSV importieren" aria-label="RepCount CSV importieren"
             class="h-9 px-2.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
@@ -1500,8 +1582,11 @@ function renderMuscleAnatomyCard(workouts) {
     <section id="sec-sport-anatomy" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h2 class="text-sm font-semibold text-white">Muskel-Fokus</h2>
-          <p class="text-[11px] text-zinc-400 truncate">${sportEsc(subtitle)}</p>
+          <div class="flex items-center gap-1.5">
+            <h2 class="text-sm font-semibold text-white">Muskel-Fokus</h2>
+            ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportMuscle')", 'Legende & Info zum Muskel-Fokus') : ''}
+          </div>
+          <p class="text-[11px] text-zinc-400 truncate mt-0.5">${sportEsc(subtitle)}</p>
         </div>
         <div class="flex gap-1 shrink-0">
           <button onclick="setSportAnatomyTarget('latest')"
@@ -1535,13 +1620,8 @@ function renderMuscleAnatomyCard(workouts) {
         </select>
       ` : ''}
 
-      <div class="bg-zinc-950/70 border border-border rounded-2xl p-3 space-y-2.5">
+      <div class="bg-zinc-950/70 border border-border rounded-2xl p-3">
         ${renderAnatomicalBodySvg(counts)}
-        <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-400">
-          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500"></span>Leicht</span>
-          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Mittel</span>
-          <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-rose-500"></span>Top-Fokus</span>
-        </div>
       </div>
 
       ${ranked.length > 0 ? `
@@ -1660,7 +1740,15 @@ function renderWorkoutCard(w) {
           <button onclick="deleteWorkout('${w.id}')" title="Löschen" aria-label="Löschen" class="${SPORT_DEL_BTN}">${ICON_TRASH}</button>
         </div>
       </div>
-      ${details ? `<div class="mt-2 pt-2 border-t border-border space-y-0.5">${details}</div>` : ''}
+      ${details ? `
+        <details class="mt-2 pt-2 border-t border-border group">
+          <summary class="text-[11px] font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer select-none list-none flex items-center justify-between">
+            <span>Details &amp; Sätze anzeigen</span>
+            <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
+          </summary>
+          <div class="mt-1.5 space-y-0.5">${details}</div>
+        </details>
+      ` : ''}
     </div>`;
 }
 
@@ -2003,7 +2091,10 @@ function renderSportProgress() {
 
   return `
     <section id="sec-sport-progress" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <h2 class="text-sm font-semibold text-white">Fortschritt &amp; Bestleistungen</h2>
+      <div class="flex items-center gap-1.5">
+        <h2 class="text-sm font-semibold text-white">Fortschritt &amp; Bestleistungen</h2>
+        ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportProgress')", 'Info zu Fortschritt & 1RM') : ''}
+      </div>
       ${strengthHtml}${cardioHtml}
     </section>`;
 }
@@ -2101,9 +2192,9 @@ function startWorkoutFromTemplate(sourceId) {
         category: c.category,
         timed,
         sets: (ex.sets || []).map(s => ({
-          kg: s.kg ?? '',
-          reps: s.reps ?? '',
-          sec: s.sec ?? '',
+          kg: Number(s.kg) > 0 ? Number(s.kg) : '',
+          reps: Number(s.reps) > 0 ? Number(s.reps) : '',
+          sec: Number(s.sec) > 0 ? Number(s.sec) : '',
           t: s.t || '',
           done: false
         }))
@@ -2415,21 +2506,41 @@ function sportToggleSetDone(i, j) {
     ensureSportClockTicker();
   }
   if (s.done && !wasDone && !sportDraft.id) {
-    const autoCfg = getSportAutoRestConfig();
-    if (autoCfg.enabled) {
-      startSportRestTimer(autoCfg.seconds, false);
-    }
+    triggerAutoRestForCompletedSet(i);
   }
   saveSportDraftLocal();
   render();
 }
 
+function getDefaultSetValuesForExercise(exName, setIdx, excludeId) {
+  const prev = exName ? lastSetsFor(exName, excludeId) : null;
+  if (!prev || !Array.isArray(prev.sets) || !prev.sets.length) {
+    return { kg: '', reps: '', sec: '' };
+  }
+  const ref = prev.sets[Math.min(Math.max(0, setIdx), prev.sets.length - 1)] || prev.sets[0];
+  return {
+    kg: Number(ref?.kg) > 0 ? Number(ref.kg) : '',
+    reps: Number(ref?.reps) > 0 ? Number(ref.reps) : '',
+    sec: Number(ref?.sec) > 0 ? Number(ref.sec) : ''
+  };
+}
+
 function sportAddSet(i) {
-  const sets = sportDraft.exercises[i].sets;
+  const ex = sportDraft.exercises[i];
+  const sets = ex.sets;
   const last = sets[sets.length - 1];
-  sets.push(last
-    ? { kg: last.kg, reps: last.reps, sec: last.sec || '', t: '', done: false }
-    : { kg: '', reps: '', sec: '', t: '', done: false });
+  if (last) {
+    sets.push({
+      kg: Number(last.kg) > 0 ? Number(last.kg) : '',
+      reps: Number(last.reps) > 0 ? Number(last.reps) : '',
+      sec: Number(last.sec) > 0 ? Number(last.sec) : '',
+      t: '',
+      done: false
+    });
+  } else {
+    const def = getDefaultSetValuesForExercise(ex.name, 0, sportDraft.id);
+    sets.push({ kg: def.kg, reps: ex.timed ? '' : def.reps, sec: ex.timed ? def.sec : '', t: '', done: false });
+  }
   saveSportDraftLocal();
   render();
 }
@@ -2443,6 +2554,188 @@ function sportRemoveSet(i, j) {
 function sportSetField(i, j, field, val) {
   sportDraft.exercises[i].sets[j][field] = val === '' ? '' : Number(val);
   saveSportDraftLocal();
+}
+
+let sportSetInputCtx = null;
+
+function sanitizeSportNumInput(el, allowDecimal = false) {
+  if (!el) return;
+  let v = String(el.value || '').replace(',', '.');
+  if (allowDecimal) {
+    v = v.replace(/[^0-9.]/g, '');
+    if (/^0\d/.test(v)) v = v.replace(/^0+(?=\d)/, '');
+  } else {
+    v = v.replace(/[^0-9]/g, '');
+    if (/^0\d/.test(v)) v = v.replace(/^0+(?=\d)/, '');
+  }
+  if (el.value !== v) el.value = v;
+}
+
+function stepSportSetModalField(field, delta) {
+  const id = field === 'kg' ? 'sport-set-modal-kg' : 'sport-set-modal-repsec';
+  const inp = document.getElementById(id);
+  if (!inp) return;
+  const cur = Number(String(inp.value || '').replace(',', '.')) || 0;
+  const next = Math.max(0, Math.round((cur + delta) * 100) / 100);
+  inp.value = next > 0 ? String(next) : '';
+  inp.focus();
+  inp.select?.();
+}
+
+function clearSportSetModalKg() {
+  const inp = document.getElementById('sport-set-modal-kg');
+  if (!inp) return;
+  inp.value = '';
+  inp.focus();
+}
+
+function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
+  if (!sportDraft || !sportDraft.exercises[exIdx] || !sportDraft.exercises[exIdx].sets[setIdx]) return;
+  const ex = sportDraft.exercises[exIdx];
+  const s = ex.sets[setIdx];
+  const timed = Boolean(ex.timed);
+  const def = getDefaultSetValuesForExercise(ex.name, setIdx, sportDraft.id);
+
+  // Letzten Wert der Übung als Default nehmen (und niemals eine störende "0" voranstellen)
+  const initKg = (s.kg !== '' && Number(s.kg) > 0) ? Number(s.kg) : (def.kg !== '' ? def.kg : '');
+  const rawSecond = timed ? s.sec : s.reps;
+  const defSecond = timed ? def.sec : def.reps;
+  const initSecond = (rawSecond !== '' && Number(rawSecond) > 0) ? Number(rawSecond) : (defSecond !== '' ? defSecond : '');
+  const prevLabel = (def.kg !== '' || defSecond !== '')
+    ? `${def.kg !== '' ? `${fmtNum(Number(def.kg), 1)} kg` : 'BW'} × ${defSecond !== '' ? `${defSecond}${timed ? ' s' : ' Wdh.'}` : '—'}`
+    : '';
+
+  sportSetInputCtx = { exIdx, setIdx, timed };
+
+  openModal(`
+    <form onsubmit="saveSportSetInputModal(event, true)" class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Satz ${setIdx + 1} eingeben</div>
+          <h3 class="text-base font-bold text-white truncate mt-0.5">${sportEsc(ex.name || 'Übung')}</h3>
+          ${prevLabel ? `<div class="text-[11px] text-emerald-400 mt-0.5">Letztes Mal: ${prevLabel}</div>` : ''}
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-base">✕</button>
+      </div>
+
+      <!-- Großes Fokus-Feld: Gewicht (kg) -->
+      <div class="rounded-2xl bg-zinc-950/80 border ${focusField === 'kg' ? 'border-emerald-500/60' : 'border-border'} p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <label for="sport-set-modal-kg" class="text-xs font-semibold text-zinc-300">Gewicht (kg)</label>
+          <button type="button" onclick="clearSportSetModalKg()"
+            class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] font-medium text-zinc-400 hover:text-zinc-200 transition">
+            Bodyweight (0)
+          </button>
+        </div>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="stepSportSetModalField('kg', -2.5)"
+            class="px-3 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">−2,5</button>
+          <div class="flex-1 flex items-center justify-center bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-2xl px-3 py-2">
+            <input id="sport-set-modal-kg" type="text" inputmode="decimal" value="${initKg}" placeholder="BW"
+              onfocus="this.select()" oninput="sanitizeSportNumInput(this, true)"
+              class="w-full bg-transparent text-3xl font-bold text-white text-center focus:outline-none tabular-nums" />
+            <span class="text-xs font-semibold text-zinc-400 shrink-0">kg</span>
+          </div>
+          <button type="button" onclick="stepSportSetModalField('kg', 2.5)"
+            class="px-3 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">+2,5</button>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${[-5, -1, 1, 5].map(delta => `
+            <button type="button" onclick="stepSportSetModalField('kg', ${delta})"
+              class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">
+              ${delta > 0 ? `+${delta}` : `${delta}`} kg
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <!-- Großes Fokus-Feld: Wiederholungen / Zeit -->
+      <div class="rounded-2xl bg-zinc-950/80 border ${focusField !== 'kg' ? 'border-emerald-500/60' : 'border-border'} p-3.5 space-y-2.5">
+        <label for="sport-set-modal-repsec" class="block text-xs font-semibold text-zinc-300">${timed ? 'Haltezeit (Sekunden)' : 'Wiederholungen'}</label>
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? -5 : -1})"
+            class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '−5' : '−1'}</button>
+          <div class="flex-1 flex items-center justify-center bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-2xl px-3 py-2">
+            <input id="sport-set-modal-repsec" type="text" inputmode="numeric" value="${initSecond}" placeholder="${timed ? 'Sek.' : 'Wdh.'}"
+              onfocus="this.select()" oninput="sanitizeSportNumInput(this, false)"
+              class="w-full bg-transparent text-3xl font-bold text-white text-center focus:outline-none tabular-nums" />
+            <span class="text-xs font-semibold text-zinc-400 shrink-0">${timed ? 's' : 'Wdh.'}</span>
+          </div>
+          <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? 5 : 1})"
+            class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '+5' : '+1'}</button>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          ${(timed ? [-15, -10, 10, 15] : [-3, -2, 2, 3]).map(delta => `
+            <button type="button" onclick="stepSportSetModalField('repsec', ${delta})"
+              class="py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">
+              ${delta > 0 ? `+${delta}` : `${delta}`}${timed ? 's' : ''}
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="saveSportSetInputModal(null, false)"
+          class="px-4 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
+          Speichern
+        </button>
+        <button type="submit"
+          class="flex-1 py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+          ✓ Übernehmen &amp; Satz abhaken
+        </button>
+      </div>
+    </form>
+  `);
+
+  setTimeout(() => {
+    const targetId = focusField === 'kg' ? 'sport-set-modal-kg' : 'sport-set-modal-repsec';
+    const inp = document.getElementById(targetId);
+    if (inp) {
+      inp.focus();
+      inp.select?.();
+    }
+  }, 40);
+}
+
+function saveSportSetInputModal(event, markDone = true) {
+  if (event) event.preventDefault();
+  if (!sportSetInputCtx || !sportDraft) return;
+  const { exIdx, setIdx, timed } = sportSetInputCtx;
+  const ex = sportDraft.exercises[exIdx];
+  const s = ex && ex.sets[setIdx];
+  if (!s) return;
+
+  const kgRaw = String(document.getElementById('sport-set-modal-kg')?.value || '').replace(',', '.').trim();
+  const secondRaw = String(document.getElementById('sport-set-modal-repsec')?.value || '').replace(',', '.').trim();
+  const parsedKg = kgRaw !== '' && !isNaN(Number(kgRaw)) ? Math.max(0, Math.round(Number(kgRaw) * 100) / 100) : 0;
+  const parsedSecond = secondRaw !== '' && !isNaN(Number(secondRaw)) ? Math.max(0, Math.round(Number(secondRaw))) : 0;
+
+  s.kg = parsedKg > 0 ? parsedKg : '';
+  if (timed) {
+    s.sec = parsedSecond > 0 ? parsedSecond : '';
+  } else {
+    s.reps = parsedSecond > 0 ? parsedSecond : '';
+  }
+
+  const wasDone = Boolean(s.done);
+  if (markDone) {
+    s.done = true;
+    if (!sportDraft.id && !sportDraft.timerRunning && !sportDraft.firstStartedAt) {
+      const now = Date.now();
+      sportDraft.firstStartedAt = now;
+      sportDraft.timerRunning = true;
+      sportDraft.timerStartedAt = now;
+      ensureSportClockTicker();
+    }
+    if (!wasDone && !sportDraft.id) {
+      triggerAutoRestForCompletedSet(exIdx);
+    }
+  }
+
+  sportSetInputCtx = null;
+  saveSportDraftLocal();
+  closeModal();
+  render();
 }
 
 // ---------- ÜBUNGS-PICKER (SCHICKES MODAL ZUM HINZUFÜGEN & AUSTAUSCHEN) ----------
@@ -2615,47 +2908,70 @@ function renderLiveWorkoutView() {
   let body = '';
   if (d.type === 'strength') {
     const autoRest = getSportAutoRestConfig();
+    const isSuperset = autoRest.mode === 'superset';
     const restPresets = [
       { sec: 60, lbl: '60s' },
       { sec: 90, lbl: '90s' },
       { sec: 120, lbl: '2m' },
-      { sec: 180, lbl: '3m' }
+      { sec: 180, lbl: '3m' },
+      { sec: 210, lbl: '3:30' }
     ];
     body = `
-      <!-- Pausen-Timer & Auto-Pause -->
-      <section class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
+      <!-- Pausen-Timer: Normal & Supersatz-Modus -->
+      <section class="bg-card border ${sportSupersetPendingExIdx !== null ? 'border-violet-500/50' : 'border-border'} rounded-3xl p-3.5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="text-sm">⏱</span>
-            <span id="sport-rest-display" class="text-xs font-medium text-zinc-400 tabular-nums">Pausen-Timer</span>
-            ${totalSets > 0 ? `<span class="text-[11px] text-zinc-500">· ${doneSets}/${totalSets} ✓</span>` : ''}
+            <span class="text-sm">${sportSupersetPendingExIdx !== null ? '🔥' : '⏱'}</span>
+            <span id="sport-rest-display" class="text-xs font-medium text-zinc-400 tabular-nums truncate">Pausen-Timer</span>
+            ${totalSets > 0 && sportSupersetPendingExIdx === null ? `<span class="text-[11px] text-zinc-500 shrink-0">· ${doneSets}/${totalSets} ✓</span>` : ''}
           </div>
-          <button type="button" onclick="toggleSportAutoRest()" title="Pausen-Timer nach abgehaktem Satz automatisch starten"
+          <button type="button" onclick="toggleSportAutoRest()" title="Automatischen Pausen-Timer ein-/ausschalten"
             class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition shrink-0 ${
               autoRest.enabled
                 ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
                 : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
             }">
-            ${autoRest.enabled ? `⚡ Auto ${autoRest.seconds >= 120 && autoRest.seconds % 60 === 0 ? `${autoRest.seconds / 60}m` : `${autoRest.seconds}s`}` : 'Auto aus'}
+            ${autoRest.enabled ? `⚡ Auto ${fmtRestPresetLabel(autoRest.seconds)}` : 'Auto aus'}
           </button>
         </div>
+
+        <!-- Modus-Umschalter: Normal vs. Supersatz -->
+        <div class="grid grid-cols-2 gap-1.5 bg-zinc-950 p-1 rounded-2xl border border-border">
+          <button type="button" onclick="setSportRestMode('normal')"
+            class="py-1.5 px-2 rounded-xl text-[11px] font-semibold transition ${
+              !isSuperset
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }">
+            Normal (nach 1 Satz · ${fmtRestPresetLabel(autoRest.normalSeconds)})
+          </button>
+          <button type="button" onclick="setSportRestMode('superset')"
+            class="py-1.5 px-2 rounded-xl text-[11px] font-semibold transition ${
+              isSuperset
+                ? 'bg-violet-500/20 text-violet-300 border border-violet-500/45'
+                : 'text-zinc-400 hover:text-zinc-200'
+            }">
+            🔗 Supersatz (nach 2 Üb. · ${fmtRestPresetLabel(autoRest.supersetSeconds)})
+          </button>
+        </div>
+
         <div class="flex items-center gap-1.5">
           ${restPresets.map(p => `
             <button type="button" onclick="startSportRestTimer(${p.sec}, true)"
               class="flex-1 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
                 autoRest.seconds === p.sec
-                  ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                  ? (isSuperset ? 'bg-violet-500/20 border-violet-500/45 text-violet-300' : 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300')
                   : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'
               }">${p.lbl}</button>
           `).join('')}
-          ${sportRestEndMs ? '<button type="button" onclick="stopSportRestTimer()" title="Timer stoppen" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">✕</button>' : ''}
+          ${sportRestEndMs || sportSupersetPendingExIdx !== null ? '<button type="button" onclick="stopSportRestTimer()" title="Timer zurücksetzen" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">✕</button>' : ''}
         </div>
       </section>
 
       <!-- Sprachdiktat für Übungen, Gewichte & Wiederholungen -->
       <button type="button" onclick="openSportVoiceDictationModal(false)"
-        class="w-full py-3 px-4 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 flex items-center justify-center gap-2 text-xs font-semibold transition">
-        <span>🎙️</span><span>Übungen, Gewichte &amp; Wiederholungen diktieren</span>
+        class="w-full py-2.5 px-4 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white flex items-center justify-center gap-2 text-xs font-semibold transition">
+        ${ICON_MIC}<span>Übungen, Gewichte &amp; Wiederholungen diktieren</span>
       </button>
 
       <!-- Übungs-Liste -->
@@ -2669,8 +2985,8 @@ function renderLiveWorkoutView() {
           <div class="bg-card border border-dashed border-border rounded-3xl p-5 text-center space-y-2.5">
             <p class="text-xs text-zinc-400">Noch keine Übungen im Training. Füge Übungen hinzu oder lade eine bisherige Einheit als Vorlage.</p>
             <button type="button" onclick="openTemplatePickerModal()"
-              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-emerald-300 transition">
-              📋 Bisheriges Training als Vorlage laden
+              class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 hover:text-white transition">
+              ${ICON_TEMPLATE}<span>Bisheriges Training als Vorlage laden</span>
             </button>
           </div>
         ` : d.exercises.map((ex, i) => {
@@ -2727,25 +3043,35 @@ function renderLiveWorkoutView() {
               const badgeCls = s.t === 'w'
                 ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
                 : (s.t === 'd' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-zinc-950 text-zinc-400 border-border');
+              const defSet = getDefaultSetValuesForExercise(ex.name, j, d.id);
+              const hasKg = s.kg !== '' && Number(s.kg) > 0;
+              const kgDisplay = hasKg ? `${fmtNum(Number(s.kg), 1)}` : (defSet.kg !== '' ? `${fmtNum(Number(defSet.kg), 1)}` : 'BW');
+              const kgIsHint = !hasKg;
+              const secondVal = timed ? s.sec : s.reps;
+              const hasSecond = secondVal !== '' && Number(secondVal) > 0;
+              const defSecond = timed ? defSet.sec : defSet.reps;
+              const secondDisplay = hasSecond ? String(secondVal) : (defSecond !== '' ? String(defSecond) : '—');
+              const secondIsHint = !hasSecond;
               return `
-              <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-90' : ''}">
+              <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-90' : ''}">
                 <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="Satz-Typ wechseln (Normal / Warm-up / Dropset)"
-                  class="h-9 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
-                <input type="number" inputmode="decimal" step="0.5" min="0" value="${s.kg}" placeholder="0 = BW"
-                  oninput="sportSetField(${i}, ${j}, 'kg', this.value)" class="${SPORT_INPUT} h-9" />
-                ${timed
-                  ? `<input type="number" inputmode="numeric" step="1" min="0" value="${s.sec}" placeholder="Sek."
-                      oninput="sportSetField(${i}, ${j}, 'sec', this.value)" class="${SPORT_INPUT} h-9" />`
-                  : `<input type="number" inputmode="numeric" step="1" min="0" value="${s.reps}" placeholder="Wdh."
-                      oninput="sportSetField(${i}, ${j}, 'reps', this.value)" class="${SPORT_INPUT} h-9" />`}
+                  class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
+                <button type="button" onclick="openSportSetInputModal(${i}, ${j}, 'kg')" title="Gewicht groß bearbeiten"
+                  class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-border hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${kgIsHint ? 'text-zinc-500' : 'text-white'}">
+                  <span>${kgDisplay}</span>${kgDisplay !== 'BW' ? '<span class="text-[10px] font-normal text-zinc-500">kg</span>' : ''}
+                </button>
+                <button type="button" onclick="openSportSetInputModal(${i}, ${j}, '${timed ? 'sec' : 'reps'}')" title="${timed ? 'Zeit groß bearbeiten' : 'Wiederholungen groß bearbeiten'}"
+                  class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border border-border hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${secondIsHint ? 'text-zinc-500' : 'text-white'}">
+                  <span>${secondDisplay}</span>${secondDisplay !== '—' ? `<span class="text-[10px] font-normal text-zinc-500">${timed ? 's' : 'Wdh.'}</span>` : ''}
+                </button>
                 <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
-                  class="h-9 rounded-xl border flex items-center justify-center transition ${
+                  class="h-10 rounded-xl border flex items-center justify-center transition ${
                     s.done
                       ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
                       : 'bg-zinc-950 text-zinc-500 border-border hover:text-zinc-200'
                   }">${ICON_CHECK}</button>
                 <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen"
-                  class="h-9 flex items-center justify-center rounded-xl text-zinc-500 hover:text-rose-400 transition">${ICON_X}</button>
+                  class="h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:text-rose-400 transition">${ICON_X}</button>
               </div>`;
             }).join('')}
 
@@ -2802,12 +3128,13 @@ function renderLiveWorkoutView() {
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="openSportVoiceDictationModal(false)" title="Per Sprache diktieren"
-            class="px-2.5 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-xs text-violet-300 font-semibold">
-            🎙️ Diktieren
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
+            ${ICON_MIC}<span>Diktieren</span>
           </button>
           ${!isEdit ? `
-            <button onclick="openTemplatePickerModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-emerald-300 font-medium">
-              📋 Vorlage
+            <button onclick="openTemplatePickerModal()"
+              class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
+              ${ICON_TEMPLATE}<span>Vorlage</span>
             </button>
           ` : '<span class="text-xs font-semibold text-zinc-300">Einheit bearbeiten</span>'}
         </div>
@@ -4046,9 +4373,9 @@ function renderExerciseLibrarySection() {
   return `
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Meine Übungen</h2>
-          <p class="text-[11px] text-zinc-400">Tippe eine Übung an für Detailseite, Muskelfokus, Notizen &amp; PRs</p>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportExercises')", 'Info zu Meine Übungen') : ''}
         </div>
         <button type="button" onclick="openCreateExerciseModal()"
           class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold shrink-0 transition">

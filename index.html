@@ -121,19 +121,36 @@
   <nav class="fixed bottom-0 inset-x-0 z-30 bg-bg/95 backdrop-blur-md border-t border-border px-2 py-2">
     <div class="max-w-3xl mx-auto grid grid-cols-4 gap-1">
       <button onclick="switchTab('dashboard')" data-tab="dashboard" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition">
-        <span class="text-base mb-0.5">📊</span>
+        <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 10.5 12 3l9 7.5"/>
+          <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
+          <path d="M9.5 21v-6h5v6"/>
+        </svg>
         <span>Heute</span>
       </button>
       <button onclick="switchTab('food')" data-tab="food" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition">
-        <span class="text-base mb-0.5">🍽️</span>
+        <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/>
+          <path d="M7 2v20"/>
+          <path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>
+        </svg>
         <span>Food</span>
       </button>
       <button onclick="switchTab('sport')" data-tab="sport" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition">
-        <span class="text-base mb-0.5">🏋️</span>
+        <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M6.5 6.5v11"/>
+          <path d="M17.5 6.5v11"/>
+          <path d="M3.5 9v6"/>
+          <path d="M20.5 9v6"/>
+          <path d="M6.5 12h11"/>
+        </svg>
         <span>Sport</span>
       </button>
       <button onclick="switchTab('habits')" data-tab="habits" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition">
-        <span class="text-base mb-0.5">⚡</span>
+        <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="9"/>
+          <path d="m9 12 2 2 4-4"/>
+        </svg>
         <span>Habits</span>
       </button>
     </div>
@@ -146,8 +163,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=20261128-25"></script>
-  <script src="sport.js?v=20261128-25"></script>
+  <script src="app.js?v=20261128-27"></script>
+  <script src="sport.js?v=20261128-27"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">

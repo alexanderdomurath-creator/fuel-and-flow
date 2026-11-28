@@ -255,7 +255,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
-    autoRestConfig: { enabled: true, seconds: 90 },
+    autoRestConfig: { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
     logs: {}
@@ -297,8 +297,14 @@ let state = (() => {
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.autoRestConfig = (parsed.autoRestConfig && typeof parsed.autoRestConfig === 'object')
-          ? { enabled: parsed.autoRestConfig.enabled !== false, seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 90))) }
-          : { enabled: true, seconds: 90 };
+          ? {
+              enabled: parsed.autoRestConfig.enabled !== false,
+              mode: parsed.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
+              normalSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.normalSeconds) || 90))),
+              supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.supersetSeconds) || 210))),
+              seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 210)))
+            }
+          : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
         const rawW = Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [];
@@ -422,8 +428,14 @@ function normalizeLoadedState(obj) {
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.autoRestConfig = (obj.autoRestConfig && typeof obj.autoRestConfig === 'object')
-    ? { enabled: obj.autoRestConfig.enabled !== false, seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 90))) }
-    : { enabled: true, seconds: 90 };
+    ? {
+        enabled: obj.autoRestConfig.enabled !== false,
+        mode: obj.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
+        normalSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.normalSeconds) || 90))),
+        supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.supersetSeconds) || 210))),
+        seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 210)))
+      }
+    : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
   obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
@@ -1256,6 +1268,12 @@ function switchTab(tab, pushHistory = true) {
   if (tab !== 'sport' && typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
     viewingExerciseName = null;
     if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+  }
+  const openShop = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
+  if (openShop) {
+    shoppingQtyDraft = null;
+    shoppingListHistoryPushed = false;
+    openShop.remove();
   }
   persistActiveViewState('replace');
   render();
@@ -3473,9 +3491,9 @@ function renderCalorieMacroHistoryCard() {
   return `
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-sm font-semibold text-white">Kalorien- & Makro-Verlauf</h2>
-          <p class="text-[11px] text-zinc-400">Aufnahme (P/C/F) vs. Tagesverbrauch</p>
+        <div class="flex items-center gap-1.5">
+          <h2 class="text-sm font-semibold text-white">Kalorien- &amp; Makro-Verlauf</h2>
+          ${renderInfoBtn("openSectionInfoModal('calHistory')", 'Legende & Info zum Verlauf')}
         </div>
         <div class="flex items-center gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
           ${[7, 14, 30].map(r => `
@@ -3512,16 +3530,6 @@ function renderCalorieMacroHistoryCard() {
             r="3.5" fill="#10b981" stroke="#09090b" stroke-width="1.5" />
           ${xLabels.join('')}
         </svg>
-        <div class="flex flex-wrap items-center justify-between gap-2 px-2 pt-1.5 text-[10px] text-zinc-400">
-          <div class="flex items-center gap-2.5">
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400 inline-block"></span>Protein</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-amber-400 inline-block"></span>Carbs</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-rose-400 inline-block"></span>Fett</span>
-          </div>
-          <span class="flex items-center gap-1 text-emerald-400">
-            <span class="w-3 border-t-2 border-dashed border-emerald-400 inline-block"></span>Verbrauch
-          </span>
-        </div>
       </div>
 
       ${loggedDays.length > 0 ? `
@@ -3709,6 +3717,219 @@ function openCalorieInfoModal() {
   `);
 }
 
+function renderInfoBtn(onClickJs, title = 'Weitere Informationen') {
+  const safeTitle = typeof escapeHtmlAttr === 'function' ? escapeHtmlAttr(title) : String(title || '').replace(/"/g, '&quot;');
+  return `<button type="button" onclick="${onClickJs}" title="${safeTitle}" aria-label="${safeTitle}"
+    class="w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0 transition">i</button>`;
+}
+
+function openSectionInfoModal(key) {
+  let title = 'Information';
+  let subtitle = '';
+  let bodyHtml = '';
+
+  if (key === 'water') {
+    const log = ensureDayLog(state.selectedDate);
+    const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
+    const goalMl = getWaterGoalMl();
+    const pct = Math.min(100, Math.round((waterMl / goalMl) * 100));
+    const reached = waterMl >= goalMl;
+    const remMl = Math.max(0, goalMl - waterMl);
+    const totalGlasses = Math.min(12, Math.max(6, Math.round(goalMl / 250)));
+    const filledGlasses = Math.floor(waterMl / 250);
+    title = '💧 Wasser-Details';
+    subtitle = `${formatDisplayDate(state.selectedDate)} · ${formatLitersDe(waterMl)} L von ${formatLitersDe(goalMl)} L (${pct} %)`;
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-zinc-400">Aktuell getrunken</span>
+          <span class="font-bold ${reached ? 'text-emerald-400' : 'text-sky-400'}">${waterMl} ml (${formatLitersDe(waterMl)} L)</span>
+        </div>
+        <div class="flex items-center justify-between text-xs">
+          <span class="text-zinc-400">Tagesziel</span>
+          <span class="font-semibold text-white">${goalMl} ml (${formatLitersDe(goalMl)} L)</span>
+        </div>
+        <div class="flex items-center justify-between text-xs border-t border-zinc-800 pt-2">
+          <span class="text-zinc-400">Status</span>
+          <span class="font-semibold ${reached ? 'text-emerald-400' : 'text-zinc-200'}">
+            ${reached ? '✓ Tagesziel erreicht!' : `Noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen`}
+          </span>
+        </div>
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-[11px] font-semibold text-zinc-300">Gläser-Übersicht (je 250 ml · antippen zum Setzen)</div>
+        <div class="grid gap-1.5" style="grid-template-columns: repeat(${Math.min(6, totalGlasses)}, minmax(0, 1fr));">
+          ${Array.from({ length: totalGlasses }, (_, i) => {
+            const idx = i + 1;
+            const isFilled = idx <= filledGlasses;
+            return `
+              <button type="button" onclick="toggleWaterGlass(${idx}); openSectionInfoModal('water');" title="${idx * 250} ml"
+                class="h-8 rounded-xl border flex items-center justify-center text-xs transition ${
+                  isFilled
+                    ? (reached ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-sky-500/25 border-sky-400/55 text-sky-200')
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-600'
+                }">
+                <span class="${isFilled ? 'opacity-100' : 'opacity-35'}">💧</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+      <button type="button" onclick="openWaterGoalModal()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-xs font-semibold transition">
+        🎯 Tagesziel anpassen (${formatLitersDe(goalMl)} L)
+      </button>
+    `;
+  } else if (key === 'calHistory') {
+    title = 'Kalorien- & Makro-Verlauf';
+    subtitle = 'Legende & Bedienung des Diagramms';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 shrink-0"></span><span class="text-zinc-200"><strong>Protein</strong> (4 kcal/g)</span></div>
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 shrink-0"></span><span class="text-zinc-200"><strong>Kohlenhydrate</strong> (4 kcal/g)</span></div>
+        <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400 shrink-0"></span><span class="text-zinc-200"><strong>Fett</strong> (9 kcal/g)</span></div>
+        <div class="flex items-center gap-2 pt-1 border-t border-zinc-800"><span class="w-4 border-t-2 border-dashed border-emerald-400 shrink-0"></span><span class="text-emerald-300"><strong>Tagesverbrauch</strong> (Grundumsatz + Sport)</span></div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Streiche mit dem Finger über die Balken, um jeden einzelnen Tag im Detail zu prüfen. Grüne Punkte auf der Linie markieren Tage mit aktivem Sport-Bonus.
+      </p>
+    `;
+  } else if (key === 'quickHabits') {
+    title = 'Schnell-Check';
+    subtitle = 'Deine täglichen Habits direkt auf der Startseite';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
+        <div><span class="text-emerald-400 font-bold">✓ / Grün:</span> Erledigt (bzw. Clean bei Verzicht-Habits)</div>
+        <div><span class="text-rose-400 font-bold">✕ / Rot:</span> Nicht erledigt (bzw. konsumiert)</div>
+        <div><span class="text-zinc-400 font-bold">· / Grau:</span> Für diesen Tag noch offen</div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Jedes Antippen schaltet den Status für das aktuell gewählte Datum weiter. Über <strong>⚙️ Anpassen</strong> legst du fest, welche Habits hier erscheinen.
+      </p>
+    `;
+  } else if (key === 'body') {
+    const sortedW = [...(state.weightHistory || [])].sort((a, b) => a.date.localeCompare(b.date));
+    title = 'Gewicht & Körperwerte';
+    subtitle = `${sortedW.length} Messungen gespeichert${sortedW.length > 1 ? ` · ab ${sortedW[0].date}` : ''}`;
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
+        <div><strong>FitDays CSV:</strong> Importiert automatisch Gewicht, Körperfett, Muskelmasse &amp; Bio-Alter aus deiner Smartwaage.</div>
+        <div><strong>30T-Pflege:</strong> Schnelle Tabellen-Bearbeitung der letzten 30 Tage.</div>
+        <div><strong>Kalorien-Kopplung:</strong> Dein jeweils aktuelles Gewicht fließt automatisch in die dynamische Tagesbedarfs-Formel ein.</div>
+      </div>
+    `;
+  } else if (key === 'snacks') {
+    title = '🍫 Schnelle Snacks';
+    subtitle = 'Favoriten für zwischendurch';
+    bodyHtml = `
+      <p class="text-xs text-zinc-300 leading-relaxed">
+        Hier gespeicherte Snacks werden noch <strong>nicht</strong> automatisch gezählt. Tippe auf das grüne <strong>+</strong> neben einem Snack, sobald du ihn gegessen hast – er landet dann sofort in deiner Tagesbilanz.
+      </p>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Über <strong>📷 Barcode</strong> oder die Suche kannst du neue Produkte hinzufügen und die Standard-Portion in Gramm jederzeit anpassen.
+      </p>
+    `;
+  } else if (key === 'recipes') {
+    title = 'Meine Rezepte';
+    subtitle = 'Detailseite, Skalierung & KI-Assistent';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
+        <div><strong>Tippe ein Rezept an:</strong> Öffnet die Detailseite mit Fotos, Zutaten, Zubereitung, Portions-Skalierer (0,5×–4×) und <strong>KI-Sprachassistent</strong>.</div>
+        <div><strong>Schnell-Log (+):</strong> Übernimmt 1 Portion direkt in deine Tagesbilanz.</div>
+        <div><strong>Diktieren:</strong> Sprich ein komplettes neues Rezept frei ein.</div>
+      </div>
+    `;
+  } else if (key === 'habitsHeatmap') {
+    title = '30-Tage-Heatmap';
+    subtitle = 'Farb-Legende & Bedienung';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
+        <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
+        <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Rot:</strong> Ausgelassen / Konsumiert</span></div>
+        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Noch nicht erfasst</span></div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Tippe direkt auf ein beliebiges Datum in den letzten 30 Tagen, um den Status zwischen Grün, Rot und Gelb umzuschalten.
+      </p>
+    `;
+  } else if (key === 'habitsInsights') {
+    title = 'Habit-Korrelations-Insights';
+    subtitle = 'Automatische 30-Tage-Auswertung';
+    bodyHtml = `
+      <p class="text-xs text-zinc-300 leading-relaxed">
+        Die Insights vergleichen live deine letzten 30 Tage aus Training, Makros, Körperwerten, Routinen und Verzicht-Habits, um wiederkehrende Muster sichtbar zu machen.
+      </p>
+    `;
+  } else if (key === 'sportStart') {
+    title = 'Training starten';
+    subtitle = 'Vorlagen, Diktieren & CSV-Import';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
+        <div><strong>Vorlagen:</strong> Startet eine bisherige Einheit direkt mit deinen letzten Gewichten &amp; Wiederholungen vorbefüllt.</div>
+        <div><strong>Diktieren:</strong> Sprich dein Workout frei ein – die KI erkennt Übungen, Gewichte und Sätze.</div>
+        <div><strong>Supersatz-Pausentimer:</strong> Im Training startet nach 2 Übungen automatisch deine 3:30-Min.-Standardpause (jederzeit auf Einzel-Modus umschaltbar).</div>
+      </div>
+    `;
+  } else if (key === 'sportKpi') {
+    title = 'Aktuelle Leistungen';
+    subtitle = 'Deine angepinnten ★ Favoriten';
+    bodyHtml = `
+      <p class="text-xs text-zinc-300 leading-relaxed">
+        Hier siehst du auf einen Blick die letzte Leistung und Bestmarke (🏆 PR) deiner angepinnten Favoriten-Übungen. Tippe auf eine Kachel für die Übungs-Detailseite oder passe deine Auswahl über <strong>⚙ Auswahl</strong> bzw. <strong>★ Favorit</strong> an.
+      </p>
+    `;
+  } else if (key === 'sportExercises') {
+    title = 'Meine Übungen';
+    subtitle = 'Übungs-Detailseiten & Bibliothek';
+    bodyHtml = `
+      <p class="text-xs text-zinc-300 leading-relaxed">
+        Jede Übung hat eine eigene Detailseite mit anatomischem Muskelfokus (Haupt- &amp; Hilfsmuskeln), Fortschrittskurve, Technik-Notizen und eigenen Fotos.
+      </p>
+    `;
+  } else if (key === 'sportMuscle') {
+    title = 'Muskel-Fokus';
+    subtitle = 'Farb-Legende nach Satzvolumen';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
+        <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Top-Fokus:</strong> Meiste Sätze im gewählten Zeitraum</span></div>
+        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Mittel:</strong> Mittlere Belastung</span></div>
+        <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Leicht:</strong> Geringe / ergänzende Belastung</span></div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Wechsle oben zwischen einzelner Einheit, 7 Tagen oder 30 Tagen, um Dysbalancen sofort zu erkennen.
+      </p>
+    `;
+  } else if (key === 'sportProgress') {
+    title = 'Fortschritt & Bestleistungen';
+    subtitle = 'Max kg, Volumen & geschätztes 1RM';
+    bodyHtml = `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
+        <div><strong>Max kg:</strong> Höchstes bewegtes Gewicht pro Trainingstag.</div>
+        <div><strong>Volumen:</strong> Summe aus Gewicht × Wiederholungen über alle Sätze.</div>
+        <div><strong>1RM:</strong> Geschätztes Maximalgewicht für 1 Wiederholung (Epley-Formel).</div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Streiche mit dem Finger über den Graphen, um einzelne Trainingstage genau abzulesen.
+      </p>
+    `;
+  }
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">${title}</h3>
+          ${subtitle ? `<p class="text-[11px] text-zinc-400 mt-0.5">${subtitle}</p>` : ''}
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${bodyHtml}
+      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        Schließen
+      </button>
+    </div>
+  `);
+}
+
 function getWaterGoalMl() {
   return Math.max(500, Math.round(Number(state.waterGoalMl) || 2500));
 }
@@ -3801,16 +4022,14 @@ function renderWaterWidgetHtml(log) {
   const goalMl = getWaterGoalMl();
   const pct = Math.min(100, Math.round((waterMl / goalMl) * 100));
   const reached = waterMl >= goalMl;
-  const totalGlasses = Math.min(12, Math.max(6, Math.round(goalMl / 250)));
-  const filledGlasses = Math.floor(waterMl / 250);
-  const remMl = Math.max(0, goalMl - waterMl);
 
   return `
     <section class="bg-card border ${reached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
-      <div class="flex items-start justify-between gap-2">
+      <div class="flex items-center justify-between gap-2">
         <div>
           <div class="flex items-center gap-1.5">
             <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">💧 Wasser</h2>
+            ${renderInfoBtn("openSectionInfoModal('water')", 'Wasser-Details & Gläser anzeigen')}
             <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
               reached
                 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
@@ -3820,7 +4039,6 @@ function renderWaterWidgetHtml(log) {
           <div class="mt-1 flex items-baseline gap-1.5">
             <span class="text-xl font-bold ${reached ? 'text-emerald-400' : 'text-sky-400'}">${formatLitersDe(waterMl)} L</span>
             <span class="text-xs text-zinc-400">/ ${formatLitersDe(goalMl)} L</span>
-            ${!reached ? `<span class="text-[11px] text-zinc-500 ml-1">(noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`})</span>` : ''}
           </div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -3832,7 +4050,7 @@ function renderWaterWidgetHtml(log) {
           ` : ''}
           <button type="button" onclick="openWaterGoalModal()" title="Wasserziel anpassen"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">
-            🎯 Ziel
+            Ziel
           </button>
         </div>
       </div>
@@ -3841,25 +4059,6 @@ function renderWaterWidgetHtml(log) {
         <div class="h-full rounded-full transition-all duration-300 ${
           reached ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-gradient-to-r from-sky-500 to-cyan-400'
         }" style="width:${pct}%"></div>
-      </div>
-
-      <div class="grid gap-1.5" style="grid-template-columns: repeat(${totalGlasses}, minmax(0, 1fr));">
-        ${Array.from({ length: totalGlasses }, (_, i) => {
-          const idx = i + 1;
-          const isFilled = idx <= filledGlasses;
-          return `
-            <button type="button" onclick="toggleWaterGlass(${idx})" title="${idx * 250} ml"
-              class="h-7 rounded-xl border flex items-center justify-center text-xs transition ${
-                isFilled
-                  ? (reached
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                    : 'bg-sky-500/25 border-sky-400/55 text-sky-200')
-                  : 'bg-zinc-900/80 hover:bg-zinc-800 border-border text-zinc-600'
-              }">
-              <span class="${isFilled ? 'opacity-100' : 'opacity-35'}">💧</span>
-            </button>
-          `;
-        }).join('')}
       </div>
 
       <div class="grid grid-cols-3 gap-2">
@@ -4019,12 +4218,15 @@ function renderDashboard() {
   });
 
   const quickHabitsHtml = quickBtns.length > 0 ? `
-    <section class="bg-card border border-border rounded-2xl px-3 py-2.5 space-y-2">
+    <section class="bg-card border border-border rounded-2xl px-3.5 py-3 space-y-2.5">
       <div class="flex items-center justify-between">
-        <span class="text-[10px] uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Check</span>
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Check</span>
+          ${renderInfoBtn("openSectionInfoModal('quickHabits')", 'Info zum Schnell-Check')}
+        </div>
         <div class="flex items-center gap-2.5">
-          <button onclick="openHabitCustomizerModal()" class="text-[10px] text-zinc-400 hover:text-zinc-200 font-medium">⚙️ Anpassen</button>
-          <button onclick="switchTab('habits')" class="text-[10px] text-emerald-400 hover:text-emerald-300 font-medium">Details →</button>
+          <button onclick="openHabitCustomizerModal()" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">Anpassen</button>
+          <button onclick="switchTab('habits')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">Details →</button>
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5">
@@ -4040,15 +4242,11 @@ function renderDashboard() {
         <div>
           <div class="flex items-center gap-1.5">
             <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Tagesbilanz</h2>
-            <button onclick="openCalorieInfoModal()" title="Berechnung des Tagesbedarfs anzeigen" aria-label="Info zur Berechnung des Tagesbedarfs"
-              class="w-4 h-4 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white text-[10px] font-bold inline-flex items-center justify-center transition">i</button>
+            ${renderInfoBtn('openCalorieInfoModal()', 'Berechnung des Tagesbedarfs anzeigen')}
           </div>
           <div class="mt-1 flex items-baseline gap-2">
             <span class="text-2xl font-bold text-white">${Math.round(totals.kcal)}</span>
             <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal} kcal</span>
-          </div>
-          <div class="text-[11px] text-zinc-500 mt-0.5">
-            ${dynTarget.weightKg.toFixed(1)} kg · Basis ${dynTarget.baseTdee}${dynTarget.sportBonus > 0 ? ` + ${dynTarget.sportBonus} Sport` : ''}${dynTarget.offset !== 0 ? ` (${dynTarget.offset > 0 ? '+' : ''}${dynTarget.offset} Ziel)` : ''}
           </div>
         </div>
         <div class="flex gap-1.5">
@@ -4105,9 +4303,9 @@ function renderDashboard() {
     <!-- Gewicht & Körperwerte -->
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div>
-          <h2 class="text-sm font-semibold text-white">Gewicht & Körperwerte</h2>
-          <p class="text-[11px] text-zinc-400">${sortedW.length} Messungen gespeichert${sortedW.length > 1 ? ` · ab ${sortedW[0].date}` : ''}</p>
+        <div class="flex items-center gap-1.5">
+          <h2 class="text-sm font-semibold text-white">Gewicht &amp; Körperwerte</h2>
+          ${renderInfoBtn("openSectionInfoModal('body')", 'Info zu Gewicht & FitDays Import')}
         </div>
         <div class="flex gap-1.5">
           <label class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 cursor-pointer">
@@ -4355,6 +4553,12 @@ function getRecipePhotos(rec) {
 function openRecipeDetail(recipeId) {
   const found = (state.recipes || []).find(r => r.id === recipeId);
   if (!found) return;
+  const shopOverlay = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
+  if (shopOverlay) {
+    shoppingQtyDraft = null;
+    shoppingListHistoryPushed = false;
+    shopOverlay.remove();
+  }
   if (viewingRecipeId !== found.id) recipeDetailScale = 1;
   editingRecipe = null;
   viewingRecipeId = found.id;
@@ -4388,6 +4592,11 @@ function closeRecipeDetail(fromPopState = false) {
 }
 
 function handleAppPopState(event) {
+  const shopOverlay = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
+  if (shopOverlay) {
+    closeShoppingListModal(true);
+    return;
+  }
   const modalBackdrop = typeof document !== 'undefined' ? document.getElementById('modal-backdrop') : null;
   if (modalBackdrop && !modalBackdrop.classList.contains('hidden') && (viewingRecipeId || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName))) {
     closeModal();
@@ -4814,6 +5023,16 @@ function renderRecipeDetailPage(rec) {
             📅 Für heute planen
           </button>
         </div>
+
+        <button type="button" onclick="openRecipeAiAssistantModal('${rec.id}')"
+          class="w-full py-2.5 px-3.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
+          <svg class="w-4 h-4 shrink-0 text-violet-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="9" y="2" width="6" height="12" rx="3"/>
+            <path d="M5 10v2a7 7 0 0 0 14 0v-2"/>
+            <line x1="12" y1="19" x2="12" y2="22"/>
+          </svg>
+          <span>✨ KI-Assistent fragen &amp; Zutaten ergänzen</span>
+        </button>
       </section>
 
       <!-- Section 2: Eigene Fotos -->
@@ -4920,6 +5139,636 @@ function renderRecipeDetailPage(rec) {
       </section>
     </div>
   `;
+}
+
+// ---------- KI-REZEPT-ASSISTENT (SPRACHSTEUERUNG & ZUTATENERWEITERUNG) ----------
+let raRecipeId = null;
+let raHistory = [];
+let raProposal = null;
+let raQuestionDraft = '';
+let raSpeechRecognition = null;
+let raSpeechActive = false;
+let raSpeechFinal = '';
+let raSpeechInterim = '';
+let raMediaRecorder = null;
+let raAudioStream = null;
+let raAudioChunks = [];
+let raRecordedAudioBase64 = null;
+let raRecordedAudioMime = null;
+let raRecTimer = null;
+let raRecSeconds = 0;
+let raAbortController = null;
+
+function stopRecipeAiAssistantStreamOnly() {
+  clearInterval(raRecTimer);
+  raRecTimer = null;
+  raSpeechActive = false;
+  if (raSpeechRecognition) {
+    try {
+      raSpeechRecognition.onresult = null;
+      raSpeechRecognition.onend = null;
+      raSpeechRecognition.onerror = null;
+      raSpeechRecognition.abort();
+    } catch (e) {}
+    raSpeechRecognition = null;
+  }
+  if (raMediaRecorder && raMediaRecorder.state !== 'inactive') {
+    try { raMediaRecorder.onstop = null; raMediaRecorder.stop(); } catch (e) {}
+  }
+  raMediaRecorder = null;
+  if (raAudioStream) {
+    raAudioStream.getTracks().forEach(t => t.stop());
+    raAudioStream = null;
+  }
+  if (raAbortController) {
+    try { raAbortController.abort(); } catch (e) {}
+    raAbortController = null;
+  }
+}
+
+function resetRecipeAiMicButtonUi() {
+  const btn = document.getElementById('recipeAiMicBtn');
+  if (!btn) return;
+  btn.className = 'w-full py-2.5 px-3 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition';
+  btn.innerHTML = `${VQL_MIC_SVG}<span>Frage einsprechen</span>`;
+}
+
+function startRecipeAiRecUi(statusMsg) {
+  raRecSeconds = 0;
+  const btn = document.getElementById('recipeAiMicBtn');
+  const statusEl = document.getElementById('recipeAiStatus');
+  if (btn) {
+    btn.className = 'w-full py-2.5 px-3 rounded-2xl bg-rose-500 hover:bg-rose-400 border border-rose-400 text-white font-semibold text-xs flex items-center justify-center gap-2 transition animate-pulse';
+    btn.innerHTML = '<span>⏹</span><span id="recipeAiMicLabel">Aufnahme stoppen (00:00)</span>';
+  }
+  if (statusEl) {
+    statusEl.textContent = statusMsg;
+    statusEl.className = 'text-[11px] text-amber-300';
+  }
+  clearInterval(raRecTimer);
+  raRecTimer = setInterval(() => {
+    raRecSeconds++;
+    const mm = String(Math.floor(raRecSeconds / 60)).padStart(2, '0');
+    const ss = String(raRecSeconds % 60).padStart(2, '0');
+    const lbl = document.getElementById('recipeAiMicLabel');
+    if (lbl) lbl.textContent = `Aufnahme stoppen (${mm}:${ss})`;
+  }, 1000);
+}
+
+async function startRecipeAiAudioFallback() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    throw new Error('Mikrofon wird in diesem Browser nicht unterstützt.');
+  }
+  raAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const mime = pickSupportedAudioMime();
+  raAudioChunks = [];
+  const recOpts = mime ? { mimeType: mime, audioBitsPerSecond: 24000 } : { audioBitsPerSecond: 24000 };
+  try {
+    raMediaRecorder = new MediaRecorder(raAudioStream, recOpts);
+  } catch (e) {
+    raMediaRecorder = mime ? new MediaRecorder(raAudioStream, { mimeType: mime }) : new MediaRecorder(raAudioStream);
+  }
+  raMediaRecorder.ondataavailable = (ev) => {
+    if (ev.data && ev.data.size > 0) raAudioChunks.push(ev.data);
+  };
+  raMediaRecorder.onstop = async () => {
+    const actualMime = (raMediaRecorder && raMediaRecorder.mimeType) || mime || 'audio/webm';
+    if (raAudioStream) {
+      raAudioStream.getTracks().forEach(t => t.stop());
+      raAudioStream = null;
+    }
+    raMediaRecorder = null;
+    clearInterval(raRecTimer);
+    raRecTimer = null;
+    resetRecipeAiMicButtonUi();
+    const blob = new Blob(raAudioChunks, { type: actualMime });
+    if (!blob.size) return;
+    raRecordedAudioBase64 = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => resolve(String(reader.result || '').split(',')[1] || '');
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+    raRecordedAudioMime = actualMime.split(';')[0];
+    const statusEl = document.getElementById('recipeAiStatus');
+    if (statusEl) {
+      statusEl.textContent = '✓ Sprachaufnahme gespeichert – starte KI-Antwort…';
+      statusEl.className = 'text-[11px] text-emerald-400';
+    }
+    askRecipeAiAssistant();
+  };
+  raMediaRecorder.start();
+  startRecipeAiRecUi('🔴 Aufnahme läuft… Frag z. B. „Passt Avocado dazu?“ oder „Was passt noch gut dazu?“');
+}
+
+async function toggleRecipeAiVoiceRecording() {
+  const statusEl = document.getElementById('recipeAiStatus');
+
+  if (raSpeechActive && raSpeechRecognition) {
+    raSpeechActive = false;
+    clearInterval(raRecTimer);
+    raRecTimer = null;
+    try { raSpeechRecognition.stop(); } catch (e) {}
+    raSpeechRecognition = null;
+    resetRecipeAiMicButtonUi();
+    const captured = `${raSpeechFinal} ${raSpeechInterim}`.trim();
+    if (captured) {
+      raQuestionDraft = captured;
+      const inp = document.getElementById('recipeAiQuestionInput');
+      if (inp) inp.value = captured;
+      if (statusEl) {
+        statusEl.textContent = '✓ Frage verstanden – frage KI…';
+        statusEl.className = 'text-[11px] text-emerald-400';
+      }
+      askRecipeAiAssistant();
+    }
+    return;
+  }
+
+  if (raMediaRecorder && raMediaRecorder.state === 'recording') {
+    raMediaRecorder.stop();
+    return;
+  }
+
+  raRecordedAudioBase64 = null;
+  raRecordedAudioMime = null;
+
+  const SpeechRec = getSpeechRecognitionCtor();
+  if (SpeechRec) {
+    try {
+      raSpeechFinal = '';
+      raSpeechInterim = '';
+      const rec = new SpeechRec();
+      rec.lang = appLang === 'es' ? 'es-ES' : 'de-DE';
+      rec.continuous = true;
+      rec.interimResults = true;
+      raSpeechRecognition = rec;
+      raSpeechActive = true;
+
+      rec.onresult = (ev) => {
+        let fin = '';
+        let interim = '';
+        for (let i = 0; i < ev.results.length; i++) {
+          const t = ev.results[i][0]?.transcript || '';
+          if (ev.results[i].isFinal) fin += t + ' ';
+          else interim += t;
+        }
+        raSpeechFinal = fin.trim();
+        raSpeechInterim = interim.trim();
+        const combined = `${raSpeechFinal} ${raSpeechInterim}`.trim();
+        raQuestionDraft = combined;
+        const inp = document.getElementById('recipeAiQuestionInput');
+        if (inp) inp.value = combined;
+      };
+
+      rec.onerror = async (ev) => {
+        const code = ev?.error || '';
+        if (code === 'aborted' || code === 'no-speech') return;
+        stopRecipeAiAssistantStreamOnly();
+        try {
+          await startRecipeAiAudioFallback();
+        } catch (fallbackErr) {
+          resetRecipeAiMicButtonUi();
+          if (statusEl) {
+            statusEl.textContent = `Mikrofon-Fehler: ${fallbackErr.message || fallbackErr}`;
+            statusEl.className = 'text-[11px] text-rose-400';
+          }
+        }
+      };
+
+      rec.onend = () => {
+        if (!raSpeechActive) return;
+        raSpeechActive = false;
+        clearInterval(raRecTimer);
+        raRecTimer = null;
+        raSpeechRecognition = null;
+        resetRecipeAiMicButtonUi();
+        if (raQuestionDraft.trim()) {
+          askRecipeAiAssistant();
+        }
+      };
+
+      rec.start();
+      startRecipeAiRecUi('🔴 Hört live zu… Frag z. B. „Passt Avocado dazu?“ oder „Was passt noch gut?“');
+      return;
+    } catch (e) {
+      stopRecipeAiAssistantStreamOnly();
+    }
+  }
+
+  try {
+    await startRecipeAiAudioFallback();
+  } catch (err) {
+    stopRecipeAiAssistantStreamOnly();
+    resetRecipeAiMicButtonUi();
+    if (statusEl) {
+      statusEl.textContent = `Mikrofon-Fehler: ${err.message || err}`;
+      statusEl.className = 'text-[11px] text-rose-400';
+    }
+  }
+}
+
+function saveRecipeAiKeyInline() {
+  const inp = document.getElementById('recipeAiKeyInput');
+  const val = (inp?.value || '').trim();
+  if (!val) return;
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, val); } catch (e) {}
+  renderRecipeAiAssistantModal();
+  showToast('✓ Gemini API Key gespeichert');
+}
+
+function openRecipeAiAssistantModal(recipeId, reset = true) {
+  stopRecipeAiAssistantStreamOnly();
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return;
+  if (reset || raRecipeId !== recipeId) {
+    raRecipeId = recipeId;
+    raHistory = [];
+    raProposal = null;
+    raQuestionDraft = '';
+    raRecordedAudioBase64 = null;
+    raRecordedAudioMime = null;
+  }
+  renderRecipeAiAssistantModal();
+}
+
+function askRecipeAiQuickPrompt(promptText) {
+  raQuestionDraft = String(promptText || '').trim();
+  const inp = document.getElementById('recipeAiQuestionInput');
+  if (inp) inp.value = raQuestionDraft;
+  askRecipeAiAssistant();
+}
+
+function toggleRecipeAiSuggestion(idx) {
+  if (!raProposal || !Array.isArray(raProposal.suggestions) || !raProposal.suggestions[idx]) return;
+  raProposal.suggestions[idx].selected = !raProposal.suggestions[idx].selected;
+  renderRecipeAiAssistantModal();
+}
+
+function renderRecipeAiAssistantModal() {
+  const rec = (state.recipes || []).find(r => r.id === raRecipeId);
+  if (!rec) return;
+  const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  const quickPrompts = [
+    'Was passt noch gut dazu?',
+    'Passt Avocado dazu?',
+    'Wie bekomme ich mehr Protein rein?',
+    'Was macht es frischer & würziger?'
+  ];
+  const selectedSuggestions = raProposal && Array.isArray(raProposal.suggestions)
+    ? raProposal.suggestions.filter(s => s.selected)
+    : [];
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white">✨ KI-Rezept-Assistent</h3>
+          <p class="text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(rec.name)} · ${(rec.items || []).length} Zutaten</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      ${!savedKey ? `
+        <div class="rounded-2xl bg-zinc-950/80 border border-amber-500/35 p-3 space-y-2">
+          <div class="text-xs font-semibold text-amber-300">🔑 Gemini API Key hinterlegen</div>
+          <div class="flex gap-1.5">
+            <input id="recipeAiKeyInput" type="password" placeholder="AIzaSy…"
+              class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            <button type="button" onclick="saveRecipeAiKeyInline()"
+              class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+              Speichern
+            </button>
+          </div>
+        </div>
+      ` : ''}
+
+      <div class="space-y-2.5">
+        <button id="recipeAiMicBtn" type="button" onclick="toggleRecipeAiVoiceRecording()"
+          class="w-full py-2.5 px-3 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
+          ${VQL_MIC_SVG}<span>Frage einsprechen</span>
+        </button>
+
+        <div class="flex flex-wrap gap-1.5">
+          ${quickPrompts.map(q => {
+            const safeQ = q.replace(/'/g, "\\'");
+            return `
+              <button type="button" onclick="askRecipeAiQuickPrompt('${safeQ}')"
+                class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 hover:text-white transition">
+                ${escapeHtmlAttr(q)}
+              </button>
+            `;
+          }).join('')}
+        </div>
+
+        <form onsubmit="event.preventDefault(); askRecipeAiAssistant();" class="flex gap-2">
+          <input id="recipeAiQuestionInput" type="text" value="${escapeHtmlAttr(raQuestionDraft)}"
+            oninput="raQuestionDraft = this.value"
+            placeholder="z. B. Passt Avocado dazu? Was passt noch?"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
+          <button id="recipeAiAskBtn" type="submit"
+            class="px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs shrink-0 transition">
+            ✨ Fragen
+          </button>
+        </form>
+        <div id="recipeAiStatus" class="text-[11px] text-zinc-400 empty:hidden"></div>
+      </div>
+
+      ${raProposal ? `
+        <div class="space-y-3 pt-2 border-t border-border">
+          <div class="rounded-2xl bg-zinc-900/90 border border-violet-500/30 p-3.5 space-y-1.5">
+            <div class="text-[11px] font-semibold uppercase tracking-wider text-violet-300">KI-Empfehlung</div>
+            <p class="text-xs text-zinc-200 leading-relaxed">${escapeHtmlAttr(raProposal.answer)}</p>
+          </div>
+
+          ${raProposal.suggestions.length > 0 ? `
+            <div class="space-y-2">
+              <div class="flex items-center justify-between">
+                <span class="text-xs font-semibold text-white">Vorgeschlagene Zutaten zum Ergänzen</span>
+                <span class="text-[11px] text-zinc-400">${selectedSuggestions.length}/${raProposal.suggestions.length} gewählt</span>
+              </div>
+              <div class="space-y-1.5">
+                ${raProposal.suggestions.map((s, idx) => {
+                  const kcalAdd = Math.round(((Number(s.kcal100) || 0) * (Number(s.grams) || 0)) / 100);
+                  const pAdd = Math.round((((Number(s.p100) || 0) * (Number(s.grams) || 0)) / 100) * 10) / 10;
+                  return `
+                    <button type="button" onclick="toggleRecipeAiSuggestion(${idx})"
+                      class="w-full text-left p-2.5 rounded-2xl border flex items-start gap-2.5 transition ${
+                        s.selected
+                          ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+                          : 'bg-zinc-900/70 border-border text-zinc-400 hover:text-zinc-200'
+                      }">
+                      <span class="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                        s.selected
+                          ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
+                          : 'bg-zinc-950 border-zinc-700 text-zinc-600'
+                      }">${s.selected ? '✓' : ''}</span>
+                      <div class="min-w-0 flex-1">
+                        <div class="flex items-center justify-between gap-2">
+                          <span class="text-xs font-semibold truncate">${escapeHtmlAttr(s.name)}</span>
+                          <span class="text-[11px] font-bold text-emerald-300 shrink-0">+${s.grams}g</span>
+                        </div>
+                        <div class="text-[10px] text-zinc-400 mt-0.5">+${kcalAdd} kcal · P ${pAdd}g${s.reason ? ` · ${escapeHtmlAttr(s.reason)}` : ''}</div>
+                      </div>
+                    </button>
+                  `;
+                }).join('')}
+              </div>
+            </div>
+          ` : ''}
+
+          ${Array.isArray(raProposal.updatedSteps) && raProposal.updatedSteps.length > 0 ? `
+            <div class="rounded-2xl bg-zinc-950/75 border border-border p-3 space-y-2">
+              <div class="text-[11px] font-semibold text-emerald-300">Ergänzte Zubereitung (${raProposal.updatedSteps.length} Schritte)</div>
+              <ol class="space-y-1.5">
+                ${raProposal.updatedSteps.map((st, idx) => `
+                  <li class="flex items-start gap-2 text-[11px] text-zinc-300 leading-snug">
+                    <span class="w-4 h-4 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                    <span>${escapeHtmlAttr(st)}</span>
+                  </li>
+                `).join('')}
+              </ol>
+            </div>
+          ` : ''}
+
+          ${(selectedSuggestions.length > 0 || (Array.isArray(raProposal.updatedSteps) && raProposal.updatedSteps.length > 0)) ? `
+            <button type="button" onclick="applyRecipeAiProposal()"
+              class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+              ✓ ${selectedSuggestions.length > 0 ? `${selectedSuggestions.length} ${selectedSuggestions.length === 1 ? 'Zutat' : 'Zutaten'} &amp; Zubereitung ins Rezept übernehmen` : 'Zubereitung ins Rezept übernehmen'}
+            </button>
+          ` : ''}
+        </div>
+      ` : ''}
+    </div>
+  `);
+}
+
+async function askRecipeAiAssistant() {
+  const rec = (state.recipes || []).find(r => r.id === raRecipeId);
+  if (!rec) return;
+
+  if (raSpeechActive || (raMediaRecorder && raMediaRecorder.state === 'recording')) {
+    await toggleRecipeAiVoiceRecording();
+    return;
+  }
+
+  const inp = document.getElementById('recipeAiQuestionInput');
+  const question = ((inp ? inp.value : raQuestionDraft) || '').trim();
+  raQuestionDraft = question;
+
+  const statusEl = document.getElementById('recipeAiStatus');
+  const askBtn = document.getElementById('recipeAiAskBtn');
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+
+  if (!apiKey) {
+    if (statusEl) {
+      statusEl.textContent = 'Bitte zuerst oben deinen Gemini API Key speichern.';
+      statusEl.className = 'text-[11px] text-rose-400';
+    }
+    return;
+  }
+  if (!question && !raRecordedAudioBase64) {
+    if (statusEl) {
+      statusEl.textContent = 'Bitte sprich oder tippe zuerst deine Frage zum Rezept ein.';
+      statusEl.className = 'text-[11px] text-amber-300';
+    }
+    return;
+  }
+
+  if (askBtn) { askBtn.disabled = true; askBtn.textContent = '⏳…'; }
+  if (statusEl) {
+    statusEl.textContent = '⚡ KI prüft dein Rezept, passende Zutaten & Zubereitung…';
+    statusEl.className = 'text-[11px] text-zinc-400';
+  }
+
+  const langLabel = appLang === 'es' ? 'Spanisch (Español)' : 'Deutsch';
+  const ingredientsSummary = (rec.items || [])
+    .map(it => `- ${it.grams}g ${it.name} (${Math.round(it.kcal100 || 0)} kcal/100g)`)
+    .join('\n');
+  const stepsSummary = Array.isArray(rec.steps) && rec.steps.length
+    ? rec.steps.map((s, i) => `${i + 1}. ${s}`).join('\n')
+    : '(Noch keine Zubereitungsschritte hinterlegt)';
+  const historySummary = raHistory.slice(-4)
+    .map(h => `${h.role === 'user' ? 'Nutzer' : 'KI'}: ${h.text}`)
+    .join('\n');
+
+  const promptText = `Du bist ein erfahrener Koch- und Ernährungs-Assistent (Antwortsprache: ${langLabel}).
+Der Nutzer kocht gerade folgendes Rezept in seiner App:
+Rezeptname: "${rec.name}"
+Aktuelle Zutaten (1 Portion):
+${ingredientsSummary || '(keine)'}
+Aktuelle Zubereitung:
+${stepsSummary}
+${historySummary ? `\nBisheriger Gesprächsverlauf:\n${historySummary}` : ''}
+${question ? `\nFrage / Wunsch des Nutzers: "${question}"` : '\nDer Nutzer hat eine Sprachfrage angehängt – höre sie dir genau an und beantworte sie.'}
+
+Aufgabe:
+1. Beantworte in "answer" konkret, freundlich und praxisnah (2–4 Sätze), ob bzw. welche Zutaten gut zu diesem Rezept passen und warum.
+2. Schlage in "suggestions" 1 bis 4 konkrete, realistische Zusatz-Zutaten für 1 Portion vor (mit exakter Gramm-Angabe "grams", realistischen Nährwerten pro 100g "kcal100", "p100", "c100", "f100" und einer kurzen Begründung "reason"). Wenn der Nutzer nach einer bestimmten Zutat fragt (z. B. Avocado) und sie gut passt, nenne diese Zutat an erster Stelle.
+3. Erstelle in "updatedSteps" die vollständige, sauber formulierte Schritt-für-Schritt-Zubereitung (Array aus 3–7 kurzen Schritten), in der die bestehenden Schritte erhalten bleiben UND die vorgeschlagenen neuen Zutaten an der kulinarisch sinnvollsten Stelle nahtlos integriert sind.`;
+
+  const parts = [{ text: promptText }];
+  if (raRecordedAudioBase64) {
+    parts.push({
+      inlineData: {
+        mimeType: raRecordedAudioMime || 'audio/webm',
+        data: raRecordedAudioBase64
+      }
+    });
+  }
+
+  const requestBody = JSON.stringify({
+    contents: [{ parts }],
+    generationConfig: {
+      temperature: 0.35,
+      maxOutputTokens: 1400,
+      responseMimeType: 'application/json',
+      responseJsonSchema: {
+        type: 'object',
+        properties: {
+          answer: { type: 'string' },
+          suggestions: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                grams: { type: 'number' },
+                kcal100: { type: 'number' },
+                p100: { type: 'number' },
+                c100: { type: 'number' },
+                f100: { type: 'number' },
+                reason: { type: 'string' }
+              },
+              required: ['name', 'grams', 'kcal100', 'p100', 'c100', 'f100', 'reason']
+            }
+          },
+          updatedSteps: {
+            type: 'array',
+            items: { type: 'string' }
+          }
+        },
+        required: ['answer', 'suggestions', 'updatedSteps']
+      }
+    }
+  });
+
+  try {
+    let res = null;
+    let lastError = 'Unbekannter Fehler';
+    for (const model of GEMINI_FAST_MODELS_TO_TRY) {
+      const controller = new AbortController();
+      raAbortController = controller;
+      let timedOut = false;
+      const tid = setTimeout(() => { timedOut = true; try { controller.abort(); } catch (e) {} }, 22000);
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: requestBody,
+          signal: controller.signal
+        });
+      } catch (err) {
+        clearTimeout(tid);
+        if (timedOut) { lastError = `Timeout bei ${model}`; res = null; continue; }
+        throw err;
+      } finally {
+        clearTimeout(tid);
+        if (raAbortController === controller) raAbortController = null;
+      }
+      if (res.ok) break;
+      const errData = await res.json().catch(() => ({}));
+      lastError = errData.error?.message || `HTTP ${res.status}`;
+      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+      res = null;
+    }
+    if (!res) throw new Error(lastError);
+
+    const result = await res.json();
+    const rawJson = extractGeminiJsonText(result);
+    const data = JSON.parse(rawJson);
+
+    raRecordedAudioBase64 = null;
+    raRecordedAudioMime = null;
+
+    const suggestions = (Array.isArray(data?.suggestions) ? data.suggestions : [])
+      .map(s => ({
+        name: String(s?.name || '').trim(),
+        grams: Math.max(1, Math.round(Number(s?.grams) || 50)),
+        kcal100: Math.max(0, Math.round(Number(s?.kcal100) || 0)),
+        p100: Math.max(0, Math.round((Number(s?.p100) || 0) * 10) / 10),
+        c100: Math.max(0, Math.round((Number(s?.c100) || 0) * 10) / 10),
+        f100: Math.max(0, Math.round((Number(s?.f100) || 0) * 10) / 10),
+        reason: String(s?.reason || '').trim(),
+        selected: true
+      }))
+      .filter(s => s.name);
+
+    const updatedSteps = (Array.isArray(data?.updatedSteps) ? data.updatedSteps : [])
+      .map(st => String(st || '').trim())
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const answer = String(data?.answer || '').trim() || 'Hier sind passende Ergänzungen für dein Rezept.';
+    raHistory.push({ role: 'user', text: question || '(Sprachfrage)' });
+    raHistory.push({ role: 'ai', text: answer });
+    raProposal = { answer, suggestions, updatedSteps };
+    raQuestionDraft = '';
+    renderRecipeAiAssistantModal();
+  } catch (err) {
+    if (statusEl) {
+      statusEl.textContent = `Fehler: ${err.message || err}`;
+      statusEl.className = 'text-[11px] text-rose-400';
+    }
+    if (askBtn) { askBtn.disabled = false; askBtn.textContent = '✨ Fragen'; }
+  }
+}
+
+function applyRecipeAiProposal() {
+  const rec = (state.recipes || []).find(r => r.id === raRecipeId);
+  if (!rec || !raProposal) return;
+
+  const selected = (raProposal.suggestions || []).filter(s => s.selected);
+  const steps = Array.isArray(raProposal.updatedSteps) ? raProposal.updatedSteps.filter(Boolean) : [];
+  if (!selected.length && !steps.length) {
+    showToast('Bitte wähle mindestens eine Zutat aus.');
+    return;
+  }
+
+  if (!Array.isArray(rec.items)) rec.items = [];
+  const now = Date.now();
+  selected.forEach((s, idx) => {
+    const existing = rec.items.find(it => String(it?.name || '').trim().toLowerCase() === s.name.toLowerCase());
+    if (existing) {
+      existing.grams = Math.max(1, Math.round((Number(existing.grams) || 0) + s.grams));
+    } else {
+      rec.items.push({
+        id: `it_${now}_${idx}`,
+        name: s.name,
+        grams: s.grams,
+        kcal100: s.kcal100,
+        p100: s.p100,
+        c100: s.c100,
+        f100: s.f100
+      });
+    }
+  });
+
+  if (steps.length > 0) {
+    rec.steps = steps;
+  }
+
+  saveState();
+  raProposal = null;
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(
+      selected.length > 0
+        ? `✓ ${selected.length} ${selected.length === 1 ? 'Zutat' : 'Zutaten'} & Zubereitung ins Rezept übernommen`
+        : '✓ Zubereitung aktualisiert'
+    );
+  }
 }
 
 function renderRecipesTab() {
@@ -5129,9 +5978,9 @@ function renderRecipesTab() {
   return `
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2 flex-wrap">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h2 class="text-base font-semibold text-white">Meine Rezepte</h2>
-          <p class="text-xs text-zinc-400">Bewerten, taggen, loggen oder flexibel anpassen</p>
+          ${renderInfoBtn("openSectionInfoModal('recipes')", 'Info zu Meine Rezepte')}
         </div>
         <div class="flex items-center gap-1.5">
           <button onclick="openVoiceRecipeModal(false)" class="px-3 py-2 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 font-semibold text-xs flex items-center gap-1.5 transition">
@@ -5203,7 +6052,7 @@ function renderRecipesTab() {
                     <span class="text-[11px] text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
                   </div>
                   <p class="text-xs text-zinc-400 mt-0.5">
-                    ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g
+                    ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · ${(rec.items || []).length} Zutaten
                   </p>
                 </button>
                 <div class="flex items-center flex-wrap gap-2 mt-1.5">
@@ -5244,26 +6093,16 @@ function renderRecipesTab() {
               </div>
             </div>
 
-            <div class="flex flex-wrap items-center gap-1.5">
-              ${tags.map(tag => `
-                <button type="button" onclick="setRecipeTagFilter('${tag.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"
-                  class="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-medium text-emerald-300 transition">
-                  #${escapeHtmlAttr(tag)}
-                </button>
-              `).join('')}
-              <button type="button" onclick="openQuickRecipeTagModal('${rec.id}')"
-                class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[10px] text-zinc-400 hover:text-zinc-200 transition">
-                + Tag
-              </button>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              ${rec.items.map(it => `
-                <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300">
-                  ${it.grams}g ${it.name}
-                </span>
-              `).join('')}
-            </div>
+            ${tags.length > 0 ? `
+              <div class="flex flex-wrap items-center gap-1.5">
+                ${tags.map(tag => `
+                  <button type="button" onclick="setRecipeTagFilter('${tag.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"
+                    class="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-medium text-emerald-300 transition">
+                    #${escapeHtmlAttr(tag)}
+                  </button>
+                `).join('')}
+              </div>
+            ` : ''}
           </div>
         `;
       }).join('')}
@@ -5438,12 +6277,12 @@ function renderSnacksSection() {
   const snacks = ensureSnacksArray();
   return `
     <section class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
           <h2 class="text-base font-semibold text-white flex items-center gap-1.5">
             <span>🍫</span><span>Schnelle Snacks</span>
           </h2>
-          <p class="text-[11px] text-zinc-400">Snacks speichern & erst per <span class="text-emerald-400 font-semibold">+</span> in die Tagesbilanz loggen</p>
+          ${renderInfoBtn("openSectionInfoModal('snacks')", 'Info zu Schnelle Snacks')}
         </div>
         <button type="button" onclick="openBarcodeModal('snack')"
           class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition">
@@ -7160,16 +7999,26 @@ function copyShoppingListToClipboard() {
 }
 
 let shoppingImportDrawerOpen = false;
+let shoppingListHistoryPushed = false;
 
 function toggleShoppingImportDrawer() {
   shoppingImportDrawerOpen = !shoppingImportDrawerOpen;
   openShoppingListModal();
 }
 
-function closeShoppingListModal() {
+function closeShoppingListModal(fromPopState = false) {
+  const hadHist = shoppingListHistoryPushed;
   shoppingQtyDraft = null;
+  shoppingListHistoryPushed = false;
   const overlay = document.getElementById('shoppingFullscreenOverlay');
   if (overlay) overlay.remove();
+  if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+    try {
+      if (window.history.state && window.history.state.ffView === 'shoppingList') {
+        window.history.back();
+      }
+    } catch (e) {}
+  }
 }
 
 function openShoppingListModal() {
@@ -7184,11 +8033,20 @@ function openShoppingListModal() {
   const selectedRecipeTotal = Object.values(shoppingRecipeCounts).reduce((s, n) => s + (Number(n) || 0), 0);
 
   let overlay = document.getElementById('shoppingFullscreenOverlay');
+  const isFreshOpen = !overlay;
   if (!overlay) {
     overlay = document.createElement('div');
     overlay.id = 'shoppingFullscreenOverlay';
     overlay.className = 'fixed inset-0 z-50 bg-bg flex flex-col';
     document.body.appendChild(overlay);
+  }
+  if (isFreshOpen && !shoppingListHistoryPushed && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
+    try {
+      const baseHref = window.location ? String(window.location.href || '').split('#')[0] : '';
+      const nextUrl = baseHref ? `${baseHref}#food/shopping` : '#food/shopping';
+      window.history.pushState({ ffView: 'shoppingList' }, '', nextUrl);
+      shoppingListHistoryPushed = true;
+    } catch (e) {}
   }
 
   overlay.innerHTML = `
@@ -7836,9 +8694,9 @@ function renderHabitsTab() {
     <div class="space-y-4">
       <div id="sec-heatmap" class="bg-card border border-border rounded-3xl p-4 space-y-3.5">
         <div class="flex items-start justify-between gap-2">
-          <div>
+          <div class="flex items-center gap-1.5">
             <h2 class="text-sm font-semibold text-white">30-Tage-Heatmap</h2>
-            <p class="text-[11px] text-zinc-400">Tippe auf einen Tag zum Umschalten (Grün / Rot / Gelb)</p>
+            ${renderInfoBtn("openSectionInfoModal('habitsHeatmap')", 'Legende & Bedienung der Heatmap')}
           </div>
           <div class="flex flex-col items-end gap-1 shrink-0">
             <button onclick="openHabitCustomizerModal()"
@@ -7986,15 +8844,6 @@ function renderHabitsTab() {
             ${renderHeatmapGrid(`custom:${activeCustomHabit.id}`, false)}
           </div>
         ` : ''}
-
-        ${selectedHeatmapMetric ? `
-          <div class="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border text-[11px] text-zinc-400">
-            <div class="flex items-center gap-3">
-              ${renderLegend()}
-            </div>
-            <span>Letzte 30 Tage</span>
-          </div>
-        ` : ''}
       </div>
 
       ${totalDailyBasicsCount > 0 ? `
@@ -8017,9 +8866,9 @@ function renderHabitsTab() {
       ` : ''}
 
       <div id="sec-insights" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-        <div>
+        <div class="flex items-center gap-1.5">
           <h2 class="text-sm font-semibold text-white">Habit-Korrelations-Insights</h2>
-          <p class="text-[11px] text-zinc-400">Live-Muster aus Workouts, Makros, Körperwerten & Routinen (30T)</p>
+          ${renderInfoBtn("openSectionInfoModal('habitsInsights')", 'Info zu Habit-Insights')}
         </div>
         <div class="space-y-2.5">
           ${insights.map(ins => {
@@ -8555,6 +9404,7 @@ function closeModal() {
   if (typeof stopVoiceRecipeStreamOnly === 'function') stopVoiceRecipeStreamOnly();
   if (typeof stopVoiceQuickLogStreamOnly === 'function') stopVoiceQuickLogStreamOnly();
   if (typeof stopMealPlanVoiceStreamOnly === 'function') stopMealPlanVoiceStreamOnly();
+  if (typeof stopRecipeAiAssistantStreamOnly === 'function') stopRecipeAiAssistantStreamOnly();
   document.getElementById('modal-backdrop').classList.add('hidden');
 }
 
