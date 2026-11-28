@@ -3325,6 +3325,455 @@ function duplicateDayEntry(entryId) {
   }
 }
 
+// ---------- RESTBUDGET-MATCHER (OFFLINE) ----------
+let restbudgetMatcherFilter = 'all'; // 'all' | 'recipe' | 'snack'
+
+function computeRestbudgetMatches(dateStr = state.selectedDate) {
+  const targetDate = dateStr || state.selectedDate || getTodayStr();
+  const log = ensureDayLog(targetDate);
+  const totals = (log.entries || []).reduce((a, e) => {
+    a.kcal += Number(e.kcal) || 0;
+    a.p += Number(e.p) || 0;
+    a.c += Number(e.c) || 0;
+    a.f += Number(e.f) || 0;
+    return a;
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+
+  const dynTarget = getDynamicCalorieTarget(targetDate);
+  const targetKcal = Math.max(1, Math.round(dynTarget.total));
+  const targetP = Math.max(1, Number(state.proteinGoal) || 150);
+  const targetC = Math.max(1, Number(state.carbsGoal) || 250);
+  const targetF = Math.max(1, Number(state.fatGoal) || 70);
+
+  const eatenKcal = Math.round(totals.kcal);
+  const eatenP = Math.round(totals.p * 10) / 10;
+  const eatenC = Math.round(totals.c * 10) / 10;
+  const eatenF = Math.round(totals.f * 10) / 10;
+
+  const remKcal = Math.max(0, targetKcal - eatenKcal);
+  const overKcal = Math.max(0, eatenKcal - targetKcal);
+  const remP = Math.max(0, Math.round((targetP - eatenP) * 10) / 10);
+  const remC = Math.max(0, Math.round((targetC - eatenC) * 10) / 10);
+  const remF = Math.max(0, Math.round((targetF - eatenF) * 10) / 10);
+
+  // Wenn das Kalorienbudget noch offen ist, bis +12 % Puffer (mind. +40 kcal) prüfen;
+  // wenn voll/überschritten aber noch >= 15g Protein offen, leichte Protein-Snacks (<= 220 kcal) vorschlagen.
+  const isProteinRescueMode = remKcal <= 35 && remP >= 15;
+  const maxAllowedKcal = isProteinRescueMode
+    ? 220
+    : Math.round(Math.max(remKcal * 1.12, remKcal + 35));
+
+  const rawCandidates = [];
+
+  (state.recipes || []).forEach(r => {
+    const tot = calcRecipeTotals(r);
+    if (!tot || tot.kcal < 25) return;
+    const rating = Math.max(0, Math.min(5, Number(r.rating) || 0));
+    const eatenCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(r) : (Number(r.eatenCount) || 0);
+    const fullKcal = Math.round(tot.kcal);
+
+    if (fullKcal <= maxAllowedKcal) {
+      rawCandidates.push({
+        kind: 'recipe',
+        id: r.id,
+        multiplier: 1,
+        name: r.name,
+        portionLabel: '1 Portion',
+        kcal: fullKcal,
+        p: Math.round(tot.p * 10) / 10,
+        c: Math.round(tot.c * 10) / 10,
+        f: Math.round(tot.f * 10) / 10,
+        rating,
+        eatenCount
+      });
+    } else if (!isProteinRescueMode) {
+      const halfKcal = Math.round(tot.kcal * 0.5);
+      if (halfKcal >= 45 && halfKcal <= maxAllowedKcal) {
+        rawCandidates.push({
+          kind: 'recipe',
+          id: r.id,
+          multiplier: 0.5,
+          name: r.name,
+          portionLabel: '½ Portion',
+          kcal: halfKcal,
+          p: Math.round(tot.p * 0.5 * 10) / 10,
+          c: Math.round(tot.c * 0.5 * 10) / 10,
+          f: Math.round(tot.f * 0.5 * 10) / 10,
+          rating,
+          eatenCount
+        });
+      }
+    }
+  });
+
+  ensureSnacksArray().forEach(s => {
+    const g = Math.max(1, Number(s.grams) || 50);
+    const factor = g / 100;
+    const kcal = Math.round((Number(s.kcal100) || 0) * factor);
+    if (kcal < 25 || kcal > maxAllowedKcal) return;
+    const amtLabel = typeof formatScannedAmountLabel === 'function'
+      ? formatScannedAmountLabel(g, s.unit === 'ml' ? 'ml' : 'g')
+      : `${g}g`;
+    rawCandidates.push({
+      kind: 'snack',
+      id: s.id,
+      multiplier: 1,
+      name: s.name,
+      portionLabel: amtLabel,
+      kcal,
+      p: Math.round((Number(s.p100) || 0) * factor * 10) / 10,
+      c: Math.round((Number(s.c100) || 0) * factor * 10) / 10,
+      f: Math.round((Number(s.f100) || 0) * factor * 10) / 10,
+      rating: 0,
+      eatenCount: 0
+    });
+  });
+
+  const scored = rawCandidates.map(cand => {
+    const proteinEnergyShare = cand.kcal > 0 ? (cand.p * 4) / cand.kcal : 0;
+    let score = 0;
+
+    if (isProteinRescueMode) {
+      // Fokus rein auf hohe Proteindichte bei wenig Kalorien
+      if (cand.p < 10) return null;
+      score = (cand.p * 2.2) + (proteinEnergyShare * 45) - (cand.kcal * 0.08);
+    } else {
+      const kcalRatio = cand.kcal / Math.max(1, remKcal);
+      // 1) Kalorien-Fit (bis 45 Punkte)
+      let kcalScore = 0;
+      if (cand.kcal <= remKcal) {
+        kcalScore = 45 * (0.35 + 0.65 * Math.min(1, kcalRatio));
+      } else {
+        const overRatio = (cand.kcal - remKcal) / Math.max(1, remKcal);
+        kcalScore = Math.max(5, 42 - overRatio * 180);
+      }
+
+      // 2) Protein- & Makro-Fit (bis 42 Punkte)
+      let macroScore = 0;
+      if (remP >= 10) {
+        const pCov = Math.min(cand.p, remP) / Math.max(1, remP);
+        const pDens = Math.min(1, proteinEnergyShare / 0.35);
+        macroScore = pCov * 28 + pDens * 14;
+      } else {
+        const cOk = cand.c <= remC + 15 ? 1 : 0.4;
+        const fOk = cand.f <= remF + 8 ? 1 : 0.4;
+        macroScore = (cOk * 14) + (fOk * 14);
+      }
+
+      // 3) Persönliche Relevanz (bis 13 Punkte)
+      const ratingPts = cand.rating > 0 ? (cand.rating / 5) * 5 : 1.5;
+      const freqPts = Math.min(4, cand.eatenCount * 0.7);
+      const contextPts = (remKcal >= 350 && cand.kind === 'recipe') || (remKcal < 300 && cand.kind === 'snack') ? 3 : 1;
+      const halfPenalty = cand.multiplier === 0.5 ? -2 : 0;
+
+      score = kcalScore + macroScore + ratingPts + freqPts + contextPts + halfPenalty;
+    }
+
+    const kcalAfter = remKcal - cand.kcal;
+    const pAfter = Math.max(0, Math.round((remP - cand.p) * 10) / 10);
+
+    let badge = cand.kind === 'snack' ? 'Snack' : (cand.multiplier === 0.5 ? '½ Portion' : 'Rezept');
+    if (remP >= 15 && cand.p >= 18 && proteinEnergyShare >= 0.24) {
+      badge = 'Protein-Boost';
+    } else if (!isProteinRescueMode && cand.kcal <= remKcal && cand.kcal >= remKcal * 0.72) {
+      badge = 'Punktlandung';
+    }
+
+    return {
+      ...cand,
+      score: Math.round(score * 10) / 10,
+      badge,
+      kcalAfter,
+      pAfter
+    };
+  }).filter(Boolean).sort((a, b) => b.score - a.score);
+
+  // Optionaler Kombi-Vorschlag (1 Rezept + 1 Snack) falls offenes Budget >= 380 kcal
+  let combo = null;
+  if (!isProteinRescueMode && remKcal >= 380) {
+    const topRecipes = scored.filter(m => m.kind === 'recipe' && m.kcal < remKcal * 0.85).slice(0, 4);
+    const topSnacks = scored.filter(m => m.kind === 'snack' && m.kcal <= remKcal * 0.6).slice(0, 5);
+    const bestSingleScore = scored[0] ? scored[0].score : 0;
+    let bestCombo = null;
+    topRecipes.forEach(rec => {
+      topSnacks.forEach(sn => {
+        const sumKcal = rec.kcal + sn.kcal;
+        const sumP = Math.round((rec.p + sn.p) * 10) / 10;
+        const sumC = Math.round((rec.c + sn.c) * 10) / 10;
+        const sumF = Math.round((rec.f + sn.f) * 10) / 10;
+        if (sumKcal > remKcal * 1.05 || sumKcal < remKcal * 0.72) return;
+        const kcalFit = sumKcal <= remKcal ? (sumKcal / remKcal) * 45 : Math.max(10, 42 - ((sumKcal - remKcal) / remKcal) * 180);
+        const pCov = remP >= 10 ? (Math.min(sumP, remP) / Math.max(1, remP)) * 35 : 18;
+        const cScore = kcalFit + pCov + 6;
+        if (cScore > bestSingleScore + 3 && (!bestCombo || cScore > bestCombo.score)) {
+          bestCombo = {
+            recipe: rec,
+            snack: sn,
+            kcal: sumKcal,
+            p: sumP,
+            c: sumC,
+            f: sumF,
+            kcalAfter: remKcal - sumKcal,
+            pAfter: Math.max(0, Math.round((remP - sumP) * 10) / 10),
+            score: Math.round(cScore * 10) / 10
+          };
+        }
+      });
+    });
+    combo = bestCombo;
+  }
+
+  return {
+    dateStr: targetDate,
+    targetKcal,
+    targetP,
+    eatenKcal,
+    eatenP,
+    remKcal,
+    overKcal,
+    remP,
+    remC,
+    remF,
+    isProteinRescueMode,
+    matches: scored,
+    combo
+  };
+}
+
+function setRestbudgetMatcherFilter(filter) {
+  restbudgetMatcherFilter = ['all', 'recipe', 'snack'].includes(filter) ? filter : 'all';
+  openRestbudgetMatcherModal();
+}
+
+function logRestbudgetMatch(kind, id, multiplier = 1) {
+  if (kind === 'recipe') {
+    logRecipeToDay(id, Number(multiplier) || 1);
+  } else if (kind === 'snack') {
+    logSnackToDay(id);
+    closeModal();
+  }
+}
+
+function logRestbudgetCombo(recipeId, multiplier, snackId) {
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  const snack = ensureSnacksArray().find(s => s.id === snackId);
+  if (!rec && !snack) return;
+  const log = ensureDayLog(state.selectedDate);
+  const now = Date.now();
+  const mult = Number(multiplier) || 1;
+  if (rec) {
+    const tot = calcRecipeTotals(rec);
+    const prevCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(rec) : (Number(rec.eatenCount) || 0);
+    log.entries.push({
+      id: 'ent_' + now + '_r',
+      recipeId: rec.id,
+      name: mult === 1 ? rec.name : `${rec.name} (${mult}x)`,
+      kcal: Math.round(tot.kcal * mult),
+      p: Math.round(tot.p * mult * 10) / 10,
+      c: Math.round(tot.c * mult * 10) / 10,
+      f: Math.round(tot.f * mult * 10) / 10
+    });
+    rec.eatenCount = prevCount + 1;
+  }
+  if (snack) {
+    const g = Math.max(1, Number(snack.grams) || 50);
+    const factor = g / 100;
+    const amtLabel = typeof formatScannedAmountLabel === 'function'
+      ? formatScannedAmountLabel(g, snack.unit === 'ml' ? 'ml' : 'g')
+      : `${g}g`;
+    log.entries.push({
+      id: 'ent_' + now + '_s',
+      name: `${snack.name} (${amtLabel})`,
+      kcal: Math.round((Number(snack.kcal100) || 0) * factor),
+      p: Math.round((Number(snack.p100) || 0) * factor * 10) / 10,
+      c: Math.round((Number(snack.c100) || 0) * factor * 10) / 10,
+      f: Math.round((Number(snack.f100) || 0) * factor * 10) / 10
+    });
+  }
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast('✓ Kombi-Vorschlag in die Tagesbilanz übernommen');
+  }
+}
+
+function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
+  const res = computeRestbudgetMatches(dateStr);
+  const filtered = res.matches.filter(m => restbudgetMatcherFilter === 'all' || m.kind === restbudgetMatcherFilter);
+  const topList = filtered.slice(0, 5);
+
+  const filterBtnsHtml = `
+    <div class="grid grid-cols-3 gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+      ${[
+        { id: 'all', label: `Alle (${res.matches.length})` },
+        { id: 'recipe', label: `Rezepte (${res.matches.filter(m => m.kind === 'recipe').length})` },
+        { id: 'snack', label: `Snacks (${res.matches.filter(m => m.kind === 'snack').length})` }
+      ].map(f => `
+        <button type="button" onclick="setRestbudgetMatcherFilter('${f.id}')"
+          class="py-1.5 rounded-lg text-[11px] font-semibold transition ${
+            restbudgetMatcherFilter === f.id
+              ? 'bg-emerald-500 text-zinc-950'
+              : 'text-zinc-400 hover:text-white'
+          }">${f.label}</button>
+      `).join('')}
+    </div>
+  `;
+
+  const badgeStyle = (badge) => {
+    if (badge === 'Protein-Boost') return 'bg-sky-500/15 border-sky-500/35 text-sky-300';
+    if (badge === 'Punktlandung') return 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
+    return 'bg-zinc-800 border-zinc-700 text-zinc-300';
+  };
+
+  const renderMatchCard = (m, idx) => {
+    const isTop = idx === 0 && restbudgetMatcherFilter === 'all';
+    const afterText = res.isProteinRescueMode
+      ? `Danach noch ${Math.round(m.pAfter)}g Protein offen`
+      : (m.kcalAfter >= 0
+        ? `Danach noch ${m.kcalAfter.toLocaleString('de-DE')} kcal · ${Math.round(m.pAfter)}g P offen`
+        : `+${Math.abs(m.kcalAfter).toLocaleString('de-DE')} kcal über Ziel · ${Math.round(m.pAfter)}g P offen`);
+
+    const titleEl = m.kind === 'recipe'
+      ? `<button type="button" onclick="openRecipeDetail('${escapeHtmlAttr(m.id)}')" class="text-left text-xs font-semibold text-white hover:text-emerald-300 transition truncate block max-w-full">${escapeHtmlAttr(m.name)}</button>`
+      : `<div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(m.name)}</div>`;
+
+    return `
+      <div class="rounded-2xl border ${isTop ? 'border-emerald-500/45 bg-emerald-500/[0.06]' : 'border-border bg-zinc-900/75'} p-3 flex items-center justify-between gap-3">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${isTop ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500 text-zinc-950 text-[10px] font-bold">Top</span>` : ''}
+            <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${badgeStyle(m.badge)}">${m.badge}</span>
+            <span class="text-[10px] text-zinc-500">${escapeHtmlAttr(m.portionLabel)}</span>
+          </div>
+          ${titleEl}
+          <div class="text-[11px] text-zinc-300">
+            <span class="font-semibold text-emerald-400">+${m.kcal} kcal</span>
+            <span class="text-zinc-500"> · </span>
+            <span class="text-sky-400 font-medium">${Math.round(m.p)}g P</span>
+            <span class="text-zinc-500"> · ${Math.round(m.c)}g C · ${Math.round(m.f)}g F</span>
+          </div>
+          <div class="text-[10px] ${m.kcalAfter < 0 && !res.isProteinRescueMode ? 'text-amber-400' : 'text-zinc-500'}">
+            ${afterText}
+          </div>
+        </div>
+        <button type="button" onclick="logRestbudgetMatch('${m.kind}', '${escapeHtmlAttr(m.id)}', ${m.multiplier})"
+          class="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+          + Loggen
+        </button>
+      </div>
+    `;
+  };
+
+  const comboHtml = (res.combo && restbudgetMatcherFilter === 'all') ? `
+    <div class="rounded-2xl border border-sky-500/35 bg-sky-500/[0.06] p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5">
+            <span class="px-1.5 py-0.5 rounded-md bg-sky-500/20 border border-sky-500/40 text-sky-300 text-[10px] font-semibold">Kombi-Tipp</span>
+            <span class="text-[10px] text-zinc-400">Rezept + Snack</span>
+          </div>
+          <div class="text-xs font-semibold text-white mt-1 truncate">
+            ${escapeHtmlAttr(res.combo.recipe.name)}${res.combo.recipe.multiplier === 0.5 ? ' (½)' : ''} + ${escapeHtmlAttr(res.combo.snack.name)}
+          </div>
+          <div class="text-[11px] text-zinc-300 mt-0.5">
+            <span class="font-semibold text-emerald-400">+${res.combo.kcal} kcal</span>
+            <span class="text-zinc-500"> · </span>
+            <span class="text-sky-400 font-medium">${Math.round(res.combo.p)}g P</span>
+            <span class="text-zinc-500"> · danach ${res.combo.kcalAfter >= 0 ? `${res.combo.kcalAfter} kcal offen` : `+${Math.abs(res.combo.kcalAfter)} kcal`}</span>
+          </div>
+        </div>
+        <button type="button" onclick="logRestbudgetCombo('${escapeHtmlAttr(res.combo.recipe.id)}', ${res.combo.recipe.multiplier}, '${escapeHtmlAttr(res.combo.snack.id)}')"
+          class="shrink-0 px-3 py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-semibold transition">
+          + Kombi
+        </button>
+      </div>
+    </div>
+  ` : '';
+
+  let bodyHtml = '';
+  if (res.remKcal <= 35 && !res.isProteinRescueMode) {
+    bodyHtml = `
+      <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center space-y-1.5">
+        <div class="text-sm font-semibold text-emerald-300">
+          ${res.overKcal > 0 ? `Tagesbedarf um +${res.overKcal.toLocaleString('de-DE')} kcal überschritten` : '✓ Tagesbudget bereits optimal erreicht'}
+        </div>
+        <p class="text-[11px] text-zinc-400">
+          Dein Protein- und Kalorienbudget für ${formatDisplayDate(res.dateStr)} ist gut gedeckt.
+        </p>
+      </div>
+    `;
+  } else if (topList.length === 0) {
+    bodyHtml = `
+      <div class="rounded-2xl border border-border bg-zinc-900/60 p-4 text-center space-y-2.5">
+        <div class="text-xs font-semibold text-zinc-200">
+          Keine passenden ${restbudgetMatcherFilter === 'recipe' ? 'Rezepte' : (restbudgetMatcherFilter === 'snack' ? 'Snacks' : 'Rezepte oder Snacks')} für ${res.remKcal.toLocaleString('de-DE')} kcal gefunden.
+        </div>
+        <p class="text-[11px] text-zinc-500">
+          Lege im Food-Tab ein schnelles Rezept oder einen Snack an — dann schlägt dir der Matcher sie hier direkt offline vor.
+        </p>
+        <div class="flex justify-center gap-2 pt-1">
+          <button type="button" onclick="closeModal(); openQuickLogModal();" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+            + Mahlzeit loggen
+          </button>
+          <button type="button" onclick="closeModal(); switchTab('food');" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zum Food-Tab
+          </button>
+        </div>
+      </div>
+    `;
+  } else {
+    bodyHtml = `
+      ${res.isProteinRescueMode ? `
+        <div class="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3 py-2 text-[11px] text-sky-300">
+          Kalorienziel erreicht, aber noch <strong>${Math.round(res.remP)}g Protein</strong> offen — hier sind deine leichtesten Protein-Optionen:
+        </div>
+      ` : ''}
+      ${comboHtml}
+      <div class="space-y-2">
+        ${topList.map((m, i) => renderMatchCard(m, i)).join('')}
+      </div>
+    `;
+  }
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Restbudget-Matcher</h3>
+          <p class="text-[11px] text-zinc-400">Passende Rezepte & Snacks für ${formatDisplayDate(res.dateStr)} · 100 % offline</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <!-- Offenes Tagesbudget -->
+      <div class="grid grid-cols-4 gap-1.5">
+        <div class="rounded-xl bg-zinc-900/90 border border-border px-2 py-2 text-center">
+          <div class="text-[10px] text-zinc-500">${res.overKcal > 0 ? 'Drüber' : 'Offen'}</div>
+          <div class="text-xs font-bold ${res.overKcal > 0 ? 'text-rose-400' : 'text-emerald-400'} mt-0.5">
+            ${res.overKcal > 0 ? `+${res.overKcal}` : res.remKcal} kcal
+          </div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/90 border border-border px-2 py-2 text-center">
+          <div class="text-[10px] text-zinc-500">Protein</div>
+          <div class="text-xs font-bold text-sky-400 mt-0.5">${Math.round(res.remP)}g</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/90 border border-border px-2 py-2 text-center">
+          <div class="text-[10px] text-zinc-500">Carbs</div>
+          <div class="text-xs font-bold text-amber-400 mt-0.5">${Math.round(res.remC)}g</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/90 border border-border px-2 py-2 text-center">
+          <div class="text-[10px] text-zinc-500">Fett</div>
+          <div class="text-xs font-bold text-rose-400 mt-0.5">${Math.round(res.remF)}g</div>
+        </div>
+      </div>
+
+      ${(res.remKcal > 35 || res.isProteinRescueMode) ? filterBtnsHtml : ''}
+      ${bodyHtml}
+    </div>
+  `);
+}
+
 function saveDayEntryAsRecipe(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const entry = log.entries.find(e => e.id === entryId);
@@ -4822,10 +5271,10 @@ function renderDashboard() {
   const normalFillPct = isOverKcal ? goalMarkerPct : totalFillPct;
   const overFillPct = isOverKcal ? Math.max(2, totalFillPct - goalMarkerPct) : 0;
   const kcalStatusBadge = isOverKcal
-    ? `<span class="px-2 py-0.5 rounded-lg bg-rose-500/15 border border-rose-500/40 text-rose-400 text-[11px] font-semibold">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</span>`
+    ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Restbudget-Status & leichte Protein-Tipps anzeigen" class="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 text-[11px] font-semibold transition">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</button>`
     : (kcalDiff === 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold">✓ Bedarf erreicht</span>`
-      : `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-[11px] font-semibold">${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span>`);
+      ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
+      : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`);
 
   const pBarPct = Math.min(100, Math.round((totals.p / Math.max(1, state.proteinGoal || 150)) * 100));
   const cBarPct = Math.min(100, Math.round((totals.c / Math.max(1, state.carbsGoal || 250)) * 100));
