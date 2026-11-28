@@ -6550,11 +6550,7 @@ function renderRecipesTab() {
             <input id="builder-search-input" type="search" name="ff_ingredient_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Zutat eintippen (z. B. rote Zwiebeln, Olivenöl, Tofu…)"
               oninput="renderFoodSuggestions('builder', this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); runBuilderSearch();}"
-              class="w-full min-w-0 pl-10 pr-12 py-3.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
-            <button type="button" onclick="runBuilderSearch()" title="Jetzt suchen" aria-label="Jetzt suchen"
-              class="absolute right-2 px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-              ↵
-            </button>
+              class="w-full min-w-0 pl-10 pr-3.5 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
           </div>
           <div id="builder-search-suggestions" class="flex flex-wrap gap-1.5"></div>
           <div id="builder-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
@@ -6920,11 +6916,7 @@ function renderSnacksSection() {
           <input id="snack-search-input" type="search" name="ff_snack_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Snack eintippen (z. B. Snickers, Proteinriegel, Apfel…)"
             oninput="renderFoodSuggestions('snack', this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault(); runSnackSearch();}"
-            class="w-full min-w-0 pl-10 pr-12 py-3.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400 transition" />
-          <button type="button" onclick="runSnackSearch()" title="Jetzt suchen" aria-label="Jetzt suchen"
-            class="absolute right-2 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-            ↵
-          </button>
+            class="w-full min-w-0 pl-10 pr-3.5 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
         </div>
         <div id="snack-search-suggestions" class="flex flex-wrap gap-1.5"></div>
         <div id="snack-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
