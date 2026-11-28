@@ -1192,6 +1192,280 @@ function selectProgressExerciseFromKpi(exName) {
   }, 40);
 }
 
+// ---------- TRAININGS-WOCHENZIEL & STREAK ----------
+function getSportWeeklyGoal() {
+  return Math.max(1, Math.min(7, Math.round(Number(state.sportWeeklyGoal) || 3)));
+}
+
+function setSportWeeklyGoal(target) {
+  const clean = Math.max(1, Math.min(7, Math.round(Number(target) || 3)));
+  state.sportWeeklyGoal = clean;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Trainings-Wochenziel auf ${clean}× pro Woche gesetzt`);
+  }
+}
+
+function getIsoMondayDate(dateObj) {
+  const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const day = d.getDay(); // 0=So..6=Sa
+  const diff = day === 0 ? -6 : (1 - day);
+  d.setDate(d.getDate() + diff);
+  return d;
+}
+
+function computeSportWeeklyGoalStats(referenceDateStr) {
+  const goal = getSportWeeklyGoal();
+  const refStr = referenceDateStr || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
+  const refParts = refStr.split('-').map(Number);
+  const refDate = new Date(refParts[0], (refParts[1] || 1) - 1, refParts[2] || 1);
+  const curMonday = getIsoMondayDate(refDate);
+
+  // Pro Datum zählen: Gym-Workouts (state.workouts) + Sport-Habits (state.logs[d].sportDone) ohne Doppelzählung am selben Tag
+  const workoutsByDate = {};
+  getWorkouts().forEach(w => {
+    if (!w || !w.date) return;
+    workoutsByDate[w.date] = (workoutsByDate[w.date] || 0) + 1;
+  });
+  Object.entries(state.logs || {}).forEach(([dateStr, log]) => {
+    if (!dateStr || !log || !Array.isArray(log.sportDone) || log.sportDone.length === 0) return;
+    if (!workoutsByDate[dateStr]) workoutsByDate[dateStr] = 1;
+  });
+
+  // Nach Kalenderwoche (Montags-Datum YYYY-MM-DD) gruppieren
+  const weekCounts = {};
+  let earliestMondayMs = curMonday.getTime();
+  Object.entries(workoutsByDate).forEach(([dateStr, cnt]) => {
+    const p = dateStr.split('-').map(Number);
+    if (!p[0] || !p[1] || !p[2]) return;
+    const d = new Date(p[0], p[1] - 1, p[2]);
+    const mon = getIsoMondayDate(d);
+    const monStr = formatDateStr(mon);
+    weekCounts[monStr] = (weekCounts[monStr] || 0) + cnt;
+    if (mon.getTime() < earliestMondayMs) earliestMondayMs = mon.getTime();
+  });
+
+  // Aktuelle Woche (Mo..So)
+  const dayNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const weekDays = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(curMonday);
+    d.setDate(curMonday.getDate() + i);
+    const dateStr = formatDateStr(d);
+    weekDays.push({
+      dateStr,
+      shortDay: dayNames[i],
+      count: workoutsByDate[dateStr] || 0,
+      trained: (workoutsByDate[dateStr] || 0) > 0,
+      isToday: dateStr === refStr,
+      isFuture: dateStr > refStr
+    });
+  }
+
+  const curMonStr = formatDateStr(curMonday);
+  const doneThisWeek = weekCounts[curMonStr] || 0;
+  const remaining = Math.max(0, goal - doneThisWeek);
+  const goalReached = doneThisWeek >= goal;
+  const pct = Math.min(100, Math.round((doneThisWeek / goal) * 100));
+
+  // Aktuelle Wochen-Streak:
+  // Wenn aktuelle Woche bereits >= Ziel -> zählt mit + aufeinanderfolgende Vorwochen.
+  // Wenn aktuelle Woche noch läuft -> zählt abgeschlossene Vorwochen ab letzter Woche (bricht unter der Woche nicht vorzeitig ab).
+  let currentStreak = 0;
+  const startOffset = goalReached ? 0 : 1;
+  for (let w = startOffset; w < 260; w++) {
+    const mon = new Date(curMonday);
+    mon.setDate(curMonday.getDate() - w * 7);
+    const key = formatDateStr(mon);
+    if ((weekCounts[key] || 0) >= goal) {
+      currentStreak++;
+    } else {
+      break;
+    }
+  }
+
+  // Längste Streak (Rekord) über gesamte Historie berechnen
+  let bestStreak = currentStreak;
+  let running = 0;
+  const totalWeeksSpan = Math.min(260, Math.max(1, Math.round((curMonday.getTime() - earliestMondayMs) / (7 * 86400 * 1000)) + 1));
+  for (let w = totalWeeksSpan - 1; w >= 0; w--) {
+    const mon = new Date(curMonday);
+    mon.setDate(curMonday.getDate() - w * 7);
+    const key = formatDateStr(mon);
+    if ((weekCounts[key] || 0) >= goal) {
+      running++;
+      if (running > bestStreak) bestStreak = running;
+    } else {
+      running = 0;
+    }
+  }
+
+  // Letzte 6 Wochen für die kompakte Historie im Ziel-Modal
+  const recentWeeks = [];
+  for (let w = 5; w >= 0; w--) {
+    const mon = new Date(curMonday);
+    mon.setDate(curMonday.getDate() - w * 7);
+    const sun = new Date(mon);
+    sun.setDate(mon.getDate() + 6);
+    const key = formatDateStr(mon);
+    const done = weekCounts[key] || 0;
+    const ddM = String(mon.getDate()).padStart(2, '0');
+    const mmM = String(mon.getMonth() + 1).padStart(2, '0');
+    recentWeeks.push({
+      mondayStr: key,
+      label: w === 0 ? 'Aktuell' : `${ddM}.${mmM}.`,
+      done,
+      goal,
+      met: done >= goal,
+      isCurrent: w === 0
+    });
+  }
+
+  return {
+    goal,
+    doneThisWeek,
+    remaining,
+    goalReached,
+    pct,
+    weekDays,
+    currentStreak,
+    bestStreak,
+    recentWeeks
+  };
+}
+
+function openSportWeeklyGoalModal() {
+  const stats = computeSportWeeklyGoalStats();
+  const presets = [1, 2, 3, 4, 5, 6, 7];
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Trainings-Wochenziel</h3>
+          <p class="text-[11px] text-zinc-400">Kalenderwoche Mo–So · Basis für deine Wochen-Streak</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="space-y-2">
+        <div class="text-xs font-medium text-zinc-300">Einheiten pro Woche</div>
+        <div class="grid grid-cols-7 gap-1.5">
+          ${presets.map(n => `
+            <button type="button" onclick="setSportWeeklyGoal(${n})"
+              class="py-2.5 rounded-xl text-xs font-bold border transition ${
+                stats.goal === n
+                  ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+              }">${n}×</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/80 border border-border p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between text-xs">
+          <span class="font-semibold text-white">Letzte 6 Wochen</span>
+          <span class="text-zinc-400">Streak: <strong class="text-emerald-400">${stats.currentStreak} Wo.</strong> · Rekord: <strong class="text-zinc-200">${stats.bestStreak} Wo.</strong></span>
+        </div>
+        <div class="grid grid-cols-6 gap-1.5">
+          ${stats.recentWeeks.map(w => {
+            const fillPct = Math.min(100, Math.round((w.done / Math.max(1, w.goal)) * 100));
+            return `
+              <div class="flex flex-col items-center gap-1.5 rounded-xl bg-zinc-950/70 border ${w.isCurrent ? 'border-emerald-500/40' : 'border-border'} py-2 px-1">
+                <div class="w-full h-10 flex items-end justify-center px-1.5">
+                  <div class="w-full rounded-md transition-all ${w.met ? 'bg-emerald-400' : (w.done > 0 ? 'bg-sky-400/75' : 'bg-zinc-800')}"
+                    style="height:${Math.max(14, fillPct)}%"></div>
+                </div>
+                <div class="text-[11px] font-bold ${w.met ? 'text-emerald-400' : 'text-zinc-200'}">${w.done}/${w.goal}</div>
+                <div class="text-[9px] text-zinc-500 truncate max-w-full">${w.label}</div>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    </div>
+  `);
+}
+
+function renderSportWeeklyGoalCard() {
+  const s = computeSportWeeklyGoalStats();
+  const radius = 24;
+  const circ = 2 * Math.PI * radius;
+  const dashOffset = circ * (1 - s.pct / 100);
+  const ringStroke = s.goalReached ? '#34d399' : '#38bdf8';
+
+  const headline = s.goalReached
+    ? (s.doneThisWeek > s.goal ? `Wochenziel übertroffen (+${s.doneThisWeek - s.goal})` : 'Wochenziel erreicht')
+    : (s.remaining === 1 ? 'Noch 1 Einheit bis zum Ziel' : `Noch ${s.remaining} Einheiten bis zum Ziel`);
+
+  const streakLabel = s.currentStreak > 0
+    ? `${s.currentStreak} ${s.currentStreak === 1 ? 'Woche' : 'Wochen'} Streak`
+    : 'Streak startet bei Ziel';
+
+  return `
+    <section class="bg-card border ${s.goalReached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
+      <div class="flex items-center gap-3.5">
+        <!-- Ruhiger Wochen-Ring -->
+        <button type="button" onclick="openSportWeeklyGoalModal()" title="Wochenziel anpassen"
+          class="relative w-16 h-16 shrink-0 flex items-center justify-center group">
+          <svg class="w-16 h-16 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
+            <circle cx="30" cy="30" r="${radius}" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800" />
+            <circle cx="30" cy="30" r="${radius}" fill="none" stroke="${ringStroke}" stroke-width="5" stroke-linecap="round"
+              stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}" />
+          </svg>
+          <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
+            <span class="text-sm font-bold ${s.goalReached ? 'text-emerald-400' : 'text-white'} tabular-nums">${s.doneThisWeek}/${s.goal}</span>
+          </div>
+        </button>
+
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Wochenziel</span>
+            <button type="button" onclick="openSportWeeklyGoalModal()"
+              class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 hover:text-white transition">
+              ${s.goal}× / Wo ›
+            </button>
+          </div>
+          <div class="text-sm font-semibold ${s.goalReached ? 'text-emerald-400' : 'text-white'} truncate">
+            ${headline}
+          </div>
+          <div class="flex items-center gap-2 flex-wrap pt-0.5">
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${
+              s.currentStreak > 0
+                ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+                : 'bg-zinc-900 border-border text-zinc-400'
+            }">
+              ${typeof uiIcon === 'function' ? uiIcon('flame', 'w-3 h-3 shrink-0') : ''}
+              <span>${streakLabel}</span>
+            </span>
+            ${s.bestStreak > 0 ? `<span class="text-[10px] text-zinc-500">Rekord: ${s.bestStreak} ${s.bestStreak === 1 ? 'Wo.' : 'Wo.'}</span>` : ''}
+          </div>
+        </div>
+      </div>
+
+      <!-- Mo–So Wochenleiste -->
+      <div class="grid grid-cols-7 gap-1">
+        ${s.weekDays.map(d => `
+          <div class="flex flex-col items-center gap-1 py-1.5 rounded-xl border ${
+            d.trained
+              ? 'bg-emerald-500/15 border-emerald-500/35'
+              : (d.isToday ? 'bg-zinc-900 border-zinc-600' : 'bg-zinc-900/45 border-transparent')
+          }">
+            <span class="text-[10px] font-medium ${
+              d.trained ? 'text-emerald-300' : (d.isToday ? 'text-white' : 'text-zinc-500')
+            }">${d.shortDay}</span>
+            <span class="w-1.5 h-1.5 rounded-full ${
+              d.trained ? 'bg-emerald-400' : (d.isFuture ? 'bg-zinc-800' : 'bg-zinc-700')
+            }"></span>
+          </div>
+        `).join('')}
+      </div>
+    </section>
+  `;
+}
+
 function renderPerformanceKpis() {
   const pinned = getPinnedExercises();
   const cards = pinned.map(getExerciseKpiStats);
@@ -1401,6 +1675,8 @@ function renderSportTab() {
         </div>
       ` : ''}
     </section>
+
+    ${renderSportWeeklyGoalCard()}
 
     ${renderPerformanceKpis()}
 

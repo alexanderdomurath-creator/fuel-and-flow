@@ -784,6 +784,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
+    sportWeeklyGoal: 3,
     foodTabConfig: { showPlan: false },
     reminderConfig: {
       enabled: false,
@@ -836,6 +837,7 @@ let state = (() => {
         parsed.shoppingHistory = Array.isArray(parsed.shoppingHistory) ? parsed.shoppingHistory : [];
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
+        parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
         parsed.foodTabConfig = (parsed.foodTabConfig && typeof parsed.foodTabConfig === 'object')
           ? { showPlan: parsed.foodTabConfig.showPlan === true }
           : { showPlan: false };
@@ -971,6 +973,7 @@ function normalizeLoadedState(obj) {
   obj.shoppingHistory = Array.isArray(obj.shoppingHistory) ? obj.shoppingHistory : [];
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
+  obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
   obj.foodTabConfig = (obj.foodTabConfig && typeof obj.foodTabConfig === 'object')
     ? { showPlan: obj.foodTabConfig.showPlan === true }
     : { showPlan: false };
