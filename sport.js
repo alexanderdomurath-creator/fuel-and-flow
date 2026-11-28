@@ -2194,6 +2194,16 @@ function sportReorderExercise(fromIndex, toIndex) {
   render();
 }
 
+function scrollToWorkoutExercise(idx) {
+  const el = typeof document !== 'undefined' ? document.getElementById(`sport-ex-card-${idx}`) : null;
+  if (!el) return;
+  el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+  el.classList.add('ring-2', 'ring-emerald-400');
+  setTimeout(() => {
+    try { el.classList.remove('ring-2', 'ring-emerald-400'); } catch (e) {}
+  }, 1100);
+}
+
 let sportDragState = null;
 
 function startSportExerciseDrag(event, fromIndex) {
@@ -2612,7 +2622,7 @@ function renderLiveWorkoutView() {
           const timed = Boolean(ex.timed);
           const safeExName = String(ex.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
           return `
-          <section data-sport-ex-idx="${i}" class="sport-ex-card bg-card border border-border rounded-3xl p-3.5 space-y-2.5 transition-colors">
+          <section id="sport-ex-card-${i}" data-sport-ex-idx="${i}" class="sport-ex-card bg-card border border-border rounded-3xl p-3.5 space-y-2.5 transition-colors">
             <div class="flex items-center justify-between gap-1.5">
               <button type="button" onclick="openExerciseDetail('${safeExName}')" title="Übungs-Detailseite öffnen"
                 class="min-w-0 flex items-center gap-2 flex-1 text-left group">
@@ -2794,6 +2804,42 @@ function renderLiveWorkoutView() {
       <div class="flex gap-1.5">
         ${typeBtn('strength', '🏋️', 'Kraft')}${typeBtn('cardio', '🏃', 'Ausdauer')}${typeBtn('other', '⚡', 'Sonstiges')}
       </div>
+
+      ${d.type === 'strength' && (d.exercises || []).length > 0 ? (() => {
+        const doneExCount = d.exercises.filter(ex => (ex.sets || []).length > 0 && (ex.sets || []).every(s => s.done)).length;
+        return `
+          <div id="sport-workout-overview" class="pt-2.5 border-t border-border space-y-2">
+            <div class="flex items-center justify-between gap-2 text-[11px]">
+              <span class="font-semibold text-zinc-200">Übungen im Training (${d.exercises.length})</span>
+              <span class="text-[10px] text-zinc-400">${doneExCount}/${d.exercises.length} fertig · Antippen zum Springen</span>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              ${d.exercises.map((ex, i) => {
+                const sets = ex.sets || [];
+                const exDone = sets.filter(s => s.done).length;
+                const allDone = sets.length > 0 && exDone === sets.length;
+                const partial = exDone > 0 && !allDone;
+                const catInfo = muscleGroupInfo(ex.category);
+                return `
+                  <button type="button" onclick="scrollToWorkoutExercise(${i})"
+                    class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition max-w-full ${
+                      allDone
+                        ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                        : (partial
+                          ? 'bg-sky-500/15 border-sky-500/40 text-sky-200'
+                          : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200')
+                    }">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
+                    <span class="text-zinc-500 font-semibold">${i + 1}.</span>
+                    <span class="truncate max-w-[140px]">${sportEsc(ex.name || 'Übung')}</span>
+                    <span class="text-[10px] shrink-0 ${allDone ? 'text-emerald-400 font-bold' : 'text-zinc-400'}">${allDone ? '✓' : `${exDone}/${sets.length}`}</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        `;
+      })() : ''}
     </section>
 
     ${body}
@@ -3667,16 +3713,14 @@ function openExerciseDetail(rawName) {
   if (!clean) return;
   viewingExerciseName = clean;
   if (typeof currentTab !== 'undefined') currentTab = 'sport';
-  if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
-    try {
-      const nextState = { ffView: 'exerciseDetail', exerciseName: clean };
-      if (!exerciseDetailHistoryPushed) {
-        window.history.pushState(nextState, '', window.location ? window.location.href : undefined);
-        exerciseDetailHistoryPushed = true;
-      } else if (typeof window.history.replaceState === 'function') {
-        window.history.replaceState(nextState, '', window.location ? window.location.href : undefined);
-      }
-    } catch (e) {}
+  const nextState = { ffView: 'exerciseDetail', exerciseName: clean };
+  if (typeof persistActiveViewState === 'function') {
+    if (!exerciseDetailHistoryPushed) {
+      persistActiveViewState('push', nextState);
+      exerciseDetailHistoryPushed = true;
+    } else {
+      persistActiveViewState('replace', nextState);
+    }
   }
   render();
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -3688,6 +3732,9 @@ function closeExerciseDetail(fromPopState = false) {
   const hadHist = exerciseDetailHistoryPushed;
   viewingExerciseName = null;
   exerciseDetailHistoryPushed = false;
+  if (typeof persistActiveViewState === 'function') {
+    persistActiveViewState('replace');
+  }
   render();
   if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
     try {
@@ -4063,6 +4110,12 @@ function renderExerciseDetailPage(rawName) {
 
   const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(meta.name + ' Technik Ausführung')}`;
   const imgUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(meta.name + ' Übung Muskeln')}`;
+  const exSections = [
+    { id: 'ex-sec-focus', label: 'Muskelfokus' },
+    { id: 'ex-sec-progress', label: 'Leistung' },
+    { id: 'ex-sec-notes', label: `Notizen & Fotos${meta.photos.length ? ` (${meta.photos.length})` : ''}` },
+    ...(sessions.length > 0 ? [{ id: 'ex-sec-history', label: `Verlauf (${sessions.length})` }] : [])
+  ];
 
   return `
     <div class="space-y-4">
@@ -4088,8 +4141,11 @@ function renderExerciseDetailPage(rawName) {
         </div>
       </div>
 
-      <!-- Kopfkarte + Muskelfokus-Abbildung -->
-      <section class="bg-card border border-border rounded-3xl p-4 space-y-4">
+      <!-- Fiori-artige Section-Ankerleiste -->
+      ${typeof renderFioriAnchorBar === 'function' ? renderFioriAnchorBar('exercise-detail-anchor-bar', exSections) : ''}
+
+      <!-- Section 1: Kopfkarte + Muskelfokus-Abbildung -->
+      <section id="ex-sec-focus" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-4">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-2">
@@ -4149,8 +4205,8 @@ function renderExerciseDetailPage(rawName) {
         </div>
       </section>
 
-      <!-- Leistungs-KPIs & Fortschrittskurve -->
-      <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <!-- Section 2: Leistungs-KPIs & Fortschrittskurve -->
+      <section id="ex-sec-progress" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-3">
         <h3 class="text-sm font-semibold text-white">Bestleistungen &amp; Fortschritt</h3>
         <div class="grid grid-cols-4 gap-2 text-center">
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
@@ -4177,8 +4233,8 @@ function renderExerciseDetailPage(rawName) {
         ${chartHtml || '<p class="text-xs text-zinc-500 text-center py-2">Noch keine Sätze für diese Übung erfasst.</p>'}
       </section>
 
-      <!-- Technik-Notizen & Eigene Fotos -->
-      <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <!-- Section 3: Technik-Notizen & Eigene Fotos -->
+      <section id="ex-sec-notes" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-3">
         <h3 class="text-sm font-semibold text-white">Notizen &amp; eigene Fotos</h3>
         <textarea rows="2" placeholder="Sitzhöhe, Griffbreite, Technik-Hinweise…"
           onchange="saveExerciseNotes('${safeName}', this.value)"
@@ -4223,9 +4279,9 @@ function renderExerciseDetailPage(rawName) {
         </div>
       </section>
 
-      <!-- Letzte Einheiten dieser Übung -->
+      <!-- Section 4: Letzte Einheiten dieser Übung -->
       ${sessions.length > 0 ? `
-        <section class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+        <section id="ex-sec-history" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
           <h3 class="text-sm font-semibold text-white">Verlauf (${sessions.length})</h3>
           <div class="space-y-1.5">
             ${sessions.slice(0, 15).map(s => `
@@ -4241,4 +4297,13 @@ function renderExerciseDetailPage(rawName) {
       ` : ''}
     </div>
   `;
+}
+
+// Wiederherstellung der Sport-/Übungs-Detailansicht nach einem Pull-to-Refresh-Reload
+if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || (typeof currentTab !== 'undefined' && currentTab === 'sport'))) {
+  if (window.__pendingViewingExerciseName) {
+    viewingExerciseName = window.__pendingViewingExerciseName;
+    delete window.__pendingViewingExerciseName;
+  }
+  if (typeof render === 'function') render();
 }

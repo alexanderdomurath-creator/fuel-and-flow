@@ -1153,6 +1153,84 @@ function selectDateFromCalorieChart(dateStr) {
   render();
 }
 
+const VIEW_STATE_KEY = 'fuel_and_flow_view_state';
+
+function getCurrentRouteHash() {
+  if (viewingRecipeId) return `#food/recipe/${encodeURIComponent(viewingRecipeId)}`;
+  if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
+    return `#sport/exercise/${encodeURIComponent(viewingExerciseName)}`;
+  }
+  return `#${currentTab || 'dashboard'}`;
+}
+
+function persistActiveViewState(historyMode = 'replace', historyStateObj = null) {
+  const payload = {
+    tab: currentTab || 'dashboard',
+    recipeId: viewingRecipeId || null,
+    exerciseName: (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) ? viewingExerciseName : null
+  };
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
+    }
+  } catch (e) {}
+  if (typeof window !== 'undefined' && window.history) {
+    const hash = getCurrentRouteHash();
+    const baseHref = window.location ? String(window.location.href || '').split('#')[0] : '';
+    const nextUrl = baseHref ? `${baseHref}${hash}` : hash;
+    const stateObj = historyStateObj || { ffView: payload.recipeId ? 'recipeDetail' : (payload.exerciseName ? 'exerciseDetail' : 'tab'), ...payload };
+    try {
+      if (historyMode === 'push' && typeof window.history.pushState === 'function') {
+        window.history.pushState(stateObj, '', nextUrl);
+      } else if (historyMode === 'replace' && typeof window.history.replaceState === 'function') {
+        window.history.replaceState(stateObj, '', nextUrl);
+      }
+    } catch (e) {}
+  }
+}
+
+function restoreActiveViewState() {
+  let targetTab = null;
+  let targetRecipeId = null;
+  let targetExerciseName = null;
+
+  const rawHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string')
+    ? window.location.hash.trim()
+    : '';
+  if (rawHash.startsWith('#food/recipe/')) {
+    targetTab = 'food';
+    try { targetRecipeId = decodeURIComponent(rawHash.slice('#food/recipe/'.length)); } catch (e) { targetRecipeId = rawHash.slice('#food/recipe/'.length); }
+  } else if (rawHash.startsWith('#sport/exercise/')) {
+    targetTab = 'sport';
+    try { targetExerciseName = decodeURIComponent(rawHash.slice('#sport/exercise/'.length)); } catch (e) { targetExerciseName = rawHash.slice('#sport/exercise/'.length); }
+  } else if (['#dashboard', '#food', '#sport', '#habits'].includes(rawHash)) {
+    targetTab = rawHash.slice(1);
+  } else {
+    try {
+      const saved = typeof sessionStorage !== 'undefined'
+        ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null')
+        : null;
+      if (saved && typeof saved === 'object') {
+        if (['dashboard', 'food', 'sport', 'habits'].includes(saved.tab)) targetTab = saved.tab;
+        if (saved.recipeId) targetRecipeId = String(saved.recipeId);
+        if (saved.exerciseName) targetExerciseName = String(saved.exerciseName);
+      }
+    } catch (e) {}
+  }
+
+  if (targetTab) {
+    currentTab = targetTab;
+    if (navHistory[navHistory.length - 1] !== targetTab) navHistory.push(targetTab);
+  }
+  if (targetRecipeId && (state.recipes || []).some(r => r.id === targetRecipeId)) {
+    currentTab = 'food';
+    viewingRecipeId = targetRecipeId;
+  } else if (targetExerciseName) {
+    currentTab = 'sport';
+    if (typeof window !== 'undefined') window.__pendingViewingExerciseName = targetExerciseName;
+  }
+}
+
 function switchTab(tab, pushHistory = true) {
   if (tab === 'recipes' || tab === 'search') {
     tab = 'food';
@@ -1172,6 +1250,7 @@ function switchTab(tab, pushHistory = true) {
     viewingExerciseName = null;
     if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
   }
+  persistActiveViewState('replace');
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -3489,7 +3568,7 @@ function render() {
   const container = document.getElementById('app-content');
   if (currentTab === 'dashboard') container.innerHTML = renderDashboard();
   else if (currentTab === 'food') container.innerHTML = renderFoodTab();
-  else if (currentTab === 'sport') container.innerHTML = renderSportTab();
+  else if (currentTab === 'sport') container.innerHTML = typeof renderSportTab === 'function' ? renderSportTab() : '';
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
@@ -4256,16 +4335,12 @@ function openRecipeDetail(recipeId) {
   editingRecipe = null;
   viewingRecipeId = found.id;
   currentTab = 'food';
-  if (typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
-    try {
-      const nextState = { ffView: 'recipeDetail', recipeId: found.id };
-      if (!recipeDetailHistoryPushed) {
-        window.history.pushState(nextState, '', window.location ? window.location.href : undefined);
-        recipeDetailHistoryPushed = true;
-      } else if (typeof window.history.replaceState === 'function') {
-        window.history.replaceState(nextState, '', window.location ? window.location.href : undefined);
-      }
-    } catch (e) {}
+  const nextState = { ffView: 'recipeDetail', recipeId: found.id };
+  if (!recipeDetailHistoryPushed) {
+    persistActiveViewState('push', nextState);
+    recipeDetailHistoryPushed = true;
+  } else {
+    persistActiveViewState('replace', nextState);
   }
   render();
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -4277,6 +4352,7 @@ function closeRecipeDetail(fromPopState = false) {
   const hadHistoryEntry = recipeDetailHistoryPushed;
   viewingRecipeId = null;
   recipeDetailHistoryPushed = false;
+  persistActiveViewState('replace');
   render();
   if (!fromPopState && hadHistoryEntry && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
     try {
@@ -4435,6 +4511,86 @@ function openRecipePhotoLightbox(recipeId, photoId) {
   `);
 }
 
+let fioriScrollSpyCleanup = null;
+
+function setActiveFioriAnchorTab(barId, sectionId) {
+  const bar = typeof document !== 'undefined' ? document.getElementById(barId) : null;
+  if (!bar) return;
+  bar.querySelectorAll('[data-fiori-sec]').forEach(btn => {
+    const isActive = btn.getAttribute('data-fiori-sec') === sectionId;
+    btn.className = isActive
+      ? 'shrink-0 px-3 py-2 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+      : 'shrink-0 px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap';
+  });
+}
+
+function scrollToEntitySection(sectionId, barId) {
+  setActiveFioriAnchorTab(barId, sectionId);
+  const el = typeof document !== 'undefined' ? document.getElementById(sectionId) : null;
+  if (!el) return;
+  if (typeof window !== 'undefined' && typeof el.getBoundingClientRect === 'function' && typeof window.scrollTo === 'function') {
+    const targetTop = Math.max(0, el.getBoundingClientRect().top + (window.scrollY || 0) - 116);
+    window.scrollTo({ top: targetTop, behavior: 'smooth' });
+  } else {
+    el.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function bindFioriAnchorScrollSpy(barId, sectionIds) {
+  if (fioriScrollSpyCleanup) {
+    fioriScrollSpyCleanup();
+    fioriScrollSpyCleanup = null;
+  }
+  if (typeof window === 'undefined' || typeof document === 'undefined' || !sectionIds || !sectionIds.length) return;
+  let rafPending = false;
+  const onScroll = () => {
+    if (rafPending) return;
+    rafPending = true;
+    const run = () => {
+      rafPending = false;
+      const bar = document.getElementById(barId);
+      if (!bar) {
+        if (fioriScrollSpyCleanup) { fioriScrollSpyCleanup(); fioriScrollSpyCleanup = null; }
+        return;
+      }
+      let activeId = sectionIds[0];
+      const offset = 136;
+      for (let i = 0; i < sectionIds.length; i++) {
+        const el = document.getElementById(sectionIds[i]);
+        if (!el || typeof el.getBoundingClientRect !== 'function') continue;
+        if (el.getBoundingClientRect().top <= offset) {
+          activeId = sectionIds[i];
+        }
+      }
+      setActiveFioriAnchorTab(barId, activeId);
+    };
+    if (typeof requestAnimationFrame === 'function') requestAnimationFrame(run);
+    else run();
+  };
+  window.addEventListener('scroll', onScroll, { passive: true });
+  fioriScrollSpyCleanup = () => window.removeEventListener('scroll', onScroll);
+}
+
+function renderFioriAnchorBar(barId, sections) {
+  const valid = (sections || []).filter(Boolean);
+  if (!valid.length) return '';
+  const ids = valid.map(s => s.id);
+  setTimeout(() => bindFioriAnchorScrollSpy(barId, ids), 20);
+  return `
+    <div id="${barId}" role="tablist" aria-label="Abschnitts-Navigation"
+      class="sticky top-[57px] z-20 -mx-4 px-4 bg-bg/95 backdrop-blur-md border-b border-border flex items-center gap-1 overflow-x-auto">
+      ${valid.map((s, idx) => `
+        <button type="button" role="tab" data-fiori-sec="${s.id}" onclick="scrollToEntitySection('${s.id}', '${barId}')"
+          class="${idx === 0
+            ? 'shrink-0 px-3 py-2 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+            : 'shrink-0 px-3 py-2 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap'}">
+          ${escapeHtmlAttr(s.label)}
+        </button>
+      `).join('')}
+    </div>
+  `;
+}
+
 function renderRecipeDetailPage(rec) {
   const tot = calcRecipeTotals(rec);
   const rating = getRecipeRating(rec);
@@ -4442,6 +4598,14 @@ function renderRecipeDetailPage(rec) {
   const eatenCount = getRecipeEatenCount(rec);
   const photos = getRecipePhotos(rec);
   const canAddMorePhotos = photos.length < 6;
+  const hasSteps = Array.isArray(rec.steps) && rec.steps.length > 0;
+  const sections = [
+    { id: 'rec-sec-overview', label: 'Übersicht' },
+    { id: 'rec-sec-photos', label: `Fotos${photos.length ? ` (${photos.length})` : ''}` },
+    { id: 'rec-sec-ingredients', label: `Zutaten (${(rec.items || []).length})` },
+    ...(hasSteps ? [{ id: 'rec-sec-steps', label: 'Zubereitung' }] : []),
+    { id: 'rec-sec-links', label: 'Links' }
+  ];
 
   return `
     <div class="space-y-4">
@@ -4471,61 +4635,11 @@ function renderRecipeDetailPage(rec) {
         </div>
       </div>
 
-      <!-- Kopfkarte mit Fotos, Bewertung, Tags & Makros -->
-      <div class="bg-card border border-border rounded-3xl p-4 space-y-4">
-        <!-- Eigene Fotos -->
-        <div class="space-y-2.5">
-          ${photos.length > 0 ? `
-            <div class="relative rounded-2xl overflow-hidden bg-zinc-950 border border-border group">
-              <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${photos[0].id}')" class="block w-full">
-                <img src="${photos[0].dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full max-h-72 object-cover" />
-              </button>
-              <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${photos[0].id}')" title="Foto löschen" aria-label="Foto löschen"
-                class="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-black/65 hover:bg-rose-500/85 text-zinc-200 hover:text-white flex items-center justify-center text-xs backdrop-blur-sm transition">
-                ✕
-              </button>
-              <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200">
-                📸 ${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}
-              </div>
-            </div>
-            ${photos.length > 1 ? `
-              <div class="grid grid-cols-4 gap-2">
-                ${photos.slice(1).map(ph => `
-                  <div class="relative aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-border">
-                    <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${ph.id}')" class="block w-full h-full">
-                      <img src="${ph.dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full h-full object-cover" />
-                    </button>
-                    <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${ph.id}')" title="Foto löschen"
-                      class="absolute top-1 right-1 w-5 h-5 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">
-                      ✕
-                    </button>
-                  </div>
-                `).join('')}
-              </div>
-            ` : ''}
-          ` : `
-            <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
-              <div class="text-xs font-medium text-zinc-300">📸 Eigene Fotos hinzufügen</div>
-              <p class="text-[11px] text-zinc-500">Halte dein selbst gekochtes Gericht direkt in diesem Rezept fest.</p>
-            </div>
-          `}
+      <!-- Fiori-artige Section-Ankerleiste -->
+      ${renderFioriAnchorBar('recipe-detail-anchor-bar', sections)}
 
-          ${canAddMorePhotos ? `
-            <div class="flex gap-2">
-              <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-                <span>📸 Kamera</span>
-                <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
-              </label>
-              <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-                <span>🖼️ Foto auswählen</span>
-                <input type="file" accept="image/*" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
-              </label>
-            </div>
-          ` : ''}
-          <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
-        </div>
-
-        <!-- Titel, Bewertung, Zähler & Tags -->
+      <!-- Section 1: Übersicht, Bewertung, Tags, Makros & Aktionen -->
+      <section id="rec-sec-overview" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-4">
         <div class="space-y-2">
           <div class="flex items-start justify-between gap-2">
             <h2 class="text-lg font-bold text-white leading-snug">${escapeHtmlAttr(rec.name)}</h2>
@@ -4551,7 +4665,6 @@ function renderRecipeDetailPage(rec) {
           </div>
         </div>
 
-        <!-- Makro-Übersicht -->
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
@@ -4571,7 +4684,6 @@ function renderRecipeDetailPage(rec) {
           </div>
         </div>
 
-        <!-- Schnellaktionen -->
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="logRecipeToDay('${rec.id}', 1)"
             class="py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
@@ -4590,10 +4702,65 @@ function renderRecipeDetailPage(rec) {
             📅 Für heute planen
           </button>
         </div>
-      </div>
+      </section>
 
-      <!-- Zutaten -->
-      <div class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+      <!-- Section 2: Eigene Fotos -->
+      <section id="rec-sec-photos" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h3 class="text-sm font-semibold text-white">Fotos (${photos.length}/6)</h3>
+        </div>
+        ${photos.length > 0 ? `
+          <div class="relative rounded-2xl overflow-hidden bg-zinc-950 border border-border group">
+            <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${photos[0].id}')" class="block w-full">
+              <img src="${photos[0].dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full max-h-72 object-cover" />
+            </button>
+            <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${photos[0].id}')" title="Foto löschen" aria-label="Foto löschen"
+              class="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-black/65 hover:bg-rose-500/85 text-zinc-200 hover:text-white flex items-center justify-center text-xs backdrop-blur-sm transition">
+              ✕
+            </button>
+            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200">
+              📸 ${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}
+            </div>
+          </div>
+          ${photos.length > 1 ? `
+            <div class="grid grid-cols-4 gap-2">
+              ${photos.slice(1).map(ph => `
+                <div class="relative aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-border">
+                  <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${ph.id}')" class="block w-full h-full">
+                    <img src="${ph.dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full h-full object-cover" />
+                  </button>
+                  <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${ph.id}')" title="Foto löschen"
+                    class="absolute top-1 right-1 w-5 h-5 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">
+                    ✕
+                  </button>
+                </div>
+              `).join('')}
+            </div>
+          ` : ''}
+        ` : `
+          <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
+            <div class="text-xs font-medium text-zinc-300">📸 Eigene Fotos hinzufügen</div>
+            <p class="text-[11px] text-zinc-500">Halte dein selbst gekochtes Gericht direkt in diesem Rezept fest.</p>
+          </div>
+        `}
+
+        ${canAddMorePhotos ? `
+          <div class="flex gap-2">
+            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+              <span>📸 Kamera</span>
+              <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
+            </label>
+            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+              <span>🖼️ Foto auswählen</span>
+              <input type="file" accept="image/*" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
+            </label>
+          </div>
+        ` : ''}
+        <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
+      </section>
+
+      <!-- Section 3: Zutaten -->
+      <section id="rec-sec-ingredients" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-white">Zutaten (${(rec.items || []).length})</h3>
           <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">
@@ -4616,11 +4783,11 @@ function renderRecipeDetailPage(rec) {
             `;
           }).join('')}
         </div>
-      </div>
+      </section>
 
-      <!-- Zubereitung & Inspiration -->
-      ${Array.isArray(rec.steps) && rec.steps.length ? `
-        <div class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+      <!-- Section 4: Zubereitung -->
+      ${hasSteps ? `
+        <section id="rec-sec-steps" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
           <h3 class="text-sm font-semibold text-white">Zubereitung</h3>
           <ol class="space-y-2">
             ${rec.steps.map((st, idx) => `
@@ -4630,13 +4797,14 @@ function renderRecipeDetailPage(rec) {
               </li>
             `).join('')}
           </ol>
-        </div>
+        </section>
       ` : ''}
 
-      <div class="bg-card border border-border rounded-3xl p-4 space-y-2">
-        <div class="text-xs font-semibold text-zinc-300">Inspiration & externe Links</div>
+      <!-- Section 5: Links & Inspiration -->
+      <section id="rec-sec-links" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2">
+        <div class="text-xs font-semibold text-zinc-300">Inspiration &amp; externe Links</div>
         ${renderRecipeReferenceLinksHtml(rec.name, rec.searchQuery)}
-      </div>
+      </section>
     </div>
   `;
 }
@@ -11404,6 +11572,38 @@ function toggleAppLanguage() {
   showToast(appLang === 'es' ? '🇪🇸 Idioma cambiado a Español' : '🇩🇪 Sprache auf Deutsch gewechselt');
 }
 
+const THEME_STORAGE_KEY = 'fuel_and_flow_theme';
+let appTheme = (() => {
+  try { return localStorage.getItem(THEME_STORAGE_KEY) === 'light' ? 'light' : 'dark'; } catch (e) { return 'dark'; }
+})();
+
+function applyAppTheme() {
+  if (typeof document === 'undefined') return;
+  const root = document.documentElement;
+  if (root && root.classList) {
+    root.classList.toggle('light', appTheme === 'light');
+    root.classList.toggle('dark', appTheme !== 'light');
+  }
+  const btn = document.getElementById('themeToggleBtn');
+  if (btn) {
+    btn.textContent = appTheme === 'light' ? '🌙' : '☀️';
+    btn.title = appTheme === 'light' ? 'In den Dark Mode wechseln' : 'In den Bright Mode wechseln';
+  }
+  const metaTheme = document.querySelector?.('meta[name="theme-color"]');
+  if (metaTheme && typeof metaTheme.setAttribute === 'function') {
+    metaTheme.setAttribute('content', appTheme === 'light' ? '#f4f4f5' : '#09090b');
+  }
+}
+
+function toggleAppTheme() {
+  appTheme = appTheme === 'light' ? 'dark' : 'light';
+  try { localStorage.setItem(THEME_STORAGE_KEY, appTheme); } catch (e) {}
+  applyAppTheme();
+  showToast(appTheme === 'light' ? '☀️ Bright Mode aktiviert' : '🌙 Dark Mode aktiviert');
+}
+
+applyAppTheme();
+restoreActiveViewState();
 syncStaticShellLanguage();
 render();
 if (appLang === 'es' && typeof document !== 'undefined') {
