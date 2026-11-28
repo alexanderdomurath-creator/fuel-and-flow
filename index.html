@@ -75,6 +75,10 @@
     .barcode-scan-line {
       animation: barcodeScanLine 2.2s ease-in-out infinite;
     }
+    .anatomy-body-base { fill: #17171f; stroke: #3b3b47; stroke-width: 1.15; }
+    .anatomy-muscle-idle { fill: #252530; stroke: #3f3f4c; stroke-width: 0.85; }
+    html.light .anatomy-body-base { fill: #e4e4e7; stroke: #a1a1aa; }
+    html.light .anatomy-muscle-idle { fill: #d4d4d8; stroke: #a1a1aa; }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-emerald-500/30">
@@ -88,11 +92,12 @@
             <path d="m15 18-6-6 6-6"/>
           </svg>
         </button>
-        <div id="header-brand" class="flex items-center">
-          <button type="button" onclick="switchTab('dashboard')" id="header-icon-box" title="Fuel & Flow — Startseite" aria-label="Fuel & Flow Startseite" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-bold text-zinc-950 text-xs shadow-lg shadow-emerald-500/20">
+        <button type="button" onclick="switchTab('dashboard')" id="header-brand" title="Fuel & Flow — Startseite" aria-label="Fuel & Flow Startseite" class="flex items-center gap-2.5 min-w-0 group">
+          <div id="header-icon-box" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-emerald-500 to-teal-600 flex items-center justify-center font-bold text-zinc-950 text-xs shadow-lg shadow-emerald-500/20">
             F&amp;F
-          </button>
-        </div>
+          </div>
+          <span class="text-sm font-semibold tracking-tight text-white group-hover:text-emerald-300 leading-none truncate transition">Fuel &amp; Flow</span>
+        </button>
       </div>
 
       <div class="flex items-center gap-1.5">
@@ -172,8 +177,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
-  <script src="app.js?v=20261128-29"></script>
-  <script src="sport.js?v=20261128-29"></script>
+  <script src="app.js?v=20261128-30"></script>
+  <script src="sport.js?v=20261128-30"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

@@ -1460,92 +1460,146 @@ function computeMuscleSetCounts(workoutList) {
 }
 
 function muscleHeatFill(count, maxVal) {
-  if (!count || count <= 0 || !maxVal) return { fill: '#27272a', stroke: '#3f3f46', opacity: '0.85' };
+  if (!count || count <= 0 || !maxVal) return { level: 'idle', fill: '#252530', stroke: '#3f3f4c', opacity: '0.9' };
   const ratio = count / maxVal;
-  if (ratio >= 0.72) return { fill: '#f43f5e', stroke: '#fb7185', opacity: '0.95' }; // Top-Fokus
-  if (ratio >= 0.38) return { fill: '#f59e0b', stroke: '#fbbf24', opacity: '0.88' }; // Mittel
-  return { fill: '#10b981', stroke: '#34d399', opacity: '0.72' }; // Leicht
+  if (ratio >= 0.72) return { level: 'top', fill: '#f43f5e', stroke: '#fda4af', opacity: '0.96' }; // Top-Fokus
+  if (ratio >= 0.38) return { level: 'mid', fill: '#f59e0b', stroke: '#fde68a', opacity: '0.92' }; // Mittel
+  return { level: 'low', fill: '#10b981', stroke: '#6ee7b7', opacity: '0.84' }; // Leicht
 }
 
 function renderAnatomicalBodySvg(counts) {
   const vals = Object.values(counts).filter(v => v > 0);
   const maxVal = vals.length ? Math.max(...vals) : 0;
+  const uid = 'anat' + Math.floor(Math.random() * 100000);
   const st = (g) => {
     const c = muscleHeatFill(counts[g] || 0, maxVal);
-    return `fill="${c.fill}" stroke="${c.stroke}" stroke-width="0.9" fill-opacity="${c.opacity}"`;
+    if (c.level === 'idle') {
+      return `class="anatomy-muscle-idle transition-all duration-300"`;
+    }
+    const gradRef = c.level === 'top' ? `url(#${uid}-top)` : (c.level === 'mid' ? `url(#${uid}-mid)` : `url(#${uid}-low)`);
+    const glow = c.level === 'top' ? ` filter="url(#${uid}-glow)"` : '';
+    return `fill="${gradRef}" stroke="${c.stroke}" stroke-width="0.95" fill-opacity="${c.opacity}"${glow} class="transition-all duration-300"`;
   };
-  const bodyBase = 'fill="#18181d" stroke="#3f3f46" stroke-width="1.1"';
 
   return `
-    <svg viewBox="0 0 280 230" class="w-full max-w-[300px] mx-auto h-52 select-none">
-      <!-- ===== VORDERSEITE (x: 0..140, center 70) ===== -->
-      <text x="70" y="13" text-anchor="middle" font-size="9" fill="#71717a" font-weight="600">VORDERSEITE</text>
-      <!-- Kopf & Hals -->
-      <circle cx="70" cy="31" r="11" ${bodyBase} />
-      <rect x="65" y="42" width="10" height="7" rx="3" ${bodyBase} />
-      <!-- Rumpf-Silhouette -->
-      <path d="M50 51 Q70 47 90 51 L87 109 Q70 116 53 109 Z" ${bodyBase} />
-      <!-- Unterarme & Hände -->
-      <path d="M40 82 L33 114 L39 116 L46 84 Z" ${bodyBase} />
-      <path d="M100 82 L107 114 L101 116 L94 84 Z" ${bodyBase} />
-      <!-- Füße -->
-      <ellipse cx="58" cy="216" rx="7" ry="4" ${bodyBase} />
-      <ellipse cx="82" cy="216" rx="7" ry="4" ${bodyBase} />
+    <svg viewBox="0 0 320 278" class="w-full max-w-[340px] mx-auto h-60 select-none">
+      <defs>
+        <linearGradient id="${uid}-top" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="#fb7185"/>
+          <stop offset="100%" stop-color="#e11d48"/>
+        </linearGradient>
+        <linearGradient id="${uid}-mid" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="#fbbf24"/>
+          <stop offset="100%" stop-color="#d97706"/>
+        </linearGradient>
+        <linearGradient id="${uid}-low" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0%" stop-color="#34d399"/>
+          <stop offset="100%" stop-color="#059669"/>
+        </linearGradient>
+        <filter id="${uid}-glow" x="-15%" y="-15%" width="130%" height="130%">
+          <feDropShadow dx="0" dy="0" stdDeviation="2.2" flood-color="#f43f5e" flood-opacity="0.45"/>
+        </filter>
+      </defs>
 
-      <!-- Schultern (Front Delts) -->
-      <ellipse cx="45" cy="59" rx="7.5" ry="9" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></ellipse>
-      <ellipse cx="95" cy="59" rx="7.5" ry="9" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></ellipse>
-      <!-- Brust (Pecs) -->
-      <path d="M52 54 Q61 52 69 57 L69 73 Q58 76 52 69 Z" ${st('Chest')}><title>Brust: ${counts.Chest || 0} Sätze</title></path>
-      <path d="M88 54 Q79 52 71 57 L71 73 Q82 76 88 69 Z" ${st('Chest')}><title>Brust: ${counts.Chest || 0} Sätze</title></path>
+      <!-- Dezente Trennlinie Mitte -->
+      <line x1="160" y1="24" x2="160" y2="262" stroke="#52525b" stroke-opacity="0.22" stroke-dasharray="3 4" stroke-width="1"/>
+
+      <!-- ===== VORDERSEITE (center x = 80) ===== -->
+      <text x="80" y="13" text-anchor="middle" font-size="8.5" letter-spacing="1.2" fill="#71717a" font-weight="700">VORDERSEITE</text>
+
+      <!-- Athletische Basis-Silhouette vorn -->
+      <g class="anatomy-body-base">
+        <!-- Kopf & Kiefer -->
+        <path d="M80 21 C87 21 90.5 27.5 90 35.5 C89.2 42 85.2 47 80 48 C74.8 47 70.8 42 70 35.5 C69.5 27.5 73 21 80 21 Z"/>
+        <!-- Hals & Nackenansatz -->
+        <path d="M74.5 47 L73.5 55.5 L62 61 L98 61 L86.5 55.5 L85.5 47 Z"/>
+        <!-- Rumpf-Kontur (V-Form + Hüfte) -->
+        <path d="M56 62 C65 57 95 57 104 62 L102 88 C99.5 102 96.5 113 96.5 123 L100 137 L80 142 L60 137 L63.5 123 C63.5 113 60.5 102 58 88 Z"/>
+        <!-- Unterarme & Hände -->
+        <path d="M43 102 C38.5 113 35.5 125 34.5 137 C34 142 36.8 147 39.5 146.5 C41.5 146 43 141 44 135 C46 124 49 113 51.5 103 Z"/>
+        <path d="M117 102 C121.5 113 124.5 125 125.5 137 C126 142 123.2 147 120.5 146.5 C118.5 146 117 141 116 135 C114 124 111 113 108.5 103 Z"/>
+        <!-- Knie-Übergang -->
+        <ellipse cx="67.5" cy="197" rx="6.2" ry="4.5"/>
+        <ellipse cx="92.5" cy="197" rx="6.2" ry="4.5"/>
+        <!-- Füße -->
+        <path d="M61 253 C59.5 259 54.5 264 57.5 267.5 C61.5 269.5 69.5 267.5 70.5 261 L70 253 Z"/>
+        <path d="M99 253 C100.5 259 105.5 264 102.5 267.5 C98.5 269.5 90.5 267.5 89.5 261 L90 253 Z"/>
+      </g>
+
+      <!-- Schultern (Deltoideus vorn) -->
+      <path d="M58 61 C49.5 61.5 43.5 68 43.5 77 C43.8 82.5 47 86.5 52 86.5 C55.5 81 58.2 73 59 64 Z" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></path>
+      <path d="M102 61 C110.5 61.5 116.5 68 116.5 77 C116.2 82.5 113 86.5 108 86.5 C104.5 81 101.8 73 101 64 Z" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></path>
+
+      <!-- Brust (Pectoralis Major) -->
+      <path d="M60 64.5 C66.5 61.5 74.5 62.5 78.8 66.5 L78.8 84.5 C73 87.5 63 86.5 58.5 81.5 C57.2 76 58 69.5 60 64.5 Z" ${st('Chest')}><title>Brust: ${counts.Chest || 0} Sätze</title></path>
+      <path d="M100 64.5 C93.5 61.5 85.5 62.5 81.2 66.5 L81.2 84.5 C87 87.5 97 86.5 101.5 81.5 C102.8 76 102 69.5 100 64.5 Z" ${st('Chest')}><title>Brust: ${counts.Chest || 0} Sätze</title></path>
+
       <!-- Bizeps -->
-      <ellipse cx="43" cy="77" rx="5.5" ry="12" transform="rotate(8 43 77)" ${st('Biceps')}><title>Bizeps: ${counts.Biceps || 0} Sätze</title></ellipse>
-      <ellipse cx="97" cy="77" rx="5.5" ry="12" transform="rotate(-8 97 77)" ${st('Biceps')}><title>Bizeps: ${counts.Biceps || 0} Sätze</title></ellipse>
-      <!-- Bauch / Core (6-Pack) -->
-      <rect x="60" y="76" width="8.5" height="8" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <rect x="71.5" y="76" width="8.5" height="8" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <rect x="60" y="86" width="8.5" height="8" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <rect x="71.5" y="86" width="8.5" height="8" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <rect x="61" y="96" width="7.5" height="9" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <rect x="71.5" y="96" width="7.5" height="9" rx="2.5" ${st('Abs')}><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></rect>
-      <!-- Beine vorn (Quads & Waden) -->
-      <path d="M53 114 L67 116 L65 162 L54 162 Z" rx="6" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M87 114 L73 116 L75 162 L86 162 Z" rx="6" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M55 167 L64 167 L62 210 L55 210 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M85 167 L76 167 L78 210 L85 210 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+      <path d="M44.5 81 C42.2 89 42.5 97 44.5 103.5 C47.5 105 50.8 104 52.8 101 C55 95 55.2 87.5 53 82.5 C50 84.5 46.8 83.5 44.5 81 Z" ${st('Biceps')}><title>Bizeps: ${counts.Biceps || 0} Sätze</title></path>
+      <path d="M115.5 81 C117.8 89 117.5 97 115.5 103.5 C112.5 105 109.2 104 107.2 101 C105 95 104.8 87.5 107 82.5 C110 84.5 113.2 83.5 115.5 81 Z" ${st('Biceps')}><title>Bizeps: ${counts.Biceps || 0} Sätze</title></path>
 
-      <!-- ===== RÜCKSEITE (x: 140..280, center 210) ===== -->
-      <text x="210" y="13" text-anchor="middle" font-size="9" fill="#71717a" font-weight="600">RÜCKSEITE</text>
-      <!-- Kopf & Hals -->
-      <circle cx="210" cy="31" r="11" ${bodyBase} />
-      <rect x="205" y="42" width="10" height="7" rx="3" ${bodyBase} />
-      <!-- Rumpf-Silhouette -->
-      <path d="M190 51 Q210 47 230 51 L227 109 Q210 116 193 109 Z" ${bodyBase} />
-      <!-- Unterarme & Hände -->
-      <path d="M180 82 L173 114 L179 116 L186 84 Z" ${bodyBase} />
-      <path d="M240 82 L247 114 L241 116 L234 84 Z" ${bodyBase} />
-      <!-- Füße -->
-      <ellipse cx="198" cy="216" rx="7" ry="4" ${bodyBase} />
-      <ellipse cx="222" cy="216" rx="7" ry="4" ${bodyBase} />
+      <!-- Bauch / Core (Rectus Abdominis & Obliques) -->
+      <g ${st('Abs')}>
+        <path d="M70.5 89.5 C73.5 88.2 77 88.5 78.8 90 L78.8 98 C76.2 99 72.5 99 70.5 97.5 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M89.5 89.5 C86.5 88.2 83 88.5 81.2 90 L81.2 98 C83.8 99 87.5 99 89.5 97.5 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M70.8 100.5 C73.5 99.8 77 99.8 78.8 101 L78.8 109.5 C76.2 110.5 73 110.5 71 109 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M89.2 100.5 C86.5 99.8 83 99.8 81.2 101 L81.2 109.5 C83.8 110.5 87 110.5 89 109 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M71.5 112 C74 111.5 77 111.5 78.8 112.5 L78.8 128 C75 125.5 72.2 120.5 71.5 112 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M88.5 112 C86 111.5 83 111.5 81.2 112.5 L81.2 128 C85 125.5 87.8 120.5 88.5 112 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M60.5 87.5 C64.2 89.5 67.5 92.5 68.5 99.5 L68.5 120 C64.8 116 62.2 107.5 60.5 87.5 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+        <path d="M99.5 87.5 C95.8 89.5 92.5 92.5 91.5 99.5 L91.5 120 C95.2 116 97.8 107.5 99.5 87.5 Z"><title>Bauch/Core: ${counts.Abs || 0} Sätze</title></path>
+      </g>
 
-      <!-- Hintere Schultern -->
-      <ellipse cx="185" cy="59" rx="7.5" ry="9" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></ellipse>
-      <ellipse cx="235" cy="59" rx="7.5" ry="9" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></ellipse>
-      <!-- Rücken (Trapez, Lats & unterer Rücken) -->
-      <path d="M198 50 L210 46 L222 50 L216 68 L204 68 Z" ${st('Back')}><title>Rücken: ${counts.Back || 0} Sätze</title></path>
-      <path d="M191 58 L208 69 L206 96 L194 90 Z" ${st('Back')}><title>Rücken: ${counts.Back || 0} Sätze</title></path>
-      <path d="M229 58 L212 69 L214 96 L226 90 Z" ${st('Back')}><title>Rücken: ${counts.Back || 0} Sätze</title></path>
-      <rect x="201" y="94" width="18" height="14" rx="4" ${st('Back')}><title>Rücken: ${counts.Back || 0} Sätze</title></rect>
+      <!-- Beine vorn (Quadrizeps & Schienbein/Waden) -->
+      <g ${st('Legs')}>
+        <path d="M60.5 138 C56 155 56.5 175 61 193.5 C65 196 71 195.5 74 192.5 C77 176 78.2 158 78.5 142 C72 141.5 65 140 60.5 138 Z"><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+        <path d="M99.5 138 C104 155 103.5 175 99 193.5 C95 196 89 195.5 86 192.5 C83 176 81.8 158 81.5 142 C88 141.5 95 140 99.5 138 Z"><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+        <path d="M61 201 C57.5 215 58 232 61 251 L70 251 C72.5 234 74.5 217 73 201 C69 203.5 64.5 203.5 61 201 Z"><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+        <path d="M99 201 C102.5 215 102 232 99 251 L90 251 C87.5 234 85.5 217 87 201 C91 203.5 95.5 203.5 99 201 Z"><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+      </g>
+
+      <!-- ===== RÜCKSEITE (center x = 240) ===== -->
+      <text x="240" y="13" text-anchor="middle" font-size="8.5" letter-spacing="1.2" fill="#71717a" font-weight="700">RÜCKSEITE</text>
+
+      <!-- Athletische Basis-Silhouette hinten -->
+      <g class="anatomy-body-base">
+        <path d="M240 21 C247 21 250.5 27.5 250 35.5 C249.2 42 245.2 47 240 48 C234.8 47 230.8 42 230 35.5 C229.5 27.5 233 21 240 21 Z"/>
+        <path d="M234.5 47 L233.5 55.5 L222 61 L258 61 L246.5 55.5 L245.5 47 Z"/>
+        <path d="M216 62 C225 57 255 57 264 62 L262 88 C259.5 102 256.5 113 256.5 123 L260 137 L240 142 L220 137 L223.5 123 C223.5 113 220.5 102 218 88 Z"/>
+        <path d="M203 102 C198.5 113 195.5 125 194.5 137 C194 142 196.8 147 199.5 146.5 C201.5 146 203 141 204 135 C206 124 209 113 211.5 103 Z"/>
+        <path d="M277 102 C281.5 113 284.5 125 285.5 137 C286 142 283.2 147 280.5 146.5 C278.5 146 277 141 276 135 C274 124 271 113 268.5 103 Z"/>
+        <ellipse cx="227.5" cy="197" rx="6.2" ry="4.5"/>
+        <ellipse cx="252.5" cy="197" rx="6.2" ry="4.5"/>
+        <path d="M221 253 C219.5 259 214.5 264 217.5 267.5 C221.5 269.5 229.5 267.5 230.5 261 L230 253 Z"/>
+        <path d="M259 253 C260.5 259 265.5 264 262.5 267.5 C258.5 269.5 250.5 267.5 249.5 261 L250 253 Z"/>
+      </g>
+
+      <!-- Hintere Schultern (Deltoideus hinten) -->
+      <path d="M218 61 C209.5 61.5 203.5 68 203.5 77 C203.8 82.5 207 86.5 212 86.5 C215.5 81 218.2 73 219 64 Z" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></path>
+      <path d="M262 61 C270.5 61.5 276.5 68 276.5 77 C276.2 82.5 273 86.5 268 86.5 C264.5 81 261.8 73 261 64 Z" ${st('Shoulders')}><title>Schultern: ${counts.Shoulders || 0} Sätze</title></path>
+
+      <!-- Rücken (Trapez, Latissimus & unterer Rücken) -->
+      <g ${st('Back')}>
+        <path d="M234 54.5 L246 54.5 L258 63 L249 84.5 L240 89 L231 84.5 L222 63 Z"><title>Rücken (Trapez): ${counts.Back || 0} Sätze</title></path>
+        <path d="M219.5 67 C225 70 231.5 77.5 237.8 88 L236.5 112 C228 109.5 222 100 218.8 86.5 C217.8 78.5 218.5 72 219.5 67 Z"><title>Rücken (Latissimus): ${counts.Back || 0} Sätze</title></path>
+        <path d="M260.5 67 C255 70 248.5 77.5 242.2 88 L243.5 112 C252 109.5 258 100 261.2 86.5 C262.2 78.5 261.5 72 260.5 67 Z"><title>Rücken (Latissimus): ${counts.Back || 0} Sätze</title></path>
+        <path d="M228.5 110.5 L238.5 114.5 L238.5 129.5 C233 129 228 128 225.5 125.5 Z"><title>Unterer Rücken: ${counts.Back || 0} Sätze</title></path>
+        <path d="M251.5 110.5 L241.5 114.5 L241.5 129.5 C247 129 252 128 254.5 125.5 Z"><title>Unterer Rücken: ${counts.Back || 0} Sätze</title></path>
+      </g>
+
       <!-- Trizeps -->
-      <ellipse cx="183" cy="77" rx="5.5" ry="12" transform="rotate(8 183 77)" ${st('Triceps')}><title>Trizeps: ${counts.Triceps || 0} Sätze</title></ellipse>
-      <ellipse cx="237" cy="77" rx="5.5" ry="12" transform="rotate(-8 237 77)" ${st('Triceps')}><title>Trizeps: ${counts.Triceps || 0} Sätze</title></ellipse>
-      <!-- Beine hinten (Glutes, Hamstrings & Waden) -->
-      <ellipse cx="201" cy="119" rx="9" ry="10" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></ellipse>
-      <ellipse cx="219" cy="119" rx="9" ry="10" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></ellipse>
-      <path d="M193 130 L207 130 L205 164 L194 164 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M227 130 L213 130 L215 164 L226 164 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M195 168 L205 168 L202 210 L195 210 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
-      <path d="M225 168 L215 168 L218 210 L225 210 Z" ${st('Legs')}><title>Beine: ${counts.Legs || 0} Sätze</title></path>
+      <path d="M204.5 81 C201.8 89 202.5 97.5 204.5 103.5 C207.5 105 210.8 104 212.8 100.5 C215 94.5 215.2 87 213 82.5 C210 84.5 206.8 83.5 204.5 81 Z" ${st('Triceps')}><title>Trizeps: ${counts.Triceps || 0} Sätze</title></path>
+      <path d="M275.5 81 C278.2 89 277.5 97.5 275.5 103.5 C272.5 105 269.2 104 267.2 100.5 C265 94.5 264.8 87 267 82.5 C270 84.5 273.2 83.5 275.5 81 Z" ${st('Triceps')}><title>Trizeps: ${counts.Triceps || 0} Sätze</title></path>
+
+      <!-- Beine hinten (Gluteus, Hamstrings & Waden) -->
+      <g ${st('Legs')}>
+        <path d="M221 131.5 C226.5 129 235.5 130.5 239 135.5 L239 152.5 C232.5 155.5 223.5 153.5 220 147 C218.5 141 219 135.5 221 131.5 Z"><title>Beine (Glutes): ${counts.Legs || 0} Sätze</title></path>
+        <path d="M259 131.5 C253.5 129 244.5 130.5 241 135.5 L241 152.5 C247.5 155.5 256.5 153.5 260 147 C261.5 141 261 135.5 259 131.5 Z"><title>Beine (Glutes): ${counts.Legs || 0} Sätze</title></path>
+        <path d="M220.5 153 C217.5 167.5 218.5 182.5 221.5 194.5 C225.5 197 231 196 234 192.5 C237 180 238.2 166.5 238.5 155 C232 157 224.8 156 220.5 153 Z"><title>Beine (Hamstrings): ${counts.Legs || 0} Sätze</title></path>
+        <path d="M259.5 153 C262.5 167.5 261.5 182.5 258.5 194.5 C254.5 197 249 196 246 192.5 C243 180 241.8 166.5 241.5 155 C248 157 255.2 156 259.5 153 Z"><title>Beine (Hamstrings): ${counts.Legs || 0} Sätze</title></path>
+        <path d="M221 200.5 C216.5 212.5 217 225 221 237.5 L223 251 L230 251 L232 236.5 C235.5 223.5 236 211.5 233 200.5 C229 203.5 225 203.5 221 200.5 Z"><title>Beine (Waden): ${counts.Legs || 0} Sätze</title></path>
+        <path d="M259 200.5 C263.5 212.5 263 225 259 237.5 L257 251 L250 251 L248 236.5 C244.5 223.5 244 211.5 247 200.5 C251 203.5 255 203.5 259 200.5 Z"><title>Beine (Waden): ${counts.Legs || 0} Sätze</title></path>
+      </g>
     </svg>
   `;
 }
