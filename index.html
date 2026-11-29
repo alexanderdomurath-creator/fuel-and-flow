@@ -87,6 +87,13 @@
 
   <!-- Sticky Top Chrome: Header + SAP Fiori Anchor Bar -->
   <div id="app-top-chrome" class="sticky top-0 z-30">
+  <!-- Warnbalken: ohne persönlichen Sync-Key werden Daten nicht gesichert -->
+  <div id="syncWarnBanner" role="alert" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5">
+    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-amber-200">
+      <span class="flex items-center gap-1.5"><span aria-hidden="true">⚠️</span><span>Kein Sync-Key hinterlegt – neue Daten werden nicht gesichert.</span></span>
+      <button type="button" onclick="openSyncInfoModal()" class="shrink-0 underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
+    </div>
+  </div>
   <header class="relative z-10 bg-bg/90 backdrop-blur-md border-b border-border px-4 py-2.5">
     <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
@@ -206,8 +213,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="app.js?v=20261129-64"></script>
-  <script src="sport.js?v=20261129-64"></script>
+  <script src="app.js?v=20261129-65"></script>
+  <script src="sport.js?v=20261129-65"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

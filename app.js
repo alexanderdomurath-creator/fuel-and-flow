@@ -5644,6 +5644,7 @@ function updateHeaderAvatar() {
 
 function render() {
   updateHeaderAvatar();
+  updateSyncWarnBanner();
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
     // Auf Haupt-Tabs (Heute, Food, Sport, Habits) keinen Zurück-Button im Header zeigen – nur in Unteransichten (Rezept-Editor)
@@ -13095,6 +13096,15 @@ function hasSyncKey() {
   return Boolean(cfg && cfg.syncKey);
 }
 
+// Warnbalken oben, solange kein persönlicher Sync-Key hinterlegt ist
+function updateSyncWarnBanner() {
+  const el = document.getElementById('syncWarnBanner');
+  if (!el) return;
+  let missing = true;
+  try { missing = !hasSyncKey(); } catch (e) {}
+  el.classList.toggle('hidden', !missing);
+}
+
 function maybeShowSyncInfo() {
   if (hasSyncKey()) return;
   let seen = false;
@@ -13286,6 +13296,7 @@ async function saveSyncSettings() {
     return;
   }
   localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ url, anonKey, syncKey }));
+  updateSyncWarnBanner();
   setSyncStatusText('Verbinde...');
   await pullStateFromCloud(false);
 }
@@ -13887,6 +13898,7 @@ async function initStorageProtection() {
 }
 
 document.addEventListener('DOMContentLoaded', initStorageProtection);
+document.addEventListener('DOMContentLoaded', updateSyncWarnBanner);
 
 // === EXCEL-KOMPATIBLER CSV-EXPORT ===
 function exportCsvExcel() {
@@ -16033,6 +16045,10 @@ const ES_EXACT = {
 
   // Profil, Erststart, Beruf & Tagesziele
   'Mein Profil': 'Mi perfil',
+  'Wie sichere ich meine Daten?': '¿Cómo guardo mis datos?',
+  'Backup & Sync': 'Copia y sincronización',
+  'Hell / Dunkel': 'Claro / Oscuro',
+  'Kein Sync-Key hinterlegt – neue Daten werden nicht gesichert.': 'Sin clave de sincronización: los datos nuevos no se guardan en la nube.',
   '📷 Foto wählen': '📷 Elegir foto',
   'Vergrößern': 'Ampliar',
   'Foto entfernen': 'Quitar foto',
