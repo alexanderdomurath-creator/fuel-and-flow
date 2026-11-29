@@ -5407,7 +5407,12 @@ function renderLiveWorkoutView() {
               class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
               ${ICON_TEMPLATE}<span>Vorlage</span>
             </button>
-          ` : '<span class="text-xs font-semibold text-zinc-300">Einheit bearbeiten</span>'}
+          ` : `
+            <button type="button" onclick="startWorkoutFromTemplate('${d.id}')" title="Dieses Training in eine neue Session kopieren" aria-label="In neue Session kopieren"
+              class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
+              ${ICON_COPY}<span>Kopieren</span>
+            </button>
+          `}
         </div>
       </div>
 
