@@ -16260,11 +16260,7 @@ const ES_EXACT = {
 
   // Profil, Erststart, Beruf & Tagesziele
   'Mein Profil': 'Mi perfil',
-  'Satz-Pause': 'Pausa de serie',
-  'Supersatz-Pause': 'Pausa de superserie',
-  'Satz fertig · Pause': 'Serie lista · Pausa',
-  'Supersatz fertig · Pause': 'Superserie lista · Pausa',
-  'Pause neu starten': 'Reiniciar pausa',
+  'Pause': 'Pausa',
   'Wie sichere ich meine Daten?': '¿Cómo guardo mis datos?',
   'Backup & Sync': 'Copia y sincronización',
   'Hell / Dunkel': 'Claro / Oscuro',
