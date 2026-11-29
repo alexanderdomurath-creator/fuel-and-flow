@@ -785,6 +785,7 @@ function buildInitialState() {
     exerciseMeta: {},
     waterGoalMl: 2500,
     userProfile: { sex: 'male', heightCm: 175, age: 36, activityFactor: 1.35 },
+    profileOnboarded: false,
     sportWeeklyGoal: 3,
     sportStartConfig: { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] },
     foodTabConfig: { showPlan: false },
@@ -840,6 +841,8 @@ let state = (() => {
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.userProfile = normalizeUserProfile(parsed.userProfile);
+        // Bestehende Daten ohne Flag = Bestandsnutzer → keine Erststart-Abfrage
+        parsed.profileOnboarded = parsed.profileOnboarded !== false;
         parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
         parsed.sportStartConfig = (parsed.sportStartConfig && typeof parsed.sportStartConfig === 'object')
           ? {
@@ -1003,6 +1006,7 @@ function normalizeLoadedState(obj) {
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.userProfile = normalizeUserProfile(obj.userProfile);
+  obj.profileOnboarded = obj.profileOnboarded !== false;
   obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
   obj.sportStartConfig = (obj.sportStartConfig && typeof obj.sportStartConfig === 'object')
     ? {
@@ -12427,6 +12431,93 @@ function saveGoals() {
   }
 }
 
+// ---------- ERSTSTART: KÖRPERDATEN ABFRAGEN ----------
+let onboardingSexDraft = 'male';
+
+function setOnboardingSex(sex) {
+  onboardingSexDraft = sex === 'female' ? 'female' : 'male';
+  ['male', 'female'].forEach(s => {
+    const b = document.getElementById('ob-sex-' + s);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${onboardingSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
+}
+
+function openOnboardingModal() {
+  const prof = getUserProfile();
+  onboardingSexDraft = prof.sex;
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  openModal(`
+    <form onsubmit="event.preventDefault(); saveOnboarding();" class="space-y-4">
+      <div>
+        <h3 class="text-base font-semibold text-white">Willkommen bei Fuel &amp; Flow 👋</h3>
+        <p class="text-[11px] text-zinc-400">Ein paar Angaben, damit Kalorien- &amp; Makroziele zu dir passen. Alles bleibt auf deinem Gerät und lässt sich später unter „Profil &amp; Tagesziele“ ändern.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="ob-sex-male" type="button" onclick="setOnboardingSex('male')" class="${btnCls('male')}">Männlich</button>
+        <button id="ob-sex-female" type="button" onclick="setOnboardingSex('female')" class="${btnCls('female')}">Weiblich</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label for="ob-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
+          <input id="ob-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" class="${inputCls}" />
+        </div>
+        <div>
+          <label for="ob-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
+          <input id="ob-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" class="${inputCls}" />
+        </div>
+        <div>
+          <label for="ob-weight" class="text-[10px] text-zinc-400">Gewicht (kg)</label>
+          <input id="ob-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required placeholder="z. B. 75" class="${inputCls}" />
+        </div>
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        ✓ Los geht's
+      </button>
+      <button type="button" onclick="closeModal()" class="w-full text-[11px] text-zinc-500 hover:text-zinc-300 transition">Später</button>
+    </form>
+  `);
+}
+
+function saveOnboarding() {
+  const weight = Number(String(document.getElementById('ob-weight')?.value || '').replace(',', '.'));
+  if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
+    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    return;
+  }
+  state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
+    sex: onboardingSexDraft,
+    heightCm: document.getElementById('ob-height')?.value,
+    age: document.getElementById('ob-age')?.value
+  });
+  const today = getTodayStr();
+  if (!state.weightHistory.some(w => w.date === today)) {
+    state.weightHistory.push({ date: today, weight: Math.round(weight * 10) / 10, bodyFat: null, muscle: null, bioAge: null });
+    state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  // Ziele aus den Körperdaten ableiten (wie "Auto berechnen" im Profil-Dialog)
+  const target = getDynamicCalorieTarget(state.selectedDate);
+  const recP = Math.max(80, Math.round(weight * 2.0));
+  const recF = Math.max(45, Math.round(weight * 0.9));
+  const remKcal = Math.max(200, target.total - recP * 4 - recF * 9);
+  state.calorieGoal = target.total;
+  state.proteinGoal = recP;
+  state.fatGoal = recF;
+  state.carbsGoal = Math.max(50, Math.round(remKcal / 4));
+  state.profileOnboarded = true;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+  }
+}
+
+function maybeShowOnboarding() {
+  if (state.profileOnboarded === false) openOnboardingModal();
+}
+
 function openPwaModal() {
   openModal(`
     <div class="space-y-4">
@@ -15659,6 +15750,7 @@ updateReminderBellBadge();
 restoreActiveViewState();
 syncStaticShellLanguage();
 render();
+maybeShowOnboarding();
 checkSmartReminders();
 setInterval(() => {
   if (typeof document === 'undefined' || document.visibilityState === 'visible') {
