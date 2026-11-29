@@ -5263,8 +5263,6 @@ function renderLiveWorkoutView() {
                 <span class="text-xs text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
               </button>
               <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="openSportExercisePicker(${i})" title="Übung austauschen"
-                  class="px-2 h-8 flex items-center gap-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-medium transition">${ICON_SWAP}<span>Tauschen</span></button>
                 <button type="button" onclick="sportRemoveExercise(${i})" title="Übung entfernen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-400 transition">${ICON_TRASH}</button>
                 ${d.exercises.length > 1 ? `
@@ -5464,7 +5462,6 @@ function renderLiveWorkoutView() {
             <div id="sport-overview-sort-list" class="space-y-1.5">
               ${d.exercises.map((ex, i) => {
                 const catInfo = muscleGroupInfo(ex.category);
-                const arrowCls = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-emerald-500/20 border border-border text-zinc-300 hover:text-emerald-300 disabled:opacity-30 disabled:pointer-events-none transition';
                 return `
                   <div data-sport-ex-idx="${i}" class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-zinc-900 border border-border transition-colors">
                     <button type="button" onpointerdown="startSportExerciseDrag(event, ${i})" style="touch-action:none"
@@ -5473,8 +5470,6 @@ function renderLiveWorkoutView() {
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
                     <span class="text-zinc-500 text-[11px] font-semibold">${i + 1}.</span>
                     <span class="flex-1 min-w-0 truncate text-xs font-medium text-zinc-200">${sportEsc(ex.name || 'Übung')}</span>
-                    <button type="button" onclick="sportMoveExercise(${i}, -1)" aria-label="Nach oben" ${i === 0 ? 'disabled' : ''} class="${arrowCls}">▲</button>
-                    <button type="button" onclick="sportMoveExercise(${i}, 1)" aria-label="Nach unten" ${i === d.exercises.length - 1 ? 'disabled' : ''} class="${arrowCls}">▼</button>
                   </div>
                 `;
               }).join('')}
