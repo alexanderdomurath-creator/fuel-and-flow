@@ -4657,24 +4657,32 @@ function detectLiveSetPr(ex, s, hist) {
   return null;
 }
 
-function getLiveSetDeltaLabel(ex, s, hist) {
+// Vergleicht den abgehakten Satz mit dem gleichen Satz (gleicher Index) des letzten Trainings.
+// Gibt es dort weniger Sätze, dient der letzte Satz als Referenz (z. B. beim zusätzlichen Satz).
+function getLiveSetDeltaLabel(ex, s, hist, prevSets, setIdx) {
   if (!s || !s.done || !hist || !hist.hasHistory) return '';
   const timed = Boolean(ex && ex.timed);
   const kg = Number(s.kg) || 0;
   const reps = Number(s.reps) || 0;
   const sec = Number(s.sec) || 0;
 
+  const refSets = Array.isArray(prevSets) ? prevSets : [];
+  const ref = refSets.length ? refSets[Math.min(Math.max(0, setIdx || 0), refSets.length - 1)] : null;
+  const refKg = ref ? Number(ref.kg) || 0 : hist.lastBestKg;
+  const refReps = ref ? Number(ref.reps) || 0 : hist.lastBestReps;
+  const refSec = ref ? Number(ref.sec) || 0 : hist.lastBestSec;
+
   if (timed) {
-    if (sec > 0 && hist.lastBestSec > 0 && sec > hist.lastBestSec) {
-      return `+${Math.round(sec - hist.lastBestSec)} s vs. letztes Mal`;
+    if (sec > 0 && refSec > 0 && sec > refSec) {
+      return `+${Math.round(sec - refSec)} s vs. letztes Mal`;
     }
     return '';
   }
-  if (kg > 0 && hist.lastBestKg > 0 && kg > hist.lastBestKg) {
-    return `+${fmtNum(kg - hist.lastBestKg, 1)} kg vs. letztes Mal`;
+  if (kg > 0 && refKg > 0 && kg > refKg + 0.001) {
+    return `+${fmtNum(Math.round((kg - refKg) * 10) / 10, 1)} kg vs. letztes Mal`;
   }
-  if (kg === hist.lastBestKg && reps > 0 && hist.lastBestReps > 0 && reps > hist.lastBestReps) {
-    return `+${reps - hist.lastBestReps} Wdh. vs. letztes Mal`;
+  if (Math.abs(kg - refKg) < 0.001 && reps > 0 && refReps > 0 && reps > refReps) {
+    return `+${reps - refReps} Wdh. vs. letztes Mal`;
   }
   return '';
 }
@@ -5277,7 +5285,7 @@ function renderLiveWorkoutView() {
               const secondDisplay = hasSecond ? String(secondVal) : (defSecond !== '' ? String(defSecond) : '—');
               const secondIsHint = !hasSecond;
               const setPr = setPrs[j];
-              const setDelta = !setPr ? getLiveSetDeltaLabel(ex, s, histPr) : '';
+              const setDelta = !setPr ? getLiveSetDeltaLabel(ex, s, histPr, prev ? prev.sets : null, j) : '';
               return `
               <div class="space-y-1">
                 <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-95' : ''}">

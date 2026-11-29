@@ -219,21 +219,135 @@ let restAlarmMaster = null;
 let restAlarmScheduledEndMs = 0;
 let restAlarmOverlayTimer = null;
 
+let restAlarmKeepAlive = null;
+let restAlarmAudioEl = null;
+
 function getRestAlarmCtx() {
   try {
     const AudioCtx = window.AudioContext || window.webkitAudioContext;
     if (!AudioCtx) return null;
     if (!restAlarmCtx || restAlarmCtx.state === 'closed') restAlarmCtx = new AudioCtx();
-    if (restAlarmCtx.state === 'suspended') restAlarmCtx.resume();
+    // 'suspended' (Autoplay-Sperre) und 'interrupted' (iOS/Android-Unterbrechung) wieder aufwecken
+    if (restAlarmCtx.state !== 'running') {
+      const p = restAlarmCtx.resume();
+      if (p && typeof p.catch === 'function') p.catch(() => {});
+    }
     return restAlarmCtx;
   } catch (e) {
     return null;
   }
 }
 
+// Erzeugt einen WAV-Alarm (Data-URI) als Fallback, falls der AudioContext gesperrt bleibt.
+function buildRestAlarmWavUrl() {
+  const rate = 8000;
+  const pattern = [988, 1319, 988, 1319];
+  const beepSec = 0.18, gapSec = 0.08, pauseSec = 0.6;
+  const total = Math.round(rate * (pattern.length * (beepSec + gapSec) + pauseSec));
+  const pcm = new Uint8Array(total).fill(128);
+  let pos = 0;
+  pattern.forEach(freq => {
+    const n = Math.round(rate * beepSec);
+    for (let i = 0; i < n; i++, pos++) {
+      const env = Math.min(1, i / 80, (n - i) / 80);
+      pcm[pos] = 128 + Math.round(Math.sign(Math.sin(2 * Math.PI * freq * i / rate)) * 90 * env);
+    }
+    pos += Math.round(rate * gapSec);
+  });
+  const buf = new ArrayBuffer(44 + total);
+  const v = new DataView(buf);
+  const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + total, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, total, true);
+  new Uint8Array(buf, 44).set(pcm);
+  let bin = '';
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+
+function getRestAlarmAudioEl() {
+  if (!restAlarmAudioEl) {
+    try {
+      restAlarmAudioEl = new Audio(buildRestAlarmWavUrl());
+      restAlarmAudioEl.loop = true;
+      restAlarmAudioEl.preload = 'auto';
+    } catch (e) { restAlarmAudioEl = null; }
+  }
+  return restAlarmAudioEl;
+}
+
 // Muss aus einer Nutzer-Geste heraus laufen (Tap), damit der Browser Ton erlaubt.
 function primeRestAlarmAudio() {
-  getRestAlarmCtx();
+  const ac = getRestAlarmCtx();
+  try {
+    if (ac) {
+      // Kurzer stiller Buffer: schaltet Audio auf Android/iOS sicher frei
+      const b = ac.createBuffer(1, 1, 22050);
+      const src = ac.createBufferSource();
+      src.buffer = b;
+      src.connect(ac.destination);
+      src.start(0);
+    }
+  } catch (e) {}
+  try {
+    // HTML-Audio ebenfalls im Tap freischalten (lautlos starten und sofort stoppen)
+    const el = getRestAlarmAudioEl();
+    if (el && el.paused) {
+      el.volume = 0;
+      const p = el.play();
+      const stop = () => { try { el.pause(); el.currentTime = 0; el.volume = 1; } catch (e) {} };
+      if (p && typeof p.then === 'function') p.then(stop).catch(() => {}); else stop();
+    }
+  } catch (e) {}
+}
+
+// Jeder Tap/Tastendruck hält die Audio-Freischaltung aktuell (Chrome kann den Context später wieder suspendieren).
+['pointerdown', 'touchend', 'click', 'keydown'].forEach(evt => {
+  document.addEventListener(evt, () => {
+    if (!restAlarmCtx || restAlarmCtx.state !== 'running') primeRestAlarmAudio();
+  }, { passive: true });
+});
+
+function startRestAlarmKeepAlive(ac) {
+  stopRestAlarmKeepAlive();
+  try {
+    // Unhörbarer Dauerton: verhindert, dass Chrome den Context im Hintergrund suspendiert
+    const osc = ac.createOscillator();
+    const g = ac.createGain();
+    g.gain.value = 0.0001;
+    osc.frequency.value = 40;
+    osc.connect(g);
+    g.connect(ac.destination);
+    osc.start();
+    restAlarmKeepAlive = osc;
+  } catch (e) {}
+}
+
+function stopRestAlarmKeepAlive() {
+  if (restAlarmKeepAlive) {
+    try { restAlarmKeepAlive.stop(); restAlarmKeepAlive.disconnect(); } catch (e) {}
+    restAlarmKeepAlive = null;
+  }
+}
+
+function playRestAlarmFallback() {
+  try {
+    const el = getRestAlarmAudioEl();
+    if (!el) return;
+    el.volume = 1;
+    el.currentTime = 0;
+    const p = el.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+  } catch (e) {}
+}
+
+function stopRestAlarmFallback() {
+  try {
+    if (restAlarmAudioEl) { restAlarmAudioEl.pause(); restAlarmAudioEl.currentTime = 0; }
+  } catch (e) {}
 }
 
 // Plant die Alarmtöne im Audio-Takt der Hardware ein. So klingelt der Wecker auch dann
@@ -244,11 +358,24 @@ function scheduleRestAlarmSound(delaySec) {
     if (!getReminderConfig().restTimerNotify) return;
     const ac = getRestAlarmCtx();
     if (!ac) return;
+    const endMs = Date.now() + delaySec * 1000;
+    // Läuft der Context noch nicht (Resume ist asynchron), erst nach dem Resume einplanen,
+    // sonst startet die Audio-Uhr verspätet und der Alarm kommt zu spät oder gar nicht.
+    if (ac.state !== 'running') {
+      ac.resume().then(() => {
+        if (ac.state === 'running' && !restAlarmMaster && restAlarmScheduledEndMs === endMs) {
+          scheduleRestAlarmSound(Math.max(0, (endMs - Date.now()) / 1000));
+        }
+      }).catch(() => {});
+      restAlarmScheduledEndMs = endMs;
+      return;
+    }
+    startRestAlarmKeepAlive(ac);
     const master = ac.createGain();
     master.gain.value = 1;
     master.connect(ac.destination);
     restAlarmMaster = master;
-    restAlarmScheduledEndMs = Date.now() + delaySec * 1000;
+    restAlarmScheduledEndMs = endMs;
     const start = ac.currentTime + Math.max(0, delaySec);
     const BURSTS = 8;
     const BEEPS = 4;
@@ -274,6 +401,8 @@ function scheduleRestAlarmSound(delaySec) {
 
 function cancelRestAlarmSound() {
   restAlarmScheduledEndMs = 0;
+  stopRestAlarmKeepAlive();
+  stopRestAlarmFallback();
   const master = restAlarmMaster;
   restAlarmMaster = null;
   if (master) {
@@ -332,7 +461,12 @@ function notifyRestTimerFinished() {
   // Falls der Alarm nicht vorab eingeplant werden konnte (z. B. Audio gesperrt), jetzt sofort abspielen
   const ac = restAlarmCtx;
   const preScheduled = restAlarmMaster && restAlarmScheduledEndMs > 0 && ac && ac.state === 'running';
-  if (!preScheduled) scheduleRestAlarmSound(0);
+  if (!preScheduled) {
+    scheduleRestAlarmSound(0);
+    // Context gesperrt/suspendiert? Dann zusätzlich über HTML-Audio abspielen.
+    const ac2 = restAlarmCtx;
+    if (!ac2 || ac2.state !== 'running') playRestAlarmFallback();
+  }
   try { if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300, 120, 300]); } catch (e) {}
   showRestAlarmOverlay();
   if (document.hidden || cfg.enabled) {
