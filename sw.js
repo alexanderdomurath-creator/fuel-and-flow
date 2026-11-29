@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261129-63';
+const SHELL_CACHE = 'fuel-flow-shell-v20261129-64';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -54,7 +54,7 @@ self.addEventListener('fetch', (event) => {
   // CDN-Bibliotheken: Network-First, offline Fallback auf die gecachte Kopie
   if (CDN_HOSTS.includes(url.hostname)) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then((networkRes) => {
           if (isCacheableResponse(networkRes)) {
             const clone = networkRes.clone();
@@ -73,7 +73,7 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
 
   event.respondWith(
-    fetch(req)
+    fetch(req, { cache: 'no-cache' })
       .then((networkRes) => {
         if (networkRes && networkRes.ok && networkRes.type === 'basic') {
           const clone = networkRes.clone();
