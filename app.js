@@ -785,6 +785,7 @@ function buildInitialState() {
     exerciseMeta: {},
     waterGoalMl: 2500,
     userProfile: { sex: 'male', heightCm: 175, age: 36, activityFactor: 1.35 },
+    profileOnboarded: false,
     sportWeeklyGoal: 3,
     sportStartConfig: { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] },
     foodTabConfig: { showPlan: false },
@@ -840,6 +841,8 @@ let state = (() => {
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.userProfile = normalizeUserProfile(parsed.userProfile);
+        // Bestehende Daten ohne Flag = Bestandsnutzer → keine Erststart-Abfrage
+        parsed.profileOnboarded = parsed.profileOnboarded !== false;
         parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
         parsed.sportStartConfig = (parsed.sportStartConfig && typeof parsed.sportStartConfig === 'object')
           ? {
@@ -1003,6 +1006,7 @@ function normalizeLoadedState(obj) {
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.userProfile = normalizeUserProfile(obj.userProfile);
+  obj.profileOnboarded = obj.profileOnboarded !== false;
   obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
   obj.sportStartConfig = (obj.sportStartConfig && typeof obj.sportStartConfig === 'object')
     ? {
@@ -1033,6 +1037,144 @@ function normalizeLoadedState(obj) {
   obj.habitConfig = normalizeHabitConfig(obj.habitConfig);
   obj._deletedIds = pruneDeletedIds(obj._deletedIds);
   return obj;
+}
+
+// ---------- FOTO-SPEICHER (IndexedDB) ----------
+// Fotos (Rezepte & Übungen) liegen im Arbeitsspeicher weiterhin als `dataUrl` im State (Rendering & Cloud-Sync unverändert),
+// werden aber lokal in IndexedDB abgelegt und beim Schreiben nach localStorage aus dem JSON entfernt (~5-MB-Limit).
+// Sicherheitsnetz: Ein Foto wird erst dann aus localStorage entfernt, wenn es nachweislich in IndexedDB gespeichert ist.
+const PHOTO_DB_NAME = 'fuel_and_flow_photos';
+const PHOTO_DB_STORE = 'photos';
+const persistedPhotoIds = new Set();
+let photoDbPromise = null;
+let photoFlushTimer = null;
+
+function isPhotoDataUrl(v) {
+  return typeof v === 'string' && v.startsWith('data:image/');
+}
+
+function openPhotoDb() {
+  if (photoDbPromise) return photoDbPromise;
+  photoDbPromise = new Promise(resolve => {
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) return resolve(null);
+      const req = indexedDB.open(PHOTO_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(PHOTO_DB_STORE)) req.result.createObjectStore(PHOTO_DB_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+  return photoDbPromise;
+}
+
+function photoDbRequest(db, mode, fn) {
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(PHOTO_DB_STORE, mode);
+      const req = fn(tx.objectStore(PHOTO_DB_STORE));
+      tx.oncomplete = () => resolve({ ok: true, value: req ? req.result : undefined });
+      tx.onerror = () => resolve({ ok: false });
+      tx.onabort = () => resolve({ ok: false });
+    } catch (e) { resolve({ ok: false }); }
+  });
+}
+
+function collectPhotoLists(st) {
+  const lists = [];
+  (st && st.recipes || []).forEach(r => { if (r && Array.isArray(r.photos)) lists.push(r.photos); });
+  Object.values((st && st.exerciseMeta) || {}).forEach(m => { if (m && Array.isArray(m.photos)) lists.push(m.photos); });
+  if (st && st.userProfile && Array.isArray(st.userProfile.photos)) lists.push(st.userProfile.photos);
+  return lists;
+}
+
+// Schreibt neue Fotos nach IndexedDB. Liefert die Anzahl neu gesicherter Fotos (0 = nichts zu tun / IndexedDB nicht verfügbar).
+async function flushPhotosToIdb(st = state) {
+  const pending = [];
+  collectPhotoLists(st).forEach(list => list.forEach(p => {
+    if (p && p.id && isPhotoDataUrl(p.dataUrl) && !persistedPhotoIds.has(p.id)) pending.push(p);
+  }));
+  if (!pending.length) return 0;
+  const db = await openPhotoDb();
+  if (!db) return 0;
+  let saved = 0;
+  for (const p of pending) {
+    const res = await photoDbRequest(db, 'readwrite', store => store.put(p.dataUrl, p.id));
+    if (res.ok) { persistedPhotoIds.add(p.id); saved++; }
+  }
+  return saved;
+}
+
+// Holt entfernte Foto-Daten aus IndexedDB zurück in den State (Start der App).
+async function hydratePhotosFromIdb(st = state) {
+  const db = await openPhotoDb();
+  if (!db) return 0;
+  let restored = 0;
+  for (const list of collectPhotoLists(st)) {
+    for (const p of list) {
+      if (!p || !p.id) continue;
+      if (isPhotoDataUrl(p.dataUrl)) continue;
+      const res = await photoDbRequest(db, 'readonly', store => store.get(p.id));
+      if (res.ok && isPhotoDataUrl(res.value)) {
+        p.dataUrl = res.value;
+        persistedPhotoIds.add(p.id);
+        restored++;
+      }
+    }
+  }
+  return restored;
+}
+
+function serializeStateForLocal(st = state) {
+  return JSON.stringify(st, (key, val) => {
+    if (key === 'photos' && Array.isArray(val)) {
+      return val.map(p => {
+        if (p && p.id && isPhotoDataUrl(p.dataUrl) && persistedPhotoIds.has(p.id)) {
+          const { dataUrl, ...rest } = p;
+          return rest;
+        }
+        return p;
+      });
+    }
+    return val;
+  });
+}
+
+// Wirft bei vollem Speicher (wie localStorage.setItem), damit bestehende try/catch-Pfade weiter greifen.
+function persistStateLocal() {
+  localStorage.setItem(STORAGE_KEY, serializeStateForLocal(state));
+  schedulePhotoFlush();
+}
+
+function schedulePhotoFlush() {
+  clearTimeout(photoFlushTimer);
+  photoFlushTimer = setTimeout(async () => {
+    try {
+      const saved = await flushPhotosToIdb(state);
+      if (saved > 0) { try { persistStateLocal(); } catch (e) {} }
+    } catch (e) {}
+  }, 400);
+}
+
+// Sync & Cloud-Push dürfen erst starten, wenn Foto-Daten aus IndexedDB zurück im State sind (sonst würden leere Foto-Stubs hochgeladen).
+const photosReadyPromise = hydratePhotosFromIdb(state)
+  .then(async restored => {
+    const saved = await flushPhotosToIdb(state);
+    if (saved > 0) { try { persistStateLocal(); } catch (e) {} }
+    if (restored > 0 && typeof render === 'function' && !editingRecipe) render();
+  })
+  .catch(() => {});
+
+function restoreMissingPhotoData(merged, ...sources) {
+  const known = new Map();
+  sources.forEach(src => collectPhotoLists(src).forEach(list => list.forEach(p => {
+    if (p && p.id && isPhotoDataUrl(p.dataUrl)) known.set(p.id, p.dataUrl);
+  })));
+  collectPhotoLists(merged).forEach(list => list.forEach(p => {
+    if (p && p.id && !isPhotoDataUrl(p.dataUrl) && known.has(p.id)) p.dataUrl = known.get(p.id);
+  }));
 }
 
 function mergeByKey(primaryArr, secondaryArr, keyFn) {
@@ -1156,6 +1298,7 @@ function mergeCloudStates(localSt, remoteSt) {
     mergedLogs[dateKey] = { ...sLog, ...pLog, entries, sportDone, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}) };
   });
   merged.logs = mergedLogs;
+  restoreMissingPhotoData(merged, loc, rem);
   merged._updatedAt = nextMonotonicIsoTs();
   return normalizeLoadedState(merged);
 }
@@ -1337,6 +1480,7 @@ async function syncNowWithMerge() {
 }
 
 async function pushStateToCloud(useKeepalive = false, showAlert = false) {
+  try { await photosReadyPromise; } catch (e) {}
   clearTimeout(syncTimer);
   const cfg = getSyncConfig();
   if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) {
@@ -1390,7 +1534,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
             const remotePayload = fullRows?.[0]?.payload;
             if (remotePayload && typeof remotePayload === 'object') {
               state = mergeCloudStates(state, remotePayload);
-              try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+              try { persistStateLocal(); } catch (e) {}
               setLastSyncedRemoteTs(fullRows[0].updated_at || remoteHeadTs);
               render();
             }
@@ -1404,7 +1548,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
 
   const updatedAt = nextMonotonicIsoTs();
   state._updatedAt = updatedAt;
-  try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+  try { persistStateLocal(); } catch (e) {}
   const bodyStr = JSON.stringify({
     sync_key: cfg.syncKey,
     payload: state,
@@ -1453,6 +1597,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
 }
 
 async function pullStateFromCloud(forceOverwrite = false) {
+  try { await photosReadyPromise; } catch (e) {}
   const cfg = getSyncConfig();
   if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return;
   if (isAppOffline()) {
@@ -1523,7 +1668,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
       state.selectedDate = keepDate;
       if (remoteTs) state._updatedAt = remoteTs;
       setPendingLocalPush(false);
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      persistStateLocal();
       setLastSyncedRemoteTs(remoteTs);
       render();
       const wCount = (state.workouts || []).length;
@@ -1551,7 +1696,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
         // Saubere 1:1-Übernahme inkl. Löschungen & Änderungen vom anderen Gerät
         state = remotePayload;
         state._updatedAt = remoteTs;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        persistStateLocal();
         setLastSyncedRemoteTs(remoteTs);
         render();
       } else if (hasPendingLocalPush || remoteLooksWiped || remoteWCount > localWCount || remoteWeightCount > localWeightCount || (localMs > remoteMs && remoteMs > 0)) {
@@ -1559,7 +1704,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
         const hadPending = hasPendingLocalPush;
         const merged = mergeCloudStates(state, remotePayload);
         state = merged;
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        persistStateLocal();
         setLastSyncedRemoteTs(remoteTs);
         render();
         isSyncInFlight = false;
@@ -1592,7 +1737,7 @@ function saveState() {
   state._updatedAt = nextMonotonicIsoTs();
   setPendingLocalPush(true, true);
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    persistStateLocal();
   } catch (e) {}
 
   if (isAppOffline()) {
@@ -2104,7 +2249,7 @@ function openHabitCustomizerModal() {
                             ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-500 line-through hover:text-zinc-300'
                         }">
-                        <span>${r.icon}</span><span>${r.name}</span><span>${rActive ? '✓' : '✕'}</span>
+                        <span>${escapeHtmlAttr(r.icon)}</span><span>${escapeHtmlAttr(r.name)}</span><span>${rActive ? '✓' : '✕'}</span>
                       </button>
                     `;
                   }).join('')}
@@ -3232,8 +3377,8 @@ function computeHabitInsights() {
       const rList = enabledRoutines.map(r => ({ name: r.name, c: routineCounts[r.id] || 0 })).sort((a, b) => b.c - a.c);
       const fullPct = Math.round((routineFullDays / 30) * 100);
       let corrNote = rList.length > 1
-        ? `Am konstantesten: <strong>${rList[0].name}</strong> (${rList[0].c}/30T), Ausbaupotenzial bei <strong>${rList[rList.length - 1].name}</strong> (${rList[rList.length - 1].c}/30T).`
-        : `<strong>${rList[0].name}</strong> wurde an ${rList[0].c} von 30 Tagen erledigt.`;
+        ? `Am konstantesten: <strong>${escapeHtmlAttr(rList[0].name)}</strong> (${rList[0].c}/30T), Ausbaupotenzial bei <strong>${escapeHtmlAttr(rList[rList.length - 1].name)}</strong> (${rList[rList.length - 1].c}/30T).`
+        : `<strong>${escapeHtmlAttr(rList[0].name)}</strong> wurde an ${rList[0].c} von 30 Tagen erledigt.`;
       if (fullRoutineKonsumTracked >= 2 && partialRoutineKonsumTracked >= 2) {
         const fCleanPct = Math.round((fullRoutineCleanDays / fullRoutineKonsumTracked) * 100);
         const pCleanPct = Math.round((partialRoutineCleanDays / partialRoutineKonsumTracked) * 100);
@@ -5470,7 +5615,28 @@ function updateFioriAnchorBar() {
 }
 
 // ---------- RENDERING ----------
+function getProfilePhotoUrl() {
+  const p = getUserProfile().photos[0];
+  return p && isPhotoDataUrl(p.dataUrl) ? p.dataUrl : '';
+}
+
+function updateHeaderAvatar() {
+  const btn = document.getElementById('headerProfileBtn');
+  if (!btn) return;
+  const url = getProfilePhotoUrl();
+  if (url) {
+    if (btn.dataset.photo !== url) {
+      btn.innerHTML = `<img src="${url}" alt="Profil" class="w-full h-full object-cover" />`;
+      btn.dataset.photo = url;
+    }
+  } else if (btn.dataset.photo) {
+    btn.innerHTML = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+    btn.dataset.photo = '';
+  }
+}
+
 function render() {
+  updateHeaderAvatar();
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
     // Auf Haupt-Tabs (Heute, Food, Sport, Habits) keinen Zurück-Button im Header zeigen – nur in Unteransichten (Rezept-Editor)
@@ -5519,7 +5685,9 @@ function normalizeUserProfile(raw) {
   const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2)
     ? Math.round(rawAct * 100) / 100
     : 1.35;
-  return { sex, heightCm, age, activityFactor };
+  // Profilfoto liegt als `photos`-Liste vor, damit es den IndexedDB-Foto-Mechanismus mitnutzt
+  const photos = Array.isArray(src.photos) ? src.photos.filter(p => p && p.id).slice(0, 1) : [];
+  return { sex, heightCm, age, activityFactor, photos };
 }
 
 function getUserProfile() {
@@ -5605,7 +5773,7 @@ function openCalorieInfoModal() {
   const sportRows = t.sportDetails.length
     ? t.sportDetails.map(s => `
         <div class="flex items-center justify-between text-xs py-1">
-          <span class="text-zinc-300">Sport-Bonus: ${s.name}</span>
+          <span class="text-zinc-300">Sport-Bonus: ${escapeHtmlAttr(s.name)}</span>
           <span class="font-semibold text-emerald-400">+${s.kcal} kcal</span>
         </div>`).join('')
     : `<div class="flex items-center justify-between text-xs py-1">
@@ -6073,7 +6241,7 @@ function renderDashboard() {
               : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
           }">
           <span>${t.icon}</span>
-          <span class="truncate">${t.label}</span>
+          <span class="truncate">${escapeHtmlAttr(t.label)}</span>
         </button>
       `).join('')}
     </div>
@@ -6301,7 +6469,7 @@ function renderDashboard() {
               <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
-                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${e.name}</span>
+                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
                   <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
                 </div>
                 <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
@@ -6736,7 +6904,7 @@ async function handleRecipePhotoUpload(event, recipeId) {
     }
     if (added > 0) {
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        persistStateLocal();
       } catch (quotaErr) {
         rec.photos.splice(0, added);
         showToast('Speicherplatz voll – bitte zuerst ältere Rezeptfotos entfernen.');
@@ -7920,7 +8088,7 @@ function renderRecipesTab() {
             <div class="bg-zinc-900 border border-border rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="text-xs font-semibold text-white leading-snug">${it.name}</div>
+                  <div class="text-xs font-semibold text-white leading-snug">${escapeHtmlAttr(it.name)}</div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${Math.round(it.kcal100 * it.grams / 100)} kcal · P ${Math.round(it.p100 * it.grams / 100)}g · C ${Math.round(it.c100 * it.grams / 100)}g · F ${Math.round(it.f100 * it.grams / 100)}g</div>
                 </div>
                 <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
@@ -10918,7 +11086,7 @@ function renderHabitsTab() {
               return `
                 <div class="space-y-1.5 ${idx > 0 ? 'pt-2 border-t border-zinc-900' : ''}">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-zinc-200">${r.icon} ${r.name}</span>
+                    <span class="font-medium text-zinc-200">${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}</span>
                     <span class="text-[11px] text-zinc-400">
                       <span class="text-emerald-400 font-semibold">${rCounts.clean}</span> ja ·
                       <span class="text-rose-400 font-semibold">${rCounts.consumed}</span> nein ·
@@ -10961,7 +11129,7 @@ function renderHabitsTab() {
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `${r.icon} ${r.name}`, todayLog.routines[r.id], getRoutineStreak(r.id))).join('')}
+            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}`, todayLog.routines[r.id], getRoutineStreak(r.id))).join('')}
             ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}`, getCustomHabitValue(todayLog, h), getCustomHabitStreak(h.id))).join('')}
           </div>
         </div>
@@ -11284,8 +11452,8 @@ async function runGlobalFoodSearch() {
     return `
     <div class="flex items-center justify-between bg-zinc-900 border border-border rounded-2xl p-3 text-xs gap-2">
       <div class="min-w-0 flex-1">
-        <div class="font-medium text-white truncate">${it.name}</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5">${it.kcal100} kcal/100g · P ${it.p100}g · C ${it.c100}g · F ${it.f100}g · <span class="text-emerald-400">${it.source}</span></div>
+        <div class="font-medium text-white truncate">${escapeHtmlAttr(it.name)}</div>
+        <div class="text-[11px] text-zinc-400 mt-0.5">${it.kcal100} kcal/100g · P ${it.p100}g · C ${it.c100}g · F ${it.f100}g · <span class="text-emerald-400">${escapeHtmlAttr(it.source)}</span></div>
       </div>
       <button onclick="logCachedFoodToday(${idx})" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 shrink-0 font-semibold">
         + ${defG}g
@@ -11510,43 +11678,286 @@ function closeModal() {
   document.getElementById('modal-backdrop').classList.add('hidden');
 }
 
-function openQuickLogModal() {
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">Mahlzeit eintragen</h3>
-        <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
+let quickLogActiveTab = 'quick'; // 'quick' | 'recipes' | 'manual'
+let quickLogSnapshotCache = {};
+
+function getPreviousDateStr(dateStr = state.selectedDate) {
+  const parts = String(dateStr || getTodayStr()).split('-').map(Number);
+  const d = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
+  d.setDate(d.getDate() - 1);
+  return formatDateStr(d);
+}
+
+function getTopFrequentMeals(limit = 6) {
+  const map = new Map();
+  const entriesByDate = Object.entries(state.logs || {})
+    .filter(([ds, l]) => ds && l && Array.isArray(l.entries) && l.entries.length > 0)
+    .sort((a, b) => b[0].localeCompare(a[0]))
+    .slice(0, 60);
+
+  entriesByDate.forEach(([dateStr, dayLog]) => {
+    (dayLog.entries || []).forEach(e => {
+      if (!e || !e.name) return;
+      const cleanName = String(e.name).trim();
+      if (!cleanName) return;
+      const key = (e.recipeId ? `rec:${e.recipeId}` : `name:${cleanName.toLowerCase()}`);
+      const prev = map.get(key);
+      if (!prev) {
+        map.set(key, {
+          name: cleanName,
+          recipeId: e.recipeId || null,
+          kcal: Math.round(Number(e.kcal) || 0),
+          p: Math.round((Number(e.p) || 0) * 10) / 10,
+          c: Math.round((Number(e.c) || 0) * 10) / 10,
+          f: Math.round((Number(e.f) || 0) * 10) / 10,
+          count: 1,
+          lastDate: dateStr
+        });
+      } else {
+        prev.count += 1;
+        if (dateStr > prev.lastDate) {
+          prev.lastDate = dateStr;
+          prev.kcal = Math.round(Number(e.kcal) || 0);
+          prev.p = Math.round((Number(e.p) || 0) * 10) / 10;
+          prev.c = Math.round((Number(e.c) || 0) * 10) / 10;
+          prev.f = Math.round((Number(e.f) || 0) * 10) / 10;
+        }
+      }
+    });
+  });
+
+  return [...map.values()]
+    .sort((a, b) => b.count - a.count || b.lastDate.localeCompare(a.lastDate))
+    .slice(0, limit);
+}
+
+function logQuickSnapshotEntry(snapKey) {
+  const item = quickLogSnapshotCache[snapKey];
+  if (!item) return;
+  const log = ensureDayLog(state.selectedDate);
+  log.entries.push({
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    ...(item.recipeId ? { recipeId: item.recipeId } : {}),
+    name: item.name,
+    kcal: Math.round(Number(item.kcal) || 0),
+    p: Math.round((Number(item.p) || 0) * 10) / 10,
+    c: Math.round((Number(item.c) || 0) * 10) / 10,
+    f: Math.round((Number(item.f) || 0) * 10) / 10
+  });
+  if (item.recipeId) {
+    const rec = (state.recipes || []).find(r => r.id === item.recipeId);
+    if (rec) rec.eatenCount = getRecipeEatenCount(rec);
+  }
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ „${item.name}“ hinzugefügt`);
+  }
+}
+
+function copyAllYesterdayEntries() {
+  const yStr = getPreviousDateStr(state.selectedDate);
+  const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
+  if (!yEntries.length) return;
+  const log = ensureDayLog(state.selectedDate);
+  const now = Date.now();
+  yEntries.forEach((e, idx) => {
+    log.entries.push({
+      id: `ent_${now}_y_${idx}_${Math.floor(Math.random() * 1000)}`,
+      ...(e.recipeId ? { recipeId: e.recipeId } : {}),
+      name: e.name,
+      kcal: Math.round(Number(e.kcal) || 0),
+      p: Math.round((Number(e.p) || 0) * 10) / 10,
+      c: Math.round((Number(e.c) || 0) * 10) / 10,
+      f: Math.round((Number(e.f) || 0) * 10) / 10
+    });
+  });
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ ${yEntries.length} ${yEntries.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} von gestern übernommen`);
+  }
+}
+
+function openQuickLogModal(tabOverride = null) {
+  if (tabOverride && ['quick', 'recipes', 'manual'].includes(tabOverride)) {
+    quickLogActiveTab = tabOverride;
+  } else if (!['quick', 'recipes', 'manual'].includes(quickLogActiveTab)) {
+    quickLogActiveTab = 'quick';
+  }
+
+  quickLogSnapshotCache = {};
+  const yStr = getPreviousDateStr(state.selectedDate);
+  const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
+  const topMeals = getTopFrequentMeals(6);
+  const snacks = typeof ensureSnacksArray === 'function' ? ensureSnacksArray().slice(0, 6) : [];
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+
+  const regSnap = (prefix, idx, obj) => {
+    const k = `${prefix}_${idx}`;
+    quickLogSnapshotCache[k] = obj;
+    return k;
+  };
+
+  let bodyHtml = '';
+  if (quickLogActiveTab === 'quick') {
+    const yHtml = yEntries.length > 0 ? `
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-zinc-300">Gestern (${formatDisplayDate(yStr)})</span>
+          <button type="button" onclick="copyAllYesterdayEntries()"
+            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">
+            Alle (${yEntries.length}) übernehmen
+          </button>
+        </div>
+        <div class="space-y-1.5">
+          ${yEntries.map((e, i) => {
+            const k = regSnap('y', i, e);
+            return `
+              <div class="flex items-center justify-between gap-2 bg-zinc-900/90 border border-border rounded-2xl px-3 py-2 text-xs">
+                <div class="min-w-0">
+                  <div class="font-medium text-white truncate">${escapeHtmlAttr(e.name)}</div>
+                  <div class="text-[11px] text-zinc-400">${Math.round(e.kcal || 0)} kcal · P ${e.p || 0}g</div>
+                </div>
+                <button type="button" onclick="logQuickSnapshotEntry('${k}')"
+                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+                  + Loggen
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
       </div>
+    ` : '';
+
+    const topHtml = topMeals.length > 0 ? `
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-zinc-300">Top-Mahlzeiten (häufig geloggt)</div>
+        <div class="space-y-1.5">
+          ${topMeals.map((m, i) => {
+            const k = regSnap('top', i, m);
+            return `
+              <div class="flex items-center justify-between gap-2 bg-zinc-900/80 border border-border rounded-2xl px-3 py-2 text-xs">
+                <div class="min-w-0">
+                  <div class="flex items-center gap-1.5">
+                    <span class="font-medium text-white truncate">${escapeHtmlAttr(m.name)}</span>
+                    ${m.count > 1 ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 text-[10px] text-zinc-400 shrink-0">${m.count}×</span>` : ''}
+                  </div>
+                  <div class="text-[11px] text-zinc-400">${m.kcal} kcal · P ${m.p}g</div>
+                </div>
+                <button type="button" onclick="logQuickSnapshotEntry('${k}')"
+                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-emerald-500 hover:text-zinc-950 border border-border text-emerald-300 font-semibold text-xs transition">
+                  + Loggen
+                </button>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    const snacksHtml = snacks.length > 0 ? `
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-zinc-300">Schnelle Snacks</div>
+        <div class="flex flex-wrap gap-1.5">
+          ${snacks.map(s => {
+            const g = Math.max(1, Number(s.grams) || 50);
+            const kcal = Math.round((Number(s.kcal100) || 0) * (g / 100));
+            return `
+              <button type="button" onclick="logSnackToDay('${s.id}'); closeModal();"
+                class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 transition">
+                + ${escapeHtmlAttr(s.name)} <span class="text-zinc-500">${kcal} kcal</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      </div>
+    ` : '';
+
+    bodyHtml = (yHtml || topHtml || snacksHtml)
+      ? `<div class="space-y-3.5">${yHtml}${topHtml}${snacksHtml}</div>`
+      : `<div class="rounded-2xl bg-zinc-900/60 border border-border p-4 text-center space-y-2">
+           <div class="text-xs text-zinc-300 font-medium">Noch keine gespeicherten Mahlzeiten von gestern oder Favoriten.</div>
+           <p class="text-[11px] text-zinc-500">Wähle oben <strong>Rezepte</strong> oder <strong>Manuell</strong>, oder scanne direkt per Barcode / KI.</p>
+         </div>`;
+  } else if (quickLogActiveTab === 'recipes') {
+    bodyHtml = recipes.length > 0 ? `
       <div class="space-y-2">
-        <div class="text-xs font-semibold text-zinc-400">Aus deinen Rezepten</div>
-        ${state.recipes.map(rec => {
+        ${recipes.map(rec => {
           const tot = calcRecipeTotals(rec);
           return `
-            <div class="flex items-center justify-between bg-zinc-900 border border-border rounded-2xl p-3 text-xs">
-              <div>
-                <div class="font-medium text-white">${rec.name}</div>
-                <div class="text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g</div>
+            <div class="flex items-center justify-between gap-2 bg-zinc-900 border border-border rounded-2xl p-3 text-xs">
+              <div class="min-w-0">
+                <div class="font-medium text-white truncate">${escapeHtmlAttr(rec.name)}</div>
+                <div class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g</div>
               </div>
-              <button onclick="logRecipeToDay('${rec.id}', 1)" class="px-3 py-1.5 rounded-xl bg-emerald-500 text-zinc-950 font-semibold">
-                Loggen
-              </button>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="logRecipeToDay('${rec.id}', 0.5)" title="Halbe Portion loggen"
+                  class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 font-semibold text-[11px] transition">½×</button>
+                <button type="button" onclick="logRecipeToDay('${rec.id}', 1)"
+                  class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">Loggen</button>
+              </div>
             </div>
           `;
         }).join('')}
       </div>
-      <div class="pt-2 border-t border-border space-y-2">
-        <div class="text-xs font-semibold text-zinc-400">Schnelleingabe</div>
-        <input id="ql-name" type="text" placeholder="Bezeichnung (z. B. Snack)" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
+    ` : `<p class="text-xs text-zinc-500 text-center py-4">Noch keine eigenen Rezepte angelegt.</p>`;
+  } else {
+    bodyHtml = `
+      <form onsubmit="event.preventDefault(); submitQuickManualEntry();" class="space-y-2.5">
+        <input id="ql-name" type="text" autocomplete="off" data-lpignore="true" placeholder="Bezeichnung (z. B. Skyr mit Beeren)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
         <div class="grid grid-cols-4 gap-2">
-          <input id="ql-kcal" type="number" placeholder="kcal" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
-          <input id="ql-p" type="number" placeholder="P (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
-          <input id="ql-c" type="number" placeholder="C (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
-          <input id="ql-f" type="number" placeholder="F (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
+          <input id="ql-kcal" type="number" inputmode="numeric" placeholder="kcal" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+          <input id="ql-p" type="number" inputmode="decimal" step="0.1" placeholder="P (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+          <input id="ql-c" type="number" inputmode="decimal" step="0.1" placeholder="C (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+          <input id="ql-f" type="number" inputmode="decimal" step="0.1" placeholder="F (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
         </div>
-        <button onclick="submitQuickManualEntry()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-white font-medium text-xs">
-          Eintrag speichern
+        <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          ✓ Eintrag speichern
         </button>
+      </form>
+    `;
+  }
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Mahlzeit eintragen</h3>
+          <p class="text-[11px] text-zinc-400">${formatDisplayDate(state.selectedDate)}</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="closeModal(); openBarcodeModal('log');" title="Barcode scannen"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition">
+            ${uiIcon('barcode', 'w-3.5 h-3.5')}<span>Scan</span>
+          </button>
+          <button type="button" onclick="closeModal(); openAiMealModal();" title="Mahlzeit per KI analysieren"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-violet-300 text-[11px] font-semibold inline-flex items-center gap-1 transition">
+            ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI</span>
+          </button>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        </div>
       </div>
+
+      <!-- 3-Tab Switcher -->
+      <div class="grid grid-cols-3 gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+        ${[
+          { id: 'quick', label: 'Schnell' },
+          { id: 'recipes', label: `Rezepte (${recipes.length})` },
+          { id: 'manual', label: 'Manuell' }
+        ].map(t => `
+          <button type="button" onclick="openQuickLogModal('${t.id}')"
+            class="py-1.5 rounded-lg text-[11px] font-semibold transition ${
+              quickLogActiveTab === t.id
+                ? 'bg-emerald-500 text-zinc-950'
+                : 'text-zinc-400 hover:text-white'
+            }">${escapeHtmlAttr(t.label)}</button>
+        `).join('')}
+      </div>
+
+      ${bodyHtml}
     </div>
   `);
 }
@@ -12026,6 +12437,7 @@ function saveGoals() {
   const ageVal = document.getElementById('p-age')?.value;
   const actVal = String(document.getElementById('p-activity')?.value || goalModalActivityDraft).replace(',', '.');
   state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
     sex: goalModalSexDraft,
     heightCm: heightVal ?? getUserProfile().heightCm,
     age: ageVal ?? getUserProfile().age,
@@ -12042,6 +12454,229 @@ function saveGoals() {
   if (typeof showToast === 'function') {
     showToast(`✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`);
   }
+}
+
+// ---------- PROFIL-DIALOG (Körperdaten & Profilfoto) ----------
+let profileSexDraft = 'male';
+
+function profileAvatarHtml(url) {
+  return url
+    ? `<img src="${url}" alt="Profilfoto" class="w-full h-full object-cover" />`
+    : '<svg class="w-10 h-10 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+}
+
+function setProfileSex(sex) {
+  profileSexDraft = sex === 'female' ? 'female' : 'male';
+  ['male', 'female'].forEach(s => {
+    const b = document.getElementById('pf-sex-' + s);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
+}
+
+function openProfileModal() {
+  const prof = getUserProfile();
+  profileSexDraft = prof.sex;
+  const url = getProfilePhotoUrl();
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  openModal(`
+    <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="text-base font-semibold text-white">Mein Profil</h3>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="flex items-center gap-4">
+        <div id="pf-avatar" class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center">${profileAvatarHtml(url)}</div>
+        <div class="space-y-1.5">
+          <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            📷 Foto wählen
+            <input type="file" accept="image/*" class="hidden" onchange="handleProfilePhotoSelect(event)" />
+          </label>
+          <div><button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button></div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
+        <div class="text-xs font-semibold text-white">Körperdaten</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="pf-sex-male" type="button" onclick="setProfileSex('male')" class="${btnCls('male')}">Männlich</button>
+          <button id="pf-sex-female" type="button" onclick="setProfileSex('female')" class="${btnCls('female')}">Weiblich</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="pf-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
+            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
+            <input id="pf-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-weight" class="text-[10px] text-zinc-400">Gewicht aktuell (kg)</label>
+            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${getLatestWeightKg()}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
+            <input id="pf-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}" class="${inputCls}" />
+          </div>
+        </div>
+        <p class="text-[10px] text-zinc-500">Ändert Grundumsatz &amp; Kalorienziel. Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+      </div>
+
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
+      <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
+    </form>
+  `);
+}
+
+async function handleProfilePhotoSelect(event) {
+  const input = event.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  try {
+    const prepared = await prepareAiPhotoFile(file, 320, 0.82);
+    if (!isPhotoDataUrl(prepared.previewUrl)) throw new Error('Kein gültiges Bildformat.');
+    state.userProfile = normalizeUserProfile({
+      ...getUserProfile(),
+      photos: [{ id: 'profile_' + Date.now().toString(36), dataUrl: prepared.previewUrl }]
+    });
+    saveState();
+    const av = document.getElementById('pf-avatar');
+    if (av) av.innerHTML = profileAvatarHtml(prepared.previewUrl);
+    document.getElementById('pf-photo-remove')?.classList.remove('hidden');
+    updateHeaderAvatar();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast(e && e.message ? e.message : 'Foto konnte nicht verarbeitet werden');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+function removeProfilePhoto() {
+  state.userProfile = normalizeUserProfile({ ...getUserProfile(), photos: [] });
+  saveState();
+  const av = document.getElementById('pf-avatar');
+  if (av) av.innerHTML = profileAvatarHtml('');
+  document.getElementById('pf-photo-remove')?.classList.add('hidden');
+  updateHeaderAvatar();
+}
+
+function saveProfileModal() {
+  const weight = Number(String(document.getElementById('pf-weight')?.value || '').replace(',', '.'));
+  if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
+    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    return;
+  }
+  state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
+    sex: profileSexDraft,
+    age: document.getElementById('pf-age')?.value,
+    heightCm: document.getElementById('pf-height')?.value,
+    activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.')
+  });
+  const rounded = Math.round(weight * 10) / 10;
+  if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
+    const today = getTodayStr();
+    const prev = state.weightHistory.find(w => w.date === today) || {};
+    state.weightHistory = state.weightHistory.filter(w => w.date !== today);
+    state.weightHistory.push({ ...prev, date: today, weight: rounded, bodyFat: prev.bodyFat ?? null, muscle: prev.muscle ?? null, bioAge: prev.bioAge ?? null });
+    state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+  }
+}
+
+// ---------- ERSTSTART: KÖRPERDATEN ABFRAGEN ----------
+let onboardingSexDraft = 'male';
+
+function setOnboardingSex(sex) {
+  onboardingSexDraft = sex === 'female' ? 'female' : 'male';
+  ['male', 'female'].forEach(s => {
+    const b = document.getElementById('ob-sex-' + s);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${onboardingSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
+}
+
+function openOnboardingModal() {
+  const prof = getUserProfile();
+  onboardingSexDraft = prof.sex;
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  openModal(`
+    <form onsubmit="event.preventDefault(); saveOnboarding();" class="space-y-4">
+      <div>
+        <h3 class="text-base font-semibold text-white">Willkommen bei Fuel &amp; Flow 👋</h3>
+        <p class="text-[11px] text-zinc-400">Ein paar Angaben, damit Kalorien- &amp; Makroziele zu dir passen. Alles bleibt auf deinem Gerät und lässt sich später unter „Profil &amp; Tagesziele“ ändern.</p>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <button id="ob-sex-male" type="button" onclick="setOnboardingSex('male')" class="${btnCls('male')}">Männlich</button>
+        <button id="ob-sex-female" type="button" onclick="setOnboardingSex('female')" class="${btnCls('female')}">Weiblich</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label for="ob-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
+          <input id="ob-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" class="${inputCls}" />
+        </div>
+        <div>
+          <label for="ob-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
+          <input id="ob-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" class="${inputCls}" />
+        </div>
+        <div>
+          <label for="ob-weight" class="text-[10px] text-zinc-400">Gewicht (kg)</label>
+          <input id="ob-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required placeholder="z. B. 75" class="${inputCls}" />
+        </div>
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        ✓ Los geht's
+      </button>
+      <button type="button" onclick="closeModal()" class="w-full text-[11px] text-zinc-500 hover:text-zinc-300 transition">Später</button>
+    </form>
+  `);
+}
+
+function saveOnboarding() {
+  const weight = Number(String(document.getElementById('ob-weight')?.value || '').replace(',', '.'));
+  if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
+    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    return;
+  }
+  state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
+    sex: onboardingSexDraft,
+    heightCm: document.getElementById('ob-height')?.value,
+    age: document.getElementById('ob-age')?.value
+  });
+  const today = getTodayStr();
+  if (!state.weightHistory.some(w => w.date === today)) {
+    state.weightHistory.push({ date: today, weight: Math.round(weight * 10) / 10, bodyFat: null, muscle: null, bioAge: null });
+    state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  // Ziele aus den Körperdaten ableiten (wie "Auto berechnen" im Profil-Dialog)
+  const target = getDynamicCalorieTarget(state.selectedDate);
+  const recP = Math.max(80, Math.round(weight * 2.0));
+  const recF = Math.max(45, Math.round(weight * 0.9));
+  const remKcal = Math.max(200, target.total - recP * 4 - recF * 9);
+  state.calorieGoal = target.total;
+  state.proteinGoal = recP;
+  state.fatGoal = recF;
+  state.carbsGoal = Math.max(50, Math.round(remKcal / 4));
+  state.profileOnboarded = true;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+  }
+}
+
+function maybeShowOnboarding() {
+  if (state.profileOnboarded === false) openOnboardingModal();
 }
 
 function openPwaModal() {
@@ -13456,7 +14091,7 @@ Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Br
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
     if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
-    preview.innerHTML = `<div style="color:#f87171;font-size:0.83rem;">Fehler bei der Analyse: ${err.message}</div>`;
+    preview.innerHTML = `<div style="color:#f87171;font-size:0.83rem;">Fehler bei der Analyse: ${escapeHtmlAttr(err.message)}</div>`;
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } finally {
     if (runId === aiAnalyzeRunId) {
@@ -13505,7 +14140,7 @@ function renderAiMealPreview() {
   const rowsHtml = aiParsedMeal.items.map((it, idx) => `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #27272a;font-size:0.84rem;">
       <div style="flex:1;min-width:0;">
-        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${it.name}</div>
+        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(it.name)}</div>
         <div style="color:#a1a1aa;font-size:0.76rem;">${it.kcal} kcal · P ${it.p}g · C ${it.c}g · F ${it.f}g</div>
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
@@ -13589,7 +14224,7 @@ function saveAiMealAsRecipe() {
   let photoDropped = false;
   if (newRecipe.photos) {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      persistStateLocal();
     } catch (quotaErr) {
       delete newRecipe.photos;
       photoDropped = true;
@@ -15276,6 +15911,7 @@ updateReminderBellBadge();
 restoreActiveViewState();
 syncStaticShellLanguage();
 render();
+maybeShowOnboarding();
 checkSmartReminders();
 setInterval(() => {
   if (typeof document === 'undefined' || document.visibilityState === 'visible') {

@@ -2693,6 +2693,12 @@ const MUSCLE_HEAT_PALETTE = {
   idle: { level: 'idle', label: 'Bereit', fill: '#252530', glow: '#38bdf8', badge: '#52525b', opacity: '0', glowOpacity: '0' }
 };
 
+const MUSCLE_RECOVERY_PALETTE = {
+  recovering: { level: 'recovering', label: 'Belastet', fill: '#dc2626', glow: '#ef4444', badge: '#ef4444', textCls: 'text-rose-400', opacity: '0.88', glowOpacity: '0.26' },
+  almost: { level: 'almost', label: 'Fast fit', fill: '#ca8a04', glow: '#facc15', badge: '#eab308', textCls: 'text-amber-300', opacity: '0.82', glowOpacity: '0.22' },
+  ready: { level: 'ready', label: 'Erholt', fill: '#059669', glow: '#34d399', badge: '#10b981', textCls: 'text-emerald-400', opacity: '0.68', glowOpacity: '0.18' }
+};
+
 function muscleHeatFill(count, maxVal) {
   if (!count || count <= 0 || !maxVal) return MUSCLE_HEAT_PALETTE.idle;
   const ratio = count / maxVal;
@@ -2896,15 +2902,13 @@ function renderMuscleAnatomyCard(workouts) {
     subtitle = activeWorkout ? `${activeWorkout.title || getActivityName(activeWorkout.activityId)} · ${formatDisplayDate(activeWorkout.date)}` : '';
   }
 
-  // Im Erholungsmodus färbt die 3D-Figur exakt nach absolutem Erholungsstatus (nicht relativ zum Max):
-  // Belastet (<60 %) = Tiefblau (#0369a1), Fast fit (60–89 %) = Hellblau (#7dd3fc), Bereit (>=90 %) = neutral/ungefärbt
+  // Im Erholungsmodus färbt die 3D-Figur im Ampel-Farbschema:
+  // Sehr belastet (<60 %) = Rot (#dc2626), weniger fit (60–89 %) = Gelb (#ca8a04), erholt (>=90 %) = Grün (#059669)
   let recoveryHeatMap = null;
   if (isRecoveryMode) {
     recoveryHeatMap = {};
     recovery.items.forEach(it => {
-      if (it.status === 'recovering') recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.top;
-      else if (it.status === 'almost') recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.mid;
-      else recoveryHeatMap[it.group] = MUSCLE_HEAT_PALETTE.idle;
+      recoveryHeatMap[it.group] = MUSCLE_RECOVERY_PALETTE[it.status] || MUSCLE_RECOVERY_PALETTE.ready;
     });
   }
 
@@ -2918,12 +2922,6 @@ function renderMuscleAnatomyCard(workouts) {
   const ranked = Object.entries(counts)
     .filter(([, cnt]) => cnt > 0)
     .sort((a, b) => b[1] - a[1]);
-  const maxVal = ranked.length ? ranked[0][1] : 0;
-  const intensityTiers = !isRecoveryMode ? [
-    { key: 'top', palette: MUSCLE_HEAT_PALETTE.top, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'top') },
-    { key: 'mid', palette: MUSCLE_HEAT_PALETTE.mid, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'mid') },
-    { key: 'low', palette: MUSCLE_HEAT_PALETTE.low, items: ranked.filter(([, cnt]) => muscleHeatFill(cnt, maxVal).level === 'low') }
-  ].filter(t => t.items.length > 0) : [];
   const isSingleMode = !isRecoveryMode && sportAnatomyTarget !== '7d' && sportAnatomyTarget !== '30d';
   const hasOlder = curWorkoutIdx < strengthWorkouts.length - 1;
   const hasNewer = curWorkoutIdx > 0;
@@ -2992,9 +2990,9 @@ function renderMuscleAnatomyCard(workouts) {
           <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5 flex-wrap gap-1.5">
             <span>Erholungsstatus</span>
             <div class="flex items-center gap-2.5">
-              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.top.badge}"></span>Belastet</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.mid.badge}"></span>Fast fit</span>
-              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full border border-zinc-500 bg-zinc-700/60"></span>Bereit</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_RECOVERY_PALETTE.recovering.badge}"></span>Belastet</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_RECOVERY_PALETTE.almost.badge}"></span>Fast fit</span>
+              <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_RECOVERY_PALETTE.ready.badge}"></span>Erholt</span>
             </div>
           </div>
           <div class="grid grid-cols-2 gap-1.5">
@@ -3002,26 +3000,18 @@ function renderMuscleAnatomyCard(workouts) {
               .slice()
               .sort((a, b) => a.recoveryPct - b.recoveryPct)
               .map(it => {
-                const barColor = it.status === 'ready'
-                  ? '#34d399'
-                  : (it.status === 'almost' ? MUSCLE_HEAT_PALETTE.mid.badge : MUSCLE_HEAT_PALETTE.top.badge);
-                const dotStyle = it.status === 'ready'
-                  ? 'border:1px solid #71717a;background:rgba(82,82,91,0.5);'
-                  : `background:${barColor};`;
-                const txtCls = it.status === 'ready'
-                  ? 'text-emerald-400'
-                  : (it.status === 'almost' ? 'text-sky-300' : 'text-sky-400');
+                const pal = MUSCLE_RECOVERY_PALETTE[it.status] || MUSCLE_RECOVERY_PALETTE.ready;
                 return `
                   <div class="rounded-2xl bg-zinc-900/80 border border-border px-3 py-2 space-y-1.5">
                     <div class="flex items-center justify-between gap-1">
                       <span class="inline-flex items-center gap-1.5 min-w-0">
-                        <span class="w-2 h-2 rounded-full shrink-0" style="${dotStyle}"></span>
+                        <span class="w-2 h-2 rounded-full shrink-0" style="background:${pal.badge}"></span>
                         <span class="text-xs font-semibold text-white truncate">${sportEsc(it.label)}</span>
                       </span>
-                      <span class="text-[10px] font-bold ${txtCls} shrink-0">${it.status === 'ready' ? 'Bereit' : `${it.recoveryPct} %`}</span>
+                      <span class="text-[10px] font-bold ${pal.textCls} shrink-0">${it.status === 'ready' ? 'Erholt' : `${it.recoveryPct} %`}</span>
                     </div>
                     <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-                      <div class="h-full rounded-full transition-all" style="width:${it.recoveryPct}%;background:${barColor}"></div>
+                      <div class="h-full rounded-full transition-all" style="width:${it.recoveryPct}%;background:${pal.badge}"></div>
                     </div>
                     <div class="text-[10px] text-zinc-500">${it.timeText}${it.lastSets > 0 ? ` · ${it.lastSets} S.` : ''}</div>
                   </div>
@@ -3030,7 +3020,7 @@ function renderMuscleAnatomyCard(workouts) {
           </div>
         </div>
       ` : (ranked.length > 0 ? `
-        <div class="space-y-2.5">
+        <div class="space-y-2">
           <div class="flex items-center justify-between text-[10px] text-zinc-400 px-0.5 flex-wrap gap-1.5">
             <span>Intensität nach Satzanzahl</span>
             <div class="flex items-center gap-2.5">
@@ -3038,29 +3028,6 @@ function renderMuscleAnatomyCard(workouts) {
               <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.mid.badge}"></span>Mittel</span>
               <span class="inline-flex items-center gap-1"><span class="w-2.5 h-2.5 rounded-full" style="background:${MUSCLE_HEAT_PALETTE.low.badge}"></span>Wenig</span>
             </div>
-          </div>
-          <!-- Einheitlich nach Intensitätsstufe gruppierte Muskelgruppen mit exakt derselben Farbe wie an der Figur -->
-          <div class="space-y-1.5">
-            ${intensityTiers.map(tier => `
-              <div class="flex items-center gap-2 flex-wrap">
-                <span class="inline-flex items-center gap-1.5 text-[10px] font-semibold text-zinc-400 w-14 shrink-0">
-                  <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${tier.palette.badge}"></span>
-                  <span>${tier.palette.label}</span>
-                </span>
-                <div class="flex flex-wrap gap-1.5 flex-1">
-                  ${tier.items.map(([g, cnt]) => {
-                    const info = muscleGroupInfo(g);
-                    return `
-                      <span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium bg-zinc-900 border border-border text-zinc-200">
-                        <span class="w-2 h-2 rounded-full shrink-0" style="background:${tier.palette.badge}"></span>
-                        <span>${info.label}</span>
-                        <span class="text-zinc-400">${cnt} S.</span>
-                      </span>
-                    `;
-                  }).join('')}
-                </div>
-              </div>
-            `).join('')}
           </div>
           <button type="button" onclick="setSportAnatomyTarget('recovery')"
             class="w-full flex items-center justify-between gap-2 rounded-2xl bg-zinc-900/65 hover:bg-zinc-900 border border-border px-3 py-2 text-left transition">
@@ -6131,7 +6098,7 @@ async function handleExercisePhotoUpload(event, exName) {
     if (added > 0) {
       upsertExerciseMeta(exName, { photos: nextPhotos });
       try {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+        persistStateLocal();
       } catch (quotaErr) {
         upsertExerciseMeta(exName, { photos: meta.photos });
         if (typeof showToast === 'function') showToast('Speicherplatz voll – bitte ältere Fotos entfernen.');
