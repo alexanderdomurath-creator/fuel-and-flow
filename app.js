@@ -3667,7 +3667,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
         ${matchedSnack ? `
           <button type="button" onclick="closeModal(); switchTab('food');"
             class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
-            Zu Schnelle Snacks ›
+            Zu Schnellerfassung ›
           </button>
         ` : `
           <button type="button" onclick="closeModal(); saveDayEntryAsRecipe('${safeId}');"
@@ -5491,7 +5491,7 @@ function getFioriAnchorsForCurrentView() {
   if (currentTab === 'food') {
     return [
       { id: 'sec-food-actions', label: 'Aktionen' },
-      { id: 'sec-food-snacks', label: 'Snacks' },
+      { id: 'sec-food-snacks', label: 'Schnell' },
       { id: 'sec-food-recipes', label: 'Rezepte' }
     ];
   }
@@ -6212,7 +6212,7 @@ function openSectionInfoModal(key) {
       </div>
     `;
   } else if (key === 'snacks') {
-    title = '🍫 Schnelle Snacks';
+    title = '🍫 Schnellerfassung';
     subtitle = 'Favoriten für zwischendurch';
     bodyHtml = `
       <p class="text-xs text-zinc-300 leading-relaxed">
@@ -8756,12 +8756,19 @@ function renderSnacksSection() {
     <section id="sec-food-snacks" class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
-          <h2 class="text-base font-semibold text-white">Schnelle Snacks</h2>
-          ${renderInfoBtn("openSectionInfoModal('snacks')", 'Info zu Schnelle Snacks')}
+          <h2 class="text-base font-semibold text-white">Schnellerfassung</h2>
+          ${renderInfoBtn("openSectionInfoModal('snacks')", 'Info zu Schnellerfassung')}
         </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="openAiMealModal()"
+          class="px-3 py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('sparkles')}<span class="truncate">Foto per KI</span>
+        </button>
         <button type="button" onclick="openBarcodeModal('snack')"
-          class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 shrink-0 transition">
-          ${uiIcon('barcode')}<span>Barcode</span>
+          class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('barcode')}<span class="truncate">Barcode</span>
         </button>
       </div>
 
@@ -10879,7 +10886,7 @@ function openFoodTabSettingsModal() {
         }">
         <div class="text-left min-w-0">
           <div class="text-xs font-semibold">📅 Ernährungsplan-Button</div>
-          <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben KI-Analyse &amp; Einkauf</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben Einkauf</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${
           cfg.showPlan ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
@@ -10907,9 +10914,6 @@ function renderFoodTab() {
   const foodCfg = getFoodTabConfig();
   return `
     <div id="sec-food-actions" class="flex items-center gap-2">
-      <button onclick="openAiMealModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
-        ${uiIcon('sparkles')}<span class="truncate">KI-Analyse</span>
-      </button>
       ${foodCfg.showPlan ? `
         <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
           ${uiIcon('calendar')}<span class="truncate">Plan</span>
@@ -12151,7 +12155,7 @@ function openQuickLogModal(tabOverride = null) {
 
     const snacksHtml = snacks.length > 0 ? `
       <div class="space-y-1.5">
-        <div class="text-xs font-semibold text-zinc-300">Schnelle Snacks</div>
+        <div class="text-xs font-semibold text-zinc-300">Schnellerfassung</div>
         <div class="flex flex-wrap gap-1.5">
           ${snacks.map(s => {
             const g = Math.max(1, Number(s.grams) || 50);
@@ -15943,7 +15947,7 @@ const ES_EXACT = {
   'Werte oder Namen bearbeiten': 'Editar nombre o valores',
   '✓ Änderungen speichern': '✓ Guardar cambios',
   'Als Rezept speichern': 'Guardar como receta',
-  'Zu Schnelle Snacks ›': 'Ir a Snacks rápidos ›',
+  'Zu Schnellerfassung ›': 'Ir a Captura rápida ›',
   'Eintrag aus Tagesbilanz entfernen': 'Quitar del balance diario',
   'Wochen-Rückblick': 'Resumen semanal',
   '7-Tage-Rückblick': 'Resumen de 7 días',
@@ -15993,7 +15997,9 @@ const ES_EXACT = {
   'Schnell': 'Rápido',
   'Manuell': 'Manual',
   'Top-Mahlzeiten (häufig geloggt)': 'Comidas frecuentes',
-  'Schnelle Snacks': 'Snacks rápidos',
+  'Schnellerfassung': 'Captura rápida',
+  'Info zu Schnellerfassung': 'Info sobre Captura rápida',
+  'Foto per KI': 'Foto con IA',
   'Scan': 'Escanear',
   'KI': 'IA',
   '✓ Eintrag speichern': '✓ Guardar entrada',
@@ -16285,7 +16291,7 @@ const ES_EXACT = {
   'Food-Ansicht anpassen': 'Personalizar vista de Comida',
   'Schnellzugriffe im Food-Tab ein- oder ausblenden': 'Mostrar u ocultar accesos rápidos en Comida',
   '📅 Ernährungsplan-Button': '📅 Botón de plan de comidas',
-  'Zeigt „Plan“ oben neben KI-Analyse & Einkauf': 'Muestra «Plan» arriba junto a Análisis IA y Compra',
+  'Zeigt „Plan“ oben neben Einkauf': 'Muestra «Plan» arriba junto a Compra',
   '📅 Ernährungsplan jetzt direkt öffnen': '📅 Abrir plan de comidas ahora',
   'Sprach-Quick-Log': 'Registro rápido por voz',
   'Oder kurz als Text eingeben:': 'O escríbelo como texto:',
