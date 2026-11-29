@@ -1882,7 +1882,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
       if (headRes.ok) {
         const headRows = await headRes.json();
         if (headRows.length && headRows[0].updated_at && parseSyncTs(headRows[0].updated_at) === parseSyncTs(lastRemoteTimestamp)) {
-          updateHeaderSyncDot('ok');
+          setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
           return;
         }
       }
@@ -13902,6 +13902,7 @@ async function saveSyncSettings() {
   updateSyncWarnBanner();
   setSyncStatusText('Verbinde...');
   await pullStateFromCloud(false);
+  if (lastSyncStatusMsg === 'Verbinde...') setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
 }
 
 function exportJsonBackup() {
