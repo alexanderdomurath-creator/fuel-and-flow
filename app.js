@@ -6803,6 +6803,11 @@ function renderDashboard() {
       <div class="text-center flex items-center gap-2">
         <div>
           <div class="text-sm font-semibold text-white">${formatDisplayDate(state.selectedDate)}</div>
+          <div class="text-[11px] text-zinc-400">${(() => {
+            const [y, m, d] = state.selectedDate.split('-').map(Number);
+            const wd = (appLang === 'es' ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'])[new Date(y, m - 1, d).getDay()];
+            return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+          })()}</div>
         </div>
         ${!isViewingToday ? `
           <button type="button" onclick="jumpToDashboardDate(getTodayStr())"
