@@ -13202,6 +13202,7 @@ function openBackupModal() {
               <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
             </div>
             <div class="${hasPendingLocalPush ? 'text-amber-300' : 'text-zinc-500'}">${syncLine}</div>
+            <div id="storageUsageLine" class="text-zinc-500"></div>
           </div>
           ${status.isDue ? '' : badgeHtml}
           <button onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
@@ -13227,6 +13228,25 @@ function openBackupModal() {
       </details>
     </div>
   `);
+  renderStorageUsageLine();
+}
+
+async function renderStorageUsageLine() {
+  const el = document.getElementById('storageUsageLine');
+  if (!el || !navigator.storage || !navigator.storage.estimate) return;
+  try {
+    const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+    const persisted = navigator.storage.persisted ? await navigator.storage.persisted() : false;
+    const fmt = b => b >= 1048576 ? (b / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1024)) + ' KB';
+    const pct = quota ? Math.min(100, usage / quota * 100) : 0;
+    const es = appLang === 'es';
+    const render = p => `${es ? 'Almacenamiento' : 'Speicher'}: <strong class="text-white">${fmt(usage)}</strong> ${es ? 'de' : 'von'} ${fmt(quota)} (${pct.toFixed(pct < 1 ? 2 : 1)} %) · ${p ? (es ? 'protegido' : 'dauerhaft gesichert') : (es ? 'no protegido' : 'nicht dauerhaft gesichert')}`;
+    el.innerHTML = render(persisted);
+    if (!persisted && navigator.storage.persist) {
+      const ok = await navigator.storage.persist();
+      if (ok) el.innerHTML = render(true);
+    }
+  } catch (e) { /* ignorieren */ }
 }
 
 async function saveSyncSettings() {
