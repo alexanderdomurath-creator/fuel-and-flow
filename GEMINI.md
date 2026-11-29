@@ -1,7 +1,8 @@
 # Projektregeln: Fuel & Flow
 
 ## Architektur & Stack
-- **Statische Vanilla-JS-PWA ohne Build-Tool** (kein Bundler, kein Transpiler, kein Modulsystem, kein Service Worker).
+- **Statische Vanilla-JS-PWA ohne Build-Tool** (kein Bundler, kein Transpiler, kein Modulsystem).
+- **Service Worker** `sw.js` (Network-First mit Offline-Fallback für App-Shell und CDN-Bibliotheken). Bei Änderungen an `app.js`/`sport.js` die `?v=`-Parameter in `index.html` und `SHELL_CACHE` in `sw.js` hochzählen.
 - Dateien im Projekt-Root:
   - `index.html` (mit Tailwind CSS via CDN und SheetJS via CDN)
   - `app.js` (Hauptlogik, State, Rendering, Sync, globale Funktionen)

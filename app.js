@@ -11835,13 +11835,32 @@ function parseFitdaysNum(val) {
   return isNaN(num) ? null : num;
 }
 
+// SheetJS wird erst bei Bedarf (FitDays-Import) nachgeladen, statt den App-Start zu blockieren
+const XLSX_SRC = 'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js';
+let xlsxLoadPromise = null;
+function ensureXlsx() {
+  if (typeof XLSX !== 'undefined') return Promise.resolve(true);
+  if (!xlsxLoadPromise) {
+    xlsxLoadPromise = new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = XLSX_SRC;
+      s.async = true;
+      s.onload = () => resolve(typeof XLSX !== 'undefined');
+      s.onerror = () => { xlsxLoadPromise = null; s.remove(); resolve(false); };
+      document.head.appendChild(s);
+    });
+  }
+  return xlsxLoadPromise;
+}
+
 async function importFitdaysCsv(event) {
   const file = event?.target?.files?.[0];
   if (!file) return;
 
   try {
-    if (typeof XLSX === 'undefined') {
-      alert('Excel-Parser wird noch geladen – bitte Seite kurz neu laden.');
+    if (!(await ensureXlsx())) {
+      alert('Excel-Parser konnte nicht geladen werden – bitte Internetverbindung prüfen und erneut versuchen.');
+      if (event?.target) event.target.value = '';
       return;
     }
 

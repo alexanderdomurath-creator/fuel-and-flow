@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261129-58';
+const SHELL_CACHE = 'fuel-flow-shell-v20261129-59';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -10,12 +10,29 @@ const SHELL_ASSETS = [
   './icon-192.png',
   './icon-512.png'
 ];
+// Externe Bibliotheken (Tailwind, SheetJS), die offline aus dem Cache kommen sollen
+const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.sheetjs.com'];
+const CDN_ASSETS = [
+  'https://cdn.tailwindcss.com',
+  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'
+];
+
+function isCacheableResponse(res) {
+  return !!res && (res.ok || res.type === 'opaque');
+}
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
-      Promise.allSettled(SHELL_ASSETS.map((url) => cache.add(url)))
+      Promise.allSettled([
+        ...SHELL_ASSETS.map((url) => cache.add(url)),
+        ...CDN_ASSETS.map((url) =>
+          fetch(url, { mode: 'no-cors' }).then((res) => {
+            if (isCacheableResponse(res)) return cache.put(url, res);
+          })
+        )
+      ])
     )
   );
 });
@@ -33,6 +50,25 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+
+  // CDN-Bibliotheken: Network-First, offline Fallback auf die gecachte Kopie
+  if (CDN_HOSTS.includes(url.hostname)) {
+    event.respondWith(
+      fetch(req)
+        .then((networkRes) => {
+          if (isCacheableResponse(networkRes)) {
+            const clone = networkRes.clone();
+            caches.open(SHELL_CACHE).then((cache) => cache.put(req, clone)).catch(() => {});
+          }
+          return networkRes;
+        })
+        .catch(() =>
+          caches.match(req, { ignoreSearch: true }).then((cached) => cached || Response.error())
+        )
+    );
+    return;
+  }
+
   // Nur Same-Origin-Dateien (App-Shell) im Offline-Fallback cachen – API-Calls (Supabase, Gemini, OFF, USDA) nie cachen
   if (url.origin !== self.location.origin) return;
 
