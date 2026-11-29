@@ -5680,11 +5680,32 @@ function render() {
 
 // ---------- DYNAMISCHES KALORIENZIEL & PROFIL ----------
 const ACTIVITY_FACTOR_PRESETS = [
-  { factor: 1.25, label: 'Sitzend', desc: 'Wenig Alltagsbewegung' },
-  { factor: 1.35, label: 'Büro / Remote', desc: 'Überwiegend sitzend' },
-  { factor: 1.5, label: 'Aktiv', desc: 'Viel zu Fuß / stehend' },
-  { factor: 1.7, label: 'Sehr aktiv', desc: 'Körperliche Arbeit' }
+  { factor: 1.25, label: 'Sitzend', desc: 'Büro, Homeoffice, Fahrer' },
+  { factor: 1.35, label: 'Büro / Remote', desc: 'Sitzend, Wege zu Fuß' },
+  { factor: 1.5, label: 'Aktiv', desc: 'Viel stehend/gehend (Handel, Pflege)' },
+  { factor: 1.7, label: 'Sehr aktiv', desc: 'Körperliche Arbeit (Handwerk, Bau)' }
 ];
+
+// Auswahl-Kacheln für die Berufs-/Alltagsaktivität (setzen den Alltagsfaktor für den Grundumsatz)
+function jobPresetButtonsHtml(idPrefix, factor, handler) {
+  return `<div class="grid grid-cols-2 gap-1.5">${ACTIVITY_FACTOR_PRESETS.map((p, idx) => {
+    const active = Math.abs(p.factor - factor) < 0.03;
+    return `<button id="${idPrefix}-${idx}" type="button" onclick="${handler}(${p.factor})"
+      class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
+      <div class="text-[11px] font-semibold">${p.label}</div>
+      <div class="text-[9px] text-zinc-500">${p.desc}</div>
+    </button>`;
+  }).join('')}</div>`;
+}
+
+function highlightJobPresets(idPrefix, factor) {
+  ACTIVITY_FACTOR_PRESETS.forEach((p, idx) => {
+    const b = document.getElementById(`${idPrefix}-${idx}`);
+    if (!b) return;
+    const active = Math.abs(p.factor - factor) < 0.03;
+    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
+  });
+}
 
 function normalizeUserProfile(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
@@ -5697,7 +5718,8 @@ function normalizeUserProfile(raw) {
     : 1.35;
   // Profilfoto liegt als `photos`-Liste vor, damit es den IndexedDB-Foto-Mechanismus mitnutzt
   const photos = Array.isArray(src.photos) ? src.photos.filter(p => p && p.id).slice(0, 1) : [];
-  return { sex, heightCm, age, activityFactor, photos };
+  const jobTitle = String(src.jobTitle || '').trim().slice(0, 60);
+  return { sex, heightCm, age, activityFactor, jobTitle, photos };
 }
 
 function getUserProfile() {
@@ -7293,7 +7315,7 @@ function renderRecipeDetailPage(rec) {
             </label>
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
               ${uiIcon('image')}<span>Foto auswählen</span>
-              <input type="file" accept="image/*" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
             </label>
           </div>
         ` : ''}
@@ -12481,6 +12503,26 @@ function setProfileSex(sex) {
     const b = document.getElementById('pf-sex-' + s);
     if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
+  updateProfilePreview();
+}
+
+function setProfileActivity(f) {
+  const inp = document.getElementById('pf-activity');
+  if (inp) inp.value = String(f);
+  highlightJobPresets('pf-act', Number(f));
+  updateProfilePreview();
+}
+
+// Live-Vorschau: Grundumsatz (Mifflin-St Jeor) & Tagesbedarf aus den aktuellen Formularwerten
+function updateProfilePreview() {
+  const el = document.getElementById('pf-preview');
+  if (!el) return;
+  const num = id => Number(String(document.getElementById(id)?.value || '').replace(',', '.'));
+  const weight = num('pf-weight'), height = num('pf-height'), age = num('pf-age'), act = num('pf-activity');
+  if (!(weight > 0 && height > 0 && age > 0 && act > 0)) { el.textContent = 'Bitte alle Werte ausfüllen'; return; }
+  const bmr = Math.round(10 * weight + 6.25 * height - 5 * age + (profileSexDraft === 'female' ? -161 : 5));
+  const tdee = Math.round(bmr * act);
+  el.innerHTML = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-emerald-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
 }
 
 function openProfileModal() {
@@ -12501,7 +12543,7 @@ function openProfileModal() {
         <div class="space-y-1.5">
           <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
             📷 Foto wählen
-            <input type="file" accept="image/*" class="hidden" onchange="handleProfilePhotoSelect(event)" />
+            <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="handleProfilePhotoSelect(event)" />
           </label>
           <div><button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button></div>
         </div>
@@ -12516,28 +12558,38 @@ function openProfileModal() {
         <div class="grid grid-cols-2 gap-2">
           <div>
             <label for="pf-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
-            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" class="${inputCls}" />
+            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" oninput="updateProfilePreview()" class="${inputCls}" />
           </div>
           <div>
             <label for="pf-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
-            <input id="pf-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" class="${inputCls}" />
+            <input id="pf-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" oninput="updateProfilePreview()" class="${inputCls}" />
           </div>
           <div>
             <label for="pf-weight" class="text-[10px] text-zinc-400">Gewicht aktuell (kg)</label>
-            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${getLatestWeightKg()}" class="${inputCls}" />
+            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${getLatestWeightKg()}" oninput="updateProfilePreview()" class="${inputCls}" />
           </div>
           <div>
             <label for="pf-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
-            <input id="pf-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}" class="${inputCls}" />
+            <input id="pf-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}" oninput="highlightJobPresets('pf-act', Number(String(this.value).replace(',', '.')) || 0); updateProfilePreview()" class="${inputCls}" />
           </div>
         </div>
-        <p class="text-[10px] text-zinc-500">Ändert Grundumsatz &amp; Kalorienziel. Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+        <div id="pf-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 text-[11px] text-zinc-400"></div>
+        <p class="text-[10px] text-zinc-500">Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
+        <div class="text-xs font-semibold text-white">Beruf &amp; Alltag</div>
+        <input id="pf-job" type="text" maxlength="60" value="${escapeHtmlAttr(prof.jobTitle)}" placeholder="Beruf (optional), z. B. Softwareentwickler"
+          class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <div class="text-[10px] text-zinc-400">Wie aktiv ist dein Arbeitsalltag? Das bestimmt den Alltagsfaktor für den Kalorienbedarf.</div>
+        ${jobPresetButtonsHtml('pf-act', prof.activityFactor, 'setProfileActivity')}
       </div>
 
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
       <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
     </form>
   `);
+  updateProfilePreview();
 }
 
 async function handleProfilePhotoSelect(event) {
@@ -12583,7 +12635,8 @@ function saveProfileModal() {
     sex: profileSexDraft,
     age: document.getElementById('pf-age')?.value,
     heightCm: document.getElementById('pf-height')?.value,
-    activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.')
+    activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.'),
+    jobTitle: document.getElementById('pf-job')?.value
   });
   const rounded = Math.round(weight * 10) / 10;
   if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
@@ -12604,6 +12657,12 @@ function saveProfileModal() {
 
 // ---------- ERSTSTART: KÖRPERDATEN ABFRAGEN ----------
 let onboardingSexDraft = 'male';
+let onboardingActivityDraft = 1.35;
+
+function setOnboardingActivity(f) {
+  onboardingActivityDraft = Number(f) || 1.35;
+  highlightJobPresets('ob-act', onboardingActivityDraft);
+}
 
 function setOnboardingSex(sex) {
   onboardingSexDraft = sex === 'female' ? 'female' : 'male';
@@ -12616,6 +12675,7 @@ function setOnboardingSex(sex) {
 function openOnboardingModal() {
   const prof = getUserProfile();
   onboardingSexDraft = prof.sex;
+  onboardingActivityDraft = prof.activityFactor;
   const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
   const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   openModal(`
@@ -12642,6 +12702,11 @@ function openOnboardingModal() {
           <input id="ob-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required placeholder="z. B. 75" class="${inputCls}" />
         </div>
       </div>
+      <div class="space-y-1.5">
+        <div class="text-[10px] text-zinc-400">Was arbeitest du? (bestimmt deinen Alltagsfaktor)</div>
+        <input id="ob-job" type="text" maxlength="60" placeholder="Beruf (optional), z. B. Softwareentwickler" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <div id="ob-act-wrap">${jobPresetButtonsHtml('ob-act', prof.activityFactor, 'setOnboardingActivity')}</div>
+      </div>
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
         ✓ Los geht's
       </button>
@@ -12660,7 +12725,9 @@ function saveOnboarding() {
     ...getUserProfile(),
     sex: onboardingSexDraft,
     heightCm: document.getElementById('ob-height')?.value,
-    age: document.getElementById('ob-age')?.value
+    age: document.getElementById('ob-age')?.value,
+    activityFactor: onboardingActivityDraft,
+    jobTitle: document.getElementById('ob-job')?.value
   });
   const today = getTodayStr();
   if (!state.weightHistory.some(w => w.date === today)) {
@@ -13761,7 +13828,7 @@ function openAiMealModal() {
           </label>
           <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
             <span>🖼️ Galerie</span>
-            <input type="file" id="aiPhotoInput" accept="image/*" onchange="handleAiPhotoSelect(event)" style="display:none;">
+            <input type="file" id="aiPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
         </div>
 
