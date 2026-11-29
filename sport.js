@@ -1373,6 +1373,38 @@ function lastSetsFor(name, excludeId) {
   return null;
 }
 
+// Progressive Overload (Doppelte Progression): Basis ist das letzte Training der Übung.
+// - Alle Arbeitssätze ≥ OVERLOAD_REP_CEILING Wdh. → mehr Gewicht, Wdh. zurück auf OVERLOAD_REP_RESET
+// - sonst gleiches Gewicht, +1 Wdh. beim schwächsten Satz
+const OVERLOAD_REP_CEILING = 10;
+const OVERLOAD_REP_RESET = 8;
+
+function getOverloadSuggestion(name, excludeId) {
+  const prev = lastSetsFor(name, excludeId);
+  if (!prev || prev.timed) return null;
+  const work = prev.sets.filter(s => s.t !== 'w' && s.t !== 'd' && Number(s.kg) > 0 && Number(s.reps) > 0);
+  if (!work.length) return null;
+  const topKg = Math.max(...work.map(s => Number(s.kg)));
+  const atTop = work.filter(s => Number(s.kg) === topKg);
+  const minReps = Math.min(...atTop.map(s => Number(s.reps)));
+  const step = prev.category === 'Legs' || prev.category === 'Back' ? 5 : 2.5;
+  if (minReps >= OVERLOAD_REP_CEILING) {
+    return { kind: 'weight', kg: topKg + step, reps: OVERLOAD_REP_RESET, sets: atTop.length };
+  }
+  return { kind: 'reps', kg: topKg, reps: minReps + 1, sets: atTop.length };
+}
+
+function overloadSuggestionHtml(name, excludeId) {
+  const sg = getOverloadSuggestion(name, excludeId);
+  if (!sg) return '';
+  const es = typeof appLang !== 'undefined' && appLang === 'es';
+  const target = `${fmtNum(sg.kg, 1)} kg × ${sg.reps}`;
+  const label = sg.kind === 'weight'
+    ? (es ? 'Sugerencia: subir peso' : 'Vorschlag: Gewicht steigern')
+    : (es ? 'Sugerencia: +1 repetición' : 'Vorschlag: +1 Wdh.');
+  return `<div class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">💡 ${label}: <strong>${sg.sets}× ${target}</strong></div>`;
+}
+
 function getRecentWorkoutTemplates(limit = 5) {
   const sorted = [...getWorkouts()]
     .filter(w => w.type === 'strength' && (w.exercises || []).length > 0)
@@ -5264,6 +5296,7 @@ function renderLiveWorkoutView() {
             </div>
 
             ${prev ? `<div class="text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 truncate">Letztes Mal: ${prev.sets.map(fmtSetCompact).join(' · ')}</div>` : ''}
+            ${ex.name && !timed ? overloadSuggestionHtml(ex.name, d.id) : ''}
 
             <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem_1.75rem] gap-1.5 text-[10px] text-zinc-500 px-0.5">
               <span class="text-center">Satz</span>
