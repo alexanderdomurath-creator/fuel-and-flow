@@ -311,7 +311,6 @@ let sportTemplatePickerQuery = '';
 let sportRestEndMs = 0;
 let sportRestInterval = null;
 let sportRestTimeout = null;
-let sportClockInterval = null;
 let sportProgressEx = null;
 let sportProgressGroup = 'ALL';
 let sportProgressRange = 'ALL'; // '90' | '365' | 'ALL'
@@ -995,7 +994,6 @@ function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
   saveSportDraftLocal();
   closeModal();
   sportLiveOpen = true;
-  ensureSportClockTicker();
   render();
   if (typeof window !== 'undefined' && window.scrollTo) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -1480,43 +1478,8 @@ function fmtClockMs(ms) {
     : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-function ensureSportClockTicker() {
-  if (sportClockInterval) return;
-  sportClockInterval = setInterval(() => {
-    const active = sportDraft || loadSportDraftLocal();
-    const clockEl = document.getElementById('sport-live-clock');
-    const bannerEl = document.getElementById('sport-banner-clock');
-    if (!active || (!clockEl && !bannerEl)) {
-      if (!active) {
-        clearInterval(sportClockInterval);
-        sportClockInterval = null;
-      }
-      return;
-    }
-    const txt = fmtClockMs(getDraftElapsedMs(active));
-    if (clockEl) clockEl.textContent = txt;
-    if (bannerEl) bannerEl.textContent = txt;
-  }, 1000);
-}
-
-function toggleSportWorkoutTimer() {
-  if (!sportDraft) return;
-  const now = Date.now();
-  if (sportDraft.timerRunning) {
-    sportDraft.elapsedMs = getDraftElapsedMs(sportDraft);
-    sportDraft.timerRunning = false;
-    sportDraft.timerStartedAt = null;
-  } else {
-    if (!sportDraft.firstStartedAt) sportDraft.firstStartedAt = now;
-    sportDraft.timerRunning = true;
-    sportDraft.timerStartedAt = now;
-    ensureSportClockTicker();
-  }
-  saveSportDraftLocal();
-  render();
-}
-
 let sportSupersetPendingExIdx = null;
+const SPORT_DEFAULT_REST_SECONDS = 180; // Standard-Pausendauer: 3 Minuten
 
 function fmtRestPresetLabel(sec) {
   const s = Math.max(15, Math.round(Number(sec) || 90));
@@ -1554,11 +1517,16 @@ function adjustSportRestSeconds(deltaSec) {
 
 function getSportAutoRestConfig() {
   if (!state.autoRestConfig || typeof state.autoRestConfig !== 'object') {
-    state.autoRestConfig = { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
+    state.autoRestConfig = { enabled: true, mode: 'normal', seconds: SPORT_DEFAULT_REST_SECONDS, normalSeconds: SPORT_DEFAULT_REST_SECONDS, supersetSeconds: SPORT_DEFAULT_REST_SECONDS };
+  }
+  // Unveränderte frühere Standardwerte (90 s / 210 s) auf den neuen Standard von 3 Minuten heben
+  const rc = state.autoRestConfig;
+  if (Number(rc.normalSeconds) === 90 && Number(rc.supersetSeconds) === 210) {
+    state.autoRestConfig = { ...rc, mode: 'normal', seconds: SPORT_DEFAULT_REST_SECONDS, normalSeconds: SPORT_DEFAULT_REST_SECONDS, supersetSeconds: SPORT_DEFAULT_REST_SECONDS };
   }
   const mode = state.autoRestConfig.mode === 'normal' ? 'normal' : 'superset';
-  const normalSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.normalSeconds) || 90)));
-  const supersetSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.supersetSeconds) || 210)));
+  const normalSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.normalSeconds) || SPORT_DEFAULT_REST_SECONDS)));
+  const supersetSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.supersetSeconds) || SPORT_DEFAULT_REST_SECONDS)));
   return {
     enabled: state.autoRestConfig.enabled !== false,
     mode,
@@ -1599,7 +1567,7 @@ function triggerAutoRestForCompletedSet(exIdx) {
 }
 
 function startSportRestTimer(seconds, rememberAsDefault = false) {
-  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || 210)));
+  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || SPORT_DEFAULT_REST_SECONDS)));
   sportSupersetPendingExIdx = null;
   if (rememberAsDefault) {
     const cur = getSportAutoRestConfig();
@@ -2416,7 +2384,6 @@ function resumeSavedWorkoutDraft() {
   sportDraft = saved;
   sportLiveOpen = true;
   sportPickerState = null;
-  if (sportDraft.timerRunning) ensureSportClockTicker();
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -2435,7 +2402,6 @@ function renderSportTab() {
     return renderExerciseDetailPage(viewingExerciseName);
   }
   if (sportLiveOpen && sportDraft) {
-    if (sportDraft.timerRunning) ensureSportClockTicker();
     setTimeout(() => {
       updateSportRestTimerDom();
       if (sportDraft && sportDraft.type === 'cardio') updateSportLivePace();
@@ -2446,7 +2412,6 @@ function renderSportTab() {
   const workouts = [...getWorkouts()].sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
   const templates = getRecentWorkoutTemplates(6);
   const savedDraft = sportDraft && !sportDraft.id ? sportDraft : loadSportDraftLocal();
-  if (savedDraft && savedDraft.timerRunning) ensureSportClockTicker();
   const unconsolidated = countUnconsolidatedExercises();
 
   const q = sportHistoryQuery.trim().toLowerCase();
@@ -2470,9 +2435,8 @@ function renderSportTab() {
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="text-xs font-semibold text-emerald-300 truncate">🏋️ ${sportEsc(savedDraft.title || 'Laufendes Training')}</span>
-            <span id="sport-banner-clock" class="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-200 text-[11px] font-bold tabular-nums">${fmtClockMs(getDraftElapsedMs(savedDraft))}</span>
           </div>
-          <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen · ${savedDraft.timerRunning ? 'Zeit läuft' : 'pausiert / bereit'}</div>
+          <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen${savedDraft.firstStartedAt ? ` · gestartet um ${new Date(savedDraft.firstStartedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button onclick="event.stopPropagation(); discardSavedWorkoutDraft()" title="Verwerfen" aria-label="Laufendes Training verwerfen" class="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
@@ -4343,7 +4307,6 @@ function startWorkoutFromTemplate(sourceId) {
   sportLiveOpen = true;
   sportPickerState = null;
   saveSportDraftLocal();
-  ensureSportClockTicker();
   render();
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -4466,20 +4429,26 @@ function scrollToWorkoutExercise(idx) {
 }
 
 let sportDragState = null;
+let sportOverviewSortMode = false;
+
+function toggleSportOverviewSort() {
+  sportOverviewSortMode = !sportOverviewSortMode;
+  render();
+}
 
 function startSportExerciseDrag(event, fromIndex) {
   if (!sportDraft || !Array.isArray(sportDraft.exercises) || sportDraft.exercises.length < 2) return;
   if (event.button !== undefined && event.button !== 0) return;
   const handle = event.currentTarget;
-  const card = handle && typeof handle.closest === 'function' ? handle.closest('.sport-ex-card') : null;
+  const card = handle && typeof handle.closest === 'function' ? handle.closest('[data-sport-ex-idx]') : null;
   if (!card) return;
 
   event.preventDefault();
   try { handle.setPointerCapture?.(event.pointerId); } catch (e) {}
   try { if (navigator.vibrate) navigator.vibrate(12); } catch (e) {}
 
-  const listEl = document.getElementById('sport-exercises-list');
-  const cards = listEl ? Array.from(listEl.querySelectorAll('.sport-ex-card')) : [];
+  const listEl = card.parentElement;
+  const cards = listEl ? Array.from(listEl.children).filter(el => el.hasAttribute('data-sport-ex-idx')) : [];
 
   sportDragState = {
     pointerId: event.pointerId,
@@ -4794,7 +4763,6 @@ function sportToggleSetDone(i, j) {
     sportDraft.firstStartedAt = now;
     sportDraft.timerRunning = true;
     sportDraft.timerStartedAt = now;
-    ensureSportClockTicker();
   }
   if (s.done && !wasDone) {
     celebrateLiveSetPrIfAny(i, j);
@@ -5019,7 +4987,6 @@ function saveSportSetInputModal(event, markDone = true) {
       sportDraft.firstStartedAt = now;
       sportDraft.timerRunning = true;
       sportDraft.timerStartedAt = now;
-      ensureSportClockTicker();
     }
     if (!wasDone) {
       celebrateLiveSetPrIfAny(exIdx, setIdx);
@@ -5428,24 +5395,8 @@ function renderLiveWorkoutView() {
         </div>
       </div>
 
-      ${!isEdit ? `
-        <div class="bg-zinc-950/80 border border-border rounded-2xl p-3 flex items-center justify-between gap-3">
-          <div>
-            <div class="text-[10px] uppercase tracking-wider text-zinc-500">
-              ${d.timerRunning ? '● Training läuft' : (elapsedMs > 0 ? 'Pausiert' : 'Bereit zum Start')}
-              ${startClockStr ? ` · Start ${startClockStr}` : ''}
-            </div>
-            <div id="sport-live-clock" class="text-2xl font-bold text-white tabular-nums mt-0.5">${fmtClockMs(elapsedMs)}</div>
-          </div>
-          <button type="button" onclick="toggleSportWorkoutTimer()"
-            class="px-4 py-2.5 rounded-2xl text-xs font-semibold transition ${
-              d.timerRunning
-                ? 'bg-amber-400/20 hover:bg-amber-400/30 border border-amber-400/45 text-amber-300'
-                : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'
-            }">
-            ${d.timerRunning ? '⏸ Pause' : (elapsedMs > 0 ? '▶ Weiter' : '▶ Start')}
-          </button>
-        </div>
+      ${!isEdit && startClockStr ? `
+        <div class="text-[11px] text-zinc-400 px-0.5">● Gestartet um ${startClockStr} Uhr · die Dauer wird beim Speichern berechnet</div>
       ` : ''}
 
       <div class="grid grid-cols-2 gap-2">
@@ -5483,8 +5434,34 @@ function renderLiveWorkoutView() {
           <div id="sport-workout-overview" class="pt-2.5 border-t border-border space-y-2">
             <div class="flex items-center justify-between gap-2 text-[11px]">
               <span class="font-semibold text-zinc-200">Übungen im Training (${d.exercises.length})</span>
-              <span class="text-[10px] text-zinc-400">${doneExCount}/${d.exercises.length} fertig · Antippen zum Springen</span>
+              <span class="flex items-center gap-2">
+                <span class="text-[10px] text-zinc-400">${doneExCount}/${d.exercises.length} fertig${sportOverviewSortMode ? '' : ' · Antippen zum Springen'}</span>
+                ${d.exercises.length > 1 ? `
+                  <button type="button" onclick="toggleSportOverviewSort()" aria-pressed="${sportOverviewSortMode}"
+                    class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${sportOverviewSortMode ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">${sportOverviewSortMode ? '✓ Fertig' : '⠿ Sortieren'}</button>
+                ` : ''}
+              </span>
             </div>
+            ${sportOverviewSortMode && d.exercises.length > 1 ? `
+            <div id="sport-overview-sort-list" class="space-y-1.5">
+              ${d.exercises.map((ex, i) => {
+                const catInfo = muscleGroupInfo(ex.category);
+                const arrowCls = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-emerald-500/20 border border-border text-zinc-300 hover:text-emerald-300 disabled:opacity-30 disabled:pointer-events-none transition';
+                return `
+                  <div data-sport-ex-idx="${i}" class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-zinc-900 border border-border transition-colors">
+                    <button type="button" onpointerdown="startSportExerciseDrag(event, ${i})" style="touch-action:none"
+                      title="Ziehen zum Verschieben" aria-label="Übung per Drag and Drop verschieben"
+                      class="w-9 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-950 hover:bg-emerald-500/20 border border-zinc-700 text-zinc-300 hover:text-emerald-300 cursor-grab active:cursor-grabbing select-none transition">${ICON_GRIP}</button>
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
+                    <span class="text-zinc-500 text-[11px] font-semibold">${i + 1}.</span>
+                    <span class="flex-1 min-w-0 truncate text-xs font-medium text-zinc-200">${sportEsc(ex.name || 'Übung')}</span>
+                    <button type="button" onclick="sportMoveExercise(${i}, -1)" aria-label="Nach oben" ${i === 0 ? 'disabled' : ''} class="${arrowCls}">▲</button>
+                    <button type="button" onclick="sportMoveExercise(${i}, 1)" aria-label="Nach unten" ${i === d.exercises.length - 1 ? 'disabled' : ''} class="${arrowCls}">▼</button>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+            ` : `
             <div class="flex flex-wrap gap-1.5">
               ${d.exercises.map((ex, i) => {
                 const sets = ex.sets || [];
@@ -5509,6 +5486,7 @@ function renderLiveWorkoutView() {
                 `;
               }).join('')}
             </div>
+            `}
           </div>
         `;
       })() : ''}
@@ -6238,7 +6216,6 @@ function applyVoiceWorkoutResult(parsed) {
     d.firstStartedAt = now;
     d.timerRunning = true;
     d.timerStartedAt = now;
-    ensureSportClockTicker();
   }
 
   saveSportDraftLocal();

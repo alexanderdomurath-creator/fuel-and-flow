@@ -903,7 +903,7 @@ function buildInitialState() {
       eveningCheckTime: '20:30',
       restTimerNotify: true
     },
-    autoRestConfig: { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 },
+    autoRestConfig: { enabled: true, mode: 'normal', seconds: 180, normalSeconds: 180, supersetSeconds: 180 },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
     logs: {}
@@ -965,9 +965,9 @@ let state = (() => {
           ? {
               enabled: parsed.autoRestConfig.enabled !== false,
               mode: parsed.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
-              normalSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.normalSeconds) || 90))),
-              supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.supersetSeconds) || 210))),
-              seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 210)))
+              normalSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.normalSeconds) || 180))),
+              supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.supersetSeconds) || 180))),
+              seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 180)))
             }
           : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
@@ -1129,9 +1129,9 @@ function normalizeLoadedState(obj) {
     ? {
         enabled: obj.autoRestConfig.enabled !== false,
         mode: obj.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
-        normalSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.normalSeconds) || 90))),
-        supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.supersetSeconds) || 210))),
-        seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 210)))
+        normalSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.normalSeconds) || 180))),
+        supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.supersetSeconds) || 180))),
+        seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 180)))
       }
     : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
