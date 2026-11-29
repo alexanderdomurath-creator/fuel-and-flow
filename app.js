@@ -12099,6 +12099,65 @@ function closeModal() {
   document.getElementById('modal-backdrop').classList.add('hidden');
 }
 
+// Eigener Bestätigungsdialog im App-Design (Ersatz für window.confirm)
+let confirmDialogKeyHandler = null;
+
+function closeConfirmDialog() {
+  const el = document.getElementById('confirmDialog');
+  if (el) el.remove();
+  if (confirmDialogKeyHandler) {
+    document.removeEventListener('keydown', confirmDialogKeyHandler);
+    confirmDialogKeyHandler = null;
+  }
+}
+
+function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'Bestätigen', cancelLabel = 'Abbrechen', icon = '⚠️', danger = false, onConfirm } = {}) {
+  closeConfirmDialog();
+  const overlay = document.createElement('div');
+  overlay.id = 'confirmDialog';
+  overlay.className = 'fixed inset-0 z-[10070] bg-black/70 backdrop-blur-sm flex items-end sm:items-center justify-center p-4';
+  overlay.setAttribute('role', 'alertdialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-labelledby', 'confirmDialogTitle');
+  overlay.innerHTML = `
+    <div class="w-full max-w-sm bg-card border border-border rounded-3xl p-5 shadow-2xl space-y-4 text-center">
+      <div class="mx-auto w-12 h-12 rounded-full flex items-center justify-center text-xl ${danger ? 'bg-rose-500/15 border border-rose-500/30' : 'bg-emerald-500/15 border border-emerald-500/30'}" data-cd-icon></div>
+      <div class="space-y-1.5">
+        <h3 id="confirmDialogTitle" class="text-base font-semibold text-white" data-cd-title></h3>
+        <p class="text-xs text-zinc-400 leading-relaxed" data-cd-message></p>
+        <div class="hidden mt-2 mx-auto px-3 py-1.5 rounded-xl bg-zinc-900/80 border border-border text-[11px] text-zinc-300" data-cd-detail></div>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" data-cd-cancel class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition"></button>
+        <button type="button" data-cd-ok class="py-2.5 rounded-2xl text-xs font-bold transition ${danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'}"></button>
+      </div>
+    </div>`;
+  const q = sel => overlay.querySelector(sel);
+  q('[data-cd-icon]').textContent = icon;
+  q('[data-cd-title]').textContent = title || '';
+  q('[data-cd-message]').textContent = message;
+  if (!message) q('[data-cd-message]').classList.add('hidden');
+  if (detail) {
+    const d = q('[data-cd-detail]');
+    d.textContent = detail;
+    d.classList.remove('hidden');
+  }
+  q('[data-cd-cancel]').textContent = cancelLabel;
+  q('[data-cd-ok]').textContent = confirmLabel;
+
+  q('[data-cd-cancel]').onclick = closeConfirmDialog;
+  q('[data-cd-ok]').onclick = () => {
+    closeConfirmDialog();
+    if (typeof onConfirm === 'function') onConfirm();
+  };
+  overlay.addEventListener('click', (e) => { if (e.target === overlay) closeConfirmDialog(); });
+  confirmDialogKeyHandler = (e) => { if (e.key === 'Escape') closeConfirmDialog(); };
+  document.addEventListener('keydown', confirmDialogKeyHandler);
+
+  document.body.appendChild(overlay);
+  q('[data-cd-cancel]').focus();
+}
+
 let quickLogActiveTab = 'quick'; // 'quick' | 'recipes' | 'manual'
 let quickLogSnapshotCache = {};
 

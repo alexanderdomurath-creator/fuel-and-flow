@@ -2389,12 +2389,30 @@ function resumeSavedWorkoutDraft() {
 }
 
 function discardSavedWorkoutDraft() {
-  if (!confirm('Laufendes Training wirklich verwerfen?')) return;
-  stopSportRestTimer();
-  clearSportDraftLocal();
-  sportDraft = null;
-  sportLiveOpen = false;
-  render();
+  const d = sportDraft || loadSportDraftLocal();
+  const exs = (d && d.exercises) || [];
+  const totalSets = exs.reduce((a, e) => a + (e.sets || []).length, 0);
+  const doneSets = exs.reduce((a, e) => a + (e.sets || []).filter(s => s.done).length, 0);
+  const parts = [];
+  if (d && d.title) parts.push(d.title);
+  if (exs.length) parts.push(`${exs.length} ${exs.length === 1 ? 'Übung' : 'Übungen'}`);
+  if (totalSets) parts.push(`${doneSets}/${totalSets} Sätze erledigt`);
+  showConfirmDialog({
+    title: 'Training verwerfen?',
+    message: 'Das laufende Training wird gelöscht und nicht in deinem Verlauf gespeichert. Das lässt sich nicht rückgängig machen.',
+    detail: parts.join(' · '),
+    confirmLabel: 'Verwerfen',
+    cancelLabel: 'Weitertrainieren',
+    icon: '🗑️',
+    danger: true,
+    onConfirm: () => {
+      stopSportRestTimer();
+      clearSportDraftLocal();
+      sportDraft = null;
+      sportLiveOpen = false;
+      render();
+    }
+  });
 }
 
 function renderSportTab() {
