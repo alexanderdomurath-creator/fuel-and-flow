@@ -12539,13 +12539,19 @@ function openProfileModal() {
       </div>
 
       <div class="flex items-center gap-4">
-        <div id="pf-avatar" class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center">${profileAvatarHtml(url)}</div>
+        <button id="pf-avatar" type="button" onclick="openProfilePhotoLightbox()"
+          title="${url ? 'Profilfoto vergrößern' : 'Kein Profilfoto hinterlegt'}"
+          aria-label="${url ? 'Profilfoto in Großansicht öffnen' : 'Profilfoto'}"
+          class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center transition ${url ? 'cursor-zoom-in hover:ring-2 hover:ring-emerald-400/60 active:scale-95' : 'cursor-default'}">${profileAvatarHtml(url)}</button>
         <div class="space-y-1.5">
           <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
             📷 Foto wählen
             <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="handleProfilePhotoSelect(event)" />
           </label>
-          <div><button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button></div>
+          <div class="flex items-center gap-3">
+            <button id="pf-photo-zoom" type="button" onclick="openProfilePhotoLightbox()" class="${url ? '' : 'hidden'} text-[11px] text-emerald-400 hover:text-emerald-300 transition">Vergrößern</button>
+            <button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button>
+          </div>
         </div>
       </div>
 
@@ -12592,12 +12598,53 @@ function openProfileModal() {
   updateProfilePreview();
 }
 
+let profilePhotoLightboxKeyHandler = null;
+
+function closeProfilePhotoLightbox() {
+  const el = document.getElementById('profilePhotoLightbox');
+  if (el) el.remove();
+  if (profilePhotoLightboxKeyHandler && typeof document !== 'undefined' && document.removeEventListener) {
+    document.removeEventListener('keydown', profilePhotoLightboxKeyHandler);
+    profilePhotoLightboxKeyHandler = null;
+  }
+}
+
+function openProfilePhotoLightbox() {
+  const url = getProfilePhotoUrl();
+  if (!url) return;
+  closeProfilePhotoLightbox();
+  const overlay = document.createElement('div');
+  overlay.id = 'profilePhotoLightbox';
+  overlay.className = 'fixed inset-0 z-[10060] bg-black/92 backdrop-blur-md flex items-center justify-center p-4 cursor-zoom-out';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-label', 'Profilfoto Großansicht');
+  overlay.onclick = (e) => {
+    if (e.target === overlay) closeProfilePhotoLightbox();
+  };
+  overlay.innerHTML = `
+    <button type="button" onclick="closeProfilePhotoLightbox()" aria-label="Großansicht schließen"
+      class="fixed top-4 right-4 z-10 w-10 h-10 rounded-full bg-zinc-900/90 hover:bg-zinc-800 border border-white/15 text-white text-base font-bold flex items-center justify-center shadow-lg transition">
+      ✕
+    </button>
+    <img src="${escapeHtmlAttr(url)}" alt="Profilfoto Originalgröße"
+      onclick="closeProfilePhotoLightbox()"
+      class="max-w-[92vw] max-h-[85vh] w-auto h-auto rounded-2xl object-contain shadow-2xl border border-white/10 cursor-zoom-out" />
+  `;
+  document.body.appendChild(overlay);
+  if (typeof document !== 'undefined' && document.addEventListener) {
+    profilePhotoLightboxKeyHandler = (e) => {
+      if (e && e.key === 'Escape') closeProfilePhotoLightbox();
+    };
+    document.addEventListener('keydown', profilePhotoLightboxKeyHandler);
+  }
+}
+
 async function handleProfilePhotoSelect(event) {
   const input = event.target;
   const file = input && input.files && input.files[0];
   if (!file) return;
   try {
-    const prepared = await prepareAiPhotoFile(file, 320, 0.82);
+    const prepared = await prepareAiPhotoFile(file, 1080, 0.86);
     if (!isPhotoDataUrl(prepared.previewUrl)) throw new Error('Kein gültiges Bildformat.');
     state.userProfile = normalizeUserProfile({
       ...getUserProfile(),
@@ -12605,7 +12652,13 @@ async function handleProfilePhotoSelect(event) {
     });
     saveState();
     const av = document.getElementById('pf-avatar');
-    if (av) av.innerHTML = profileAvatarHtml(prepared.previewUrl);
+    if (av) {
+      av.innerHTML = profileAvatarHtml(prepared.previewUrl);
+      av.title = 'Profilfoto vergrößern';
+      av.classList.remove('cursor-default');
+      av.classList.add('cursor-zoom-in', 'hover:ring-2', 'hover:ring-emerald-400/60', 'active:scale-95');
+    }
+    document.getElementById('pf-photo-zoom')?.classList.remove('hidden');
     document.getElementById('pf-photo-remove')?.classList.remove('hidden');
     updateHeaderAvatar();
   } catch (e) {
@@ -12616,10 +12669,17 @@ async function handleProfilePhotoSelect(event) {
 }
 
 function removeProfilePhoto() {
+  closeProfilePhotoLightbox();
   state.userProfile = normalizeUserProfile({ ...getUserProfile(), photos: [] });
   saveState();
   const av = document.getElementById('pf-avatar');
-  if (av) av.innerHTML = profileAvatarHtml('');
+  if (av) {
+    av.innerHTML = profileAvatarHtml('');
+    av.title = 'Kein Profilfoto hinterlegt';
+    av.classList.remove('cursor-zoom-in', 'hover:ring-2', 'hover:ring-emerald-400/60', 'active:scale-95');
+    av.classList.add('cursor-default');
+  }
+  document.getElementById('pf-photo-zoom')?.classList.add('hidden');
   document.getElementById('pf-photo-remove')?.classList.add('hidden');
   updateHeaderAvatar();
 }
