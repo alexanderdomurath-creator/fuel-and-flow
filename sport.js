@@ -7323,4 +7323,7 @@ if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || (ty
     delete window.__pendingViewingExerciseName;
   }
   if (typeof render === 'function') render();
+} else if (typeof currentTab !== 'undefined' && currentTab === 'dashboard' && typeof render === 'function') {
+  // Heute-Kachel „Sport“ braucht die Sport-Helfer, die erst nach app.js geladen werden
+  render();
 }

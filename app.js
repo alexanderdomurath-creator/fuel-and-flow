@@ -419,6 +419,31 @@ function normalizeHeaderPins(raw) {
   return ['backup', 'info', 'theme', 'lang'].filter(id => raw.includes(id));
 }
 
+// ---------- ANPASSBARE TABS & HEUTE-KACHELN (state.navConfig, geräteübergreifend per Sync) ----------
+// order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
+// tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
+const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'habits'];
+const NAV_TILE_IDS = ['calories', 'water', 'body'];
+const NAV_TAB_DEFS = {
+  dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
+  food: { label: 'Food', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
+  sport: { label: 'Sport', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
+  habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' }
+};
+
+function normalizeNavConfig(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const order = Array.isArray(raw.order)
+    ? raw.order.filter((id, i, arr) => NAV_TAB_IDS.includes(id) && arr.indexOf(id) === i)
+    : [];
+  NAV_TAB_IDS.forEach(id => { if (!order.includes(id)) order.push(id); });
+  const hidden = Array.isArray(raw.hidden) ? NAV_TAB_IDS.filter(id => id !== 'dashboard' && raw.hidden.includes(id)) : [];
+  const rawTiles = raw.tiles && typeof raw.tiles === 'object' ? raw.tiles : {};
+  const tiles = {};
+  NAV_TILE_IDS.forEach(id => { tiles[id] = rawTiles[id] !== false; });
+  return { order, hidden, tiles };
+}
+
 function normalizeAutoRestConfig(raw) {
   const clamp = v => Math.max(15, Math.min(600, Math.round(Number(v) || 180)));
   if (!raw || typeof raw !== 'object') return { seconds: 180, autoStart: false };
@@ -1108,6 +1133,7 @@ let state = (() => {
         parsed.reminderConfig = normalizeReminderConfig(parsed.reminderConfig);
         parsed.autoRestConfig = normalizeAutoRestConfig(parsed.autoRestConfig);
         { const hp = normalizeHeaderPins(parsed.headerPins); if (hp) parsed.headerPins = hp; else delete parsed.headerPins; }
+        { const nc = normalizeNavConfig(parsed.navConfig); if (nc) parsed.navConfig = nc; else delete parsed.navConfig; }
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
         const rawW = Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [];
@@ -1265,6 +1291,7 @@ function normalizeLoadedState(obj) {
   obj.reminderConfig = normalizeReminderConfig(obj.reminderConfig);
   obj.autoRestConfig = normalizeAutoRestConfig(obj.autoRestConfig);
   { const hp = normalizeHeaderPins(obj.headerPins); if (hp) obj.headerPins = hp; else delete obj.headerPins; }
+  { const nc = normalizeNavConfig(obj.navConfig); if (nc) obj.navConfig = nc; else delete obj.navConfig; }
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
   obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
@@ -2148,7 +2175,7 @@ let selectedChartDate = null;
 
 let editingSportId = null;
 let foodSubTab = 'recipes';
-let dashboardSection = 'bilanz'; // 'bilanz' | 'koerper' | 'konsum' | 'sport'
+let dashboardSection = 'overview'; // 'overview' (Kacheln) | 'bilanz' | 'koerper' (Detailansichten)
 let calorieHistoryDays = 14; // 7 | 14 | 30
 let selectedCalorieChartDate = null;
 
@@ -5735,7 +5762,7 @@ function getFioriAnchorsForCurrentView() {
   }
   if (currentTab === 'dashboard') {
     // Gewicht & Körperwerte ist eine einzelne kompakte Ansicht – dort keine überflüssige Ankerleiste zeigen
-    if (dashboardSection === 'koerper') return [];
+    if (dashboardSection !== 'bilanz') return [];
     return [
       { id: 'sec-dash-bilanz', label: 'Bilanz' },
       { id: 'sec-dash-water', label: 'Wasser' },
@@ -5913,12 +5940,7 @@ function render() {
     }
   }
 
-  document.querySelectorAll('.nav-btn').forEach(btn => {
-    const active = btn.dataset.tab === currentTab;
-    btn.className = `nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition ${
-      active ? 'bg-emerald-500/15 text-emerald-400' : 'text-zinc-400 hover:text-zinc-200'
-    }`;
-  });
+  renderBottomNav();
 
   const container = document.getElementById('app-content');
   if (currentTab === 'dashboard') container.innerHTML = renderDashboard();
@@ -6758,28 +6780,19 @@ function renderDashboard() {
   const prevW = sortedW.length > 1 ? sortedW[sortedW.length - 2] : latestW;
   const deltaW = Math.round((latestW.weight - prevW.weight) * 10) / 10;
 
-  if (dashboardSection !== 'bilanz' && dashboardSection !== 'koerper') {
-    dashboardSection = 'bilanz';
+  if (!['overview', 'bilanz', 'koerper'].includes(dashboardSection)) {
+    dashboardSection = 'overview';
   }
 
-  const dashTabs = [
-    { id: 'bilanz', icon: uiIcon('flame', 'w-3.5 h-3.5 shrink-0'), label: 'Tagesbilanz' },
-    { id: 'koerper', icon: uiIcon('scale', 'w-3.5 h-3.5 shrink-0'), label: 'Gewicht & Körperwerte' }
-  ];
-
+  // Detailansichten bekommen einen Rückweg zur Kachel-Übersicht
+  const detailTitle = dashboardSection === 'koerper' ? 'Gewicht & Körperwerte' : 'Tagesbilanz';
   const dashSwitcherHtml = `
-    <div class="grid grid-cols-2 gap-1.5 bg-card border border-border rounded-2xl p-1">
-      ${dashTabs.map(t => `
-        <button onclick="setDashboardSection('${t.id}')"
-          class="py-2 px-2 rounded-xl text-xs font-semibold transition flex items-center justify-center gap-1.5 ${
-            dashboardSection === t.id
-              ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-              : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
-          }">
-          <span>${t.icon}</span>
-          <span class="truncate">${escapeHtmlAttr(t.label)}</span>
-        </button>
-      `).join('')}
+    <div class="flex items-center gap-2">
+      <button type="button" onclick="openDashboardHome()" aria-label="Zurück zur Übersicht"
+        class="px-3 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition flex items-center gap-1.5">
+        <span aria-hidden="true">‹</span><span>Übersicht</span>
+      </button>
+      <h1 class="text-sm font-semibold text-white truncate">${escapeHtmlAttr(detailTitle)}</h1>
     </div>
   `;
 
@@ -6885,7 +6898,7 @@ function renderDashboard() {
     `);
   });
 
-  const quickHabitsHtml = quickBtns.length > 0 ? `
+  const quickHabitsHtml = (isTabEnabled('habits') && quickBtns.length > 0) ? `
     <section id="sec-dash-habits" class="bg-card border border-border rounded-2xl px-3.5 py-3 space-y-2.5">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
@@ -7022,11 +7035,9 @@ function renderDashboard() {
       ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
     </section>
 
-    ${renderWaterWidgetHtml(log)}
+    ${isTileEnabled('water') ? renderWaterWidgetHtml(log) : ''}
 
     ${renderCalorieMacroHistoryCard()}
-
-    ${quickHabitsHtml}
 
     ${renderWeeklyRecapCard()}
 
@@ -7088,7 +7099,155 @@ function renderDashboard() {
   if (dashboardSection === 'koerper') {
     return `${dashSwitcherHtml}${koerperSectionHtml}`;
   }
-  return `${dashSwitcherHtml}${dateSelectorHtml}${bilanzSectionHtml}`;
+  if (dashboardSection === 'bilanz') {
+    return `${dashSwitcherHtml}${dateSelectorHtml}${bilanzSectionHtml}`;
+  }
+
+  // ---- Kachel-Übersicht: nur aktive Module/Tracker ----
+  const waterMl = Math.max(0, Math.round(Number(log.waterMl) || 0));
+  const waterGoalMl = getWaterGoalMl();
+  const waterPct = Math.min(100, Math.round((waterMl / Math.max(1, waterGoalMl)) * 100));
+  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-3.5 space-y-2 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60';
+  const tileHead = (icon, label) => `
+    <div class="flex items-center justify-between gap-1.5">
+      <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
+      <span class="text-zinc-500 text-sm shrink-0" aria-hidden="true">›</span>
+    </div>`;
+  const miniBar = (pct, cls) => `<div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full ${cls}" style="width:${pct}%"></div></div>`;
+  const tile = (onclick, span, label, inner) =>
+    `<div role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" aria-label="${escapeHtmlAttr(label)}" class="${tileBase}${span ? ' col-span-2' : ''}">${inner}</div>`;
+
+  const tiles = [];
+  if (isTileEnabled('calories')) {
+    tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
+      ${tileHead(uiIcon('flame', 'w-3.5 h-3.5 text-emerald-400 shrink-0'), 'Tagesbilanz')}
+      <div class="flex items-baseline gap-2">
+        <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
+        <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
+        <span class="ml-auto text-[11px] font-semibold ${isOverKcal ? 'text-rose-400' : 'text-emerald-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
+      </div>
+      ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-amber-500 to-rose-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400')}
+      <div class="flex items-center gap-3 text-[11px]">
+        <span class="text-sky-400">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
+        <span class="text-amber-400">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
+        <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
+      </div>`) });
+  }
+  if (isTileEnabled('water')) {
+    tiles.push({ span: false, html: tile("openDashboardSection('bilanz','sec-dash-water')", false, 'Wasser-Details öffnen', `
+      ${tileHead(uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400 shrink-0'), 'Wasser')}
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-xl font-bold ${waterMl >= waterGoalMl ? 'text-emerald-400' : 'text-sky-400'}">${formatLitersDe(waterMl)}</span>
+        <span class="text-[11px] text-zinc-400">/ ${formatLitersDe(waterGoalMl)} L</span>
+      </div>
+      ${miniBar(waterPct, waterMl >= waterGoalMl ? 'bg-emerald-400' : 'bg-sky-400')}
+      <button type="button" onclick="event.stopPropagation(); addWaterMl(250)" class="w-full py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold transition">+250 ml</button>`) });
+  }
+  if (isTileEnabled('body')) {
+    const hasW = sortedW.length > 0;
+    tiles.push({ span: false, html: tile("openDashboardSection('koerper')", false, 'Gewicht & Körperwerte öffnen', `
+      ${tileHead(uiIcon('scale', 'w-3.5 h-3.5 text-violet-300 shrink-0'), 'Gewicht')}
+      ${hasW ? `
+        <div class="text-xl font-bold text-white">${latestW.weight.toFixed(1)} <span class="text-[11px] font-medium text-zinc-400">kg</span></div>
+        <div class="text-[11px] ${deltaW <= 0 ? 'text-emerald-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
+      ` : `
+        <div class="text-xl font-bold text-zinc-500">—</div>
+        <div class="text-[11px] text-zinc-500">Noch kein Eintrag</div>
+      `}`) });
+  }
+
+  // Modul-Kacheln folgen der Tab-Reihenfolge; ausgeblendete Tabs erscheinen hier nicht
+  getVisibleTabs().forEach(id => {
+    if (id === 'food') {
+      const recipeCount = (state.recipes || []).length;
+      const openShop = (state.shoppingList || []).filter(it => it && !it.checked).length;
+      tiles.push({ span: false, html: tile("switchTab('food')", false, 'Food öffnen', `
+        ${tileHead(`<svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.food.icon}</svg>`, 'Food')}
+        <div class="text-xl font-bold text-white">${recipeCount} <span class="text-[11px] font-medium text-zinc-400">Rezepte</span></div>
+        <div class="text-[11px] text-zinc-400">${openShop > 0 ? `${openShop} auf der Einkaufsliste` : 'Einkaufsliste leer'}</div>`) });
+    } else if (id === 'sport') {
+      let inner;
+      if (typeof computeSportWeeklyGoalStats === 'function') {
+        const ws = computeSportWeeklyGoalStats(getTodayStr());
+        const lastW = [...getWorkouts()].sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+        inner = `
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-xl font-bold ${ws.goalReached ? 'text-emerald-400' : 'text-white'}">${ws.doneThisWeek}<span class="text-sm text-zinc-500"> / ${ws.goal}</span></span>
+            <span class="text-[11px] text-zinc-400">diese Woche</span>
+          </div>
+          <div class="flex items-center gap-1">${ws.weekDays.map(d => `<span class="flex-1 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : (d.isToday ? 'bg-zinc-500' : 'bg-zinc-800')}"></span>`).join('')}</div>
+          <div class="text-[11px] text-zinc-400 truncate">${lastW ? `Zuletzt: ${escapeHtmlAttr(lastW.title || 'Training')}` : 'Noch kein Training'}</div>`;
+      } else {
+        inner = '<div class="text-[11px] text-zinc-500">Lädt…</div>';
+      }
+      tiles.push({ span: false, html: tile("switchTab('sport')", false, 'Sport öffnen', `
+        ${tileHead(uiIcon('dumbbell', 'w-3.5 h-3.5 text-emerald-400 shrink-0'), 'Sport')}
+        ${inner}`) });
+    } else if (id === 'habits') {
+      const hs = getHabitPreviewStats(log);
+      tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
+        ${tileHead(`<svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`, 'Habits')}
+        ${hs.total > 0 ? `
+          <div class="flex items-baseline gap-1.5">
+            <span class="text-xl font-bold text-white">${hs.tracked}<span class="text-sm text-zinc-500"> / ${hs.total}</span></span>
+            <span class="text-[11px] text-zinc-400">erfasst</span>
+          </div>
+          <div class="flex items-center gap-1 flex-wrap">${hs.dots.map(s => `<span class="w-2.5 h-2.5 rounded-full ${s === 'ok' ? 'bg-emerald-400' : (s === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`).join('')}</div>
+        ` : '<div class="text-[11px] text-zinc-500">Keine Habits aktiv</div>'}`) });
+    }
+  });
+
+  // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
+  const singles = tiles.filter(t => !t.span).length;
+  if (singles % 2 === 1) {
+    for (let i = tiles.length - 1; i >= 0; i--) {
+      if (!tiles[i].span) { tiles[i].html = tiles[i].html.replace('class="text-left', 'class="col-span-2 text-left'); break; }
+    }
+  }
+
+  const customizeBtnHtml = `
+    <div class="flex justify-end">
+      <button type="button" onclick="openNavSettingsModal()" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium inline-flex items-center gap-1 transition">${uiIcon('sliders', 'w-3 h-3')}<span>Tabs &amp; Kacheln anpassen</span></button>
+    </div>`;
+
+  const emptyHtml = tiles.length === 0 ? `
+    <div class="bg-card border border-border rounded-3xl p-5 text-center space-y-2">
+      <p class="text-sm text-zinc-300">Alle Kacheln sind ausgeblendet.</p>
+      <button type="button" onclick="openNavSettingsModal()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
+    </div>` : '';
+
+  return `${dateSelectorHtml}
+    ${emptyHtml}
+    <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
+    ${quickHabitsHtml}
+    ${customizeBtnHtml}`;
+}
+
+// Kompakte Habit-Vorschau für die Heute-Kachel (nur aktive Kategorien/Habits)
+function getHabitPreviewStats(log) {
+  const dots = [];
+  const cfg = getHabitConfig();
+  if (cfg.categories.routine !== false) {
+    ['sertraline', 'creatine', 'skincare'].forEach(id => {
+      if (cfg.routineItems[id] === false) return;
+      const v = normalizeRoutineStatus(log.routines?.[id]);
+      dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
+    });
+  }
+  if (cfg.categories.alcohol !== false) {
+    const s = normalizeHabitStatus(log.badHabits?.alcohol);
+    dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
+  }
+  if (cfg.categories.nicotine !== false) {
+    const s = getCombinedNicotineStatus(log);
+    dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
+  }
+  getCustomHabits(true).forEach(h => {
+    const v = getCustomHabitValue(log, h);
+    if (h.type === 'avoid') dots.push(v === 'clean' ? 'ok' : (v === 'consumed' ? 'bad' : null));
+    else dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
+  });
+  return { total: dots.length, tracked: dots.filter(Boolean).length, dots };
 }
 
 const RECIPE_TAG_PRESETS = ['Vegetarisch', 'Vegan', 'Proteinreich', 'Schnell', 'Low Carb', 'Meal Prep', 'Süß', 'Herzhaft'];
@@ -14703,6 +14862,164 @@ function openHeaderCustomizeModal() {
   `);
 }
 
+// ---------- TABS & HEUTE-KACHELN ANPASSEN ----------
+function getNavConfig() {
+  return normalizeNavConfig(state.navConfig) || normalizeNavConfig({});
+}
+
+function saveNavConfig(cfg) {
+  state.navConfig = normalizeNavConfig(cfg);
+  saveState();
+}
+
+function isTabEnabled(id) {
+  return !getNavConfig().hidden.includes(id);
+}
+
+function isTileEnabled(id) {
+  return getNavConfig().tiles[id] !== false;
+}
+
+// Sichtbare Tabs in der gewählten Reihenfolge
+function getVisibleTabs() {
+  const cfg = getNavConfig();
+  return cfg.order.filter(id => !cfg.hidden.includes(id));
+}
+
+function renderBottomNav() {
+  const grid = document.getElementById('bottomNavGrid');
+  if (!grid) return;
+  const tabs = getVisibleTabs();
+  grid.style.gridTemplateColumns = `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))`;
+  grid.innerHTML = tabs.map(id => {
+    const def = NAV_TAB_DEFS[id];
+    const active = id === currentTab;
+    const handler = id === 'dashboard' ? 'openDashboardHome()' : `switchTab('${id}')`;
+    return `<button type="button" onclick="${handler}" data-tab="${id}" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition ${
+      active ? 'bg-emerald-500/15 text-emerald-400' : 'text-zinc-400 hover:text-zinc-200'
+    }"${active ? ' aria-current="page"' : ''}>
+      <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+      <span>${def.label}</span>
+    </button>`;
+  }).join('');
+}
+
+// Heute-Tab (auch per Logo/Nav-Klick): immer zurück zur Kachel-Übersicht
+function openDashboardHome() {
+  dashboardSection = 'overview';
+  switchTab('dashboard');
+}
+
+// Kachel antippen: Detailansicht innerhalb des Heute-Tabs öffnen (optional zu einem Abschnitt scrollen)
+function openDashboardSection(sec, anchorId) {
+  dashboardSection = sec;
+  render();
+  if (anchorId) {
+    setTimeout(() => { if (typeof scrollToFioriAnchor === 'function') scrollToFioriAnchor(anchorId); }, 60);
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function moveNavTab(id, dir) {
+  const cfg = getNavConfig();
+  const i = cfg.order.indexOf(id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= cfg.order.length) return;
+  [cfg.order[i], cfg.order[j]] = [cfg.order[j], cfg.order[i]];
+  saveNavConfig(cfg);
+  render();
+  openNavSettingsModal();
+}
+
+function toggleNavTab(id) {
+  if (id === 'dashboard') return;
+  const cfg = getNavConfig();
+  cfg.hidden = cfg.hidden.includes(id) ? cfg.hidden.filter(x => x !== id) : [...cfg.hidden, id];
+  saveNavConfig(cfg);
+  // Wird der gerade offene Tab ausgeblendet, zurück zur Übersicht
+  if (cfg.hidden.includes(id) && currentTab === id) {
+    dashboardSection = 'overview';
+    switchTab('dashboard');
+  } else {
+    render();
+  }
+  openNavSettingsModal();
+}
+
+function toggleNavTile(id) {
+  const cfg = getNavConfig();
+  cfg.tiles[id] = !(cfg.tiles[id] !== false);
+  saveNavConfig(cfg);
+  render();
+  openNavSettingsModal();
+}
+
+function resetNavConfig() {
+  delete state.navConfig;
+  saveState();
+  render();
+  openNavSettingsModal();
+}
+
+function openNavSettingsModal() {
+  closeHeaderMenu();
+  const cfg = getNavConfig();
+  const tileDefs = [
+    { id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' },
+    { id: 'water', label: 'Wasser', hint: 'Trinkmenge mit +250-ml-Schnellbutton' },
+    { id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }
+  ];
+  const tabRows = cfg.order.map((id, idx) => {
+    const def = NAV_TAB_DEFS[id];
+    const fixed = id === 'dashboard';
+    const on = !cfg.hidden.includes(id);
+    const arrowCls = 'w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs disabled:opacity-30 disabled:hover:bg-zinc-800 transition';
+    return `
+      <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border">
+        <svg class="w-5 h-5 shrink-0 ${on ? 'text-emerald-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
+          ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : ''}
+        </span>
+        <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
+        <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === cfg.order.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
+        <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-emerald-500" />
+      </div>`;
+  }).join('');
+  const tileRows = tileDefs.map(t => `
+      <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-900/75 border border-border cursor-pointer">
+        <span class="min-w-0">
+          <span class="block text-sm text-zinc-100">${t.label}</span>
+          <span class="block text-[10px] text-zinc-500">${t.hint}</span>
+        </span>
+        <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
+      </label>`).join('');
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Tabs &amp; Heute anpassen</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Blende Tabs aus und lege ihre Reihenfolge fest. Der Heute-Tab zeigt nur Kacheln für aktive Tabs und Tracker.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tabs</div>
+        ${tabRows}
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tracker auf Heute</div>
+        ${tileRows}
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+      </div>
+    </div>
+  `);
+}
+
 async function initStorageProtection() {
   if (navigator.storage && navigator.storage.persist) {
     try {
@@ -16736,6 +17053,33 @@ const ES_EXACT = {
   'Daten sichern / wiederherstellen': 'Guardar / restaurar datos',
   'Backup': 'Copia',
   'Heute': 'Hoy',
+  // Tabs & Heute-Kacheln
+  'Tabs & Heute anpassen': 'Personalizar pestañas y Hoy',
+  'Tabs & Kacheln anpassen': 'Personalizar pestañas y tarjetas',
+  'Blende Tabs aus und lege ihre Reihenfolge fest. Der Heute-Tab zeigt nur Kacheln für aktive Tabs und Tracker.': 'Oculta pestañas y define su orden. La pestaña Hoy solo muestra tarjetas de las pestañas y los trackers activos.',
+  'Tabs': 'Pestañas',
+  'Tracker auf Heute': 'Trackers en Hoy',
+  'Kalorien & Makros': 'Calorías y macros',
+  'Tagesbilanz mit Fortschritt': 'Balance diario con progreso',
+  'Trinkmenge mit +250-ml-Schnellbutton': 'Cantidad bebida con botón rápido +250 ml',
+  'Aktuelles Gewicht und Trend': 'Peso actual y tendencia',
+  'Startseite – immer sichtbar': 'Página de inicio – siempre visible',
+  'Nach oben': 'Hacia arriba',
+  'Nach unten': 'Hacia abajo',
+  'Übersicht': 'Resumen',
+  'Zurück zur Übersicht': 'Volver al resumen',
+  'Alle Kacheln sind ausgeblendet.': 'Todas las tarjetas están ocultas.',
+  'Zurücksetzen': 'Restablecer',
+  'erfasst': 'registrados',
+  'drüber': 'de más',
+  'übrig': 'restantes',
+  'diese Woche': 'esta semana',
+  'Noch kein Training': 'Aún sin entrenamiento',
+  'Noch kein Eintrag': 'Aún sin registro',
+  'Keine Habits aktiv': 'Ningún hábito activo',
+  'Einkaufsliste leer': 'Lista de la compra vacía',
+  'auf der Einkaufsliste': 'en la lista de la compra',
+  'Lädt…': 'Cargando…',
   'Gestern': 'Ayer',
   'Food': 'Comida',
   'Sport': 'Deporte',
