@@ -1086,6 +1086,7 @@ function collectPhotoLists(st) {
   const lists = [];
   (st && st.recipes || []).forEach(r => { if (r && Array.isArray(r.photos)) lists.push(r.photos); });
   Object.values((st && st.exerciseMeta) || {}).forEach(m => { if (m && Array.isArray(m.photos)) lists.push(m.photos); });
+  if (st && st.userProfile && Array.isArray(st.userProfile.photos)) lists.push(st.userProfile.photos);
   return lists;
 }
 
@@ -5614,7 +5615,28 @@ function updateFioriAnchorBar() {
 }
 
 // ---------- RENDERING ----------
+function getProfilePhotoUrl() {
+  const p = getUserProfile().photos[0];
+  return p && isPhotoDataUrl(p.dataUrl) ? p.dataUrl : '';
+}
+
+function updateHeaderAvatar() {
+  const btn = document.getElementById('headerProfileBtn');
+  if (!btn) return;
+  const url = getProfilePhotoUrl();
+  if (url) {
+    if (btn.dataset.photo !== url) {
+      btn.innerHTML = `<img src="${url}" alt="Profil" class="w-full h-full object-cover" />`;
+      btn.dataset.photo = url;
+    }
+  } else if (btn.dataset.photo) {
+    btn.innerHTML = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+    btn.dataset.photo = '';
+  }
+}
+
 function render() {
+  updateHeaderAvatar();
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
     // Auf Haupt-Tabs (Heute, Food, Sport, Habits) keinen Zurück-Button im Header zeigen – nur in Unteransichten (Rezept-Editor)
@@ -5663,7 +5685,9 @@ function normalizeUserProfile(raw) {
   const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2)
     ? Math.round(rawAct * 100) / 100
     : 1.35;
-  return { sex, heightCm, age, activityFactor };
+  // Profilfoto liegt als `photos`-Liste vor, damit es den IndexedDB-Foto-Mechanismus mitnutzt
+  const photos = Array.isArray(src.photos) ? src.photos.filter(p => p && p.id).slice(0, 1) : [];
+  return { sex, heightCm, age, activityFactor, photos };
 }
 
 function getUserProfile() {
@@ -12413,6 +12437,7 @@ function saveGoals() {
   const ageVal = document.getElementById('p-age')?.value;
   const actVal = String(document.getElementById('p-activity')?.value || goalModalActivityDraft).replace(',', '.');
   state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
     sex: goalModalSexDraft,
     heightCm: heightVal ?? getUserProfile().heightCm,
     age: ageVal ?? getUserProfile().age,
@@ -12428,6 +12453,142 @@ function saveGoals() {
   render();
   if (typeof showToast === 'function') {
     showToast(`✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`);
+  }
+}
+
+// ---------- PROFIL-DIALOG (Körperdaten & Profilfoto) ----------
+let profileSexDraft = 'male';
+
+function profileAvatarHtml(url) {
+  return url
+    ? `<img src="${url}" alt="Profilfoto" class="w-full h-full object-cover" />`
+    : '<svg class="w-10 h-10 text-zinc-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>';
+}
+
+function setProfileSex(sex) {
+  profileSexDraft = sex === 'female' ? 'female' : 'male';
+  ['male', 'female'].forEach(s => {
+    const b = document.getElementById('pf-sex-' + s);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
+}
+
+function openProfileModal() {
+  const prof = getUserProfile();
+  profileSexDraft = prof.sex;
+  const url = getProfilePhotoUrl();
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  openModal(`
+    <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <h3 class="text-base font-semibold text-white">Mein Profil</h3>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="flex items-center gap-4">
+        <div id="pf-avatar" class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center">${profileAvatarHtml(url)}</div>
+        <div class="space-y-1.5">
+          <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            📷 Foto wählen
+            <input type="file" accept="image/*" class="hidden" onchange="handleProfilePhotoSelect(event)" />
+          </label>
+          <div><button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button></div>
+        </div>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
+        <div class="text-xs font-semibold text-white">Körperdaten</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <button id="pf-sex-male" type="button" onclick="setProfileSex('male')" class="${btnCls('male')}">Männlich</button>
+          <button id="pf-sex-female" type="button" onclick="setProfileSex('female')" class="${btnCls('female')}">Weiblich</button>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="pf-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
+            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
+            <input id="pf-height" type="number" inputmode="numeric" min="120" max="230" required value="${prof.heightCm}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-weight" class="text-[10px] text-zinc-400">Gewicht aktuell (kg)</label>
+            <input id="pf-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" required value="${getLatestWeightKg()}" class="${inputCls}" />
+          </div>
+          <div>
+            <label for="pf-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
+            <input id="pf-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}" class="${inputCls}" />
+          </div>
+        </div>
+        <p class="text-[10px] text-zinc-500">Ändert Grundumsatz &amp; Kalorienziel. Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+      </div>
+
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
+      <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
+    </form>
+  `);
+}
+
+async function handleProfilePhotoSelect(event) {
+  const input = event.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+  try {
+    const prepared = await prepareAiPhotoFile(file, 320, 0.82);
+    if (!isPhotoDataUrl(prepared.previewUrl)) throw new Error('Kein gültiges Bildformat.');
+    state.userProfile = normalizeUserProfile({
+      ...getUserProfile(),
+      photos: [{ id: 'profile_' + Date.now().toString(36), dataUrl: prepared.previewUrl }]
+    });
+    saveState();
+    const av = document.getElementById('pf-avatar');
+    if (av) av.innerHTML = profileAvatarHtml(prepared.previewUrl);
+    document.getElementById('pf-photo-remove')?.classList.remove('hidden');
+    updateHeaderAvatar();
+  } catch (e) {
+    if (typeof showToast === 'function') showToast(e && e.message ? e.message : 'Foto konnte nicht verarbeitet werden');
+  } finally {
+    if (input) input.value = '';
+  }
+}
+
+function removeProfilePhoto() {
+  state.userProfile = normalizeUserProfile({ ...getUserProfile(), photos: [] });
+  saveState();
+  const av = document.getElementById('pf-avatar');
+  if (av) av.innerHTML = profileAvatarHtml('');
+  document.getElementById('pf-photo-remove')?.classList.add('hidden');
+  updateHeaderAvatar();
+}
+
+function saveProfileModal() {
+  const weight = Number(String(document.getElementById('pf-weight')?.value || '').replace(',', '.'));
+  if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
+    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    return;
+  }
+  state.userProfile = normalizeUserProfile({
+    ...getUserProfile(),
+    sex: profileSexDraft,
+    age: document.getElementById('pf-age')?.value,
+    heightCm: document.getElementById('pf-height')?.value,
+    activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.')
+  });
+  const rounded = Math.round(weight * 10) / 10;
+  if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
+    const today = getTodayStr();
+    const prev = state.weightHistory.find(w => w.date === today) || {};
+    state.weightHistory = state.weightHistory.filter(w => w.date !== today);
+    state.weightHistory.push({ ...prev, date: today, weight: rounded, bodyFat: prev.bodyFat ?? null, muscle: prev.muscle ?? null, bioAge: prev.bioAge ?? null });
+    state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
   }
 }
 
