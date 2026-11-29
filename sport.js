@@ -4845,6 +4845,26 @@ function sportInlineSetField(i, j, field, el) {
   saveSportDraftLocal();
 }
 
+// + / − direkt in der Satz-Zeile: kg in 2,5er-Schritten, Wdh. in 1er-, Sekunden in 5er-Schritten.
+// Startet beim leeren Feld mit dem grau angezeigten Vorschlagswert (letztes Training).
+function sportStepSet(i, j, field, delta) {
+  const ex = sportDraft && sportDraft.exercises[i];
+  const s = ex && ex.sets[j];
+  if (!s) return;
+  let base = Number(s[field]) || 0;
+  if (!(base > 0)) {
+    const def = getDefaultSetValuesForExercise(ex.name, j, sportDraft.id);
+    const d = Number(def[field]);
+    if (d > 0) base = d;
+  }
+  let next = Math.max(0, base + delta);
+  next = field === 'kg' ? Math.round(next * 100) / 100 : Math.round(next);
+  s[field] = next > 0 ? next : '';
+  const input = document.getElementById('sport-in-' + i + '-' + j + '-' + (field === 'kg' ? 'kg' : 'rs'));
+  if (input) input.value = next > 0 ? (field === 'kg' ? fmtNum(next, 1) : String(next)) : '';
+  saveSportDraftLocal();
+}
+
 // Eingabefeld per Tippen komplett markieren (schnelles Überschreiben)
 function sportInlineFocus(el) {
   try { el.select(); } catch (e) {}
@@ -5430,17 +5450,23 @@ function renderLiveWorkoutView() {
                 <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-95' : ''}">
                   <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="${s.t === 'w' ? 'W = Warm-up (Aufwärmsatz)' : (s.t === 'd' ? 'D = Drop-Set' : 'Normaler Arbeitssatz')} – Tippen wechselt: Normal → W → D"
                     class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
-                  <div class="relative min-w-0">
-                    <input type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
+                  <div class="flex items-stretch gap-0.5 min-w-0">
+                    <input id="sport-in-${i}-${j}-kg" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
                       onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)" onchange="sportInlineSetField(${i}, ${j}, 'kg', this)" onblur="sportInlineSetField(${i}, ${j}, 'kg', this)"
-                      class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 pr-5 ${kgIsHint ? 'text-zinc-300' : 'text-white'}" />
-                    <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">kg</span>
+                      class="h-10 min-w-0 w-full px-0.5 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-400 focus:bg-zinc-900 focus:ring-2 focus:ring-emerald-500/30 focus:shadow-lg focus:shadow-emerald-500/20 focus:text-base focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 caret-emerald-400 transition-all duration-150" />
+                    <div class="flex flex-col gap-0.5 h-10 shrink-0">
+                      <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', 2.5)" aria-label="Gewicht in kg erhöhen" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-emerald-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">+</button>
+                      <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', -2.5)" aria-label="Gewicht in kg verringern" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-emerald-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">−</button>
+                    </div>
                   </div>
-                  <div class="relative min-w-0">
-                    <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
+                  <div class="flex items-stretch gap-0.5 min-w-0">
+                    <input id="sport-in-${i}-${j}-rs" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
                       onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onchange="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onblur="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)"
-                      class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 ${timed ? 'pr-4' : 'pr-8'} ${secondIsHint ? 'text-zinc-300' : 'text-white'}" />
-                    <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">${timed ? 's' : 'Wdh.'}</span>
+                      class="h-10 min-w-0 w-full px-0.5 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-400 focus:bg-zinc-900 focus:ring-2 focus:ring-emerald-500/30 focus:shadow-lg focus:shadow-emerald-500/20 focus:text-base focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 caret-emerald-400 transition-all duration-150" />
+                    <div class="flex flex-col gap-0.5 h-10 shrink-0">
+                      <button type="button" onclick="sportStepSet(${i}, ${j}, '${timed ? 'sec' : 'reps'}', ${timed ? 5 : 1})" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'} erhöhen" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-emerald-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">+</button>
+                      <button type="button" onclick="sportStepSet(${i}, ${j}, '${timed ? 'sec' : 'reps'}', -${timed ? 5 : 1})" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'} verringern" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-emerald-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">−</button>
+                    </div>
                   </div>
                   <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
                     class="h-10 rounded-xl border flex items-center justify-center transition ${
