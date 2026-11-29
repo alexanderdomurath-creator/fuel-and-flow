@@ -1,0 +1,24 @@
+# Projektregeln: Fuel & Flow
+
+## Architektur & Stack
+- **Statische Vanilla-JS-PWA ohne Build-Tool** (kein Bundler, kein Transpiler, kein Modulsystem, kein Service Worker).
+- Dateien im Projekt-Root:
+  - `index.html` (mit Tailwind CSS via CDN und SheetJS via CDN)
+  - `app.js` (Hauptlogik, State, Rendering, Sync, globale Funktionen)
+  - `sport.js` (Sport-Tab-Logik, wird direkt nach `app.js` geladen und nutzt deren globale Helfer)
+- Kein `npm`/Build-Schritt erforderlich; Änderungen müssen direkt im Browser lauffähig sein (Syntaxprüfung z. B. per `node --check app.js; node --check sport.js`).
+- UI-Texte sind auf **Deutsch**, Styling nutzt das Tailwind-Farbschema (`bg`, `card`, `cardHover`, `border`, `zinc`, `emerald`).
+
+## Hosting & Git
+- **GitHub-Repository:** `alexanderdomurath-creator/fuel-and-flow`, Branch `main`
+- **Hosting / Deployment:** GitHub Pages (automatisches Deployment über GitHub `main`)
+
+## Shell & Umgebung
+- **Betriebssystem / Shell:** Windows PowerShell 5.1
+- **Befehlsketten:** Befehle immer mit `;` verketten, **niemals** `&&` verwenden (PowerShell 5.1 unterstützt `&&` nicht).
+
+## Datenmodell, Persistenz & Sync
+- **`localStorage`-Schema:** Key `fuel_and_flow_v4`
+  - **Zwingend abwärtskompatibel halten:** Bestehende Datenstrukturen nicht brechen; neue Felder immer defensiv initialisieren bzw. migrieren (sowohl beim Laden aus `localStorage` als auch nach Backup-Import oder Cloud-Sync).
+- **Supabase-Sync:** Tabelle `public.fuel_sync`
+  - Backup und Cloud-Sync serialisieren den gesamten `state`; neue State-Felder müssen sauber JSON-serialisierbar und bei älteren Remote-Ständen fehlertolerant abgesichert sein.
