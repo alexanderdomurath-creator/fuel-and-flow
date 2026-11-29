@@ -310,6 +310,7 @@ let sportPickerState = null; // { targetIndex: number | 'add' | 'pin', query: ''
 let sportTemplatePickerQuery = '';
 let sportRestEndMs = 0;
 let sportRestInterval = null;
+let sportRestTimeout = null;
 let sportClockInterval = null;
 let sportProgressEx = null;
 let sportProgressGroup = 'ALL';
@@ -1613,8 +1614,14 @@ function startSportRestTimer(seconds, rememberAsDefault = false) {
   }
   sportRestEndMs = Date.now() + secs * 1000;
   if (sportRestInterval) clearInterval(sportRestInterval);
+  if (sportRestTimeout) clearTimeout(sportRestTimeout);
+  // Audio im Tap freischalten und den Wecker im Audio-Takt einplanen (klingelt auch bei gedrosselten Timern)
+  if (typeof primeRestAlarmAudio === 'function') primeRestAlarmAudio();
+  if (typeof dismissRestAlarm === 'function') dismissRestAlarm();
+  if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound(secs);
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
+  sportRestTimeout = setTimeout(updateSportRestTimerDom, secs * 1000 + 60);
   if (rememberAsDefault) render();
 }
 
@@ -1625,10 +1632,40 @@ function stopSportRestTimer(keepSupersetPending = false) {
     clearInterval(sportRestInterval);
     sportRestInterval = null;
   }
+  if (sportRestTimeout) {
+    clearTimeout(sportRestTimeout);
+    sportRestTimeout = null;
+  }
+  if (typeof cancelRestAlarmSound === 'function') cancelRestAlarmSound();
   updateSportRestTimerDom();
 }
 
+// Pause ist abgelaufen: Alarm auslösen, unabhängig davon, ob die Live-Ansicht gerade offen ist
+function finishSportRestTimer() {
+  sportRestEndMs = 0;
+  if (sportRestInterval) { clearInterval(sportRestInterval); sportRestInterval = null; }
+  if (sportRestTimeout) { clearTimeout(sportRestTimeout); sportRestTimeout = null; }
+  const el = document.getElementById('sport-rest-display');
+  if (el) {
+    el.textContent = 'Pause vorbei!';
+    el.className = 'text-xs font-bold text-emerald-400 animate-pulse';
+  }
+  if (typeof notifyRestTimerFinished === 'function') {
+    notifyRestTimerFinished();
+  } else {
+    try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {}
+  }
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && sportRestEndMs) updateSportRestTimerDom();
+});
+
 function updateSportRestTimerDom() {
+  if (sportRestEndMs && Date.now() >= sportRestEndMs) {
+    finishSportRestTimer();
+    return;
+  }
   const el = document.getElementById('sport-rest-display');
   if (!el) return;
   if (!sportRestEndMs) {
@@ -1643,17 +1680,6 @@ function updateSportRestTimerDom() {
     return;
   }
   const rem = Math.ceil((sportRestEndMs - Date.now()) / 1000);
-  if (rem <= 0) {
-    sportRestEndMs = 0;
-    if (sportRestInterval) { clearInterval(sportRestInterval); sportRestInterval = null; }
-    el.textContent = 'Pause vorbei!';
-    el.className = 'text-xs font-bold text-emerald-400 animate-pulse';
-    try { if (navigator.vibrate) navigator.vibrate([120, 60, 120]); } catch (e) {}
-    if (typeof notifyRestTimerFinished === 'function') {
-      notifyRestTimerFinished();
-    }
-    return;
-  }
   const m = Math.floor(rem / 60);
   const s = rem % 60;
   el.textContent = `Pause ${m}:${String(s).padStart(2, '0')}`;
@@ -2439,7 +2465,10 @@ function renderSportTab() {
 
   return `
     ${savedDraft ? `
-      <section class="bg-emerald-500/15 border border-emerald-500/45 rounded-3xl p-3.5 flex items-center justify-between gap-2">
+      <section role="button" tabindex="0" onclick="resumeSavedWorkoutDraft()"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); resumeSavedWorkoutDraft();}"
+        aria-label="Laufendes Training öffnen"
+        class="bg-emerald-500/15 hover:bg-emerald-500/20 active:bg-emerald-500/25 border border-emerald-500/45 rounded-3xl p-3.5 flex items-center justify-between gap-2 cursor-pointer transition">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <span class="text-xs font-semibold text-emerald-300 truncate">🏋️ ${sportEsc(savedDraft.title || 'Laufendes Training')}</span>
@@ -2448,8 +2477,8 @@ function renderSportTab() {
           <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen · ${savedDraft.timerRunning ? 'Zeit läuft' : 'pausiert / bereit'}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button onclick="discardSavedWorkoutDraft()" title="Verwerfen" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
-          <button onclick="resumeSavedWorkoutDraft()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">Öffnen</button>
+          <button onclick="event.stopPropagation(); discardSavedWorkoutDraft()" title="Verwerfen" aria-label="Laufendes Training verwerfen" class="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
+          <span class="text-emerald-300 text-lg leading-none" aria-hidden="true">›</span>
         </div>
       </section>
     ` : ''}

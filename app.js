@@ -213,11 +213,112 @@ async function sendLocalSmartNotification(title, body, tag = 'fuel-flow-reminder
   }
 }
 
+// ---------- PAUSEN-WECKER (laut, wiederholend, bis "Alarm aus") ----------
+let restAlarmCtx = null;
+let restAlarmMaster = null;
+let restAlarmScheduledEndMs = 0;
+let restAlarmOverlayTimer = null;
+
+function getRestAlarmCtx() {
+  try {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!restAlarmCtx || restAlarmCtx.state === 'closed') restAlarmCtx = new AudioCtx();
+    if (restAlarmCtx.state === 'suspended') restAlarmCtx.resume();
+    return restAlarmCtx;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Muss aus einer Nutzer-Geste heraus laufen (Tap), damit der Browser Ton erlaubt.
+function primeRestAlarmAudio() {
+  getRestAlarmCtx();
+}
+
+// Plant die Alarmtöne im Audio-Takt der Hardware ein. So klingelt der Wecker auch dann
+// pünktlich, wenn das Display aus ist und JavaScript-Timer gedrosselt werden.
+function scheduleRestAlarmSound(delaySec) {
+  cancelRestAlarmSound();
+  try {
+    if (!getReminderConfig().restTimerNotify) return;
+    const ac = getRestAlarmCtx();
+    if (!ac) return;
+    const master = ac.createGain();
+    master.gain.value = 1;
+    master.connect(ac.destination);
+    restAlarmMaster = master;
+    restAlarmScheduledEndMs = Date.now() + delaySec * 1000;
+    const start = ac.currentTime + Math.max(0, delaySec);
+    const BURSTS = 8;
+    const BEEPS = 4;
+    for (let b = 0; b < BURSTS; b++) {
+      for (let k = 0; k < BEEPS; k++) {
+        const t0 = start + b * 1.3 + k * 0.26;
+        const osc = ac.createOscillator();
+        const g = ac.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(k % 2 === 0 ? 988 : 1319, t0);
+        g.gain.setValueAtTime(0.0001, t0);
+        g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015);
+        g.gain.setValueAtTime(0.28, t0 + 0.14);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        osc.connect(g);
+        g.connect(master);
+        osc.start(t0);
+        osc.stop(t0 + 0.2);
+      }
+    }
+  } catch (e) {}
+}
+
+function cancelRestAlarmSound() {
+  restAlarmScheduledEndMs = 0;
+  const master = restAlarmMaster;
+  restAlarmMaster = null;
+  if (master) {
+    try { master.gain.cancelScheduledValues(0); master.gain.value = 0; master.disconnect(); } catch (e) {}
+  }
+}
+
+function dismissRestAlarm() {
+  cancelRestAlarmSound();
+  if (restAlarmOverlayTimer) { clearTimeout(restAlarmOverlayTimer); restAlarmOverlayTimer = null; }
+  const el = document.getElementById('restAlarmOverlay');
+  if (el) el.remove();
+  try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+}
+
+function showRestAlarmOverlay() {
+  let el = document.getElementById('restAlarmOverlay');
+  if (el) el.remove();
+  el = document.createElement('div');
+  el.id = 'restAlarmOverlay';
+  el.setAttribute('role', 'alertdialog');
+  el.className = 'fixed inset-x-0 top-0 z-[10000] p-3 pointer-events-none';
+  el.innerHTML = `
+    <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-emerald-500 text-zinc-950 shadow-2xl shadow-emerald-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
+      <div class="min-w-0">
+        <div class="text-sm font-bold">⏰ Pause vorbei!</div>
+        <div class="text-xs font-medium opacity-80">Nächster Satz wartet – weiter geht’s.</div>
+      </div>
+      <button type="button" onclick="dismissRestAlarm()" class="shrink-0 px-4 py-2 rounded-2xl bg-zinc-950 text-emerald-300 text-xs font-bold">Alarm aus</button>
+    </div>`;
+  document.body.appendChild(el);
+  if (restAlarmOverlayTimer) clearTimeout(restAlarmOverlayTimer);
+  restAlarmOverlayTimer = setTimeout(dismissRestAlarm, 15000);
+}
+
 function notifyRestTimerFinished() {
   const cfg = getReminderConfig();
   if (!cfg.restTimerNotify) return;
-  playGentleChime();
-  if (cfg.enabled) {
+  // Falls der Alarm nicht vorab eingeplant werden konnte (z. B. Audio gesperrt), jetzt sofort abspielen
+  const ac = restAlarmCtx;
+  const preScheduled = restAlarmMaster && restAlarmScheduledEndMs > 0 && ac && ac.state === 'running';
+  if (!preScheduled) scheduleRestAlarmSound(0);
+  try { if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300, 120, 300]); } catch (e) {}
+  showRestAlarmOverlay();
+  if (document.hidden || cfg.enabled) {
     sendLocalSmartNotification('Pause vorbei!', 'Nächster Satz wartet – weiter geht’s.', 'ff-rest-timer');
   }
 }
