@@ -1648,11 +1648,15 @@ async function showRestOngoingNotification() {
     }
     if (Notification.permission !== 'granted' || !sportRestEndMs) return;
     const reg = await navigator.serviceWorker.ready;
-    const endClock = new Date(sportRestEndMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const esN = typeof appLang !== 'undefined' && appLang === 'es';
+    const endClock = new Date(sportRestEndMs).toLocaleTimeString(esN ? 'es-ES' : 'de-DE', { hour: '2-digit', minute: '2-digit' });
     const mins = Math.max(1, Math.round(Math.max(0, sportRestEndMs - Date.now()) / 60000));
     const hint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    await reg.showNotification('⏱ Pause läuft', {
-      body: 'Ende um ' + endClock + ' Uhr (ca. ' + mins + ' Min.)' + (hint ? '\nDanach: ' + hint : ''),
+    await reg.showNotification(esN ? '⏱ Descanso en curso' : '⏱ Pause läuft', {
+      body: (esN
+        ? 'Fin a las ' + endClock + ' (aprox. ' + mins + ' min)'
+        : 'Ende um ' + endClock + ' Uhr (ca. ' + mins + ' Min.)')
+        + (hint ? (esN ? '\nDespués: ' : '\nDanach: ') + hint : ''),
       tag: 'ff-rest-ongoing',
       icon: './icon-192.png',
       badge: './icon-192.png',
@@ -1660,7 +1664,7 @@ async function showRestOngoingNotification() {
       requireInteraction: true,
       renotify: false,
       timestamp: sportRestEndMs,
-      actions: [{ action: 'skip', title: 'Überspringen' }],
+      actions: [{ action: 'skip', title: esN ? 'Saltar' : 'Überspringen' }],
       data: { kind: 'rest' }
     });
   } catch (e) {}
