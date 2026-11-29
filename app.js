@@ -5477,12 +5477,8 @@ function getFioriAnchorsForCurrentView() {
     ];
   }
   if (currentTab === 'dashboard') {
-    if (dashboardSection === 'koerper') {
-      return [
-        { id: 'sec-dash-body', label: 'Körperwerte' },
-        { id: 'sec-dash-body-chart', label: 'Verlauf' }
-      ];
-    }
+    // Gewicht & Körperwerte ist eine einzelne kompakte Ansicht – dort keine überflüssige Ankerleiste zeigen
+    if (dashboardSection === 'koerper') return [];
     return [
       { id: 'sec-dash-bilanz', label: 'Bilanz' },
       { id: 'sec-dash-water', label: 'Wasser' },
