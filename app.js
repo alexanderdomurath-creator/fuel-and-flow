@@ -17464,6 +17464,115 @@ const ES_EXACT = {
   '⚠️ Ordner-Link bzw. Ordner-ID nicht erkannt': '⚠️ Enlace o ID de carpeta no reconocido',
   'Keine Daten in der FitDays-Datei gefunden.': 'No se encontraron datos en el archivo de FitDays.',
   'Keine gültigen Gewichtseinträge erkannt.': 'No se detectaron registros de peso válidos.',
+  // Übungskatalog (ergänzt)
+  'Klimmzüge': 'Dominadas',
+  'Klimmzüge (Ringe)': 'Dominadas (anillas)',
+  'Klimmzüge (Untergriff)': 'Dominadas (agarre supino)',
+  'Klimmzüge (Kommando)': 'Dominadas (comando)',
+  'Muscle-ups': 'Muscle-ups',
+  'Ring Muscle-ups': 'Muscle-ups en anillas',
+  'Kurzhantel-Rudern': 'Remo con mancuerna',
+  'Langhantel-Rudern': 'Remo con barra',
+  'Ring-Rudern': 'Remo en anillas',
+  'Archer Rows': 'Remo arquero',
+  'Rudern': 'Remo',
+  'Rudern (Maschine)': 'Remo (máquina)',
+  'Rudern (Kabel)': 'Remo (polea)',
+  'Rudern (Bauchlage)': 'Remo (boca abajo)',
+  'Rudern (Unterstützt)': 'Remo (asistido)',
+  'Latzug': 'Jalón al pecho',
+  'Kreuzheben': 'Peso muerto',
+  'Kreuzheben (Trap Bar)': 'Peso muerto (barra hexagonal)',
+  'Hyperextensions': 'Hiperextensiones',
+  'Back Leg Extensions': 'Extensiones de pierna hacia atrás',
+  'Reverse Butterfly': 'Aperturas invertidas',
+  'Power Cleans': 'Cargadas de potencia',
+  'Bankdrücken': 'Press de banca',
+  'Kurzhantel-Bankdrücken': 'Press de banca con mancuernas',
+  'Schrägbankdrücken': 'Press inclinado',
+  'Schrägbankdrücken (Maschine)': 'Press inclinado (máquina)',
+  'Brustpresse': 'Press de pecho (máquina)',
+  'Liegestütze': 'Flexiones',
+  'Liegestütze (Eng)': 'Flexiones (cerradas)',
+  'Liegestütze (Einarmig)': 'Flexiones (a un brazo)',
+  'Ring-Liegestütze': 'Flexiones en anillas',
+  'Ring-Liegestütze + Rollout': 'Flexiones en anillas + rollout',
+  'Star Push-ups': 'Flexiones estrella',
+  'Cable Crossovers': 'Cruces en polea',
+  'Kurzhantel-Fliegende': 'Aperturas con mancuernas',
+  'Butterfly (Maschine)': 'Peck deck (máquina)',
+  'Ring-Fliegende': 'Aperturas en anillas',
+  'Kniebeugen': 'Sentadillas',
+  'Frontkniebeugen': 'Sentadillas frontales',
+  'Frontkniebeugen (Kettlebell)': 'Sentadillas frontales (kettlebell)',
+  'Goblet Squats': 'Sentadillas goblet',
+  'Pistol Squats': 'Sentadillas pistol',
+  'Bulgarian Split Squats': 'Sentadillas búlgaras',
+  'Hackenschmidt-Kniebeuge': 'Sentadilla hack',
+  'Beinpresse': 'Prensa de piernas',
+  'Rumänisches Kreuzheben': 'Peso muerto rumano',
+  'Einbeiniges Kreuzheben': 'Peso muerto a una pierna',
+  'Einbeiniges Kreuzheben (Sprung)': 'Peso muerto a una pierna (salto)',
+  'Beinbeuger': 'Curl femoral',
+  'Nordic Curls': 'Curl nórdico',
+  'Beinstrecker': 'Extensión de piernas',
+  'Hip Thrusts': 'Hip thrusts',
+  'Hip Thrusts (Einbeinig)': 'Hip thrusts (a una pierna)',
+  'Ausfallschritte': 'Zancadas',
+  'Wadenheben': 'Elevación de gemelos',
+  'Wandsitz Wadenheben': 'Elevación de gemelos en sentadilla de pared',
+  'Box Jumps': 'Saltos al cajón',
+  'Seilspringen (Single Under)': 'Salto a la comba (single under)',
+  'Kurzhantel-Schulterdrücken': 'Press de hombros con mancuernas',
+  'Langhantel-Schulterdrücken': 'Press militar con barra',
+  'Schulterdrücken (Sitzend)': 'Press de hombros (sentado)',
+  'Schulterdrücken (Maschine)': 'Press de hombros (máquina)',
+  'Pike Push-ups': 'Flexiones pike',
+  'Pike Push-ups (Ringe)': 'Flexiones pike (anillas)',
+  'Seitheben': 'Elevaciones laterales',
+  'Vorgebeugtes Seitheben': 'Elevaciones laterales inclinado',
+  'Face Pulls': 'Face pulls',
+  'Außenrotation (Sitzend)': 'Rotación externa (sentado)',
+  'Planche (Tuck)': 'Planche (tuck)',
+  'Seated Dips (Einarmig)': 'Fondos sentado (a un brazo)',
+  'Shoulder Walk (Einarmig)': 'Shoulder walk (a un brazo)',
+  'Dips': 'Fondos',
+  'Ring Dips': 'Fondos en anillas',
+  'Bank-Dips': 'Fondos en banco',
+  'L-Sit Dips': 'Fondos en L-sit',
+  'Pseudo Planche Push-ups (PPPU)': 'Flexiones pseudo planche (PPPU)',
+  'Trizeps-Drücken (Kabel)': 'Extensión de tríceps (polea)',
+  'Trizeps-Strecken': 'Extensión de tríceps',
+  'Bizeps 21s': 'Bíceps 21s',
+  'Scott-Curls': 'Curl Scott',
+  'Kurzhantel-Curls': 'Curl con mancuernas',
+  'Kabel-Curls': 'Curl en polea',
+  'Ring-Curls': 'Curl en anillas',
+  'Ring Rollouts': 'Rollouts en anillas',
+  'Hollow Body Hold': 'Hollow body hold',
+  'Beinheben': 'Elevación de piernas',
+  'Ring Pallof Press': 'Pallof press en anillas',
+  'Pallof Press': 'Pallof press',
+  'Back Lever (Tuck)': 'Back lever (tuck)',
+  'Front Lever (Adv. Tuck)': 'Front lever (tuck avanzado)',
+  'Windshield Wiper (Stange)': 'Limpiaparabrisas (barra)',
+  'Windshield Wiper (Angewinkelt)': 'Limpiaparabrisas (piernas flexionadas)',
+  'Dragon Flags': 'Dragon flags',
+  'Plank': 'Plancha',
+  'Side Plank': 'Plancha lateral',
+  'Plank Hip Taps': 'Plancha con toques de cadera',
+  'Plank Push-Outs': 'Plancha con empuje hacia delante',
+  'Toes to Bar': 'Toes to bar',
+  'Reverse Crunches': 'Crunch inverso',
+  'Schräge Crunches': 'Crunch oblicuo',
+  'Ring L-Sit': 'L-sit en anillas',
+  'Straight Arm Frog Stand': 'Frog stand con brazos rectos',
+  'Radfahrer': 'Bicicleta',
+  'Bergsteiger': 'Escaladores',
+  'Bauchbeugen': 'Flexiones abdominales',
+  'Leg Pulls': 'Leg pulls',
+  'Scissors (Kurzhantel)': 'Tijeras (mancuerna)',
+  'Hollow Ball Throws': 'Lanzamientos de balón en hollow',
   // Sport / Pausenbalken / Legende (ergänzt)
   'Klimmzüge (Neutralgriff)': 'Dominadas (agarre neutro)',
   'Klimmzüge (False Grip)': 'Dominadas (false grip)',
@@ -17679,6 +17788,47 @@ const ES_PATTERNS = [
   [/^([\d.,]+) km · (\d+) (Lauf|Läufe)$/, (_, km, n, u) => `${km} km · ${n} ${u === 'Lauf' ? 'carrera' : 'carreras'}`]
 ];
 
+// Fallback für Übungsnamen, die nicht als fester Eintrag im Wörterbuch stehen (z. B. eigene Varianten, RepCount-Import):
+// "Basis (Variante)" und "Gerät-Basis" werden aus deutschen Wortbausteinen zusammengesetzt.
+const ES_EX_BASE = {
+  'Klimmzüge': 'Dominadas', 'Klimmzug': 'Dominada', 'Rudern': 'Remo', 'Kreuzheben': 'Peso muerto', 'Kniebeugen': 'Sentadillas',
+  'Kniebeuge': 'Sentadilla', 'Frontkniebeugen': 'Sentadillas frontales', 'Liegestütze': 'Flexiones', 'Liegestütz': 'Flexión',
+  'Bankdrücken': 'Press de banca', 'Schrägbankdrücken': 'Press inclinado', 'Schulterdrücken': 'Press de hombros',
+  'Seitheben': 'Elevaciones laterales', 'Frontheben': 'Elevaciones frontales', 'Beinheben': 'Elevación de piernas',
+  'Wadenheben': 'Elevación de gemelos', 'Ausfallschritte': 'Zancadas', 'Ausfallschritt': 'Zancada', 'Dips': 'Fondos', 'Curls': 'Curl',
+  'Latzug': 'Jalón al pecho', 'Beinpresse': 'Prensa de piernas', 'Beinbeuger': 'Curl femoral', 'Beinstrecker': 'Extensión de piernas',
+  'Fliegende': 'Aperturas', 'Brustpresse': 'Press de pecho', 'Trizepsdrücken': 'Extensión de tríceps', 'Trizeps-Drücken': 'Extensión de tríceps',
+  'Trizeps-Strecken': 'Extensión de tríceps', 'Bauchbeugen': 'Flexiones abdominales', 'Crunches': 'Crunches', 'Radfahrer': 'Bicicleta',
+  'Bergsteiger': 'Escaladores', 'Hüftheben': 'Elevación de cadera', 'Überzüge': 'Pullover', 'Schulterheben': 'Encogimientos de hombros'
+};
+const ES_EX_PREFIX = { 'Kurzhantel': 'con mancuerna', 'Langhantel': 'con barra', 'Kabel': 'en polea', 'Ring': 'en anillas', 'Bank': 'en banco', 'Maschinen': 'en máquina', 'Kettlebell': 'con kettlebell' };
+const ES_EX_VARIANT = {
+  'Ringe': 'anillas', 'Maschine': 'máquina', 'Kabel': 'polea', 'Sitzend': 'sentado', 'Stehend': 'de pie', 'Liegend': 'tumbado',
+  'Einarmig': 'a un brazo', 'Einbeinig': 'a una pierna', 'Beidarmig': 'a dos brazos', 'Eng': 'cerradas', 'Weit': 'abiertas', 'Breit': 'agarre ancho',
+  'Explosiv': 'explosivas', 'Untergriff': 'agarre supino', 'Obergriff': 'agarre prono', 'Neutralgriff': 'agarre neutro', 'Kommando': 'comando',
+  'Unterstützt': 'asistido', 'Bauchlage': 'boca abajo', 'Rückenlage': 'boca arriba', 'Sprung': 'salto', 'Stange': 'barra', 'Angewinkelt': 'piernas flexionadas',
+  'Kurzhantel': 'mancuerna', 'Langhantel': 'barra', 'Kettlebell': 'kettlebell', 'Schräg': 'inclinado', 'Gerade': 'recto', 'Langsam': 'lento',
+  'Pause': 'pausa', 'Gewichtet': 'con lastre', 'Leicht': 'ligero', 'Schwer': 'pesado', 'Links': 'izquierda', 'Rechts': 'derecha', 'Wechselnd': 'alterno'
+};
+function esExerciseFallback(trimmed) {
+  if (trimmed.length > 60 || /[.!?:;]/.test(trimmed)) return null;
+  const hasOwn = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const baseOf = (b) => {
+    if (hasOwn(ES_EX_BASE, b)) return ES_EX_BASE[b];
+    const m = b.match(/^(Kurzhantel|Langhantel|Kabel|Ring|Bank|Kettlebell)-(.+)$/);
+    if (m && hasOwn(ES_EX_BASE, m[2])) return ES_EX_BASE[m[2]] + ' ' + ES_EX_PREFIX[m[1]];
+    return null;
+  };
+  const m = trimmed.match(/^([^()]+?)(?:\s*\(([^()]+)\))?$/);
+  if (!m) return null;
+  const base = baseOf(m[1].trim());
+  if (!base) return null;
+  if (!m[2]) return base;
+  const vars = m[2].split(/\s*[,/]\s*/).map(v => hasOwn(ES_EX_VARIANT, v.trim()) ? ES_EX_VARIANT[v.trim()] : null);
+  if (vars.some(v => v === null)) return null;
+  return base + ' (' + vars.join(', ') + ')';
+}
+
 function translateTextDeToEs(raw) {
   if (!raw || appLang !== 'es') return raw;
   const lead = raw.match(/^\s*/)[0];
@@ -17696,6 +17846,9 @@ function translateTextDeToEs(raw) {
       return lead + trimmed.replace(rx, rep) + trail;
     }
   }
+
+  const exFallback = esExerciseFallback(trimmed);
+  if (exFallback) return lead + exFallback + trail;
 
   let out = trimmed;
   let changed = false;
