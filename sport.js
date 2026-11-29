@@ -1478,7 +1478,6 @@ function fmtClockMs(ms) {
     : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
 }
 
-let sportSupersetPendingExIdx = null;
 const SPORT_DEFAULT_REST_SECONDS = 180; // Standard-Pausendauer: 3 Minuten
 
 function fmtRestPresetLabel(sec) {
@@ -1494,14 +1493,13 @@ function fmtRestClock(sec) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 }
 
-// Pausenlänge des aktuellen Modus (Normal bzw. Supersatz) in 30s-Schritten ändern.
+// Pausenlänge in 30s-Schritten ändern.
 // Läuft gerade eine Pause, wird auch die Restzeit um denselben Betrag verschoben.
 function adjustSportRestSeconds(deltaSec) {
   const cur = getSportAutoRestConfig();
   const next = Math.max(30, Math.min(600, cur.seconds + deltaSec));
   if (next === cur.seconds) return;
-  // Eine gemeinsame Pausenlänge; alte Felder bleiben aus Kompatibilitätsgründen synchron
-  state.autoRestConfig = { ...cur, mode: 'normal', normalSeconds: next, supersetSeconds: next, seconds: next };
+  state.autoRestConfig = { ...cur, seconds: next };
   saveState();
 
   if (sportRestEndMs) {
@@ -1516,68 +1514,39 @@ function adjustSportRestSeconds(deltaSec) {
 }
 
 function getSportAutoRestConfig() {
-  if (!state.autoRestConfig || typeof state.autoRestConfig !== 'object') {
-    state.autoRestConfig = { enabled: true, mode: 'normal', seconds: SPORT_DEFAULT_REST_SECONDS, normalSeconds: SPORT_DEFAULT_REST_SECONDS, supersetSeconds: SPORT_DEFAULT_REST_SECONDS };
-  }
-  // Unveränderte frühere Standardwerte (90 s / 210 s) auf den neuen Standard von 3 Minuten heben
-  const rc = state.autoRestConfig;
-  if (Number(rc.normalSeconds) === 90 && Number(rc.supersetSeconds) === 210) {
-    state.autoRestConfig = { ...rc, mode: 'normal', seconds: SPORT_DEFAULT_REST_SECONDS, normalSeconds: SPORT_DEFAULT_REST_SECONDS, supersetSeconds: SPORT_DEFAULT_REST_SECONDS };
-  }
-  const mode = state.autoRestConfig.mode === 'normal' ? 'normal' : 'superset';
-  const normalSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.normalSeconds) || SPORT_DEFAULT_REST_SECONDS)));
-  const supersetSeconds = Math.max(15, Math.min(600, Math.round(Number(state.autoRestConfig.supersetSeconds) || SPORT_DEFAULT_REST_SECONDS)));
-  return {
-    enabled: state.autoRestConfig.enabled !== false,
-    mode,
-    normalSeconds,
-    supersetSeconds,
-    seconds: mode === 'superset' ? supersetSeconds : normalSeconds
-  };
+  state.autoRestConfig = normalizeAutoRestConfig(state.autoRestConfig);
+  return state.autoRestConfig;
 }
 
-function triggerAutoRestForCompletedSet(exIdx) {
-  // Die Pause wird nur noch manuell über den großen Pause-Button gestartet.
-  return;
-  // eslint-disable-next-line no-unreachable
+function toggleSportAutoRestStart() {
+  const cur = getSportAutoRestConfig();
+  state.autoRestConfig = { ...cur, autoStart: !cur.autoStart };
+  saveState();
+  render();
+}
+
+// Nach jedem abgehakten Satz: Pause nur automatisch starten, wenn der Nutzer das aktiviert hat.
+function triggerAutoRestForCompletedSet() {
   if (!sportDraft || sportDraft.id) return;
   const cfg = getSportAutoRestConfig();
-  if (!cfg.enabled) return;
-
-  if (cfg.mode === 'superset' && (sportDraft.exercises || []).length >= 2) {
-    if (sportSupersetPendingExIdx === null) {
-      // 1. Übung im Supersatz erledigt -> noch keine Pause, direkt weiter zur 2. Übung!
-      sportSupersetPendingExIdx = exIdx;
-      stopSportRestTimer(true);
-      updateSportRestTimerDom();
-      const exName = sportDraft.exercises[exIdx]?.name || 'Übung 1';
-      if (typeof showToast === 'function') {
-        showToast(`🔥 Supersatz 1/2 (${exName}) – direkt weiter zur 2. Übung!`);
-      }
-      return;
-    }
-    // 2. Übung im Supersatz (oder erneuter Satz) erledigt -> Supersatz-Pause starten!
-    sportSupersetPendingExIdx = null;
-    startSportRestTimer(cfg.supersetSeconds, false);
-    return;
-  }
-
-  sportSupersetPendingExIdx = null;
-  startSportRestTimer(cfg.normalSeconds, false);
+  if (!cfg.autoStart) return;
+  startSportRestTimer(cfg.seconds);
 }
 
-function startSportRestTimer(seconds, rememberAsDefault = false) {
-  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || SPORT_DEFAULT_REST_SECONDS)));
-  sportSupersetPendingExIdx = null;
-  if (rememberAsDefault) {
-    const cur = getSportAutoRestConfig();
-    state.autoRestConfig = {
-      ...cur,
-      seconds: secs,
-      ...(cur.mode === 'superset' ? { supersetSeconds: secs } : { normalSeconds: secs })
-    };
-    saveState();
+// Nächster noch offener Satz des laufenden Trainings (für den Hinweis nach der Pause)
+function getNextOpenSetHint() {
+  const d = sportDraft;
+  if (!d || d.id || !Array.isArray(d.exercises)) return '';
+  for (const ex of d.exercises) {
+    const sets = ex.sets || [];
+    const idx = sets.findIndex(s => !s.done);
+    if (idx >= 0) return (ex.name || 'Übung') + ' · Satz ' + (idx + 1) + '/' + sets.length;
   }
+  return '';
+}
+
+function startSportRestTimer(seconds) {
+  const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || SPORT_DEFAULT_REST_SECONDS)));
   sportRestEndMs = Date.now() + secs * 1000;
   if (sportRestInterval) clearInterval(sportRestInterval);
   if (sportRestTimeout) clearTimeout(sportRestTimeout);
@@ -1588,12 +1557,10 @@ function startSportRestTimer(seconds, rememberAsDefault = false) {
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, secs * 1000 + 60);
-  if (rememberAsDefault) render();
 }
 
-function stopSportRestTimer(keepSupersetPending = false) {
+function stopSportRestTimer() {
   sportRestEndMs = 0;
-  if (!keepSupersetPending) sportSupersetPendingExIdx = null;
   if (sportRestInterval) {
     clearInterval(sportRestInterval);
     sportRestInterval = null;
@@ -1635,12 +1602,6 @@ function updateSportRestTimerDom() {
   const el = document.getElementById('sport-rest-display');
   if (!el) return;
   if (!sportRestEndMs) {
-    if (sportSupersetPendingExIdx !== null && sportDraft && sportDraft.exercises[sportSupersetPendingExIdx]) {
-      const doneName = sportDraft.exercises[sportSupersetPendingExIdx].name || 'Übung 1';
-      el.textContent = `🔥 Supersatz 1/2 (${doneName}) → 2. Übung!`;
-      el.className = 'text-xs font-semibold text-violet-300 truncate';
-      return;
-    }
     el.textContent = 'Pausen-Timer';
     el.className = 'text-xs font-medium text-zinc-400 tabular-nums';
     return;
@@ -4785,7 +4746,7 @@ function sportToggleSetDone(i, j) {
   if (s.done && !wasDone) {
     celebrateLiveSetPrIfAny(i, j);
     if (!sportDraft.id) {
-      triggerAutoRestForCompletedSet(i);
+      triggerAutoRestForCompletedSet();
     }
   }
   saveSportDraftLocal();
@@ -5009,7 +4970,7 @@ function saveSportSetInputModal(event, markDone = true) {
     if (!wasDone) {
       celebrateLiveSetPrIfAny(exIdx, setIdx);
       if (!sportDraft.id) {
-        triggerAutoRestForCompletedSet(exIdx);
+        triggerAutoRestForCompletedSet();
       }
     }
   }
@@ -5214,13 +5175,18 @@ function renderLiveWorkoutView() {
 
         <!-- Prominenter Pause-Button -->
         <div class="flex items-stretch gap-2">
-          <button type="button" onclick="startSportRestTimer(${autoRest.seconds}, false)"
+          <button type="button" onclick="startSportRestTimer(${autoRest.seconds})"
             class="flex-1 py-4 rounded-2xl bg-emerald-500 hover:bg-emerald-400 shadow-emerald-500/25 text-zinc-950 font-bold text-lg shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2">
             <span aria-hidden="true">⏱</span>
             <span>Pause</span>
           </button>
           ${sportRestEndMs ? '<button type="button" onclick="stopSportRestTimer()" title="Timer zurücksetzen" aria-label="Pause abbrechen" class="w-14 shrink-0 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-base font-bold">✕</button>' : ''}
         </div>
+
+        <label class="flex items-center justify-between gap-3 px-1 cursor-pointer">
+          <span class="text-[11px] text-zinc-400">Pause automatisch nach jedem abgehakten Satz starten</span>
+          <input type="checkbox" ${autoRest.autoStart ? 'checked' : ''} onchange="toggleSportAutoRestStart()" class="w-5 h-5 shrink-0 accent-emerald-500" />
+        </label>
       </section>
 
       <!-- Sprachdiktat für Übungen, Gewichte & Wiederholungen -->
@@ -5233,7 +5199,7 @@ function renderLiveWorkoutView() {
       <div id="sport-exercises-list" class="space-y-3">
         ${d.exercises.length > 1 ? `
           <div class="text-[10px] text-zinc-500 px-1 flex items-center justify-end gap-1">
-            <span>Oben rechts am Griff ziehen zum Sortieren</span><span>⠿</span>
+            <span>Am Griff ziehen zum Sortieren – oder oben in der Übersicht auf „Sortieren“ tippen</span><span>⠿</span>
           </div>
         ` : ''}
         ${d.exercises.length === 0 ? `
@@ -5783,12 +5749,19 @@ function saveWorkout() {
 function deleteWorkout(id) {
   const w = getWorkouts().find(x => x.id === id);
   if (!w) return;
-  if (!confirm('Diese Einheit wirklich löschen?')) return;
-  state.workouts = getWorkouts().filter(x => x.id !== id);
-  if (typeof markDeletedId === 'function') markDeletedId(id);
-  syncSportDoneAfterRemoval(w.date, w.activityId, id);
-  saveState();
-  render();
+  showConfirmDialog({
+    title: 'Einheit löschen?',
+    message: 'Die Einheit wird dauerhaft aus deinem Verlauf gelöscht. Das lässt sich nicht rückgängig machen.',
+    detail: `${w.title || getActivityName(w.activityId) || 'Einheit'} · ${formatDisplayDate(w.date)}`,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      state.workouts = getWorkouts().filter(x => x.id !== id);
+      if (typeof markDeletedId === 'function') markDeletedId(id);
+      syncSportDoneAfterRemoval(w.date, w.activityId, id);
+      saveState();
+      render();
+    }
+  });
 }
 
 // ---------- SPRACHDIKTAT FÜR TRAINING (ÜBUNGEN, SÄTZE, GEWICHTE, WDH.) ----------
@@ -6689,12 +6662,19 @@ async function handleExercisePhotoUpload(event, exName) {
 }
 
 function deleteExercisePhoto(exName, photoId) {
-  if (!confirm('Dieses Übungsfoto entfernen?')) return;
-  const meta = getExerciseMeta(exName);
-  upsertExerciseMeta(exName, { photos: meta.photos.filter(p => p.id !== photoId) });
-  saveState();
-  render();
-  if (typeof showToast === 'function') showToast('Foto entfernt');
+  showConfirmDialog({
+    title: 'Foto entfernen?',
+    message: 'Das Übungsfoto wird gelöscht.',
+    detail: exName,
+    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      const meta = getExerciseMeta(exName);
+      upsertExerciseMeta(exName, { photos: meta.photos.filter(p => p.id !== photoId) });
+      saveState();
+      render();
+      if (typeof showToast === 'function') showToast('Foto entfernt');
+    }
+  });
 }
 
 function openExercisePhotoLightbox(exName, photoId) {

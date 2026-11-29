@@ -289,6 +289,21 @@ function dismissRestAlarm() {
   try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
 }
 
+// Pausen-Einstellungen: nur noch Dauer und optionaler Auto-Start.
+// Frühere Werte (Modus/Supersatz, unveränderte Standardwerte 90/210 s) werden auf den Standard von 3 Minuten gehoben.
+// Header-Icons (geräteübergreifend): undefined = noch nie festgelegt, sonst Liste erlaubter IDs
+function normalizeHeaderPins(raw) {
+  if (!Array.isArray(raw)) return undefined;
+  return ['backup', 'info', 'theme', 'lang'].filter(id => raw.includes(id));
+}
+
+function normalizeAutoRestConfig(raw) {
+  const clamp = v => Math.max(15, Math.min(600, Math.round(Number(v) || 180)));
+  if (!raw || typeof raw !== 'object') return { seconds: 180, autoStart: false };
+  const legacyUntouched = Number(raw.normalSeconds) === 90 && Number(raw.supersetSeconds) === 210;
+  return { seconds: legacyUntouched ? 180 : clamp(raw.seconds), autoStart: raw.autoStart === true };
+}
+
 function showRestAlarmOverlay() {
   let el = document.getElementById('restAlarmOverlay');
   if (el) el.remove();
@@ -300,10 +315,12 @@ function showRestAlarmOverlay() {
     <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-emerald-500 text-zinc-950 shadow-2xl shadow-emerald-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
       <div class="min-w-0">
         <div class="text-sm font-bold">⏰ Pause vorbei!</div>
-        <div class="text-xs font-medium opacity-80">Nächster Satz wartet – weiter geht’s.</div>
+        <div class="text-xs font-medium opacity-80" data-rest-next></div>
       </div>
       <button type="button" onclick="dismissRestAlarm()" class="shrink-0 px-4 py-2 rounded-2xl bg-zinc-950 text-emerald-300 text-xs font-bold">Alarm aus</button>
     </div>`;
+  const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
+  el.querySelector('[data-rest-next]').textContent = nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.';
   document.body.appendChild(el);
   if (restAlarmOverlayTimer) clearTimeout(restAlarmOverlayTimer);
   restAlarmOverlayTimer = setTimeout(dismissRestAlarm, 15000);
@@ -319,7 +336,8 @@ function notifyRestTimerFinished() {
   try { if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300, 120, 300]); } catch (e) {}
   showRestAlarmOverlay();
   if (document.hidden || cfg.enabled) {
-    sendLocalSmartNotification('Pause vorbei!', 'Nächster Satz wartet – weiter geht’s.', 'ff-rest-timer');
+    const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
+    sendLocalSmartNotification('Pause vorbei!', nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.', 'ff-rest-timer');
   }
 }
 
@@ -903,7 +921,7 @@ function buildInitialState() {
       eveningCheckTime: '20:30',
       restTimerNotify: true
     },
-    autoRestConfig: { enabled: true, mode: 'normal', seconds: 180, normalSeconds: 180, supersetSeconds: 180 },
+    autoRestConfig: { seconds: 180, autoStart: false },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
     logs: {}
@@ -961,15 +979,8 @@ let state = (() => {
           ? { showPlan: parsed.foodTabConfig.showPlan === true }
           : { showPlan: false };
         parsed.reminderConfig = normalizeReminderConfig(parsed.reminderConfig);
-        parsed.autoRestConfig = (parsed.autoRestConfig && typeof parsed.autoRestConfig === 'object')
-          ? {
-              enabled: parsed.autoRestConfig.enabled !== false,
-              mode: parsed.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
-              normalSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.normalSeconds) || 180))),
-              supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.supersetSeconds) || 180))),
-              seconds: Math.max(15, Math.min(600, Math.round(Number(parsed.autoRestConfig.seconds) || 180)))
-            }
-          : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
+        parsed.autoRestConfig = normalizeAutoRestConfig(parsed.autoRestConfig);
+        { const hp = normalizeHeaderPins(parsed.headerPins); if (hp) parsed.headerPins = hp; else delete parsed.headerPins; }
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
         const rawW = Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [];
@@ -1125,15 +1136,8 @@ function normalizeLoadedState(obj) {
     ? { showPlan: obj.foodTabConfig.showPlan === true }
     : { showPlan: false };
   obj.reminderConfig = normalizeReminderConfig(obj.reminderConfig);
-  obj.autoRestConfig = (obj.autoRestConfig && typeof obj.autoRestConfig === 'object')
-    ? {
-        enabled: obj.autoRestConfig.enabled !== false,
-        mode: obj.autoRestConfig.mode === 'normal' ? 'normal' : 'superset',
-        normalSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.normalSeconds) || 180))),
-        supersetSeconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.supersetSeconds) || 180))),
-        seconds: Math.max(15, Math.min(600, Math.round(Number(obj.autoRestConfig.seconds) || 180)))
-      }
-    : { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
+  obj.autoRestConfig = normalizeAutoRestConfig(obj.autoRestConfig);
+  { const hp = normalizeHeaderPins(obj.headerPins); if (hp) obj.headerPins = hp; else delete obj.headerPins; }
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
   obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
@@ -2314,12 +2318,19 @@ function deleteCustomHabit(habitId) {
   const cfg = getHabitConfig();
   const habit = cfg.customHabits.find(h => h.id === habitId);
   if (!habit) return;
-  if (!confirm(`Eigenes Habit „${habit.icon} ${habit.name}“ dauerhaft löschen?`)) return;
-  cfg.customHabits = cfg.customHabits.filter(h => h.id !== habitId);
-  ensureValidSelectedHeatmapMetric();
-  saveState();
-  render();
-  openHabitCustomizerModal();
+  showConfirmDialog({
+    title: 'Habit löschen?',
+    message: 'Das eigene Habit wird dauerhaft entfernt.',
+    detail: `${habit.icon} ${habit.name}`,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      cfg.customHabits = cfg.customHabits.filter(h => h.id !== habitId);
+      ensureValidSelectedHeatmapMetric();
+      saveState();
+      render();
+      openHabitCustomizerModal();
+    }
+  });
 }
 
 function openHabitCustomizerModal() {
@@ -5762,6 +5773,7 @@ function updateHeaderAvatar() {
 }
 
 function render() {
+  try { syncHeaderPinsIfChanged(); } catch (e) {}
   updateHeaderAvatar();
   updateSyncWarnBanner();
   const backBtn = document.getElementById('back-btn');
@@ -5836,7 +5848,11 @@ function normalizeUserProfile(raw) {
   // Profilfoto liegt als `photos`-Liste vor, damit es den IndexedDB-Foto-Mechanismus mitnutzt
   const photos = Array.isArray(src.photos) ? src.photos.filter(p => p && p.id).slice(0, 1) : [];
   const jobTitle = String(src.jobTitle || '').trim().slice(0, 60);
-  return { sex, heightCm, age, activityFactor, jobTitle, photos };
+  // Zielrichtung ('' = noch nicht gewählt, wird dann aus dem Kalorien-Offset abgeleitet) & optionales Zielgewicht
+  const goal = ['lose', 'maintain', 'gain'].includes(src.goal) ? src.goal : '';
+  const tw = Number(String(src.targetWeightKg ?? '').replace(',', '.'));
+  const targetWeightKg = (isFinite(tw) && tw >= 30 && tw <= 300) ? Math.round(tw * 10) / 10 : null;
+  return { sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg };
 }
 
 function getUserProfile() {
@@ -7323,11 +7339,18 @@ async function handleRecipePhotoUpload(event, recipeId) {
 function deleteRecipePhoto(recipeId, photoId) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec || !Array.isArray(rec.photos)) return;
-  if (!confirm('Dieses Rezeptfoto entfernen?')) return;
-  rec.photos = rec.photos.filter(p => p.id !== photoId);
-  saveState();
-  render();
-  showToast('Foto entfernt');
+  showConfirmDialog({
+    title: 'Foto entfernen?',
+    message: 'Das Rezeptfoto wird aus diesem Rezept gelöscht.',
+    detail: rec.name,
+    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      rec.photos = rec.photos.filter(p => p.id !== photoId);
+      saveState();
+      render();
+      showToast('Foto entfernt');
+    }
+  });
 }
 
 function openRecipePhotoLightbox(recipeId, photoId) {
@@ -8862,12 +8885,19 @@ function deleteSnackById(snackId) {
   const snacks = ensureSnacksArray();
   const snack = snacks.find(s => s.id === snackId);
   if (!snack) return;
-  if (!confirm(`Snack „${snack.name}“ aus der Liste entfernen?`)) return;
-  state.snacks = snacks.filter(s => s.id !== snackId);
-  markDeletedId(snackId);
-  if (editingSnackId === snackId) editingSnackId = null;
-  saveState();
-  render();
+  showConfirmDialog({
+    title: 'Snack entfernen?',
+    message: 'Der Eintrag verschwindet aus deiner Schnellerfassung.',
+    detail: snack.name,
+    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      state.snacks = snacks.filter(s => s.id !== snackId);
+      markDeletedId(snackId);
+      if (editingSnackId === snackId) editingSnackId = null;
+      saveState();
+      render();
+    }
+  });
 }
 
 function renderSnacksSection() {
@@ -10579,14 +10609,21 @@ function clearCheckedShoppingItems() {
 function clearAllShoppingItems() {
   const list = ensureShoppingList();
   if (!list.length) return;
-  if (!confirm(`Alle ${list.length} Einträge von der Einkaufsliste löschen?`)) return;
-  list.forEach(it => markDeletedId(it.id));
-  state.shoppingList = [];
-  editingShoppingItemId = null;
-  saveState();
-  render();
-  openShoppingListModal();
-  showToast('🗑️ Einkaufsliste geleert');
+  showConfirmDialog({
+    title: 'Einkaufsliste leeren?',
+    message: 'Alle Einträge werden gelöscht, auch die bereits abgehakten.',
+    detail: `${list.length} ${list.length === 1 ? 'Eintrag' : 'Einträge'}`,
+    confirmLabel: 'Alles löschen', cancelLabel: 'Abbrechen', icon: '🛒', danger: true,
+    onConfirm: () => {
+      list.forEach(it => markDeletedId(it.id));
+      state.shoppingList = [];
+      editingShoppingItemId = null;
+      saveState();
+      render();
+      openShoppingListModal();
+      showToast('🗑️ Einkaufsliste geleert');
+    }
+  });
 }
 
 function copyShoppingListToClipboard() {
@@ -11831,12 +11868,19 @@ function saveEditedRecipe(asCopy) {
 function deleteRecipeById(id) {
   const rec = state.recipes.find(r => r.id === id);
   if (!rec) return;
-  if (!confirm(`Rezept "${rec.name}" wirklich löschen?`)) return;
-  state.recipes = state.recipes.filter(r => r.id !== id);
-  if (viewingRecipeId === id) viewingRecipeId = null;
-  markDeletedId(id);
-  saveState();
-  render();
+  showConfirmDialog({
+    title: 'Rezept löschen?',
+    message: 'Das Rezept wird dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.',
+    detail: rec.name,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    onConfirm: () => {
+      state.recipes = state.recipes.filter(r => r.id !== id);
+      if (viewingRecipeId === id) viewingRecipeId = null;
+      markDeletedId(id);
+      saveState();
+      render();
+    }
+  });
 }
 
 async function runGlobalFoodSearch() {
@@ -12924,6 +12968,7 @@ function saveGoals() {
     activityFactor: actVal
   });
   state.calorieOffset = Number(document.getElementById('g-offset')?.value) || 0;
+  state.userProfile = normalizeUserProfile({ ...getUserProfile(), goal: '' });
   state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
   state.proteinGoal = Math.max(40, Math.round(Number(document.getElementById('g-p')?.value) || 160));
   state.carbsGoal = Math.max(20, Math.round(Number(document.getElementById('g-c')?.value) || 260));
@@ -12961,6 +13006,36 @@ function setProfileActivity(f) {
   updateProfilePreview();
 }
 
+// Zielrichtung → Kalorien-Anpassung gegenüber dem Tagesbedarf
+const PROFILE_GOAL_OFFSETS = { lose: -500, maintain: 0, gain: 300 };
+const PROFILE_GOAL_LABELS = { lose: 'Abnehmen', maintain: 'Halten', gain: 'Aufbauen' };
+let profileGoalDraft = 'maintain';
+let profileGoalInitial = 'maintain';
+
+function inferGoalFromOffset(offset) {
+  const o = Number(offset) || 0;
+  return o <= -100 ? 'lose' : (o >= 100 ? 'gain' : 'maintain');
+}
+
+function getProfileGoal() {
+  const g = getUserProfile().goal;
+  return g || inferGoalFromOffset(state.calorieOffset);
+}
+
+// Offset für die Vorschau: unveränderte Zielrichtung behält den eigenen Wert, ein Wechsel nimmt die Vorgabe
+function offsetForGoalDraft() {
+  return profileGoalDraft === profileGoalInitial ? (Number(state.calorieOffset) || 0) : PROFILE_GOAL_OFFSETS[profileGoalDraft];
+}
+
+function setProfileGoal(g) {
+  profileGoalDraft = ['lose', 'maintain', 'gain'].includes(g) ? g : 'maintain';
+  ['lose', 'maintain', 'gain'].forEach(k => {
+    const b = document.getElementById('pf-goal-' + k);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
+  updateProfilePreview();
+}
+
 // Live-Vorschau: Grundumsatz (Mifflin-St Jeor) & Tagesbedarf aus den aktuellen Formularwerten
 function updateProfilePreview() {
   const el = document.getElementById('pf-preview');
@@ -12970,12 +13045,32 @@ function updateProfilePreview() {
   if (!(weight > 0 && height > 0 && age > 0 && act > 0)) { el.textContent = 'Bitte alle Werte ausfüllen'; return; }
   const bmr = Math.round(10 * weight + 6.25 * height - 5 * age + (profileSexDraft === 'female' ? -161 : 5));
   const tdee = Math.round(bmr * act);
-  el.innerHTML = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-emerald-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
+  const offset = offsetForGoalDraft();
+  const target = Math.max(1200, tdee + offset);
+  let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-emerald-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
+  if (offset !== 0) {
+    html += `<br>Tagesziel mit Ziel „${PROFILE_GOAL_LABELS[profileGoalDraft]}“ (${offset > 0 ? '+' : ''}${offset} kcal): <strong class="text-sky-300">${target.toLocaleString('de-DE')} kcal</strong>`;
+  }
+  el.innerHTML = html;
+  const hint = document.getElementById('pf-target-hint');
+  if (hint) {
+    const tw = num('pf-target-weight');
+    if (tw >= 30 && tw <= 300 && weight > 0) {
+      const diff = Math.round((tw - weight) * 10) / 10;
+      hint.textContent = Math.abs(diff) < 0.05
+        ? 'Zielgewicht erreicht 🎉'
+        : `Noch ${Math.abs(diff).toLocaleString('de-DE')} kg ${diff < 0 ? 'abnehmen' : 'zunehmen'} bis zum Zielgewicht`;
+    } else {
+      hint.textContent = '';
+    }
+  }
 }
 
 function openProfileModal() {
   const prof = getUserProfile();
   profileSexDraft = prof.sex;
+  profileGoalInitial = getProfileGoal();
+  profileGoalDraft = profileGoalInitial;
   const url = getProfilePhotoUrl();
   const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
   const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
@@ -13029,6 +13124,19 @@ function openProfileModal() {
         </div>
         <div id="pf-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 text-[11px] text-zinc-400"></div>
         <p class="text-[10px] text-zinc-500">Ein neues Gewicht wird als heutiger Eintrag gespeichert.</p>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
+        <div class="text-xs font-semibold text-white">Ziel</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${['lose', 'maintain', 'gain'].map(k => `<button id="pf-goal-${k}" type="button" onclick="setProfileGoal('${k}')" class="py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">${PROFILE_GOAL_LABELS[k]}</button>`).join('')}
+        </div>
+        <div>
+          <label for="pf-target-weight" class="text-[10px] text-zinc-400">Zielgewicht (kg, optional)</label>
+          <input id="pf-target-weight" type="number" inputmode="decimal" step="0.1" min="30" max="300" value="${prof.targetWeightKg ?? ''}" placeholder="z. B. 72" oninput="updateProfilePreview()" class="${inputCls}" />
+          <div id="pf-target-hint" class="text-[10px] text-sky-300 mt-1 min-h-[14px]"></div>
+        </div>
+        <p class="text-[10px] text-zinc-500">Abnehmen −500 kcal, Aufbauen +300 kcal gegenüber dem Tagesbedarf. Feintuning bleibt unter „Kalorien- &amp; Makroziele“.</p>
       </div>
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
@@ -13144,8 +13252,11 @@ function saveProfileModal() {
     age: document.getElementById('pf-age')?.value,
     heightCm: document.getElementById('pf-height')?.value,
     activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.'),
-    jobTitle: document.getElementById('pf-job')?.value
+    jobTitle: document.getElementById('pf-job')?.value,
+    goal: profileGoalDraft,
+    targetWeightKg: document.getElementById('pf-target-weight')?.value
   });
+  if (profileGoalDraft !== profileGoalInitial) state.calorieOffset = PROFILE_GOAL_OFFSETS[profileGoalDraft];
   const rounded = Math.round(weight * 10) / 10;
   if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
     const today = getTodayStr();
@@ -14069,8 +14180,9 @@ document.addEventListener('keydown', (e) => {
 });
 
 // ---------- HEADER ANPASSEN (Zahnrad): Menüpunkte direkt als Icon im Header anheften ----------
-// Gilt pro Gerät (wie Theme und Sprache), da Platz im Header vom Display abhängt.
+// Standardmäßig auf allen Geräten gleich (über state.headerPins im Sync); optional nur für dieses Gerät.
 const HEADER_PINS_STORAGE_KEY = 'fuel_and_flow_header_pins_v1';
+const HEADER_PINS_MODE_KEY = 'fuel_and_flow_header_pins_mode_v1';
 const HEADER_PIN_ITEMS = [
   { id: 'backup', label: 'Backup & Sync', hint: 'Mit Sync-Status-Punkt', icon: 'cloud', action: 'openBackupModal()' },
   { id: 'info', label: 'Wie sichere ich meine Daten?', hint: 'Hilfe zu Sync-Key & Backup', icon: 'info', action: 'openSyncInfoModal()' },
@@ -14078,21 +14190,57 @@ const HEADER_PIN_ITEMS = [
   { id: 'lang', label: 'Sprache / Idioma', hint: 'Deutsch ⇄ Español', icon: 'lang', action: 'toggleAppLanguage()' }
 ];
 
-function getHeaderPins() {
+function isHeaderPinsDeviceOnly() {
+  try { return localStorage.getItem(HEADER_PINS_MODE_KEY) === 'device'; } catch (e) { return false; }
+}
+
+function readLocalHeaderPins() {
   try {
     const raw = JSON.parse(localStorage.getItem(HEADER_PINS_STORAGE_KEY) || '[]');
-    if (Array.isArray(raw)) return HEADER_PIN_ITEMS.map(i => i.id).filter(id => raw.includes(id));
+    if (Array.isArray(raw)) return raw;
   } catch (e) {}
   return [];
 }
 
+function getHeaderPins() {
+  let raw;
+  if (isHeaderPinsDeviceOnly()) raw = readLocalHeaderPins();
+  else raw = Array.isArray(state.headerPins) ? state.headerPins : readLocalHeaderPins();
+  return HEADER_PIN_ITEMS.map(i => i.id).filter(id => raw.includes(id));
+}
+
 function setHeaderPins(ids) {
-  try { localStorage.setItem(HEADER_PINS_STORAGE_KEY, JSON.stringify(ids)); } catch (e) {}
+  if (isHeaderPinsDeviceOnly()) {
+    try { localStorage.setItem(HEADER_PINS_STORAGE_KEY, JSON.stringify(ids)); } catch (e) {}
+  } else {
+    state.headerPins = ids;
+    saveState();
+  }
+}
+
+// Zwischen "auf allen Geräten gleich" und "nur dieses Gerät" wechseln; die aktuelle Auswahl wird mitgenommen
+function setHeaderPinsShared(shared) {
+  const cur = getHeaderPins();
+  try {
+    if (shared) localStorage.removeItem(HEADER_PINS_MODE_KEY);
+    else localStorage.setItem(HEADER_PINS_MODE_KEY, 'device');
+  } catch (e) {}
+  setHeaderPins(cur);
+  renderHeaderPins();
+  openHeaderCustomizeModal();
+}
+
+// Nach einem Sync von einem anderen Gerät: Header neu zeichnen, falls sich die Auswahl geändert hat
+let headerPinsRenderedSig = null;
+function syncHeaderPinsIfChanged() {
+  const sig = getHeaderPins().join(',');
+  if (sig !== headerPinsRenderedSig) renderHeaderPins();
 }
 
 function renderHeaderPins() {
   if (typeof document === 'undefined') return;
   const pins = getHeaderPins();
+  headerPinsRenderedSig = pins.join(',');
   const wrap = document.getElementById('headerPinned');
   if (wrap) {
     const btnCls = 'relative w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition';
@@ -14133,6 +14281,7 @@ function resetHeaderPins() {
 function openHeaderCustomizeModal() {
   closeHeaderMenu();
   const pins = getHeaderPins();
+  const shared = !isHeaderPinsDeviceOnly();
   const rows = HEADER_PIN_ITEMS.map(i => {
     const on = pins.includes(i.id);
     return `
@@ -14149,11 +14298,18 @@ function openHeaderCustomizeModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Header anpassen</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Wähle, welche Punkte aus dem Profilmenü als Icon direkt im Header erscheinen. Die Auswahl gilt für dieses Gerät.</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Wähle, welche Punkte aus dem Profilmenü als Icon direkt im Header erscheinen.</p>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="space-y-1.5">${rows}</div>
+      <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl border border-border cursor-pointer">
+        <span class="min-w-0">
+          <span class="block text-sm text-zinc-100">Auf allen Geräten gleich</span>
+          <span class="block text-[10px] text-zinc-500">${shared ? 'Wird über deinen Sync-Key abgeglichen.' : 'Nur dieses Gerät – beim Einschalten gilt diese Auswahl überall.'}</span>
+        </span>
+        <input type="checkbox" ${shared ? 'checked' : ''} onchange="setHeaderPinsShared(this.checked)" class="w-5 h-5 shrink-0 accent-emerald-500" />
+      </label>
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="resetHeaderPins()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
         <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
