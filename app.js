@@ -1361,7 +1361,10 @@ function updateOfflineBanner() {
   const hasCloudCfg = Boolean(cfg && cfg.syncKey);
 
   let banner = document.getElementById('offlineSyncBanner');
-  if (!offline && !(pending && hasCloudCfg && lastSyncStatusErr)) {
+  const pendingAgeMs = syncMeta.pendingSince ? Date.now() - parseSyncTs(syncMeta.pendingSince) : 0;
+  const stale = pending && hasCloudCfg && pendingAgeMs > 60000;
+  const noKey = !offline && !hasCloudCfg;
+  if (!offline && !noKey && !(pending && hasCloudCfg && (lastSyncStatusErr || stale))) {
     if (banner) banner.remove();
     return;
   }
@@ -1381,7 +1384,14 @@ function updateOfflineBanner() {
   const countTxt = syncMeta.pendingCount > 0
     ? `${syncMeta.pendingCount} Änderung${syncMeta.pendingCount === 1 ? '' : 'en'} lokal vorgemerkt`
     : 'Alle Eingaben werden lokal gespeichert';
-  banner.innerHTML = offline
+  banner.innerHTML = noKey
+    ? `
+      <div class="rounded-2xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-rose-200">
+        <span>⚠️ <strong>Cloud-Sync nicht eingerichtet</strong> · Dieses Gerät wird nicht mit anderen abgeglichen. <button type="button" onclick="openSyncInfoModal()" class="underline">Warum?</button></span>
+        <button type="button" onclick="openBackupModal()" class="px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 text-rose-100 font-semibold shrink-0">Einrichten</button>
+      </div>
+    `
+    : offline
     ? `
       <div class="rounded-2xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
         <span>📡 <strong>Offline-Modus</strong> · ${countTxt} – Auto-Merge sobald wieder online</span>
@@ -1389,8 +1399,8 @@ function updateOfflineBanner() {
     `
     : `
       <div class="rounded-2xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
-        <span>☁️ ${countTxt} (Wiederholung läuft…)</span>
-        <button type="button" onclick="syncNowWithMerge()" class="px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 font-semibold shrink-0">Jetzt</button>
+        <span>☁️ ${countTxt} – noch nicht in der Cloud${lastSyncStatusErr ? ' (' + String(lastSyncStatusMsg).slice(0, 60) + ')' : ''}</span>
+        <button type="button" onclick="syncNowWithMerge()" class="px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 font-semibold shrink-0">Jetzt senden</button>
       </div>
     `;
 }
@@ -4828,7 +4838,7 @@ function renderWeightCalorieChart() {
     return {
       dateStr: d.dateStr,
       shortLabel: chartRangeDays > 90
-        ? `${String(d.monthNum).padStart(2, '0')}/${yearShort}`
+        ? `${String(d.monthNum).padStart(2, '0')}.${yearShort}`
         : `${d.dayNum}.${d.monthNum}`,
       fullLabel: `${d.dayNum}.${d.monthNum}.${d.dateStr.slice(0, 4)}`,
       values,
@@ -5933,7 +5943,7 @@ function openSectionInfoModal(key) {
   } else if (key === 'body') {
     const sortedW = [...(state.weightHistory || [])].sort((a, b) => a.date.localeCompare(b.date));
     title = 'Gewicht & Körperwerte';
-    subtitle = `${sortedW.length} Messungen gespeichert${sortedW.length > 1 ? ` · ab ${sortedW[0].date}` : ''}`;
+    subtitle = `${sortedW.length} Messungen gespeichert${sortedW.length > 1 ? ` · ab ${sortedW[0].date.split("-").reverse().join(".")}` : ''}`;
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
         <div><strong>FitDays CSV:</strong> Importiert automatisch Gewicht, Körperfett, Muskelmasse &amp; Bio-Alter aus deiner Smartwaage.</div>
@@ -6534,7 +6544,7 @@ function renderDashboard() {
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
           <div class="text-[11px] text-zinc-400">Muskelmasse</div>
           <div class="text-lg font-bold text-zinc-100 mt-0.5">${latestW.muscle ? latestW.muscle.toFixed(1) + ' kg' : '—'}</div>
-          <div class="text-[11px] text-zinc-500">Stand ${latestW.date.slice(5)}</div>
+          <div class="text-[11px] text-zinc-500">Stand ${latestW.date.slice(5).split("-").reverse().join(".")}.</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
           <div class="text-[11px] text-zinc-400">Bio-Alter</div>
@@ -12673,10 +12683,63 @@ function saveOnboarding() {
   if (typeof showToast === 'function') {
     showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
   }
+  maybeShowSyncInfo();
 }
 
 function maybeShowOnboarding() {
   if (state.profileOnboarded === false) openOnboardingModal();
+  else maybeShowSyncInfo();
+}
+
+// ---------- INFO-PANE: DATEN SICHERN / PERSÖNLICHER SYNC-KEY ----------
+const SYNC_INFO_SEEN_KEY = 'fuel_and_flow_sync_info_seen';
+
+function hasSyncKey() {
+  const cfg = getSyncConfig();
+  return Boolean(cfg && cfg.syncKey);
+}
+
+function maybeShowSyncInfo() {
+  if (hasSyncKey()) return;
+  let seen = false;
+  try { seen = localStorage.getItem(SYNC_INFO_SEEN_KEY) === '1'; } catch (e) {}
+  if (!seen) openSyncInfoModal();
+}
+
+function openSyncInfoModal() {
+  try { localStorage.setItem(SYNC_INFO_SEEN_KEY, '1'); } catch (e) {}
+  const active = hasSyncKey();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-white">ℹ️ Deine Daten sichern</h3>
+        <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
+      </div>
+      <div class="rounded-xl ${active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/15 border-amber-500/30 text-amber-300'} border px-3 py-2 text-[11px]">
+        ${active
+          ? '✓ Persönlicher Key hinterlegt – deine Daten werden mit der Cloud abgeglichen.'
+          : '⚠️ Aktuell kein Key hinterlegt – deine Daten liegen nur in diesem Browser.'}
+      </div>
+      <div class="text-xs text-zinc-300 space-y-2 leading-relaxed">
+        <p><strong class="text-white">Ohne Key</strong> werden alle Eingaben nur lokal in diesem Browser gespeichert. Browser-Daten löschen, Geräte- oder Browserwechsel = Daten weg.</p>
+        <p><strong class="text-white">Mit Personal Key</strong> (Backup → Sync-Key) werden Workouts, Mahlzeiten, Gewicht und Rezepte automatisch in der Cloud gesichert und auf jedem Gerät geladen, auf dem du denselben Key einträgst.</p>
+        <ul class="list-disc pl-4 space-y-1 text-zinc-400">
+          <li>Wähle einen eigenen, schwer zu erratenden Key (z. B. <span class="text-zinc-200">vorname-ff-2026-xyz</span>).</li>
+          <li>Der Key ist dein Zugang – kein Konto, kein Passwort-Reset. Notiere ihn dir.</li>
+          <li>Wer den Key kennt, kann deine Daten sehen. Nicht teilen.</li>
+          <li>Zusätzlich: Unter Backup kannst du jederzeit eine .json-Datei herunterladen.</li>
+        </ul>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button onclick="openBackupModal()" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          ${active ? 'Backup öffnen' : 'Key jetzt einrichten'}
+        </button>
+        <button onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs transition">
+          ${active ? 'Schließen' : 'Später'}
+        </button>
+      </div>
+    </div>
+  `);
 }
 
 function openPwaModal() {
@@ -15967,4 +16030,5 @@ setInterval(() => {
   if (document.visibilityState === 'visible' && !isAppOffline()) {
     pullStateFromCloud();
   }
+  updateOfflineBanner();
 }, 5000);

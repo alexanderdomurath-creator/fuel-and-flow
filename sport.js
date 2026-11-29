@@ -3553,7 +3553,7 @@ function renderSportProgress() {
         <span class="ml-auto text-[11px] text-amber-300 shrink-0">🏆 ${fmtNum(prKg, 1)} kg · Vol. ${Math.round(prVol)} kg</span>`;
     }
 
-    const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}/${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
+    const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}.${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
 
     strengthHtml = `
       <div class="space-y-2.5">
@@ -6371,7 +6371,7 @@ function renderExerciseDetailPage(rawName) {
   if (dates.length > 0) {
     const isTimedChart = meta.timed || (prSec > 0 && prReps === 0);
     const isBwChart = !isTimedChart && prKg === 0;
-    const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}/${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
+    const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}.${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
     const tooltips = dates.map(dt => {
       const p = perDay[dt];
       const dLbl = dt.split('-').reverse().join('.');
