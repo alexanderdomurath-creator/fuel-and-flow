@@ -6548,7 +6548,7 @@ function renderExerciseDetailPage(rawName) {
             </label>
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
               ${typeof uiIcon === 'function' ? uiIcon('image') : ''}<span>Foto hinzufügen</span>
-              <input type="file" accept="image/*" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
+              <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
           </div>
         ` : ''}
