@@ -314,6 +314,8 @@ let sportClockInterval = null;
 let sportProgressEx = null;
 let sportProgressGroup = 'ALL';
 let sportProgressRange = 'ALL'; // '90' | '365' | 'ALL'
+let sportProgressMode = 'strength'; // 'strength' | 'running'
+let sportRunChartMode = 'pace'; // 'pace' | 'monthly' | 'weekly'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
 let viewingExerciseName = null;
@@ -1971,6 +1973,7 @@ function getExerciseKpiStats(exName) {
 }
 
 function selectProgressExerciseFromKpi(exName) {
+  sportProgressMode = 'strength';
   sportProgressGroup = 'ALL';
   sportProgressEx = exName;
   render();
@@ -3129,7 +3132,9 @@ function renderWorkoutCard(w) {
   return `
     <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
       <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
+        <div class="min-w-0 flex-1 cursor-pointer" role="button" tabindex="0" title="Training öffnen"
+          onclick="openWorkoutModal('${w.id}')"
+          onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openWorkoutModal('${w.id}')}">
           <div class="text-xs font-semibold text-white truncate flex items-center gap-1.5">${icon}<span class="truncate">${displayName}</span>
             <span class="text-zinc-500 font-normal shrink-0">${formatDisplayDate(w.date)}</span></div>
           <div class="text-[11px] text-zinc-400 mt-0.5">${summary}</div>
@@ -3433,17 +3438,548 @@ function setSportProgressGroup(grp) {
   render();
 }
 
+let sportPacePointsMeta = [];
+let sportPaceChartGeom = { W: 320, pl: 38, pr: 8 };
+
+function setSportProgressMode(mode) {
+  sportProgressMode = mode === 'running' ? 'running' : 'strength';
+  render();
+}
+
+function setSportRunChartMode(mode) {
+  sportRunChartMode = ['pace', 'monthly', 'weekly'].includes(mode) ? mode : 'pace';
+  render();
+}
+
+function fmtRunTime(totalMin) {
+  const mVal = Number(totalMin);
+  if (!(mVal > 0) || !isFinite(mVal)) return '—';
+  const totalSec = Math.round(mVal * 60);
+  const h = Math.floor(totalSec / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function fmtPaceShort(minPerKm) {
+  if (!(minPerKm > 0) || !isFinite(minPerKm)) return '—';
+  let m = Math.floor(minPerKm);
+  let s = Math.round((minPerKm - m) * 60);
+  if (s === 60) { m++; s = 0; }
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function isRunningWorkout(w) {
+  if (!w || w.type !== 'cardio' || !(Number(w.distance) > 0)) return false;
+  const label = `${w.title || ''} ${typeof getActivityName === 'function' ? getActivityName(w.activityId) : ''}`.toLowerCase();
+  if (/(rad|bike|cycl|schwimm|swim|wander|hike|ruder|row|inline|ski)/.test(label)) return false;
+  return true;
+}
+
+function getRunningProgressWorkouts() {
+  const allCardio = getWorkouts()
+    .filter(w => w && w.type === 'cardio' && Number(w.distance) > 0)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  const runsOnly = allCardio.filter(isRunningWorkout);
+  return {
+    runs: runsOnly.length > 0 ? runsOnly : allCardio,
+    isRunningOnly: runsOnly.length > 0
+  };
+}
+
+function getIsoWeekStartStr(dateObj) {
+  const d = new Date(dateObj.getFullYear(), dateObj.getMonth(), dateObj.getDate());
+  const day = (d.getDay() + 6) % 7; // Mo = 0 .. So = 6
+  d.setDate(d.getDate() - day);
+  return formatDateStr(d);
+}
+
+function computeRunningProgressStats(allRuns, cutoffDate, activeRange) {
+  const list = Array.isArray(allRuns) ? allRuns : [];
+  const filtered = cutoffDate ? list.filter(w => String(w.date || '') >= cutoffDate) : list;
+
+  // All-Time PRs
+  const allTimed = list.filter(w => Number(w.duration) > 0 && Number(w.distance) > 0);
+  const pacePool = allTimed.filter(w => Number(w.distance) >= 1);
+  const paceCandidates = pacePool.length ? pacePool : allTimed;
+
+  let bestPaceRun = null;
+  paceCandidates.forEach(w => {
+    const pace = Number(w.duration) / Number(w.distance);
+    if (!bestPaceRun || pace < bestPaceRun.pace) {
+      bestPaceRun = { id: w.id, date: w.date, title: w.title || 'Joggen', distance: Number(w.distance), duration: Number(w.duration), pace };
+    }
+  });
+
+  let longestRun = null;
+  list.forEach(w => {
+    const dist = Number(w.distance) || 0;
+    if (!longestRun || dist > longestRun.distance) {
+      const dur = Number(w.duration) || 0;
+      longestRun = { id: w.id, date: w.date, title: w.title || 'Joggen', distance: dist, duration: dur, pace: dur > 0 && dist > 0 ? dur / dist : 0 };
+    }
+  });
+
+  const bestForDist = (targetKm, minRatio = 0.97) => {
+    let best = null;
+    allTimed.forEach(w => {
+      const dist = Number(w.distance);
+      if (dist < targetKm * minRatio) return;
+      const pace = Number(w.duration) / dist;
+      const estTimeMin = pace * targetKm;
+      if (!best || pace < best.pace) {
+        best = { id: w.id, date: w.date, title: w.title || 'Joggen', distance: dist, duration: Number(w.duration), pace, estTimeMin };
+      }
+    });
+    return best;
+  };
+
+  const best3k = bestForDist(3);
+  const best5k = bestForDist(5);
+  const best10k = bestForDist(10);
+  const bestHm = bestForDist(21.0975);
+
+  // Filtered-range KPIs
+  const totalKm = filtered.reduce((a, w) => a + (Number(w.distance) || 0), 0);
+  const totalDur = filtered.reduce((a, w) => a + (Number(w.duration) || 0), 0);
+  const totalElev = filtered.reduce((a, w) => a + (Number(w.elev) || 0), 0);
+  const avgKm = filtered.length > 0 ? totalKm / filtered.length : 0;
+
+  const timedInRange = filtered
+    .filter(w => Number(w.duration) > 0 && Number(w.distance) > 0)
+    .map(w => ({
+      id: w.id,
+      date: w.date,
+      title: w.title || 'Joggen',
+      distance: Number(w.distance),
+      duration: Number(w.duration),
+      pace: Number(w.duration) / Number(w.distance),
+      hr: Number(w.hr) || 0,
+      elev: Number(w.elev) || 0
+    }));
+
+  const timedKm = timedInRange.reduce((a, r) => a + r.distance, 0);
+  const timedDur = timedInRange.reduce((a, r) => a + r.duration, 0);
+  const weightedAvgPace = timedKm > 0 && timedDur > 0 ? timedDur / timedKm : 0;
+
+  let longestInRange = null;
+  filtered.forEach(w => {
+    const dist = Number(w.distance) || 0;
+    if (!longestInRange || dist > longestInRange.distance) {
+      longestInRange = { id: w.id, date: w.date, distance: dist, duration: Number(w.duration) || 0 };
+    }
+  });
+
+  // Pace trend (recent runs vs earlier runs in range)
+  let paceTrend = null;
+  if (timedInRange.length >= 2) {
+    let recentPace = 0, prevPace = 0;
+    if (timedInRange.length >= 6) {
+      const rec = timedInRange.slice(-3);
+      const prev = timedInRange.slice(-6, -3);
+      recentPace = rec.reduce((a, r) => a + r.duration, 0) / Math.max(0.01, rec.reduce((a, r) => a + r.distance, 0));
+      prevPace = prev.reduce((a, r) => a + r.duration, 0) / Math.max(0.01, prev.reduce((a, r) => a + r.distance, 0));
+    } else if (timedInRange.length >= 4) {
+      const rec = timedInRange.slice(-2);
+      const prev = timedInRange.slice(-4, -2);
+      recentPace = rec.reduce((a, r) => a + r.duration, 0) / Math.max(0.01, rec.reduce((a, r) => a + r.distance, 0));
+      prevPace = prev.reduce((a, r) => a + r.duration, 0) / Math.max(0.01, prev.reduce((a, r) => a + r.distance, 0));
+    } else {
+      recentPace = timedInRange[timedInRange.length - 1].pace;
+      prevPace = timedInRange[0].pace;
+    }
+    const diffSec = Math.round((recentPace - prevPace) * 60);
+    paceTrend = { diffSec, faster: diffSec < -1, slower: diffSec > 1 };
+  }
+
+  // Monthly km buckets (6 months, or 12 months when wider range has older runs)
+  const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  const now = new Date();
+  const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+  const sixMonthsCutoff = `${sixMonthsAgo.getFullYear()}-${String(sixMonthsAgo.getMonth() + 1).padStart(2, '0')}`;
+  const hasOlderThan6M = list.some(w => String(w.date || '').slice(0, 7) < sixMonthsCutoff);
+  const monthCount = (['365', '1825', 'ALL'].includes(activeRange) && hasOlderThan6M) ? 12 : 6;
+  const monthly = [];
+  for (let i = monthCount - 1; i >= 0; i--) {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+    const ym = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+    const hits = list.filter(w => String(w.date || '').slice(0, 7) === ym);
+    const km = hits.reduce((a, w) => a + (Number(w.distance) || 0), 0);
+    monthly.push({
+      ym,
+      label: monthNames[d.getMonth()],
+      km,
+      runs: hits.length,
+      isCurrent: i === 0
+    });
+  }
+
+  // Weekly km buckets (last 8 calendar weeks Mo–So)
+  const curMondayStr = getIsoWeekStartStr(now);
+  const [cy, cm, cd] = curMondayStr.split('-').map(Number);
+  const weekly = [];
+  for (let i = 7; i >= 0; i--) {
+    const start = new Date(cy, cm - 1, cd - i * 7);
+    const end = new Date(cy, cm - 1, cd - i * 7 + 6);
+    const from = formatDateStr(start);
+    const to = formatDateStr(end);
+    const hits = list.filter(w => w.date >= from && w.date <= to);
+    const km = hits.reduce((a, w) => a + (Number(w.distance) || 0), 0);
+    weekly.push({
+      from,
+      to,
+      label: from.slice(5).split('-').reverse().join('.'),
+      km,
+      runs: hits.length,
+      isCurrent: i === 0
+    });
+  }
+
+  return {
+    allCount: list.length,
+    allTotalKm: list.reduce((a, w) => a + (Number(w.distance) || 0), 0),
+    rangeCount: filtered.length,
+    totalKm,
+    totalDur,
+    totalElev,
+    avgKm,
+    weightedAvgPace,
+    longestInRange,
+    timedInRange,
+    paceTrend,
+    bestPaceRun,
+    longestRun,
+    best3k,
+    best5k,
+    best10k,
+    bestHm,
+    monthly,
+    weekly
+  };
+}
+
+function showSportPacePoint(idx) {
+  const meta = sportPacePointsMeta[idx];
+  if (!meta) return;
+  const box = document.getElementById('sport-pace-tooltip');
+  if (box) box.innerHTML = meta.html;
+  const cursor = document.getElementById('sport-pace-cursor');
+  if (cursor) {
+    cursor.setAttribute('x1', meta.x.toFixed(1));
+    cursor.setAttribute('x2', meta.x.toFixed(1));
+    cursor.setAttribute('opacity', '1');
+  }
+  const dot = document.getElementById('sport-pace-dot-0');
+  if (dot) {
+    dot.setAttribute('cx', meta.x.toFixed(1));
+    dot.setAttribute('cy', meta.y.toFixed(1));
+    dot.setAttribute('opacity', '1');
+  }
+}
+
+function scrubSportPaceChart(ev, svg) {
+  if (!sportPacePointsMeta.length || !svg) return;
+  const touch = ev.touches && ev.touches[0];
+  const clientX = touch ? touch.clientX : ev.clientX;
+  if (typeof clientX !== 'number') return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const svgX = ((clientX - rect.left) / rect.width) * sportPaceChartGeom.W;
+  const plotW = sportPaceChartGeom.W - sportPaceChartGeom.pl - sportPaceChartGeom.pr;
+  const ratio = Math.max(0, Math.min(1, (svgX - sportPaceChartGeom.pl) / Math.max(1, plotW)));
+  const idx = Math.round(ratio * (sportPacePointsMeta.length - 1));
+  showSportPacePoint(idx);
+}
+
+function sportPaceLineChart(timedRuns, labels, tooltips) {
+  if (!timedRuns.length) return '';
+  const W = 320, H = 140, pl = 38, pr = 8, pt = 12, pb = 18;
+  sportPaceChartGeom = { W, pl, pr };
+
+  const paces = timedRuns.map(r => r.pace);
+  let minP = Math.min(...paces), maxP = Math.max(...paces);
+  if (Math.abs(maxP - minP) < 0.15) {
+    minP = Math.max(1, minP - 0.35);
+    maxP = maxP + 0.35;
+  }
+  const pad = (maxP - minP) * 0.12;
+  const lo = Math.max(0.5, minP - pad); // Schnellste Pace (oben!)
+  const hi = maxP + pad;                // Langsamste Pace (unten!)
+  // Invertierte Y-Achse: niedrigere Pace (schneller) liegt weiter oben
+  const Y = v => pt + ((v - lo) / Math.max(0.001, hi - lo)) * (H - pt - pb);
+
+  const n = Math.max(1, labels.length - 1);
+  const X = i => pl + (labels.length === 1 ? (W - pl - pr) / 2 : (i / n) * (W - pl - pr));
+  const showDots = labels.length <= 45;
+
+  sportPacePointsMeta = timedRuns.map((r, i) => ({
+    x: X(i),
+    y: Y(r.pace),
+    html: tooltips[i] || ''
+  }));
+
+  const lastIdx = sportPacePointsMeta.length - 1;
+  const lastMeta = sportPacePointsMeta[lastIdx];
+
+  let svg = `<svg viewBox="0 0 ${W} ${H}" class="w-full h-36 select-none overflow-visible" style="touch-action:pan-y" onpointerdown="scrubSportPaceChart(event, this)" onpointermove="if(event.buttons===1||event.pointerType==='mouse') scrubSportPaceChart(event, this)" ontouchstart="scrubSportPaceChart(event, this)" ontouchmove="scrubSportPaceChart(event, this)">`;
+  [minP, (minP + maxP) / 2, maxP].forEach(v => {
+    const y = Y(v);
+    svg += `<line x1="${pl}" x2="${W - pr}" y1="${y.toFixed(1)}" y2="${y.toFixed(1)}" stroke="#24242b" stroke-width="1"/>`;
+    svg += `<text x="${pl - 4}" y="${(y + 3).toFixed(1)}" text-anchor="end" font-size="9" fill="#71717a">${fmtPaceShort(v)}</text>`;
+  });
+
+  svg += `<line id="sport-pace-cursor" x1="${lastMeta.x.toFixed(1)}" x2="${lastMeta.x.toFixed(1)}" y1="${pt}" y2="${H - pb}" stroke="#52525b" stroke-dasharray="3 3" stroke-width="1" opacity="0.8"/>`;
+
+  const pts = timedRuns.map((r, i) => `${X(i).toFixed(1)},${Y(r.pace).toFixed(1)}`).join(' ');
+  svg += `<polyline points="${pts}" fill="none" stroke="#34d399" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;
+  if (showDots) {
+    timedRuns.forEach((r, i) => {
+      svg += `<circle cx="${X(i).toFixed(1)}" cy="${Y(r.pace).toFixed(1)}" r="2.3" fill="#34d399"/>`;
+    });
+  }
+  svg += `<circle id="sport-pace-dot-0" cx="${lastMeta.x.toFixed(1)}" cy="${lastMeta.y.toFixed(1)}" r="4" fill="#34d399" stroke="#09090b" stroke-width="1.5" opacity="1"/>`;
+
+  svg += `<text x="${pl}" y="${H - 4}" font-size="9" fill="#71717a">${sportEsc(labels[0])}</text>`;
+  if (labels.length > 1) svg += `<text x="${W - pr}" y="${H - 4}" text-anchor="end" font-size="9" fill="#71717a">${sportEsc(labels[labels.length - 1])}</text>`;
+  svg += '</svg>';
+
+  return `
+    <div id="sport-pace-tooltip" class="bg-zinc-950/80 border border-border rounded-xl px-2.5 py-1.5 text-[11px] text-zinc-300 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      ${lastMeta.html}
+    </div>
+    ${svg}
+  `;
+}
+
+function renderRunningProgressView(runData, activeRange, cutoff) {
+  const s = computeRunningProgressStats(runData.runs, cutoff, activeRange);
+  const fmtShortDate = d => d ? d.slice(5).split('-').reverse().join('.') + '.' : '';
+  const fmtFullDate = d => d ? d.split('-').reverse().join('.') : '';
+
+  const prTile = (label, value, sub, runId, accentClass = 'text-white') => {
+    const clickable = Boolean(runId);
+    const safeId = clickable ? String(runId).replace(/'/g, "\\'") : '';
+    const inner = `
+      <div class="flex items-center justify-between gap-1">
+        <span class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold truncate">${label}</span>
+        ${clickable ? '<span class="text-[10px] text-zinc-600">›</span>' : ''}
+      </div>
+      <div class="text-sm font-bold ${clickable ? accentClass : 'text-zinc-600'} tabular-nums mt-0.5">${value}</div>
+      <div class="text-[10px] text-zinc-500 truncate mt-0.5">${sub}</div>
+    `;
+    return clickable
+      ? `<button type="button" onclick="openWorkoutModal('${safeId}')" class="text-left rounded-2xl bg-zinc-900/80 hover:bg-zinc-800/80 border border-border px-3 py-2.5 transition">${inner}</button>`
+      : `<div class="rounded-2xl bg-zinc-950/50 border border-border/70 px-3 py-2.5">${inner}</div>`;
+  };
+
+  // Optional extra PR chips (3 km / Halbmarathon) only when achieved
+  const extraPrs = [];
+  if (s.best3k) {
+    extraPrs.push({
+      label: '3 km',
+      val: fmtRunTime(s.best3k.estTimeMin),
+      id: s.best3k.id
+    });
+  }
+  if (s.bestHm) {
+    extraPrs.push({
+      label: 'Halbmarathon',
+      val: fmtRunTime(s.bestHm.estTimeMin),
+      id: s.bestHm.id
+    });
+  }
+
+  // Trend pill for Pace chart
+  let paceTrendHtml = '';
+  if (s.paceTrend) {
+    const absSec = Math.abs(s.paceTrend.diffSec);
+    const dm = Math.floor(absSec / 60);
+    const ds = absSec % 60;
+    const deltaStr = `${dm}:${String(ds).padStart(2, '0')} /km`;
+    if (s.paceTrend.faster) {
+      paceTrendHtml = `<span class="text-[11px] font-semibold text-emerald-400">↗ ${deltaStr} schneller</span>`;
+    } else if (s.paceTrend.slower) {
+      paceTrendHtml = `<span class="text-[11px] text-zinc-400">↘ ${deltaStr} langsamer</span>`;
+    } else {
+      paceTrendHtml = `<span class="text-[11px] text-zinc-400">Konstante Pace</span>`;
+    }
+  }
+
+  // Active Chart Body
+  let chartHtml = '';
+  if (sportRunChartMode === 'pace') {
+    if (s.timedInRange.length > 0) {
+      const fmtDateLbl = d => s.timedInRange.length > 20 ? `${d.slice(5, 7)}.${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
+      const labels = s.timedInRange.map(r => fmtDateLbl(r.date));
+      const tooltips = s.timedInRange.map(r => {
+        const parts = [
+          `<span class="font-semibold text-white">${fmtFullDate(r.date)}:</span>`,
+          `<span class="text-emerald-300 font-semibold">${fmtPace(r.pace)}</span>`,
+          `<span class="text-sky-300">${fmtNum(r.distance, 2)} km</span>`,
+          `<span class="text-zinc-400">${fmtRunTime(r.duration)}</span>`
+        ];
+        if (r.hr > 0) parts.push(`<span class="text-rose-300">♥ ${r.hr}</span>`);
+        if (r.elev > 0) parts.push(`<span class="text-zinc-500">↑ ${r.elev} hm</span>`);
+        return parts.join(' ');
+      });
+      chartHtml = `
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-zinc-400">Schneller ↑ · ${s.timedInRange.length} ${s.timedInRange.length === 1 ? 'Lauf' : 'Läufe'}</span>
+          ${paceTrendHtml}
+        </div>
+        ${sportPaceLineChart(s.timedInRange, labels, tooltips)}
+      `;
+    } else {
+      chartHtml = '<p class="text-[11px] text-zinc-500 py-4 text-center">Keine Läufe mit Zeitangabe in diesem Zeitraum.</p>';
+    }
+  } else if (sportRunChartMode === 'monthly') {
+    const maxKm = Math.max(1, ...s.monthly.map(m => m.km));
+    const sumKm = s.monthly.reduce((a, m) => a + m.km, 0);
+    const sumRuns = s.monthly.reduce((a, m) => a + m.runs, 0);
+    chartHtml = `
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-zinc-400">Letzte ${s.monthly.length} Monate</span>
+        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? 'Lauf' : 'Läufe'}</span>
+      </div>
+      <div class="flex items-end gap-1.5 h-28 pt-2">
+        ${s.monthly.map(m => `
+          <div class="flex-1 flex flex-col items-center justify-end h-full gap-1 min-w-0">
+            <div class="text-[9px] ${m.isCurrent ? 'text-emerald-300 font-semibold' : 'text-zinc-400'} tabular-nums">${m.km > 0 ? fmtNum(m.km, m.km >= 100 ? 0 : 1) : ''}</div>
+            <div class="w-full rounded-t-md ${m.isCurrent ? 'bg-emerald-400' : 'bg-emerald-400/60'}" style="height:${m.km > 0 ? Math.max(6, (m.km / maxKm) * 100) : 2}%"></div>
+            <div class="text-[9px] ${m.isCurrent ? 'text-white font-semibold' : 'text-zinc-500'} truncate">${m.label}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  } else {
+    const maxKm = Math.max(1, ...s.weekly.map(w => w.km));
+    const sumKm = s.weekly.reduce((a, w) => a + w.km, 0);
+    const sumRuns = s.weekly.reduce((a, w) => a + w.runs, 0);
+    chartHtml = `
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-zinc-400">Letzte 8 Kalenderwochen</span>
+        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? 'Lauf' : 'Läufe'}</span>
+      </div>
+      <div class="flex items-end gap-1.5 h-28 pt-2">
+        ${s.weekly.map(w => `
+          <div class="flex-1 flex flex-col items-center justify-end h-full gap-1 min-w-0">
+            <div class="text-[9px] ${w.isCurrent ? 'text-emerald-300 font-semibold' : 'text-zinc-400'} tabular-nums">${w.km > 0 ? fmtNum(w.km, 1) : ''}</div>
+            <div class="w-full rounded-t-md ${w.isCurrent ? 'bg-emerald-400' : 'bg-emerald-400/60'}" style="height:${w.km > 0 ? Math.max(6, (w.km / maxKm) * 100) : 2}%"></div>
+            <div class="text-[9px] ${w.isCurrent ? 'text-white font-semibold' : 'text-zinc-500'}">${w.label}</div>
+          </div>
+        `).join('')}
+      </div>
+    `;
+  }
+
+  return `
+    <div class="space-y-3">
+      ${renderSportProgressRangeBar(activeRange)}
+
+      <!-- Zeitraum-KPIs -->
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Distanz</div>
+          <div class="text-sm font-bold text-white tabular-nums mt-0.5">${fmtNum(s.totalKm, 1)} km</div>
+          <div class="text-[10px] text-zinc-400">${s.rangeCount} ${s.rangeCount === 1 ? 'Lauf' : 'Läufe'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Ø Pace</div>
+          <div class="text-sm font-bold text-emerald-300 tabular-nums mt-0.5">${s.weightedAvgPace > 0 ? fmtPace(s.weightedAvgPace) : '—'}</div>
+          <div class="text-[10px] text-zinc-400">${s.avgKm > 0 ? `Ø ${fmtNum(s.avgKm, 1)} km` : '—'}</div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Längster</div>
+          <div class="text-sm font-bold text-sky-300 tabular-nums mt-0.5">${s.longestInRange ? `${fmtNum(s.longestInRange.distance, 1)} km` : '—'}</div>
+          <div class="text-[10px] text-zinc-400">${s.totalElev > 0 ? `↑ ${Math.round(s.totalElev)} hm` : (s.longestInRange ? fmtShortDate(s.longestInRange.date) : '—')}</div>
+        </div>
+      </div>
+
+      <!-- Bestzeiten (All-Time) -->
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] font-semibold text-zinc-300">Bestzeiten (All-Time)</span>
+          <span class="text-[10px] text-zinc-500">${fmtNum(s.allTotalKm, 1)} km gesamt</span>
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          ${prTile(
+            'Best-Pace',
+            s.bestPaceRun ? fmtPace(s.bestPaceRun.pace) : '—',
+            s.bestPaceRun ? `${fmtNum(s.bestPaceRun.distance, 1)} km · ${fmtShortDate(s.bestPaceRun.date)}` : 'Mit Zeit loggen',
+            s.bestPaceRun?.id,
+            'text-emerald-300'
+          )}
+          ${prTile(
+            'Längster Lauf',
+            s.longestRun ? `${fmtNum(s.longestRun.distance, 1)} km` : '—',
+            s.longestRun ? `${s.longestRun.duration > 0 ? `${fmtDuration(s.longestRun.duration)} · ` : ''}${fmtShortDate(s.longestRun.date)}` : 'Noch kein Lauf',
+            s.longestRun?.id,
+            'text-sky-300'
+          )}
+          ${prTile(
+            '5 km Bestzeit',
+            s.best5k ? fmtRunTime(s.best5k.estTimeMin) : '—',
+            s.best5k ? `${fmtPace(s.best5k.pace)} · ${fmtShortDate(s.best5k.date)}` : 'Ab 5 km Lauf',
+            s.best5k?.id,
+            'text-amber-300'
+          )}
+          ${prTile(
+            '10 km Bestzeit',
+            s.best10k ? fmtRunTime(s.best10k.estTimeMin) : '—',
+            s.best10k ? `${fmtPace(s.best10k.pace)} · ${fmtShortDate(s.best10k.date)}` : 'Ab 10 km Lauf',
+            s.best10k?.id,
+            'text-amber-300'
+          )}
+        </div>
+        ${extraPrs.length > 0 ? `
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            ${extraPrs.map(p => `
+              <button type="button" onclick="openWorkoutModal('${String(p.id).replace(/'/g, "\\'")}')"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-900/80 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+                <span class="text-zinc-500">${p.label}</span>
+                <span class="font-semibold text-amber-300 tabular-nums">${p.val}</span>
+              </button>
+            `).join('')}
+          </div>
+        ` : ''}
+      </div>
+
+      <!-- Chart-Umschalter: Pace / Monate / Wochen -->
+      <div class="space-y-2 pt-1 border-t border-border/70">
+        <div class="grid grid-cols-3 gap-1 bg-zinc-950/70 border border-border rounded-2xl p-1">
+          ${[
+            ['pace', 'Pace-Verlauf'],
+            ['monthly', 'Monats-km'],
+            ['weekly', 'Wochen-km']
+          ].map(([val, lbl]) => `
+            <button type="button" onclick="setSportRunChartMode('${val}')"
+              class="py-1.5 rounded-xl text-[11px] font-semibold transition ${
+                sportRunChartMode === val
+                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45'
+                  : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
+              }">${lbl}</button>
+          `).join('')}
+        </div>
+        ${chartHtml}
+      </div>
+    </div>
+  `;
+}
+
 function renderSportProgress() {
   const metaMap = getExerciseMetaMap();
   const allTrained = [...metaMap.values()].sort((a, b) => b.count - a.count || a.name.localeCompare(b.name, 'de'));
-  const hasCardio = getWorkouts().some(w => w.type === 'cardio' && w.distance > 0);
+  const runData = getRunningProgressWorkouts();
+  const hasCardio = runData.runs.length > 0;
   if (allTrained.length === 0 && !hasCardio) return '';
 
   const activeRange = getActiveSportProgressRange();
   const cutoff = getSportProgressRangeCutoff(activeRange);
+  const effectiveMode = !allTrained.length ? 'running' : (!hasCardio ? 'strength' : sportProgressMode);
 
-  let strengthHtml = '';
-  if (allTrained.length > 0) {
+  let bodyHtml = '';
+  if (effectiveMode === 'strength') {
     const usedGroups = new Set(allTrained.map(x => x.category));
     const filteredList = sportProgressGroup === 'ALL'
       ? allTrained
@@ -3555,7 +4091,21 @@ function renderSportProgress() {
 
     const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}.${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
 
-    strengthHtml = `
+    let runTeaserHtml = '';
+    if (hasCardio) {
+      const rs = computeRunningProgressStats(runData.runs, '', activeRange);
+      runTeaserHtml = `
+        <button type="button" onclick="setSportProgressMode('running')"
+          class="w-full mt-1 px-3 py-2 rounded-2xl bg-zinc-900/75 hover:bg-zinc-800/80 border border-border flex items-center justify-between gap-2 text-left transition">
+          <span class="text-[11px] text-zinc-300 truncate">
+            <span class="font-semibold text-emerald-300">Laufen</span> · ${fmtNum(rs.allTotalKm, 1)} km gesamt${rs.bestPaceRun ? ` · Best-Pace ${fmtPace(rs.bestPaceRun.pace)}` : ''}${rs.longestRun ? ` · Max ${fmtNum(rs.longestRun.distance, 1)} km` : ''}
+          </span>
+          <span class="text-[11px] font-medium text-emerald-400 shrink-0">Bestzeiten ›</span>
+        </button>
+      `;
+    }
+
+    bodyHtml = `
       <div class="space-y-2.5">
         ${usedGroups.size > 1 ? `
           <div class="flex gap-1 overflow-x-auto pb-0.5">
@@ -3592,48 +4142,33 @@ function renderSportProgress() {
         ${dates.length > 0
           ? sportLineChart(series, dates.map(fmtDateLbl), tooltips, useIndependent)
           : '<p class="text-[11px] text-zinc-500 py-3 text-center">Keine Einträge in diesem Zeitraum.</p>'}
+        ${runTeaserHtml}
       </div>`;
-  }
-
-  let cardioHtml = '';
-  if (hasCardio) {
-    const cardioWorkouts = getWorkouts().filter(w => w.type === 'cardio' && Number(w.distance) > 0);
-    const totalCardioKm = cardioWorkouts.reduce((a, w) => a + (Number(w.distance) || 0), 0);
-    const longestKm = Math.max(0, ...cardioWorkouts.map(w => Number(w.distance) || 0));
-    const timedRuns = cardioWorkouts.filter(w => Number(w.duration) > 0);
-    const bestPace = timedRuns.length ? Math.min(...timedRuns.map(w => Number(w.duration) / Number(w.distance))) : 0;
-    const weeks = [];
-    for (let i = 7; i >= 0; i--) {
-      const from = getPastDateStr(i * 7 + 6), to = getPastDateStr(i * 7);
-      const km = cardioWorkouts.filter(w => w.date >= from && w.date <= to)
-        .reduce((a, w) => a + (Number(w.distance) || 0), 0);
-      weeks.push({ km, label: to.slice(5).split('-').reverse().join('.') });
-    }
-    const maxKm = Math.max(1, ...weeks.map(w => w.km));
-    cardioHtml = `
-      <div class="space-y-2.5 ${allTrained.length ? 'pt-3 border-t border-border' : ''}">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-zinc-300">Ausdauer · Distanz pro Woche (km)</span>
-          <span class="text-[11px] text-zinc-400">${fmtNum(totalCardioKm, 1)} km gesamt${bestPace > 0 ? ` · Best-Pace ${fmtPace(bestPace)}` : ''}${longestKm > 0 ? ` · Max ${fmtNum(longestKm, 1)} km` : ''}</span>
-        </div>
-        <div class="flex items-end gap-1.5 h-24">
-          ${weeks.map(w => `
-            <div class="flex-1 flex flex-col items-center justify-end h-full gap-1">
-              <div class="text-[9px] text-zinc-400">${w.km > 0 ? fmtNum(w.km, 1) : ''}</div>
-              <div class="w-full rounded-t-md bg-emerald-400/75" style="height:${Math.max(2, (w.km / maxKm) * 100)}%"></div>
-              <div class="text-[9px] text-zinc-500">${w.label}</div>
-            </div>`).join('')}
-        </div>
-      </div>`;
+  } else {
+    bodyHtml = renderRunningProgressView(runData, activeRange, cutoff);
   }
 
   return `
     <section id="sec-sport-progress" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center gap-1.5">
-        <h2 class="text-sm font-semibold text-white">Fortschritt &amp; Bestleistungen</h2>
-        ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportProgress')", 'Info zu Fortschritt & 1RM') : ''}
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-sm font-semibold text-white truncate">Fortschritt &amp; Bestleistungen</h2>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportProgress')", 'Info zu Fortschritt & Bestleistungen') : ''}
+        </div>
+        ${allTrained.length > 0 && hasCardio ? `
+          <div class="inline-flex items-center bg-zinc-950/75 border border-border rounded-xl p-0.5 shrink-0">
+            <button type="button" onclick="setSportProgressMode('strength')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                effectiveMode === 'strength' ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400 hover:text-zinc-200'
+              }">Kraft</button>
+            <button type="button" onclick="setSportProgressMode('running')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+                effectiveMode === 'running' ? 'bg-emerald-500/20 text-emerald-300' : 'text-zinc-400 hover:text-zinc-200'
+              }">Laufen</button>
+          </div>
+        ` : ''}
       </div>
-      ${strengthHtml}${cardioHtml}
+      ${bodyHtml}
     </section>`;
 }
 

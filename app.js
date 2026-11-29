@@ -5484,7 +5484,8 @@ function getFioriAnchorsForCurrentView() {
       { id: 'sec-dash-water', label: 'Wasser' },
       { id: 'sec-dash-history', label: 'Verlauf' },
       { id: 'sec-dash-habits', label: 'Schnell-Check' },
-      { id: 'sec-dash-recap', label: 'Rückblick' }
+      { id: 'sec-dash-recap', label: 'Rückblick' },
+      { id: 'sec-dash-adaptive', label: 'Verbrauch' }
     ];
   }
   if (currentTab === 'food') {
@@ -5795,6 +5796,247 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   };
 }
 
+// ---------- ADAPTIVER VERBRAUCH (TDEE aus Essen + Gewichtstrend) ----------
+const ADAPTIVE_TDEE_WINDOW_DAYS = 28;
+const ADAPTIVE_TDEE_MIN_WEIGHTS = 5;
+const ADAPTIVE_TDEE_MIN_SPAN_DAYS = 10;
+const ADAPTIVE_TDEE_MIN_LOGGED_DAYS = 10;
+const ADAPTIVE_TDEE_MIN_COVERAGE = 0.7;
+const ADAPTIVE_TDEE_KCAL_PER_KG = 7700;
+
+function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
+  const DAY_MS = 86400000;
+  const todayStr = getTodayStr();
+  const today = new Date(todayStr + 'T00:00:00');
+  const winStart = new Date(today);
+  winStart.setDate(today.getDate() - windowDays);
+  const winStartStr = formatDateStr(winStart);
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const yesterdayStr = formatDateStr(yesterday);
+
+  const dayKcal = (dateStr) => {
+    const entries = Array.isArray(state.logs?.[dateStr]?.entries) ? state.logs[dateStr].entries : [];
+    return entries.reduce((s, e) => s + (Number(e.kcal) || 0), 0);
+  };
+  // Ein Tag zählt nur als "geloggt", wenn realistisch viel erfasst wurde (nicht nur ein Snack)
+  const isLogged = (dateStr) => dayKcal(dateStr) >= 800;
+
+  const weights = (Array.isArray(state.weightHistory) ? state.weightHistory : [])
+    .filter(w => w && w.date && Number(w.weight) > 0 && w.date >= winStartStr && w.date <= todayStr)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const spanDays = weights.length >= 2
+    ? Math.round((new Date(weights[weights.length - 1].date + 'T00:00:00') - new Date(weights[0].date + 'T00:00:00')) / DAY_MS)
+    : 0;
+
+  // Geloggte Tage im gesamten Fenster (für Fortschrittsanzeige)
+  let loggedInWindow = 0;
+  for (let i = 1; i <= windowDays; i++) {
+    const d = new Date(today);
+    d.setDate(today.getDate() - i);
+    if (isLogged(formatDateStr(d))) loggedInWindow++;
+  }
+
+  const base = {
+    status: 'need-data',
+    windowDays,
+    weightCount: weights.length,
+    spanDays,
+    loggedDays: loggedInWindow,
+    reasons: []
+  };
+  if (weights.length < ADAPTIVE_TDEE_MIN_WEIGHTS) base.reasons.push('weights');
+  if (spanDays < ADAPTIVE_TDEE_MIN_SPAN_DAYS) base.reasons.push('span');
+  if (loggedInWindow < ADAPTIVE_TDEE_MIN_LOGGED_DAYS) base.reasons.push('logged');
+  if (base.reasons.length) return base;
+
+  // Betrachtungszeitraum = Zeitspanne der Wiegungen (höchstens bis gestern)
+  const periodStartStr = weights[0].date;
+  const lastWeighStr = weights[weights.length - 1].date;
+  const periodEndStr = lastWeighStr < yesterdayStr ? lastWeighStr : yesterdayStr;
+  const periodStart = new Date(periodStartStr + 'T00:00:00');
+  const periodEnd = new Date(periodEndStr + 'T00:00:00');
+  const periodDays = Math.round((periodEnd - periodStart) / DAY_MS) + 1;
+  if (periodDays < ADAPTIVE_TDEE_MIN_SPAN_DAYS) {
+    return { ...base, reasons: ['span'] };
+  }
+
+  let loggedDays = 0;
+  let intakeSum = 0;
+  let modelSum = 0;
+  let baseSum = 0;
+  for (let i = 0; i < periodDays; i++) {
+    const d = new Date(periodStart);
+    d.setDate(periodStart.getDate() + i);
+    const ds = formatDateStr(d);
+    if (!isLogged(ds)) continue;
+    const t = getDynamicCalorieTarget(ds);
+    loggedDays++;
+    intakeSum += dayKcal(ds);
+    modelSum += t.baseTdee + t.sportBonus;
+    baseSum += t.baseTdee;
+  }
+  const coverage = loggedDays / periodDays;
+  if (loggedDays < ADAPTIVE_TDEE_MIN_LOGGED_DAYS || coverage < ADAPTIVE_TDEE_MIN_COVERAGE) {
+    return { ...base, loggedDays, reasons: ['coverage'], coverage };
+  }
+
+  // Lineare Regression des Gewichts über die Zeit (kg pro Tag)
+  const t0 = new Date(weights[0].date + 'T00:00:00');
+  const pts = weights.map(w => ({ x: (new Date(w.date + 'T00:00:00') - t0) / DAY_MS, y: Number(w.weight) }));
+  const mx = pts.reduce((s, p) => s + p.x, 0) / pts.length;
+  const my = pts.reduce((s, p) => s + p.y, 0) / pts.length;
+  const sxx = pts.reduce((s, p) => s + (p.x - mx) ** 2, 0);
+  const sxy = pts.reduce((s, p) => s + (p.x - mx) * (p.y - my), 0);
+  const slopePerDay = sxx > 0 ? sxy / sxx : 0;
+
+  const avgIntake = intakeSum / loggedDays;
+  const avgModel = modelSum / loggedDays;
+  const avgBase = baseSum / loggedDays;
+  const estimated = avgIntake - slopePerDay * ADAPTIVE_TDEE_KCAL_PER_KG;
+  const diff = estimated - avgModel;
+
+  const prof = getUserProfile();
+  const plausible = estimated >= 1200 && estimated <= 5000;
+  let suggestedFactor = null;
+  if (plausible && avgBase > 0 && Math.abs(diff) >= 100) {
+    const f = prof.activityFactor * (avgBase + diff) / avgBase;
+    suggestedFactor = Math.round(Math.max(1.1, Math.min(2.2, f)) * 100) / 100;
+    if (Math.abs(suggestedFactor - prof.activityFactor) < 0.01) suggestedFactor = null;
+  }
+
+  let confidence = 'low';
+  if (loggedDays >= 20 && weights.length >= 10 && spanDays >= 21) confidence = 'high';
+  else if (loggedDays >= 14 && weights.length >= 6 && spanDays >= 14) confidence = 'medium';
+
+  return {
+    status: plausible ? 'ok' : 'implausible',
+    windowDays,
+    weightCount: weights.length,
+    spanDays,
+    loggedDays,
+    periodDays,
+    coverage,
+    weeklyDeltaKg: slopePerDay * 7,
+    avgIntake: Math.round(avgIntake),
+    modelTdee: Math.round(avgModel),
+    estimatedTdee: Math.round(estimated),
+    diff: Math.round(diff),
+    currentFactor: prof.activityFactor,
+    suggestedFactor,
+    confidence,
+    reasons: []
+  };
+}
+
+function applyAdaptiveActivityFactor(factor) {
+  const f = Number(factor);
+  if (!isFinite(f) || f < 1.1 || f > 2.2) return;
+  state.userProfile = normalizeUserProfile({ ...getUserProfile(), activityFactor: f });
+  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  saveState();
+  if (typeof closeModal === 'function') closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`✓ Aktivitätsfaktor auf ${String(f).replace('.', ',')} angepasst – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+  }
+}
+
+function renderAdaptiveTdeeCard() {
+  const r = computeAdaptiveTdee();
+  const fmt = (n) => Math.round(n).toLocaleString('de-DE');
+  const signed = (n) => `${n > 0 ? '+' : (n < 0 ? '−' : '')}${fmt(Math.abs(n))}`;
+  const header = `
+    <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold truncate">Adaptiver Verbrauch</h2>
+        ${renderInfoBtn('openAdaptiveTdeeInfoModal()', 'Info zum adaptiven Verbrauch')}
+      </div>
+      <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-400 shrink-0">${r.windowDays} Tage</span>
+    </div>`;
+
+  if (r.status === 'need-data') {
+    const hints = [];
+    if (r.reasons.includes('span')) hints.push('Die Messungen müssen mind. 10 Tage auseinander liegen.');
+    if (r.reasons.includes('coverage')) hints.push('Für ein belastbares Ergebnis sollten mind. 70 % der Tage geloggt sein.');
+    return `
+      <section id="sec-dash-adaptive" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        ${header}
+        <p class="text-xs text-zinc-300">Noch zu wenig Daten</p>
+        <div class="grid grid-cols-2 gap-2">
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 text-[11px] text-zinc-300">Geloggte Tage: ${Math.min(r.loggedDays, ADAPTIVE_TDEE_MIN_LOGGED_DAYS)}/${ADAPTIVE_TDEE_MIN_LOGGED_DAYS}</div>
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 text-[11px] text-zinc-300">Gewichtsmessungen: ${Math.min(r.weightCount, ADAPTIVE_TDEE_MIN_WEIGHTS)}/${ADAPTIVE_TDEE_MIN_WEIGHTS}</div>
+        </div>
+        ${hints.map(h => `<p class="text-[11px] text-zinc-500">${h}</p>`).join('')}
+        <p class="text-[11px] text-zinc-500">Sobald genug Daten da sind, berechnet die App deinen echten Verbrauch aus Essen und Gewichtstrend.</p>
+      </section>`;
+  }
+
+  if (r.status === 'implausible') {
+    return `
+      <section id="sec-dash-adaptive" class="bg-card border border-border rounded-3xl p-4 space-y-2">
+        ${header}
+        <p class="text-xs text-zinc-300">Die Daten ergeben keinen plausiblen Wert.</p>
+        <p class="text-[11px] text-zinc-500">Prüfe, ob Mahlzeiten oder Gewichte falsch erfasst wurden.</p>
+      </section>`;
+  }
+
+  const trendCls = r.weeklyDeltaKg <= 0 ? 'text-emerald-400' : 'text-amber-400';
+  const trendStr = `${r.weeklyDeltaKg > 0 ? '+' : (r.weeklyDeltaKg < 0 ? '−' : '')}${Math.abs(r.weeklyDeltaKg).toFixed(2).replace('.', ',')} kg / Woche`;
+  const diffCls = Math.abs(r.diff) < 100 ? 'text-emerald-400' : 'text-amber-400';
+  const verdict = Math.abs(r.diff) < 100
+    ? 'Deine Formel passt gut zu deinem echten Verbrauch.'
+    : (r.diff > 0
+      ? 'Dein echter Verbrauch liegt höher als die Formel annimmt.'
+      : 'Dein echter Verbrauch liegt niedriger als die Formel annimmt.');
+  const confLabel = { high: 'hoch', medium: 'mittel', low: 'niedrig' }[r.confidence];
+
+  return `
+    <section id="sec-dash-adaptive" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      ${header}
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Geschätzt</div>
+          <div class="text-sm font-bold text-emerald-400 mt-0.5">${fmt(r.estimatedTdee)}</div>
+          <div class="text-[10px] text-zinc-500">kcal</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Formel</div>
+          <div class="text-sm font-bold text-white mt-0.5">${fmt(r.modelTdee)}</div>
+          <div class="text-[10px] text-zinc-500">kcal</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">Differenz</div>
+          <div class="text-sm font-bold ${diffCls} mt-0.5">${signed(r.diff)}</div>
+          <div class="text-[10px] text-zinc-500">kcal</div>
+        </div>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <span class="${trendCls} font-semibold">${trendStr}</span>
+        <span class="text-zinc-500">Datenqualität: ${confLabel}</span>
+      </div>
+      <p class="text-xs text-zinc-300">${verdict}</p>
+      ${r.suggestedFactor ? `
+        <button type="button" onclick="applyAdaptiveActivityFactor(${r.suggestedFactor})"
+          class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">Aktivitätsfaktor auf ${String(r.suggestedFactor).replace('.', ',')} anpassen</button>` : ''}
+    </section>`;
+}
+
+function openAdaptiveTdeeInfoModal() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-white">Adaptiver Verbrauch</h3>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <p class="text-xs text-zinc-300">Die Formel (Grundumsatz × Aktivitätsfaktor) ist nur eine Schätzung. Hier wird dein echter Verbrauch aus deinen eigenen Daten zurückgerechnet.</p>
+      <p class="text-xs text-zinc-300">Echter Verbrauch = durchschnittlich gegessene Kalorien − Gewichtstrend × 7.700 kcal pro kg.</p>
+      <p class="text-xs text-zinc-400">Es zählen nur Tage mit mind. 800 kcal Eintrag. Der Gewichtstrend ist eine Gerade durch deine Messungen der letzten 28 Tage. Je mehr Tage und Messungen, desto genauer.</p>
+      <p class="text-xs text-zinc-400">Der Vorschlag ändert nur deinen Aktivitätsfaktor im Profil. Du entscheidest, ob du ihn übernimmst.</p>
+    </div>`);
+}
+
 function openCalorieInfoModal() {
   const t = getDynamicCalorieTarget(state.selectedDate);
   const sexFormula = t.sex === 'female' ? '− 161' : '+ 5';
@@ -6052,15 +6294,16 @@ function openSectionInfoModal(key) {
     `;
   } else if (key === 'sportProgress') {
     title = 'Fortschritt & Bestleistungen';
-    subtitle = 'Max kg, Volumen & geschätztes 1RM';
+    subtitle = 'Kraft (Max kg, Volumen, 1RM) & Laufen (Pace, Bestzeiten)';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
         <div><strong>Max kg:</strong> Höchstes bewegtes Gewicht pro Trainingstag.</div>
         <div><strong>Volumen:</strong> Summe aus Gewicht × Wiederholungen über alle Sätze.</div>
         <div><strong>1RM:</strong> Geschätztes Maximalgewicht für 1 Wiederholung (Epley-Formel).</div>
+        <div><strong>Laufen &amp; Bestzeiten:</strong> Pace-Verlauf (weiter oben = schneller), Monats-/Wochen-km sowie All-Time-Bestzeiten für 5 km, 10 km und längsten Lauf.</div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Streiche mit dem Finger über den Graphen, um einzelne Trainingstage genau abzulesen.
+        Streiche mit dem Finger über den Graphen, um einzelne Trainingstage genau abzulesen. Tippe auf eine Bestzeit, um den Lauf direkt zu öffnen.
       </p>
     `;
   }
@@ -6522,6 +6765,8 @@ function renderDashboard() {
     ${quickHabitsHtml}
 
     ${renderWeeklyRecapCard()}
+
+    ${renderAdaptiveTdeeCard()}
   `;
 
   const koerperSectionHtml = `
@@ -12901,6 +13146,12 @@ function openBackupModal() {
     ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-300">${status.message}</div>`
     : `<div class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">${status.message}</div>`;
 
+  const syncLine = isAppOffline()
+    ? `📡 Offline · ${syncMeta.pendingCount > 0 ? `${syncMeta.pendingCount} Änderung(en) warten auf Sync` : 'lokale Speicherung aktiv'}`
+    : hasPendingLocalPush
+      ? `⏳ ${Math.max(1, syncMeta.pendingCount)} lokale Änderung(en) noch nicht abgeglichen`
+      : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})` : ''}`;
+
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
@@ -12908,67 +13159,72 @@ function openBackupModal() {
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
 
-      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white">☁️ Supabase Auto-Sync</span>
+          <span class="text-xs font-semibold text-white">☁️ Sync-Key</span>
           <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-emerald-400' : 'text-zinc-400')}">
             ${lastSyncStatusMsg || (cfg.syncKey ? 'Aktiv' : 'Nicht eingerichtet')}
           </span>
         </div>
-        <div class="text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 space-y-0.5">
-          <div>
-            Auf diesem Gerät: <strong class="text-white">${(state.workouts || []).length}</strong> Workouts ·
-            <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
-            <strong class="text-white">${(state.recipes || []).length}</strong> Rezepte ·
-            <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
-          </div>
-          <div class="${hasPendingLocalPush ? 'text-amber-300' : 'text-zinc-500'}">
-            ${isAppOffline()
-              ? `📡 Offline · ${syncMeta.pendingCount > 0 ? `${syncMeta.pendingCount} Änderung(en) warten auf Sync` : 'lokale Speicherung aktiv'}`
-              : hasPendingLocalPush
-                ? `⏳ ${Math.max(1, syncMeta.pendingCount)} lokale Änderung(en) noch nicht abgeglichen`
-                : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})` : ''}`
-            }
-          </div>
+        <div class="flex gap-1.5">
+          <input id="sync-secret" type="password" value="${cfg.syncKey}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
+            onkeydown="if(event.key==='Enter') saveSyncSettings()"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-xs text-white" />
+          <button type="button" title="Key anzeigen / verbergen"
+            onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
+            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
         </div>
-        <input id="sync-secret" type="password" value="${cfg.syncKey}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
-          onkeydown="if(event.key==='Enter') saveSyncSettings()"
-          class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-xs text-white" />
-        <details class="pt-0.5">
-          <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none">⚙ Server-Verbindung (fest hinterlegt)</summary>
-          <div class="space-y-1.5 mt-1.5">
-            <input id="sync-url" type="url" value="${cfg.url}" placeholder="Project URL (https://....supabase.co)"
-              class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
-            <input id="sync-anon" type="password" value="${cfg.anonKey}" placeholder="Anon / Public Key"
-              class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
-          </div>
-        </details>
-        <div class="flex gap-1.5 pt-1">
-          <button onclick="saveSyncSettings()" class="flex-1 py-2 rounded-xl bg-emerald-500 text-zinc-950 font-semibold text-xs">
-            Sync starten
-          </button>
+        <button onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-emerald-500 text-zinc-950 font-semibold text-xs">
+          Sync starten
+        </button>
+        <div class="flex gap-1.5">
           <button onclick="pushStateToCloud(false, true)" title="Daten dieses Geräts in die Cloud senden"
-            class="px-2.5 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-medium">
+            class="flex-1 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-medium">
             ↑ Senden
           </button>
           <button onclick="pullStateFromCloud(true)" title="Cloud-Stand direkt auf dieses Gerät laden"
-            class="px-2.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">
+            class="flex-1 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">
             ↓ Laden
           </button>
         </div>
       </div>
 
-      ${badgeHtml}
-      <button onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
-        Als Excel-Tabelle exportieren (.csv)
-      </button>
-      <button onclick="exportJsonBackup()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
-        Komplett-Backup herunterladen (.json)
-      </button>
-      <label class="block w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-center text-zinc-200 font-medium text-xs cursor-pointer transition">
-        JSON-Backup wiederherstellen
-        <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
-      </label>
+      ${status.isDue ? badgeHtml : ''}
+
+      <details class="rounded-2xl bg-zinc-900/60 border border-zinc-800">
+        <summary class="cursor-pointer select-none px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200">⚙ Erweitert & Datei-Backup</summary>
+        <div class="px-3 pb-3 space-y-2">
+          <div class="text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 space-y-0.5">
+            <div>
+              Auf diesem Gerät: <strong class="text-white">${(state.workouts || []).length}</strong> Workouts ·
+              <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
+              <strong class="text-white">${(state.recipes || []).length}</strong> Rezepte ·
+              <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
+            </div>
+            <div class="${hasPendingLocalPush ? 'text-amber-300' : 'text-zinc-500'}">${syncLine}</div>
+          </div>
+          ${status.isDue ? '' : badgeHtml}
+          <button onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
+            Als Excel-Tabelle exportieren (.csv)
+          </button>
+          <button onclick="exportJsonBackup()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
+            Komplett-Backup herunterladen (.json)
+          </button>
+          <label class="block w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-center text-zinc-200 font-medium text-xs cursor-pointer transition">
+            JSON-Backup wiederherstellen
+            <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
+          </label>
+          <details>
+            <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none">⚙ Server-Verbindung (fest hinterlegt)</summary>
+            <div class="space-y-1.5 mt-1.5">
+              <input id="sync-url" type="url" value="${cfg.url}" placeholder="Project URL (https://....supabase.co)"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
+              <input id="sync-anon" type="password" value="${cfg.anonKey}" placeholder="Anon / Public Key"
+                class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
+            </div>
+          </details>
+        </div>
+      </details>
     </div>
   `);
 }
@@ -15624,6 +15880,26 @@ const ES_EXACT = {
   'Eintrag aus Tagesbilanz entfernen': 'Quitar del balance diario',
   'Wochen-Rückblick': 'Resumen semanal',
   '7-Tage-Rückblick': 'Resumen de 7 días',
+  // Adaptiver Verbrauch
+  'Adaptiver Verbrauch': 'Gasto adaptativo',
+  'Info zum adaptiven Verbrauch': 'Info sobre el gasto adaptativo',
+  'Verbrauch': 'Gasto',
+  'Geschätzt': 'Estimado',
+  'Formel': 'Fórmula',
+  'Differenz': 'Diferencia',
+  'Noch zu wenig Daten': 'Aún hay pocos datos',
+  'Die Messungen müssen mind. 10 Tage auseinander liegen.': 'Las mediciones deben abarcar al menos 10 días.',
+  'Für ein belastbares Ergebnis sollten mind. 70 % der Tage geloggt sein.': 'Para un resultado fiable, al menos el 70 % de los días deben estar registrados.',
+  'Sobald genug Daten da sind, berechnet die App deinen echten Verbrauch aus Essen und Gewichtstrend.': 'Cuando haya suficientes datos, la app calcula tu gasto real a partir de la comida y la tendencia de peso.',
+  'Die Daten ergeben keinen plausiblen Wert.': 'Los datos no dan un valor plausible.',
+  'Prüfe, ob Mahlzeiten oder Gewichte falsch erfasst wurden.': 'Comprueba si hay comidas o pesos mal registrados.',
+  'Deine Formel passt gut zu deinem echten Verbrauch.': 'Tu fórmula encaja bien con tu gasto real.',
+  'Dein echter Verbrauch liegt höher als die Formel annimmt.': 'Tu gasto real es mayor de lo que supone la fórmula.',
+  'Dein echter Verbrauch liegt niedriger als die Formel annimmt.': 'Tu gasto real es menor de lo que supone la fórmula.',
+  'Die Formel (Grundumsatz × Aktivitätsfaktor) ist nur eine Schätzung. Hier wird dein echter Verbrauch aus deinen eigenen Daten zurückgerechnet.': 'La fórmula (metabolismo basal × factor de actividad) es solo una estimación. Aquí se calcula tu gasto real a partir de tus propios datos.',
+  'Echter Verbrauch = durchschnittlich gegessene Kalorien − Gewichtstrend × 7.700 kcal pro kg.': 'Gasto real = calorías medias ingeridas − tendencia de peso × 7.700 kcal por kg.',
+  'Es zählen nur Tage mit mind. 800 kcal Eintrag. Der Gewichtstrend ist eine Gerade durch deine Messungen der letzten 28 Tage. Je mehr Tage und Messungen, desto genauer.': 'Solo cuentan los días con al menos 800 kcal registradas. La tendencia de peso es una recta a través de tus mediciones de los últimos 28 días. Cuantos más días y mediciones, más preciso.',
+  'Der Vorschlag ändert nur deinen Aktivitätsfaktor im Profil. Du entscheidest, ob du ihn übernimmst.': 'La propuesta solo cambia tu factor de actividad en el perfil. Tú decides si lo aplicas.',
   'Aktuelle 7 Tage': 'Últimos 7 días',
   '‹ Vorwoche': '‹ Sem. ant.',
   'Nächste ›': 'Siguiente ›',
@@ -16260,6 +16536,9 @@ const ES_EXACT = {
   '☁️ Supabase Auto-Sync': '☁️ Auto-Sync con Supabase',
   'Aktiv': 'Activo',
   'Nicht eingerichtet': 'No configurado',
+  '☁️ Sync-Key': '☁️ Clave de Sync',
+  'Key anzeigen / verbergen': 'Mostrar / ocultar clave',
+  '⚙ Erweitert & Datei-Backup': '⚙ Avanzado y copia en archivo',
   'Verbinde...': 'Conectando...',
   'Sende in Cloud...': 'Enviando a la nube...',
   'Sync starten': 'Iniciar Sync',
@@ -16272,7 +16551,39 @@ const ES_EXACT = {
   'JSON-Backup wiederherstellen': 'Restaurar copia JSON',
   '⚙ Server-Verbindung (fest hinterlegt)': '⚙ Conexión al servidor (preconfigurada)',
   'Bitte deinen persönlichen Sync-Key eingeben.': 'Introduce tu clave personal de Sync.',
-  'Dein persönlicher Sync-Key (z. B. alex-ff-2026)': 'Tu clave personal de Sync (ej. alex-ff-2026)'
+  'Dein persönlicher Sync-Key (z. B. alex-ff-2026)': 'Tu clave personal de Sync (ej. alex-ff-2026)',
+  // --- Lauf-Fortschritt & Bestzeiten ---
+  'Kraft': 'Fuerza',
+  'Laufen': 'Correr',
+  'Bestzeiten ›': 'Récords ›',
+  'Distanz': 'Distancia',
+  'Ø Pace': 'Ritmo Ø',
+  'Längster': 'Más largo',
+  'Bestzeiten (All-Time)': 'Mejores marcas (histórico)',
+  'Best-Pace': 'Mejor ritmo',
+  'Längster Lauf': 'Carrera más larga',
+  '5 km Bestzeit': 'Mejor marca 5 km',
+  '10 km Bestzeit': 'Mejor marca 10 km',
+  'Halbmarathon': 'Media maratón',
+  'Mit Zeit loggen': 'Registrar con tiempo',
+  'Noch kein Lauf': 'Sin carreras aún',
+  'Ab 5 km Lauf': 'Desde carrera de 5 km',
+  'Ab 10 km Lauf': 'Desde carrera de 10 km',
+  'Pace-Verlauf': 'Ritmo',
+  'Monats-km': 'km / mes',
+  'Wochen-km': 'km / sem',
+  'Konstante Pace': 'Ritmo constante',
+  'Letzte 8 Kalenderwochen': 'Últimas 8 semanas',
+  'Keine Läufe mit Zeitangabe in diesem Zeitraum.': 'Sin carreras con tiempo en este periodo.',
+  'Info zu Fortschritt & Bestleistungen': 'Info sobre progreso y marcas',
+  'Kraft (Max kg, Volumen, 1RM) & Laufen (Pace, Bestzeiten)': 'Fuerza (kg máx., volumen, 1RM) y correr (ritmo, marcas)',
+  'Laufen & Bestzeiten:': 'Correr y mejores marcas:',
+  'Pace-Verlauf (weiter oben = schneller), Monats-/Wochen-km sowie All-Time-Bestzeiten für 5 km, 10 km und längsten Lauf.': 'Evolución del ritmo (más arriba = más rápido), km mensuales/semanales y mejores marcas históricas en 5 km, 10 km y carrera más larga.',
+  'Streiche mit dem Finger über den Graphen, um einzelne Trainingstage genau abzulesen. Tippe auf eine Bestzeit, um den Lauf direkt zu öffnen.': 'Desliza el dedo sobre la gráfica para ver cada sesión. Toca una mejor marca para abrir directamente esa carrera.',
+  'Mär': 'Mar',
+  'Mai': 'May',
+  'Okt': 'Oct',
+  'Dez': 'Dic'
 };
 
 const ES_WEEKDAY_MAP = {
@@ -16281,6 +16592,13 @@ const ES_WEEKDAY_MAP = {
 };
 
 const ES_PATTERNS = [
+  [/^(\d+) Tage$/, '$1 días'],
+  [/^Geloggte Tage: (\d+)\/(\d+)$/, 'Días registrados: $1/$2'],
+  [/^Gewichtsmessungen: (\d+)\/(\d+)$/, 'Mediciones de peso: $1/$2'],
+  [/^([+\-−]?[\d,]+) kg \/ Woche$/, '$1 kg / semana'],
+  [/^Datenqualität: (hoch|mittel|niedrig)$/, (_, q) => `Calidad de datos: ${{ hoch: 'alta', mittel: 'media', niedrig: 'baja' }[q]}`],
+  [/^Aktivitätsfaktor auf ([\d,]+) anpassen$/, 'Ajustar factor de actividad a $1'],
+  [/^✓ Aktivitätsfaktor auf ([\d,]+) angepasst – Tagesziel ([\d.,]+) kcal$/, '✓ Factor de actividad ajustado a $1 – objetivo diario $2 kcal'],
   [/^(\d+) Messungen gespeichert · ab (.+)$/, '$1 mediciones guardadas · desde $2'],
   [/^(\d+) Messungen gespeichert$/, '$1 mediciones guardadas'],
   [/^Stand (.+)$/, 'Fecha $1'],
@@ -16367,7 +16685,16 @@ const ES_PATTERNS = [
   [/^Schnellstart-Aktivitäten \((\d+) gewählt\)$/, 'Deportes rápidos ($1 elegidos)'],
   [/^(\d+) Übungen · (\d+) Sätze$/, '$1 ejercicios · $2 series'],
   [/^(\d+)\/(\d+) erledigt$/, '$1/$2 completados'],
-  [/^Grundumsatz ([\d.,]+) kcal · Tagesbedarf ([\d.,]+) kcal$/, 'Metabolismo basal $1 kcal · Gasto diario $2 kcal']
+  [/^Grundumsatz ([\d.,]+) kcal · Tagesbedarf ([\d.,]+) kcal$/, 'Metabolismo basal $1 kcal · Gasto diario $2 kcal'],
+  [/^(\d+) Läufe$/, '$1 carreras'],
+  [/^1 Lauf$/, '1 carrera'],
+  [/^([\d.,]+) km gesamt$/, '$1 km en total'],
+  [/^ · ([\d.,]+) km gesamt(.*)$/, (_, km, rest) => ` · ${km} km totales${rest.replace('Best-Pace', 'Mejor ritmo').replace('Max', 'Máx')}`],
+  [/^Schneller ↑ · (\d+) (Lauf|Läufe)$/, (_, n, u) => `Más rápido ↑ · ${n} ${u === 'Lauf' ? 'carrera' : 'carreras'}`],
+  [/^↗ (\d+:\d{2}) \/km schneller$/, '↗ $1 /km más rápido'],
+  [/^↘ (\d+:\d{2}) \/km langsamer$/, '↘ $1 /km más lento'],
+  [/^Letzte (\d+) Monate$/, 'Últimos $1 meses'],
+  [/^([\d.,]+) km · (\d+) (Lauf|Läufe)$/, (_, km, n, u) => `${km} km · ${n} ${u === 'Lauf' ? 'carrera' : 'carreras'}`]
 ];
 
 function translateTextDeToEs(raw) {
