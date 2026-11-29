@@ -311,6 +311,7 @@ let sportTemplatePickerQuery = '';
 let sportRestEndMs = 0;
 let sportRestInterval = null;
 let sportRestTimeout = null;
+let sportRestTotalMs = 0;
 let sportProgressEx = null;
 let sportProgressGroup = 'ALL';
 let sportProgressRange = 'ALL'; // '90' | '365' | 'ALL'
@@ -1502,15 +1503,25 @@ function adjustSportRestSeconds(deltaSec) {
   state.autoRestConfig = { ...cur, seconds: next };
   saveState();
 
-  if (sportRestEndMs) {
-    const now = Date.now();
-    const newEnd = Math.max(now + 5000, sportRestEndMs + (next - cur.seconds) * 1000);
-    sportRestEndMs = newEnd;
-    if (sportRestTimeout) clearTimeout(sportRestTimeout);
-    sportRestTimeout = setTimeout(updateSportRestTimerDom, newEnd - now + 60);
-    if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound((newEnd - now) / 1000);
-  }
+  if (sportRestEndMs) shiftRunningRest((next - cur.seconds) * 1000);
   render();
+}
+
+// Verschiebt das Ende der laufenden Pause (Restzeit, Alarm, Balken und Sperrbildschirm folgen mit)
+function shiftRunningRest(deltaMs) {
+  if (!sportRestEndMs) return;
+  const now = Date.now();
+  const newEnd = Math.max(now + 5000, sportRestEndMs + deltaMs);
+  sportRestTotalMs = Math.max(5000, sportRestTotalMs + (newEnd - sportRestEndMs));
+  sportRestEndMs = newEnd;
+  if (sportRestTimeout) clearTimeout(sportRestTimeout);
+  sportRestTimeout = setTimeout(updateSportRestTimerDom, newEnd - now + 60);
+  if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound((newEnd - now) / 1000);
+  updateSportRestTimerDom();
+}
+
+function adjustRunningRest(deltaSec) {
+  shiftRunningRest(deltaSec * 1000);
 }
 
 function getSportAutoRestConfig() {
@@ -1548,12 +1559,14 @@ function getNextOpenSetHint() {
 function startSportRestTimer(seconds) {
   const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || SPORT_DEFAULT_REST_SECONDS)));
   sportRestEndMs = Date.now() + secs * 1000;
+  sportRestTotalMs = secs * 1000;
   if (sportRestInterval) clearInterval(sportRestInterval);
   if (sportRestTimeout) clearTimeout(sportRestTimeout);
   // Audio im Tap freischalten und den Wecker im Audio-Takt einplanen (klingelt auch bei gedrosselten Timern)
   if (typeof primeRestAlarmAudio === 'function') primeRestAlarmAudio();
   if (typeof dismissRestAlarm === 'function') dismissRestAlarm();
   if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound(secs);
+  startRestMediaSession();
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, secs * 1000 + 60);
@@ -1570,6 +1583,7 @@ function stopSportRestTimer() {
     sportRestTimeout = null;
   }
   if (typeof cancelRestAlarmSound === 'function') cancelRestAlarmSound();
+  stopRestMediaSession();
   updateSportRestTimerDom();
 }
 
@@ -1578,6 +1592,8 @@ function finishSportRestTimer() {
   sportRestEndMs = 0;
   if (sportRestInterval) { clearInterval(sportRestInterval); sportRestInterval = null; }
   if (sportRestTimeout) { clearTimeout(sportRestTimeout); sportRestTimeout = null; }
+  stopRestMediaSession();
+  updateRestBar();
   const el = document.getElementById('sport-rest-display');
   if (el) {
     el.textContent = 'Pause vorbei!';
@@ -1594,11 +1610,112 @@ document.addEventListener('visibilitychange', () => {
   if (!document.hidden && sportRestEndMs) updateSportRestTimerDom();
 });
 
+// ---------- PAUSEN-BALKEN (unter dem Header) ----------
+function fmtRestBarClock(rem) {
+  return Math.floor(rem / 60) + ':' + String(rem % 60).padStart(2, '0');
+}
+
+function updateRestBar() {
+  const bar = document.getElementById('restBar');
+  if (!bar) return;
+  if (!sportRestEndMs) {
+    bar.classList.add('hidden');
+    return;
+  }
+  const leftMs = Math.max(0, sportRestEndMs - Date.now());
+  const total = Math.max(1000, sportRestTotalMs || leftMs);
+  bar.classList.remove('hidden');
+  const t = document.getElementById('restBarTime');
+  if (t) t.textContent = fmtRestBarClock(Math.ceil(leftMs / 1000));
+  const f = document.getElementById('restBarFill');
+  if (f) f.style.width = Math.max(0, Math.min(100, (leftMs / total) * 100)).toFixed(1) + '%';
+}
+
+// ---------- SPERRBILDSCHIRM / STATUSLEISTE (Media Session) ----------
+// Android/Chrome zeigt eine Medien-Benachrichtigung nur, solange ein Audio-Element läuft.
+// Ein praktisch unhörbares Dauer-Audio liefert die Bühne; Titel + Positionsbalken zeigen die Pause.
+let restMediaAudio = null;
+let restMediaLastSec = -1;
+
+function buildRestMediaWavUrl() {
+  const rate = 8000, secs = 10, n = rate * secs;
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o, x) => { for (let i = 0; i < x.length; i++) v.setUint8(o + i, x.charCodeAt(i)); };
+  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
+  str(36, 'data'); v.setUint32(40, n, true);
+  const u8 = new Uint8Array(buf, 44);
+  for (let i = 0; i < n; i++) u8[i] = 128 + (i % 2); // ±1 LSB: nicht hörbar, aber kein digitaler Nullpegel
+  let bin = '';
+  const bytes = new Uint8Array(buf);
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return 'data:audio/wav;base64,' + btoa(bin);
+}
+
+function startRestMediaSession() {
+  try {
+    if (!('mediaSession' in navigator)) return;
+    if (!restMediaAudio) {
+      restMediaAudio = new Audio(buildRestMediaWavUrl());
+      restMediaAudio.loop = true;
+      restMediaAudio.volume = 0.01;
+    }
+    restMediaLastSec = -1;
+    const p = restMediaAudio.play();
+    if (p && typeof p.catch === 'function') p.catch(() => {});
+    const ms = navigator.mediaSession;
+    const icon = [{ src: './icon-192.png', sizes: '192x192', type: 'image/png' }, { src: './icon-512.png', sizes: '512x512', type: 'image/png' }];
+    ms.metadata = new MediaMetadata({ title: 'Pause', artist: 'Fuel & Flow', album: 'Satzpause', artwork: icon });
+    ms.playbackState = 'playing';
+    const safe = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (e) {} };
+    safe('play', () => { try { restMediaAudio.play(); } catch (e) {} });
+    safe('pause', () => { stopSportRestTimer(); render(); });
+    safe('stop', () => { stopSportRestTimer(); render(); });
+    safe('nexttrack', () => shiftRunningRest(30000));
+    safe('previoustrack', () => shiftRunningRest(-30000));
+  } catch (e) {}
+}
+
+function updateRestMediaSession() {
+  try {
+    if (!('mediaSession' in navigator) || !sportRestEndMs) return;
+    const rem = Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000));
+    if (rem === restMediaLastSec) return;
+    restMediaLastSec = rem;
+    const ms = navigator.mediaSession;
+    ms.metadata = new MediaMetadata({
+      title: 'Pause ' + fmtRestBarClock(rem),
+      artist: 'Fuel & Flow',
+      album: getNextOpenSetHint() || 'Satzpause',
+      artwork: [{ src: './icon-192.png', sizes: '192x192', type: 'image/png' }, { src: './icon-512.png', sizes: '512x512', type: 'image/png' }]
+    });
+    const total = Math.max(1, (sportRestTotalMs || 1000) / 1000);
+    if (typeof ms.setPositionState === 'function') {
+      ms.setPositionState({ duration: total, playbackRate: 1, position: Math.max(0, Math.min(total, total - rem)) });
+    }
+  } catch (e) {}
+}
+
+function stopRestMediaSession() {
+  try {
+    if (restMediaAudio) { restMediaAudio.pause(); restMediaAudio.currentTime = 0; }
+    if ('mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+      navigator.mediaSession.metadata = null;
+      ['play', 'pause', 'stop', 'nexttrack', 'previoustrack'].forEach(n => { try { navigator.mediaSession.setActionHandler(n, null); } catch (e) {} });
+    }
+  } catch (e) {}
+}
+
 function updateSportRestTimerDom() {
   if (sportRestEndMs && Date.now() >= sportRestEndMs) {
     finishSportRestTimer();
     return;
   }
+  updateRestBar();
+  updateRestMediaSession();
   const el = document.getElementById('sport-rest-display');
   if (!el) return;
   if (!sportRestEndMs) {
@@ -4741,10 +4858,43 @@ function celebrateLiveSetPrIfAny(exIdx, setIdx) {
   return pr;
 }
 
+// Direkte Bearbeitung in der Satz-Zeile (ohne Modal). Schreibt nur in den Entwurf, kein Re-Render,
+// damit Fokus und Tastatur beim Tippen erhalten bleiben.
+function sportInlineSetField(i, j, field, el) {
+  const s = sportDraft && sportDraft.exercises[i] && sportDraft.exercises[i].sets[j];
+  if (!s || !el) return;
+  sanitizeSportNumInput(el, field === 'kg');
+  const raw = String(el.value || '').trim();
+  const n = raw !== '' && !isNaN(Number(raw)) ? Number(raw) : 0;
+  s[field] = n > 0 ? (field === 'kg' ? Math.round(n * 100) / 100 : Math.round(n)) : '';
+  saveSportDraftLocal();
+}
+
+// Eingabefeld per Tippen komplett markieren (schnelles Überschreiben)
+function sportInlineFocus(el) {
+  try { el.select(); } catch (e) {}
+}
+
+// Einklappbare Vorschläge (pro Übung, standardmäßig eingeklappt)
+let sportOpenSuggestions = new Set();
+function sportToggleSuggestion(name) {
+  const key = String(name || '').toLowerCase();
+  if (sportOpenSuggestions.has(key)) sportOpenSuggestions.delete(key); else sportOpenSuggestions.add(key);
+  render();
+}
+
 function sportToggleSetDone(i, j) {
   const s = sportDraft.exercises[i].sets[j];
   const wasDone = Boolean(s.done);
   s.done = !wasDone;
+  if (s.done && !wasDone) {
+    // Angezeigte Vorschlagswerte (grau) beim Abhaken übernehmen, wenn nichts eingetragen wurde
+    const exI = sportDraft.exercises[i];
+    const def = getDefaultSetValuesForExercise(exI.name, j, sportDraft.id);
+    if (!(Number(s.kg) > 0) && def.kg !== '') s.kg = def.kg;
+    if (exI.timed) { if (!(Number(s.sec) > 0) && def.sec !== '') s.sec = def.sec; }
+    else if (!(Number(s.reps) > 0) && def.reps !== '') s.reps = def.reps;
+  }
   if (s.done && !sportDraft.id && !sportDraft.timerRunning && !sportDraft.firstStartedAt) {
     const now = Date.now();
     sportDraft.firstStartedAt = now;
@@ -5259,11 +5409,18 @@ function renderLiveWorkoutView() {
               </button>
             </div>
 
-            ${prev ? `<div class="text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 truncate">Letztes Mal: ${prev.sets.map(fmtSetCompact).join(' · ')}</div>` : ''}
-            ${ex.name && !timed ? overloadSuggestionHtml(ex.name, d.id) : ''}
+            ${prev ? (() => {
+              const sugHtml = ex.name && !timed ? overloadSuggestionHtml(ex.name, d.id) : '';
+              const sugOpen = sugHtml && sportOpenSuggestions.has(String(ex.name).toLowerCase());
+              return `<div class="flex items-stretch gap-1.5">
+                <div class="flex-1 min-w-0 text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 truncate">Letztes Mal: ${prev.sets.map(fmtSetCompact).join(' · ')}</div>
+                ${sugHtml ? `<button type="button" onclick="sportToggleSuggestion('${safeExName}')" aria-expanded="${sugOpen ? 'true' : 'false'}" title="${sugOpen ? 'Vorschlag einklappen' : 'Vorschlag anzeigen'}"
+                  class="shrink-0 px-2.5 rounded-xl border text-[11px] font-semibold transition ${sugOpen ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-zinc-950/70 border-border text-zinc-400 hover:text-emerald-300'}">💡 ${sugOpen ? '▴' : '▾'}</button>` : ''}
+              </div>${sugOpen ? sugHtml : ''}`;
+            })() : ''}
 
             <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem_1.75rem] gap-1.5 text-[10px] text-zinc-500 px-0.5">
-              <span class="text-center">Satz</span>
+              <span class="text-center cursor-help" title="W = Warm-up (Aufwärmsatz) · D = Drop-Set. Tippe auf die Satznummer, um zu wechseln.">Satz</span>
               <span>Gewicht (kg)</span>
               <span>${timed ? 'Zeit (s)' : 'Wdh.'}</span>
               <span class="text-center">✓</span>
@@ -5289,16 +5446,20 @@ function renderLiveWorkoutView() {
               return `
               <div class="space-y-1">
                 <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-95' : ''}">
-                  <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="Satz-Typ wechseln (Normal / Warm-up / Dropset)"
+                  <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="${s.t === 'w' ? 'W = Warm-up (Aufwärmsatz)' : (s.t === 'd' ? 'D = Drop-Set' : 'Normaler Arbeitssatz')} – Tippen wechselt: Normal → W → D"
                     class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
-                  <button type="button" onclick="openSportSetInputModal(${i}, ${j}, 'kg')" title="Gewicht groß bearbeiten"
-                    class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border ${setPr ? 'border-amber-400/50' : 'border-border'} hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${kgIsHint ? 'text-zinc-500' : 'text-white'}">
-                    <span>${kgDisplay}</span>${kgDisplay !== 'BW' ? '<span class="text-[10px] font-normal text-zinc-500">kg</span>' : ''}
-                  </button>
-                  <button type="button" onclick="openSportSetInputModal(${i}, ${j}, '${timed ? 'sec' : 'reps'}')" title="${timed ? 'Zeit groß bearbeiten' : 'Wiederholungen groß bearbeiten'}"
-                    class="h-10 px-2.5 rounded-xl bg-zinc-950 hover:bg-zinc-900 border ${setPr ? 'border-amber-400/50' : 'border-border'} hover:border-emerald-500/50 text-sm font-semibold tabular-nums flex items-center justify-center gap-1 transition ${secondIsHint ? 'text-zinc-500' : 'text-white'}">
-                    <span>${secondDisplay}</span>${secondDisplay !== '—' ? `<span class="text-[10px] font-normal text-zinc-500">${timed ? 's' : 'Wdh.'}</span>` : ''}
-                  </button>
+                  <div class="relative min-w-0">
+                    <input type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
+                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)"
+                      class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 pr-5 ${kgIsHint ? 'text-zinc-300' : 'text-white'}" />
+                    <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">kg</span>
+                  </div>
+                  <div class="relative min-w-0">
+                    <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
+                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)"
+                      class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 ${timed ? 'pr-4' : 'pr-8'} ${secondIsHint ? 'text-zinc-300' : 'text-white'}" />
+                    <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">${timed ? 's' : 'Wdh.'}</span>
+                  </div>
                   <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
                     class="h-10 rounded-xl border flex items-center justify-center transition ${
                       s.done
@@ -5320,6 +5481,7 @@ function renderLiveWorkoutView() {
               </div>`;
             }).join('')}
 
+            ${i === 0 ? '<div class="text-[10px] text-zinc-500 px-1 leading-snug"><span class="font-semibold text-sky-300">W</span> = Warm-up (Aufwärmsatz) · <span class="font-semibold text-amber-300">D</span> = Drop-Set (Gewicht senken, direkt weiter) · Tipp auf die Satznummer wechselt den Typ</div>' : ''}
             <button type="button" onclick="sportAddSet(${i})"
               class="w-full py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-dashed border-border text-zinc-300 hover:text-emerald-400 flex items-center justify-center gap-1 text-xs font-medium transition">${ICON_PLUS} Satz hinzufügen</button>
           </section>`;
