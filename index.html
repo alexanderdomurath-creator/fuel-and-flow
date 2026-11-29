@@ -110,7 +110,13 @@
         </button>
       </div>
 
-      <div class="flex items-center gap-1.5">
+      <div class="flex items-center gap-1.5 shrink-0">
+        <div id="headerPinned" class="flex items-center gap-1.5"></div>
+        <button id="headerCustomizeBtn" type="button" onclick="openHeaderCustomizeModal()" title="Header anpassen" aria-label="Header anpassen" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
+          </svg>
+        </button>
         <button id="reminderBellBtn" onclick="openReminderSettingsModal('inbox')" class="relative w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Erinnerungen & Hinweise" aria-label="Erinnerungen öffnen">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
@@ -129,18 +135,18 @@
             <button type="button" role="menuitem" onclick="closeHeaderMenu(); openProfileModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Mein Profil</span>
             </button>
-            <button id="headerBackupBtn" type="button" role="menuitem" onclick="closeHeaderMenu(); openBackupModal()" title="Daten sichern / wiederherstellen" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition relative">
+            <button id="headerBackupBtn" data-hmenu="backup" type="button" role="menuitem" onclick="closeHeaderMenu(); openBackupModal()" title="Daten sichern / wiederherstellen" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition relative">
               <span>Backup &amp; Sync</span>
             </button>
-            <button type="button" role="menuitem" onclick="closeHeaderMenu(); openSyncInfoModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
+            <button type="button" data-hmenu="info" role="menuitem" onclick="closeHeaderMenu(); openSyncInfoModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Wie sichere ich meine Daten?</span>
             </button>
             <div class="h-px bg-border my-1"></div>
-            <button type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppTheme()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
+            <button type="button" data-hmenu="theme" role="menuitem" onclick="closeHeaderMenu(); toggleAppTheme()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Hell / Dunkel</span>
               <span id="themeToggleBtn" class="text-zinc-400" title="Bright Mode / Dark Mode wechseln"></span>
             </button>
-            <button id="langToggleBtn" type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppLanguage()" title="Sprache wechseln / Cambiar idioma" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
+            <button id="langToggleBtn" data-hmenu="lang" type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppLanguage()" title="Sprache wechseln / Cambiar idioma" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Sprache / Idioma</span>
               <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-emerald-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
             </button>
@@ -213,8 +219,8 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="app.js?v=20261129-65"></script>
-  <script src="sport.js?v=20261129-65"></script>
+  <script src="app.js?v=20261129-66"></script>
+  <script src="sport.js?v=20261129-66"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

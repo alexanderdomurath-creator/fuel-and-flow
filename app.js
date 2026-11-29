@@ -19,7 +19,10 @@ const UI_ICONS = {
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   user: '<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>',
   trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.7V17c0 .6-.5 1-1 1.4-.5.4-1 1-1 1.6h8c0-.6-.5-1.2-1-1.6-.5-.4-1-.8-1-1.4v-2.3"/><path d="M18 2H6v7a6 6 0 0 0 12 0Z"/>',
-  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>'
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
+  cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
 };
 
 function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
@@ -1323,34 +1326,49 @@ function getSyncConfig() {
   }
 }
 
+let lastHeaderSyncMode = null;
+
+// Backup-Button existiert zweimal: als Menüzeile (#headerBackupBtn) und – wenn angeheftet – als Header-Icon (#headerBackupPinBtn)
+function getBackupButtons() {
+  if (typeof document === 'undefined') return [];
+  return ['headerBackupBtn', 'headerBackupPinBtn'].map(id => document.getElementById(id)).filter(Boolean);
+}
+
 function updateHeaderSyncDot(mode) {
-  const btn = document.getElementById('headerBackupBtn');
-  if (!btn) return;
-  let dot = document.getElementById('headerSyncDot');
-  if (!dot) {
-    dot = document.createElement('span');
-    dot.id = 'headerSyncDot';
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle';
-    btn.appendChild(dot);
-  }
+  lastHeaderSyncMode = mode;
+  let colorCls, title;
   if (mode === 'syncing') {
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle bg-amber-400 animate-pulse';
-    btn.title = 'Cloud-Sync läuft…';
+    colorCls = 'bg-amber-400 animate-pulse';
+    title = 'Cloud-Sync läuft…';
   } else if (mode === 'offline') {
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle bg-amber-500';
-    btn.title = syncMeta.pendingCount > 0
+    colorCls = 'bg-amber-500';
+    title = syncMeta.pendingCount > 0
       ? `Offline – ${syncMeta.pendingCount} lokale Änderung(en) warten auf Sync`
       : 'Offline – Änderungen werden lokal gespeichert';
   } else if (mode === 'error') {
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle bg-rose-500';
-    btn.title = lastSyncStatusMsg || 'Sync-Fehler';
+    colorCls = 'bg-rose-500';
+    title = lastSyncStatusMsg || 'Sync-Fehler';
   } else if (mode === 'ok') {
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle bg-emerald-400';
-    btn.title = lastSyncStatusMsg || 'Mit Cloud synchronisiert';
+    colorCls = 'bg-emerald-400';
+    title = lastSyncStatusMsg || 'Mit Cloud synchronisiert';
   } else {
-    dot.className = 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle bg-zinc-600';
-    btn.title = 'Daten sichern / wiederherstellen';
+    colorCls = 'bg-zinc-600';
+    title = 'Daten sichern / wiederherstellen';
   }
+  getBackupButtons().forEach(btn => {
+    const pinned = btn.id === 'headerBackupPinBtn';
+    let dot = btn.querySelector('[data-sync-dot]');
+    if (!dot) {
+      dot = document.createElement('span');
+      dot.setAttribute('data-sync-dot', '1');
+      btn.appendChild(dot);
+    }
+    const base = pinned
+      ? 'absolute bottom-0.5 right-0.5 w-2 h-2 rounded-full ring-2 ring-zinc-950'
+      : 'inline-block w-2 h-2 rounded-full ml-1.5 align-middle';
+    dot.className = `${base} ${colorCls}`;
+    btn.title = title;
+  });
 }
 
 function updateOfflineBanner() {
@@ -13841,25 +13859,27 @@ function getBackupReminderStatus() {
 }
 
 function updateBackupReminderBadge() {
-  const btn = document.getElementById('headerBackupBtn');
-  if (!btn) return;
+  const btns = getBackupButtons();
+  if (!btns.length) return;
   const { isDue, message } = getBackupReminderStatus();
-  btn.title = message;
 
-  let dot = document.getElementById('backupReminderDot');
-  if (isDue) {
-    if (!dot) {
-      dot = document.createElement('span');
-      dot.id = 'backupReminderDot';
-      dot.className = 'absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-zinc-950';
-      btn.appendChild(dot);
+  btns.forEach(btn => {
+    btn.title = message;
+    let dot = btn.querySelector('[data-backup-dot]');
+    if (isDue) {
+      if (!dot) {
+        dot = document.createElement('span');
+        dot.setAttribute('data-backup-dot', '1');
+        dot.className = 'absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-zinc-950';
+        btn.appendChild(dot);
+      }
+    } else if (dot) {
+      dot.remove();
     }
-  } else if (dot) {
-    dot.remove();
-  }
-  // Hinweis auch am Profil-Icon zeigen, da das Backup im Menü versteckt ist
+  });
+  // Hinweis auch am Profil-Icon zeigen, solange das Backup im Menü versteckt ist (nicht angeheftet)
   const menuDot = document.getElementById('headerMenuDot');
-  if (menuDot) menuDot.classList.toggle('hidden', !isDue);
+  if (menuDot) menuDot.classList.toggle('hidden', !isDue || getHeaderPins().includes('backup'));
 }
 
 // Header-Menü (Profil, Backup, Info, Theme, Sprache) hinter dem Profil-Icon
@@ -13887,6 +13907,100 @@ document.addEventListener('click', (e) => {
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') closeHeaderMenu();
 });
+
+// ---------- HEADER ANPASSEN (Zahnrad): Menüpunkte direkt als Icon im Header anheften ----------
+// Gilt pro Gerät (wie Theme und Sprache), da Platz im Header vom Display abhängt.
+const HEADER_PINS_STORAGE_KEY = 'fuel_and_flow_header_pins_v1';
+const HEADER_PIN_ITEMS = [
+  { id: 'backup', label: 'Backup & Sync', hint: 'Mit Sync-Status-Punkt', icon: 'cloud', action: 'openBackupModal()' },
+  { id: 'info', label: 'Wie sichere ich meine Daten?', hint: 'Hilfe zu Sync-Key & Backup', icon: 'info', action: 'openSyncInfoModal()' },
+  { id: 'theme', label: 'Hell / Dunkel', hint: 'Design umschalten', icon: 'theme', action: 'toggleAppTheme()' },
+  { id: 'lang', label: 'Sprache / Idioma', hint: 'Deutsch ⇄ Español', icon: 'lang', action: 'toggleAppLanguage()' }
+];
+
+function getHeaderPins() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(HEADER_PINS_STORAGE_KEY) || '[]');
+    if (Array.isArray(raw)) return HEADER_PIN_ITEMS.map(i => i.id).filter(id => raw.includes(id));
+  } catch (e) {}
+  return [];
+}
+
+function setHeaderPins(ids) {
+  try { localStorage.setItem(HEADER_PINS_STORAGE_KEY, JSON.stringify(ids)); } catch (e) {}
+}
+
+function renderHeaderPins() {
+  if (typeof document === 'undefined') return;
+  const pins = getHeaderPins();
+  const wrap = document.getElementById('headerPinned');
+  if (wrap) {
+    const btnCls = 'relative w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition';
+    wrap.innerHTML = HEADER_PIN_ITEMS.filter(i => pins.includes(i.id)).map(i => {
+      const inner = i.icon === 'theme'
+        ? '<span class="js-theme-icon"></span>'
+        : i.icon === 'lang'
+          ? '<span class="js-lang-code text-[11px] font-bold leading-none"></span>'
+          : uiIcon(i.icon, 'w-4 h-4');
+      const id = i.id === 'backup' ? ' id="headerBackupPinBtn"' : '';
+      return `<button type="button"${id} onclick="${i.action}" title="${escapeHtmlAttr(i.label)}" aria-label="${escapeHtmlAttr(i.label)}" class="${btnCls}">${inner}</button>`;
+    }).join('');
+  }
+  // Angeheftete Punkte verschwinden aus dem Profilmenü
+  HEADER_PIN_ITEMS.forEach(i => {
+    const row = document.querySelector(`#headerMenu [data-hmenu="${i.id}"]`);
+    if (row) row.classList.toggle('hidden', pins.includes(i.id));
+  });
+  applyAppTheme();
+  if (typeof syncStaticShellLanguage === 'function') syncStaticShellLanguage();
+  if (lastHeaderSyncMode) updateHeaderSyncDot(lastHeaderSyncMode);
+  updateBackupReminderBadge();
+}
+
+function toggleHeaderPin(id) {
+  const pins = getHeaderPins();
+  const next = pins.includes(id) ? pins.filter(p => p !== id) : [...pins, id];
+  setHeaderPins(next);
+  renderHeaderPins();
+}
+
+function resetHeaderPins() {
+  setHeaderPins([]);
+  renderHeaderPins();
+  openHeaderCustomizeModal();
+}
+
+function openHeaderCustomizeModal() {
+  closeHeaderMenu();
+  const pins = getHeaderPins();
+  const rows = HEADER_PIN_ITEMS.map(i => {
+    const on = pins.includes(i.id);
+    return `
+      <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-900/75 border border-border cursor-pointer">
+        <span class="min-w-0">
+          <span class="block text-sm text-zinc-100">${i.label}</span>
+          <span class="block text-[10px] text-zinc-500">${i.hint}</span>
+        </span>
+        <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleHeaderPin('${i.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
+      </label>`;
+  }).join('');
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Header anpassen</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Wähle, welche Punkte aus dem Profilmenü als Icon direkt im Header erscheinen. Die Auswahl gilt für dieses Gerät.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-1.5">${rows}</div>
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="resetHeaderPins()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+      </div>
+    </div>
+  `);
+}
 
 async function initStorageProtection() {
   if (navigator.storage && navigator.storage.persist) {
@@ -16963,6 +17077,7 @@ function syncStaticShellLanguage() {
     deSpan.className = appLang === 'de' ? 'text-emerald-400 font-bold' : 'text-zinc-500';
     esSpan.className = appLang === 'es' ? 'text-emerald-400 font-bold' : 'text-zinc-500';
   }
+  document.querySelectorAll('.js-lang-code').forEach(el => { el.textContent = appLang.toUpperCase(); });
   if (document.querySelectorAll) {
     document.querySelectorAll('header, nav, #barcodeModal, #fabVoiceBtn, #syncWarnBanner').forEach(el => {
       if (el) applyI18nToSubtree(el, true);
@@ -16997,11 +17112,17 @@ function applyAppTheme() {
     root.classList.toggle('light', appTheme === 'light');
     root.classList.toggle('dark', appTheme !== 'light');
   }
+  const themeTitle = appTheme === 'light' ? 'In den Dark Mode wechseln' : 'In den Bright Mode wechseln';
+  const themeIcon = uiIcon(appTheme === 'light' ? 'moon' : 'sun', 'w-4 h-4');
   const btn = document.getElementById('themeToggleBtn');
   if (btn) {
-    btn.innerHTML = uiIcon(appTheme === 'light' ? 'moon' : 'sun', 'w-4 h-4');
-    btn.title = appTheme === 'light' ? 'In den Dark Mode wechseln' : 'In den Bright Mode wechseln';
+    btn.innerHTML = themeIcon;
+    btn.title = themeTitle;
   }
+  document.querySelectorAll('.js-theme-icon').forEach(el => {
+    el.innerHTML = themeIcon;
+    if (el.parentElement) el.parentElement.title = themeTitle;
+  });
   const metaTheme = document.querySelector?.('meta[name="theme-color"]');
   if (metaTheme && typeof metaTheme.setAttribute === 'function') {
     metaTheme.setAttribute('content', appTheme === 'light' ? '#f4f4f5' : '#09090b');
@@ -17015,6 +17136,7 @@ function toggleAppTheme() {
   showToast(appTheme === 'light' ? '☀️ Bright Mode aktiviert' : '🌙 Dark Mode aktiviert');
 }
 
+renderHeaderPins();
 applyAppTheme();
 updateReminderBellBadge();
 restoreActiveViewState();
