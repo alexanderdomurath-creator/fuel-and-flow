@@ -1526,6 +1526,32 @@ function fmtRestPresetLabel(sec) {
   return rem === 0 ? `${m}m` : `${m}:${String(rem).padStart(2, '0')}`;
 }
 
+function fmtRestClock(sec) {
+  const s = Math.max(0, Math.round(Number(sec) || 0));
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
+}
+
+// Pausenlänge des aktuellen Modus (Normal bzw. Supersatz) in 30s-Schritten ändern.
+// Läuft gerade eine Pause, wird auch die Restzeit um denselben Betrag verschoben.
+function adjustSportRestSeconds(deltaSec) {
+  const cur = getSportAutoRestConfig();
+  const key = cur.mode === 'superset' ? 'supersetSeconds' : 'normalSeconds';
+  const next = Math.max(30, Math.min(600, cur[key] + deltaSec));
+  if (next === cur[key]) return;
+  state.autoRestConfig = { ...cur, [key]: next, seconds: next };
+  saveState();
+
+  if (sportRestEndMs) {
+    const now = Date.now();
+    const newEnd = Math.max(now + 5000, sportRestEndMs + (next - cur[key]) * 1000);
+    sportRestEndMs = newEnd;
+    if (sportRestTimeout) clearTimeout(sportRestTimeout);
+    sportRestTimeout = setTimeout(updateSportRestTimerDom, newEnd - now + 60);
+    if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound((newEnd - now) / 1000);
+  }
+  render();
+}
+
 function getSportAutoRestConfig() {
   if (!state.autoRestConfig || typeof state.autoRestConfig !== 'object') {
     state.autoRestConfig = { enabled: true, mode: 'superset', seconds: 210, normalSeconds: 90, supersetSeconds: 210 };
@@ -5208,13 +5234,6 @@ function renderLiveWorkoutView() {
   if (d.type === 'strength') {
     const autoRest = getSportAutoRestConfig();
     const isSuperset = autoRest.mode === 'superset';
-    const restPresets = [
-      { sec: 60, lbl: '60s' },
-      { sec: 90, lbl: '90s' },
-      { sec: 120, lbl: '2m' },
-      { sec: 180, lbl: '3m' },
-      { sec: 210, lbl: '3:30' }
-    ];
     body = `
       <!-- Pausen-Timer: Normal & Supersatz-Modus -->
       <section class="bg-card border ${sportSupersetPendingExIdx !== null ? 'border-violet-500/50' : 'border-border'} rounded-3xl p-3.5 space-y-2.5">
@@ -5254,16 +5273,26 @@ function renderLiveWorkoutView() {
           </button>
         </div>
 
-        <div class="flex items-center gap-1.5">
-          ${restPresets.map(p => `
-            <button type="button" onclick="startSportRestTimer(${p.sec}, true)"
-              class="flex-1 py-1.5 rounded-xl border text-[11px] font-semibold transition ${
-                autoRest.seconds === p.sec
-                  ? (isSuperset ? 'bg-violet-500/20 border-violet-500/45 text-violet-300' : 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300')
-                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'
-              }">${p.lbl}</button>
-          `).join('')}
-          ${sportRestEndMs || sportSupersetPendingExIdx !== null ? '<button type="button" onclick="stopSportRestTimer()" title="Timer zurücksetzen" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">✕</button>' : ''}
+        <!-- Pausenlänge in 30s-Schritten -->
+        <div class="flex items-stretch gap-2">
+          <button type="button" onclick="adjustSportRestSeconds(-30)" aria-label="Pause 30 Sekunden kürzer"
+            class="w-14 shrink-0 rounded-2xl bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-border text-2xl font-bold text-zinc-200 transition">−</button>
+          <div class="flex-1 flex flex-col items-center justify-center rounded-2xl bg-zinc-950 border border-border py-1.5">
+            <span class="text-[11px] text-zinc-500">${isSuperset ? 'Supersatz-Pause' : 'Satz-Pause'}</span>
+            <span class="text-xl font-bold tabular-nums ${isSuperset ? 'text-violet-300' : 'text-emerald-300'}">${fmtRestClock(autoRest.seconds)}</span>
+          </div>
+          <button type="button" onclick="adjustSportRestSeconds(30)" aria-label="Pause 30 Sekunden länger"
+            class="w-14 shrink-0 rounded-2xl bg-zinc-900 hover:bg-zinc-800 active:scale-95 border border-border text-2xl font-bold text-zinc-200 transition">+</button>
+        </div>
+
+        <!-- Prominenter Pause-Button: nach jedem Satz bzw. Supersatz drücken -->
+        <div class="flex items-stretch gap-2">
+          <button type="button" onclick="startSportRestTimer(${autoRest.seconds}, false)"
+            class="flex-1 py-4 rounded-2xl ${isSuperset ? 'bg-violet-500 hover:bg-violet-400 shadow-violet-500/25' : 'bg-emerald-500 hover:bg-emerald-400 shadow-emerald-500/25'} text-zinc-950 font-bold text-base shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2">
+            <span aria-hidden="true">⏱</span>
+            <span>${sportRestEndMs ? 'Pause neu starten' : (isSuperset ? 'Supersatz fertig · Pause' : 'Satz fertig · Pause')}</span>
+          </button>
+          ${sportRestEndMs || sportSupersetPendingExIdx !== null ? '<button type="button" onclick="stopSportRestTimer()" title="Timer zurücksetzen" aria-label="Pause abbrechen" class="w-14 shrink-0 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-base font-bold">✕</button>' : ''}
         </div>
       </section>
 
