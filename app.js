@@ -6520,12 +6520,11 @@ function renderDashboard() {
 
   const isViewingToday = state.selectedDate === getTodayStr();
   const dateSelectorHtml = `
-    <div class="flex items-center justify-between bg-card border border-border rounded-2xl px-3.5 py-2.5">
-      <button onclick="changeSelectedDate(-1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">←</button>
+    <div class="flex items-center justify-between bg-card border border-border rounded-2xl px-1.5 py-1.5">
+      <button onclick="changeSelectedDate(-1)" aria-label="Vorheriger Tag" class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-base text-zinc-200">←</button>
       <div class="text-center flex items-center gap-2">
         <div>
           <div class="text-sm font-semibold text-white">${formatDisplayDate(state.selectedDate)}</div>
-          <div class="text-[11px] text-zinc-400">${state.selectedDate}</div>
         </div>
         ${!isViewingToday ? `
           <button type="button" onclick="jumpToDashboardDate(getTodayStr())"
@@ -6534,7 +6533,7 @@ function renderDashboard() {
           </button>
         ` : ''}
       </div>
-      <button onclick="changeSelectedDate(1)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200">→</button>
+      <button onclick="changeSelectedDate(1)" aria-label="Nächster Tag" class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-base text-zinc-200">→</button>
     </div>
   `;
 
@@ -6548,7 +6547,7 @@ function renderDashboard() {
     const sym = val === true ? '✓' : (val === false ? '✕' : '·');
     return `
       <button onclick="toggleRoutine('${key}')"
-        class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1 ${cls}">
+        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${cls}">
         <span>${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `;
@@ -6576,10 +6575,10 @@ function renderDashboard() {
       : (alcStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
-    const alcSym = alcStatus === 'clean' ? '✕' : (alcStatus === 'consumed' ? '✓' : '·');
+    const alcSym = alcStatus === 'clean' ? '✓' : (alcStatus === 'consumed' ? '✕' : '·');
     quickBtns.push(`
       <button onclick="cycleBadHabitDay('alcohol', '${state.selectedDate}')"
-        class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1 ${alcCls}">
+        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${alcCls}">
         <span>🍷</span><span>Alkohol</span><span class="font-bold ml-0.5">${alcSym}</span>
       </button>
     `);
@@ -6592,10 +6591,10 @@ function renderDashboard() {
       : (nicStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
-    const nicSym = nicStatus === 'clean' ? '✕' : (nicStatus === 'consumed' ? '✓' : '·');
+    const nicSym = nicStatus === 'clean' ? '✓' : (nicStatus === 'consumed' ? '✕' : '·');
     quickBtns.push(`
       <button onclick="cycleCombinedNicotineDay('${state.selectedDate}')"
-        class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1 ${nicCls}">
+        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${nicCls}">
         <span>💨</span><span>Nikotin</span><span class="font-bold ml-0.5">${nicSym}</span>
       </button>
     `);
@@ -6607,15 +6606,15 @@ function renderDashboard() {
     let cls = 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800';
     let sym = '·';
     if (h.type === 'avoid') {
-      if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✕'; }
-      else if (val === 'consumed') { cls = 'bg-rose-500/25 border-rose-500/55 text-rose-300'; sym = '✓'; }
+      if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✓'; }
+      else if (val === 'consumed') { cls = 'bg-rose-500/25 border-rose-500/55 text-rose-300'; sym = '✕'; }
     } else {
       if (val === true) { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✓'; }
       else if (val === false) { cls = 'bg-rose-500/20 border-rose-500/50 text-rose-300'; sym = '✕'; }
     }
     quickBtns.push(`
       <button onclick="cycleCustomHabitDay('${h.id}', '${state.selectedDate}')"
-        class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1 ${cls}">
+        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${cls}">
         <span>${escapeHtmlAttr(h.icon)}</span><span>${escapeHtmlAttr(h.name)}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `);
@@ -13837,7 +13836,36 @@ function updateBackupReminderBadge() {
   } else if (dot) {
     dot.remove();
   }
+  // Hinweis auch am Profil-Icon zeigen, da das Backup im Menü versteckt ist
+  const menuDot = document.getElementById('headerMenuDot');
+  if (menuDot) menuDot.classList.toggle('hidden', !isDue);
 }
+
+// Header-Menü (Profil, Backup, Info, Theme, Sprache) hinter dem Profil-Icon
+function closeHeaderMenu() {
+  const menu = document.getElementById('headerMenu');
+  if (menu) menu.classList.add('hidden');
+  const btn = document.getElementById('headerProfileBtn');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function toggleHeaderMenu(event) {
+  if (event && event.stopPropagation) event.stopPropagation();
+  const menu = document.getElementById('headerMenu');
+  if (!menu) return;
+  const willOpen = menu.classList.contains('hidden');
+  menu.classList.toggle('hidden', !willOpen);
+  const btn = document.getElementById('headerProfileBtn');
+  if (btn) btn.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+}
+
+document.addEventListener('click', (e) => {
+  const menu = document.getElementById('headerMenu');
+  if (menu && !menu.classList.contains('hidden') && !menu.contains(e.target)) closeHeaderMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeHeaderMenu();
+});
 
 async function initStorageProtection() {
   if (navigator.storage && navigator.storage.persist) {
