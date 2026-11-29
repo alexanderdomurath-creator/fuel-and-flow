@@ -6328,8 +6328,10 @@ function openSectionInfoModal(key) {
     subtitle = 'Deine täglichen Habits direkt auf der Startseite';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
-        <div><span class="text-emerald-400 font-bold">✓ / Grün:</span> Erledigt (bzw. Clean bei Verzicht-Habits)</div>
-        <div><span class="text-rose-400 font-bold">✕ / Rot:</span> Nicht erledigt (bzw. konsumiert)</div>
+        <div><span class="text-emerald-400 font-bold">✓ / Grün:</span> Routine erledigt</div>
+        <div><span class="text-rose-400 font-bold">✕ / Rot:</span> Routine nicht erledigt</div>
+        <div><span class="text-emerald-400 font-bold">✕ / Grün</span> <span class="text-zinc-400">bei Verzicht-Habits (Alkohol, Nikotin …):</span> nicht konsumiert</div>
+        <div><span class="text-rose-400 font-bold">✓ / Rot</span> <span class="text-zinc-400">bei Verzicht-Habits:</span> konsumiert</div>
         <div><span class="text-zinc-400 font-bold">· / Grau:</span> Für diesen Tag noch offen</div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
@@ -6711,7 +6713,7 @@ function renderDashboard() {
       : (alcStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
-    const alcSym = alcStatus === 'clean' ? '✓' : (alcStatus === 'consumed' ? '✕' : '·');
+    const alcSym = alcStatus === 'clean' ? '✕' : (alcStatus === 'consumed' ? '✓' : '·');
     quickBtns.push(`
       <button onclick="cycleBadHabitDay('alcohol', '${state.selectedDate}')"
         class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${alcCls}">
@@ -6727,7 +6729,7 @@ function renderDashboard() {
       : (nicStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
-    const nicSym = nicStatus === 'clean' ? '✓' : (nicStatus === 'consumed' ? '✕' : '·');
+    const nicSym = nicStatus === 'clean' ? '✕' : (nicStatus === 'consumed' ? '✓' : '·');
     quickBtns.push(`
       <button onclick="cycleCombinedNicotineDay('${state.selectedDate}')"
         class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${nicCls}">
@@ -6742,8 +6744,8 @@ function renderDashboard() {
     let cls = 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800';
     let sym = '·';
     if (h.type === 'avoid') {
-      if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✓'; }
-      else if (val === 'consumed') { cls = 'bg-rose-500/25 border-rose-500/55 text-rose-300'; sym = '✕'; }
+      if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✕'; }
+      else if (val === 'consumed') { cls = 'bg-rose-500/25 border-rose-500/55 text-rose-300'; sym = '✓'; }
     } else {
       if (val === true) { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✓'; }
       else if (val === false) { cls = 'bg-rose-500/20 border-rose-500/50 text-rose-300'; sym = '✕'; }
