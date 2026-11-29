@@ -12269,6 +12269,17 @@ function fitdaysDriveGetLocal(key) {
   try { return (localStorage.getItem(key) || '').trim(); } catch (e) { return ''; }
 }
 
+// Entfernt unsichtbare/Fremdzeichen (Zero-Width, Leerzeichen, Zeilenumbrüche aus Copy&Paste)
+function fitdaysDriveCleanClientId(raw) {
+  // Zuerst ein eventuell mitkopiertes https:// samt Pfad entfernen, danach alle übrigen Fremdzeichen
+  const v = String(raw || '').trim().replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').replace(/[\/?#].*$/, '');
+  return v.replace(/[^A-Za-z0-9._-]/g, '');
+}
+
+function fitdaysDriveClientIdValid(id) {
+  return /^\d{6,}-[a-z0-9]+\.apps\.googleusercontent\.com$/i.test(id);
+}
+
 function fitdaysDriveParseFolderId(raw) {
   const v = String(raw || '').trim();
   if (!v) return '';
@@ -12346,7 +12357,7 @@ async function fitdaysDriveFetchLatest(token, folderId) {
 }
 
 async function importFitdaysFromDrive() {
-  const clientId = fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY);
+  const clientId = fitdaysDriveCleanClientId(fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY));
   const folderId = fitdaysDriveParseFolderId(fitdaysDriveGetLocal(FITDAYS_DRIVE_FOLDER_KEY));
   const statusEl = document.getElementById('fitdaysDriveStatus');
   const setStatus = (msg, isErr) => {
@@ -12359,6 +12370,11 @@ async function importFitdaysFromDrive() {
     setStatus('Bitte zuerst Client-ID und Drive-Ordner speichern.', true);
     return;
   }
+  if (!fitdaysDriveClientIdValid(clientId)) {
+    setStatus('Client-ID unvollständig oder fehlerhaft (' + clientId.length + ' Zeichen, Ende „…' + clientId.slice(-12) + '“). Erwartet: Zahlen-Kennung.apps.googleusercontent.com', true);
+    return;
+  }
+  setStatus('Client-ID geprüft (' + clientId.slice(0, 6) + '…' + clientId.slice(-12) + ')');
   try {
     setStatus('Verbinde mit Google …');
     await ensureGis();
@@ -12379,7 +12395,7 @@ async function importFitdaysFromDrive() {
 
 function saveFitdaysDriveSettings(event) {
   if (event) event.preventDefault();
-  const clientId = String(document.getElementById('fitdaysDriveClientInput')?.value || '').trim();
+  const clientId = fitdaysDriveCleanClientId(document.getElementById('fitdaysDriveClientInput')?.value);
   const folderRaw = String(document.getElementById('fitdaysDriveFolderInput')?.value || '').trim();
   const folderId = fitdaysDriveParseFolderId(folderRaw);
   if (folderRaw && !folderId) {
@@ -12418,7 +12434,7 @@ function openFitdaysDriveModal() {
       <form onsubmit="saveFitdaysDriveSettings(event)" class="space-y-3">
         <label class="block space-y-1">
           <span class="text-[11px] text-zinc-400">OAuth-Client-ID (Google Cloud Console, Web-Anwendung)</span>
-          <input id="fitdaysDriveClientInput" type="text" autocomplete="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY))}" placeholder="123456-abc.apps.googleusercontent.com"
+          <input id="fitdaysDriveClientInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY))}" placeholder="123456-abc.apps.googleusercontent.com"
             class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
         </label>
         <label class="block space-y-1">
@@ -17573,6 +17589,7 @@ const ES_EXACT = {
   'Leg Pulls': 'Leg pulls',
   'Scissors (Kurzhantel)': 'Tijeras (mancuerna)',
   'Hollow Ball Throws': 'Lanzamientos de balón en hollow',
+  'Client-ID unvollständig oder fehlerhaft': 'ID de cliente incompleto o incorrecto',
   // Sport / Pausenbalken / Legende (ergänzt)
   'Klimmzüge (Neutralgriff)': 'Dominadas (agarre neutro)',
   'Klimmzüge (False Grip)': 'Dominadas (false grip)',
@@ -17656,6 +17673,8 @@ const ES_WEEKDAY_MAP = {
 };
 
 const ES_PATTERNS = [
+  [/^Client-ID unvollständig oder fehlerhaft \((\d+) Zeichen, Ende „(.+)“\)\. Erwartet: Zahlen-Kennung\.apps\.googleusercontent\.com$/, 'ID de cliente incompleto o incorrecto ($1 caracteres, final «$2»). Esperado: número.apps.googleusercontent.com'],
+  [/^Client-ID geprüft \((.+)\)$/, 'ID de cliente comprobado ($1)'],
   [/^Importiere „(.+)“ …$/, 'Importando «$1» …'],
   [/^Drive-Abfrage fehlgeschlagen \((\d+)\)\. Ist die Drive API im Cloud-Projekt aktiviert\?$/, 'Consulta a Drive fallida ($1). ¿Está activada la API de Drive en el proyecto de Cloud?'],
   [/^Datei konnte nicht geladen werden \((\d+)\)\.$/, 'No se pudo cargar el archivo ($1).'],
