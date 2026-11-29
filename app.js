@@ -12247,7 +12247,7 @@ async function importFitdaysCsv(event) {
     const res = await importFitdaysBuffer(buf);
     closeModal();
     render();
-    alert(`✅ FitDays-Import abgeschlossen: ${res.addedCount} neu, ${res.updatedCount} aktualisiert (gesamt: ${res.total} Tage).`);
+    showFitdaysImportResult(res, file.name, false);
   } catch (err) {
     console.error('FitDays Import Fehler:', err);
     alert(err && err.message && !(err instanceof TypeError) ? err.message : 'Fehler beim Lesen der FitDays-Datei: ' + (err?.message || err));
@@ -12256,6 +12256,60 @@ async function importFitdaysCsv(event) {
   }
 }
 const importFitDaysCsv = importFitdaysCsv;
+
+// Erfolgs-Overlay nach dem FitDays-Import (Datei oder Drive)
+function closeFitdaysResult() {
+  const el = document.getElementById('fitdaysResultOverlay');
+  if (el) el.remove();
+}
+
+function showFitdaysImportResult(res, fileName, fromDrive) {
+  closeFitdaysResult();
+  const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+  const hist = state.weightHistory || [];
+  const latest = hist.length ? hist[hist.length - 1] : null;
+  const loc = appLang === 'es' ? 'es-ES' : 'de-DE';
+  const fmt = (n, d = 1) => Number(n).toLocaleString(loc, { minimumFractionDigits: d, maximumFractionDigits: d });
+  const stat = (value, label, tone) => `
+    <div class="rounded-2xl bg-zinc-950/70 border border-border px-2 py-2.5 text-center">
+      <div class="text-xl font-bold ${tone}">${value}</div>
+      <div class="text-[10px] uppercase tracking-wider text-zinc-400 mt-0.5">${label}</div>
+    </div>`;
+  let latestHtml = '';
+  if (latest && latest.weight != null) {
+    const dateTxt = new Date(latest.date + 'T12:00:00').toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' });
+    const fat = latest.bodyFat != null ? ` · ${fmt(latest.bodyFat)} % Körperfett` : '';
+    latestHtml = `
+      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5">
+        <div class="text-[10px] uppercase tracking-wider text-emerald-300/80 font-semibold">Neueste Messung</div>
+        <div class="text-sm text-white mt-0.5"><span class="font-semibold">${fmt(latest.weight)} kg</span>${fat}</div>
+        <div class="text-[11px] text-zinc-400">${dateTxt}</div>
+      </div>`;
+  }
+  const overlay = document.createElement('div');
+  overlay.id = 'fitdaysResultOverlay';
+  overlay.className = 'fixed inset-0 z-[10060] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+  overlay.onclick = (e) => { if (e.target === overlay) closeFitdaysResult(); };
+  overlay.innerHTML = `
+    <div class="w-full sm:max-w-sm bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl">
+      <div class="flex flex-col items-center text-center gap-2">
+        <div class="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-2xl text-emerald-300">✓</div>
+        <div>
+          <h3 class="text-base font-semibold text-white">Import abgeschlossen</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5 break-all">${fromDrive ? '☁ Google Drive' : '📂 Datei'} · ${esc(fileName || 'FitDays')}</p>
+        </div>
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        ${stat(res.addedCount, 'Neu', 'text-emerald-300')}
+        ${stat(res.updatedCount, 'Aktualisiert', 'text-sky-300')}
+        ${stat(res.total, 'Tage gesamt', 'text-white')}
+      </div>
+      ${latestHtml}
+      <button type="button" onclick="closeFitdaysResult()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-semibold transition">Fertig</button>
+    </div>`;
+  document.body.appendChild(overlay);
+  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
+}
 
 // ---------- FitDays-Import aus Google Drive ----------
 // Client-ID und Ordner liegen nur lokal auf dem Gerät (localStorage), nicht im State/Sync und nicht im Repo.
@@ -12386,7 +12440,7 @@ async function importFitdaysFromDrive() {
     closeFitdaysDriveModal();
     closeModal();
     render();
-    alert(`✅ FitDays-Import aus Drive („${file.name}“): ${res.addedCount} neu, ${res.updatedCount} aktualisiert (gesamt: ${res.total} Tage).`);
+    showFitdaysImportResult(res, file.name, true);
   } catch (err) {
     console.error('FitDays Drive Import Fehler:', err);
     setStatus(err?.message || String(err), true);
@@ -17590,6 +17644,10 @@ const ES_EXACT = {
   'Scissors (Kurzhantel)': 'Tijeras (mancuerna)',
   'Hollow Ball Throws': 'Lanzamientos de balón en hollow',
   'Client-ID unvollständig oder fehlerhaft': 'ID de cliente incompleto o incorrecto',
+  'Import abgeschlossen': 'Importación completada',
+  'Neueste Messung': 'Última medición',
+  'Aktualisiert': 'Actualizados',
+  'Tage gesamt': 'Días en total',
   // Sport / Pausenbalken / Legende (ergänzt)
   'Klimmzüge (Neutralgriff)': 'Dominadas (agarre neutro)',
   'Klimmzüge (False Grip)': 'Dominadas (false grip)',
@@ -17673,6 +17731,8 @@ const ES_WEEKDAY_MAP = {
 };
 
 const ES_PATTERNS = [
+  [/^(.+) % Körperfett$/, '$1 % grasa corporal'],
+  [/^· (.+) % Körperfett$/, '· $1 % grasa corporal'],
   [/^Client-ID unvollständig oder fehlerhaft \((\d+) Zeichen, Ende „(.+)“\)\. Erwartet: Zahlen-Kennung\.apps\.googleusercontent\.com$/, 'ID de cliente incompleto o incorrecto ($1 caracteres, final «$2»). Esperado: número.apps.googleusercontent.com'],
   [/^Client-ID geprüft \((.+)\)$/, 'ID de cliente comprobado ($1)'],
   [/^Importiere „(.+)“ …$/, 'Importando «$1» …'],
