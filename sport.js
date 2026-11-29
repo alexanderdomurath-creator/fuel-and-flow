@@ -1517,6 +1517,7 @@ function shiftRunningRest(deltaMs) {
   if (sportRestTimeout) clearTimeout(sportRestTimeout);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, newEnd - now + 60);
   if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound((newEnd - now) / 1000);
+  showRestOngoingNotification();
   updateSportRestTimerDom();
 }
 
@@ -1566,7 +1567,7 @@ function startSportRestTimer(seconds) {
   if (typeof primeRestAlarmAudio === 'function') primeRestAlarmAudio();
   if (typeof dismissRestAlarm === 'function') dismissRestAlarm();
   if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound(secs);
-  startRestMediaSession();
+  showRestOngoingNotification();
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, secs * 1000 + 60);
@@ -1583,7 +1584,7 @@ function stopSportRestTimer() {
     sportRestTimeout = null;
   }
   if (typeof cancelRestAlarmSound === 'function') cancelRestAlarmSound();
-  stopRestMediaSession();
+  closeRestOngoingNotification();
   updateSportRestTimerDom();
 }
 
@@ -1592,7 +1593,7 @@ function finishSportRestTimer() {
   sportRestEndMs = 0;
   if (sportRestInterval) { clearInterval(sportRestInterval); sportRestInterval = null; }
   if (sportRestTimeout) { clearTimeout(sportRestTimeout); sportRestTimeout = null; }
-  stopRestMediaSession();
+  closeRestOngoingNotification();
   updateRestBar();
   const el = document.getElementById('sport-rest-display');
   if (el) {
@@ -1631,82 +1632,57 @@ function updateRestBar() {
   if (f) f.style.width = Math.max(0, Math.min(100, (leftMs / total) * 100)).toFixed(1) + '%';
 }
 
-// ---------- SPERRBILDSCHIRM / STATUSLEISTE (Media Session) ----------
-// Android/Chrome zeigt eine Medien-Benachrichtigung nur, solange ein Audio-Element läuft.
-// Ein praktisch unhörbares Dauer-Audio liefert die Bühne; Titel + Positionsbalken zeigen die Pause.
-let restMediaAudio = null;
-let restMediaLastSec = -1;
-
-function buildRestMediaWavUrl() {
-  const rate = 8000, secs = 10, n = rate * secs;
-  const buf = new ArrayBuffer(44 + n);
-  const v = new DataView(buf);
-  const str = (o, x) => { for (let i = 0; i < x.length; i++) v.setUint8(o + i, x.charCodeAt(i)); };
-  str(0, 'RIFF'); v.setUint32(4, 36 + n, true); str(8, 'WAVE'); str(12, 'fmt ');
-  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
-  v.setUint32(24, rate, true); v.setUint32(28, rate, true); v.setUint16(32, 1, true); v.setUint16(34, 8, true);
-  str(36, 'data'); v.setUint32(40, n, true);
-  const u8 = new Uint8Array(buf, 44);
-  for (let i = 0; i < n; i++) u8[i] = 128 + (i % 2); // ±1 LSB: nicht hörbar, aber kein digitaler Nullpegel
-  let bin = '';
-  const bytes = new Uint8Array(buf);
-  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-  return 'data:audio/wav;base64,' + btoa(bin);
+// ---------- SPERRBILDSCHIRM / STATUSLEISTE (laufende Benachrichtigung) ----------
+// Wie die Timer-App: eine stille, dauerhafte Benachrichtigung, solange die Pause läuft.
+// Kein Audio -> Spotify & Co. laufen ungestört weiter. Webseiten können keinen Live-Countdown
+// in der Benachrichtigung anzeigen, deshalb steht das Pausenende als Uhrzeit darin.
+function restNotifSupported() {
+  return typeof Notification !== 'undefined' && 'serviceWorker' in navigator;
 }
 
-function startRestMediaSession() {
+async function showRestOngoingNotification() {
   try {
-    if (!('mediaSession' in navigator)) return;
-    if (!restMediaAudio) {
-      restMediaAudio = new Audio(buildRestMediaWavUrl());
-      restMediaAudio.loop = true;
-      restMediaAudio.volume = 0.01;
+    if (!restNotifSupported() || !sportRestEndMs) return;
+    if (Notification.permission === 'default') {
+      try { await Notification.requestPermission(); } catch (e) {}
     }
-    restMediaLastSec = -1;
-    const p = restMediaAudio.play();
-    if (p && typeof p.catch === 'function') p.catch(() => {});
-    const ms = navigator.mediaSession;
-    const icon = [{ src: './icon-192.png', sizes: '192x192', type: 'image/png' }, { src: './icon-512.png', sizes: '512x512', type: 'image/png' }];
-    ms.metadata = new MediaMetadata({ title: 'Pause', artist: 'Fuel & Flow', album: 'Satzpause', artwork: icon });
-    ms.playbackState = 'playing';
-    const safe = (name, fn) => { try { ms.setActionHandler(name, fn); } catch (e) {} };
-    safe('play', () => { try { restMediaAudio.play(); } catch (e) {} });
-    safe('pause', () => { stopSportRestTimer(); render(); });
-    safe('stop', () => { stopSportRestTimer(); render(); });
-    safe('nexttrack', () => shiftRunningRest(30000));
-    safe('previoustrack', () => shiftRunningRest(-30000));
-  } catch (e) {}
-}
-
-function updateRestMediaSession() {
-  try {
-    if (!('mediaSession' in navigator) || !sportRestEndMs) return;
-    const rem = Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000));
-    if (rem === restMediaLastSec) return;
-    restMediaLastSec = rem;
-    const ms = navigator.mediaSession;
-    ms.metadata = new MediaMetadata({
-      title: 'Pause ' + fmtRestBarClock(rem),
-      artist: 'Fuel & Flow',
-      album: getNextOpenSetHint() || 'Satzpause',
-      artwork: [{ src: './icon-192.png', sizes: '192x192', type: 'image/png' }, { src: './icon-512.png', sizes: '512x512', type: 'image/png' }]
+    if (Notification.permission !== 'granted' || !sportRestEndMs) return;
+    const reg = await navigator.serviceWorker.ready;
+    const endClock = new Date(sportRestEndMs).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+    const mins = Math.max(1, Math.round(Math.max(0, sportRestEndMs - Date.now()) / 60000));
+    const hint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
+    await reg.showNotification('⏱ Pause läuft', {
+      body: 'Ende um ' + endClock + ' Uhr (ca. ' + mins + ' Min.)' + (hint ? '\nDanach: ' + hint : ''),
+      tag: 'ff-rest-ongoing',
+      icon: './icon-192.png',
+      badge: './icon-192.png',
+      silent: true,
+      requireInteraction: true,
+      renotify: false,
+      timestamp: sportRestEndMs,
+      actions: [{ action: 'skip', title: 'Überspringen' }],
+      data: { kind: 'rest' }
     });
-    const total = Math.max(1, (sportRestTotalMs || 1000) / 1000);
-    if (typeof ms.setPositionState === 'function') {
-      ms.setPositionState({ duration: total, playbackRate: 1, position: Math.max(0, Math.min(total, total - rem)) });
-    }
   } catch (e) {}
 }
 
-function stopRestMediaSession() {
+async function closeRestOngoingNotification() {
   try {
-    if (restMediaAudio) { restMediaAudio.pause(); restMediaAudio.currentTime = 0; }
-    if ('mediaSession' in navigator) {
-      navigator.mediaSession.playbackState = 'none';
-      navigator.mediaSession.metadata = null;
-      ['play', 'pause', 'stop', 'nexttrack', 'previoustrack'].forEach(n => { try { navigator.mediaSession.setActionHandler(n, null); } catch (e) {} });
-    }
+    if (!restNotifSupported()) return;
+    const reg = await navigator.serviceWorker.ready;
+    const list = await reg.getNotifications({ tag: 'ff-rest-ongoing' });
+    list.forEach(n => n.close());
   } catch (e) {}
+}
+
+// Klick auf "Überspringen" in der Benachrichtigung (vom Service Worker weitergereicht)
+if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+  navigator.serviceWorker.addEventListener('message', (ev) => {
+    if (ev && ev.data && ev.data.type === 'ff-rest-skip' && sportRestEndMs) {
+      stopSportRestTimer();
+      render();
+    }
+  });
 }
 
 function updateSportRestTimerDom() {
@@ -1715,7 +1691,6 @@ function updateSportRestTimerDom() {
     return;
   }
   updateRestBar();
-  updateRestMediaSession();
   const el = document.getElementById('sport-rest-display');
   if (!el) return;
   if (!sportRestEndMs) {
@@ -4877,6 +4852,11 @@ function sportInlineFocus(el) {
 
 // Einklappbare Vorschläge (pro Übung, standardmäßig eingeklappt)
 let sportOpenSuggestions = new Set();
+let sportLegendOpen = false;
+function sportToggleLegend() {
+  sportLegendOpen = !sportLegendOpen;
+  render();
+}
 function sportToggleSuggestion(name) {
   const key = String(name || '').toLowerCase();
   if (sportOpenSuggestions.has(key)) sportOpenSuggestions.delete(key); else sportOpenSuggestions.add(key);
@@ -5424,8 +5404,10 @@ function renderLiveWorkoutView() {
               <span>Gewicht (kg)</span>
               <span>${timed ? 'Zeit (s)' : 'Wdh.'}</span>
               <span class="text-center">✓</span>
-              <span></span>
+              <button type="button" onclick="sportToggleLegend()" aria-expanded="${sportLegendOpen ? 'true' : 'false'}" aria-label="Erklärung zu W und D" title="Was bedeuten W und D?"
+                class="w-5 h-5 mx-auto rounded-full border text-[10px] font-bold leading-none flex items-center justify-center transition ${sportLegendOpen ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'border-zinc-600 text-zinc-400 hover:text-zinc-200'}">i</button>
             </div>
+            ${sportLegendOpen ? '<div class="text-[10px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 leading-snug"><span class="font-semibold text-sky-300">W</span> = Warm-up (Aufwärmsatz) · <span class="font-semibold text-amber-300">D</span> = Drop-Set (Gewicht senken, direkt weiterführen). Tippe auf die Satznummer, um zwischen Normal → W → D zu wechseln.</div>' : ''}
 
             ${ex.sets.map((s, j) => {
               const badgeLbl = s.t === 'w' ? 'W' : (s.t === 'd' ? 'D' : String(j + 1));
@@ -5450,13 +5432,13 @@ function renderLiveWorkoutView() {
                     class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
                   <div class="relative min-w-0">
                     <input type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
-                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)"
+                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)" onchange="sportInlineSetField(${i}, ${j}, 'kg', this)" onblur="sportInlineSetField(${i}, ${j}, 'kg', this)"
                       class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 pr-5 ${kgIsHint ? 'text-zinc-300' : 'text-white'}" />
                     <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">kg</span>
                   </div>
                   <div class="relative min-w-0">
                     <input type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
-                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)"
+                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onchange="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onblur="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)"
                       class="h-10 min-w-0 w-full px-1 rounded-xl bg-zinc-950 border ${setPr ? 'border-amber-400/50' : 'border-border'} focus:border-emerald-500 focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 ${timed ? 'pr-4' : 'pr-8'} ${secondIsHint ? 'text-zinc-300' : 'text-white'}" />
                     <span class="pointer-events-none absolute right-1.5 top-1/2 -translate-y-1/2 text-[9px] text-zinc-500">${timed ? 's' : 'Wdh.'}</span>
                   </div>
@@ -5481,7 +5463,6 @@ function renderLiveWorkoutView() {
               </div>`;
             }).join('')}
 
-            ${i === 0 ? '<div class="text-[10px] text-zinc-500 px-1 leading-snug"><span class="font-semibold text-sky-300">W</span> = Warm-up (Aufwärmsatz) · <span class="font-semibold text-amber-300">D</span> = Drop-Set (Gewicht senken, direkt weiter) · Tipp auf die Satznummer wechselt den Typ</div>' : ''}
             <button type="button" onclick="sportAddSet(${i})"
               class="w-full py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-dashed border-border text-zinc-300 hover:text-emerald-400 flex items-center justify-center gap-1 text-xs font-medium transition">${ICON_PLUS} Satz hinzufügen</button>
           </section>`;

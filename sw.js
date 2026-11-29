@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261129-77';
+const SHELL_CACHE = 'fuel-flow-shell-v20261129-78';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -88,5 +88,23 @@ self.addEventListener('fetch', (event) => {
           return Response.error();
         })
       )
+  );
+});
+
+// Klick auf die Pausen-Benachrichtigung: App öffnen bzw. Pause überspringen
+self.addEventListener('notificationclick', (event) => {
+  const n = event.notification;
+  const isRest = n && n.data && n.data.kind === 'rest';
+  n.close();
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
+      if (isRest && event.action === 'skip') {
+        list.forEach((c) => c.postMessage({ type: 'ff-rest-skip' }));
+        return;
+      }
+      const c = list.find((x) => 'focus' in x);
+      if (c) return c.focus();
+      return self.clients.openWindow('./');
+    })
   );
 });

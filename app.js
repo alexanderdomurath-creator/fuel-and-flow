@@ -296,20 +296,13 @@ function primeRestAlarmAudio() {
     // HTML-Audio ebenfalls im Tap freischalten (lautlos starten und sofort stoppen)
     const el = getRestAlarmAudioEl();
     if (el && el.paused) {
-      el.volume = 0;
+      el.muted = true;
       const p = el.play();
-      const stop = () => { try { el.pause(); el.currentTime = 0; el.volume = 1; } catch (e) {} };
+      const stop = () => { try { el.pause(); el.currentTime = 0; el.muted = false; } catch (e) {} };
       if (p && typeof p.then === 'function') p.then(stop).catch(() => {}); else stop();
     }
   } catch (e) {}
 }
-
-// Jeder Tap/Tastendruck hält die Audio-Freischaltung aktuell (Chrome kann den Context später wieder suspendieren).
-['pointerdown', 'touchend', 'click', 'keydown'].forEach(evt => {
-  document.addEventListener(evt, () => {
-    if (!restAlarmCtx || restAlarmCtx.state !== 'running') primeRestAlarmAudio();
-  }, { passive: true });
-});
 
 function startRestAlarmKeepAlive(ac) {
   stopRestAlarmKeepAlive();
@@ -337,6 +330,7 @@ function playRestAlarmFallback() {
   try {
     const el = getRestAlarmAudioEl();
     if (!el) return;
+    el.muted = false;
     el.volume = 1;
     el.currentTime = 0;
     const p = el.play();
@@ -370,7 +364,6 @@ function scheduleRestAlarmSound(delaySec) {
       restAlarmScheduledEndMs = endMs;
       return;
     }
-    startRestAlarmKeepAlive(ac);
     const master = ac.createGain();
     master.gain.value = 1;
     master.connect(ac.destination);
