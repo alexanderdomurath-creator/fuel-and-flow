@@ -8762,10 +8762,16 @@ function renderSnacksSection() {
       </div>
 
       <div class="grid grid-cols-2 gap-2">
-        <button type="button" onclick="openAiMealModal()"
-          class="px-3 py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
-          ${uiIcon('sparkles')}<span class="truncate">Foto per KI</span>
-        </button>
+        <div class="flex gap-1.5 min-w-0">
+          <button type="button" onclick="openAiMealModal('camera')" aria-label="Essen fotografieren und per KI analysieren"
+            class="flex-1 min-w-0 px-3 py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('camera')}<span class="truncate">Foto per KI</span>
+          </button>
+          <button type="button" onclick="openAiMealModal('gallery')" title="Foto aus Galerie wählen" aria-label="Foto aus Galerie per KI analysieren"
+            class="w-11 shrink-0 flex items-center justify-center rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 transition">
+            ${uiIcon('image', 'w-4 h-4')}
+          </button>
+        </div>
         <button type="button" onclick="openBarcodeModal('snack')"
           class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center justify-center gap-1.5 transition">
           ${uiIcon('barcode')}<span class="truncate">Barcode</span>
@@ -14175,7 +14181,9 @@ function cancelAiMealAnalysis(silent = false) {
   }
 }
 
-function openAiMealModal() {
+let aiAutoAnalyzeAfterPhoto = false;
+
+function openAiMealModal(source) {
   let modal = document.getElementById('aiMealModal');
   if (!modal) {
     modal = document.createElement('div');
@@ -14258,6 +14266,18 @@ function openAiMealModal() {
   document.getElementById('aiMealHintInput').value = '';
   document.getElementById('aiMealPreview').innerHTML = '';
   modal.style.display = 'flex';
+
+  // Schnellstart aus der Schnellerfassung: Kamera bzw. Galerie sofort öffnen.
+  // Der Klick läuft synchron im Tap-Handler, damit der Browser den Datei-Dialog erlaubt.
+  aiAutoAnalyzeAfterPhoto = false;
+  if ((source === 'camera' || source === 'gallery') && savedKey) {
+    const pickerId = source === 'camera' ? 'aiCameraInput' : 'aiPhotoInput';
+    const picker = document.getElementById(pickerId);
+    if (picker) {
+      aiAutoAnalyzeAfterPhoto = true;
+      picker.click();
+    }
+  }
 }
 
 function closeAiMealModal() {
@@ -14395,6 +14415,10 @@ function handleAiPhotoSelect(event) {
         photoStatus.style.display = 'block';
         photoStatus.style.color = '#4ade80';
         photoStatus.textContent = `✓ Foto bereit (${approxKb} KB)`;
+      }
+      if (aiAutoAnalyzeAfterPhoto) {
+        aiAutoAnalyzeAfterPhoto = false;
+        analyzeMealWithGemini();
       }
     } catch (err) {
       if (seq !== aiImagePrepSeq) return;
@@ -16000,6 +16024,7 @@ const ES_EXACT = {
   'Schnellerfassung': 'Captura rápida',
   'Info zu Schnellerfassung': 'Info sobre Captura rápida',
   'Foto per KI': 'Foto con IA',
+  'Foto aus Galerie wählen': 'Elegir foto de la galería',
   'Scan': 'Escanear',
   'KI': 'IA',
   '✓ Eintrag speichern': '✓ Guardar entrada',
