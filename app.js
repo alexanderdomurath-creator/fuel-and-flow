@@ -7047,7 +7047,7 @@ function scrollToEntitySection(sectionId, barId) {
   }
 }
 
-function bindFioriAnchorScrollSpy(barId, sectionIds) {
+function bindRecipeAnchorScrollSpy(barId, sectionIds) {
   if (fioriScrollSpyCleanup) {
     fioriScrollSpyCleanup();
     fioriScrollSpyCleanup = null;
@@ -7095,7 +7095,7 @@ function renderFioriAnchorBar(barId, sections) {
   if (!valid.length) return '';
   const ids = valid.map(s => s.id);
   const { headerH } = getFioriStickyMetrics(barId);
-  setTimeout(() => bindFioriAnchorScrollSpy(barId, ids), 20);
+  setTimeout(() => bindRecipeAnchorScrollSpy(barId, ids), 20);
   return `
     <div id="${barId}" role="tablist" aria-label="Abschnitts-Navigation" style="top:${headerH}px"
       class="sticky z-20 -mx-4 px-4 bg-bg/95 backdrop-blur-md border-b border-border shadow-sm flex items-center gap-1 overflow-x-auto">
