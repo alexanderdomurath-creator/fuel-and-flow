@@ -1378,29 +1378,36 @@ function lastSetsFor(name, excludeId) {
 // - sonst gleiches Gewicht, +1 Wdh. beim schwächsten Satz
 const OVERLOAD_REP_CEILING = 10;
 const OVERLOAD_REP_RESET = 8;
+const OVERLOAD_BW_REP_CEILING = 12;
 
 function getOverloadSuggestion(name, excludeId) {
   const prev = lastSetsFor(name, excludeId);
   if (!prev || prev.timed) return null;
-  const work = prev.sets.filter(s => s.t !== 'w' && s.t !== 'd' && Number(s.kg) > 0 && Number(s.reps) > 0);
+  // Körpergewichts-Übungen (kg leer/0) zählen mit; dort liegt die Schwelle höher
+  const work = prev.sets.filter(s => s.t !== 'w' && s.t !== 'd' && Number(s.reps) > 0);
   if (!work.length) return null;
-  const topKg = Math.max(...work.map(s => Number(s.kg)));
-  const atTop = work.filter(s => Number(s.kg) === topKg);
+  const topKg = Math.max(...work.map(s => Number(s.kg) || 0));
+  const atTop = work.filter(s => (Number(s.kg) || 0) === topKg);
   const minReps = Math.min(...atTop.map(s => Number(s.reps)));
-  const step = prev.category === 'Legs' || prev.category === 'Back' ? 5 : 2.5;
-  if (minReps >= OVERLOAD_REP_CEILING) {
-    return { kind: 'weight', kg: topKg + step, reps: OVERLOAD_REP_RESET, sets: atTop.length };
+  const ceiling = topKg > 0 ? OVERLOAD_REP_CEILING : OVERLOAD_BW_REP_CEILING;
+  const step = topKg === 0 ? 2.5 : (prev.category === 'Legs' || prev.category === 'Back' ? 5 : 2.5);
+  if (minReps >= ceiling) {
+    return { kind: 'weight', kg: topKg + step, reps: OVERLOAD_REP_RESET, sets: atTop.length, bw: topKg === 0 };
   }
-  return { kind: 'reps', kg: topKg, reps: minReps + 1, sets: atTop.length };
+  return { kind: 'reps', kg: topKg, reps: minReps + 1, sets: atTop.length, bw: topKg === 0 };
 }
 
 function overloadSuggestionHtml(name, excludeId) {
   const sg = getOverloadSuggestion(name, excludeId);
   if (!sg) return '';
   const es = typeof appLang !== 'undefined' && appLang === 'es';
-  const target = `${fmtNum(sg.kg, 1)} kg × ${sg.reps}`;
+  const target = sg.kg > 0
+    ? `${fmtNum(sg.kg, 1)} kg × ${sg.reps}`
+    : `BW × ${sg.reps}`;
   const label = sg.kind === 'weight'
-    ? (es ? 'Sugerencia: subir peso' : 'Vorschlag: Gewicht steigern')
+    ? (sg.bw
+      ? (es ? 'Sugerencia: añadir peso extra' : 'Vorschlag: Zusatzgewicht probieren')
+      : (es ? 'Sugerencia: subir peso' : 'Vorschlag: Gewicht steigern'))
     : (es ? 'Sugerencia: +1 repetición' : 'Vorschlag: +1 Wdh.');
   return `<div class="text-[11px] text-emerald-300 bg-emerald-500/10 border border-emerald-500/25 rounded-xl px-2.5 py-1.5">💡 ${label}: <strong>${sg.sets}× ${target}</strong></div>`;
 }
