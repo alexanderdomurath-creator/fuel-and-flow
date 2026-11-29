@@ -7046,6 +7046,7 @@ function renderDashboard() {
             FitDays CSV
             <input type="file" accept=".csv,.xls,.xlsx" onchange="importFitdaysCsv(event)" class="hidden" />
           </label>
+          <button onclick="openFitdaysDriveModal()" title="FitDays-Datei aus Google Drive importieren" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">☁ Drive</button>
           <button onclick="openBulkWeightModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">
             30T-Pflege
           </button>
@@ -12155,104 +12156,288 @@ function ensureXlsx() {
   return xlsxLoadPromise;
 }
 
+// Liest eine FitDays-Datei (CSV/XLS/XLSX als ArrayBuffer), merged sie in state.weightHistory
+// und gibt { addedCount, updatedCount, total } zurück. Wirft Error mit Klartext bei leeren Dateien.
+async function importFitdaysBuffer(buf) {
+  if (!(await ensureXlsx())) {
+    throw new Error('Excel-Parser konnte nicht geladen werden – bitte Internetverbindung prüfen und erneut versuchen.');
+  }
+  const workbook = XLSX.read(buf, { type: 'array' });
+  const sheet = workbook.Sheets[workbook.SheetNames[0]];
+  const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+
+  if (!rows.length) {
+    throw new Error('Keine Daten in der FitDays-Datei gefunden.');
+  }
+
+  const readMetricVal = (row, cols, decimals) => {
+    for (const col of cols) {
+      if (row[col] !== undefined && row[col] !== '') {
+        const parsed = parseFitdaysNum(row[col]);
+        if (parsed !== null && !Number.isNaN(parsed)) {
+          const factor = Math.pow(10, decimals);
+          return Math.round(parsed * factor) / factor;
+        }
+      }
+    }
+    return null;
+  };
+
+  // Pro Datum nach Uhrzeit sortieren: früheste Messung des Tages (nüchtern) gewinnt
+  const byDate = {};
+  rows.forEach(r => {
+    const dt = parseFitdaysDateTime(r['Date'] || r['Datum']);
+    const weight = parseFitdaysNum(r['Weight'] || r['Gewicht']);
+    if (!dt || !weight || weight <= 0) return;
+
+    const existing = byDate[dt.dateStr];
+    if (!existing || dt.timeStr < existing.timeStr) {
+      const entry = {
+        date: dt.dateStr,
+        timeStr: dt.timeStr
+      };
+      FITDAYS_METRICS.forEach(m => {
+        entry[m.key] = readMetricVal(r, m.cols, m.decimals);
+      });
+      byDate[dt.dateStr] = entry;
+    }
+  });
+
+  const importedDates = Object.keys(byDate);
+  if (!importedDates.length) {
+    throw new Error('Keine gültigen Gewichtseinträge erkannt.');
+  }
+
+  const mergedMap = {};
+  (state.weightHistory || []).forEach(entry => {
+    mergedMap[entry.date] = entry;
+  });
+
+  let addedCount = 0;
+  let updatedCount = 0;
+
+  importedDates.forEach(d => {
+    const next = byDate[d];
+    if (mergedMap[d]) updatedCount++;
+    else addedCount++;
+
+    // FitDays-Import überschreibt bestehende (z. B. manuelle) Einträge dieses Datums vollständig
+    const authoritativeEntry = {
+      date: d,
+      timeStr: next.timeStr || '08:00',
+      source: 'fitdays'
+    };
+    FITDAYS_METRICS.forEach(m => {
+      authoritativeEntry[m.key] = (next[m.key] !== null && next[m.key] !== undefined) ? next[m.key] : null;
+    });
+    mergedMap[d] = authoritativeEntry;
+  });
+
+  state.weightHistory = Object.values(mergedMap).sort((a, b) => a.date.localeCompare(b.date));
+  saveState();
+  return { addedCount, updatedCount, total: state.weightHistory.length };
+}
+
 async function importFitdaysCsv(event) {
   const file = event?.target?.files?.[0];
   if (!file) return;
 
   try {
-    if (!(await ensureXlsx())) {
-      alert('Excel-Parser konnte nicht geladen werden – bitte Internetverbindung prüfen und erneut versuchen.');
-      if (event?.target) event.target.value = '';
-      return;
-    }
-
     const buf = await file.arrayBuffer();
-    const workbook = XLSX.read(buf, { type: 'array' });
-    const sheet = workbook.Sheets[workbook.SheetNames[0]];
-    const rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
-
-    if (!rows.length) {
-      alert('Keine Daten in der FitDays-Datei gefunden.');
-      return;
-    }
-
-    const readMetricVal = (row, cols, decimals) => {
-      for (const col of cols) {
-        if (row[col] !== undefined && row[col] !== '') {
-          const parsed = parseFitdaysNum(row[col]);
-          if (parsed !== null && !Number.isNaN(parsed)) {
-            const factor = Math.pow(10, decimals);
-            return Math.round(parsed * factor) / factor;
-          }
-        }
-      }
-      return null;
-    };
-
-    // Pro Datum nach Uhrzeit sortieren: früheste Messung des Tages (nüchtern) gewinnt
-    const byDate = {};
-    rows.forEach(r => {
-      const dt = parseFitdaysDateTime(r['Date'] || r['Datum']);
-      const weight = parseFitdaysNum(r['Weight'] || r['Gewicht']);
-      if (!dt || !weight || weight <= 0) return;
-
-      const existing = byDate[dt.dateStr];
-      if (!existing || dt.timeStr < existing.timeStr) {
-        const entry = {
-          date: dt.dateStr,
-          timeStr: dt.timeStr
-        };
-        FITDAYS_METRICS.forEach(m => {
-          entry[m.key] = readMetricVal(r, m.cols, m.decimals);
-        });
-        byDate[dt.dateStr] = entry;
-      }
-    });
-
-    const importedDates = Object.keys(byDate);
-    if (!importedDates.length) {
-      alert('Keine gültigen Gewichtseinträge erkannt.');
-      return;
-    }
-
-    const mergedMap = {};
-    (state.weightHistory || []).forEach(entry => {
-      mergedMap[entry.date] = entry;
-    });
-
-    let addedCount = 0;
-    let updatedCount = 0;
-
-    importedDates.forEach(d => {
-      const next = byDate[d];
-      if (mergedMap[d]) updatedCount++;
-      else addedCount++;
-
-      // FitDays-CSV überschreibt bestehende (z. B. manuelle) Einträge dieses Datums vollständig
-      const authoritativeEntry = {
-        date: d,
-        timeStr: next.timeStr || '08:00',
-        source: 'fitdays'
-      };
-      FITDAYS_METRICS.forEach(m => {
-        authoritativeEntry[m.key] = (next[m.key] !== null && next[m.key] !== undefined) ? next[m.key] : null;
-      });
-      mergedMap[d] = authoritativeEntry;
-    });
-
-    state.weightHistory = Object.values(mergedMap).sort((a, b) => a.date.localeCompare(b.date));
-    saveState();
+    const res = await importFitdaysBuffer(buf);
     closeModal();
     render();
-    alert(`✅ FitDays-Import abgeschlossen: ${addedCount} neu, ${updatedCount} aktualisiert (gesamt: ${state.weightHistory.length} Tage).`);
+    alert(`✅ FitDays-Import abgeschlossen: ${res.addedCount} neu, ${res.updatedCount} aktualisiert (gesamt: ${res.total} Tage).`);
   } catch (err) {
     console.error('FitDays Import Fehler:', err);
-    alert('Fehler beim Lesen der FitDays-Datei: ' + (err.message || err));
+    alert(err && err.message && !(err instanceof TypeError) ? err.message : 'Fehler beim Lesen der FitDays-Datei: ' + (err?.message || err));
   } finally {
     if (event?.target) event.target.value = '';
   }
 }
 const importFitDaysCsv = importFitdaysCsv;
+
+// ---------- FitDays-Import aus Google Drive ----------
+// Client-ID und Ordner liegen nur lokal auf dem Gerät (localStorage), nicht im State/Sync und nicht im Repo.
+const FITDAYS_DRIVE_CLIENT_KEY = 'fuel_and_flow_gdrive_client_id';
+const FITDAYS_DRIVE_FOLDER_KEY = 'fuel_and_flow_gdrive_folder';
+const FITDAYS_DRIVE_SCOPE = 'https://www.googleapis.com/auth/drive.readonly';
+let gisLoadPromise = null;
+let fitdaysDriveToken = null; // { token, exp }
+
+function fitdaysDriveGetLocal(key) {
+  try { return (localStorage.getItem(key) || '').trim(); } catch (e) { return ''; }
+}
+
+function fitdaysDriveParseFolderId(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  const m = v.match(/\/folders\/([\w-]+)/) || v.match(/[?&]id=([\w-]+)/);
+  if (m) return m[1];
+  return /^[\w-]{10,}$/.test(v) ? v : '';
+}
+
+function ensureGis() {
+  if (typeof google !== 'undefined' && google.accounts?.oauth2) return Promise.resolve(true);
+  if (!gisLoadPromise) {
+    gisLoadPromise = new Promise(resolve => {
+      const s = document.createElement('script');
+      s.src = 'https://accounts.google.com/gsi/client';
+      s.async = true;
+      s.onload = () => resolve(typeof google !== 'undefined' && !!google.accounts?.oauth2);
+      s.onerror = () => { gisLoadPromise = null; s.remove(); resolve(false); };
+      document.head.appendChild(s);
+    });
+  }
+  return gisLoadPromise;
+}
+
+function fitdaysDriveRequestToken(clientId) {
+  if (fitdaysDriveToken && Date.now() < fitdaysDriveToken.exp) return Promise.resolve(fitdaysDriveToken.token);
+  return new Promise((resolve, reject) => {
+    if (typeof google === 'undefined' || !google.accounts?.oauth2) {
+      reject(new Error('Google-Anmeldung konnte nicht geladen werden – bitte Internetverbindung prüfen.'));
+      return;
+    }
+    const client = google.accounts.oauth2.initTokenClient({
+      client_id: clientId,
+      scope: FITDAYS_DRIVE_SCOPE,
+      callback: (resp) => {
+        if (resp.error) {
+          reject(new Error('Google-Anmeldung fehlgeschlagen: ' + (resp.error_description || resp.error)));
+          return;
+        }
+        fitdaysDriveToken = { token: resp.access_token, exp: Date.now() + Math.max(60, (Number(resp.expires_in) || 3600) - 60) * 1000 };
+        resolve(resp.access_token);
+      },
+      error_callback: (err) => {
+        reject(new Error(err?.type === 'popup_closed' ? 'Anmeldung abgebrochen.' : 'Google-Anmeldung fehlgeschlagen: ' + (err?.message || err?.type || 'unbekannter Fehler')));
+      }
+    });
+    client.requestAccessToken({ prompt: '' });
+  });
+}
+
+async function fitdaysDriveFetchLatest(token, folderId) {
+  const q = [
+    `'${folderId}' in parents`,
+    'trashed = false',
+    "(mimeType = 'text/csv' or mimeType = 'application/vnd.ms-excel' or mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' or mimeType = 'application/vnd.google-apps.spreadsheet' or name contains '.csv' or name contains '.xls')"
+  ].join(' and ');
+  const listUrl = 'https://www.googleapis.com/drive/v3/files?pageSize=1&orderBy=' + encodeURIComponent('modifiedTime desc')
+    + '&fields=' + encodeURIComponent('files(id,name,mimeType,modifiedTime)')
+    + '&q=' + encodeURIComponent(q);
+  const auth = { headers: { Authorization: 'Bearer ' + token } };
+
+  const listRes = await fetch(listUrl, auth);
+  if (listRes.status === 401) { fitdaysDriveToken = null; throw new Error('Google-Anmeldung abgelaufen – bitte erneut versuchen.'); }
+  if (!listRes.ok) throw new Error('Drive-Abfrage fehlgeschlagen (' + listRes.status + '). Ist die Drive API im Cloud-Projekt aktiviert?');
+  const listJson = await listRes.json();
+  const f = listJson.files && listJson.files[0];
+  if (!f) throw new Error('Im Drive-Ordner wurde keine CSV- oder Excel-Datei gefunden.');
+
+  const isSheet = f.mimeType === 'application/vnd.google-apps.spreadsheet';
+  const fileUrl = isSheet
+    ? `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(f.id)}/export?mimeType=text/csv`
+    : `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(f.id)}?alt=media`;
+  const fileRes = await fetch(fileUrl, auth);
+  if (!fileRes.ok) throw new Error('Datei konnte nicht geladen werden (' + fileRes.status + ').');
+  return { name: f.name, modifiedTime: f.modifiedTime, buf: await fileRes.arrayBuffer() };
+}
+
+async function importFitdaysFromDrive() {
+  const clientId = fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY);
+  const folderId = fitdaysDriveParseFolderId(fitdaysDriveGetLocal(FITDAYS_DRIVE_FOLDER_KEY));
+  const statusEl = document.getElementById('fitdaysDriveStatus');
+  const setStatus = (msg, isErr) => {
+    if (!statusEl) return;
+    statusEl.textContent = msg;
+    statusEl.className = 'text-[11px] ' + (isErr ? 'text-rose-300' : 'text-zinc-400');
+    if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(statusEl, false);
+  };
+  if (!clientId || !folderId) {
+    setStatus('Bitte zuerst Client-ID und Drive-Ordner speichern.', true);
+    return;
+  }
+  try {
+    setStatus('Verbinde mit Google …');
+    await ensureGis();
+    const token = await fitdaysDriveRequestToken(clientId);
+    setStatus('Suche neueste Datei …');
+    const file = await fitdaysDriveFetchLatest(token, folderId);
+    setStatus('Importiere „' + file.name + '“ …');
+    const res = await importFitdaysBuffer(file.buf);
+    closeFitdaysDriveModal();
+    closeModal();
+    render();
+    alert(`✅ FitDays-Import aus Drive („${file.name}“): ${res.addedCount} neu, ${res.updatedCount} aktualisiert (gesamt: ${res.total} Tage).`);
+  } catch (err) {
+    console.error('FitDays Drive Import Fehler:', err);
+    setStatus(err?.message || String(err), true);
+  }
+}
+
+function saveFitdaysDriveSettings(event) {
+  if (event) event.preventDefault();
+  const clientId = String(document.getElementById('fitdaysDriveClientInput')?.value || '').trim();
+  const folderRaw = String(document.getElementById('fitdaysDriveFolderInput')?.value || '').trim();
+  const folderId = fitdaysDriveParseFolderId(folderRaw);
+  if (folderRaw && !folderId) {
+    if (typeof showToast === 'function') showToast('⚠️ Ordner-Link bzw. Ordner-ID nicht erkannt');
+    return;
+  }
+  try {
+    localStorage.setItem(FITDAYS_DRIVE_CLIENT_KEY, clientId);
+    localStorage.setItem(FITDAYS_DRIVE_FOLDER_KEY, folderId);
+  } catch (e) {}
+  fitdaysDriveToken = null;
+  if (typeof showToast === 'function') showToast('✓ Drive-Einstellungen lokal gespeichert');
+}
+
+function closeFitdaysDriveModal() {
+  const el = document.getElementById('fitdaysDriveOverlay');
+  if (el) el.remove();
+}
+
+function openFitdaysDriveModal() {
+  closeFitdaysDriveModal();
+  ensureGis(); // vorladen, damit das Anmelde-Popup direkt nach dem Tap nicht blockiert wird
+  const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+  const overlay = document.createElement('div');
+  overlay.id = 'fitdaysDriveOverlay';
+  overlay.className = 'fixed inset-0 z-[10050] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+  overlay.innerHTML = `
+    <div class="w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-3.5 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">FitDays aus Google Drive</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Lädt die neueste CSV/Excel-Datei aus deinem Drive-Ordner</p>
+        </div>
+        <button type="button" onclick="closeFitdaysDriveModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <form onsubmit="saveFitdaysDriveSettings(event)" class="space-y-3">
+        <label class="block space-y-1">
+          <span class="text-[11px] text-zinc-400">OAuth-Client-ID (Google Cloud Console, Web-Anwendung)</span>
+          <input id="fitdaysDriveClientInput" type="text" autocomplete="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY))}" placeholder="123456-abc.apps.googleusercontent.com"
+            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+        </label>
+        <label class="block space-y-1">
+          <span class="text-[11px] text-zinc-400">Drive-Ordner (Link oder Ordner-ID)</span>
+          <input id="fitdaysDriveFolderInput" type="text" autocomplete="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_FOLDER_KEY))}" placeholder="https://drive.google.com/drive/folders/…"
+            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+        </label>
+        <p class="text-[10px] text-zinc-500 leading-snug">Beides wird nur lokal auf diesem Gerät gespeichert (nicht im Backup, nicht im Cloud-Sync). Zugriff ist nur lesend (drive.readonly).</p>
+        <div class="flex gap-2">
+          <button type="submit" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">Speichern</button>
+          <button type="button" onclick="saveFitdaysDriveSettings(); importFitdaysFromDrive()" class="flex-1 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium">Neueste Datei importieren</button>
+        </div>
+        <div id="fitdaysDriveStatus" class="text-[11px] text-zinc-400"></div>
+      </form>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
+}
 
 // ---------- MODALS ----------
 function openModal(html) {
@@ -17258,6 +17443,26 @@ const ES_EXACT = {
   'Mai': 'May',
   'Okt': 'Oct',
   'Dez': 'Dic',
+  // FitDays Drive-Import (ergänzt)
+  'FitDays aus Google Drive': 'FitDays desde Google Drive',
+  'Lädt die neueste CSV/Excel-Datei aus deinem Drive-Ordner': 'Carga el archivo CSV/Excel más reciente de tu carpeta de Drive',
+  'OAuth-Client-ID (Google Cloud Console, Web-Anwendung)': 'ID de cliente OAuth (Google Cloud Console, aplicación web)',
+  'Drive-Ordner (Link oder Ordner-ID)': 'Carpeta de Drive (enlace o ID de carpeta)',
+  'Beides wird nur lokal auf diesem Gerät gespeichert (nicht im Backup, nicht im Cloud-Sync). Zugriff ist nur lesend (drive.readonly).': 'Ambos se guardan solo en este dispositivo (no en la copia ni en la sincronización). El acceso es solo de lectura (drive.readonly).',
+  'Neueste Datei importieren': 'Importar el archivo más reciente',
+  'FitDays-Datei aus Google Drive importieren': 'Importar archivo de FitDays desde Google Drive',
+  '☁ Drive': '☁ Drive',
+  'Bitte zuerst Client-ID und Drive-Ordner speichern.': 'Guarda primero el ID de cliente y la carpeta de Drive.',
+  'Verbinde mit Google …': 'Conectando con Google …',
+  'Suche neueste Datei …': 'Buscando el archivo más reciente …',
+  'Im Drive-Ordner wurde keine CSV- oder Excel-Datei gefunden.': 'No se encontró ningún archivo CSV o Excel en la carpeta de Drive.',
+  'Anmeldung abgebrochen.': 'Inicio de sesión cancelado.',
+  'Google-Anmeldung abgelaufen – bitte erneut versuchen.': 'La sesión de Google ha caducado: inténtalo de nuevo.',
+  'Google-Anmeldung konnte nicht geladen werden – bitte Internetverbindung prüfen.': 'No se pudo cargar el inicio de sesión de Google: revisa tu conexión.',
+  '✓ Drive-Einstellungen lokal gespeichert': '✓ Ajustes de Drive guardados localmente',
+  '⚠️ Ordner-Link bzw. Ordner-ID nicht erkannt': '⚠️ Enlace o ID de carpeta no reconocido',
+  'Keine Daten in der FitDays-Datei gefunden.': 'No se encontraron datos en el archivo de FitDays.',
+  'Keine gültigen Gewichtseinträge erkannt.': 'No se detectaron registros de peso válidos.',
   // Sport / Pausenbalken / Legende (ergänzt)
   'Klimmzüge (Neutralgriff)': 'Dominadas (agarre neutro)',
   'Klimmzüge (False Grip)': 'Dominadas (false grip)',
@@ -17341,6 +17546,10 @@ const ES_WEEKDAY_MAP = {
 };
 
 const ES_PATTERNS = [
+  [/^Importiere „(.+)“ …$/, 'Importando «$1» …'],
+  [/^Drive-Abfrage fehlgeschlagen \((\d+)\)\. Ist die Drive API im Cloud-Projekt aktiviert\?$/, 'Consulta a Drive fallida ($1). ¿Está activada la API de Drive en el proyecto de Cloud?'],
+  [/^Datei konnte nicht geladen werden \((\d+)\)\.$/, 'No se pudo cargar el archivo ($1).'],
+  [/^Google-Anmeldung fehlgeschlagen: (.+)$/, 'Error de inicio de sesión de Google: $1'],
   // Sport (ergänzt)
   [/^✓ „(.+)“ zum Startmenü hinzugefügt$/, '✓ «$1» añadido al menú de inicio'],
   [/^Schnellstart-Aktivitäten \((\d+) gewählt\)$/, 'Actividades de inicio rápido ($1 seleccionadas)'],
