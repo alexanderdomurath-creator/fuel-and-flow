@@ -635,7 +635,7 @@ async function requestBrowserNotificationPermission() {
       state.reminderConfig = { ...getReminderConfig(), enabled: true };
       saveState();
       updateReminderBellBadge();
-      await sendLocalSmartNotification('Fuel & Flow Erinnerungen aktiv', 'Du bekommst jetzt smarte Hinweise passend zu deinem Tagesstand.', 'ff-enabled', true);
+      await sendLocalSmartNotification('Ember Erinnerungen aktiv', 'Du bekommst jetzt smarte Hinweise passend zu deinem Tagesstand.', 'ff-enabled', true);
     } else {
       showToast('Browser-Benachrichtigungen wurden nicht freigegeben.');
     }
@@ -709,7 +709,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             Freigeben
           </button>
         ` : (perm === 'granted' ? `
-          <button type="button" onclick="sendLocalSmartNotification('Fuel & Flow Test', 'Smarte Erinnerungen funktionieren einwandfrei!', 'ff-test', true)"
+          <button type="button" onclick="sendLocalSmartNotification('Ember Test', 'Smarte Erinnerungen funktionieren einwandfrei!', 'ff-test', true)"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-[11px] shrink-0 transition">
             Testen
           </button>
@@ -855,22 +855,20 @@ function generateAppIconDataUrl(size) {
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, '#09090b');
-  grad.addColorStop(1, '#132a24');
+  grad.addColorStop(0, '#1c1009');
+  grad.addColorStop(1, '#09090b');
   ctx.fillStyle = grad;
   ctx.fill();
 
-  ctx.strokeStyle = '#10b981';
-  ctx.lineWidth = size * 0.045;
-  ctx.beginPath();
-  ctx.arc(size / 2, size / 2, size * 0.34, -Math.PI * 0.4, Math.PI * 1.15);
-  ctx.stroke();
-
-  ctx.fillStyle = '#f4f4f5';
-  ctx.font = `bold ${Math.round(size * 0.28)}px -apple-system, BlinkMacSystemFont, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.fillText('F&F', size / 2, size / 2 + size * 0.02);
+  ctx.save();
+  ctx.scale(size / 512, size / 512);
+  const fl = ctx.createLinearGradient(150, 440, 370, 60);
+  fl.addColorStop(0, '#f43f5e'); fl.addColorStop(0.55, '#f97316'); fl.addColorStop(1, '#fbbf24');
+  ctx.fillStyle = fl;
+  ctx.fill(new Path2D('M262 58C276 138 372 170 372 292C372 376 324 440 256 440C188 440 140 376 140 292C140 238 170 202 198 174C200 212 218 234 238 242C228 172 238 108 262 58Z'));
+  ctx.fillStyle = '#fdba74';
+  ctx.fill(new Path2D('M256 292C288 326 312 348 312 384C312 416 288 436 256 436C224 436 200 416 200 384C200 348 224 326 256 292Z'));
+  ctx.restore();
 
   return canvas.toDataURL('image/png');
 }
@@ -11162,7 +11160,7 @@ function copyShoppingListToClipboard() {
     showToast('Keine offenen Artikel auf der Einkaufsliste.');
     return;
   }
-  const text = '🛒 Einkaufsliste (Fuel & Flow)\n' + openItems.map(it => {
+  const text = '🛒 Einkaufsliste (Ember)\n' + openItems.map(it => {
     const q = formatShoppingQty(it);
     return `- [ ] ${q ? `${q} ` : ''}${it.name}`;
   }).join('\n');
@@ -14129,7 +14127,7 @@ function openOnboardingModal() {
   openModal(`
     <form onsubmit="event.preventDefault(); saveOnboarding();" class="space-y-4">
       <div>
-        <h3 class="text-base font-semibold text-white">Willkommen bei Fuel &amp; Flow 👋</h3>
+        <h3 class="text-base font-semibold text-white">Willkommen bei Ember 👋</h3>
         <p class="text-[11px] text-zinc-400">Ein paar Angaben, damit Kalorien- &amp; Makroziele zu dir passen. Alles bleibt auf deinem Gerät und lässt sich später unter „Profil &amp; Tagesziele“ ändern.</p>
       </div>
       <div class="grid grid-cols-2 gap-1.5">
@@ -15528,7 +15526,7 @@ function openGeminiKeyHelpModal() {
       </div>
 
       <div class="rounded-2xl bg-sky-500/10 border border-sky-500/30 px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
-        <strong class="text-sky-300">Warum ein eigener Key?</strong> Fuel &amp; Flow läuft komplett ohne Abo und ohne zentralen KI-Server direkt auf deinem Gerät. Dein persönlicher Google-Gemini-Key bleibt <strong>ausschließlich lokal in deinem Browser</strong> gespeichert.
+        <strong class="text-sky-300">Warum ein eigener Key?</strong> Ember läuft komplett ohne Abo und ohne zentralen KI-Server direkt auf deinem Gerät. Dein persönlicher Google-Gemini-Key bleibt <strong>ausschließlich lokal in deinem Browser</strong> gespeichert.
       </div>
 
       <ol class="space-y-2.5 text-xs text-zinc-200">
@@ -17586,7 +17584,7 @@ const ES_EXACT = {
   'Makro-Ziele (g / Tag)': 'Objetivos de macros (g / día)',
   'Auto berechnen': 'Calcular auto',
   '✓ Profil & Ziele speichern': '✓ Guardar perfil y objetivos',
-  'Willkommen bei Fuel & Flow': 'Bienvenido a Fuel & Flow',
+  'Willkommen bei Ember': 'Bienvenido a Ember',
   'Kurz zu dir – daraus berechnen wir Grundumsatz, Tagesbedarf und Makros.': 'Cuéntanos sobre ti para calcular tu gasto diario y macros.',
   'Bitte alle Werte ausfüllen': 'Completa todos los campos',
   'Los geht’s': 'Empezar',
@@ -17699,7 +17697,7 @@ const ES_EXACT = {
   'Ziele speichern': 'Guardar objetivos',
   'Alle 30 Tage speichern (Enter)': 'Guardar los 30 días (Enter)',
   '0 = Erhalt, -300 = Defizit': '0 = mantenimiento, -300 = déficit',
-  'Willkommen bei Fuel & Flow 👋': 'Bienvenido a Fuel & Flow 👋',
+  'Willkommen bei Ember 👋': 'Bienvenido a Ember 👋',
   'Was arbeitest du? (bestimmt deinen Alltagsfaktor)': '¿En qué trabajas? (define tu factor de actividad)',
   "✓ Los geht's": '✓ Empezar',
   'Aktuell getrunken': 'Bebido hoy',
@@ -18604,7 +18602,7 @@ Object.assign(ES_EXACT, {
   'Noch keine Bewegungen. Frühere manuelle Zugänge und Inventuren wurden nicht protokolliert.': 'Aún no hay movimientos. Las entradas manuales e inventarios anteriores no se registraron.',
   'Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.': 'Calculado a partir de los movimientos registrados. Las entradas manuales e inventarios anteriores faltan en el diario.',
   // --- Belege ---
-  '+ WE Einkauf': '+ EM Compra', '− WA Verbrauch': '− SM Consumo', 'Inventar-Modul deaktiviert': 'Módulo de inventario desactivado',
+  '+ WE Einkauf': '+ EM Compra', '− WA Verbrauch': '− SM Consumo', '± Inventur': '± Inventario', '→ Direktverzehr': '→ Consumo directo', '↺ Storno': '↺ Anulación', 'Inventar-Modul deaktiviert': 'Módulo de inventario desactivado',
   'Ungültiger Belegkopf oder keine Positionen': 'Cabecera de documento no válida o sin posiciones',
   'Keine Artikel-ID angegeben.': 'No se indicó el ID del artículo.', 'Wert darf nicht 0 sein.': 'El valor no puede ser 0.',
   'Wert muss positiv sein.': 'El valor debe ser positivo.', 'Menge darf nicht 0 sein.': 'La cantidad no puede ser 0.',
@@ -19204,8 +19202,8 @@ function syncStaticShellLanguage() {
   if (document.documentElement) document.documentElement.lang = appLang;
   if (document.title) {
     document.title = appLang === 'es'
-      ? 'Fuel & Flow — Calorías, Recetas y Hábitos'
-      : 'Fuel & Flow — Kalorien, Rezepte & Habits';
+      ? 'Ember — Calorías, Recetas y Hábitos'
+      : 'Ember — Kalorien, Rezepte & Habits';
   }
   const deSpan = document.getElementById('langBadgeDe');
   const esSpan = document.getElementById('langBadgeEs');

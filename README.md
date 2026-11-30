@@ -1,8 +1,8 @@
-# Fuel & Flow — Kurz-Handbuch für Tester
+# Ember — Kurz-Handbuch für Tester
 
-**Fuel & Flow** ist eine schlanke, offline-fähige Web-App (PWA) für **Ernährung, Rezepte, Einkaufsliste, Training und Habits** – konzipiert fürs Smartphone (Dark & Bright Mode, Deutsch/Spanisch, aufgeräumtes Design mit kompakten `i`-Info-Buttons).
+**Ember** ist eine schlanke, offline-fähige Web-App (PWA) für **Ernährung, Rezepte, Einkaufsliste, Training und Habits** – konzipiert fürs Smartphone (Dark & Bright Mode, Deutsch/Spanisch, aufgeräumtes Design mit kompakten `i`-Info-Buttons).
 
-![Fuel & Flow App-Übersicht](docs/app-overview.svg)
+![Ember App-Übersicht](docs/app-overview.svg)
 
 ---
 

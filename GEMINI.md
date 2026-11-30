@@ -1,4 +1,4 @@
-# Projektregeln: Fuel & Flow
+# Projektregeln: Ember
 
 ## Architektur & Stack
 - **Statische Vanilla-JS-PWA ohne Build-Tool** (kein Bundler, kein Transpiler, kein Modulsystem).
