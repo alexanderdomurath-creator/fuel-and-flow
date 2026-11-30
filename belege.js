@@ -1,0 +1,470 @@
+// =====================================================================
+// Materialbelege & Bestandsbewegungs-Historie (Belegprinzip / Event-Sourcing)
+// Wird nach lager.js geladen. Jede Bestands-/Wertänderung wird als unveränderlicher
+// Materialbeleg in state.materialDocuments (neueste zuerst) abgelegt.
+// Korrekturen erfolgen ausschließlich über REVERSAL (Storno) oder INV_ADJUSTMENT.
+// Nur aktiv, wenn state.settings.inventoryEnabled === true.
+// =====================================================================
+
+const INV_DOC_TYPES = {
+  GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' },
+  GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
+  INV_ADJUSTMENT: { badge: '± Inventur', short: 'INV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
+  REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
+};
+
+let invDocFilter = 'all'; // all | in | out | adj
+let invDocQ = '';
+let invDocLimit = 40;
+let invItemDocsShowAll = false;
+
+function invDocs() {
+  invEnsureState();
+  if (!Array.isArray(state.materialDocuments)) state.materialDocuments = [];
+  return state.materialDocuments;
+}
+
+function invDocFind(docId) {
+  return invDocs().find(d => d.docId === docId) || null;
+}
+
+// Fortlaufende Belegnummer: MB-YYYYMMDD-XXXX (Zähler je Tag)
+function invDocNextId(dateStr) {
+  const prefix = 'MB-' + String(dateStr || getTodayStr()).replace(/-/g, '') + '-';
+  let max = 0;
+  invDocs().forEach(d => {
+    const id = String(d.docId || '');
+    if (id.startsWith(prefix)) max = Math.max(max, parseInt(id.slice(prefix.length), 10) || 0);
+  });
+  return prefix + String(max + 1).padStart(4, '0');
+}
+
+// ---------------------------------------------------------------------
+// Zentrale Buchungs-Engine. Einzige Stelle, die Bestandsmengen und -werte ändert.
+// items[]: { foodId, foodName, unit, quantityGrams (signiert), totalValue? (signiert, optional) }
+//  - GR_PURCHASE:   quantityGrams > 0, totalValue = Bon-Preis → gleitender Durchschnittspreis
+//  - GI_CONSUMPTION: quantityGrams < 0 → bewertet zum aktuellen Ø-Preis (nie mehr als Bestand)
+//  - INV_ADJUSTMENT: ± Differenz; Zugang mit totalValue → Ø-Preis neu, sonst zum Ø-Preis
+//  - REVERSAL:      exakte Gegenbuchung (quantityGrams/totalValue bereits negiert)
+// opts: reversedDocId, save (Standard true), onLine(srcItem, line|null) je Eingabeposition
+// Rückgabe: fertiger Beleg oder null (Modul aus / nichts gebucht).
+// ---------------------------------------------------------------------
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null } = {}) {
+  if (!invEnabled()) return null;
+  if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return null;
+  invEnsureState();
+  const lines = [];
+  const nowIso = new Date().toISOString();
+
+  items.forEach(src => {
+    const key = String(src && src.foodId || '');
+    const q = Number(src && src.quantityGrams) || 0;
+    if (!key || !q) { if (onLine) onLine(src, null); return; }
+    let it = state.inventory[key];
+    const explicit = src.totalValue !== undefined && src.totalValue !== null && Number.isFinite(Number(src.totalValue));
+    let moved = 0; // tatsächlich gebuchte Menge (signiert)
+    let value = 0; // signierter Positionswert
+    let unitPrice = 0;
+
+    if (movementType === 'REVERSAL') {
+      if (!it) { if (onLine) onLine(src, null); return; } // Artikel wurde inzwischen entfernt
+      const absV = Math.abs(explicit ? Number(src.totalValue) : 0);
+      if (q > 0) {
+        it.currentGrams = invRound((Number(it.currentGrams) || 0) + q, 1);
+        it.totalValue = invRound((Number(it.totalValue) || 0) + absV, 4);
+        moved = q; value = absV;
+      } else {
+        const before = Number(it.currentGrams) || 0;
+        invRemoveStock(key, Math.abs(q), absV);
+        moved = -Math.min(Math.abs(q), before); value = -absV;
+      }
+      if (it.currentGrams > 0) it.avgPricePer100g = invRound((it.totalValue / it.currentGrams) * 100, 4);
+      it.lastUpdated = nowIso;
+      unitPrice = Number(src.unitPricePer100g) || 0;
+    } else if (q > 0) {
+      if (movementType === 'GI_CONSUMPTION') { if (onLine) onLine(src, null); return; }
+      const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
+      const v = (movementType === 'GR_PURCHASE' || explicit) ? Math.max(0, Number(src.totalValue) || 0) : invRound((q / 100) * avg, 4);
+      it = invAddStock(key, src.foodName, src.unit, q, v);
+      moved = q; value = v;
+      unitPrice = invRound((v / q) * 100, 4);
+    } else {
+      // Abgang (Verbrauch, Inventur-Minus)
+      if (!it) { if (onLine) onLine(src, null); return; }
+      const avg = Number(it.avgPricePer100g) || 0;
+      const deduct = Math.min(Math.abs(q), Math.max(0, Number(it.currentGrams) || 0));
+      if (deduct <= 0) { if (onLine) onLine(src, null); return; }
+      const v = invRound((deduct / 100) * avg, 4);
+      invRemoveStock(key, deduct, v);
+      moved = -deduct; value = -v; unitPrice = avg;
+    }
+
+    const line = {
+      line: lines.length + 1,
+      foodId: key,
+      foodName: String(src.foodName || (it && it.name) || key),
+      unit: (it && it.unit === 'ml') || src.unit === 'ml' ? 'ml' : 'g',
+      quantityGrams: invRound(moved, 1),
+      unitPricePer100g: invRound(unitPrice, 4),
+      totalValue: invRound(value, 4),
+      stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, 1)
+    };
+    lines.push(line);
+    if (onLine) onLine(src, line);
+  });
+
+  if (!lines.length) return null;
+  const doc = {
+    docId: invDocNextId(),
+    timestamp: nowIso,
+    postingDate: postingDate || getTodayStr(),
+    movementType,
+    referenceId: referenceId || null,
+    referenceLabel: String(referenceLabel || ''),
+    reversedDocId: reversedDocId || null,
+    isReversed: false,
+    items: lines
+  };
+  invDocs().unshift(doc);
+  if (save) { saveState(); }
+  return doc;
+}
+
+// Storno: exakt gegenläufiger Beleg, Originalbeleg wird nur als storniert markiert
+function invReverseDocument(docId, { save = true, label = '' } = {}) {
+  const orig = invDocFind(docId);
+  if (!orig || orig.isReversed || orig.movementType === 'REVERSAL' || orig.opening) return null;
+  const rev = postMaterialDocument({
+    movementType: 'REVERSAL',
+    postingDate: getTodayStr(),
+    referenceId: orig.referenceId,
+    referenceLabel: label || `Storno ${orig.docId}: ${orig.referenceLabel}`,
+    reversedDocId: orig.docId,
+    save: false,
+    items: orig.items.map(l => ({
+      foodId: l.foodId, foodName: l.foodName, unit: l.unit,
+      quantityGrams: -l.quantityGrams, totalValue: -l.totalValue, unitPricePer100g: l.unitPricePer100g
+    }))
+  });
+  orig.isReversed = true;
+  // Verknüpfte Verbrauchsbuchung am Log-Eintrag lösen (sonst zählen Kosten weiter)
+  if (orig.movementType === 'GI_CONSUMPTION') {
+    Object.keys(state.logs || {}).forEach(dk => {
+      ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+        if (e && e.docId === orig.docId) { delete e.inv; delete e.docId; }
+      });
+    });
+  }
+  if (save) saveState();
+  return rev;
+}
+
+// Buchungsdatum eines Log-Eintrags (Tageslog, in dem er liegt)
+function invEntryDate(entry) {
+  const sel = state.selectedDate;
+  if (sel && state.logs && state.logs[sel] && (state.logs[sel].entries || []).includes(entry)) return sel;
+  const keys = Object.keys(state.logs || {});
+  for (let i = 0; i < keys.length; i++) {
+    if (((state.logs[keys[i]] && state.logs[keys[i]].entries) || []).includes(entry)) return keys[i];
+  }
+  return sel || getTodayStr();
+}
+
+// ---------------------------------------------------------------------
+// UI: Sub-Tab „Belege“
+// ---------------------------------------------------------------------
+function invDocBadge(type) {
+  const t = INV_DOC_TYPES[type] || { badge: type, cls: 'bg-zinc-800 border-border text-zinc-300' };
+  return `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${t.cls}">${invEsc(t.badge)}</span>`;
+}
+
+function invDocFmtDate(s) {
+  const [y, m, d] = String(s || '').split('-');
+  return y && m && d ? `${d}.${m}.${y}` : String(s || '');
+}
+
+function invDocSum(doc) {
+  return (doc.items || []).reduce((s, l) => s + (Number(l.totalValue) || 0), 0);
+}
+
+function invSignedEur(n) {
+  const v = Number(n) || 0;
+  if (Math.abs(v) < 0.005) return invEur(0);
+  return `${v > 0 ? '+' : '−'}${invEur(Math.abs(v))}`;
+}
+
+function invSignedGrams(g, unit) {
+  const v = Number(g) || 0;
+  return `${v > 0 ? '+' : v < 0 ? '−' : ''}${invFmtGrams(Math.abs(v), unit)}`;
+}
+
+function invRenderDocs() {
+  invEnsureState();
+  const chip = (id, label) => `<button type="button" onclick="invDocFilter='${id}'; invDocLimit=40; invDocRefresh(true)"
+    class="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition ${invDocFilter === id ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${label}</button>`;
+  const plan = state.settings.docsMigratedAt ? null : invDocMigrationPlan();
+  const banner = plan && plan.drafts.length ? `
+      <div class="rounded-2xl bg-sky-500/10 border border-sky-500/30 p-3 space-y-2">
+        <div class="text-xs font-semibold text-sky-200">Frühere Bewegungen nachtragen</div>
+        <p class="text-[11px] text-zinc-400">${plan.drafts.length} Belege aus bisherigen Einkäufen, Verbrauchsbuchungen, Inventuren und Verderb${plan.openingCount ? ` plus ${plan.openingCount} Anfangsbestand-Belege` : ''} können nachträglich erzeugt werden. Der Bestand ändert sich dabei nicht.</p>
+        <button type="button" onclick="invDocMigrateAsk()" class="w-full py-2 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-semibold transition">Nachtragen …</button>
+      </div>` : '';
+  return `
+    <div class="space-y-2.5">
+      ${banner}
+      <div class="relative">
+        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
+        <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
+          class="w-full pl-9 pr-3 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+        ${chip('all', 'Alle')}${chip('in', 'Wareneingänge')}${chip('out', 'Warenausgänge')}${chip('adj', 'Inventuren/Stornos')}
+      </div>
+      <div id="invDocList">${invDocRowsHtml()}</div>
+    </div>`;
+}
+
+// withChips = true: ganzen Tab neu zeichnen (Filter-Chips ändern ihren Zustand)
+function invDocRefresh(withChips) {
+  if (withChips) { render(); return; }
+  const el = document.getElementById('invDocList');
+  if (el) el.innerHTML = invDocRowsHtml();
+}
+
+function invDocMatches(d) {
+  if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE') return false;
+  if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION') return false;
+  if (invDocFilter === 'adj' && d.movementType !== 'INV_ADJUSTMENT' && d.movementType !== 'REVERSAL') return false;
+  const q = invNormalizeText(invDocQ);
+  if (!q) return true;
+  return invNormalizeText(d.docId).includes(q) || String(d.docId).toLowerCase().includes(String(invDocQ).trim().toLowerCase())
+    || invNormalizeText(d.referenceLabel).includes(q)
+    || (d.items || []).some(l => invNormalizeText(l.foodName).includes(q));
+}
+
+function invDocRowsHtml() {
+  const all = invDocs();
+  if (!all.length) return '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Materialbelege. Sie entstehen automatisch bei Bon-Buchung, Verbrauch im Daily Log, Inventur und Verderb.</p>';
+  const list = all.filter(invDocMatches);
+  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Belege für diesen Filter.</p>';
+  const shown = list.slice(0, invDocLimit);
+  const rows = shown.map(d => {
+    const sum = invDocSum(d);
+    const reversedBy = d.isReversed ? all.find(x => x.movementType === 'REVERSAL' && x.reversedDocId === d.docId) : null;
+    const lines = (d.items || []).map(l => `
+      <div class="grid grid-cols-[1fr_auto] gap-x-2 py-1.5 border-t border-zinc-800 text-[11px]">
+        <div class="min-w-0">
+          <div class="text-zinc-200 truncate">${l.line}. ${invEsc(l.foodName)}</div>
+          <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · Bestand danach ${invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+        </div>
+        <div class="text-right">
+          <div class="text-zinc-200 font-semibold">${invSignedGrams(l.quantityGrams, l.unit)}</div>
+          <div class="text-[10px] text-zinc-500">${invSignedEur(l.totalValue)}</div>
+        </div>
+      </div>`).join('');
+    const link = (id, text) => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-sky-300 underline">${invEsc(text)}</button>`;
+    const notes = [
+      d.movementType === 'REVERSAL' && d.reversedDocId ? `Storno zu ${link(d.reversedDocId, d.reversedDocId)}` : '',
+      d.isReversed ? `Storniert${reversedBy ? ' durch ' + link(reversedBy.docId, reversedBy.docId) : ''}` : ''
+    ].filter(Boolean).join(' · ');
+    const canReverse = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
+    return `
+      <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
+        <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
+          <div class="min-w-0 space-y-0.5">
+            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}</div>
+            <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
+            <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
+          </div>
+          <div class="text-xs font-bold shrink-0 ${sum < 0 ? 'text-amber-300' : 'text-emerald-300'}">${invSignedEur(sum)}</div>
+        </summary>
+        <div class="mt-2">
+          ${lines}
+          ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
+          ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
+        </div>
+      </details>`;
+  }).join('');
+  const more = list.length > shown.length
+    ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full py-2 rounded-xl bg-card border border-border text-[11px] text-sky-300">Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)</button>` : '';
+  return `<div class="space-y-1.5">${rows}${more}</div>`;
+}
+
+function invDocReverseAsk(docId) {
+  const d = invDocFind(docId);
+  if (!d || d.isReversed || d.movementType === 'REVERSAL') return;
+  showConfirmDialog({
+    title: 'Beleg stornieren?',
+    message: `${d.docId} · ${d.referenceLabel || ''}`,
+    detail: 'Es wird ein Stornobeleg mit den exakt umgekehrten Mengen und Werten gebucht. Der Originalbeleg bleibt erhalten.',
+    confirmLabel: 'Stornieren',
+    danger: true,
+    onConfirm: () => {
+      invReverseDocument(docId);
+      render();
+      showToast(`↺ ${docId} storniert`);
+    }
+  });
+}
+
+// Zu einem Beleg springen (Suche nach Belegnummer im Belegtab)
+function invDocGoto(docId) {
+  if (!invEnabled()) return;
+  invDocQ = String(docId || '');
+  invDocFilter = 'all';
+  invDocLimit = 40;
+  if (typeof currentTab !== 'undefined' && currentTab === 'inventory') invSetTab('docs');
+  else openInventoryModal('docs');
+}
+
+// ---------------------------------------------------------------------
+// Artikel-Drilldown (Kontoauszug / Artikelkarte) für die Artikelseite
+// ---------------------------------------------------------------------
+function invItemDocLines(foodId) {
+  const out = [];
+  invDocs().forEach(d => (d.items || []).forEach(l => { if (l.foodId === foodId) out.push({ doc: d, line: l }); }));
+  return out; // neueste zuerst (Belegreihenfolge)
+}
+
+function invItemDocsCardHtml(it) {
+  if (!invEnabled() || !it) return '';
+  const rows = invItemDocLines(it.foodId);
+  const u = it.unit === 'ml' ? 'ml' : 'g';
+  let spark = '';
+  const series = rows.slice(0, 40).reverse().map(r => Number(r.line.stockAfterGrams) || 0);
+  if (series.length >= 2) {
+    const lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1;
+    const pts = series.map((v, i) => `${(i / (series.length - 1)) * 196 + 2},${36 - ((v - lo) / span) * 30}`).join(' ');
+    spark = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+  }
+  const shown = invItemDocsShowAll ? rows : rows.slice(0, 10);
+  const body = rows.length ? `
+    ${spark}
+    <div class="text-[10px] text-zinc-500">Bestandsverlauf (letzte ${Math.min(40, rows.length)} Belegpositionen)</div>
+    <div>${shown.map(({ doc, line }) => `
+      <div class="flex items-start justify-between gap-2 py-1.5 border-t border-zinc-800 text-[11px] ${doc.isReversed ? 'opacity-60' : ''}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(doc.movementType)}<button type="button" onclick="invDocGoto('${invEsc(doc.docId)}')" class="text-[10px] text-sky-300 underline">${invEsc(doc.docId)}</button></div>
+          <div class="text-[10px] text-zinc-500 truncate">${invDocFmtDate(doc.postingDate)}${doc.referenceLabel ? ' · ' + invEsc(doc.referenceLabel) : ''}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-zinc-200 font-semibold">${invSignedGrams(line.quantityGrams, u)}</div>
+          <div class="text-[10px] text-zinc-500">${invSignedEur(line.totalValue)} · Bestand ${invFmtGrams(line.stockAfterGrams, u)}</div>
+        </div>
+      </div>`).join('')}</div>
+    ${rows.length > 10 ? `<button type="button" onclick="invItemDocsShowAll = !invItemDocsShowAll; render()" class="text-[11px] text-sky-300 underline">${invItemDocsShowAll ? 'Weniger anzeigen' : `Alle ${rows.length} anzeigen`}</button>` : ''}`
+    : '<p class="text-[11px] text-zinc-500">Noch keine Materialbelege zu diesem Artikel. Frühere Bewegungen stehen unter „Bewegungen“.</p>';
+  return `
+    <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
+      <div class="text-xs font-semibold text-white">Materialbelege (${rows.length})</div>
+      ${body}
+    </section>`;
+}
+
+// ---------------------------------------------------------------------
+// Einmalige Nachtragung früherer Bewegungen als Materialbelege (Bestand bleibt unverändert)
+// Quellen: Bons (purchases), Verbrauch (entry.inv), Verderb (invWaste), Journal (invMoves: Inventur / Zugang ohne Bon).
+// stockAfterGrams wird je Artikel vorwärts aus einem rekonstruierten Anfangsbestand berechnet:
+// Anfangsbestand = heutiger Bestand − Summe aller Bewegungen (Belege ab Modulstart eingerechnet).
+// Nicht protokollierte Altbewegungen fließen so in den Anfangsbestand-Beleg (INV_ADJUSTMENT) ein.
+// ---------------------------------------------------------------------
+function invDocMigrationPlan() {
+  invEnsureState();
+  const real = invDocs().filter(d => !d.migrated);
+  const cutoff = real.reduce((m, d) => (String(d.timestamp) < m ? String(d.timestamp) : m), '9999'); // ab hier gibt es bereits echte Belege
+  const exists = k => !!state.inventory[k];
+  const nameOf = k => state.inventory[k].name;
+  const unitOf = k => (state.inventory[k].unit === 'ml' ? 'ml' : 'g');
+  const mk = (k, q, v) => ({ foodId: k, foodName: nameOf(k), unit: unitOf(k), quantityGrams: invRound(q, 1), totalValue: invRound(v, 4) });
+  const drafts = [];
+
+  state.purchases.forEach(p => {
+    if (p.docId) return;
+    const items = (p.items || []).filter(it => it.invKey && Number(it.grams) > 0 && exists(it.invKey))
+      .map(it => mk(it.invKey, Number(it.grams), Math.max(0, Number(it.totalPrice) || 0)));
+    if (items.length) drafts.push({ movementType: 'GR_PURCHASE', ts: p.createdAt || `${p.date}T12:00:00.000Z`, postingDate: p.date, referenceId: p.id, referenceLabel: `Einkauf: ${p.store || 'Kassenbon'} ${p.date}`, items, link: { kind: 'purchase', id: p.id } });
+  });
+
+  Object.keys(state.logs || {}).forEach(dk => {
+    ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+      if (!e || !Array.isArray(e.inv) || e.docId) return;
+      const items = e.inv.filter(b => b && exists(b.k) && Number(b.g) > 0).map(b => mk(b.k, -Number(b.g), -(Number(b.sv) || 0)));
+      if (items.length) drafts.push({ movementType: 'GI_CONSUMPTION', ts: `${dk}T12:00:00.000Z`, postingDate: dk, referenceId: e.id, referenceLabel: `Daily Log: ${e.name || 'Eintrag'}`, items, link: { kind: 'entry', id: e.id } });
+    });
+  });
+
+  state.invWaste.forEach(w => {
+    const ts = w.createdAt || `${w.date}T12:00:00.000Z`;
+    if (ts >= cutoff || !exists(w.key) || !(Number(w.grams) > 0)) return;
+    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: w.date, referenceId: w.key, referenceLabel: `Verderb: ${w.name || nameOf(w.key)} (${w.reason || 'Verdorben'})`, items: [mk(w.key, -Number(w.grams), -(Number(w.value) || 0))] });
+  });
+
+  state.invMoves.forEach(m => {
+    const ts = m.ts || `${m.date}T12:00:00.000Z`;
+    if ((m.type !== 'adjust' && m.type !== 'in_manual') || ts >= cutoff || !exists(m.key) || !Number(m.grams)) return;
+    const g = Number(m.grams);
+    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: m.date, referenceId: m.key, referenceLabel: `${m.type === 'in_manual' ? 'Zugang ohne Bon' : 'Inventur'}: ${nameOf(m.key)}`, items: [mk(m.key, g, g > 0 ? Math.abs(Number(m.value) || 0) : -Math.abs(Number(m.value) || 0))] });
+  });
+
+  // Anfangsbestand je betroffenem Artikel
+  const net = {}, firstTs = {};
+  drafts.forEach(d => d.items.forEach(l => {
+    net[l.foodId] = (net[l.foodId] || 0) + l.quantityGrams;
+    if (!firstTs[l.foodId] || d.ts < firstTs[l.foodId]) firstTs[l.foodId] = d.ts;
+  }));
+  real.forEach(d => (d.items || []).forEach(l => { if (l.foodId in net) net[l.foodId] += Number(l.quantityGrams) || 0; }));
+  const openings = [];
+  Object.keys(net).forEach(k => {
+    const open = (Number(state.inventory[k].currentGrams) || 0) - net[k];
+    if (open > 0.05) {
+      const ts = new Date(Date.parse(firstTs[k]) - 1).toISOString();
+      const avg = Number(state.inventory[k].avgPricePer100g) || 0;
+      openings.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: ts.slice(0, 10), referenceId: k, referenceLabel: `Anfangsbestand (Nachtragung): ${nameOf(k)}`, opening: true, items: [mk(k, open, (open / 100) * avg)] });
+    }
+  });
+  const all = [...drafts, ...openings].sort((a, b) => String(a.ts).localeCompare(String(b.ts)));
+  return { drafts: all, openingCount: openings.length };
+}
+
+function invDocMigrateAsk() {
+  const plan = invDocMigrationPlan();
+  if (!plan.drafts.length) return;
+  showConfirmDialog({
+    title: 'Frühere Bewegungen nachtragen?',
+    message: `${plan.drafts.length} Belege werden erzeugt.`,
+    detail: `Der Bestand ändert sich nicht. ${plan.openingCount ? plan.openingCount + ' Artikel erhalten einen Anfangsbestand-Beleg für nicht protokollierte Altbewegungen. ' : ''}Das geht nur einmal.`,
+    confirmLabel: 'Nachtragen',
+    icon: uiIcon('receipt', 'w-6 h-6 text-emerald-400'),
+    onConfirm: invDocMigrateApply
+  });
+}
+
+function invDocMigrateApply() {
+  invEnsureState();
+  if (!invEnabled() || state.settings.docsMigratedAt) return;
+  const plan = invDocMigrationPlan();
+  const running = {};
+  const docs = invDocs();
+  plan.drafts.forEach(d => {
+    const items = d.items.map((l, i) => {
+      running[l.foodId] = Math.max(0, (running[l.foodId] || 0) + l.quantityGrams);
+      const unit100 = l.quantityGrams ? invRound((Math.abs(l.totalValue) / Math.abs(l.quantityGrams)) * 100, 4) : 0;
+      return { line: i + 1, foodId: l.foodId, foodName: l.foodName, unit: l.unit, quantityGrams: l.quantityGrams, unitPricePer100g: unit100, totalValue: l.totalValue, stockAfterGrams: invRound(running[l.foodId], 1) };
+    });
+    const doc = {
+      docId: invDocNextId(d.postingDate), timestamp: d.ts, postingDate: d.postingDate, movementType: d.movementType,
+      referenceId: d.referenceId || null, referenceLabel: d.referenceLabel, reversedDocId: null, isReversed: false,
+      migrated: true, ...(d.opening ? { opening: true } : {}), items
+    };
+    docs.push(doc);
+    if (d.link && d.link.kind === 'purchase') { const p = state.purchases.find(x => x.id === d.link.id); if (p) p.docId = doc.docId; }
+    if (d.link && d.link.kind === 'entry') {
+      Object.keys(state.logs || {}).forEach(dk => ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => { if (e && e.id === d.link.id) e.docId = doc.docId; }));
+    }
+  });
+  state.materialDocuments = docs.slice().sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  state.settings.docsMigratedAt = new Date().toISOString();
+  saveState();
+  render();
+  showToast(`✓ ${plan.drafts.length} Belege nachgetragen`);
+}

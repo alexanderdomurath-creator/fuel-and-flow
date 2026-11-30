@@ -1326,6 +1326,7 @@ function normalizeInventoryState(obj) {
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
+  obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
   return obj;
 }
 
@@ -1634,6 +1635,16 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
+  // Materialbelege sind unveränderlich: Schlüssel docId+timestamp (Nummernkollision zweier Geräte verliert keinen Beleg);
+  // einzige zulässige Änderung ist isReversed = true – diese gewinnt immer.
+  const docMap = new Map();
+  [...(secondary.materialDocuments || []), ...(primary.materialDocuments || [])].forEach(d => {
+    if (!d || !d.docId) return;
+    const k = d.docId + '|' + d.timestamp;
+    const prev = docMap.get(k);
+    docMap.set(k, prev && prev.isReversed && !d.isReversed ? prev : d);
+  });
+  merged.materialDocuments = [...docMap.values()].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
   const mergedInv = {};
   new Set([...Object.keys(secondary.inventory || {}), ...Object.keys(primary.inventory || {})]).forEach(k => {
     if (isDeleted('inv:' + k)) return;

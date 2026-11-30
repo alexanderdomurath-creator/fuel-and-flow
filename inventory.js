@@ -39,6 +39,7 @@ function invEnsureState() {
   if (!state.receiptAliases || typeof state.receiptAliases !== 'object' || Array.isArray(state.receiptAliases)) state.receiptAliases = {};
   if (!Array.isArray(state.invWaste)) state.invWaste = [];
   if (!Array.isArray(state.invMoves)) state.invMoves = [];
+  if (!Array.isArray(state.materialDocuments)) state.materialDocuments = [];
 }
 
 function invToggleEnabled() {
@@ -265,21 +266,34 @@ function invBookConsumption(entry, items, force = false) {
   const bookings = [];
   const depleted = [];
   const unmatched = [];
+  // Treffer ermitteln; die Bestandsbuchung selbst läuft als ein Materialbeleg (GI_CONSUMPTION) über die zentrale Engine
+  const docItems = [];
   items.forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
     const it = invFindMatch(src.name);
     if (!it) { unmatched.push(String(src.name || '').trim()); return; }
-    const avg = Number(it.avgPricePer100g) || 0;
-    const available = Math.max(0, Number(it.currentGrams) || 0);
-    const deduct = Math.min(grams, available);
-    const cost = invRound((grams / 100) * avg, 4);
-    const stockValue = invRound((deduct / 100) * avg, 4);
-    invRemoveStock(it.foodId, deduct, stockValue);
-    if (grams > available) depleted.push(it.name);
-    bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: cost, sv: stockValue });
+    docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
+  });
+  const doc = postMaterialDocument({
+    movementType: 'GI_CONSUMPTION',
+    postingDate: invEntryDate(entry),
+    referenceId: entry.id,
+    referenceLabel: `Daily Log: ${entry.name || 'Eintrag'}`,
+    items: docItems,
+    save: false,
+    onLine: (src, line) => {
+      const it = state.inventory[src.foodId];
+      if (!it) return;
+      const grams = Math.abs(src.quantityGrams);
+      const avg = line ? Number(line.unitPricePer100g) || 0 : Number(it.avgPricePer100g) || 0;
+      const deduct = line ? -line.quantityGrams : 0;
+      if (grams - deduct > 0.06) depleted.push(it.name);
+      bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: invRound((grams / 100) * avg, 4), sv: line ? -line.totalValue : 0 });
+    }
   });
   if (bookings.length) entry.inv = bookings;
+  if (doc) entry.docId = doc.docId;
 
   // Warnungen: Der Aufrufer zeigt direkt danach seinen eigenen Toast (überschreibt unseren) → verzögert anzeigen.
   // Bei leerem Lager keine Warnung (Modul gerade erst aktiviert, nichts zu verknüpfen).
@@ -301,7 +315,11 @@ function invItemsForRecipe(rec, mult) {
 
 function invRevertEntry(entry) {
   if (!entry || !Array.isArray(entry.inv)) return;
-  if (state.inventory) {
+  const doc = entry.docId ? invDocFind(entry.docId) : null;
+  if (doc) {
+    // Beleg-Pfad: Storno-Beleg statt stiller Rückbuchung (bereits stornierte Belege bleiben unberührt)
+    if (!doc.isReversed) invReverseDocument(doc.docId, { save: false, label: `Storno ${doc.docId}: ${doc.referenceLabel}` });
+  } else if (state.inventory) {
     entry.inv.forEach(b => {
       const it = state.inventory[b.k];
       if (!it) return;
@@ -312,12 +330,14 @@ function invRevertEntry(entry) {
     });
   }
   delete entry.inv;
+  delete entry.docId;
 }
 
 // Duplizierte Einträge buchen erneut vom Bestand
 function invRebookDuplicate(copy, src) {
   if (!copy) return;
   delete copy.inv;
+  delete copy.docId;
   delete copy.outside;
   delete copy.invItems;
   if (!src || !invEnabled()) return;
@@ -411,7 +431,8 @@ function invRenderRowOutsideBtn(entry) {
 function invRenderEntryOutsideBtn(entry, safeId) {
   if (!invEnabled() || !entry) return '';
   const out = entry.outside === true;
-  return `
+  const docLink = entry.docId ? `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(entry.docId)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">Materialbeleg ${invEsc(entry.docId)} ansehen</button>` : '';
+  return `${docLink}
     <button type="button" onclick="invToggleEntryOutside('${safeId}')"
       class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold transition ${out ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">
       ${out ? '🍽️ Auswärts gegessen – jetzt doch vom Lager abbuchen' : '🍽️ Auswärts gegessen (Lagerabgang zurückbuchen)'}
@@ -966,6 +987,7 @@ function invSaveDraft(force = false) {
   }
 
   const items = [];
+  const docItems = [];
   let booked = 0;
   let revalued = 0;
   const purchasedKeys = invPurchasedKeys();
@@ -980,8 +1002,7 @@ function invSaveDraft(force = false) {
         invRevalue(prev, (Number(it.totalPrice) / grams) * 100, `Bon ${d.store} ${d.date}`);
         revalued++;
       }
-      invAddStock(key, it.name, it.unit, grams, it.totalPrice);
-      state.inventory[key].valueEst = false;
+      docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
       purchasedKeys.add(key);
       const aliasKey = invNormalizeText(it.rawName);
       if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
@@ -1001,8 +1022,21 @@ function invSaveDraft(force = false) {
     });
   });
 
+  const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  // Ein Sammel-Wareneingangsbeleg (GR_PURCHASE) für alle gebuchten Lebensmittelpositionen
+  const grDoc = postMaterialDocument({
+    movementType: 'GR_PURCHASE',
+    postingDate: d.date,
+    referenceId: purId,
+    referenceLabel: `Einkauf: ${d.store || 'Kassenbon'} ${d.date}`,
+    items: docItems,
+    save: false
+  });
+  docItems.forEach(di => { if (state.inventory[di.foodId]) state.inventory[di.foodId].valueEst = false; });
+
   state.purchases.push({
-    id: 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    id: purId,
+    ...(grDoc ? { docId: grDoc.docId } : {}),
     date: d.date,
     store: d.store,
     totalAmount: d.totalAmount,
@@ -1029,11 +1063,17 @@ function invDeletePurchase(id) {
     confirmLabel: 'Löschen',
     danger: true,
     onConfirm: () => {
-      (p.items || []).forEach(it => {
-        if (it.invKey && it.grams) invRemoveStock(it.invKey, it.grams, Number(it.totalPrice) || 0);
-        const inv = state.inventory[it.invKey];
-        if (inv) inv.avgPricePer100g = inv.currentGrams > 0 ? invRound((inv.totalValue / inv.currentGrams) * 100, 4) : inv.avgPricePer100g;
-      });
+      const grDoc = p.docId ? invDocFind(p.docId) : null;
+      if (grDoc) {
+        // Beleg-Pfad: Storno-Beleg (nur, falls nicht schon manuell storniert)
+        if (!grDoc.isReversed) invReverseDocument(grDoc.docId, { save: false, label: `Storno ${grDoc.docId}: Bon gelöscht (${p.store || ''} ${p.date})` });
+      } else {
+        (p.items || []).forEach(it => {
+          if (it.invKey && it.grams) invRemoveStock(it.invKey, it.grams, Number(it.totalPrice) || 0);
+          const inv = state.inventory[it.invKey];
+          if (inv) inv.avgPricePer100g = inv.currentGrams > 0 ? invRound((inv.totalValue / inv.currentGrams) * 100, 4) : inv.avgPricePer100g;
+        });
+      }
       state.purchases = state.purchases.filter(x => x.id !== id);
       markDeletedId(id);
       saveState();
@@ -1075,7 +1115,7 @@ function invComputeKpis() {
 // Das frühere Lager-Modal ist in den Tab „Lager“ umgezogen: alle bestehenden Aufrufe landen dort.
 function openInventoryModal(tab) {
   if (!invEnabled()) return;
-  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock') invTab = tab;
+  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs') invTab = tab;
   if (typeof closeModal === 'function') closeModal();
   if (currentTab !== 'inventory') { if (typeof invViewKey !== 'undefined') invViewKey = null; switchTab('inventory'); }
   else render();
@@ -1160,11 +1200,18 @@ function invSetStock(key, value) {
   if (!it) return;
   const g = Math.max(0, invNum(value, it.currentGrams));
   const oldG = Number(it.currentGrams) || 0;
-  const oldV = Number(it.totalValue) || 0;
-  it.currentGrams = invRound(g, 1);
-  it.totalValue = invRound((g / 100) * (Number(it.avgPricePer100g) || 0), 4);
-  if (Math.abs(g - oldG) > 0.04) invMove('adjust', key, g - oldG, it.totalValue - oldV, 'Inventur');
-  it.lastUpdated = new Date().toISOString();
+  if (Math.abs(g - oldG) > 0.04) {
+    // Inventurdifferenz als Materialbeleg (INV_ADJUSTMENT), bewertet zum Ø-Preis
+    const doc = postMaterialDocument({
+      movementType: 'INV_ADJUSTMENT',
+      referenceId: key,
+      referenceLabel: `Inventur: ${it.name}`,
+      items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: g - oldG }],
+      save: false
+    });
+    const line = doc && doc.items[0];
+    invMove('adjust', key, g - oldG, line ? line.totalValue : 0, 'Inventur');
+  }
   saveState();
   openInventoryModal('stock');
 }
@@ -1247,7 +1294,10 @@ function invArchiveRowsHtml() {
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
-          <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+          <div class="mt-2 flex items-center justify-between gap-2">
+            <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+            ${p.docId ? `<button type="button" onclick="invDocGoto('${invEsc(p.docId)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(p.docId)}${(invDocFind(p.docId) || {}).isReversed ? ' (storniert)' : ''}</button>` : ''}
+          </div>
         </div>
       </details>`;
   }).join('')}</div>`;
@@ -1863,7 +1913,13 @@ function invWasteSave(key) {
     date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
     grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
   });
-  invRemoveStock(key, g, value);
+  postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: key,
+    referenceLabel: `Verderb: ${it.name} (${reason})`,
+    items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
+    save: false
+  });
   saveState();
   render();
   showToast(`${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
@@ -1966,7 +2022,14 @@ function invSsSave() {
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
   const isNew = !match || !(Number(match.currentGrams) > 0);
-  const it = invAddStock(key, match ? match.name : r.name, match ? match.unit : r.unit, r.grams, value);
+  postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: key,
+    referenceLabel: `Zugang ohne Bon: ${match ? match.name : r.name}`,
+    items: [{ foodId: key, foodName: match ? match.name : r.name, unit: match ? match.unit : r.unit, quantityGrams: r.grams, totalValue: value }],
+    save: false
+  });
+  const it = state.inventory[key];
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
   invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
   const nv = id => Math.max(0, invNum(document.getElementById(id)?.value, 0));
