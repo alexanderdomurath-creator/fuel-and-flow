@@ -69,28 +69,40 @@ function renderFavoriteRecipesBar() {
     </div>`;
 }
 
+// Portionswahl als Karte am oberen Bildschirmrand (nicht als Bottom-Sheet)
+function closeFavQuickSelect() {
+  const el = document.getElementById('fav-quick-select');
+  if (el) el.remove();
+}
+
 function openFavQuickSelect(recipeId) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
+  closeFavQuickSelect();
   const tot = calcRecipeTotals(rec);
-  openModal(`
-    <div class="space-y-3">
+  const overlay = document.createElement('div');
+  overlay.id = 'fav-quick-select';
+  overlay.className = 'fixed inset-0 z-[10050] bg-black/60 backdrop-blur-sm flex items-start justify-center p-3 pt-16';
+  overlay.onclick = (e) => { if (e.target === overlay) closeFavQuickSelect(); };
+  overlay.innerHTML = `
+    <div class="w-full max-w-sm bg-card border border-border rounded-3xl p-4 space-y-3 shadow-2xl">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
           <p class="text-[11px] text-zinc-400">Wie viele Portionen loggen? Zutaten werden vom Lager abgebucht.</p>
         </div>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="closeFavQuickSelect()" class="text-zinc-400 hover:text-white px-2 py-1" aria-label="Schließen">✕</button>
       </div>
       <div class="grid grid-cols-4 gap-2">
         ${[0.5, 1, 1.5, 2].map(m => `
-          <button type="button" onclick="logRecipeToDay('${rec.id}', ${m}, { undo: true })"
+          <button type="button" onclick="closeFavQuickSelect(); logRecipeToDay('${rec.id}', ${m}, { undo: true })"
             class="py-3 rounded-2xl bg-zinc-900 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/40 text-white transition">
             <span class="block text-sm font-bold">${String(m).replace('.', ',')}×</span>
             <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal * m)} kcal</span>
           </button>`).join('')}
       </div>
-    </div>`);
+    </div>`;
+  document.body.appendChild(overlay);
 }
 
 // Toast mit „Rückgängig“-Button (der normale Toast ist nicht klickbar)
