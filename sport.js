@@ -1041,6 +1041,7 @@ function saveCardioQuickLog(event) {
     exercises: []
   };
 
+  attachWorkoutSummary(workout, []);
   getWorkouts().push(workout);
   const log = ensureDayLog(workout.date);
   if (!Array.isArray(log.sportDone)) log.sportDone = [];
@@ -1643,9 +1644,8 @@ function restNotifSupported() {
 async function showRestOngoingNotification() {
   try {
     if (!restNotifSupported() || !sportRestEndMs) return;
-    if (Notification.permission === 'default') {
-      try { await Notification.requestPermission(); } catch (e) {}
-    }
+    // Nur wenn Benachrichtigungen in den Einstellungen aktiviert sind; nie automatisch um Erlaubnis fragen
+    if (typeof getReminderConfig !== 'function' || getReminderConfig().enabled !== true) return;
     if (Notification.permission !== 'granted' || !sportRestEndMs) return;
     const reg = await navigator.serviceWorker.ready;
     const esN = typeof appLang !== 'undefined' && appLang === 'es';
@@ -3252,6 +3252,13 @@ function renderWorkoutCard(w) {
           <button onclick="deleteWorkout('${w.id}')" title="Löschen" aria-label="Löschen" class="${SPORT_DEL_BTN}">${ICON_TRASH}</button>
         </div>
       </div>
+      ${w.type === 'strength' || w.summary ? `<details class="mt-2 pt-2 border-t border-border group">
+          <summary class="text-[11px] font-medium text-emerald-300 hover:text-emerald-200 cursor-pointer select-none list-none flex items-center justify-between">
+            <span>Zusammenfassung &amp; Insights</span>
+            <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
+          </summary>
+          <div class="mt-1.5">${renderWorkoutSummaryCard(w)}</div>
+        </details>` : ''}
       ${details ? `
         <details class="mt-2 pt-2 border-t border-border group">
           <summary class="text-[11px] font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer select-none list-none flex items-center justify-between">
@@ -5538,6 +5545,7 @@ function renderLiveWorkoutView() {
   }
 
   return `
+    ${isEdit ? renderWorkoutSummaryCard(getWorkouts().find(x => x.id === d.id)) : ''}
     <!-- Live-Trainings-Kopf mit Start/Pause & Stoppuhr -->
     <section class="bg-card border ${d.timerRunning ? 'border-emerald-500/50' : 'border-border'} rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -5681,6 +5689,79 @@ function renderLiveWorkoutView() {
   `;
 }
 
+// ---------- TRAININGS-ZUSAMMENFASSUNG (Key Insights, persistiert in workout.summary) ----------
+function computeWorkoutInsights(w, prHits) {
+  const title = w.title || getActivityName(w.activityId) || 'Training';
+  const out = { v: 1, prHits: Array.isArray(prHits) ? prHits.map(p => ({ exercise: p.exercise, label: p.label, deltaText: p.deltaText || '' })) : [] };
+  const dur = Number(w.duration) || 0;
+  const prev = getWorkouts()
+    .filter(x => x.id !== w.id && x.type === w.type && x.date <= w.date && (x.date < w.date || String(x.id) < String(w.id)))
+    .sort((a, b) => (b.date || '').localeCompare(a.date || ''))
+  ;
+  const prevSame = prev.find(x => x.activityId === w.activityId) || prev[0] || null;
+  const parts = [];
+  if (w.type === 'strength') {
+    out.exCount = (w.exercises || []).length;
+    out.sets = workoutSetCount(w);
+    out.volKg = Math.round(workoutVolume(w));
+    const mc = computeMuscleSetCounts([w]);
+    out.muscles = Object.entries(mc).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
+    parts.push(`${out.exCount} Übungen, ${out.sets} Sätze` + (out.volKg > 0 ? `, ${out.volKg.toLocaleString('de-DE')} kg Gesamtvolumen` : '') + (dur > 0 ? ` in ${Math.round(dur)} min` : ''));
+    if (prevSame) {
+      const pv = Math.round(workoutVolume(prevSame));
+      if (pv > 0 && out.volKg > 0) {
+        out.volDeltaPct = Math.round((out.volKg - pv) / pv * 100);
+        out.prevDate = prevSame.date;
+        parts.push(`Volumen ${out.volDeltaPct >= 0 ? '+' : ''}${out.volDeltaPct} % gegenüber dem letzten Training (${formatDisplayDate(prevSame.date)})`);
+      }
+    }
+    if (out.muscles.length) parts.push(`Schwerpunkt: ${out.muscles.slice(0, 3).map(([g]) => muscleGroupInfo(g).label).join(', ')}`);
+  } else if (w.type === 'cardio') {
+    out.dist = Number(w.distance) || 0;
+    parts.push(`${out.dist > 0 ? fmtNum(out.dist, 2) + ' km' : 'Ausdauer'}${dur > 0 ? ' in ' + Math.round(dur) + ' min' : ''}`);
+    if (out.dist > 0 && dur > 0) parts.push(`Pace ${fmtPace(dur / out.dist)}`);
+    if (prevSame && Number(prevSame.distance) > 0 && out.dist > 0) {
+      out.distDeltaPct = Math.round((out.dist - prevSame.distance) / prevSame.distance * 100);
+      parts.push(`Distanz ${out.distDeltaPct >= 0 ? '+' : ''}${out.distDeltaPct} % ggü. letzter Einheit`);
+    }
+  } else {
+    parts.push(dur > 0 ? `${Math.round(dur)} min ${title}` : title);
+  }
+  if (out.prHits.length) parts.push(`${out.prHits.length} neue ${out.prHits.length === 1 ? 'Bestleistung' : 'Bestleistungen'}`);
+  out.text = parts.join(' · ');
+  return out;
+}
+
+function attachWorkoutSummary(w, prHits) {
+  try { w.summary = computeWorkoutInsights(w, prHits); } catch (e) { /* Zusammenfassung ist optional */ }
+}
+
+// Kompakte Karte: direkt nach Abschluss und dauerhaft in Einzelansicht/Verlauf (ältere Workouts ohne gespeicherte Insights werden berechnet)
+function renderWorkoutSummaryCard(w) {
+  if (!w) return '';
+  let sm = w.summary && typeof w.summary === 'object' ? w.summary : null;
+  if (!sm) { try { sm = computeWorkoutInsights(w, []); } catch (e) { return ''; } }
+  const chips = [];
+  if (w.type === 'strength') {
+    chips.push(['Übungen', sm.exCount], ['Sätze', sm.sets], ['Volumen', sm.volKg > 0 ? (sm.volKg >= 1000 ? fmtNum(sm.volKg / 1000, 1) + ' t' : sm.volKg + ' kg') : '—']);
+  }
+  if (Number(w.duration) > 0) chips.push(['Dauer', Math.round(w.duration) + ' min']);
+  const delta = sm.volDeltaPct !== undefined ? sm.volDeltaPct : sm.distDeltaPct;
+  const deltaHtml = delta !== undefined
+    ? `<span class="${delta >= 0 ? 'text-emerald-400' : 'text-amber-400'} font-semibold">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} % vs. letztes Training</span>` : '';
+  return `
+    <section class="rounded-2xl bg-zinc-900/80 border border-emerald-500/25 p-3 space-y-2" data-workout-summary="${sportEsc(String(w.id || ''))}">
+      <div class="text-[11px] font-bold text-emerald-300">Zusammenfassung</div>
+      ${chips.length ? `<div class="grid grid-cols-${Math.min(4, chips.length)} gap-1.5 text-center">
+        ${chips.map(([l, v]) => `<div class="rounded-xl bg-zinc-950/70 border border-border py-1.5"><div class="text-[9px] text-zinc-400">${l}</div><div class="text-xs font-bold text-white">${sportEsc(String(v))}</div></div>`).join('')}
+      </div>` : ''}
+      ${deltaHtml ? `<div class="text-[11px]">${deltaHtml}</div>` : ''}
+      ${(sm.muscles || []).length ? `<div class="flex flex-wrap gap-1">${sm.muscles.map(([g, n]) => `<span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-border text-[10px] text-zinc-200">${sportEsc(muscleGroupInfo(g).label)} · ${n} S.</span>`).join('')}</div>` : ''}
+      ${(sm.prHits || []).length ? `<div class="flex flex-wrap gap-1">${sm.prHits.map(p => `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-200">🏆 ${sportEsc(p.exercise)} · ${sportEsc(p.label)}${p.deltaText ? ' (' + sportEsc(p.deltaText) + ')' : ''}</span>`).join('')}</div>` : ''}
+      ${sm.text ? `<p class="text-[11px] text-zinc-300 leading-snug">${sportEsc(sm.text)}</p>` : ''}
+    </section>`;
+}
+
 function openWorkoutSummaryModal(workout, prHits = []) {
   if (!workout) return;
   const stats = computeSportWeeklyGoalStats(workout.date);
@@ -5796,6 +5877,7 @@ function openWorkoutSummaryModal(workout, prHits = []) {
       ${kpisHtml}
       ${prHtml}
       ${extraHtml}
+      ${renderWorkoutSummaryCard(workout)}
 
       <!-- Aktualisiertes Wochenziel & Streak -->
       <div class="rounded-2xl bg-zinc-900/75 border ${stats.goalReached ? 'border-emerald-500/40' : 'border-border'} p-3 flex items-center gap-3">
@@ -5895,6 +5977,7 @@ function saveWorkout() {
     });
   }
 
+  attachWorkoutSummary(w, savedPrHits);
   const list = getWorkouts();
   const idx = list.findIndex(x => x.id === w.id);
   const wasNewWorkout = idx < 0;

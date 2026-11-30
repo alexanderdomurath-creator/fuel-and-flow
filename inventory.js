@@ -23,6 +23,9 @@ let invStockFilter = '';
 let invStockLowOnly = false;
 let invDraft = null;
 let invScanRunId = 0;
+let invLastReceiptImg = null;
+let invArchiveQ = '';
+let invArchiveMonth = '';
 
 // ---------- Grundlagen ----------
 function invEnabled() {
@@ -501,14 +504,19 @@ Regeln:
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 
-async function invCallGeminiReceipt(apiKey, base64, mimeType, signal) {
+async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '') {
+  const prompt = hint ? `${INV_RECEIPT_PROMPT}\n\nKORREKTURHINWEIS DES NUTZERS (hat Vorrang vor deiner ersten Einschätzung): ${hint}` : INV_RECEIPT_PROMPT;
+  return invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType, data: base64 } }], INV_RECEIPT_SCHEMA, signal);
+}
+
+async function invCallGemini(apiKey, parts, schema, signal) {
   // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
   // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt.
   const buildBody = (noThinking) => JSON.stringify({
-    contents: [{ parts: [{ text: INV_RECEIPT_PROMPT }, { inlineData: { mimeType, data: base64 } }] }],
+    contents: [{ parts }],
     generationConfig: {
       responseMimeType: 'application/json',
-      responseJsonSchema: INV_RECEIPT_SCHEMA,
+      responseJsonSchema: schema,
       temperature: 0.1,
       ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
     }
@@ -605,6 +613,86 @@ function invSaveApiKey() {
   openReceiptScanModal();
 }
 
+// ---------- Einspruch gegen KI-Ergebnisse ----------
+const INV_ITEM_SCHEMA = INV_RECEIPT_SCHEMA.properties.items.items;
+
+function invDisputeToggle(i) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  it.disputeOpen = !it.disputeOpen;
+  invRenderReview();
+}
+
+function invDisputeReject(i) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  it.isFood = false;
+  it.include = false;
+  it.disputeOpen = false;
+  invRenderReview();
+  if (typeof showToast === 'function') showToast('Position abgelehnt – wird nicht übernommen.');
+}
+
+// Einzelne Position mit Korrekturhinweis neu auswerten (nur Text, kein Bild -> wenige Tokens)
+async function invDisputeReevaluate(i) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  const hint = String((document.getElementById('invDisputeHint' + i) || {}).value || '').trim();
+  if (!hint) { if (typeof showToast === 'function') showToast('Bitte kurz beschreiben, was falsch erkannt wurde.'); return; }
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) { if (typeof showToast === 'function') showToast('Gemini API-Key fehlt.'); return; }
+  it.disputeBusy = true;
+  invRenderReview();
+  try {
+    const prompt = `Du korrigierst EINE Position eines deutschen Kassenbons anhand eines Nutzerhinweises. Gib genau diese eine Position als JSON-Objekt zurück (Felder: rawName, normalizedName, isFood, quantity, unit g/ml, packSizeGrams = Inhalt EINER Einheit in g bzw. ml, totalPrice = Gesamtpreis der Position in Euro, category). Erfinde nichts.\n`
+      + `Bisherige Auswertung: ${JSON.stringify({ rawName: it.rawName, normalizedName: it.name, isFood: it.isFood, quantity: it.quantity, unit: it.unit, packSizeGrams: it.packSizeGrams, totalPrice: it.totalPrice, category: it.category })}\n`
+      + `Hinweis des Nutzers (hat Vorrang): ${hint}`;
+    const fixed = await invCallGemini(apiKey, [{ text: prompt }], INV_ITEM_SCHEMA, null);
+    const name = String(fixed.normalizedName || it.name).trim() || it.name;
+    const m = invFindMatch(name);
+    Object.assign(it, {
+      name: m ? m.name : name,
+      isFood: fixed.isFood !== false,
+      include: fixed.isFood !== false,
+      quantity: Math.max(0, invNum(fixed.quantity, it.quantity)) || 1,
+      unit: fixed.unit === 'ml' ? 'ml' : 'g',
+      packSizeGrams: Math.max(0, invNum(fixed.packSizeGrams, it.packSizeGrams)),
+      totalPrice: invRound(invNum(fixed.totalPrice, it.totalPrice), 2),
+      category: String(fixed.category || it.category),
+      invKey: m ? m.foodId : invSlug(name),
+      known: !!m,
+      aliasKnown: false,
+      disputeOpen: false
+    });
+    if (typeof showToast === 'function') showToast('✓ Position neu ausgewertet');
+  } catch (err) {
+    if (typeof showToast === 'function') showToast('Neu-Auswertung fehlgeschlagen: ' + (err && err.message ? err.message : 'Fehler'));
+  } finally {
+    it.disputeBusy = false;
+    invRenderReview();
+  }
+}
+
+// Gesamten Bon mit Korrekturhinweis erneut auswerten (nutzt das im Arbeitsspeicher gehaltene, verkleinerte Foto)
+async function invDisputeWholeReceipt() {
+  const hint = String((document.getElementById('invDisputeAllHint') || {}).value || '').trim();
+  if (!hint) { if (typeof showToast === 'function') showToast('Bitte kurz beschreiben, was falsch erkannt wurde.'); return; }
+  if (!invLastReceiptImg) { if (typeof showToast === 'function') showToast('Foto nicht mehr verfügbar – bitte Bon erneut scannen.'); return; }
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) return;
+  const btn = document.getElementById('invDisputeAllBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Wird neu ausgewertet …'; }
+  try {
+    const data = await invCallGeminiReceipt(apiKey, invLastReceiptImg.base64, invLastReceiptImg.mimeType, null, hint);
+    invBuildDraft(data);
+    invRenderReview();
+    if (typeof showToast === 'function') showToast('✓ Bon neu ausgewertet');
+  } catch (err) {
+    if (btn) { btn.disabled = false; btn.textContent = 'Bon neu auswerten'; }
+    if (typeof showToast === 'function') showToast('Neu-Auswertung fehlgeschlagen: ' + (err && err.message ? err.message : 'Fehler'));
+  }
+}
+
 function invCancelScan() {
   invScanRunId++;
   if (invScanAbort) { try { invScanAbort.abort(); } catch (e) {} invScanAbort = null; }
@@ -635,6 +723,7 @@ async function invHandleReceiptFile(ev) {
   try {
     const img = await invCompressReceipt(file);
     if (runId !== invScanRunId) return;
+    invLastReceiptImg = img; // nur im Arbeitsspeicher, für Einspruch/Neu-Auswertung
     const data = await invCallGeminiReceipt(apiKey, img.base64, img.mimeType, invScanAbort.signal);
     if (runId !== invScanRunId) return;
     invBuildDraft(data);
@@ -724,6 +813,17 @@ function invRenderReview() {
           </label>
         </div>
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
+        <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="text-[10px] ${it.disputeOpen ? 'text-amber-300' : 'text-zinc-500 hover:text-amber-300'}">⚑ Einspruch</button></div>
+        ${it.disputeOpen ? `
+          <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2 space-y-1.5">
+            <input type="text" id="invDisputeHint${i}" placeholder="Was stimmt nicht? z. B. „1 kg, kein Lebensmittel, Preis 2,49“"
+              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-amber-500" />
+            <div class="flex gap-1.5">
+              <button type="button" ${it.disputeBusy ? 'disabled' : ''} onclick="invDisputeReevaluate(${i})" class="flex-1 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 text-[11px] font-semibold">${it.disputeBusy ? '⏳ …' : 'Neu auswerten'}</button>
+              <button type="button" onclick="invDisputeReject(${i})" class="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold">Ablehnen</button>
+            </div>
+            <p class="text-[10px] text-zinc-500">Oder Werte oben direkt korrigieren.</p>
+          </div>` : ''}
       </div>`;
   }).join('');
 
@@ -752,6 +852,14 @@ function invRenderReview() {
       </div>
       <div class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
       <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
+      <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
+        <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">⚑ Einspruch gegen die gesamte Auswertung</summary>
+        <div class="mt-2 space-y-1.5">
+          <input type="text" id="invDisputeAllHint" placeholder="z. B. „Datum ist 12.03., Markt ist EDEKA, Pfand fehlt“"
+            class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-amber-500" />
+          <button type="button" id="invDisputeAllBtn" onclick="invDisputeWholeReceipt()" class="w-full py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 text-[11px] font-semibold">Bon neu auswerten</button>
+        </div>
+      </details>
       <button type="button" onclick="invSaveDraft()"
         class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
         Einkauf speichern &amp; Bestand buchen
@@ -971,9 +1079,29 @@ function invRenderStock() {
           <input type="checkbox" ${invStockLowOnly ? 'checked' : ''} onchange="invStockLowOnly = this.checked; invRefreshStockList()" class="accent-emerald-500"> niedrig
         </label>
       </div>
+      <button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">🛒 Niedrige Bestände auf die Einkaufsliste</button>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
       <p class="text-[10px] text-zinc-500">Inventur: Menge direkt ändern (Schwund, Verderb, nicht gescannte Vorräte). Verbrauch wird beim Loggen von Lebensmitteln/Rezepten automatisch abgezogen, sofern der Name zum Lagerartikel passt.</p>
     </div>`;
+}
+
+function invLowStockToShoppingList() {
+  invEnsureState();
+  const items = Object.values(state.inventory)
+    .filter(it => Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams)
+    .map(it => ({ name: it.name, grams: Math.max(1, Math.round(it.minThresholdGrams * 2 - Math.max(0, it.currentGrams))) }));
+  if (!items.length) { if (typeof showToast === 'function') showToast('Keine Artikel unter dem Mindestbestand (Mindestbestand je Artikel setzen).'); return; }
+  const cnt = typeof mergeIngredientsIntoShoppingList === 'function' ? mergeIngredientsIntoShoppingList(items, 'Lager: Nachkauf') : 0;
+  if (typeof showToast === 'function') showToast(`🛒 ${cnt || items.length} Artikel auf die Einkaufsliste gesetzt`);
+}
+
+// Kompakte KPI-Kachel fürs Haupt-Dashboard (nur bei aktivem Modul)
+function invRenderDashboardTile() {
+  if (!invEnabled()) return null;
+  invEnsureState();
+  const k = invComputeKpis();
+  const low = Object.values(state.inventory).filter(it => Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams).length;
+  return { value: invEur(k.stockValue), perDay: invEur(k.perDay), low };
 }
 
 function invStockRowsHtml() {
@@ -1054,10 +1182,36 @@ function invDeleteItem(key) {
 }
 
 // --- Archiv ---
+function invArchiveRefresh() {
+  const el = document.getElementById('invArchiveList');
+  if (el) el.innerHTML = invArchiveRowsHtml();
+}
+
 function invRenderArchive() {
   invEnsureState();
-  const list = [...state.purchases].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch keine Einkäufe archiviert.</p>';
+  const months = [...new Set(state.purchases.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
+  return `
+    <div class="space-y-2">
+      <div class="flex gap-2">
+        <input type="text" value="${invEsc(invArchiveQ)}" placeholder="Markt oder Artikel suchen …" oninput="invArchiveQ = this.value; invArchiveRefresh()"
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <select onchange="invArchiveMonth = this.value; invArchiveRefresh()" class="px-2 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white">
+          <option value="">Alle Monate</option>
+          ${months.map(m => `<option value="${m}" ${m === invArchiveMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
+        </select>
+      </div>
+      <div id="invArchiveList">${invArchiveRowsHtml()}</div>
+    </div>`;
+}
+
+function invArchiveRowsHtml() {
+  invEnsureState();
+  const q = invNormalizeText(invArchiveQ);
+  const list = [...state.purchases]
+    .filter(p => !invArchiveMonth || invMonthKey(p.date) === invArchiveMonth)
+    .filter(p => !q || invNormalizeText(p.store).includes(q) || (p.items || []).some(it => invNormalizeText(it.name || it.rawName).includes(q)))
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${state.purchases.length ? 'Keine Einkäufe für diesen Filter.' : 'Noch keine Einkäufe archiviert.'}</p>`;
   return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
     const [y, m, d] = String(p.date).split('-');
     const rows = (p.items || []).map(it => `

@@ -193,7 +193,9 @@ function playGentleChime() {
   } catch (e) {}
 }
 
-async function sendLocalSmartNotification(title, body, tag = 'fuel-flow-reminder') {
+async function sendLocalSmartNotification(title, body, tag = 'fuel-flow-reminder', force = false) {
+  // Globaler Schalter: ohne aktivierte Benachrichtigungen (Standard: aus) wird nichts ausgegeben
+  if (!force && getReminderConfig().enabled !== true) return false;
   if (typeof showToast === 'function') {
     showToast(`${title} ${body}`);
   }
@@ -608,7 +610,7 @@ async function requestBrowserNotificationPermission() {
       state.reminderConfig = { ...getReminderConfig(), enabled: true };
       saveState();
       updateReminderBellBadge();
-      await sendLocalSmartNotification('Fuel & Flow Erinnerungen aktiv', 'Du bekommst jetzt smarte Hinweise passend zu deinem Tagesstand.');
+      await sendLocalSmartNotification('Fuel & Flow Erinnerungen aktiv', 'Du bekommst jetzt smarte Hinweise passend zu deinem Tagesstand.', 'ff-enabled', true);
     } else {
       showToast('Browser-Benachrichtigungen wurden nicht freigegeben.');
     }
@@ -682,7 +684,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             Freigeben
           </button>
         ` : (perm === 'granted' ? `
-          <button type="button" onclick="sendLocalSmartNotification('Fuel & Flow Test', 'Smarte Erinnerungen funktionieren einwandfrei!')"
+          <button type="button" onclick="sendLocalSmartNotification('Fuel & Flow Test', 'Smarte Erinnerungen funktionieren einwandfrei!', 'ff-test', true)"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-[11px] shrink-0 transition">
             Testen
           </button>
@@ -982,10 +984,36 @@ function getCustomHabitById(habitId) {
   return getHabitConfig().customHabits.find(h => h.id === habitId) || null;
 }
 
-function getCustomHabitValue(log, habit) {
-  if (!log || !log.customHabits || !habit) return null;
-  const raw = log.customHabits[habit.id];
-  return habit.type === 'avoid' ? normalizeHabitStatus(raw) : normalizeRoutineStatus(raw);
+// Tagesabschluss: Ein vergangener Tag (< heute), an dem ein positives Habit/eine Routine nicht aktiv abgehakt wurde,
+// gilt als „nicht erfolgt“ (false). Der heutige Tag bleibt offen (null). Vor dem ersten erfassten Tag gilt nichts als verpasst.
+let _firstLogDateCache = { n: -1, val: '' };
+function getFirstLogDateStr() {
+  const keys = Object.keys(state.logs || {});
+  if (_firstLogDateCache.n !== keys.length) {
+    let min = '';
+    keys.forEach(k => { if (/^\d{4}-\d{2}-\d{2}$/.test(k) && (!min || k < min)) min = k; });
+    _firstLogDateCache = { n: keys.length, val: min };
+  }
+  return _firstLogDateCache.val;
+}
+
+function isMissedDay(dateStr) {
+  if (!dateStr || dateStr >= getTodayStr()) return false;
+  const first = getFirstLogDateStr();
+  return Boolean(first) && dateStr >= first;
+}
+
+function getRoutineValue(log, key, dateStr) {
+  const v = normalizeRoutineStatus(log && log.routines ? log.routines[key] : null);
+  return v === null && isMissedDay(dateStr) ? false : v;
+}
+
+function getCustomHabitValue(log, habit, dateStr) {
+  if (!habit) return null;
+  const raw = log && log.customHabits ? log.customHabits[habit.id] : null;
+  if (habit.type === 'avoid') return normalizeHabitStatus(raw);
+  const v = normalizeRoutineStatus(raw);
+  return v === null && isMissedDay(dateStr) ? false : v;
 }
 
 function getAvailableHeatmapTabs() {
@@ -1172,7 +1200,7 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 // ---------- SUPABASE CLOUD SYNC & OFFLINE-QUEUE ----------
 const SYNC_CFG_KEY = 'fuel_and_flow_sync_cfg';
 const SYNC_META_KEY = 'fuel_and_flow_sync_meta';
-const SYNC_FETCH_TIMEOUT_MS = 10000;
+const SYNC_FETCH_TIMEOUT_MS = 15000;
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 let syncTimer = null;
@@ -1666,47 +1694,52 @@ function updateOfflineBanner() {
 
   let banner = document.getElementById('offlineSyncBanner');
   const pendingAgeMs = syncMeta.pendingSince ? Date.now() - parseSyncTs(syncMeta.pendingSince) : 0;
-  const stale = pending && hasCloudCfg && pendingAgeMs > 60000;
+  // Erst nach mehrfachem Fehlschlag (>= 3 stille Retries) oder langem Rückstand (> 5 min) sichtbar machen
+  const stale = pending && hasCloudCfg && pendingAgeMs > 5 * 60000;
+  const failedRepeatedly = pending && hasCloudCfg && lastSyncStatusErr && syncRetryAttempt >= 3;
   const noKey = !offline && !hasCloudCfg;
-  if (!offline && !noKey && !(pending && hasCloudCfg && (lastSyncStatusErr || stale))) {
+  if (!offline && !noKey && !(failedRepeatedly || stale)) {
     if (banner) banner.remove();
+    syncPopoverOpen = false;
     return;
   }
 
   if (!banner) {
     banner = document.createElement('div');
     banner.id = 'offlineSyncBanner';
-    const mainEl = document.getElementById('app-content');
-    if (mainEl && mainEl.parentNode) {
-      mainEl.parentNode.insertBefore(banner, mainEl);
-    } else if (document.body) {
-      document.body.prepend(banner);
-    }
+    if (document.body) document.body.appendChild(banner);
   }
 
-  banner.className = 'max-w-3xl mx-auto px-4 pt-2.5';
+  // Dezentes Status-Badge oben rechts; Details & „Jetzt senden“ nur im Popover
+  banner.className = 'fixed top-14 right-3 z-40 flex flex-col items-end gap-1.5';
   const countTxt = syncMeta.pendingCount > 0
     ? `${syncMeta.pendingCount} Änderung${syncMeta.pendingCount === 1 ? '' : 'en'} lokal vorgemerkt`
     : 'Alle Eingaben werden lokal gespeichert';
-  banner.innerHTML = noKey
-    ? `
-      <div class="rounded-2xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-rose-200">
-        <span>⚠️ <strong>Cloud-Sync nicht eingerichtet</strong> · Dieses Gerät wird nicht mit anderen abgeglichen. <button type="button" onclick="openSyncInfoModal()" class="underline">Warum?</button></span>
-        <button type="button" onclick="openBackupModal()" class="px-2 py-0.5 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 text-rose-100 font-semibold shrink-0">Einrichten</button>
-      </div>
-    `
-    : offline
-    ? `
-      <div class="rounded-2xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
-        <span>📡 <strong>Offline-Modus</strong> · ${countTxt} – Auto-Merge sobald wieder online</span>
-      </div>
-    `
-    : `
-      <div class="rounded-2xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200">
-        <span>☁️ ${countTxt} – noch nicht in der Cloud${lastSyncStatusErr ? ' (' + String(lastSyncStatusMsg).slice(0, 60) + ')' : ''}</span>
-        <button type="button" onclick="syncNowWithMerge()" class="px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 font-semibold shrink-0">Jetzt senden</button>
-      </div>
-    `;
+  const tone = noKey ? 'rose' : 'amber';
+  const icon = noKey ? '⚠️' : (offline ? '📡' : '☁️');
+  const badgeTxt = noKey ? 'Kein Sync' : (offline ? 'Offline' : (syncMeta.pendingCount > 0 ? String(syncMeta.pendingCount) : '!'));
+  let detail;
+  if (noKey) {
+    detail = `<div><strong>Cloud-Sync nicht eingerichtet.</strong> Dieses Gerät wird nicht mit anderen abgeglichen.</div>
+      <div class="flex gap-1.5 mt-2"><button type="button" onclick="openSyncInfoModal()" class="underline">Warum?</button>
+      <button type="button" onclick="openBackupModal()" class="px-2 py-0.5 rounded-lg bg-rose-500/25 text-rose-100 font-semibold">Einrichten</button></div>`;
+  } else if (offline) {
+    detail = `<div><strong>Offline-Modus</strong> · ${countTxt} – Auto-Merge sobald wieder online.</div>`;
+  } else {
+    detail = `<div>${countTxt} – noch nicht in der Cloud${lastSyncStatusErr ? ' (' + String(lastSyncStatusMsg).slice(0, 60) + ')' : ''}.</div>
+      <button type="button" onclick="syncNowWithMerge()" class="mt-2 px-2 py-0.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 font-semibold">Jetzt senden</button>`;
+  }
+  banner.innerHTML = `
+    <button type="button" onclick="toggleSyncPopover()" aria-label="Sync-Status"
+      class="px-2 py-0.5 rounded-full bg-${tone}-500/20 border border-${tone}-500/40 text-${tone}-200 text-[11px] font-semibold shadow">${icon} ${badgeTxt}</button>
+    ${syncPopoverOpen ? `<div class="max-w-[16rem] rounded-2xl bg-zinc-900 border border-${tone}-500/40 px-3 py-2 text-[11px] text-${tone}-200 shadow-xl">${detail}</div>` : ''}
+  `;
+}
+
+let syncPopoverOpen = false;
+function toggleSyncPopover() {
+  syncPopoverOpen = !syncPopoverOpen;
+  updateOfflineBanner();
 }
 
 function setSyncStatusText(msg, isError = false, modeOverride = null) {
@@ -2173,30 +2206,34 @@ function getCustomHabitStreak(habitId) {
     }
     return streak;
   }
+  const today = getTodayStr();
   const cursor = new Date(state.selectedDate + 'T12:00:00');
   while (streak < 365) {
     const iso = formatDateStr(cursor);
-    if (getCustomHabitValue(state.logs[iso], habit) === true) {
+    const v = getCustomHabitValue(state.logs[iso], habit, iso);
+    if (v === true) {
       streak++;
-      cursor.setDate(cursor.getDate() - 1);
-    } else {
-      break;
+    } else if (!(iso === today && v === null)) {
+      break; // heute noch offen: Serie bleibt bestehen
     }
+    cursor.setDate(cursor.getDate() - 1);
   }
   return streak;
 }
 
 function getRoutineStreak(key) {
   let streak = 0;
+  const today = getTodayStr();
   const cursor = new Date(state.selectedDate + 'T12:00:00');
-  while (true) {
-    const iso = cursor.toISOString().slice(0, 10);
-    if (state.logs[iso]?.routines?.[key]) {
+  while (streak < 3650) {
+    const iso = formatDateStr(cursor);
+    const v = getRoutineValue(state.logs[iso], key, iso);
+    if (v === true) {
       streak++;
-      cursor.setDate(cursor.getDate() - 1);
-    } else {
-      break;
+    } else if (!(iso === today && v === null)) {
+      break; // heute noch offen: Serie bleibt bestehen
     }
+    cursor.setDate(cursor.getDate() - 1);
   }
   return streak;
 }
@@ -6865,7 +6902,7 @@ function renderDashboard() {
   `;
 
   const renderMiniRoutineBtn = (key, icon, label) => {
-    const val = normalizeRoutineStatus(log.routines?.[key]);
+    const val = getRoutineValue(log, key, state.selectedDate);
     const cls = val === true
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
       : (val === false
@@ -6929,7 +6966,7 @@ function renderDashboard() {
 
   getCustomHabits(true).forEach(h => {
     if (h.showInQuickCheck === false) return;
-    const val = getCustomHabitValue(log, h);
+    const val = getCustomHabitValue(log, h, state.selectedDate);
     let cls = 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800';
     let sym = '·';
     if (h.type === 'avoid') {
@@ -7216,6 +7253,13 @@ function renderDashboard() {
         ${tileHead(`<svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.food.icon}</svg>`, 'Food')}
         <div class="text-xl font-bold text-white">${recipeCount} <span class="text-[11px] font-medium text-zinc-400">Rezepte</span></div>
         <div class="text-[11px] text-zinc-400">${openShop > 0 ? `${openShop} auf der Einkaufsliste` : 'Einkaufsliste leer'}</div>`) });
+      const invTile = typeof invRenderDashboardTile === 'function' ? invRenderDashboardTile() : null;
+      if (invTile) {
+        tiles.push({ span: false, html: tile("openInventoryModal('stock')", false, 'Lager öffnen', `
+          ${tileHead('<span class="text-xs">📦</span>', 'Lager')}
+          <div class="text-xl font-bold text-white">${invTile.value}</div>
+          <div class="text-[11px] ${invTile.low > 0 ? 'text-amber-400' : 'text-zinc-400'}">${invTile.low > 0 ? `${invTile.low} Artikel niedrig` : `Ø ${invTile.perDay} / Tag`}</div>`) });
+      }
     } else if (id === 'sport') {
       let inner;
       if (typeof computeSportWeeklyGoalStats === 'function') {
@@ -7235,7 +7279,7 @@ function renderDashboard() {
         ${tileHead(uiIcon('dumbbell', 'w-3.5 h-3.5 text-emerald-400 shrink-0'), 'Sport')}
         ${inner}`) });
     } else if (id === 'habits') {
-      const hs = getHabitPreviewStats(log);
+      const hs = getHabitPreviewStats(log, state.selectedDate);
       tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
         ${tileHead(`<svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`, 'Habits')}
         ${hs.total > 0 ? `
@@ -7275,13 +7319,13 @@ function renderDashboard() {
 }
 
 // Kompakte Habit-Vorschau für die Heute-Kachel (nur aktive Kategorien/Habits)
-function getHabitPreviewStats(log) {
+function getHabitPreviewStats(log, dateStr) {
   const dots = [];
   const cfg = getHabitConfig();
   if (cfg.categories.routine !== false) {
     ['sertraline', 'creatine', 'skincare'].forEach(id => {
       if (cfg.routineItems[id] === false) return;
-      const v = normalizeRoutineStatus(log.routines?.[id]);
+      const v = getRoutineValue(log, id, dateStr);
       dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
     });
   }
@@ -7294,7 +7338,7 @@ function getHabitPreviewStats(log) {
     dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
   }
   getCustomHabits(true).forEach(h => {
-    const v = getCustomHabitValue(log, h);
+    const v = getCustomHabitValue(log, h, dateStr);
     if (h.type === 'avoid') dots.push(v === 'clean' ? 'ok' : (v === 'consumed' ? 'bad' : null));
     else dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
   });
@@ -11480,9 +11524,9 @@ function renderHabitsTab() {
   const activeTabObj = metricTabs.find(t => t.id === selectedHeatmapMetric) || null;
   const activeCustomHabit = activeTabObj?.customHabit || null;
 
-  const getCombinedRoutineStatus = (log) => {
+  const getCombinedRoutineStatus = (log, dateStr) => {
     if (!enabledRoutines.length) return null;
-    const vals = enabledRoutines.map(r => normalizeRoutineStatus(log?.routines?.[r.id]));
+    const vals = enabledRoutines.map(r => getRoutineValue(log, r.id, dateStr));
     if (vals.every(v => v === true)) return 'yes';
     if (vals.some(v => v === false)) return 'no';
     if (vals.some(v => v === true)) return 'partial';
@@ -11497,7 +11541,7 @@ function renderHabitsTab() {
     days30.forEach(d => {
       const log = state.logs[d.dateStr];
       if (customHabit) {
-        const val = getCustomHabitValue(log, customHabit);
+        const val = getCustomHabitValue(log, customHabit, d.dateStr);
         if (customHabit.type === 'avoid') {
           if (val === 'clean') clean++;
           else if (val === 'consumed') consumed++;
@@ -11512,12 +11556,12 @@ function renderHabitsTab() {
         if (done) clean++;
         else open++;
       } else if (metricKey === 'routine') {
-        const st = getCombinedRoutineStatus(log);
+        const st = getCombinedRoutineStatus(log, d.dateStr);
         if (st === 'yes') clean++;
         else if (st === 'no') consumed++;
         else open++;
       } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline') {
-        const val = normalizeRoutineStatus(log?.routines?.[metricKey]);
+        const val = getRoutineValue(log, metricKey, d.dateStr);
         if (val === true) clean++;
         else if (val === false) consumed++;
         else open++;
@@ -11564,7 +11608,7 @@ function renderHabitsTab() {
           let clickHandler = '';
 
           if (customHabit) {
-            const val = getCustomHabitValue(log, customHabit);
+            const val = getCustomHabitValue(log, customHabit, d.dateStr);
             if (customHabit.type === 'avoid') {
               if (val === 'clean') {
                 tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
@@ -11591,7 +11635,7 @@ function renderHabitsTab() {
             statusIcon = done ? '✓' : '?';
             clickHandler = `toggleHeatmapSportDay('${d.dateStr}')`;
           } else if (metricKey === 'routine') {
-            const st = getCombinedRoutineStatus(log);
+            const st = getCombinedRoutineStatus(log, d.dateStr);
             if (st === 'yes') {
               tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
               statusIcon = '✓';
@@ -11604,7 +11648,7 @@ function renderHabitsTab() {
             }
             clickHandler = `toggleHeatmapRoutineDay('routine', '${d.dateStr}')`;
           } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline') {
-            const val = normalizeRoutineStatus(log?.routines?.[metricKey]);
+            const val = getRoutineValue(log, metricKey, d.dateStr);
             if (val === true) {
               tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
               statusIcon = '✓';
@@ -11913,8 +11957,8 @@ function renderHabitsTab() {
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}`, todayLog.routines[r.id], getRoutineStreak(r.id))).join('')}
-            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}`, getCustomHabitValue(todayLog, h), getCustomHabitStreak(h.id))).join('')}
+            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}`, getRoutineValue(todayLog, r.id, state.selectedDate), getRoutineStreak(r.id))).join('')}
+            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}`, getCustomHabitValue(todayLog, h, state.selectedDate), getCustomHabitStreak(h.id))).join('')}
           </div>
         </div>
       ` : ''}
