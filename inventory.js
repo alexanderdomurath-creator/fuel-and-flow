@@ -1315,6 +1315,8 @@ function invOpenStockAddForm(prefill) {
   const pf = prefill || {};
   invSsEan = String(pf.ean || '');
   invSsNutrSrc = pf.kcal100 ? String(pf.nutrSrc || 'Suchtreffer') : '';
+  invSsNutrAuto = false;
+  invSsAiCands = [];
   invSsPackGrams = Number(pf.packGrams) || 0;
   invSsPriceAuto = false;
   const unit = pf.unit === 'ml' ? 'ml' : 'g';
@@ -1327,6 +1329,25 @@ function invOpenStockAddForm(prefill) {
         </div>
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5">
+        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Unbekannter Inhalt (z. B. Glas ohne Etikett)? KI-Vorschlag per Foto</summary>
+        <div class="mt-2 space-y-1.5">
+          <input id="invSsAiHint" type="text" placeholder="Hinweis optional: z. B. „Weckglas 1 l“, „trocken“, „Küchenschrank“"
+            class="w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
+              ${uiIcon('camera', 'w-3.5 h-3.5')}Foto aufnehmen
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsIdentify(event)">
+            </label>
+            <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
+              ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
+              <input type="file" accept="image/*" class="hidden" onchange="invSsIdentify(event)">
+            </label>
+          </div>
+          <div id="invSsAiStatus" class="text-[10px] text-zinc-500"></div>
+          <div id="invSsAiBox" class="flex flex-wrap gap-1.5"></div>
+        </div>
+      </details>
       <div class="space-y-1.5">
         <label class="text-[10px] text-zinc-500">Artikel (Suchbegriff oder eigener Name)</label>
         <input id="invSsName" type="text" value="${invEsc(pf.name || '')}" placeholder="z. B. Haferflocken, Olivenöl …" autocomplete="off"
@@ -1371,7 +1392,7 @@ function invOpenStockAddForm(prefill) {
         <div class="mt-2 grid grid-cols-4 gap-1.5">
           ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', 'Protein', pf.p100], ['invSsC', 'KH', pf.c100], ['invSsF', 'Fett', pf.f100]].map(([id, lb, v]) => `
           <label class="text-[10px] text-zinc-500">${lb}
-            <input id="${id}" type="text" inputmode="decimal" value="${v ? String(v).replace('.', ',') : ''}" placeholder="–" oninput="invSsNutrSrc = 'manuell'"
+            <input id="${id}" type="text" inputmode="decimal" value="${v ? String(v).replace('.', ',') : ''}" placeholder="–" oninput="invSsNutrSrc = 'manuell'; invSsNutrAuto = false"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
           </label>`).join('')}
         </div>
@@ -1395,6 +1416,9 @@ function invOpenStockAddForm(prefill) {
 // Reihenfolge: 1. eigene Bon-/Lagerpreise  2. Open Prices (per Barcode)  3. typischer Preis je kg (KI-Schätzung)
 let invSsEan = '';
 let invSsNutrSrc = '';
+let invSsNutrAuto = false;
+let invSsAiCands = [];
+let invSsAiAmount = 0;
 let invSsPackGrams = 0;
 let invSsPriceAuto = false;
 let invSsPriceTimer = null;
@@ -1669,6 +1693,106 @@ async function invSsScanNutrition(ev) {
   }
 }
 
+// ---------- Unbekannten Inhalt (Glas ohne Etikett) per KI erkennen ----------
+const INV_AI_SCHEMA = {
+  type: 'object',
+  properties: {
+    candidates: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          name: { type: 'string' },
+          confidence: { type: 'number' },
+          unit: { type: 'string', enum: ['g', 'ml'] },
+          kcal100: { type: 'number' },
+          protein100: { type: 'number' },
+          carbs100: { type: 'number' },
+          fat100: { type: 'number' },
+          pricePerKg: { type: 'number' }
+        },
+        required: ['name', 'confidence', 'unit', 'kcal100', 'protein100', 'carbs100', 'fat100', 'pricePerKg']
+      }
+    },
+    amountGrams: { type: 'number' },
+    amountNote: { type: 'string' }
+  },
+  required: ['candidates', 'amountGrams', 'amountNote']
+};
+
+const INV_AI_PROMPT = `Du siehst das Foto eines Lebensmittels ohne Etikett, z. B. in einem Glas oder einer Dose.
+1. candidates: bis zu 3 plausible Lebensmittel, wahrscheinlichstes zuerst. name = allgemeine deutsche Bezeichnung (z. B. "Basmatireis", "Rote Linsen", "Haferflocken"). confidence = Wahrscheinlichkeit 0 bis 1 (ehrlich, bei Unsicherheit niedrig).
+   Je Kandidat: typische Nährwerte je 100 g bzw. 100 ml des Lebensmittels im gelagerten Zustand (kcal100, protein100, carbs100, fat100) und typischer Supermarkt-Preis in Deutschland in Euro pro kg bzw. Liter (pricePerKg). unit = "ml" nur bei Flüssigkeiten.
+2. amountGrams: geschätzte Menge des Inhalts in g (bei Flüssigkeit ml), abgeleitet aus Füllstand und Behältergröße; nutze die Angaben des Nutzers, falls vorhanden. Beachte die Schüttdichte des Lebensmittels. Bei Unsicherheit eine vorsichtige Mitte schätzen.
+3. amountNote: ein kurzer Satz zur Herleitung, z. B. "Glas ca. 750 ml, zu 2/3 gefüllt, Schüttdichte ca. 0,8".
+Erfinde nichts: Wenn der Inhalt nicht erkennbar ist, gib niedrige confidence-Werte an.`;
+
+async function invSsIdentify(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const setStatus = (html) => { const el = document.getElementById('invSsAiStatus'); if (el) el.innerHTML = html; };
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) { setStatus('<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan oder bei „KI-Mahlzeit scannen“ hinterlegen).</span>'); return; }
+  const hint = String(document.getElementById('invSsAiHint')?.value || '').trim();
+  setStatus('Foto wird vorbereitet …');
+  try {
+    const img = await invCompressReceipt(file); // nur im Browser, wird nicht gespeichert
+    setStatus('KI schätzt Inhalt und Menge …');
+    const prompt = INV_AI_PROMPT + (hint ? `\n\nHinweis des Nutzers: ${hint}` : '');
+    const d = await invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_AI_SCHEMA, null);
+    const cands = (d && Array.isArray(d.candidates) ? d.candidates : [])
+      .filter(c => c && String(c.name || '').trim())
+      .sort((a, b) => (Number(b.confidence) || 0) - (Number(a.confidence) || 0)).slice(0, 3);
+    if (!cands.length) { setStatus('<span class="text-amber-400">Nichts erkannt – bitte ein schärferes Foto machen oder von Hand eintragen.</span>'); return; }
+    invSsAiCands = cands;
+    invSsAiAmount = Math.max(0, Math.round(Number(d.amountGrams) || 0));
+    const box = document.getElementById('invSsAiBox');
+    if (box) {
+      box.innerHTML = cands.map((c, i) => `<button type="button" id="invSsAiChip${i}" onclick="invSsAiPick(${i})"
+        class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 max-w-full truncate">${invEsc(c.name)} · ${Math.round((Number(c.confidence) || 0) * 100)} %</button>`).join('');
+    }
+    invSsAiPick(0, d.amountNote);
+  } catch (err) {
+    setStatus(`<span class="text-rose-400">${invEsc(err && err.message ? err.message : 'Erkennung fehlgeschlagen')}</span>`);
+  }
+}
+
+function invSsAiPick(i, note) {
+  const c = invSsAiCands[i];
+  if (!c) return;
+  const setVal = (id, v) => { const f = document.getElementById(id); if (f) f.value = v; };
+  const num = v => String(invRound(Number(v) || 0, 1)).replace('.', ',');
+  const unit = c.unit === 'ml' ? 'ml' : 'g';
+  setVal('invSsName', String(c.name).trim());
+  setVal('invSsUnit', unit);
+  if (invSsAiAmount > 0) setVal('invSsAmount', String(invSsAiAmount));
+  setVal('invSsKcal', String(Math.round(Number(c.kcal100) || 0)));
+  setVal('invSsP', num(c.protein100));
+  setVal('invSsC', num(c.carbs100));
+  setVal('invSsF', num(c.fat100));
+  invSsNutrSrc = `KI-Schätzung aus Foto (${String(c.name).trim()}, ${Math.round((Number(c.confidence) || 0) * 100)} %)`;
+  invSsNutrAuto = true;
+  const det = document.getElementById('invSsKcal')?.closest('details');
+  if (det) det.open = true;
+  const noPrice = document.getElementById('invSsNoPrice');
+  if (noPrice) noPrice.checked = false;
+  invSsEan = '';
+  // Preis: typischer Preis je kg aus der KI-Antwort; der Wert wird in invSsAutoPrice aus dem Cache berechnet
+  const perKg = Number(c.pricePerKg) || 0;
+  const cacheKey = invNormalizeText(String(c.name).trim()) + '|';
+  if (perKg > 0 && perKg < 500) invPriceCache[cacheKey] = { per100: perKg / 10, src: 'KI-Schätzung aus Foto (typischer Preis)' };
+  else delete invPriceCache[cacheKey];
+  const priceEl = document.getElementById('invSsPrice');
+  if (priceEl) { priceEl.value = ''; invSsPriceAuto = false; }
+  invSsPreview();
+  invSsAutoPrice();
+  const st = document.getElementById('invSsAiStatus');
+  if (st) st.innerHTML = `<span class="text-emerald-400">Vorschlag übernommen${typeof note === 'string' && note ? ' – ' + invEsc(note) : ''}.</span> <span class="text-zinc-500">Alles geschätzt – bitte prüfen und anpassen.</span>`;
+  const chips = document.querySelectorAll('#invSsAiBox button');
+  chips.forEach((b, k) => { b.classList.toggle('border-emerald-500/50', k === i); b.classList.toggle('text-emerald-300', k === i); });
+}
+
 // ---------- Verderb / Vernichtung ----------
 function invOpenWasteModal(key) {
   invEnsureState();
@@ -1848,7 +1972,7 @@ function invSsSave() {
   const nv = id => Math.max(0, invNum(document.getElementById(id)?.value, 0));
   const kcal = nv('invSsKcal'), np = nv('invSsP'), nc = nv('invSsC'), nf = nv('invSsF');
   if (kcal > 0 || np > 0 || nc > 0 || nf > 0) {
-    it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: false };
+    it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: invSsNutrAuto === true };
   }
   saveState();
   render();
