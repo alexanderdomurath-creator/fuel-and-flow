@@ -1,0 +1,1002 @@
+// =====================================================================
+// Einkaufsarchiv & Warenwirtschaft (Kassenbon-Scanner, Lager, Bewertung)
+// Wird nach app.js geladen und nutzt dessen globale Helfer (state, saveState,
+// openModal, closeModal, showToast, ensureDayLog, escapeHtmlAttr, ...).
+//
+// Datenmodell (im State fuel_and_flow_v4, wird per Supabase mitsynchronisiert):
+//   state.settings.inventoryEnabled : boolean
+//   state.purchases                 : [{ id, date, store, totalAmount, foodAmount, items:[...], createdAt }]
+//   state.inventory                 : { [foodId]: { foodId, name, unit, currentGrams, avgPricePer100g,
+//                                                   totalValue, minThresholdGrams, lastUpdated } }
+//   state.receiptAliases            : { [normalizedBonText]: { foodId, packSizeGrams } }
+//   log.entries[].inv               : [{ k, g, v, sv }]  Verbrauchsbuchung je Tages-Eintrag
+//        k = foodId, g = vom Bestand abgezogene Menge, v = Verbrauchswert (€), sv = vom Lagerwert abgezogen (€)
+// =====================================================================
+
+const INV_RECEIPT_MAX_WIDTH = 1200;
+const INV_RECEIPT_MAX_HEIGHT = 3600; // Bons sind lang und schmal – Höhe darf größer sein als die Breite
+const INV_RECEIPT_TIMEOUT_MS = 45000;
+const INV_MATCH_THRESHOLD = 0.6;
+
+let invTab = 'stock'; // 'stock' | 'archive' | 'stats'
+let invStockFilter = '';
+let invStockLowOnly = false;
+let invDraft = null;
+let invScanRunId = 0;
+
+// ---------- Grundlagen ----------
+function invEnabled() {
+  return !!(state && state.settings && state.settings.inventoryEnabled === true);
+}
+
+function invEnsureState() {
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!Array.isArray(state.purchases)) state.purchases = [];
+  if (!state.inventory || typeof state.inventory !== 'object' || Array.isArray(state.inventory)) state.inventory = {};
+  if (!state.receiptAliases || typeof state.receiptAliases !== 'object' || Array.isArray(state.receiptAliases)) state.receiptAliases = {};
+}
+
+function invToggleEnabled() {
+  invEnsureState();
+  state.settings.inventoryEnabled = !invEnabled();
+  saveState();
+  render();
+  if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
+}
+
+function invNum(v, fallback = 0) {
+  const n = parseFloat(String(v ?? '').replace(',', '.'));
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function invRound(n, d = 2) {
+  const f = Math.pow(10, d);
+  return Math.round((Number(n) || 0) * f) / f;
+}
+
+function invEur(n) {
+  return (Number(n) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+}
+
+function invEsc(s) {
+  return escapeHtmlAttr(s);
+}
+
+function invFmtGrams(g, unit) {
+  const u = unit === 'ml' ? 'ml' : 'g';
+  const n = Math.round(Number(g) || 0);
+  if (Math.abs(n) >= 1000) return `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u === 'ml' ? 'l' : 'kg'}`;
+  return `${n} ${u}`;
+}
+
+function invMonthKey(dateStr) {
+  return String(dateStr || '').slice(0, 7);
+}
+
+// ---------- Namens-Normalisierung & Fuzzy-Match ----------
+const INV_STOPWORDS = new Set([
+  'bio', 'ja', 'gut', 'guenstig', 'und', 'mit', 'von', 'the', 'fuer', 'aus', 'vom', 'der', 'die', 'das',
+  'zart', 'zarte', 'frisch', 'frische', 'natur', 'classic', 'original', 'xxl', 'stueck', 'packung'
+]);
+
+function invNormalizeText(s) {
+  return String(s || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+    .replace(/\s+/g, ' ');
+}
+
+function invStem(tok) {
+  if (tok.length > 5) return tok.replace(/(en|er|es)$/, '');
+  if (tok.length > 4) return tok.replace(/[ens]$/, '');
+  return tok;
+}
+
+function invTokens(s) {
+  const out = new Set();
+  invNormalizeText(s).split(' ').forEach(t => {
+    if (t.length < 3 || /^\d+$/.test(t) || INV_STOPWORDS.has(t)) return;
+    // Mengenangaben wie 500g / 1l überspringen
+    if (/^\d+(g|kg|ml|l|er)$/.test(t)) return;
+    out.add(invStem(t));
+  });
+  return out;
+}
+
+function invSlug(name) {
+  return invNormalizeText(name).replace(/\s+/g, '-').slice(0, 60) || ('item-' + Date.now());
+}
+
+function invScoreNames(a, b) {
+  const A = invTokens(a);
+  const B = invTokens(b);
+  if (!A.size || !B.size) return 0;
+  let inter = 0;
+  A.forEach(t => { if (B.has(t)) inter++; });
+  if (!inter) return 0;
+  const containment = inter / Math.min(A.size, B.size);
+  const jaccard = inter / (A.size + B.size - inter);
+  return 0.6 * containment + 0.4 * jaccard;
+}
+
+function invFindMatch(name) {
+  invEnsureState();
+  const direct = state.inventory[invSlug(name)];
+  if (direct) return direct;
+  let best = null;
+  let bestScore = 0;
+  Object.values(state.inventory).forEach(it => {
+    const sc = invScoreNames(name, it.name);
+    if (sc > bestScore) { best = it; bestScore = sc; }
+  });
+  return bestScore >= INV_MATCH_THRESHOLD ? best : null;
+}
+
+// ---------- Bestandslogik (gleitender Durchschnittspreis) ----------
+function invGetOrCreateItem(key, name, unit) {
+  invEnsureState();
+  if (!state.inventory[key]) {
+    if (state._deletedIds) delete state._deletedIds['inv:' + key]; // früher gelöschten Artikel wieder zulassen
+    state.inventory[key] = {
+      foodId: key,
+      name: String(name || key).trim(),
+      unit: unit === 'ml' ? 'ml' : 'g',
+      currentGrams: 0,
+      avgPricePer100g: 0,
+      totalValue: 0,
+      minThresholdGrams: 0,
+      lastUpdated: new Date().toISOString()
+    };
+  }
+  return state.inventory[key];
+}
+
+// Zugang: neuerPreisPro100g = (alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
+function invAddStock(key, name, unit, grams, price) {
+  const it = invGetOrCreateItem(key, name, unit);
+  const oldGrams = Math.max(0, Number(it.currentGrams) || 0);
+  const oldValue = Math.max(0, Number(it.totalValue) || 0);
+  const addGrams = Math.max(0, Number(grams) || 0);
+  const addValue = Math.max(0, Number(price) || 0);
+  if (addGrams <= 0) return it;
+  const newGrams = oldGrams + addGrams;
+  const newValue = oldValue + addValue;
+  it.currentGrams = invRound(newGrams, 1);
+  it.totalValue = invRound(newValue, 4);
+  it.avgPricePer100g = invRound((newValue / newGrams) * 100, 4);
+  it.lastUpdated = new Date().toISOString();
+  return it;
+}
+
+function invRemoveStock(key, grams, value) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  it.currentGrams = Math.max(0, invRound((Number(it.currentGrams) || 0) - (Number(grams) || 0), 1));
+  it.totalValue = Math.max(0, invRound((Number(it.totalValue) || 0) - (Number(value) || 0), 4));
+  if (it.currentGrams <= 0) it.totalValue = 0;
+  it.lastUpdated = new Date().toISOString();
+}
+
+// ---------- Abgänge beim Loggen ----------
+// items: [{ name, grams }] – bucht Verbrauch auf entry.inv (nur wenn Modul aktiv und Bestand vorhanden)
+function invBookConsumption(entry, items) {
+  if (!invEnabled() || !entry || !Array.isArray(items) || !items.length) return;
+  invEnsureState();
+  const bookings = [];
+  const depleted = [];
+  items.forEach(src => {
+    const grams = Number(src && src.grams) || 0;
+    if (grams <= 0) return;
+    const it = invFindMatch(src.name);
+    if (!it) return;
+    const avg = Number(it.avgPricePer100g) || 0;
+    const available = Math.max(0, Number(it.currentGrams) || 0);
+    const deduct = Math.min(grams, available);
+    const cost = invRound((grams / 100) * avg, 4);
+    const stockValue = invRound((deduct / 100) * avg, 4);
+    invRemoveStock(it.foodId, deduct, stockValue);
+    if (grams > available) depleted.push(it.name);
+    bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: cost, sv: stockValue });
+  });
+  if (bookings.length) {
+    entry.inv = bookings;
+    if (depleted.length && typeof showToast === 'function') {
+      showToast(`📦 Bestand aufgebraucht: ${depleted.slice(0, 2).join(', ')}${depleted.length > 2 ? ' …' : ''}`);
+    }
+  }
+}
+
+function invItemsForRecipe(rec, mult) {
+  const m = Number(mult) || 1;
+  return ((rec && rec.items) || []).map(it => ({ name: it.name, grams: (Number(it.grams) || 0) * m }));
+}
+
+function invRevertEntry(entry) {
+  if (!entry || !Array.isArray(entry.inv)) return;
+  if (state.inventory) {
+    entry.inv.forEach(b => {
+      const it = state.inventory[b.k];
+      if (!it) return;
+      it.currentGrams = invRound((Number(it.currentGrams) || 0) + (Number(b.g) || 0), 1);
+      it.totalValue = invRound((Number(it.totalValue) || 0) + (Number(b.sv) || 0), 4);
+      it.avgPricePer100g = it.currentGrams > 0 ? invRound((it.totalValue / it.currentGrams) * 100, 4) : it.avgPricePer100g;
+      it.lastUpdated = new Date().toISOString();
+    });
+  }
+  delete entry.inv;
+}
+
+// Duplizierte Einträge buchen erneut vom Bestand
+function invRebookDuplicate(copy, src) {
+  if (!copy || !src || !Array.isArray(src.inv) || !invEnabled()) { if (copy) delete copy.inv; return; }
+  delete copy.inv;
+  const items = src.inv.map(b => {
+    const it = state.inventory && state.inventory[b.k];
+    const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
+    const grams = avg > 0 ? (Number(b.v) / avg) * 100 : Number(b.g) || 0;
+    return it ? { name: it.name, grams } : null;
+  }).filter(Boolean);
+  invBookConsumption(copy, items);
+}
+
+function invDayCost(dateStr) {
+  const entries = (state.logs && state.logs[dateStr] && state.logs[dateStr].entries) || [];
+  let cost = 0;
+  let booked = false;
+  entries.forEach(e => {
+    if (!Array.isArray(e.inv)) return;
+    e.inv.forEach(b => { cost += Number(b.v) || 0; booked = true; });
+  });
+  return { cost, booked };
+}
+
+function invRenderDayCostChip(dateStr) {
+  if (!invEnabled()) return '';
+  const d = invDayCost(dateStr);
+  if (!d.booked) return '';
+  return `<div class="mt-1 text-[11px] text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</div>`;
+}
+
+// ---------- Food-Tab Integration ----------
+function invRenderFoodActions() {
+  if (!invEnabled()) return '';
+  return `
+    <div id="sec-food-inventory" class="flex items-center gap-2">
+      <button type="button" onclick="openReceiptScanModal()"
+        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
+        <span>🧾</span><span class="truncate">Bon scannen</span>
+      </button>
+      <button type="button" onclick="openInventoryModal('stock')"
+        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/30 text-amber-300">
+        <span>📦</span><span class="truncate">Lager &amp; Einkäufe</span>
+      </button>
+    </div>
+  `;
+}
+
+function invRenderSettingsToggle() {
+  const on = invEnabled();
+  return `
+    <button type="button" onclick="invToggleEnabled()"
+      class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
+        on ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
+      }">
+      <div class="text-left min-w-0">
+        <div class="text-xs font-semibold">🧾 Warenwirtschaft &amp; Einkaufsarchiv</div>
+        <div class="text-[11px] text-zinc-400 mt-0.5">Kassenbon-Scan, Lagerbestand &amp; Kosten (bucht Verbrauch automatisch)</div>
+      </div>
+      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
+    </button>
+  `;
+}
+
+// ---------- Kassenbon-Scan: Komprimierung ----------
+async function invCompressReceipt(file) {
+  const fit = (w, h) => {
+    const ratio = Math.min(1, INV_RECEIPT_MAX_WIDTH / w, INV_RECEIPT_MAX_HEIGHT / h);
+    return { w: Math.max(1, Math.round(w * ratio)), h: Math.max(1, Math.round(h * ratio)) };
+  };
+  const draw = (source, sw, sh) => {
+    const { w, h } = fit(sw, sh);
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) throw new Error('Canvas-Kontext nicht verfügbar.');
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, w, h);
+    ctx.drawImage(source, 0, 0, w, h);
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
+    const b64 = dataUrl.split(',')[1];
+    if (!b64 || b64.length < 32) throw new Error('Bildkomprimierung ergab leere Daten.');
+    return { base64: b64, mimeType: 'image/jpeg', previewUrl: dataUrl };
+  };
+
+  if (typeof createImageBitmap === 'function') {
+    let bmp = null;
+    try {
+      bmp = await createImageBitmap(file);
+      return draw(bmp, bmp.width, bmp.height);
+    } catch (e) {
+      // Fallback unten
+    } finally {
+      if (bmp && bmp.close) { try { bmp.close(); } catch (e) {} }
+    }
+  }
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      const t = setTimeout(() => reject(new Error('Zeitüberschreitung beim Laden des Fotos.')), 12000);
+      el.onload = () => { clearTimeout(t); resolve(el); };
+      el.onerror = () => { clearTimeout(t); reject(new Error('Foto konnte nicht gelesen werden (Format?).')); };
+      el.src = url;
+    });
+    return draw(img, img.naturalWidth || img.width, img.naturalHeight || img.height);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+// ---------- Kassenbon-Scan: Gemini ----------
+const INV_RECEIPT_SCHEMA = {
+  type: 'object',
+  properties: {
+    store: { type: 'string' },
+    date: { type: 'string' },
+    totalAmount: { type: 'number' },
+    items: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          rawName: { type: 'string' },
+          normalizedName: { type: 'string' },
+          isFood: { type: 'boolean' },
+          quantity: { type: 'number' },
+          unit: { type: 'string', enum: ['g', 'ml'] },
+          packSizeGrams: { type: 'number' },
+          totalPrice: { type: 'number' },
+          category: { type: 'string' }
+        },
+        required: ['rawName', 'normalizedName', 'isFood', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
+      }
+    }
+  },
+  required: ['store', 'date', 'totalAmount', 'items']
+};
+
+const INV_RECEIPT_PROMPT = `Du erhältst das Foto eines deutschen Kassenbons. Wandle ihn in strukturiertes JSON um.
+Regeln:
+- store: Name der Kette (z. B. "REWE", "EDEKA", "ALDI").
+- date: Kaufdatum als YYYY-MM-DD (leerer String, falls nicht lesbar).
+- totalAmount: Gesamtbetrag (Summe) in Euro.
+- items: jede Artikelposition einzeln.
+  - rawName: Text exakt wie auf dem Bon.
+  - normalizedName: lesbarer deutscher Produktname ohne Marke und ohne Mengenangabe (z. B. "JA! HAFERFL. ZART 500G" -> "Haferflocken").
+  - isFood: true nur für Lebensmittel und Getränke; false für Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.
+  - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
+  - unit: "g" für feste Ware, "ml" für Flüssigkeiten.
+  - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
+  - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
+  - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
+Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
+
+async function invCallGeminiReceipt(apiKey, base64, mimeType, signal) {
+  const body = JSON.stringify({
+    contents: [{ parts: [{ text: INV_RECEIPT_PROMPT }, { inlineData: { mimeType, data: base64 } }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: INV_RECEIPT_SCHEMA,
+      temperature: 0.1
+    }
+  });
+  let lastError = 'Unbekannter Fehler';
+  const models = typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash'];
+  for (const model of models) {
+    const controller = new AbortController();
+    let timedOut = false;
+    const onAbort = () => controller.abort();
+    if (signal) signal.addEventListener('abort', onAbort);
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, INV_RECEIPT_TIMEOUT_MS);
+    let res;
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body,
+        signal: controller.signal
+      });
+    } catch (err) {
+      if (signal && signal.aborted) throw new Error('__cancelled__');
+      if (timedOut) { lastError = `Zeitüberschreitung bei ${model}.`; continue; }
+      throw new Error(navigator.onLine === false ? 'Keine Internetverbindung.' : `Netzwerkfehler (${err.message || 'Verbindung unterbrochen'}).`);
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+    if (res.ok) {
+      const json = await res.json();
+      return JSON.parse(extractGeminiJsonText(json));
+    }
+    const errData = await res.json().catch(() => ({}));
+    lastError = (errData.error && errData.error.message) || `HTTP ${res.status}`;
+    if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+  }
+  throw new Error(lastError);
+}
+
+// ---------- Scan-Modal ----------
+let invScanAbort = null;
+
+function openReceiptScanModal() {
+  if (!invEnabled()) return;
+  invDraft = null;
+  const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">🧾 Kassenbon scannen</h3>
+          <p class="text-[11px] text-zinc-400">Foto wird verkleinert und per Gemini in Positionen umgewandelt. Das Bild wird nicht gespeichert.</p>
+        </div>
+        <button type="button" onclick="invCancelScan(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${savedKey ? '' : `
+        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
+          <div class="text-[11px] text-amber-300">Gemini API-Key fehlt (derselbe Key wie bei „KI-Mahlzeit scannen“).</div>
+          <div class="flex gap-2">
+            <input type="password" id="invApiKeyInput" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy..."
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            <button type="button" onclick="invSaveApiKey()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-white font-semibold">Speichern</button>
+          </div>
+        </div>`}
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
+          📸 Kamera
+          <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invHandleReceiptFile(event)">
+        </label>
+        <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
+          🖼️ Galerie
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="invHandleReceiptFile(event)">
+        </label>
+      </div>
+      <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
+    </div>
+  `);
+}
+
+function invSaveApiKey() {
+  const v = (document.getElementById('invApiKeyInput')?.value || '').trim();
+  if (!v) return;
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, v); } catch (e) {}
+  showToast('🔑 API-Key gespeichert');
+  openReceiptScanModal();
+}
+
+function invCancelScan() {
+  invScanRunId++;
+  if (invScanAbort) { try { invScanAbort.abort(); } catch (e) {} invScanAbort = null; }
+}
+
+async function invHandleReceiptFile(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const statusEl = () => document.getElementById('invScanStatus');
+  const setStatus = (html) => { const el = statusEl(); if (el) el.innerHTML = html; };
+
+  let apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) {
+    const typed = (document.getElementById('invApiKeyInput')?.value || '').trim();
+    if (typed) { apiKey = typed; try { localStorage.setItem(GEMINI_KEY_STORAGE, typed); } catch (e) {} }
+  }
+  if (!apiKey) { setStatus('<span class="text-rose-400">Bitte zuerst den Gemini API-Key eintragen.</span>'); return; }
+
+  const runId = ++invScanRunId;
+  invScanAbort = new AbortController();
+  const started = Date.now();
+  const timer = setInterval(() => {
+    if (runId !== invScanRunId) return clearInterval(timer);
+    setStatus(`⏳ Bon wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
+  }, 500);
+  setStatus('⏳ Foto wird vorbereitet …');
+  try {
+    const img = await invCompressReceipt(file);
+    if (runId !== invScanRunId) return;
+    const data = await invCallGeminiReceipt(apiKey, img.base64, img.mimeType, invScanAbort.signal);
+    if (runId !== invScanRunId) return;
+    invBuildDraft(data);
+    invRenderReview();
+  } catch (err) {
+    if (runId !== invScanRunId || (err && err.message === '__cancelled__')) return;
+    setStatus(`<span class="text-rose-400">❌ ${invEsc(err.message || 'Fehler beim Auslesen')}</span>`);
+  } finally {
+    clearInterval(timer);
+    if (runId === invScanRunId) invScanAbort = null;
+  }
+}
+
+// ---------- Review-Modal ----------
+function invBuildDraft(data) {
+  invEnsureState();
+  const today = getTodayStr();
+  const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : today;
+  const items = (Array.isArray(data.items) ? data.items : []).map(raw => {
+    const rawName = String(raw.rawName || '').trim();
+    const name = String(raw.normalizedName || rawName).trim();
+    const aliasKey = invNormalizeText(rawName);
+    const alias = state.receiptAliases[aliasKey];
+    let match = alias && state.inventory[alias.foodId] ? state.inventory[alias.foodId] : null;
+    const aliasKnown = !!match;
+    if (!match) match = invFindMatch(name);
+    const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
+    let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
+    if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
+    return {
+      rawName,
+      name: match ? match.name : name,
+      isFood: raw.isFood !== false,
+      include: raw.isFood !== false,
+      quantity: qty,
+      unit: raw.unit === 'ml' ? 'ml' : (match && match.unit === 'ml' ? 'ml' : 'g'),
+      packSizeGrams: pack,
+      totalPrice: invRound(invNum(raw.totalPrice, 0), 2),
+      category: String(raw.category || 'Sonstiges'),
+      invKey: match ? match.foodId : invSlug(name),
+      known: !!match,
+      aliasKnown
+    };
+  });
+  invDraft = {
+    store: String(data.store || '').trim() || 'Unbekannt',
+    date,
+    totalAmount: invRound(invNum(data.totalAmount, 0), 2),
+    items
+  };
+}
+
+function invDraftFoodSum() {
+  return invDraft.items.reduce((s, it) => s + (it.isFood && it.include ? Number(it.totalPrice) || 0 : 0), 0);
+}
+
+function invRenderReview() {
+  if (!invDraft) return;
+  const rows = invDraft.items.map((it, i) => {
+    const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
+    const warn = it.isFood && it.include && grams <= 0;
+    return `
+      <div class="rounded-2xl border ${it.isFood && it.include ? 'bg-zinc-900/90 border-border' : 'bg-zinc-950/60 border-zinc-800 opacity-80'} p-2.5 space-y-2">
+        <div class="flex items-start gap-2">
+          <input type="checkbox" ${it.include ? 'checked' : ''} onchange="invDraftSet(${i}, 'include', this.checked)" class="mt-1 accent-emerald-500 shrink-0" title="Position übernehmen">
+          <div class="min-w-0 flex-1">
+            <input type="text" value="${invEsc(it.name)}" onchange="invDraftSet(${i}, 'name', this.value)"
+              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-emerald-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}</div>
+          </div>
+          <label class="flex items-center gap-1 text-[10px] text-zinc-400 shrink-0" title="Lebensmittel (in Bestand buchen)">
+            <input type="checkbox" ${it.isFood ? 'checked' : ''} onchange="invDraftSet(${i}, 'isFood', this.checked)" class="accent-emerald-500"> Food
+          </label>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Anzahl
+            <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Inhalt je (${it.unit})
+            <input type="text" inputmode="decimal" value="${it.packSizeGrams}" onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-amber-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Preis (€)
+            <input type="text" inputmode="decimal" value="${it.totalPrice}" onchange="invDraftSet(${i}, 'totalPrice', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+        </div>
+        ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
+      </div>`;
+  }).join('');
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Bon prüfen</h3>
+          <p class="text-[11px] text-zinc-400">Nicht-Lebensmittel sind abgewählt. Werte können vor dem Buchen korrigiert werden.</p>
+        </div>
+        <button type="button" onclick="invDraft = null; closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <label class="text-[10px] text-zinc-500">Markt
+          <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="text-[10px] text-zinc-500">Datum
+          <input type="date" value="${invEsc(invDraft.date)}" onchange="invDraft.date = this.value || getTodayStr()"
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="text-[10px] text-zinc-500">Summe (€)
+          <input type="text" inputmode="decimal" value="${invDraft.totalAmount}" onchange="invDraft.totalAmount = invRound(invNum(this.value), 2)"
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+      </div>
+      <div class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
+      <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
+      <button type="button" onclick="invSaveDraft()"
+        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        Einkauf speichern &amp; Bestand buchen
+      </button>
+    </div>
+  `);
+  invUpdateDraftSum();
+}
+
+function invUpdateDraftSum() {
+  const el = document.getElementById('invDraftSum');
+  if (!el || !invDraft) return;
+  const food = invDraftFoodSum();
+  const itemsSum = invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0);
+  const diff = Math.abs(itemsSum - invDraft.totalAmount);
+  el.innerHTML = `Lebensmittel: <b class="text-emerald-400">${invEur(food)}</b> · Positionen gesamt: ${invEur(itemsSum)}${diff > 0.05 && invDraft.totalAmount > 0 ? ` · <span class="text-amber-400">weicht ${invEur(diff)} von der Bon-Summe ab</span>` : ''}`;
+}
+
+function invDraftSet(i, field, value) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  if (field === 'include' || field === 'isFood') {
+    it[field] = !!value;
+    if (field === 'isFood') it.include = !!value;
+    invRenderReview();
+    return;
+  }
+  if (field === 'name') {
+    const name = String(value || '').trim();
+    if (!name) return;
+    it.name = name;
+    const m = invFindMatch(name);
+    it.known = !!m;
+    it.aliasKnown = false;
+    it.invKey = m ? m.foodId : invSlug(name);
+    invRenderReview();
+    return;
+  }
+  const n = invNum(value, 0);
+  it[field] = field === 'totalPrice' ? invRound(n, 2) : Math.max(0, n);
+  if (field === 'quantity' && !it.quantity) it.quantity = 1;
+  invRenderReview();
+}
+
+function invSaveDraft(force = false) {
+  if (!invDraft) return;
+  invEnsureState();
+  const d = invDraft;
+  const dup = state.purchases.find(p => p.date === d.date && p.store === d.store && Math.abs((p.totalAmount || 0) - d.totalAmount) < 0.005 && d.totalAmount > 0);
+  if (dup && !force) {
+    showConfirmDialog({
+      title: 'Bon bereits erfasst?',
+      message: `Für ${d.store} am ${d.date} (${invEur(d.totalAmount)}) existiert schon ein Einkauf.`,
+      detail: 'Trotzdem erneut speichern und Bestand nochmals buchen?',
+      confirmLabel: 'Trotzdem speichern',
+      icon: '🧾',
+      onConfirm: () => invSaveDraft(true)
+    });
+    return;
+  }
+
+  const items = [];
+  let booked = 0;
+  d.items.forEach(it => {
+    const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
+    const asFood = it.isFood && it.include;
+    let bookedKey = '';
+    if (asFood && grams > 0) {
+      const key = it.invKey || invSlug(it.name);
+      invAddStock(key, it.name, it.unit, grams, it.totalPrice);
+      const aliasKey = invNormalizeText(it.rawName);
+      if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
+      bookedKey = key;
+      booked++;
+    }
+    items.push({
+      rawName: it.rawName,
+      name: it.name,
+      isFood: asFood,
+      quantity: it.quantity,
+      unit: it.unit,
+      packSizeGrams: it.packSizeGrams,
+      totalPrice: it.totalPrice,
+      category: it.category,
+      ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {})
+    });
+  });
+
+  state.purchases.push({
+    id: 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    date: d.date,
+    store: d.store,
+    totalAmount: d.totalAmount,
+    foodAmount: invRound(invDraftFoodSum(), 2),
+    items,
+    createdAt: new Date().toISOString()
+  });
+  invDraft = null;
+  saveState();
+  closeModal();
+  render();
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht`);
+  invTab = 'archive';
+  setTimeout(() => openInventoryModal('archive'), 350);
+}
+
+function invDeletePurchase(id) {
+  const p = state.purchases.find(x => x.id === id);
+  if (!p) return;
+  showConfirmDialog({
+    title: 'Einkauf löschen?',
+    message: `${p.store} · ${p.date} · ${invEur(p.totalAmount)}`,
+    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen.',
+    confirmLabel: 'Löschen',
+    danger: true,
+    onConfirm: () => {
+      (p.items || []).forEach(it => {
+        if (it.invKey && it.grams) invRemoveStock(it.invKey, it.grams, Number(it.totalPrice) || 0);
+        const inv = state.inventory[it.invKey];
+        if (inv) inv.avgPricePer100g = inv.currentGrams > 0 ? invRound((inv.totalValue / inv.currentGrams) * 100, 4) : inv.avgPricePer100g;
+      });
+      state.purchases = state.purchases.filter(x => x.id !== id);
+      markDeletedId(id);
+      saveState();
+      render();
+      openInventoryModal('archive');
+    }
+  });
+}
+
+// ---------- Lager-/Einkaufs-View ----------
+function invComputeKpis() {
+  invEnsureState();
+  const month = invMonthKey(getTodayStr());
+  const stockValue = Object.values(state.inventory).reduce((s, it) => s + Math.max(0, Number(it.totalValue) || 0), 0);
+  const spent = state.purchases.filter(p => invMonthKey(p.date) === month).reduce((s, p) => s + (Number(p.foodAmount) || 0), 0);
+  let consumed = 0;
+  let kcalBooked = 0;
+  const days = new Set();
+  Object.keys(state.logs || {}).forEach(dk => {
+    if (invMonthKey(dk) !== month) return;
+    ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+      if (!Array.isArray(e.inv)) return;
+      const v = e.inv.reduce((s, b) => s + (Number(b.v) || 0), 0);
+      if (v <= 0) return;
+      consumed += v;
+      kcalBooked += Number(e.kcal) || 0;
+      days.add(dk);
+    });
+  });
+  return {
+    stockValue,
+    spent,
+    consumed,
+    perDay: days.size ? consumed / days.size : 0,
+    per1000kcal: kcalBooked > 0 ? (consumed / kcalBooked) * 1000 : 0
+  };
+}
+
+function openInventoryModal(tab) {
+  if (!invEnabled()) return;
+  if (tab) invTab = tab;
+  const k = invComputeKpis();
+  const kpi = (label, val, sub = '') => `
+    <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 min-w-0">
+      <div class="text-[10px] uppercase tracking-wide text-zinc-500">${label}</div>
+      <div class="text-sm font-bold text-white truncate">${val}</div>
+      ${sub ? `<div class="text-[10px] text-zinc-500">${sub}</div>` : ''}
+    </div>`;
+  const tabBtn = (id, label) => `
+    <button type="button" onclick="openInventoryModal('${id}')"
+      class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+  let body = '';
+  if (invTab === 'archive') body = invRenderArchive();
+  else if (invTab === 'stats') body = invRenderStats();
+  else body = invRenderStock();
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">📦 Lager &amp; Einkäufe</h3>
+          <p class="text-[11px] text-zinc-400">Bewertung mit gleitendem Durchschnittspreis</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        ${kpi('Lagerwert', invEur(k.stockValue))}
+        ${kpi('Einkäufe (Monat)', invEur(k.spent))}
+        ${kpi('Verbrauch (Monat)', invEur(k.consumed))}
+        ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
+      </div>
+      <button type="button" onclick="openReceiptScanModal()"
+        class="w-full py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 font-semibold text-xs transition">🧾 Neuen Bon scannen</button>
+      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+        ${tabBtn('stock', 'Bestand')}${tabBtn('archive', 'Alle Einkäufe')}${tabBtn('stats', 'Auswertung')}
+      </div>
+      <div id="invBody">${body}</div>
+    </div>
+  `);
+}
+
+// --- Bestand ---
+function invRenderStock() {
+  return `
+    <div class="space-y-2">
+      <div class="flex gap-2">
+        <input type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen …" oninput="invStockFilter = this.value; invRefreshStockList()"
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <label class="flex items-center gap-1 text-[11px] text-zinc-400 shrink-0">
+          <input type="checkbox" ${invStockLowOnly ? 'checked' : ''} onchange="invStockLowOnly = this.checked; invRefreshStockList()" class="accent-emerald-500"> niedrig
+        </label>
+      </div>
+      <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
+      <p class="text-[10px] text-zinc-500">Inventur: Menge direkt ändern (Schwund, Verderb, nicht gescannte Vorräte). Verbrauch wird beim Loggen von Lebensmitteln/Rezepten automatisch abgezogen, sofern der Name zum Lagerartikel passt.</p>
+    </div>`;
+}
+
+function invStockRowsHtml() {
+  invEnsureState();
+  const q = invNormalizeText(invStockFilter);
+  const list = Object.values(state.inventory)
+    .filter(it => !q || invNormalizeText(it.name).includes(q))
+    .filter(it => !invStockLowOnly || (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0))
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
+  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine Artikel im Lager. Scanne einen Kassenbon, um Bestand zu buchen.</p>';
+  return list.map(it => {
+    const low = Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0;
+    const key = invEsc(it.foodId);
+    return `
+      <div class="rounded-2xl bg-zinc-900/90 border ${low ? 'border-amber-500/40' : 'border-border'} p-2.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white truncate">${invEsc(it.name)}${low ? ' <span class="text-amber-400">· niedrig</span>' : ''}</div>
+            <div class="text-[10px] text-zinc-500">Ø ${invEur(it.avgPricePer100g)} / 100 ${it.unit === 'ml' ? 'ml' : 'g'} · Wert ${invEur(it.totalValue)}</div>
+          </div>
+          <button type="button" onclick="invDeleteItem('${key}')" title="Artikel entfernen" class="text-zinc-500 hover:text-rose-400 px-1">✕</button>
+        </div>
+        <div class="mt-2 grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Ist-Bestand (${it.unit === 'ml' ? 'ml' : 'g'}) · ${invFmtGrams(it.currentGrams, it.unit)}
+            <input type="text" inputmode="decimal" value="${Math.round(it.currentGrams)}" onchange="invSetStock('${key}', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Mindestbestand
+            <input type="text" inputmode="decimal" value="${Math.round(it.minThresholdGrams || 0)}" onchange="invSetMin('${key}', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function invRefreshStockList() {
+  const el = document.getElementById('invStockList');
+  if (el) el.innerHTML = invStockRowsHtml();
+}
+
+function invSetStock(key, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  const g = Math.max(0, invNum(value, it.currentGrams));
+  it.currentGrams = invRound(g, 1);
+  it.totalValue = invRound((g / 100) * (Number(it.avgPricePer100g) || 0), 4);
+  it.lastUpdated = new Date().toISOString();
+  saveState();
+  openInventoryModal('stock');
+}
+
+function invSetMin(key, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  it.minThresholdGrams = Math.max(0, invNum(value, 0));
+  it.lastUpdated = new Date().toISOString();
+  saveState();
+  invRefreshStockList();
+}
+
+function invDeleteItem(key) {
+  const it = state.inventory[key];
+  if (!it) return;
+  showConfirmDialog({
+    title: 'Lagerartikel entfernen?',
+    message: it.name,
+    detail: 'Bestand und Durchschnittspreis gehen verloren. Archivierte Einkäufe bleiben erhalten.',
+    confirmLabel: 'Entfernen',
+    danger: true,
+    onConfirm: () => {
+      delete state.inventory[key];
+      markDeletedId('inv:' + key);
+      saveState();
+      openInventoryModal('stock');
+    }
+  });
+}
+
+// --- Archiv ---
+function invRenderArchive() {
+  invEnsureState();
+  const list = [...state.purchases].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
+  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch keine Einkäufe archiviert.</p>';
+  return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
+    const [y, m, d] = String(p.date).split('-');
+    const rows = (p.items || []).map(it => `
+      <div class="flex items-start justify-between gap-2 py-1 border-t border-zinc-800 text-[11px] ${it.isFood ? 'text-zinc-200' : 'text-zinc-500'}">
+        <div class="min-w-0">
+          <div class="truncate">${invEsc(it.name || it.rawName)}</div>
+          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.isFood ? '' : ' · kein Lebensmittel'}</div>
+        </div>
+        <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>
+      </div>`).join('');
+    return `
+      <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+        <summary class="cursor-pointer flex items-center justify-between gap-2 list-none">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white truncate">${invEsc(p.store)}</div>
+            <div class="text-[10px] text-zinc-500">${d}.${m}.${y} · ${(p.items || []).length} Positionen · Food ${invEur(p.foodAmount)}</div>
+          </div>
+          <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
+        </summary>
+        <div class="mt-2">${rows}
+          <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+        </div>
+      </details>`;
+  }).join('')}</div>`;
+}
+
+// --- Auswertung ---
+function invRenderStats() {
+  invEnsureState();
+  const months = [];
+  const base = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const dt = new Date(base.getFullYear(), base.getMonth() - i, 1);
+    months.push(`${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}`);
+  }
+  const spent = {};
+  const used = {};
+  months.forEach(m => { spent[m] = 0; used[m] = 0; });
+  state.purchases.forEach(p => { const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(p.foodAmount) || 0; });
+  const drivers = {};
+  const curMonth = months[months.length - 1];
+  Object.keys(state.logs || {}).forEach(dk => {
+    const m = invMonthKey(dk);
+    if (!(m in used)) return;
+    ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+      (Array.isArray(e.inv) ? e.inv : []).forEach(b => {
+        const v = Number(b.v) || 0;
+        used[m] += v;
+        if (m === curMonth) drivers[b.k] = (drivers[b.k] || 0) + v;
+      });
+    });
+  });
+  const max = Math.max(1, ...months.map(m => Math.max(spent[m], used[m])));
+  const labels = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  const bars = months.map(m => `
+    <div class="space-y-0.5">
+      <div class="flex items-center justify-between text-[10px] text-zinc-400"><span>${labels[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}</span><span>${invEur(spent[m])} · ${invEur(used[m])}</span></div>
+      <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-sky-400" style="width:${(spent[m] / max) * 100}%"></div></div>
+      <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-emerald-400" style="width:${(used[m] / max) * 100}%"></div></div>
+    </div>`).join('');
+  const top = Object.entries(drivers).sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const topHtml = top.length
+    ? top.map(([key, v]) => `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-zinc-200">${invEsc((state.inventory[key] && state.inventory[key].name) || key)}</span><span class="font-semibold text-white shrink-0">${invEur(v)}</span></div>`).join('')
+    : '<p class="text-[11px] text-zinc-500">In diesem Monat noch kein gebuchter Verbrauch.</p>';
+  return `
+    <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+        <div class="flex items-center justify-between"><div class="text-xs font-semibold text-white">Ausgaben vs. Verbrauch</div>
+          <div class="text-[10px] text-zinc-400"><span class="text-sky-400">■</span> Einkauf <span class="text-emerald-400 ml-1">■</span> Verbrauch</div></div>
+        ${bars}
+      </div>
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3">
+        <div class="text-xs font-semibold text-white mb-1">Top-Kostentreiber (aktueller Monat)</div>
+        ${topHtml}
+      </div>
+    </div>`;
+}

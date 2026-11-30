@@ -23,3 +23,9 @@
   - **Zwingend abwärtskompatibel halten:** Bestehende Datenstrukturen nicht brechen; neue Felder immer defensiv initialisieren bzw. migrieren (sowohl beim Laden aus `localStorage` als auch nach Backup-Import oder Cloud-Sync).
 - **Supabase-Sync:** Tabelle `public.fuel_sync`
   - Backup und Cloud-Sync serialisieren den gesamten `state`; neue State-Felder müssen sauber JSON-serialisierbar und bei älteren Remote-Ständen fehlertolerant abgesichert sein.
+
+## Modul: Warenwirtschaft & Einkaufsarchiv (`inventory.js`)
+- Optional, Toggle `state.settings.inventoryEnabled` (Food-Tab → Zahnrad „Food-Ansicht anpassen“). Ist es aus, sind UI und Bestandsbuchungen komplett inaktiv.
+- State-Felder (alle defensiv über `normalizeInventoryState` in `app.js` initialisiert, Sync-Merge in `mergeCloudStates`): `purchases[]`, `inventory{}` (Key = foodId), `receiptAliases{}`, `logs[date].entries[].inv` (Verbrauchsbuchungen `{k,g,v,sv}`).
+- Kassenbon-Bild wird nur im Browser komprimiert und an Gemini gesendet, nie im State gespeichert.
+- Neue Log-Stellen für Lebensmittel müssen nach dem `log.entries.push(...)` `invHook(log, [{ name, grams }])` bzw. `invHook(log, invRecipeItems(rec, mult))` aufrufen; Löschen/Duplizieren läuft über `deleteDayEntry`/`duplicateDayEntry`.

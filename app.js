@@ -1144,6 +1144,7 @@ let state = (() => {
         }
         parsed.logs = parsed.logs && typeof parsed.logs === 'object' ? parsed.logs : {};
         parsed.habitConfig = normalizeHabitConfig(parsed.habitConfig);
+        normalizeInventoryState(parsed);
         // Beim App-Start immer auf das heutige Datum starten (nie auf einem alten Datum aus Cache/Sync hängen bleiben)
         parsed.selectedDate = getTodayStr();
         return parsed;
@@ -1262,6 +1263,17 @@ function markDeletedId(id) {
   state._deletedIds[String(id)] = nextMonotonicIsoTs();
 }
 
+// Warenwirtschaft: neue Felder defensiv initialisieren (ältere Stände / Cloud-Stände ohne diese Felder)
+function normalizeInventoryState(obj) {
+  if (!obj || typeof obj !== 'object') return obj;
+  obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
+  obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
+  obj.purchases = Array.isArray(obj.purchases) ? obj.purchases.filter(p => p && p.id) : [];
+  obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
+  obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
+  return obj;
+}
+
 function normalizeLoadedState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.recipes = Array.isArray(obj.recipes) ? obj.recipes : [];
@@ -1297,6 +1309,7 @@ function normalizeLoadedState(obj) {
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
   obj.logs = obj.logs && typeof obj.logs === 'object' ? obj.logs : {};
   obj.habitConfig = normalizeHabitConfig(obj.habitConfig);
+  normalizeInventoryState(obj);
   obj._deletedIds = pruneDeletedIds(obj._deletedIds);
   return obj;
 }
@@ -1560,6 +1573,20 @@ function mergeCloudStates(localSt, remoteSt) {
     mergedLogs[dateKey] = { ...sLog, ...pLog, entries, sportDone, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}) };
   });
   merged.logs = mergedLogs;
+
+  // Warenwirtschaft: Einkäufe nach ID, Lagerartikel nach jüngstem lastUpdated, Aliase vereinigen
+  merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
+  merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
+  const mergedInv = {};
+  new Set([...Object.keys(secondary.inventory || {}), ...Object.keys(primary.inventory || {})]).forEach(k => {
+    if (isDeleted('inv:' + k)) return;
+    const a = (primary.inventory || {})[k];
+    const b = (secondary.inventory || {})[k];
+    if (a && b) mergedInv[k] = parseSyncTs(a.lastUpdated) >= parseSyncTs(b.lastUpdated) ? a : b;
+    else mergedInv[k] = a || b;
+  });
+  merged.inventory = mergedInv;
+  merged.receiptAliases = { ...(secondary.receiptAliases || {}), ...(primary.receiptAliases || {}) };
   restoreMissingPhotoData(merged, loc, rem);
   merged._updatedAt = nextMonotonicIsoTs();
   return normalizeLoadedState(merged);
@@ -2018,6 +2045,16 @@ async function pullStateFromCloud(forceOverwrite = false) {
   } finally {
     isSyncInFlight = false;
   }
+}
+
+// Warenwirtschaft-Shims: buchen Verbrauch auf den zuletzt geloggten Eintrag (no-op, wenn Modul aus/nicht geladen)
+function invHook(log, items) {
+  if (typeof invBookConsumption === 'function' && log && Array.isArray(log.entries) && log.entries.length) {
+    invBookConsumption(log.entries[log.entries.length - 1], items);
+  }
+}
+function invRecipeItems(rec, mult) {
+  return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult) : [];
 }
 
 function saveState() {
@@ -3773,6 +3810,7 @@ function logRecipeToDay(recipeId, multiplier = 1) {
     c: Math.round(tot.c * multiplier * 10) / 10,
     f: Math.round(tot.f * multiplier * 10) / 10
   });
+  invHook(log, invRecipeItems(rec, multiplier));
   rec.eatenCount = prevCount + 1;
   saveState();
   closeModal();
@@ -3782,6 +3820,8 @@ function logRecipeToDay(recipeId, multiplier = 1) {
 
 function deleteDayEntry(entryId) {
   const log = ensureDayLog(state.selectedDate);
+  const removedEntry = log.entries.find(e => e.id === entryId);
+  if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
   log.entries = log.entries.filter(e => e.id !== entryId);
   markDeletedId(entryId);
   saveState();
@@ -3797,6 +3837,7 @@ function duplicateDayEntry(entryId) {
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
   };
   log.entries.push(copy);
+  if (typeof invRebookDuplicate === 'function') invRebookDuplicate(copy, src);
   if (src.recipeId) {
     const rec = (state.recipes || []).find(r => r.id === src.recipeId);
     if (rec) {
@@ -4228,6 +4269,7 @@ function logRestbudgetCombo(recipeId, multiplier, snackId) {
       c: Math.round(tot.c * mult * 10) / 10,
       f: Math.round(tot.f * mult * 10) / 10
     });
+    invHook(log, invRecipeItems(rec, mult));
     rec.eatenCount = prevCount + 1;
   }
   if (snack) {
@@ -4244,6 +4286,7 @@ function logRestbudgetCombo(recipeId, multiplier, snackId) {
       c: Math.round((Number(snack.c100) || 0) * factor * 10) / 10,
       f: Math.round((Number(snack.f100) || 0) * factor * 10) / 10
     });
+    invHook(log, [{ name: snack.name, grams: g }]);
   }
   saveState();
   closeModal();
@@ -6955,6 +6998,7 @@ function renderDashboard() {
             <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
             <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf</span>
           </div>
+          ${typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : ''}
         </div>
         <div class="flex gap-1.5 shrink-0">
           <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
@@ -9145,6 +9189,7 @@ function logSnackToDay(snackId) {
     c: Math.round(snack.c100 * factor * 10) / 10,
     f: Math.round(snack.f100 * factor * 10) / 10
   });
+  invHook(log, [{ name: snack.name, grams: g }]);
   saveState();
   render();
   if (typeof showToast === 'function') {
@@ -9500,6 +9545,7 @@ function logMealPlanItemToDay(dateStr, itemId) {
     c: Math.round((Number(item.c) || 0) * 10) / 10,
     f: Math.round((Number(item.f) || 0) * 10) / 10
   });
+  if (matchedRec) invHook(log, invRecipeItems(matchedRec, 1));
   if (matchedRec) matchedRec.eatenCount = prevCount + 1;
   item.logged = true;
   saveState();
@@ -11350,6 +11396,8 @@ function openFoodTabSettingsModal() {
         }">${cfg.showPlan ? 'An' : 'Aus'}</span>
       </button>
 
+      ${typeof invRenderSettingsToggle === 'function' ? invRenderSettingsToggle() : ''}
+
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
         📅 Ernährungsplan jetzt direkt öffnen
@@ -11387,6 +11435,7 @@ function renderFoodTab() {
         </svg>
       </button>
     </div>
+    ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
     ${renderRecipesTab()}
   `;
@@ -12217,6 +12266,7 @@ function logCachedFoodToday(idx) {
     c: Math.round(food.c100 * f * 10) / 10,
     f: Math.round(food.f100 * f * 10) / 10
   });
+  invHook(log, [{ name: food.name, grams: g }]);
   saveState();
   switchTab('dashboard');
 }
@@ -12818,7 +12868,11 @@ function logQuickSnapshotEntry(snapKey) {
   });
   if (item.recipeId) {
     const rec = (state.recipes || []).find(r => r.id === item.recipeId);
-    if (rec) rec.eatenCount = getRecipeEatenCount(rec);
+    if (rec) {
+      const mm = /\((\d+(?:[.,]\d+)?)x\)\s*$/.exec(String(item.name || ''));
+      invHook(log, invRecipeItems(rec, mm ? Number(mm[1].replace(',', '.')) : 1));
+      rec.eatenCount = getRecipeEatenCount(rec);
+    }
   }
   saveState();
   closeModal();
@@ -14647,6 +14701,7 @@ function confirmScannedFood(target) {
     c: Math.round(currentScannedFood.c100 * factor * 10) / 10,
     f: Math.round(currentScannedFood.f100 * factor * 10) / 10
   });
+  invHook(log, [{ name: currentScannedFood.name, grams: g }]);
   saveState();
   closeBarcodeModal();
   switchTab('dashboard');
@@ -15948,6 +16003,7 @@ function saveAiMealToLog(asSingleEntry) {
       c: Math.round(totals.c * 10) / 10,
       f: Math.round(totals.f * 10) / 10
     });
+    invHook(log, aiParsedMeal.items.map(it => ({ name: it.name, grams: it.grams })));
   } else {
     aiParsedMeal.items.forEach((it, idx) => {
       log.entries.push({
@@ -15958,6 +16014,7 @@ function saveAiMealToLog(asSingleEntry) {
         c: Math.round(it.c * 10) / 10,
         f: Math.round(it.f * 10) / 10
       });
+      invHook(log, [{ name: it.name, grams: it.grams }]);
     });
   }
 
@@ -16646,6 +16703,7 @@ function applyVoiceQuickLogDraft() {
       c: m.c,
       f: m.f
     });
+    invHook(log, [{ name: m.name, grams: m.grams }]);
     mealCount++;
   });
 
