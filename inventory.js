@@ -47,6 +47,7 @@ function invToggleEnabled() {
   invEnsureState();
   state.settings.inventoryEnabled = !invEnabled();
   if (!invEnabled() && typeof currentTab !== 'undefined' && currentTab === 'inventory') { currentTab = 'dashboard'; }
+  if (invEnabled() && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
   saveState();
   render();
   if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();

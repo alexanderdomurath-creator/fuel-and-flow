@@ -9311,19 +9311,43 @@ function addSnackItem(snackObj) {
   };
   snacks.unshift(item);
   // Jede Schnellerfassung erzeugt automatisch einen Artikelstammsatz (bestehender Artikel wird nur wiederverwendet)
-  if (typeof invEnabled === 'function' && invEnabled() && typeof invEnsureDirectItem === 'function') {
-    try {
-      const k = invEnsureDirectItem({
-        name: cleanName, unit: item.unit === 'ml' ? 'ml' : 'g',
-        grams: 100, kcal: item.kcal100, p: item.p100, c: item.c100, f: item.f100
-      });
-      const it = state.inventory[k];
-      if (it && it.nutr && it.nutr.auto) it.nutr.src = 'Schnellerfassung';
-    } catch (e) { console.warn('Artikelstammsatz für Snack fehlgeschlagen', e); }
-  }
+  snackEnsureMasterItem(item);
   saveState();
   return item;
 }
+
+// Legt zum Snack einen Artikelstammsatz an (nur bei aktiver Warenwirtschaft). Rückgabe: true, wenn ein neuer Artikel entstand.
+function snackEnsureMasterItem(snack) {
+  if (!snack || !snack.name) return false;
+  if (typeof invEnabled !== 'function' || !invEnabled() || typeof invEnsureDirectItem !== 'function') return false;
+  try {
+    const before = Object.keys(state.inventory || {}).length;
+    const k = invEnsureDirectItem({
+      name: snack.name, unit: snack.unit === 'ml' ? 'ml' : 'g',
+      grams: 100, kcal: snack.kcal100, p: snack.p100, c: snack.c100, f: snack.f100
+    });
+    const it = state.inventory[k];
+    if (it && it.nutr && it.nutr.auto) it.nutr.src = 'Schnellerfassung';
+    return Object.keys(state.inventory).length > before;
+  } catch (e) {
+    console.warn('Artikelstammsatz für Snack fehlgeschlagen', e);
+    return false;
+  }
+}
+
+// Einmalige Nachpflege: bestehende Snacks bekommen nachträglich einen Stammsatz.
+// Läuft nur bei aktiver Warenwirtschaft und genau einmal (Flag), damit bewusst gelöschte Artikel nicht wiederkommen.
+function snackBackfillMasterItems() {
+  if (typeof invEnabled !== 'function' || !invEnabled()) return 0;
+  if (!state.settings || state.settings.snackItemsBackfilled === true) return 0;
+  let created = 0;
+  ensureSnacksArray().forEach(s => { if (snackEnsureMasterItem(s)) created++; });
+  state.settings.snackItemsBackfilled = true;
+  saveState();
+  if (created && typeof showToast === 'function') showToast(`📦 ${created} Snack${created === 1 ? '' : 's'} als Artikelstammsatz angelegt`);
+  return created;
+}
+document.addEventListener('DOMContentLoaded', () => { snackBackfillMasterItems(); });
 
 function renderSnackSearchResults(items, isLoadingMore = false) {
   const box = document.getElementById('snack-search-results');
