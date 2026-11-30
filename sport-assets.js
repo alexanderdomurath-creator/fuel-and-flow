@@ -27,6 +27,7 @@ const SA_CATEGORIES = ['Running', 'Surf', 'Gym', 'Other'];
 const SA_DEFAULT_TARGET = { Running: 800, Surf: 150, Gym: 500, Other: 0 };
 
 let saView = { mode: 'list', id: null };
+let saTab = 'assets'; // 'assets' | 'supp' | 'imports'
 
 // ---------- Grundlagen ----------
 function saEnabled() {
@@ -291,6 +292,11 @@ function saActiveUsageDocs(workoutId) {
 function saSyncWorkout(w) {
   if (!saEnabled() || !w || !w.id) return;
   saEnsureState();
+  saSyncWorkoutAsset(w);
+  saSyncSupplements('supw_' + w.id, w.date, `Workout ${w.title || ''} ${w.date}`.replace(/\s+/g, ' '), 'workout', true);
+}
+
+function saSyncWorkoutAsset(w) {
   const want = saWorkoutUsage(w);
   const asset = want ? saPrimaryAsset(want.category, want.unitType) : null;
   const units = want ? invRound(want.units, 2) : 0;
@@ -302,8 +308,46 @@ function saSyncWorkout(w) {
 
 // Beim Löschen eines Workouts immer zurückbuchen (auch bei deaktiviertem Modul – Datenkonsistenz)
 function saReverseWorkout(workoutId) {
-  if (!workoutId || !Array.isArray(state.sportDocuments)) return;
-  saActiveUsageDocs(workoutId).forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Workout gelöscht`));
+  if (!workoutId) return;
+  if (Array.isArray(state.sportDocuments)) saActiveUsageDocs(workoutId).forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Workout gelöscht`));
+  saSyncSupplements('supw_' + workoutId, '', '', 'workout', false);
+}
+
+// ---------- Supplements (SUPPLEMENT_STOCK): Auto-Verbrauch über die Food-Bestandslogik ----------
+// Dosis je Artikel: state.inventory[key].sportDose = { grams, trigger: 'workout' | 'creatine' }
+function saSupplementItems() {
+  return Object.values(state.inventory || {}).filter(it => it && (it.supplement === true || it.sportDose));
+}
+
+function saSupplementLow(it) {
+  const g = Number(it.currentGrams) || 0;
+  const dose = it.sportDose && Number(it.sportDose.grams) || 0;
+  return (Number(it.minThresholdGrams) > 0 && g <= it.minThresholdGrams) || (dose > 0 && g < dose * 3);
+}
+
+function saFindConsumptionDoc(refId) {
+  return (typeof invDocs === 'function' ? invDocs() : []).find(d => d.movementType === 'GI_CONSUMPTION' && d.referenceId === refId && !d.isReversed) || null;
+}
+
+// active=true: Dosen buchen (idempotent je refId); active=false: bestehenden Beleg stornieren
+function saSyncSupplements(refId, date, label, trigger, active) {
+  if (typeof invEnabled !== 'function' || !invEnabled()) return;
+  const existing = saFindConsumptionDoc(refId);
+  if (!active) { if (existing) invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${label || 'Supplement-Verbrauch zurückgenommen'}` }); return; }
+  if (existing) return;
+  const items = saSupplementItems()
+    .filter(it => it.sportDose && it.sportDose.trigger === trigger && Number(it.sportDose.grams) > 0 && Number(it.currentGrams) > 0)
+    .map(it => ({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -Math.min(Number(it.sportDose.grams), Number(it.currentGrams)) }));
+  if (!items.length) return;
+  const res = invPostDoc({ movementType: 'GI_CONSUMPTION', postingDate: date || getTodayStr(), referenceId: refId, referenceLabel: `Supplements: ${label}`, items, save: false });
+  if (!res.ok && typeof showToast === 'function') showToast(`Supplement-Verbrauch nicht gebucht: ${res.errors[0]}`);
+}
+
+// Routine-Check (Kreatin): nach toggleRoutine/toggleHeatmapRoutineDay aufrufen
+function saSyncRoutine(dateStr) {
+  if (!saEnabled() || !dateStr) return;
+  const done = !!(state.logs && state.logs[dateStr] && state.logs[dateStr].routines && state.logs[dateStr].routines.creatine === true);
+  saSyncSupplements('supr_' + dateStr, dateStr, `Kreatin-Routine ${dateStr}`, 'creatine', done);
 }
 
 // Beim Löschen eines Bons: Assets ohne Nutzung entfernen, genutzte behalten (Beleg-Bezug lösen)
@@ -321,8 +365,9 @@ function saOnPurchaseDeleted(purId) {
 // ---------- Sport-Tab-Einstieg ----------
 function saRenderSportButton() {
   if (!saEnabled()) return '';
+  const low = saSupplementItems().some(saSupplementLow);
   return `<button type="button" onclick="saOpenModal()" title="Equipment" aria-label="Equipment"
-    class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 hover:text-white text-xs font-medium transition shrink-0"><span>🎽 Equipment</span></button>`;
+    class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border ${low ? 'border-amber-500/60' : 'border-border'} text-sky-300 hover:text-white text-xs font-medium transition shrink-0"><span>🎽 Equipment${low ? ' <span class="text-amber-400">⚠</span>' : ''}</span></button>`;
 }
 
 // ---------- Equipment-Modal ----------
@@ -414,10 +459,19 @@ function saRender() {
         <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
       </div>`;
   } else {
-    const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
-    body = `${head('Equipment', 'Laufleistung, Nutzung &amp; Kosten je km / Session')}
-      <div class="space-y-2 max-h-[58vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
+    const tabs = [['assets', 'Equipment'], ['supp', 'Supplements'], ['imports', 'Importe']].map(([t, l]) => `
+      <button type="button" onclick="saSetTab('${t}')" class="flex-1 py-1.5 text-[11px] font-semibold ${saTab === t ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${l}</button>`).join('');
+    const tabBar = `<div class="flex rounded-xl overflow-hidden border border-zinc-800">${tabs}</div>`;
+    if (saTab === 'supp') {
+      body = `${head('Supplements', 'Auto-Verbrauch pro Workout oder Kreatin-Routine, Ø-Preis &amp; Low-Stock')}${tabBar}${saSuppHtml()}`;
+    } else if (saTab === 'imports') {
+      body = `${head('Import-Belege', 'Fehlerhafte oder doppelte Importe komplett zurückrollen')}${tabBar}${saImportsHtml()}`;
+    } else {
+      const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
+      body = `${head('Equipment', 'Laufleistung, Nutzung &amp; Kosten je km / Session')}${tabBar}
+      <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
       <button type="button" onclick="saShow('form')" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Equipment anlegen</button>`;
+    }
   }
   openModal(`<div class="space-y-3">${body}</div>`);
 }
@@ -500,4 +554,163 @@ function saDeleteAsset(id) {
       saShow('list');
     }
   });
+}
+
+function saSetTab(t) { saTab = t; saView = { mode: 'list', id: null }; saRender(); }
+
+// ---------- Supplements-Tab ----------
+function saSuppHtml() {
+  if (typeof invEnabled !== 'function' || !invEnabled()) return '<p class="text-xs text-amber-300">Supplements nutzen die Food-Bestandslogik – bitte zuerst die Warenwirtschaft aktivieren.</p>';
+  const items = saSupplementItems().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const others = Object.values(state.inventory || {}).filter(it => it && !(it.supplement === true || it.sportDose)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const rows = items.map(it => {
+    const k = invEsc(it.foodId);
+    const u = it.unit === 'ml' ? 'ml' : 'g';
+    const dose = it.sportDose || { grams: 0, trigger: 'workout' };
+    const per100 = Number(it.avgPricePer100g) || 0;
+    const low = saSupplementLow(it);
+    return `
+      <div class="rounded-2xl border ${low ? 'border-amber-500/50' : 'border-border'} bg-zinc-900/90 p-3 space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0"><div class="text-sm font-semibold text-white truncate">${invEsc(it.name)}</div>
+            <div class="text-[10px] text-zinc-500">Ø ${invEur(per100)} / 100 ${u}${dose.grams > 0 ? ' · ' + invEur(per100 * dose.grams / 100) + ' je Portion' : ''}</div></div>
+          <div class="text-right shrink-0"><div class="text-xs font-bold ${low ? 'text-amber-300' : 'text-white'}">${invRound(it.currentGrams, 0)} ${u}</div>${low ? '<div class="text-[10px] text-amber-400">⚠ wird knapp</div>' : ''}</div>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Dosis (${u})<input type="text" inputmode="decimal" value="${dose.grams || ''}" onchange="saSetDose('${k}', 'grams', this.value)" class="${saInputCls()}"></label>
+          <label class="text-[10px] text-zinc-500">Auslöser<select onchange="saSetDose('${k}', 'trigger', this.value)" class="${saInputCls()}"><option value="workout" ${dose.trigger === 'workout' ? 'selected' : ''}>Workout</option><option value="creatine" ${dose.trigger === 'creatine' ? 'selected' : ''}>Kreatin-Routine</option></select></label>
+          <label class="text-[10px] text-zinc-500">Warnung ab (${u})<input type="text" inputmode="decimal" value="${it.minThresholdGrams || ''}" onchange="saSetMin('${k}', this.value)" class="${saInputCls()}"></label>
+        </div>
+        <button type="button" onclick="saUnflagSupp('${k}')" class="text-[10px] text-zinc-500 hover:text-rose-300">Nicht mehr als Supplement führen</button>
+      </div>`;
+  }).join('');
+  return `
+    <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Supplements. Bon-Positionen mit Tag „Supplement“ erscheinen hier automatisch – oder füge einen Lagerartikel hinzu.</p>'}</div>
+    ${others.length ? `<div class="flex gap-1.5"><select id="saSuppAdd" class="${saInputCls()} flex-1 min-w-0">${others.map(it => `<option value="${invEsc(it.foodId)}">${invEsc(it.name)}</option>`).join('')}</select>
+      <button type="button" onclick="saFlagSupp()" class="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0">+ Hinzufügen</button></div>` : ''}`;
+}
+
+function saSetDose(key, field, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  const d = it.sportDose || { grams: 0, trigger: 'workout' };
+  if (field === 'grams') d.grams = Math.max(0, saNum(value)); else d.trigger = value === 'creatine' ? 'creatine' : 'workout';
+  it.sportDose = d; it.lastUpdated = new Date().toISOString();
+  saveState(); saRender();
+}
+function saSetMin(key, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  it.minThresholdGrams = Math.max(0, saNum(value)); it.lastUpdated = new Date().toISOString();
+  saveState(); saRender();
+}
+function saFlagSupp() {
+  const it = state.inventory[saVal('saSuppAdd')];
+  if (!it) return;
+  it.supplement = true; it.lastUpdated = new Date().toISOString();
+  saveState(); saRender();
+}
+function saUnflagSupp(key) {
+  const it = state.inventory[key];
+  if (!it) return;
+  delete it.supplement; delete it.sportDose; it.lastUpdated = new Date().toISOString();
+  saveState(); saRender();
+}
+
+// ---------- Import-Belege (importBatchId, raw_hash, REVERSAL) ----------
+async function saHashText(text) {
+  try {
+    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '')));
+    return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
+  } catch (e) {
+    let h = 5381; const s = String(text || '');
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+    return 'djb2-' + (h >>> 0).toString(16);
+  }
+}
+
+function saImportBatches() {
+  return (state.sportDocuments || []).filter(d => d.docType === 'IMPORT_BATCH');
+}
+
+// Vor dem Import: Hash bilden, Duplikat erkennen. Rückgabe { hash, batchId, duplicate } oder null (Modul aus)
+async function saBeginImport(source, fileName, text) {
+  if (!saEnabled()) return null;
+  saEnsureState();
+  const hash = await saHashText(text);
+  const dup = saImportBatches().find(b => b.raw_hash === hash && !b.isReversed);
+  return { hash, source, fileName, batchId: 'ib_' + Date.now() + '_' + Math.floor(Math.random() * 1000), duplicate: dup || null };
+}
+
+// Nach dem Import: Beleg schreiben, Asset-/Supplement-Buchungen je neuem/aktualisiertem Workout
+function saFinishImport(ctx, addedIds, updatedPrev, workouts) {
+  if (!ctx || !saEnabled()) return null;
+  saEnsureState();
+  workouts.forEach(w => saSyncWorkout(w));
+  const doc = {
+    docId: saNextDocId(getTodayStr()),
+    docType: 'IMPORT_BATCH',
+    importBatchId: ctx.batchId,
+    source: ctx.source,
+    fileName: ctx.fileName || '',
+    raw_hash: ctx.hash,
+    postingDate: getTodayStr(),
+    addedIds,
+    updatedPrev,
+    label: `${ctx.source}-Import ${ctx.fileName || ''}`.trim(),
+    timestamp: new Date().toISOString(),
+    isReversed: false
+  };
+  state.sportDocuments.unshift(doc);
+  return doc;
+}
+
+function saReverseImport(docId) {
+  const b = (state.sportDocuments || []).find(d => d.docId === docId && d.docType === 'IMPORT_BATCH');
+  if (!b || b.isReversed) return;
+  showConfirmDialog({
+    title: 'Import stornieren?',
+    message: `${b.label} · ${b.addedIds.length} neu, ${b.updatedPrev.length} aktualisiert`,
+    detail: 'Neu angelegte Einheiten werden gelöscht, überschriebene Einheiten auf den alten Stand gesetzt. Asset-Kilometer und Supplement-Verbrauch werden zurückgebucht. Nachträgliche Änderungen an diesen Einheiten gehen verloren.',
+    confirmLabel: 'Stornieren', danger: true,
+    onConfirm: () => {
+      b.addedIds.forEach(id => {
+        const w = getWorkouts().find(x => x.id === id);
+        saReverseWorkout(id);
+        if (!w) return;
+        state.workouts = getWorkouts().filter(x => x.id !== id);
+        if (typeof markDeletedId === 'function') markDeletedId(id);
+        if (typeof syncSportDoneAfterRemoval === 'function') syncSportDoneAfterRemoval(w.date, w.activityId, id);
+      });
+      b.updatedPrev.forEach(prev => {
+        if (!prev || !prev.id) return;
+        const cur = getWorkouts();
+        const i = cur.findIndex(x => x.id === prev.id);
+        if (i >= 0) cur[i] = prev; else cur.push(prev);
+        saSyncWorkout(prev);
+      });
+      b.isReversed = true;
+      state.sportDocuments.unshift({
+        docId: saNextDocId(getTodayStr()), docType: 'REVERSAL', importBatchId: b.importBatchId, refDocId: b.docId,
+        postingDate: getTodayStr(), label: `Storno ${b.docId}: ${b.label}`,
+        timestamp: new Date(Math.max(Date.now(), Date.parse(b.timestamp) + 1)).toISOString(), isReversed: false
+      });
+      saveState();
+      render();
+      showToast('✓ Import storniert');
+      saRender();
+    }
+  });
+}
+
+function saImportsHtml() {
+  const rows = saImportBatches().map(b => `
+    <div class="rounded-2xl border border-border bg-zinc-900/90 p-3 flex items-start justify-between gap-2 ${b.isReversed ? 'opacity-60' : ''}">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-white truncate ${b.isReversed ? 'line-through' : ''}">${invEsc(b.label)}</div>
+        <div class="text-[10px] text-zinc-500">${invEsc(b.postingDate)} · ${b.addedIds.length} neu · ${b.updatedPrev.length} aktualisiert · #${invEsc(String(b.raw_hash).slice(0, 8))}${b.isReversed ? ' · storniert' : ''}</div>
+      </div>
+      ${b.isReversed ? '' : `<button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-[11px] font-semibold shrink-0">↺ Storno</button>`}
+    </div>`).join('');
+  return `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Importe seit Aktivierung des Moduls.</p>'}</div>`;
 }

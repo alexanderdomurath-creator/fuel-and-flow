@@ -1935,6 +1935,8 @@ async function handleRepCountCsvImport(event) {
       alert('Keine gültigen Sätze in der RepCount-CSV gefunden.');
       return;
     }
+    const importCtx = typeof saBeginImport === 'function' ? await saBeginImport('RepCount', file.name, text) : null;
+    if (importCtx && importCtx.duplicate && !confirm('Diese Datei wurde bereits importiert (' + importCtx.duplicate.postingDate + '). Trotzdem erneut importieren?')) return;
 
     const existing = getWorkouts();
     const map = new Map();
@@ -1942,9 +1944,12 @@ async function handleRepCountCsvImport(event) {
 
     let added = 0;
     let updated = 0;
+    const addedIds = [];
+    const updatedPrev = [];
     incoming.forEach(w => {
-      if (map.has(w.id)) updated++;
-      else added++;
+      if (map.has(w.id)) { updated++; updatedPrev.push(JSON.parse(JSON.stringify(map.get(w.id)))); }
+      else { added++; addedIds.push(w.id); }
+      if (importCtx) w.importBatchId = importCtx.batchId;
       map.set(w.id, w);
 
       if (w.activityId) {
@@ -1955,6 +1960,7 @@ async function handleRepCountCsvImport(event) {
     });
 
     state.workouts = [...map.values()].sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
+    if (importCtx) saFinishImport(importCtx, addedIds, updatedPrev, incoming);
     saveState();
     closeModal();
     render();

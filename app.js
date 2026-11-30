@@ -2214,6 +2214,7 @@ function nextRoutineState(current) {
 function toggleRoutine(key) {
   const day = ensureDayLog(state.selectedDate);
   day.routines[key] = nextRoutineState(day.routines[key]);
+  if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
   saveState();
   render();
 }
@@ -2231,6 +2232,7 @@ function toggleHeatmapRoutineDay(key, dateStr) {
   } else {
     day.routines[key] = nextRoutineState(day.routines[key]);
   }
+  if (typeof saSyncRoutine === 'function') saSyncRoutine(dateStr);
   saveState();
   render();
 }
