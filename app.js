@@ -14632,6 +14632,8 @@ function detectScannedProductUnitInfo(product) {
 async function openBarcodeModal(mode = 'auto') {
   if (mode === 'snack') {
     barcodeScanContext = 'snack';
+  } else if (mode === 'direct') {
+    barcodeScanContext = 'direct';
   } else if (mode === 'stock') {
     barcodeScanContext = 'stock';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
@@ -14915,6 +14917,8 @@ function renderScannedFoodPanel() {
   if (stockBtn) stockBtn.classList.toggle('hidden', !isStockCtx);
   const isRecipeCtx = barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
   const isSnackCtx = barcodeScanContext === 'snack';
+  const isDirectCtx = barcodeScanContext === 'direct';
+  document.getElementById('btnAddScannedToDirect')?.classList.toggle('hidden', !isDirectCtx);
 
   if (recipeBtn) {
     if (isRecipeCtx && !isStockCtx) recipeBtn.classList.remove('hidden');
@@ -14925,7 +14929,7 @@ function renderScannedFoodPanel() {
     else snackBtn.classList.add('hidden');
   }
   if (logBtn) {
-    if (isSnackCtx || isStockCtx) logBtn.classList.add('hidden');
+    if (isSnackCtx || isStockCtx || isDirectCtx) logBtn.classList.add('hidden');
     else logBtn.classList.remove('hidden');
   }
 
@@ -14953,6 +14957,8 @@ function confirmScannedPrimary() {
     confirmScannedFood('stock');
   } else if (barcodeScanContext === 'snack') {
     confirmScannedFood('snack');
+  } else if (barcodeScanContext === 'direct') {
+    confirmScannedFood('direct');
   } else if (typeof editingRecipe !== 'undefined' && editingRecipe) {
     confirmScannedFood('recipe');
   } else {
@@ -14991,6 +14997,21 @@ function confirmScannedFood(target) {
     const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0 };
     closeBarcodeModal();
     if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
+    return;
+  }
+
+  if (target === 'direct') {
+    // Direktverzehr: sofort mit exakten Barcode-Nährwerten loggen, Beleg (Bon) wird später verknüpft
+    const entry = typeof invLogDirectFromBarcode === 'function'
+      ? invLogDirectFromBarcode(currentScannedFood, g, unit, state.selectedDate)
+      : null;
+    closeBarcodeModal();
+    if (entry) {
+      render();
+      if (typeof showToast === 'function') showToast(`„${currentScannedFood.name}“ (${amtLabel}) geloggt · Bon später nachreichen`);
+    } else if (typeof showToast === 'function') {
+      showToast('Direktverzehr nicht gespeichert (Inventar-Modul aus?)');
+    }
     return;
   }
 
@@ -16431,6 +16452,53 @@ function saveVqlGeminiKey() {
   const det = document.getElementById('vqlKeyDetails');
   if (det) det.open = false;
   showToast(appLang === 'es' ? '✓ Clave API guardada' : '✓ Gemini API Key gespeichert');
+}
+
+// ---------- ZENTRALER ERFASSEN-EINSTIEG ----------
+// Ein Einstieg, getrennt nach Situation. Die Einträge leiten nur in die bestehenden Abläufe weiter.
+function openCaptureHub() {
+  const inv = typeof invEnabled === 'function' && invEnabled();
+  const open = inv && typeof invOpenReceiptEntries === 'function' ? invOpenReceiptEntries().length : 0;
+  const opt = (icon, title, sub, fn, badge = 0) => `
+    <button type="button" onclick="${fn}"
+      class="w-full flex items-center gap-3 text-left rounded-xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-border px-3.5 py-2.5 transition">
+      <span class="text-zinc-400 shrink-0">${uiIcon(icon, 'w-5 h-5')}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-[13px] font-medium text-white">${title}</span>
+        <span class="block text-[11px] text-zinc-500">${sub}</span>
+      </span>
+      ${badge > 0 ? `<span class="shrink-0 text-[10px] font-semibold text-orange-300 border border-orange-500/40 rounded-full px-1.5 py-0.5">${badge} offen</span>` : ''}
+      <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+    </button>`;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Erfassen</h3>
+          <p class="text-[11px] text-zinc-400">Was möchtest du festhalten?</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      <div class="space-y-2">
+        ${inv ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
+        ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
+        ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
+        ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
+        ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
+        ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
+      </div>
+    </div>`);
+}
+
+function captureHubGo(kind) {
+  if (kind === 'receipt') {
+    openReceiptScanModal(); // ersetzt den Hub-Inhalt im selben Modal
+    return;
+  }
+  closeModal();
+  if (kind === 'direct') openBarcodeModal(typeof invEnabled === 'function' && invEnabled() ? 'direct' : 'auto');
+  else if (kind === 'meal') openAiMealModal();
+  else if (kind === 'voice') openVoiceQuickLogModal();
 }
 
 function openVoiceQuickLogModal() {

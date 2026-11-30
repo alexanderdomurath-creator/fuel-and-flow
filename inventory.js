@@ -215,7 +215,130 @@ function invEnsureDirectItem({ name, key, unit, grams, kcal, p, c, f } = {}) {
   return k;
 }
 
-// Zugang: neuerPreisPro100g = (alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
+// ---------- Direktverzehr: erst Barcode, dann Bon ----------
+// Barcode-Scan loggt sofort mit exakten Nährwerten (Eintrag mit receiptPending). Der Bon verknüpft später per
+// invSaveDraft: Beleg + Direktverzehr-Materialbeleg, ohne zweiten Log-Eintrag.
+function invLogDirectFromBarcode(food, amount, unit, dateStr) {
+  if (!invEnabled() || !food || typeof ensureDayLog !== 'function') return null;
+  invEnsureState();
+  const u = unit === 'ml' ? 'ml' : 'g';
+  const g = Math.max(1, Number(amount) || 0);
+  const f = g / 100;
+  const kcal = Math.round((Number(food.kcal100) || 0) * f);
+  const p = Math.round((Number(food.p100) || 0) * f * 10) / 10;
+  const c = Math.round((Number(food.c100) || 0) * f * 10) / 10;
+  const fat = Math.round((Number(food.f100) || 0) * f * 10) / 10;
+  const key = invEnsureDirectItem({ name: food.name, unit: u, grams: 100, kcal: food.kcal100, p: food.p100, c: food.c100, f: food.f100 });
+  const it = state.inventory[key];
+  // exakte Barcode-Werte ersetzen eine reine Schätzung, überschreiben aber keine gepflegten Werte
+  if (it && (!it.nutr || it.nutr.auto)) {
+    it.nutr = { kcal100: Math.round(Number(food.kcal100) || 0), p100: Number(food.p100) || 0, c100: Number(food.c100) || 0, f100: Number(food.f100) || 0, src: 'Barcode', auto: true };
+  }
+  const log = ensureDayLog(dateStr || getTodayStr());
+  const entry = {
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    name: `${food.name} (${g}${u})`,
+    kcal, p, c, f: fat,
+    directKey: key,
+    receiptPending: true,
+    directGrams: g,
+    ...(food.ean ? { ean: String(food.ean) } : {})
+  };
+  log.entries.push(entry);
+  saveState();
+  return entry;
+}
+
+// Direktverzehr-Einträge ohne Beleg (letzte 14 Tage), neueste zuerst
+function invOpenReceiptEntries(days = 14) {
+  const out = [];
+  const logs = (state && state.logs) || {};
+  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - days);
+  const cutStr = cutoff.toISOString().slice(0, 10);
+  Object.keys(logs).forEach(date => {
+    if (date < cutStr) return;
+    ((logs[date] && logs[date].entries) || []).forEach(e => {
+      if (e && e.receiptPending && e.directKey) out.push({ id: e.id, date, name: e.name, kcal: e.kcal, directKey: e.directKey, grams: Number(e.directGrams) || 0 });
+    });
+  });
+  return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+}
+
+// „Ohne Beleg abschließen“: Eintrag und Kalorien bleiben, der Beleg wird nicht mehr erwartet.
+// Es entsteht bewusst kein Materialbeleg (Direktverbrauch verlangt einen Wert ≠ 0), der Verzehr bleibt nur nicht zuordenbar.
+function invCloseWithoutReceipt(id) {
+  const e = invFindOpenEntry(id);
+  if (!e) return;
+  delete e.receiptPending;
+  e.noReceipt = true;
+  saveState();
+  invOpenSnacksModal();
+}
+
+function invCloseAllWithoutReceipt() {
+  const open = invOpenReceiptEntries(3650);
+  open.forEach(o => { const e = invFindOpenEntry(o.id); if (e) { delete e.receiptPending; e.noReceipt = true; } });
+  if (open.length) saveState();
+  invOpenSnacksModal();
+}
+
+function invOpenSnacksModal() {
+  const open = invOpenReceiptEntries(3650);
+  if (!open.length) {
+    closeModal();
+    if (typeof render === 'function') render();
+    if (typeof showToast === 'function') showToast('Keine offenen Snacks mehr');
+    return;
+  }
+  const rows = open.map(o => `
+    <div class="flex items-center gap-2 rounded-xl bg-zinc-900/60 border border-border px-3 py-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-medium text-white truncate">${invEsc(o.name)}</div>
+        <div class="text-[10px] text-zinc-500">${invEsc(o.date.split('-').reverse().join('.'))} · ${Math.round(Number(o.kcal) || 0)} kcal</div>
+      </div>
+      <button type="button" onclick="invCloseWithoutReceipt('${invEsc(o.id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200 font-semibold">Ohne Beleg</button>
+    </div>`).join('');
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Offene Snacks</h3>
+          <p class="text-[11px] text-zinc-400">Geloggt, aber noch ohne Bon. „Ohne Beleg“ behält den Eintrag, erwartet aber keinen Bon mehr. Der Verzehr ist dann nicht zuordenbar.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      <div class="space-y-1.5">${rows}</div>
+      <button type="button" onclick="invCloseAllWithoutReceipt()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle ohne Beleg abschließen</button>
+    </div>`);
+}
+
+function invFindOpenEntry(id) {
+  const logs = (state && state.logs) || {};
+  for (const date of Object.keys(logs)) {
+    const e = ((logs[date] && logs[date].entries) || []).find(x => x && x.id === id && x.receiptPending);
+    if (e) return e;
+  }
+  return null;
+}
+
+// Vorbelegung: Bon-Position ↔ offener Eintrag (gemeinsames Wort ≥ 4 Buchstaben, sonst eindeutiger Einzelfall)
+function invAutoLinkDirect() {
+  if (!invDraft) return;
+  const open = invOpenReceiptEntries();
+  if (!open.length) return;
+  const taken = new Set(invDraft.items.map(i => i.linkEntryId).filter(Boolean));
+  const words = s => String(s || '').toLowerCase().split(/[^a-zäöüß0-9]+/).filter(w => w.length >= 4);
+  const directs = invDraft.items.filter(i => i.consumptionType === 'DIRECT_FOOD' && i.linkAuto === undefined);
+  directs.forEach(it => {
+    it.linkAuto = true;
+    const w = new Set([...words(it.name), ...words(it.rawName)]);
+    let cands = open.filter(o => !taken.has(o.id) && words(o.name).some(x => w.has(x)));
+    if (!cands.length && open.length === 1 && invDraft.items.filter(i => i.consumptionType === 'DIRECT_FOOD').length === 1 && !taken.has(open[0].id)) cands = [open[0]];
+    if (cands.length) { it.linkEntryId = cands[0].id; taken.add(cands[0].id); }
+  });
+}
+
+// Zugang: neuerPreisPro100g =(alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
 function invAddStock(key, name, unit, grams, price) {
   const it = invGetOrCreateItem(key, name, unit);
   const oldGrams = Math.max(0, Number(it.currentGrams) || 0);
@@ -967,8 +1090,20 @@ function invDraftSplit() {
   return invSplitTotals(invDraft.items, invDraft.totalAmount);
 }
 
+function invLinkSelectHtml(i, it) {
+  const open = invOpenReceiptEntries();
+  if (!open.length) return '';
+  const taken = new Set(invDraft.items.filter((x, n) => n !== i).map(x => x.linkEntryId).filter(Boolean));
+  const opts = open.filter(o => !taken.has(o.id)).map(o => `<option value="${invEsc(o.id)}" ${it.linkEntryId === o.id ? 'selected' : ''}>${invEsc(o.name)} · ${invEsc(o.date.slice(5).split('-').reverse().join('.'))} · ${Math.round(Number(o.kcal) || 0)} kcal</option>`).join('');
+  return `<label class="block text-[10px] text-zinc-500">Mit geloggtem Snack verknüpfen
+      <select onchange="invDraftSet(${i}, 'linkEntryId', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-400">
+        <option value="">Nicht verknüpfen (neuer Verzehr)</option>${opts}
+      </select></label>`;
+}
+
 function invRenderReview() {
   if (!invDraft) return;
+  invAutoLinkDirect();
   const rows = invDraft.items.map((it, i) => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const type = it.consumptionType;
@@ -1002,8 +1137,10 @@ function invRenderReview() {
         </div>
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
         ${type === 'DIRECT_FOOD' ? `
-          <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>
-          ${it.logToDaily ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
+          ${invLinkSelectHtml(i, it)}
+          ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Barcode, kein zweiter Log-Eintrag. Der Bon wird nur als Beleg verknüpft.</div>' : `
+          <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
+          ${it.logToDaily && !it.linkEntryId ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
             <label class="text-[10px] text-zinc-500">${l}
               <input type="text" inputmode="decimal" value="${Math.round((Number(it[f]) || 0) * 10) / 10}" onchange="invDraftSet(${i}, '${f}', this.value)"
                 class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-400" />
@@ -1081,6 +1218,7 @@ function invDraftSet(i, field, value) {
     if (!INV_CONS_TYPES.includes(value)) return;
     const wasDirect = it.consumptionType === 'DIRECT_FOOD';
     it.consumptionType = value;
+    if (value !== 'DIRECT_FOOD') { it.linkEntryId = ''; it.linkAuto = undefined; }
     it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     if (typeof saSyncTag === 'function') saSyncTag(it);
     invRenderReview();
@@ -1092,6 +1230,12 @@ function invDraftSet(i, field, value) {
     it.accountTag = value;
     it.consumptionType = saTagToConsumption(value, it.consumptionType);
     it.logToDaily = it.consumptionType === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
+    invRenderReview();
+    return;
+  }
+  if (field === 'linkEntryId') {
+    it.linkEntryId = String(value || '');
+    it.linkAuto = true; // manuelle Wahl (auch „nicht verknüpfen“) nicht erneut vorbelegen
     invRenderReview();
     return;
   }
@@ -1138,6 +1282,7 @@ function invSaveDraft(force = false) {
   const docItems = [];
   const directItems = [];
   const logItems = [];
+  const linkedEntries = [];
   let booked = 0;
   let revalued = 0;
   const purchasedKeys = invPurchasedKeys();
@@ -1149,14 +1294,23 @@ function invSaveDraft(force = false) {
     const asDirect = it.consumptionType === 'DIRECT_FOOD';
     let bookedKey = '';
     let directKey = '';
-    if (asDirect) {
+    const linked = asDirect && it.linkEntryId ? invFindOpenEntry(it.linkEntryId) : null;
+    if (linked) {
+      // Barcode zuerst: vorhandenen Log-Eintrag und Stammsatz nutzen, nur Beleg verknüpfen (kein zweiter Log-Eintrag)
+      directKey = linked.directKey;
+      const lg = Number(linked.directGrams) || grams;
+      if (Number(it.totalPrice) > 0) {
+        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0 });
+      }
+      linkedEntries.push(linked);
+    } else if (asDirect) {
       // Stammsatz anlegen (auch ohne Preis), damit der Artikel aus dem Log und dem Lager abrufbar ist
       directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat });
       if (Number(it.totalPrice) > 0) {
         directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
       }
     }
-    if (asDirect && it.logToDaily) logItems.push({ ...it, directKey });
+    if (asDirect && it.logToDaily && !linked) logItems.push({ ...it, directKey });
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
       const prev = state.inventory[key];
@@ -1222,6 +1376,9 @@ function invSaveDraft(force = false) {
   });
   const dcDoc = dcRes.doc;
   if (!dcRes.ok) showToast(`Direktverzehr-Beleg nicht gebucht: ${dcRes.errors[0]}`);
+
+  // Verknüpfte Barcode-Einträge gehören ab jetzt zu diesem Beleg
+  linkedEntries.forEach(e => { e.purchaseId = purId; delete e.receiptPending; });
 
   // Direktverzehr optional ins heutige Daily Log (nur Kalorien-/Makrobilanz, keine Bestandsbuchung)
   if (logItems.length && typeof ensureDayLog === 'function') {
