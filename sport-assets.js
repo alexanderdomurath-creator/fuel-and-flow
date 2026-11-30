@@ -487,19 +487,10 @@ function saRender() {
         <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
       </div>`;
   } else {
-    const tabs = [['assets', 'Equipment'], ['imports', 'Importe']].map(([t, l]) => `
-      <button type="button" onclick="saSetTab('${t}')" class="flex-1 py-1.5 text-[11px] font-semibold ${saTab === t ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${l}</button>`).join('');
-    const tabBar = `<div class="flex rounded-xl overflow-hidden border border-zinc-800">${tabs}</div>`;
-    if (saTab === 'supp') {
-      body = `${head('Supplements', 'Auto-Verbrauch pro Workout oder Kreatin-Routine, Ø-Preis &amp; Low-Stock')}${tabBar}${saSuppHtml()}`;
-    } else if (saTab === 'imports') {
-      body = `${head('Import-Belege', 'Fehlerhafte oder doppelte Importe komplett zurückrollen')}${tabBar}${saImportsHtml()}`;
-    } else {
-      const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
-      body = `${head('Equipment', 'Laufleistung, Nutzung &amp; Kosten je km / Session')}${tabBar}
-      <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
-      <button type="button" onclick="saShow('form')" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Equipment anlegen</button>`;
-    }
+    const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
+    body = `${head('Equipment', 'Laufleistung, Nutzung &amp; Kosten je km / Session')}
+    <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
+    <button type="button" onclick="saShow('form')" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Equipment anlegen</button>`;
   }
   openModal(`<div class="space-y-3">${body}</div>`);
 }
@@ -738,7 +729,6 @@ function saReverseImport(docId) {
       saveState();
       render();
       showToast('✓ Import storniert');
-      saRender();
     }
   });
 }
@@ -805,4 +795,17 @@ function saPurchaseFinanceHtml(p) {
       ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split</div>${split}` : ''}
       ${assets.length || recs.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🎽 ${invEsc(a.name)}</button>`).join('')}${recs.map(r => `<button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🩺 ${invEsc(r.title)}</button>`).join('')}</div>` : ''}
     </div>`;
+}
+
+// Hinweiszeile „Letzter Import → Rückgängig“ (z. B. bei den FitDays-Buttons im Körperdaten-Bereich)
+function saRenderImportHint(source) {
+  if (!saEnabled()) return '';
+  const b = saImportBatches().find(x => x.source === source && !x.isReversed);
+  if (!b) return '';
+  const [y, m, d] = String(b.postingDate).split('-');
+  return `
+      <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-3 py-2">
+        <span class="min-w-0 truncate">Letzter ${invEsc(source)}-Import: ${d}.${m}.${y} · ${b.addedIds.length} neu · ${b.updatedPrev.length} aktualisiert</span>
+        <button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 font-semibold shrink-0">↺ Rückgängig</button>
+      </div>`;
 }

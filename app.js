@@ -7298,6 +7298,7 @@ function renderDashboard() {
           </button>
         </div>
       </div>
+      ${typeof saRenderImportHint === 'function' ? saRenderImportHint('FitDays') : ''}
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
