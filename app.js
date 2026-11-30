@@ -4001,6 +4001,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           </button>
         `}
       </div>
+      ${typeof invRenderEntryOutsideBtn === 'function' ? invRenderEntryOutsideBtn(entry, safeId) : ''}
       <button type="button" onclick="deleteDayEntry('${safeId}'); closeModal();"
         class="w-full py-2 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold transition">
         Eintrag aus Tagesbilanz entfernen
@@ -7066,7 +7067,7 @@ function renderDashboard() {
               <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
-                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
+                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>${e.outside ? '<span class="ml-1" title="Auswärts – kein Lagerabgang">🍽️</span>' : ''}
                   <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
                 </div>
                 <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
@@ -12866,14 +12867,15 @@ function logQuickSnapshotEntry(snapKey) {
     c: Math.round((Number(item.c) || 0) * 10) / 10,
     f: Math.round((Number(item.f) || 0) * 10) / 10
   });
-  if (Array.isArray(item.inv) && typeof invRebookDuplicate === 'function') {
+  const hasInvSrc = Array.isArray(item.inv) || Array.isArray(item.invItems);
+  if (hasInvSrc && typeof invRebookDuplicate === 'function') {
     // Eintrag stammt von gestern und trägt Buchungsdaten → exakt diese Mengen erneut buchen
     invRebookDuplicate(log.entries[log.entries.length - 1], item);
   }
   if (item.recipeId) {
     const rec = (state.recipes || []).find(r => r.id === item.recipeId);
     if (rec) {
-      if (!Array.isArray(item.inv)) {
+      if (!hasInvSrc) {
       const mm = /\((\d+(?:[.,]\d+)?)x\)\s*$/.exec(String(item.name || ''));
       invHook(log, invRecipeItems(rec, mm ? Number(mm[1].replace(',', '.')) : 1));
       }

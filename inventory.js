@@ -181,9 +181,45 @@ function invRemoveStock(key, grams, value) {
 
 // ---------- Abgänge beim Loggen ----------
 // items: [{ name, grams }] – bucht Verbrauch auf entry.inv (nur wenn Modul aktiv und Bestand vorhanden)
-function invBookConsumption(entry, items) {
+// Auswärts-Modus: solange aktiv, wird nichts vom Lager abgezogen. Läuft automatisch nach 6 h ab (Schutz vor Vergessen).
+const INV_OUTSIDE_KEY = 'fuel_and_flow_inv_outside_until';
+const INV_OUTSIDE_HOURS = 6;
+
+function invOutsideUntil() {
+  try {
+    const t = Number(localStorage.getItem(INV_OUTSIDE_KEY)) || 0;
+    return t > Date.now() ? t : 0;
+  } catch (e) { return 0; }
+}
+
+function invOutsideMode() {
+  return invOutsideUntil() > 0;
+}
+
+function invToggleOutside() {
+  try {
+    if (invOutsideMode()) localStorage.removeItem(INV_OUTSIDE_KEY);
+    else localStorage.setItem(INV_OUTSIDE_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
+  } catch (e) {}
+  showToast(invOutsideMode()
+    ? `🍽️ Auswärts-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang`
+    : '📦 Auswärts-Modus aus – Verbrauch wird wieder vom Lager gebucht');
+  render();
+}
+
+// items: [{ name, grams }]; force = true ignoriert den Auswärts-Modus (z. B. beim Zurückstellen eines Eintrags)
+function invBookConsumption(entry, items, force = false) {
   if (!invEnabled() || !entry || !Array.isArray(items) || !items.length) return;
   invEnsureState();
+  // Geloggte Mengen immer am Eintrag mitführen (auch ohne Lager-Treffer / im Auswärts-Modus),
+  // damit Kopieren, Nachbuchen und Auswärts-Umschalten später exakt mit denselben Mengen arbeiten können.
+  const src = items.map(s => ({ name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0 })).filter(s => s.name && s.grams > 0);
+  if (!src.length) return;
+  entry.invItems = src;
+  if (!force && invOutsideMode()) {
+    entry.outside = true; // Auswärts: kein Lagerabgang
+    return;
+  }
   const bookings = [];
   const depleted = [];
   const unmatched = [];
@@ -238,14 +274,22 @@ function invRevertEntry(entry) {
 
 // Duplizierte Einträge buchen erneut vom Bestand
 function invRebookDuplicate(copy, src) {
-  if (!copy || !src || !Array.isArray(src.inv) || !invEnabled()) { if (copy) delete copy.inv; return; }
+  if (!copy) return;
   delete copy.inv;
-  const items = src.inv.map(b => {
-    const it = state.inventory && state.inventory[b.k];
-    const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
-    const grams = avg > 0 ? (Number(b.v) / avg) * 100 : Number(b.g) || 0;
-    return it ? { name: it.name, grams } : null;
-  }).filter(Boolean);
+  delete copy.outside;
+  delete copy.invItems;
+  if (!src || !invEnabled()) return;
+  // Bevorzugt die ursprünglich geloggten Mengen; ältere Einträge: aus den Buchungen rekonstruieren
+  const items = Array.isArray(src.invItems) && src.invItems.length
+    ? src.invItems
+    : (Array.isArray(src.inv) ? invEntryItemsFromBookings(src) : []);
+  if (!items.length) return;
+  if (src.outside === true) {
+    // Auswärts-Eintrag bleibt auswärts (kein Lagerabgang), Mengen bleiben für späteres Nachbuchen erhalten
+    copy.outside = true;
+    copy.invItems = items.map(s => ({ name: s.name, grams: s.grams }));
+    return;
+  }
   invBookConsumption(copy, items);
 }
 
@@ -263,8 +307,63 @@ function invDayCost(dateStr) {
 function invRenderDayCostChip(dateStr) {
   if (!invEnabled()) return '';
   const d = invDayCost(dateStr);
-  if (!d.booked) return '';
-  return `<div class="mt-1 text-[11px] text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</div>`;
+  const until = invOutsideUntil();
+  const on = until > 0;
+  const hhmm = on ? new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  return `
+    <div class="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
+      ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
+      <button type="button" onclick="invToggleOutside()"
+        title="${on ? 'Auswärts-Modus beenden' : 'Auswärts essen/trinken: neue Einträge buchen nichts vom Lager ab'}"
+        class="px-2 py-0.5 rounded-lg border transition ${on ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        🍽️ Auswärts${on ? ` · an bis ${hhmm}` : ''}
+      </button>
+    </div>`;
+}
+
+// Einzelnen Eintrag nachträglich auf „auswärts“ stellen bzw. zurück aufs Lager buchen
+function invEntryItemsFromBookings(entry) {
+  return (entry.inv || []).map(b => {
+    const it = state.inventory && state.inventory[b.k];
+    if (!it) return null;
+    const avg = Number(it.avgPricePer100g) || 0;
+    return { name: it.name, grams: avg > 0 ? (Number(b.v) / avg) * 100 : Number(b.g) || 0 };
+  }).filter(Boolean);
+}
+
+function invToggleEntryOutside(entryId) {
+  invEnsureState();
+  const log = ensureDayLog(state.selectedDate);
+  const entry = (log.entries || []).find(e => e.id === entryId);
+  if (!entry) return;
+  if (!entry.outside) {
+    const items = (Array.isArray(entry.invItems) && entry.invItems.length)
+      ? entry.invItems
+      : (Array.isArray(entry.inv) ? invEntryItemsFromBookings(entry) : []);
+    invRevertEntry(entry);
+    entry.outside = true;
+    if (items.length) entry.invItems = items;
+    showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht');
+  } else {
+    const items = entry.invItems || [];
+    delete entry.outside;
+    delete entry.invItems;
+    if (items.length) invBookConsumption(entry, items, true);
+    showToast('📦 Vom Lager abgebucht');
+  }
+  saveState();
+  closeModal();
+  render();
+}
+
+function invRenderEntryOutsideBtn(entry, safeId) {
+  if (!invEnabled() || !entry) return '';
+  const out = entry.outside === true;
+  return `
+    <button type="button" onclick="invToggleEntryOutside('${safeId}')"
+      class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold transition ${out ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">
+      ${out ? '🍽️ Auswärts gegessen – jetzt doch vom Lager abbuchen' : '🍽️ Auswärts gegessen (Lagerabgang zurückbuchen)'}
+    </button>`;
 }
 
 // ---------- Food-Tab Integration ----------
