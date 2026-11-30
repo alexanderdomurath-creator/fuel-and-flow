@@ -67,7 +67,6 @@ function saRenderSportSection() {
   saEnsureState();
   const active = state.sportAssets.filter(a => a.status === 'ACTIVE')
     .sort((x, y) => (y.isPrimary === true) - (x.isPrimary === true) || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
-  const lowSupp = saSupplementItems().filter(saSupplementLow);
   const canScan = typeof invEnabled === 'function' && invEnabled() && typeof openReceiptScanModal === 'function';
   const rows = active.slice(0, 3).map(a => {
     const pct = a.targetLifeUnits > 0 ? Math.min(100, Math.round(a.currentUnits / a.targetLifeUnits * 100)) : 0;
@@ -91,12 +90,10 @@ function saRenderSportSection() {
         <button type="button" onclick="saOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition shrink-0">Alle verwalten${state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : ''}</button>
       </div>
       ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Gear-Positionen oder lege es manuell an.</p>'}
-      ${lowSupp.length ? `<button type="button" onclick="saTab='supp'; saOpenModal()" class="w-full text-left text-[11px] text-amber-300 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2">⚠ Supplements knapp: ${invEsc(lowSupp.slice(0, 3).map(i => i.name).join(', '))}</button>` : ''}
       <div class="grid ${canScan ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
         ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">🧾 Bon scannen</button>` : ''}
         <button type="button" onclick="saView = { mode: 'form', id: null }; saTab = 'assets'; saRender()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">+ Equipment</button>
       </div>
-      ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">📤 Finanz-Export</button>` : ''}
       <button type="button" onclick="saToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300">Modul deaktivieren (Daten bleiben erhalten)</button>
     </section>`;
 }
@@ -490,7 +487,7 @@ function saRender() {
         <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
       </div>`;
   } else {
-    const tabs = [['assets', 'Equipment'], ['supp', 'Supplements'], ['imports', 'Importe']].map(([t, l]) => `
+    const tabs = [['assets', 'Equipment'], ['imports', 'Importe']].map(([t, l]) => `
       <button type="button" onclick="saSetTab('${t}')" class="flex-1 py-1.5 text-[11px] font-semibold ${saTab === t ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${l}</button>`).join('');
     const tabBar = `<div class="flex rounded-xl overflow-hidden border border-zinc-800">${tabs}</div>`;
     if (saTab === 'supp') {
