@@ -579,7 +579,7 @@ async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '')
 
 const invNoThinkingModels = new Set();
 
-async function invCallGemini(apiKey, parts, schema, signal) {
+async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
   // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
   // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt.
   const buildBody = (noThinking) => JSON.stringify({
@@ -587,7 +587,7 @@ async function invCallGemini(apiKey, parts, schema, signal) {
     generationConfig: {
       responseMimeType: 'application/json',
       responseJsonSchema: schema,
-      temperature: 0.1,
+      temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.1,
       ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
     }
   });

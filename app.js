@@ -3897,14 +3897,16 @@ function showToast(message) {
   }, 2400);
 }
 
-function logRecipeToDay(recipeId, multiplier = 1) {
+function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
   const tot = calcRecipeTotals(rec);
-  const log = ensureDayLog(state.selectedDate);
+  const logDate = state.selectedDate;
+  const log = ensureDayLog(logDate);
   const prevCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(rec) : (Number(rec.eatenCount) || 0);
+  const newEntryId = 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   log.entries.push({
-    id: 'ent_' + Date.now(),
+    id: newEntryId,
     recipeId: rec.id,
     name: multiplier === 1 ? rec.name : `${rec.name} (${multiplier}x)`,
     kcal: Math.round(tot.kcal * multiplier),
@@ -3917,6 +3919,12 @@ function logRecipeToDay(recipeId, multiplier = 1) {
   saveState();
   closeModal();
   render();
+  if (opts && opts.undo && typeof showUndoToast === 'function') {
+    // 1-Klick-Quick-Logging (Favoriten): Toast mit „Rückgängig“ (storniert auch den Lagerabgang)
+    const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    showUndoToast(`✓ „${rec.name}“ geloggt${multiplier === 1 ? '' : ` (${String(multiplier).replace('.', ',')}×)`}`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
+    return;
+  }
   showToast(`✓ „${rec.name}“ auf der Startseite hinzugefügt (${rec.eatenCount}× gegessen)`);
 }
 
@@ -8882,6 +8890,7 @@ function renderRecipesTab() {
 
         <!-- Bewertung & Tags im Rezept-Editor -->
         <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
+          ${typeof recipeEditorFavRowHtml === 'function' ? recipeEditorFavRowHtml(editingRecipe) : ''}
           <div class="flex items-center justify-between gap-2">
             <span class="text-xs font-medium text-zinc-300">Bewertung</span>
             ${renderRecipeStarsHtml(editRating, 'setEditingRecipeRating(__N__)')}
@@ -9045,6 +9054,8 @@ function renderRecipesTab() {
   } else if (selectedRecipeSort === 'eaten') {
     displayRecipes.sort((a, b) => getRecipeEatenCount(b) - getRecipeEatenCount(a) || getRecipeRating(b) - getRecipeRating(a));
   }
+  // „Mit Vorräten kochbar“: lokal nach Deckungsgrad filtern und sortieren (recipe-extras.js)
+  const shownRecipes = typeof recipeStockSort === 'function' ? recipeStockSort(displayRecipes) : displayRecipes;
 
   return `
     <div id="sec-food-recipes" class="space-y-3">
@@ -9062,6 +9073,8 @@ function renderRecipesTab() {
           </button>
         </div>
       </div>
+
+      ${typeof recipeStockToolbarHtml === 'function' ? recipeStockToolbarHtml() : ''}
 
       ${(state.recipes || []).length > 0 ? `
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -9102,7 +9115,7 @@ function renderRecipesTab() {
         </div>
       ` : ''}
 
-      ${displayRecipes.map(rec => {
+      ${shownRecipes.map(rec => {
         const tot = calcRecipeTotals(rec);
         const rating = getRecipeRating(rec);
         const tags = getRecipeTags(rec);
@@ -9126,6 +9139,7 @@ function renderRecipesTab() {
                     ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · ${(rec.items || []).length} Zutaten
                   </p>
                 </button>
+                ${typeof recipeStockBadgeHtml === 'function' ? `<div class="mt-1.5">${recipeStockBadgeHtml(rec)}</div>` : ''}
                 <div class="flex items-center flex-wrap gap-2 mt-1.5">
                   ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
                   <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium ${eatenCount > 0 ? 'text-emerald-300 border-emerald-500/30' : 'text-zinc-500'}">
@@ -9140,6 +9154,7 @@ function renderRecipesTab() {
                 </div>
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
+                ${typeof recipeFavBtn === 'function' ? recipeFavBtn(rec) : ''}
                 <button onclick="logRecipeToDay('${rec.id}', 1)" title="Heute loggen" aria-label="Heute loggen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 transition">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -11535,6 +11550,7 @@ function renderFoodTab() {
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
   const foodCfg = getFoodTabConfig();
   return `
+    ${typeof renderFavoriteRecipesBar === 'function' ? renderFavoriteRecipesBar() : ''}
     <div id="sec-food-actions" class="flex items-center gap-2">
       ${foodCfg.showPlan ? `
         <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
