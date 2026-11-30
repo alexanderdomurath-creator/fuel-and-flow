@@ -9309,6 +9309,17 @@ function addSnackItem(snackObj) {
     f100: Math.max(0, Math.round((Number(snackObj.f100) || 0) * 10) / 10)
   };
   snacks.unshift(item);
+  // Jede Schnellerfassung erzeugt automatisch einen Artikelstammsatz (bestehender Artikel wird nur wiederverwendet)
+  if (typeof invEnabled === 'function' && invEnabled() && typeof invEnsureDirectItem === 'function') {
+    try {
+      const k = invEnsureDirectItem({
+        name: cleanName, unit: item.unit === 'ml' ? 'ml' : 'g',
+        grams: 100, kcal: item.kcal100, p: item.p100, c: item.c100, f: item.f100
+      });
+      const it = state.inventory[k];
+      if (it && it.nutr && it.nutr.auto) it.nutr.src = 'Schnellerfassung';
+    } catch (e) { console.warn('Artikelstammsatz für Snack fehlgeschlagen', e); }
+  }
   saveState();
   return item;
 }
