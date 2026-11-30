@@ -37,6 +37,7 @@ function invEnsureState() {
   if (!Array.isArray(state.purchases)) state.purchases = [];
   if (!state.inventory || typeof state.inventory !== 'object' || Array.isArray(state.inventory)) state.inventory = {};
   if (!state.receiptAliases || typeof state.receiptAliases !== 'object' || Array.isArray(state.receiptAliases)) state.receiptAliases = {};
+  if (!Array.isArray(state.invWaste)) state.invWaste = [];
 }
 
 function invToggleEnabled() {
@@ -1051,6 +1052,7 @@ function openInventoryModal(tab) {
         ${kpi('Einkäufe (Monat)', invEur(k.spent))}
         ${kpi('Verbrauch (Monat)', invEur(k.consumed))}
         ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
+        ${invWasteMonthValue() > 0 ? kpi('Verderb (Monat)', invEur(invWasteMonthValue()), 'ausgebucht / vernichtet') : ''}
       </div>
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="openReceiptScanModal()"
@@ -1122,7 +1124,10 @@ function invStockRowsHtml() {
             <div class="text-xs font-semibold text-white truncate">${invEsc(it.name)}${low ? ' <span class="text-amber-400">· niedrig</span>' : ''}</div>
             <div class="text-[10px] text-zinc-500">Ø ${invEur(it.avgPricePer100g)} / 100 ${it.unit === 'ml' ? 'ml' : 'g'} · Wert ${invEur(it.totalValue)}</div>
           </div>
-          <button type="button" onclick="invDeleteItem('${key}')" title="Artikel entfernen" class="text-zinc-500 hover:text-rose-400 px-1">✕</button>
+          <div class="flex items-center shrink-0">
+            ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" title="Verderb / Vernichtung buchen" class="text-zinc-500 hover:text-amber-400 px-1">🗑</button>` : ''}
+            <button type="button" onclick="invDeleteItem('${key}')" title="Artikel entfernen" class="text-zinc-500 hover:text-rose-400 px-1">✕</button>
+          </div>
         </div>
         <div class="mt-2 grid grid-cols-2 gap-1.5">
           <label class="text-[10px] text-zinc-500">Ist-Bestand (${it.unit === 'ml' ? 'ml' : 'g'}) · ${invFmtGrams(it.currentGrams, it.unit)}
@@ -1298,6 +1303,9 @@ let invSsAbort = null;
 function invOpenStockAddForm(prefill) {
   if (!invEnabled()) return;
   const pf = prefill || {};
+  invSsEan = String(pf.ean || '');
+  invSsPackGrams = Number(pf.packGrams) || 0;
+  invSsPriceAuto = false;
   const unit = pf.unit === 'ml' ? 'ml' : 'g';
   openModal(`
     <div class="space-y-3">
@@ -1328,10 +1336,11 @@ function invOpenStockAddForm(prefill) {
           </select>
         </label>
         <label class="text-[10px] text-zinc-500">Wert (€, optional)
-          <input id="invSsPrice" type="text" inputmode="decimal" placeholder="–" oninput="invSsPreview()"
+          <input id="invSsPrice" type="text" inputmode="decimal" placeholder="auto" oninput="invSsPriceAuto = false; invSsPriceSrcSet(''); invSsPreview()"
             class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
         </label>
       </div>
+      <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <div id="invSsPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
@@ -1343,6 +1352,193 @@ function invOpenStockAddForm(prefill) {
     </div>
   `);
   invSsPreview();
+  if (pf.name && pf.amount) invSsAutoPrice();
+}
+
+// ---------- Preisermittlung für Zugänge ohne Bon ----------
+// Reihenfolge: 1. eigene Bon-/Lagerpreise  2. Open Prices (per Barcode)  3. typischer Preis je kg (KI-Schätzung)
+let invSsEan = '';
+let invSsPackGrams = 0;
+let invSsPriceAuto = false;
+let invSsPriceTimer = null;
+let invSsPriceRun = 0;
+const invPriceCache = {};
+const INV_PRICE_LS = 'fuel_and_flow_inv_price_est';
+
+function invSsPriceSrcSet(html) {
+  const el = document.getElementById('invSsPriceSrc');
+  if (el) el.innerHTML = html;
+}
+
+// 1. Eigene Daten: Ø-Preis des Lagerartikels, sonst jüngster passender Bon-Preis
+function invOwnPricePer100(name) {
+  invEnsureState();
+  const m = invFindMatch(name);
+  if (m && Number(m.avgPricePer100g) > 0) return { per100: Number(m.avgPricePer100g), src: 'Eigene Einkäufe (Ø-Preis)' };
+  const buys = [...state.purchases].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  for (const p of buys) {
+    for (const it of (p.items || [])) {
+      const grams = Number(it.grams) || ((Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0));
+      if (!it.isFood || grams <= 0 || !(Number(it.totalPrice) > 0)) continue;
+      if (invScoreNames(name, it.name || it.rawName) >= INV_MATCH_THRESHOLD) {
+        return { per100: (Number(it.totalPrice) / grams) * 100, src: `Eigener Bon (${p.store || 'Markt'}, ${p.date})` };
+      }
+    }
+  }
+  return null;
+}
+
+// 2. Open Prices (Open Food Facts, Crowd-Daten): Median der letzten EUR-Preise
+async function invOpenPricesPer100(ean, packGrams, signal) {
+  if (!/^\d{6,14}$/.test(ean)) return null;
+  const res = await fetch(`https://prices.openfoodfacts.org/api/v1/prices?product_code=${encodeURIComponent(ean)}&currency=EUR&order_by=-date&size=20`, { signal });
+  if (!res.ok) return null;
+  const data = await res.json();
+  const vals = [];
+  (data.items || []).forEach(x => {
+    const price = Number(x.price);
+    if (!(price > 0)) return;
+    if (x.price_per === 'KILOGRAM') vals.push(price / 10);
+    else {
+      const pk = Number(x.product && x.product.product_quantity) || packGrams;
+      if (pk > 0) vals.push((price / pk) * 100);
+    }
+  });
+  if (!vals.length) return null;
+  vals.sort((a, b) => a - b);
+  const mid = vals.length % 2 ? vals[(vals.length - 1) / 2] : (vals[vals.length / 2 - 1] + vals[vals.length / 2]) / 2;
+  return { per100: mid, src: `Open Prices (Median aus ${vals.length} Meldungen)` };
+}
+
+// 3. Typischer Preis je kg bzw. l (deutscher Supermarkt) per KI, lokal gecacht
+async function invTypicalPricePer100(name, signal) {
+  const key = invNormalizeText(name);
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(INV_PRICE_LS) || '{}') || {}; } catch (e) {}
+  if (cache[key] > 0) return { per100: cache[key] / 10, src: 'Typischer Preis (Schätzung, gespeichert)' };
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) return null;
+  const schema = { type: 'object', properties: { pricePerKg: { type: 'number' } }, required: ['pricePerKg'] };
+  const out = await invCallGemini(apiKey, [{ text: `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für: "${name}". Gib nur einen realistischen Durchschnittspreis als pricePerKg zurück.` }], schema, signal);
+  const kg = invNum(out && out.pricePerKg, 0);
+  if (!(kg > 0 && kg < 500)) return null;
+  cache[key] = kg;
+  try { localStorage.setItem(INV_PRICE_LS, JSON.stringify(cache)); } catch (e) {}
+  return { per100: kg / 10, src: 'Typischer Preis je kg (KI-Schätzung)' };
+}
+
+async function invResolvePricePer100(name, ean, packGrams) {
+  const ck = invNormalizeText(name) + '|' + ean;
+  if (invPriceCache[ck]) return invPriceCache[ck];
+  let r = invOwnPricePer100(name);
+  if (!r && ean) { try { r = await invOpenPricesPer100(ean, packGrams); } catch (e) { r = null; } }
+  if (!r) { try { r = await invTypicalPricePer100(name); } catch (e) { r = null; } }
+  if (r) invPriceCache[ck] = r;
+  return r;
+}
+
+async function invSsAutoPrice() {
+  const priceEl = document.getElementById('invSsPrice');
+  if (!priceEl) return;
+  // Manuell eingegebene Werte nie überschreiben
+  if (priceEl.value.trim() !== '' && !invSsPriceAuto) return;
+  const r = invSsRead();
+  if (!r.name || r.grams <= 0) return;
+  const run = ++invSsPriceRun;
+  invSsPriceSrcSet('<span class="text-zinc-500">Preis wird ermittelt …</span>');
+  const res = await invResolvePricePer100(r.name, invSsEan, invSsPackGrams);
+  if (run !== invSsPriceRun || !document.getElementById('invSsPrice')) return;
+  const el = document.getElementById('invSsPrice');
+  if (el.value.trim() !== '' && !invSsPriceAuto) return;
+  if (!res) { invSsPriceSrcSet('<span class="text-zinc-500">Kein Preis gefunden – Wert bleibt leer.</span>'); return; }
+  el.value = String(invRound((r.grams / 100) * res.per100, 2)).replace('.', ',');
+  invSsPriceAuto = true;
+  invSsPriceSrcSet(`≈ ${invEur(res.per100 * 10)} / ${r.unit === 'ml' ? 'l' : 'kg'} · ${invEsc(res.src)}`);
+  const pv = document.getElementById('invSsPreview');
+  if (pv) { const rr = invSsRead(); pv.textContent = `Zugang: ${invFmtGrams(rr.grams, rr.unit)} · Wert ${invEur(rr.price || 0)}`; }
+}
+
+// ---------- Verderb / Vernichtung ----------
+function invOpenWasteModal(key) {
+  invEnsureState();
+  const it = state.inventory[key];
+  if (!it) return;
+  const u = it.unit === 'ml' ? 'ml' : 'g';
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">🗑 Verderb buchen</h3>
+          <p class="text-[11px] text-zinc-400">${invEsc(it.name)} · Bestand ${invFmtGrams(it.currentGrams, u)}</p>
+        </div>
+        <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-1.5">
+        <label class="text-[10px] text-zinc-500">Menge (${u})
+          <input id="invWasteAmount" type="text" inputmode="decimal" value="${Math.round(it.currentGrams)}" oninput="invWastePreview('${invEsc(key)}')"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="text-[10px] text-zinc-500">Grund
+          <select id="invWasteReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <button type="button" onclick="invWasteAll('${invEsc(key)}')" class="text-[11px] text-sky-300 underline">Gesamten Bestand vernichten</button>
+      <div id="invWastePreview" class="text-[11px] text-zinc-400"></div>
+      <button type="button" onclick="invWasteSave('${invEsc(key)}')"
+        class="w-full py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-zinc-950 font-semibold text-xs transition">Vernichten &amp; ausbuchen</button>
+    </div>
+  `);
+  invWastePreview(key);
+}
+
+function invWasteAll(key) {
+  const it = state.inventory[key];
+  const el = document.getElementById('invWasteAmount');
+  if (it && el) el.value = String(Math.round(it.currentGrams));
+  invWastePreview(key);
+}
+
+function invWasteValue(it, grams) {
+  const g = Math.min(Math.max(0, grams), Number(it.currentGrams) || 0);
+  if (g <= 0) return 0;
+  // Anteil am aktuellen Lagerwert (bei Vollvernichtung exakt der Restwert)
+  return invRound((Number(it.totalValue) || 0) * (g / Math.max(1, Number(it.currentGrams) || 1)), 4);
+}
+
+function invWastePreview(key) {
+  const it = state.inventory[key];
+  const el = document.getElementById('invWastePreview');
+  if (!it || !el) return;
+  const g = invNum(document.getElementById('invWasteAmount')?.value, 0);
+  el.textContent = g > 0 ? `Verlust: ${invEur(invWasteValue(it, g))}` : '';
+}
+
+function invWasteSave(key) {
+  invEnsureState();
+  const it = state.inventory[key];
+  if (!it) return;
+  const g = Math.min(invNum(document.getElementById('invWasteAmount')?.value, 0), Number(it.currentGrams) || 0);
+  if (g <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
+  const value = invWasteValue(it, g);
+  const reason = document.getElementById('invWasteReason')?.value || 'Verdorben';
+  state.invWaste.push({
+    id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
+    grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
+  });
+  invRemoveStock(key, g, value);
+  saveState();
+  render();
+  showToast(`🗑 ${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
+  openInventoryModal('stock');
+}
+
+function invWasteMonthValue() {
+  invEnsureState();
+  const month = invMonthKey(getTodayStr());
+  return state.invWaste.filter(w => invMonthKey(w.date) === month).reduce((s, w) => s + (Number(w.value) || 0), 0);
 }
 
 function invSsRead() {
@@ -1360,6 +1556,8 @@ function invSsRead() {
 }
 
 function invSsPreview() {
+  clearTimeout(invSsPriceTimer);
+  invSsPriceTimer = setTimeout(invSsAutoPrice, 600);
   const el = document.getElementById('invSsPreview');
   const mEl = document.getElementById('invSsMatch');
   const r = invSsRead();
@@ -1378,6 +1576,7 @@ function invSsPreview() {
 }
 
 function invSsOnName() {
+  invSsEan = ''; // Name geändert: Barcode-Bezug entfällt
   invSsPreview();
   clearTimeout(invSsTimer);
   const q = (document.getElementById('invSsName')?.value || '').trim();

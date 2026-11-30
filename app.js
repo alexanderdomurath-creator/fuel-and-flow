@@ -1299,6 +1299,7 @@ function normalizeInventoryState(obj) {
   obj.purchases = Array.isArray(obj.purchases) ? obj.purchases.filter(p => p && p.id) : [];
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
+  obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   return obj;
 }
 
@@ -1605,6 +1606,7 @@ function mergeCloudStates(localSt, remoteSt) {
   // Warenwirtschaft: Einkäufe nach ID, Lagerartikel nach jüngstem lastUpdated, Aliase vereinigen
   merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
+  merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   const mergedInv = {};
   new Set([...Object.keys(secondary.inventory || {}), ...Object.keys(primary.inventory || {})]).forEach(k => {
     if (isDeleted('inv:' + k)) return;
@@ -14563,7 +14565,9 @@ async function lookupBarcodeProduct(ean) {
       beverageKind: unitInfo.beverageKind,
       presets: unitInfo.presets,
       defaultAmount: unitInfo.defaultAmount,
-      servingGrams: unitInfo.servingAmount
+      servingGrams: unitInfo.servingAmount,
+      ean: String(ean),
+      packGrams: Number(p.product_quantity) || 0
     };
 
     if (statusEl) statusEl.textContent = `Gefunden: ${currentScannedFood.name}`;
@@ -14728,7 +14732,7 @@ function confirmScannedFood(target) {
   const amtLabel = formatScannedAmountLabel(g, unit);
 
   if (target === 'stock') {
-    const scanned = { name: currentScannedFood.name, amount: g, unit };
+    const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0 };
     closeBarcodeModal();
     if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
     return;
