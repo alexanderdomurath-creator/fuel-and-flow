@@ -356,6 +356,16 @@ function invToggleEntryOutside(entryId) {
   render();
 }
 
+// Kompakter Schalter direkt in der Eintragszeile (funktioniert auch für Rezept-Einträge, die kein Detailfenster öffnen)
+function invRenderRowOutsideBtn(entry) {
+  if (!invEnabled() || !entry) return '';
+  const out = entry.outside === true;
+  return `<button type="button" onclick="invToggleEntryOutside('${invEsc(entry.id)}')"
+    title="${out ? 'Auswärts – tippen, um doch vom Lager abzubuchen' : 'Auswärts gegessen – Lagerabgang zurückbuchen'}"
+    aria-label="Auswärts umschalten"
+    class="w-7 h-7 flex items-center justify-center rounded-lg border text-xs transition ${out ? 'bg-amber-500/20 border-amber-500/50' : 'border-transparent opacity-50 hover:opacity-100 hover:bg-zinc-800'}">🍽️</button>`;
+}
+
 function invRenderEntryOutsideBtn(entry, safeId) {
   if (!invEnabled() || !entry) return '';
   const out = entry.outside === true;

@@ -7067,12 +7067,13 @@ function renderDashboard() {
               <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
-                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>${e.outside ? '<span class="ml-1" title="Auswärts – kein Lagerabgang">🍽️</span>' : ''}
+                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
                   <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
                 </div>
                 <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
               </button>
               <div class="flex items-center gap-1 shrink-0">
+                ${typeof invRenderRowOutsideBtn === 'function' ? invRenderRowOutsideBtn(e) : ''}
                 <button type="button" onclick="duplicateDayEntry('${e.id}')" title="Noch einmal loggen" aria-label="Noch einmal loggen"
                   class="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 text-xs font-bold transition">+</button>
                 <button type="button" onclick="deleteDayEntry('${e.id}')" title="Eintrag löschen" aria-label="Eintrag löschen"
