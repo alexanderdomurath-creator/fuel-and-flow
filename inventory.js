@@ -572,8 +572,32 @@ Regeln:
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 
+// ---------- KI-Prompts: Spanisch (App-Sprache „es“, z. B. spanische Kassenbons) ----------
+// Wichtig: category muss weiterhin EXAKT eine der deutschen Kategorie-IDs sein (INV_CATEGORIES),
+// consumptionType/unit bleiben die festen Enum-Werte. Nur Produktnamen und Texte folgen der App-Sprache.
+function invIsEs() { return typeof appLang !== 'undefined' && appLang === 'es'; }
+
+const INV_RECEIPT_PROMPT_ES = `Recibes la foto de un ticket de compra (normalmente español, también puede ser alemán). Conviértelo en JSON estructurado.
+Reglas:
+- store: nombre de la cadena (p. ej. "Mercadona", "Carrefour", "Lidl", "Dia").
+- date: fecha de compra como YYYY-MM-DD (cadena vacía si no es legible). Las fechas en tickets españoles suelen ser DD/MM/AAAA.
+- totalAmount: importe total en euros. Los tickets españoles usan coma decimal ("1,98" = 1.98).
+- items: cada línea de artículo por separado.
+  - rawName: texto exactamente como en el ticket.
+  - normalizedName: nombre de producto legible en español, sin marca ni cantidad (p. ej. "AVENA COPOS 500G" -> "Copos de avena").
+  - consumptionType: "STOCK" para productos de despensa que se guardan en casa (copos de avena, aceite, frutos rojos congelados, huevos, envases); "DIRECT_FOOD" para consumo inmediato o comida para llevar (café, bocadillos, barritas sueltas, artículos de panadería/bar/cafetería, snacks sueltos); "NON_FOOD" para todo lo no comestible y otros (envases retornables, bolsas, droguería, hogar, comida para mascotas, etc.).
+  - quantity: número de envases/unidades compradas (en productos a peso como fruta/verdura/carne: 1).
+  - unit: "g" para productos sólidos, "ml" para líquidos.
+  - packSizeGrams: contenido de UNA unidad en g o ml (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100). Si se desconoce, estima un valor típico; solo si es imposible, 0.
+  - totalPrice: precio total de la línea en euros tras descuento (con "2 x 0,99" = 1,98). Las devoluciones de envases y los descuentos son negativos.
+  - estKcal, estProtein, estCarbs, estFat: solo en DIRECT_FOOD, valores nutricionales estimados de TODA la línea (kcal; proteína, hidratos de carbono y grasa en g). En los demás casos, omitir.
+  - category: una de estas cadenas EXACTAS (en alemán, no las traduzcas): "Obst & Gemüse" (fruta y verdura), "Milchprodukte" (lácteos), "Fleisch & Fisch" (carne y pescado), "Backwaren" (panadería), "Getränke" (bebidas), "Tiefkühl" (congelados), "Vorrat" (despensa), "Süßes & Snacks" (dulces y snacks), "Sonstiges" (otros).
+No inventes líneas. Omite las líneas de totales, pago e IVA.`;
+
 async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '') {
-  const prompt = hint ? `${INV_RECEIPT_PROMPT}\n\nKORREKTURHINWEIS DES NUTZERS (hat Vorrang vor deiner ersten Einschätzung): ${hint}` : INV_RECEIPT_PROMPT;
+  const es = invIsEs();
+  const basePrompt = es ? INV_RECEIPT_PROMPT_ES : INV_RECEIPT_PROMPT;
+  const prompt = hint ? `${basePrompt}\n\n${es ? 'INDICACIÓN DE CORRECCIÓN DEL USUARIO (tiene prioridad sobre tu primera valoración)' : 'KORREKTURHINWEIS DES NUTZERS (hat Vorrang vor deiner ersten Einschätzung)'}: ${hint}` : basePrompt;
   return invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType, data: base64 } }], INV_RECEIPT_SCHEMA, signal);
 }
 
@@ -761,9 +785,14 @@ async function invDisputeReevaluate(i) {
   it.disputeBusy = true;
   invRenderReview();
   try {
-    const prompt = `Du korrigierst EINE Position eines deutschen Kassenbons anhand eines Nutzerhinweises. Gib genau diese eine Position als JSON-Objekt zurück (Felder: rawName, normalizedName, consumptionType (STOCK = Vorrat, DIRECT_FOOD = Direktverzehr/To-go, NON_FOOD = Nicht-Lebensmittel/Pfand), quantity, unit g/ml, packSizeGrams = Inhalt EINER Einheit in g bzw. ml, totalPrice = Gesamtpreis der Position in Euro, category; bei DIRECT_FOOD zusätzlich geschätzte Nährwerte der ganzen Position: estKcal, estProtein, estCarbs, estFat). Erfinde nichts.\n`
-      + `Bisherige Auswertung: ${JSON.stringify({ rawName: it.rawName, normalizedName: it.name, consumptionType: it.consumptionType, quantity: it.quantity, unit: it.unit, packSizeGrams: it.packSizeGrams, totalPrice: it.totalPrice, category: it.category })}\n`
-      + `Hinweis des Nutzers (hat Vorrang): ${hint}`;
+    const itemJson = JSON.stringify({ rawName: it.rawName, normalizedName: it.name, consumptionType: it.consumptionType, quantity: it.quantity, unit: it.unit, packSizeGrams: it.packSizeGrams, totalPrice: it.totalPrice, category: it.category });
+    const prompt = invIsEs()
+      ? (`Corriges UNA línea de un ticket de compra según una indicación del usuario. Devuelve exactamente esa línea como objeto JSON (campos: rawName, normalizedName (nombre legible en español), consumptionType (STOCK = despensa, DIRECT_FOOD = consumo inmediato/para llevar, NON_FOOD = no alimentario/envases retornables), quantity, unit g/ml, packSizeGrams = contenido de UNA unidad en g o ml, totalPrice = precio total de la línea en euros, category (cadena EXACTA en alemán: "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks" o "Sonstiges"); en DIRECT_FOOD además valores nutricionales estimados de toda la línea: estKcal, estProtein, estCarbs, estFat). No inventes nada.\n`
+      + `Valoración anterior: ${itemJson}\n`
+      + `Indicación del usuario (tiene prioridad): ${hint}`)
+      : (`Du korrigierst EINE Position eines deutschen Kassenbons anhand eines Nutzerhinweises. Gib genau diese eine Position als JSON-Objekt zurück (Felder: rawName, normalizedName, consumptionType (STOCK = Vorrat, DIRECT_FOOD = Direktverzehr/To-go, NON_FOOD = Nicht-Lebensmittel/Pfand), quantity, unit g/ml, packSizeGrams = Inhalt EINER Einheit in g bzw. ml, totalPrice = Gesamtpreis der Position in Euro, category; bei DIRECT_FOOD zusätzlich geschätzte Nährwerte der ganzen Position: estKcal, estProtein, estCarbs, estFat). Erfinde nichts.\n`
+      + `Bisherige Auswertung: ${itemJson}\n`
+      + `Hinweis des Nutzers (hat Vorrang): ${hint}`);
     const fixed = await invCallGemini(apiKey, [{ text: prompt }], INV_ITEM_SCHEMA, null);
     const name = String(fixed.normalizedName || it.name).trim() || it.name;
     const m = invFindMatch(name);
@@ -1694,7 +1723,7 @@ async function invTypicalPricePer100(name, signal) {
   const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   if (!apiKey) return null;
   const schema = { type: 'object', properties: { pricePerKg: { type: 'number' } }, required: ['pricePerKg'] };
-  const out = await invCallGemini(apiKey, [{ text: `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für: "${name}". Gib nur einen realistischen Durchschnittspreis als pricePerKg zurück.` }], schema, signal);
+  const out = await invCallGemini(apiKey, [{ text: invIsEs() ? `Precio típico actual en supermercados de España (euros) por 1 kg o 1 litro de: "${name}". Devuelve solo un precio medio realista como pricePerKg.` : `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für: "${name}". Gib nur einen realistischen Durchschnittspreis als pricePerKg zurück.` }], schema, signal);
   const kg = invNum(out && out.pricePerKg, 0);
   if (!(kg > 0 && kg < 500)) return null;
   cache[key] = kg;
@@ -1765,7 +1794,7 @@ async function invTypicalPricesBatch(names) {
   names.forEach(n => { const k = invNormalizeText(n); if (cache[k] > 0) out[n] = cache[k]; else todo.push(n); });
   if (todo.length) {
     const schema = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, pricePerKg: { type: 'number' } }, required: ['name', 'pricePerKg'] } } }, required: ['items'] };
-    const res = await invCallGemini(apiKey, [{ text: `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für jedes dieser Lebensmittel. Gib für jeden Namen exakt so, wie übergeben, einen realistischen Durchschnittspreis als pricePerKg zurück:\n${JSON.stringify(todo)}` }], schema, null);
+    const res = await invCallGemini(apiKey, [{ text: invIsEs() ? `Precio típico actual en supermercados de España (euros) por 1 kg o 1 litro de cada uno de estos alimentos. Para cada nombre, exactamente como se ha entregado, devuelve un precio medio realista como pricePerKg:\n${JSON.stringify(todo)}` : `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für jedes dieser Lebensmittel. Gib für jeden Namen exakt so, wie übergeben, einen realistischen Durchschnittspreis als pricePerKg zurück:\n${JSON.stringify(todo)}` }], schema, null);
     (res && res.items || []).forEach(r => {
       const kg = invNum(r.pricePerKg, 0);
       const orig = todo.find(n => n === r.name) || todo.find(n => invNormalizeText(n) === invNormalizeText(r.name));
@@ -1873,6 +1902,16 @@ Lies die Werte JE 100 g bzw. JE 100 ml aus (Spalte "pro 100 g/ml"). Gibt es nur 
 - found: false, wenn keine Nährwerttabelle erkennbar ist (dann alle Zahlen 0).
 Erfinde keine Werte.`;
 
+const INV_NUTR_PROMPT_ES = `Ves la foto de una tabla nutricional o del reverso del envase de un alimento (normalmente en español).
+Lee los valores POR 100 g o POR 100 ml (columna "por 100 g/ml"). Si solo hay una columna "por porción", convierte a 100 g/ml con el tamaño de porción indicado.
+- kcal100: energía en kcal (si solo hay kJ: kJ / 4,184).
+- protein100 = proteínas, carbs100 = hidratos de carbono (total), fat100 = grasas (total), siempre en gramos.
+- unit: "ml" en bebidas/líquidos, en otro caso "g".
+- productName: nombre del producto si es legible en la foto, si no cadena vacía.
+- packSize: contenido neto del envase en g o ml si es legible, si no 0.
+- found: false si no se reconoce ninguna tabla nutricional (entonces todos los números a 0).
+No inventes valores.`;
+
 async function invSsScanNutrition(ev) {
   const file = ev && ev.target && ev.target.files && ev.target.files[0];
   if (ev && ev.target) ev.target.value = '';
@@ -1884,7 +1923,7 @@ async function invSsScanNutrition(ev) {
   try {
     const img = await invCompressReceipt(file); // verkleinert & komprimiert im Browser, wird nicht gespeichert
     setStatus('Nährwerte werden ausgelesen …');
-    const d = await invCallGemini(apiKey, [{ text: INV_NUTR_PROMPT }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_NUTR_SCHEMA, null);
+    const d = await invCallGemini(apiKey, [{ text: invIsEs() ? INV_NUTR_PROMPT_ES : INV_NUTR_PROMPT }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_NUTR_SCHEMA, null);
     if (!d || d.found === false || !(Number(d.kcal100) > 0 || Number(d.protein100) > 0 || Number(d.carbs100) > 0 || Number(d.fat100) > 0)) {
       setStatus('<span class="text-amber-400">Keine Nährwerttabelle erkannt – bitte näher heran oder von Hand eintragen.</span>');
       return;
@@ -1941,6 +1980,13 @@ const INV_AI_PROMPT = `Du siehst das Foto eines Lebensmittels ohne Etikett, z. B
 3. amountNote: ein kurzer Satz zur Herleitung, z. B. "Glas ca. 750 ml, zu 2/3 gefüllt, Schüttdichte ca. 0,8".
 Erfinde nichts: Wenn der Inhalt nicht erkennbar ist, gib niedrige confidence-Werte an.`;
 
+const INV_AI_PROMPT_ES = `Ves la foto de un alimento sin etiqueta, p. ej. en un tarro o una lata.
+1. candidates: hasta 3 alimentos plausibles, el más probable primero. name = denominación general en español (p. ej. "Arroz basmati", "Lentejas rojas", "Copos de avena"). confidence = probabilidad de 0 a 1 (honesta; baja si hay dudas).
+   Por candidato: valores nutricionales típicos por 100 g o 100 ml del alimento almacenado (kcal100, protein100, carbs100, fat100) y precio típico en supermercados de España en euros por kg o litro (pricePerKg). unit = "ml" solo en líquidos.
+2. amountGrams: cantidad estimada del contenido en g (en líquidos ml), deducida del nivel de llenado y del tamaño del recipiente; usa los datos del usuario si los hay. Ten en cuenta la densidad aparente del alimento. Si hay dudas, estima un valor intermedio prudente.
+3. amountNote: una frase corta con la deducción, p. ej. "Tarro de ca. 750 ml, lleno a 2/3, densidad aparente ca. 0,8".
+No inventes nada: si el contenido no es reconocible, indica valores de confidence bajos.`;
+
 async function invSsIdentify(ev) {
   const file = ev && ev.target && ev.target.files && ev.target.files[0];
   if (ev && ev.target) ev.target.value = '';
@@ -1953,7 +1999,8 @@ async function invSsIdentify(ev) {
   try {
     const img = await invCompressReceipt(file); // nur im Browser, wird nicht gespeichert
     setStatus('KI schätzt Inhalt und Menge …');
-    const prompt = INV_AI_PROMPT + (hint ? `\n\nHinweis des Nutzers: ${hint}` : '');
+    const es = invIsEs();
+    const prompt = (es ? INV_AI_PROMPT_ES : INV_AI_PROMPT) + (hint ? `\n\n${es ? 'Indicación del usuario' : 'Hinweis des Nutzers'}: ${hint}` : '');
     const d = await invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_AI_SCHEMA, null);
     const cands = (d && Array.isArray(d.candidates) ? d.candidates : [])
       .filter(c => c && String(c.name || '').trim())
