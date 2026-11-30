@@ -1077,7 +1077,7 @@ function openInventoryModal(tab) {
   if (!invEnabled()) return;
   if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock') invTab = tab;
   if (typeof closeModal === 'function') closeModal();
-  if (currentTab !== 'inventory') switchTab('inventory');
+  if (currentTab !== 'inventory') { if (typeof invViewKey !== 'undefined') invViewKey = null; switchTab('inventory'); }
   else render();
 }
 
@@ -1133,7 +1133,7 @@ function invStockRowsHtml() {
       <div class="rounded-2xl bg-zinc-900/90 border ${low ? 'border-amber-500/40' : 'border-border'} p-2.5">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate">${invEsc(it.name)}${low ? ' <span class="text-amber-400">· niedrig</span>' : ''}</div>
+            <button type="button" onclick="invOpenItem('${key}')" class="block max-w-full text-left text-xs font-semibold text-white hover:text-emerald-300 truncate">${invEsc(it.name)}${low ? ' <span class="text-amber-400">· niedrig</span>' : ''} <span class="text-zinc-500">›</span></button>
             <div class="text-[10px] text-zinc-500">Ø ${invEur(it.avgPricePer100g)} / 100 ${it.unit === 'ml' ? 'ml' : 'g'} · Wert ${invEur(it.totalValue)}</div>
           </div>
           <div class="flex items-center shrink-0">

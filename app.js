@@ -2368,6 +2368,7 @@ function switchTab(tab, pushHistory = true) {
     navHistory.push(tab);
   }
   currentTab = tab;
+  if (tab !== 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) { invViewKey = null; if (typeof invItemHistPushed !== 'undefined') invItemHistPushed = false; }
   if (tab !== 'food') {
     editingRecipe = null;
     if (viewingRecipeId) {
@@ -7608,6 +7609,10 @@ function handleAppPopState(event) {
   const modalBackdrop = typeof document !== 'undefined' ? document.getElementById('modal-backdrop') : null;
   if (modalBackdrop && !modalBackdrop.classList.contains('hidden') && (viewingRecipeId || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName))) {
     closeModal();
+  }
+  if (typeof invViewKey !== 'undefined' && invViewKey && typeof invCloseItem === 'function') {
+    invCloseItem(true);
+    return;
   }
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
     closeExerciseDetail(true);
