@@ -62,7 +62,7 @@ function renderFavoriteRecipesBar() {
               <span class="block text-xs font-semibold text-white truncate">${escapeHtmlAttr(r.name)}</span>
               <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)} g</span>
             </button>
-            <button type="button" onclick="openFavQuickSelect('${r.id}')" class="px-2.5 border-l border-border text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-cardHover transition" aria-label="Portionsgröße wählen" title="Portionsgröße wählen">×</button>
+            <button type="button" onclick="openFavQuickSelect('${r.id}')" class="px-2.5 border-l border-border text-[11px] font-semibold text-zinc-400 hover:text-white hover:bg-cardHover transition inline-flex items-center" aria-label="Portionsgröße wählen" title="Portionsgröße wählen"><svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           </div>`;
         }).join('')}
       </div>
