@@ -5348,6 +5348,17 @@ function renderWeightCalorieChart() {
     });
   }
 
+  // Sport-Addon: Diagnostik-Belege als Marker im Zeitstrahl (je Bucket des Zeitraums)
+  const recMarks = {};
+  if (typeof saEnabled === 'function' && saEnabled() && Array.isArray(state.sportRecords) && state.sportRecords.length) {
+    const idxByDate = new Map();
+    dailySeries.forEach((d, i) => idxByDate.set(d.dateStr, Math.floor(i / bucketSize)));
+    state.sportRecords.forEach(r => {
+      const si = idxByDate.get(r.date);
+      if (si !== undefined) (recMarks[si] = recMarks[si] || []).push(r);
+    });
+  }
+
   // Min/Max pro aktiver Metrik bestimmen (für Multi-Metrik-Normalisierung mit getrennten Bändern)
   const metricScales = {};
   const metricsWithData = [];
@@ -5432,7 +5443,7 @@ function renderWeightCalorieChart() {
     return `${Number(val).toFixed(m.decimals)}${m.unit ? ' ' + m.unit : ''}`;
   };
 
-  const buildPointReadoutHtml = (pt) => `
+  const buildPointReadoutHtml = (pt, idx = -1) => `
     <span class="font-semibold text-white">${pt.fullLabel}:</span>
     ${activeMetrics.map(m => {
       const val = pt.values[m.key];
@@ -5452,6 +5463,7 @@ function renderWeightCalorieChart() {
         <span class="text-sky-400 font-semibold">${Math.round(pt.kcal)} kcal</span>
       </span>
     ` : ''}
+    ${(recMarks[idx] || []).map(r => `<span class="inline-flex items-center gap-1 text-sky-300 font-semibold">🩺 ${escapeHtmlAttr(r.title)}</span>`).join('')}
   `;
 
   window._dashChartMeta = {
@@ -5459,7 +5471,7 @@ function renderWeightCalorieChart() {
     points: series.map((pt, idx) => ({
       dateStr: pt.dateStr,
       x: getX(idx),
-      html: buildPointReadoutHtml(pt),
+      html: buildPointReadoutHtml(pt, idx),
       dots: activeMetrics.map(m => ({ y: getMetricY(m.key, pt.values[m.key]), color: m.color }))
     }))
   };
@@ -5547,6 +5559,19 @@ function renderWeightCalorieChart() {
           <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" fill="${primaryMetric.color}" font-size="9">${primaryScale.min.toFixed(primaryMetric.decimals)}</text>
         ` : ''}
         ${showKcalBars ? `<line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" stroke="#0ea5e9" stroke-opacity="0.35" stroke-dasharray="4 4" />` : ''}
+
+        ${Object.keys(recMarks).map(k => {
+          const x = getX(Number(k));
+          const recs = recMarks[k];
+          return `
+          <g style="cursor:pointer" onpointerdown="event.stopPropagation(); sfOpenModal('${escapeHtmlAttr(recs[0].id)}')" ontouchstart="event.stopPropagation()" ontouchmove="event.stopPropagation()">
+            <title>${escapeHtmlAttr(recs.map(r => r.title).join(', '))}</title>
+            <line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${padT}" y2="${padT + plotH}" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="2 3" />
+            <path d="M${(x - 5).toFixed(1)} 3 L${(x + 5).toFixed(1)} 3 L${x.toFixed(1)} 12 Z" fill="#38bdf8" />
+            ${recs.length > 1 ? `<text x="${(x + 8).toFixed(1)}" y="11" fill="#38bdf8" font-size="8">${recs.length}</text>` : ''}
+            <rect x="${(x - 10).toFixed(1)}" y="0" width="20" height="${padT + 6}" fill="transparent" />
+          </g>`;
+        }).join('')}
 
         ${initMeta ? `<line id="dash-chart-cursor" x1="${initMeta.x.toFixed(1)}" x2="${initMeta.x.toFixed(1)}" y1="${padT}" y2="${padT + plotH}" stroke="#71717a" stroke-dasharray="3 3" stroke-width="1" opacity="0.85" />` : ''}
 
