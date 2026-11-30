@@ -38,11 +38,13 @@ function invEnsureState() {
   if (!state.inventory || typeof state.inventory !== 'object' || Array.isArray(state.inventory)) state.inventory = {};
   if (!state.receiptAliases || typeof state.receiptAliases !== 'object' || Array.isArray(state.receiptAliases)) state.receiptAliases = {};
   if (!Array.isArray(state.invWaste)) state.invWaste = [];
+  if (!Array.isArray(state.invMoves)) state.invMoves = [];
 }
 
 function invToggleEnabled() {
   invEnsureState();
   state.settings.inventoryEnabled = !invEnabled();
+  if (!invEnabled() && typeof currentTab !== 'undefined' && currentTab === 'inventory') { currentTab = 'dashboard'; }
   saveState();
   render();
   if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
@@ -136,6 +138,42 @@ function invFindMatch(name) {
     if (sc > bestScore) { best = it; bestScore = sc; }
   });
   return bestScore >= INV_MATCH_THRESHOLD ? best : null;
+}
+
+// ---------- Bewegungsjournal & Schätz-Erkennung ----------
+// Journal nur für Bewegungen, die sonst nirgends stehen (manueller Zugang, Inventur, Neubewertung).
+// Bon-Zugänge (purchases), Verbrauch (entry.inv) und Verderb (invWaste) sind bereits eigene Datenquellen.
+function invMove(type, key, grams, value, note = '') {
+  invEnsureState();
+  state.invMoves.push({
+    id: 'mv_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    date: getTodayStr(), ts: new Date().toISOString(), type, key,
+    grams: invRound(Number(grams) || 0, 1), value: invRound(Number(value) || 0, 4), note
+  });
+}
+
+function invPurchasedKeys() {
+  const set = new Set();
+  (state.purchases || []).forEach(p => (p.items || []).forEach(it => { if (it.invKey) set.add(it.invKey); }));
+  return set;
+}
+
+// Bewerteter Artikel ohne echten Bon-Preis (KI-/Open-Prices-Schätzung). Ältere Artikel ohne Flag: kein Bon vorhanden.
+function invIsEstimated(it, purchasedKeys) {
+  if (!it || !(Number(it.totalValue) > 0)) return false;
+  if (typeof it.valueEst === 'boolean') return it.valueEst;
+  return !(purchasedKeys || invPurchasedKeys()).has(it.foodId);
+}
+
+// Korrekturlauf: geschätzten Bestand zum echten Bon-Preis neu bewerten
+function invRevalue(it, per100, note) {
+  const old = Number(it.totalValue) || 0;
+  const nv = invRound((Number(it.currentGrams) / 100) * per100, 4);
+  it.totalValue = nv;
+  it.avgPricePer100g = invRound(per100, 4);
+  it.valueEst = false;
+  it.lastUpdated = new Date().toISOString();
+  invMove('revalue', it.foodId, 0, nv - old, note);
 }
 
 // ---------- Bestandslogik (gleitender Durchschnittspreis) ----------
@@ -818,6 +856,7 @@ function invRenderReview() {
           </label>
         </div>
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
+        ${(() => { const ex = it.include && it.isFood ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
         <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="text-[10px] ${it.disputeOpen ? 'text-amber-300' : 'text-zinc-500 hover:text-amber-300'}">⚑ Einspruch</button></div>
         ${it.disputeOpen ? `
           <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2 space-y-1.5">
@@ -928,13 +967,22 @@ function invSaveDraft(force = false) {
 
   const items = [];
   let booked = 0;
+  let revalued = 0;
+  const purchasedKeys = invPurchasedKeys();
   d.items.forEach(it => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const asFood = it.isFood && it.include;
     let bookedKey = '';
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
+      const prev = state.inventory[key];
+      if (prev && prev.currentGrams > 0 && Number(it.totalPrice) > 0 && invIsEstimated(prev, purchasedKeys)) {
+        invRevalue(prev, (Number(it.totalPrice) / grams) * 100, `Bon ${d.store} ${d.date}`);
+        revalued++;
+      }
       invAddStock(key, it.name, it.unit, grams, it.totalPrice);
+      state.inventory[key].valueEst = false;
+      purchasedKeys.add(key);
       const aliasKey = invNormalizeText(it.rawName);
       if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
       bookedKey = key;
@@ -966,7 +1014,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht`);
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
 }
@@ -1024,54 +1072,13 @@ function invComputeKpis() {
   };
 }
 
+// Das frühere Lager-Modal ist in den Tab „Lager“ umgezogen: alle bestehenden Aufrufe landen dort.
 function openInventoryModal(tab) {
   if (!invEnabled()) return;
-  if (tab) invTab = tab;
-  const k = invComputeKpis();
-  const kpi = (label, val, sub = '') => `
-    <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 min-w-0">
-      <div class="text-[10px] uppercase tracking-wide text-zinc-500">${label}</div>
-      <div class="text-sm font-bold text-white truncate">${val}</div>
-      ${sub ? `<div class="text-[10px] text-zinc-500">${sub}</div>` : ''}
-    </div>`;
-  const tabBtn = (id, label) => `
-    <button type="button" onclick="openInventoryModal('${id}')"
-      class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
-  let body = '';
-  if (invTab === 'archive') body = invRenderArchive();
-  else if (invTab === 'stats') body = invRenderStats();
-  else body = invRenderStock();
-
-  openModal(`
-    <div class="space-y-3">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">📦 Lager &amp; Einkäufe</h3>
-          <p class="text-[11px] text-zinc-400">Bewertung mit gleitendem Durchschnittspreis</p>
-        </div>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
-      <div class="grid grid-cols-2 gap-2">
-        ${kpi('Lagerwert', invEur(k.stockValue))}
-        ${kpi('Einkäufe (Monat)', invEur(k.spent))}
-        ${kpi('Verbrauch (Monat)', invEur(k.consumed))}
-        ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
-        ${invWasteMonthValue() > 0 ? kpi('Verderb (Monat)', invEur(invWasteMonthValue()), 'ausgebucht / vernichtet') : ''}
-      </div>
-      <div class="grid grid-cols-3 gap-2">
-        <button type="button" onclick="openReceiptScanModal()"
-          class="py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 font-semibold text-[11px] transition">🧾 Bon</button>
-        <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
-          class="py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">▮▯ Barcode</button>
-        <button type="button" onclick="invOpenStockAddForm()"
-          class="py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold text-[11px] transition">🔍 Suche</button>
-      </div>
-      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('archive', 'Alle Einkäufe')}${tabBtn('stats', 'Auswertung')}
-      </div>
-      <div id="invBody">${body}</div>
-    </div>
-  `);
+  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock') invTab = tab;
+  if (typeof closeModal === 'function') closeModal();
+  if (currentTab !== 'inventory') switchTab('inventory');
+  else render();
 }
 
 // --- Bestand ---
@@ -1157,8 +1164,11 @@ function invSetStock(key, value) {
   const it = state.inventory[key];
   if (!it) return;
   const g = Math.max(0, invNum(value, it.currentGrams));
+  const oldG = Number(it.currentGrams) || 0;
+  const oldV = Number(it.totalValue) || 0;
   it.currentGrams = invRound(g, 1);
   it.totalValue = invRound((g / 100) * (Number(it.avgPricePer100g) || 0), 4);
+  if (Math.abs(g - oldG) > 0.04) invMove('adjust', key, g - oldG, it.totalValue - oldV, 'Inventur');
   it.lastUpdated = new Date().toISOString();
   saveState();
   openInventoryModal('stock');
@@ -1549,9 +1559,12 @@ function invBackfillApply() {
     const it = state.inventory[r.key];
     const v = Number(r.value);
     if (!it || !(v > 0) || !(Number(it.currentGrams) > 0)) return;
+    const oldV = Number(it.totalValue) || 0;
     it.totalValue = invRound(v, 4);
     it.avgPricePer100g = invRound((v / it.currentGrams) * 100, 4);
+    it.valueEst = /Typischer/.test(r.src || '');
     it.lastUpdated = new Date().toISOString();
+    invMove('revalue', r.key, 0, it.totalValue - oldV, 'Nachträgliche Bewertung');
     n++;
   });
   invBackfill = null;
@@ -1724,7 +1737,10 @@ function invSsSave() {
   const key = match ? match.foodId : invSlug(r.name);
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
+  const isNew = !match || !(Number(match.currentGrams) > 0);
   const it = invAddStock(key, match ? match.name : r.name, match ? match.unit : r.unit, r.grams, value);
+  if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
+  invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
   saveState();
   render();
   showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);

@@ -424,13 +424,14 @@ function normalizeHeaderPins(raw) {
 // ---------- ANPASSBARE TABS & HEUTE-KACHELN (state.navConfig, geräteübergreifend per Sync) ----------
 // order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
 // tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
-const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'habits'];
+const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'habits', 'inventory'];
 const NAV_TILE_IDS = ['calories', 'water', 'body'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
   food: { label: 'Food', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
   sport: { label: 'Sport', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
-  habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' }
+  habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
+  inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
 };
 
 function normalizeNavConfig(raw) {
@@ -438,7 +439,12 @@ function normalizeNavConfig(raw) {
   const order = Array.isArray(raw.order)
     ? raw.order.filter((id, i, arr) => NAV_TAB_IDS.includes(id) && arr.indexOf(id) === i)
     : [];
-  NAV_TAB_IDS.forEach(id => { if (!order.includes(id)) order.push(id); });
+  NAV_TAB_IDS.forEach(id => {
+    if (order.includes(id)) return;
+    // Neuer Lager-Tab direkt hinter Food einsortieren
+    if (id === 'inventory' && order.includes('food')) order.splice(order.indexOf('food') + 1, 0, id);
+    else order.push(id);
+  });
   const hidden = Array.isArray(raw.hidden) ? NAV_TAB_IDS.filter(id => id !== 'dashboard' && raw.hidden.includes(id)) : [];
   const rawTiles = raw.tiles && typeof raw.tiles === 'object' ? raw.tiles : {};
   const tiles = {};
@@ -1300,6 +1306,7 @@ function normalizeInventoryState(obj) {
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
+  obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
   return obj;
 }
 
@@ -1607,6 +1614,7 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
+  merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
   const mergedInv = {};
   new Set([...Object.keys(secondary.inventory || {}), ...Object.keys(primary.inventory || {})]).forEach(k => {
     if (isDeleted('inv:' + k)) return;
@@ -2324,7 +2332,7 @@ function restoreActiveViewState() {
   } else if (rawHash.startsWith('#sport/exercise/')) {
     targetTab = 'sport';
     try { targetExerciseName = decodeURIComponent(rawHash.slice('#sport/exercise/'.length)); } catch (e) { targetExerciseName = rawHash.slice('#sport/exercise/'.length); }
-  } else if (['#dashboard', '#food', '#sport', '#habits'].includes(rawHash)) {
+  } else if (['#dashboard', '#food', '#sport', '#habits', '#inventory'].includes(rawHash)) {
     targetTab = rawHash.slice(1);
   } else {
     try {
@@ -2332,7 +2340,7 @@ function restoreActiveViewState() {
         ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null')
         : null;
       if (saved && typeof saved === 'object') {
-        if (['dashboard', 'food', 'sport', 'habits'].includes(saved.tab)) targetTab = saved.tab;
+        if (['dashboard', 'food', 'sport', 'habits', 'inventory'].includes(saved.tab)) targetTab = saved.tab;
         if (saved.recipeId) targetRecipeId = String(saved.recipeId);
         if (saved.exerciseName) targetExerciseName = String(saved.exerciseName);
       }
@@ -6010,6 +6018,7 @@ function updateHeaderAvatar() {
 }
 
 function render() {
+  if (currentTab === 'inventory' && !(typeof invEnabled === 'function' && invEnabled())) currentTab = 'dashboard';
   try { syncHeaderPinsIfChanged(); } catch (e) {}
   updateHeaderAvatar();
   updateSyncWarnBanner();
@@ -6030,6 +6039,7 @@ function render() {
   else if (currentTab === 'food') container.innerHTML = renderFoodTab();
   else if (currentTab === 'sport') container.innerHTML = typeof renderSportTab === 'function' ? renderSportTab() : '';
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
+  else if (currentTab === 'inventory') container.innerHTML = typeof renderInventoryTab === 'function' ? renderInventoryTab() : '';
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
   }
@@ -15024,7 +15034,7 @@ function isTileEnabled(id) {
 // Sichtbare Tabs in der gewählten Reihenfolge
 function getVisibleTabs() {
   const cfg = getNavConfig();
-  return cfg.order.filter(id => !cfg.hidden.includes(id));
+  return cfg.order.filter(id => !cfg.hidden.includes(id) && (id !== 'inventory' || (typeof invEnabled === 'function' && invEnabled())));
 }
 
 function renderBottomNav() {
@@ -15111,7 +15121,7 @@ function openNavSettingsModal() {
     { id: 'water', label: 'Wasser', hint: 'Trinkmenge mit +250-ml-Schnellbutton' },
     { id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }
   ];
-  const tabRows = cfg.order.map((id, idx) => {
+  const tabRows = cfg.order.filter(id => id !== 'inventory' || (typeof invEnabled === 'function' && invEnabled())).map((id, idx) => {
     const def = NAV_TAB_DEFS[id];
     const fixed = id === 'dashboard';
     const on = !cfg.hidden.includes(id);
