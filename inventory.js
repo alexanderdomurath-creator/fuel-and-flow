@@ -1314,6 +1314,7 @@ function invOpenStockAddForm(prefill) {
   if (!invEnabled()) return;
   const pf = prefill || {};
   invSsEan = String(pf.ean || '');
+  invSsNutrSrc = pf.kcal100 ? String(pf.nutrSrc || 'Suchtreffer') : '';
   invSsPackGrams = Number(pf.packGrams) || 0;
   invSsPriceAuto = false;
   const unit = pf.unit === 'ml' ? 'ml' : 'g';
@@ -1350,7 +1351,21 @@ function invOpenStockAddForm(prefill) {
             class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
         </label>
       </div>
+      <label class="flex items-center gap-2 text-[11px] text-zinc-400">
+        <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-emerald-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
+      </label>
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
+      <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5" ${pf.kcal100 ? 'open' : ''}>
+        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
+        <div class="mt-2 grid grid-cols-4 gap-1.5">
+          ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', 'Protein', pf.p100], ['invSsC', 'KH', pf.c100], ['invSsF', 'Fett', pf.f100]].map(([id, lb, v]) => `
+          <label class="text-[10px] text-zinc-500">${lb}
+            <input id="${id}" type="text" inputmode="decimal" value="${v ? String(v).replace('.', ',') : ''}" placeholder="–" oninput="invSsNutrSrc = 'manuell'"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+          </label>`).join('')}
+        </div>
+        <p class="mt-1.5 text-[10px] text-zinc-500">Ohne Eingabe sucht die App die Nährwerte später automatisch auf der Artikelseite.</p>
+      </details>
       <div id="invSsPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
@@ -1368,6 +1383,7 @@ function invOpenStockAddForm(prefill) {
 // ---------- Preisermittlung für Zugänge ohne Bon ----------
 // Reihenfolge: 1. eigene Bon-/Lagerpreise  2. Open Prices (per Barcode)  3. typischer Preis je kg (KI-Schätzung)
 let invSsEan = '';
+let invSsNutrSrc = '';
 let invSsPackGrams = 0;
 let invSsPriceAuto = false;
 let invSsPriceTimer = null;
@@ -1447,9 +1463,22 @@ async function invResolvePricePer100(name, ean, packGrams) {
   return r;
 }
 
+function invSsNoPriceChanged() {
+  const on = document.getElementById('invSsNoPrice')?.checked;
+  const el = document.getElementById('invSsPrice');
+  if (on) {
+    if (el && invSsPriceAuto) el.value = '';
+    invSsPriceAuto = false;
+    invSsPriceSrcSet('<span class="text-zinc-500">Wird ohne Wert gebucht.</span>');
+  } else {
+    invSsAutoPrice();
+  }
+}
+
 async function invSsAutoPrice() {
   const priceEl = document.getElementById('invSsPrice');
   if (!priceEl) return;
+  if (document.getElementById('invSsNoPrice')?.checked) return;
   // Manuell eingegebene Werte nie überschreiben
   if (priceEl.value.trim() !== '' && !invSsPriceAuto) return;
   const r = invSsRead();
@@ -1717,6 +1746,15 @@ function invSsPick(i) {
   if (!it) return;
   const inp = document.getElementById('invSsName');
   if (inp) inp.value = it.name;
+  if (it.kcal100 > 0) {
+    [['invSsKcal', it.kcal100], ['invSsP', it.p100], ['invSsC', it.c100], ['invSsF', it.f100]].forEach(([id, v]) => {
+      const f = document.getElementById(id);
+      if (f) f.value = String(v || 0).replace('.', ',');
+    });
+    invSsNutrSrc = `${it.source || 'Datenbank'}: ${it.name}`;
+    const d = document.getElementById('invSsKcal')?.closest('details');
+    if (d) d.open = true;
+  }
   const box = document.getElementById('invSsResults');
   if (box) box.innerHTML = '';
   invSsPreview();
@@ -1736,6 +1774,11 @@ function invSsSave() {
   const it = invAddStock(key, match ? match.name : r.name, match ? match.unit : r.unit, r.grams, value);
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
   invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
+  const nv = id => Math.max(0, invNum(document.getElementById(id)?.value, 0));
+  const kcal = nv('invSsKcal'), np = nv('invSsP'), nc = nv('invSsC'), nf = nv('invSsF');
+  if (kcal > 0 || np > 0 || nc > 0 || nf > 0) {
+    it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: false };
+  }
   saveState();
   render();
   showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);
