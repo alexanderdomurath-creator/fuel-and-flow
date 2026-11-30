@@ -1081,6 +1081,7 @@ function invRenderStock() {
           <input type="checkbox" ${invStockLowOnly ? 'checked' : ''} onchange="invStockLowOnly = this.checked; invRefreshStockList()" class="accent-emerald-500"> niedrig
         </label>
       </div>
+      ${invUnvaluedItems().length ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold text-[11px] transition">💶 ${invUnvaluedItems().length} unbewertete Artikel bewerten</button>` : ''}
       <button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">🛒 Niedrige Bestände auf die Einkaufsliste</button>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
       <p class="text-[10px] text-zinc-500">Inventur: Menge direkt ändern (Schwund, Verderb, nicht gescannte Vorräte). Verbrauch wird beim Loggen von Lebensmitteln/Rezepten automatisch abgezogen, sofern der Name zum Lagerartikel passt.</p>
@@ -1456,6 +1457,104 @@ async function invSsAutoPrice() {
   invSsPriceSrcSet(`≈ ${invEur(res.per100 * 10)} / ${r.unit === 'ml' ? 'l' : 'kg'} · ${invEsc(res.src)}`);
   const pv = document.getElementById('invSsPreview');
   if (pv) { const rr = invSsRead(); pv.textContent = `Zugang: ${invFmtGrams(rr.grams, rr.unit)} · Wert ${invEur(rr.price || 0)}`; }
+}
+
+// ---------- Nachträgliche Bewertung unbewerteter Bestände ----------
+let invBackfill = null; // [{ key, name, unit, grams, value, src }]
+
+function invUnvaluedItems() {
+  invEnsureState();
+  return Object.values(state.inventory).filter(it => (Number(it.currentGrams) || 0) > 0 && !(Number(it.totalValue) > 0));
+}
+
+// Eine einzige KI-Anfrage für alle Artikel (spart Tokens) – typischer Preis je kg/l
+async function invTypicalPricesBatch(names) {
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey || !names.length) return {};
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(INV_PRICE_LS) || '{}') || {}; } catch (e) {}
+  const out = {};
+  const todo = [];
+  names.forEach(n => { const k = invNormalizeText(n); if (cache[k] > 0) out[n] = cache[k]; else todo.push(n); });
+  if (todo.length) {
+    const schema = { type: 'object', properties: { items: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, pricePerKg: { type: 'number' } }, required: ['name', 'pricePerKg'] } } }, required: ['items'] };
+    const res = await invCallGemini(apiKey, [{ text: `Typischer aktueller Supermarkt-Preis in Deutschland (Euro) pro 1 kg bzw. 1 Liter für jedes dieser Lebensmittel. Gib für jeden Namen exakt so, wie übergeben, einen realistischen Durchschnittspreis als pricePerKg zurück:\n${JSON.stringify(todo)}` }], schema, null);
+    (res && res.items || []).forEach(r => {
+      const kg = invNum(r.pricePerKg, 0);
+      const orig = todo.find(n => n === r.name) || todo.find(n => invNormalizeText(n) === invNormalizeText(r.name));
+      if (orig && kg > 0 && kg < 500) { out[orig] = kg; cache[invNormalizeText(orig)] = kg; }
+    });
+    try { localStorage.setItem(INV_PRICE_LS, JSON.stringify(cache)); } catch (e) {}
+  }
+  return out;
+}
+
+async function invOpenBackfill() {
+  if (!invEnabled()) return;
+  const items = invUnvaluedItems();
+  if (!items.length) { showToast('Alle Lagerartikel sind bereits bewertet.'); return; }
+  openModal('<div class="py-8 text-center text-xs text-zinc-400">⏳ Preise werden ermittelt …</div>');
+  const rows = items.map(it => {
+    const own = invOwnPricePer100(it.name);
+    return { key: it.foodId, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g', grams: Number(it.currentGrams) || 0, per100: own ? own.per100 : 0, src: own ? own.src : '' };
+  });
+  const missing = rows.filter(r => !r.per100).map(r => r.name);
+  let err = '';
+  if (missing.length) {
+    try {
+      const est = await invTypicalPricesBatch(missing);
+      rows.forEach(r => { if (!r.per100 && est[r.name] > 0) { r.per100 = est[r.name] / 10; r.src = 'Typischer Preis je kg (KI-Schätzung)'; } });
+    } catch (e) { err = e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen'; }
+    if (!(localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim()) err = 'Gemini API-Key fehlt – nur eigene Preise möglich.';
+  }
+  invBackfill = rows.map(r => ({ ...r, value: r.per100 > 0 ? invRound((r.grams / 100) * r.per100, 2) : '' }));
+  invRenderBackfill(err);
+}
+
+function invRenderBackfill(err) {
+  const rows = (invBackfill || []).map((r, i) => `
+    <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-semibold text-white truncate">${invEsc(r.name)}</div>
+        <div class="text-[10px] text-zinc-500">${invFmtGrams(r.grams, r.unit)}${r.src ? ' · ' + invEsc(r.src) : ' · kein Preis gefunden'}</div>
+      </div>
+      <label class="text-[10px] text-zinc-500 shrink-0 w-20">Wert (€)
+        <input type="text" inputmode="decimal" value="${r.value === '' ? '' : String(r.value).replace('.', ',')}" placeholder="–" onchange="invBackfill[${i}].value = this.value.trim() === '' ? '' : invRound(invNum(this.value, 0), 2)"
+          class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+      </label>
+    </div>`).join('');
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">💶 Bestand bewerten</h3>
+          <p class="text-[11px] text-zinc-400">Vorschläge prüfen, Werte anpassen und übernehmen. Leere Felder bleiben unbewertet.</p>
+        </div>
+        <button type="button" onclick="invBackfill = null; openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${err ? `<div class="text-[11px] text-amber-400">${invEsc(err)}</div>` : ''}
+      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">${rows}</div>
+      <button type="button" onclick="invBackfillApply()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Bewertung übernehmen</button>
+    </div>`);
+}
+
+function invBackfillApply() {
+  invEnsureState();
+  let n = 0;
+  (invBackfill || []).forEach(r => {
+    const it = state.inventory[r.key];
+    const v = Number(r.value);
+    if (!it || !(v > 0) || !(Number(it.currentGrams) > 0)) return;
+    it.totalValue = invRound(v, 4);
+    it.avgPricePer100g = invRound((v / it.currentGrams) * 100, 4);
+    it.lastUpdated = new Date().toISOString();
+    n++;
+  });
+  invBackfill = null;
+  saveState();
+  render();
+  showToast(`💶 ${n} Artikel bewertet`);
+  openInventoryModal('stock');
 }
 
 // ---------- Verderb / Vernichtung ----------
