@@ -186,11 +186,12 @@ function invBookConsumption(entry, items) {
   invEnsureState();
   const bookings = [];
   const depleted = [];
+  const unmatched = [];
   items.forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
     const it = invFindMatch(src.name);
-    if (!it) return;
+    if (!it) { unmatched.push(String(src.name || '').trim()); return; }
     const avg = Number(it.avgPricePer100g) || 0;
     const available = Math.max(0, Number(it.currentGrams) || 0);
     const deduct = Math.min(grams, available);
@@ -200,11 +201,18 @@ function invBookConsumption(entry, items) {
     if (grams > available) depleted.push(it.name);
     bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: cost, sv: stockValue });
   });
-  if (bookings.length) {
-    entry.inv = bookings;
-    if (depleted.length && typeof showToast === 'function') {
-      showToast(`📦 Bestand aufgebraucht: ${depleted.slice(0, 2).join(', ')}${depleted.length > 2 ? ' …' : ''}`);
-    }
+  if (bookings.length) entry.inv = bookings;
+
+  // Warnungen: Der Aufrufer zeigt direkt danach seinen eigenen Toast (überschreibt unseren) → verzögert anzeigen.
+  // Bei leerem Lager keine Warnung (Modul gerade erst aktiviert, nichts zu verknüpfen).
+  const names = (list) => `${list.slice(0, 2).join(', ')}${list.length > 2 ? ` (+${list.length - 2})` : ''}`;
+  const warnings = [];
+  if (depleted.length) warnings.push(`📦 Bestand aufgebraucht: ${names(depleted)}`);
+  if (unmatched.length && Object.keys(state.inventory).length) {
+    warnings.push(`⚠️ Nicht im Lager gefunden: ${names(unmatched)} – kein Verbrauch gebucht`);
+  }
+  if (warnings.length && typeof showToast === 'function') {
+    setTimeout(() => showToast(warnings.join(' · ')), 2600);
   }
 }
 
