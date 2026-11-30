@@ -275,7 +275,7 @@ function invBookConsumption(entry, items, force = false) {
     if (!it) { unmatched.push(String(src.name || '').trim()); return; }
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
-  const doc = postMaterialDocument({
+  const postRes = invPostDoc({
     movementType: 'GI_CONSUMPTION',
     postingDate: invEntryDate(entry),
     referenceId: entry.id,
@@ -292,13 +292,16 @@ function invBookConsumption(entry, items, force = false) {
       bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: invRound((grams / 100) * avg, 4), sv: line ? -line.totalValue : 0 });
     }
   });
+  const doc = postRes.doc;
   if (bookings.length) entry.inv = bookings;
   if (doc) entry.docId = doc.docId;
+  const postError = postRes.ok ? '' : `Beleg nicht gebucht: ${postRes.errors[0]}`;
 
   // Warnungen: Der Aufrufer zeigt direkt danach seinen eigenen Toast (überschreibt unseren) → verzögert anzeigen.
   // Bei leerem Lager keine Warnung (Modul gerade erst aktiviert, nichts zu verknüpfen).
   const names = (list) => `${list.slice(0, 2).join(', ')}${list.length > 2 ? ` (+${list.length - 2})` : ''}`;
   const warnings = [];
+  if (postError) warnings.push(`⚠️ ${postError}`);
   if (depleted.length) warnings.push(`Bestand aufgebraucht: ${names(depleted)}`);
   if (unmatched.length && Object.keys(state.inventory).length) {
     warnings.push(`⚠️ Nicht im Lager gefunden: ${names(unmatched)} – kein Verbrauch gebucht`);
@@ -1107,7 +1110,7 @@ function invSaveDraft(force = false) {
 
   const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   // Ein Sammel-Wareneingangsbeleg (GR_PURCHASE) für alle gebuchten Lebensmittelpositionen
-  const grDoc = postMaterialDocument({
+  const grRes = invPostDoc({
     movementType: 'GR_PURCHASE',
     postingDate: d.date,
     referenceId: purId,
@@ -1115,9 +1118,11 @@ function invSaveDraft(force = false) {
     items: docItems,
     save: false
   });
+  if (!grRes.ok) { showToast(`Einkauf nicht gespeichert: ${grRes.errors[0]}`); return; } // alles oder nichts: nichts gebucht
+  const grDoc = grRes.doc;
   docItems.forEach(di => { if (state.inventory[di.foodId]) state.inventory[di.foodId].valueEst = false; });
   // Ein zweiter Beleg (DIRECT_CONSUMPTION) für Direktverzehr: Verbrauchswert ohne Bestandsänderung, gleiche referenceId
-  const dcDoc = postMaterialDocument({
+  const dcRes = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: d.date,
     referenceId: purId,
@@ -1125,6 +1130,8 @@ function invSaveDraft(force = false) {
     items: directItems,
     save: false
   });
+  const dcDoc = dcRes.doc;
+  if (!dcRes.ok) showToast(`Direktverzehr-Beleg nicht gebucht: ${dcRes.errors[0]}`);
 
   // Direktverzehr optional ins heutige Daily Log (nur Kalorien-/Makrobilanz, keine Bestandsbuchung)
   if (logItems.length && typeof ensureDayLog === 'function') {
@@ -1342,14 +1349,15 @@ function invSetStock(key, value) {
   const oldG = Number(it.currentGrams) || 0;
   if (Math.abs(g - oldG) > 0.04) {
     // Inventurdifferenz als Materialbeleg (INV_ADJUSTMENT), bewertet zum Ø-Preis
-    const doc = postMaterialDocument({
+    const res = postMaterialDocument({
       movementType: 'INV_ADJUSTMENT',
       referenceId: key,
       referenceLabel: `Inventur: ${it.name}`,
       items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: g - oldG }],
       save: false
     });
-    const line = doc && doc.items[0];
+    if (!res.ok) { showToast(`Inventur nicht gebucht: ${res.errors[0]}`); return; }
+    const line = res.doc && res.doc.items[0];
     invMove('adjust', key, g - oldG, line ? line.totalValue : 0, 'Inventur');
   }
   saveState();
@@ -2054,17 +2062,19 @@ function invWasteSave(key) {
   if (g <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
   const value = invWasteValue(it, g);
   const reason = document.getElementById('invWasteReason')?.value || 'Verdorben';
-  state.invWaste.push({
-    id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-    date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
-    grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
-  });
-  postMaterialDocument({
+  const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
     referenceLabel: `Verderb: ${it.name} (${reason})`,
     items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
+    strictStock: true,
     save: false
+  });
+  if (!res.ok) { showToast(`Verderb nicht gebucht: ${res.errors[0]}`); return; }
+  state.invWaste.push({
+    id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
+    grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
   });
   saveState();
   render();
@@ -2168,13 +2178,14 @@ function invSsSave() {
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
   const isNew = !match || !(Number(match.currentGrams) > 0);
-  postMaterialDocument({
+  const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
     referenceLabel: `Zugang ohne Bon: ${match ? match.name : r.name}`,
     items: [{ foodId: key, foodName: match ? match.name : r.name, unit: match ? match.unit : r.unit, quantityGrams: r.grams, totalValue: value }],
     save: false
   });
+  if (!res.ok) { showToast(`Zugang nicht gebucht: ${res.errors[0]}`); return; }
   const it = state.inventory[key];
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
   invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
@@ -2305,7 +2316,7 @@ function invAiDirectPost({ name, logDate, grams, kcal }) {
     rawName: name, name, normalizedName: name, consumptionType: 'DIRECT_FOOD', isFood: false, logToDailyToday: true,
     quantity: 1, unit: 'g', packSizeGrams: Math.round(Number(grams) || 0), totalPrice: price, category: 'Sonstiges'
   };
-  const dcDoc = postMaterialDocument({
+  const dcDoc = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: date,
     referenceId: purId,

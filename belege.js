@@ -49,13 +49,54 @@ function invDocNextId(dateStr) {
 //  - DIRECT_CONSUMPTION: Direktkontierung auf Verbrauch (Bäcker, Coffee to go …): totalValue > 0, quantityGrams nur
 //                    informativ; der Lagerbestand bleibt unberührt (Zeile trägt noStock: true, stockAfterGrams null)
 //  - REVERSAL:      exakte Gegenbuchung (quantityGrams/totalValue bereits negiert; noStock-Zeilen bleiben bestandsneutral)
-// opts: reversedDocId, save (Standard true), onLine(srcItem, line|null) je Eingabeposition
-// Rückgabe: fertiger Beleg oder null (Modul aus / nichts gebucht).
+// opts: reversedDocId, save (Standard true), onLine(srcItem, line|null) je Eingabeposition,
+//       strictStock (Standard false): Abgänge über den Bestand hinaus sind dann ein Fehler statt gekappt zu werden
+// Zweistufig, alles oder nichts:
+//   Phase 1 prüft ALLE Positionen, ohne state anzufassen. Bei einem Fehler wird nichts gebucht.
+//   Phase 2 bucht (ab hier sicher). Weiche Fälle (Bestand gekappt, Storno-Artikel entfernt) sind Warnungen, keine Fehler.
+// Rückgabe: { ok, errors[], warnings[], doc } – doc ist null, wenn nicht gebucht wurde oder nichts zu buchen war.
 // ---------------------------------------------------------------------
-function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null } = {}) {
-  if (!invEnabled()) return null;
-  if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return null;
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false } = {}) {
+  const fail = errors => ({ ok: false, errors, warnings: [], doc: null });
+  if (!invEnabled()) return fail(['Inventar-Modul deaktiviert']);
+  if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return fail(['Ungültiger Belegkopf oder keine Positionen']);
   invEnsureState();
+  const warnings = [];
+
+  // --- PHASE 1: VORAB-VALIDIERUNG (Alles-oder-Nichts) ---
+  const errors = [];
+  const need = {}; // je Artikel kumulierter Abgang (derselbe Artikel kann mehrfach vorkommen)
+  items.forEach((src, idx) => {
+    const lineNo = idx + 1;
+    const key = String(src && src.foodId || '');
+    const q = Number(src && src.quantityGrams) || 0;
+    const label = (src && src.foodName) || key;
+    if (!key) { errors.push(`Pos. ${lineNo}: Keine Artikel-ID angegeben.`); return; }
+    if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
+      const v = Number(src.totalValue) || 0;
+      if (!v) errors.push(`Pos. ${lineNo} (${label}): Wert darf nicht 0 sein.`);
+      else if (movementType === 'DIRECT_CONSUMPTION' && v < 0) errors.push(`Pos. ${lineNo} (${label}): Wert muss positiv sein.`);
+      return;
+    }
+    if (!q) { errors.push(`Pos. ${lineNo} (${label}): Menge darf nicht 0 sein.`); return; }
+    if (movementType === 'GR_PURCHASE' && q < 0) errors.push(`Pos. ${lineNo} (${label}): Wareneingang braucht eine positive Menge.`);
+    if (movementType === 'GI_CONSUMPTION' && q > 0) errors.push(`Pos. ${lineNo} (${label}): Verbrauch braucht eine negative Menge.`);
+    const it = state.inventory[key];
+    if (q < 0 && movementType !== 'REVERSAL') {
+      if (!it) { errors.push(`Pos. ${lineNo} (${label}): Artikel nicht im Bestand vorhanden.`); return; }
+      need[key] = (need[key] || 0) + Math.abs(q);
+      const available = Math.max(0, Number(it.currentGrams) || 0);
+      if (need[key] > available + 0.05) {
+        if (strictStock) errors.push(`Pos. ${lineNo} (${it.name}): Unterdeckung (${invRound(available, 1)} g verfügbar, ${invRound(need[key], 1)} g benötigt).`);
+        else warnings.push(`${it.name}: nur ${invRound(available, 1)} g im Bestand, Abgang wird gekappt.`);
+      }
+    }
+    if (movementType === 'REVERSAL' && !it) warnings.push(`${label}: Artikel nicht mehr im Bestand, Position übersprungen.`);
+  });
+  // Abbruch BEVOR state.inventory verändert wird
+  if (errors.length) return { ok: false, errors, warnings, doc: null };
+
+  // --- PHASE 2: BUCHUNG DURCHFÜHREN (ab hier sicher) ---
   const lines = [];
   const nowIso = new Date().toISOString();
 
@@ -136,7 +177,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     if (onLine) onLine(src, line);
   });
 
-  if (!lines.length) return null;
+  if (!lines.length) return { ok: true, errors: [], warnings, doc: null };
   const doc = {
     docId: invDocNextId(),
     timestamp: nowIso,
@@ -150,13 +191,19 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
   };
   invDocs().unshift(doc);
   if (save) { saveState(); }
-  return doc;
+  return { ok: true, errors: [], warnings, doc };
+}
+
+// Wie postMaterialDocument, aber eine leere Positionsliste heißt „nichts zu buchen“ (ok, kein Beleg) statt Fehler
+function invPostDoc(args) {
+  if (!args || !Array.isArray(args.items) || !args.items.length) return { ok: true, errors: [], warnings: [], doc: null };
+  return postMaterialDocument(args);
 }
 
 // Storno: exakt gegenläufiger Beleg, Originalbeleg wird nur als storniert markiert
 function invReverseDocument(docId, { save = true, label = '' } = {}) {
   const orig = invDocFind(docId);
-  if (!orig || orig.isReversed || orig.movementType === 'REVERSAL' || orig.opening) return null;
+  if (!orig || orig.isReversed || orig.movementType === 'REVERSAL' || orig.opening) return { ok: false, errors: ['Beleg nicht stornierbar'], warnings: [], doc: null };
   const rev = postMaterialDocument({
     movementType: 'REVERSAL',
     postingDate: getTodayStr(),
@@ -170,6 +217,7 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
       ...(l.noStock ? { noStock: true } : {})
     }))
   });
+  if (!rev.ok) return rev; // alles oder nichts: Original bleibt unberührt
   orig.isReversed = true;
   // Verknüpfte Verbrauchsbuchung am Log-Eintrag lösen (sonst zählen Kosten weiter)
   if (orig.movementType === 'GI_CONSUMPTION') {
@@ -324,9 +372,9 @@ function invDocReverseAsk(docId) {
     confirmLabel: 'Stornieren',
     danger: true,
     onConfirm: () => {
-      invReverseDocument(docId);
+      const res = invReverseDocument(docId);
       render();
-      showToast(`↺ ${docId} storniert`);
+      showToast(res && res.ok ? `↺ ${docId} storniert${res.warnings.length ? ' · ' + res.warnings[0] : ''}` : `Storno fehlgeschlagen: ${res && res.errors[0] || 'unbekannt'}`);
     }
   });
 }
