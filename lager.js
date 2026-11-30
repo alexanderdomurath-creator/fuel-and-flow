@@ -60,6 +60,195 @@ function invDonutHtml(n) {
     </div>`;
 }
 
+// =====================================================================
+// Artikelstamm: Standardportion (Punkt 1) und Gebinde / Stückzahl (Punkt 2)
+// Optionale Felder am Lagerartikel (fehlen = bisheriges Verhalten):
+//   defaultServingSize (g/ml), servingLabel, trackDiscreteUnits, unitSize (g/ml je Stück), unitLabel
+// =====================================================================
+function invUnitLabel(it, n) {
+  const raw = String(it.unitLabel || 'Stück').trim() || 'Stück';
+  const parts = raw.split('/').map(s => s.trim()).filter(Boolean);
+  if (parts.length > 1) return n === 1 ? parts[0] : parts[1];
+  if (n === 1) return raw;
+  return /(e|ung)$/i.test(raw) ? raw + (/e$/i.test(raw) ? 'n' : 'en') : raw;
+}
+
+function invHasUnits(it) {
+  return !!(it && it.trackDiscreteUnits && Number(it.unitSize) > 0);
+}
+
+// „3 Flaschen (1,5 l)“ bei Gebinde-Artikeln, sonst wie bisher „1,5 l“
+function invFmtStock(it) {
+  const base = invFmtGrams(it.currentGrams, it.unit);
+  if (!invHasUnits(it)) return base;
+  const n = Math.round(((Number(it.currentGrams) || 0) / it.unitSize) * 10) / 10; // Anbruch als Dezimalwert
+  return `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${invUnitLabel(it, n)} (${base})`;
+}
+
+// Standardportion aus dem Artikelstamm für einen Namen: { size, unit, label } oder null
+function invDefaultServing(name) {
+  try {
+    if (typeof invEnabled !== 'function' || !invEnabled() || !name) return null;
+    const it = invFindMatch(name);
+    const size = it ? Number(it.defaultServingSize) : 0;
+    return size > 0 ? { size, unit: it.unit === 'ml' ? 'ml' : 'g', label: it.servingLabel || 'Portion', item: it } : null;
+  } catch (e) { return null; }
+}
+
+// Stammdaten-Feld setzen (leer / 0 = Feld entfernen)
+function invSetMaster(key, field, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  if (field === 'trackDiscreteUnits') {
+    if (value) it.trackDiscreteUnits = true; else delete it.trackDiscreteUnits;
+  } else if (field === 'servingLabel' || field === 'unitLabel') {
+    const t = String(value || '').trim().slice(0, 30);
+    if (t) it[field] = t; else delete it[field];
+  } else {
+    const n = Math.max(0, invNum(value, 0));
+    if (n > 0) it[field] = n; else delete it[field];
+  }
+  it.lastUpdated = new Date().toISOString();
+  saveState();
+  render();
+}
+
+// =====================================================================
+// Lebensmittelkategorien + grafische Bestandsübersicht
+// Kategorie liegt optional am Artikel (it.category); fehlt sie, wird sie aus dem Namen abgeleitet.
+// Die Namen entsprechen den Kategorien der Kassenbon-Auswertung (Gemini).
+// =====================================================================
+const INV_CATEGORIES = [
+  { id: 'Obst & Gemüse', color: '#34d399', icon: 'leaf', words: ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'koriander', 'basilikum'] },
+  { id: 'Milchprodukte', color: '#38bdf8', icon: 'milk', words: ['milch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'margarine', 'becel', 'frischkäse', 'ei ', 'eier', 'parmesan'] },
+  { id: 'Fleisch & Fisch', color: '#fb7185', icon: 'meat', words: ['fleisch', 'hähnchen', 'huhn', 'hack', 'wurst', 'schinken', 'salami', 'speck', 'rind', 'schwein', 'pute', 'steak', 'fisch', 'lachs', 'thunfisch', 'garnele', 'forelle', 'hering', 'tofu', 'tempeh', 'seitan'] },
+  { id: 'Backwaren', color: '#fbbf24', icon: 'bread', words: ['brot', 'brötchen', 'toast', 'wrap', 'croissant', 'bagel', 'baguette'] },
+  { id: 'Getränke', color: '#a78bfa', icon: 'cup', words: ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink', 'proteinshake'] },
+  { id: 'Tiefkühl', color: '#67e8f9', icon: 'snow', words: ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes'] },
+  { id: 'Vorrat', color: '#f97316', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet'] },
+  { id: 'Süßes & Snacks', color: '#f472b6', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel'] },
+  { id: 'Sonstiges', color: '#a1a1aa', icon: 'box', words: [] }
+];
+let invOverviewMetric = 'value'; // 'value' (Lagerwert in €) | 'qty' (Menge in g/ml)
+let invOverviewCat = '';         // aktuell aufgeklappte Kategorie
+
+function invCategoryById(id) {
+  return INV_CATEGORIES.find(c => c.id === id) || INV_CATEGORIES[INV_CATEGORIES.length - 1];
+}
+
+function invGuessCategory(name) {
+  const n = ' ' + String(name || '').toLowerCase() + ' ';
+  // Tiefkühl zuerst prüfen (z. B. „TK Pizza“), danach Reihenfolge der Liste
+  const order = [INV_CATEGORIES.find(c => c.id === 'Tiefkühl'), ...INV_CATEGORIES.filter(c => c.id !== 'Tiefkühl')];
+  for (const c of order) {
+    if (c.words.some(w => n.includes(w.endsWith(' ') ? ' ' + w : w))) return c.id;
+  }
+  return 'Sonstiges';
+}
+
+function invItemCategory(it) {
+  if (it && INV_CATEGORIES.some(c => c.id === it.category)) return it.category;
+  return invGuessCategory(it && it.name);
+}
+
+function invSetCategory(key, value) {
+  const it = state.inventory[key];
+  if (!it) return;
+  if (value && INV_CATEGORIES.some(c => c.id === value)) it.category = value; else delete it.category;
+  it.lastUpdated = new Date().toISOString();
+  saveState();
+  render();
+}
+
+// Gruppiert Bestände (> 0) nach Kategorie, absteigend nach gewählter Kennzahl
+function invCategoryGroups() {
+  invEnsureState();
+  const byValue = invOverviewMetric === 'value';
+  const map = {};
+  Object.values(state.inventory).forEach(it => {
+    const qty = Number(it.currentGrams) || 0;
+    if (qty <= 0) return;
+    const cat = invItemCategory(it);
+    const g = map[cat] || (map[cat] = { id: cat, total: 0, qty: 0, value: 0, items: [] });
+    const v = Number(it.totalValue) || 0;
+    g.qty += qty; g.value += v;
+    g.total += byValue ? v : qty;
+    g.items.push(it);
+  });
+  const groups = Object.values(map).filter(g => g.total > 0);
+  groups.forEach(g => g.items.sort((a, b) => (byValue ? (b.totalValue || 0) - (a.totalValue || 0) : b.currentGrams - a.currentGrams)));
+  return groups.sort((a, b) => b.total - a.total);
+}
+
+function invRenderOverview() {
+  const byValue = invOverviewMetric === 'value';
+  const groups = invCategoryGroups();
+  const metricBtn = (id, label) => `<button type="button" onclick="invOverviewMetric='${id}'; render()" class="px-2.5 py-1 rounded-lg text-[10px] font-semibold transition ${invOverviewMetric === id ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-white'}">${label}</button>`;
+  const head = `
+    <div class="flex items-center justify-between gap-2">
+      <h3 class="text-xs font-semibold text-white">Bestand nach Kategorie</h3>
+      <div class="flex gap-0.5 bg-zinc-900 border border-border rounded-xl p-0.5">${metricBtn('value', 'Wert')}${metricBtn('qty', 'Menge')}</div>
+    </div>`;
+  const grand = groups.reduce((s, g) => s + g.total, 0);
+  if (!groups.length) {
+    return `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${head}<p class="text-[11px] text-zinc-500 text-center py-3">${byValue && Object.values(state.inventory).some(it => it.currentGrams > 0) ? 'Keine bewerteten Artikel – wechsle auf „Menge“.' : 'Noch keine Bestände vorhanden.'}</p></div>`;
+  }
+  const fmt = v => byValue ? invEur(v) : invFmtGrams(v, 'g');
+  let off = 0;
+  const arcs = groups.map(g => {
+    const pct = (g.total / grand) * 100;
+    const c = invCategoryById(g.id);
+    const el = `<circle cx="21" cy="21" r="15.9155" fill="none" stroke="${c.color}" stroke-width="5" stroke-dasharray="${pct.toFixed(2)} ${(100 - pct).toFixed(2)}" stroke-dashoffset="${(25 - off).toFixed(2)}"/>`;
+    off += pct;
+    return el;
+  }).join('');
+  const nItems = groups.reduce((s, g) => s + g.items.length, 0);
+  const donut = `
+    <div class="relative w-28 h-28 shrink-0">
+      <svg viewBox="0 0 42 42" class="w-28 h-28 -rotate-90" role="img" aria-label="Bestand nach Kategorie"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800"/>${arcs}</svg>
+      <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+        <span class="text-[11px] font-bold text-white leading-tight">${fmt(grand)}</span>
+        <span class="text-[9px] text-zinc-500">${nItems} Artikel</span>
+      </div>
+    </div>`;
+  const legend = groups.slice(0, 5).map(g => {
+    const c = invCategoryById(g.id);
+    return `<div class="flex items-center justify-between gap-2 text-[11px]"><span class="inline-flex items-center gap-1.5 text-zinc-300 min-w-0"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span><span class="truncate">${invEsc(g.id)}</span></span><b class="text-white shrink-0">${Math.round((g.total / grand) * 100)} %</b></div>`;
+  }).join('') + (groups.length > 5 ? `<div class="text-[10px] text-zinc-600">+ ${groups.length - 5} weitere</div>` : '');
+  const max = groups[0].total || 1;
+  const rows = groups.map(g => {
+    const c = invCategoryById(g.id);
+    const open = invOverviewCat === g.id;
+    const w = Math.max(3, (g.total / max) * 100);
+    const chips = open ? `
+      <div class="px-3 pb-2.5 flex flex-wrap gap-1.5">${g.items.map(it => `
+        <button type="button" onclick="invOpenItem('${invEsc(it.foodId)}')" class="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[10px] text-zinc-300 hover:text-white transition">
+          <span class="truncate max-w-[9rem]">${invEsc(it.name)}</span><span class="text-zinc-500">${invFmtStock(it)}</span>
+        </button>`).join('')}</div>` : '';
+    return `
+      <div class="rounded-2xl bg-card border border-border overflow-hidden">
+        <button type="button" onclick="invOverviewCat = invOverviewCat === '${invEsc(g.id)}' ? '' : '${invEsc(g.id)}'; render()" class="w-full px-3 py-2.5 text-left" aria-expanded="${open}">
+          <span class="flex items-center gap-2">
+            <span class="w-7 h-7 shrink-0 rounded-lg flex items-center justify-center" style="background:${c.color}22;color:${c.color}">${uiIcon(c.icon, 'w-4 h-4')}</span>
+            <span class="min-w-0 flex-1">
+              <span class="flex items-baseline justify-between gap-2"><span class="text-xs font-medium text-white truncate">${invEsc(g.id)}</span><span class="text-[11px] font-bold text-white shrink-0">${fmt(g.total)}</span></span>
+              <span class="block text-[10px] text-zinc-500">${g.items.length} Artikel · ${byValue ? invFmtGrams(g.qty, 'g') : invEur(g.value)}</span>
+            </span>
+          </span>
+          <span class="block mt-1.5 h-1.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full" style="width:${w.toFixed(1)}%;background:${c.color}"></span></span>
+        </button>${chips}
+      </div>`;
+  }).join('');
+  return `
+    <div class="space-y-2.5">
+      <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
+        ${head}
+        <div class="flex items-center gap-4">${donut}<div class="flex-1 min-w-0 space-y-1">${legend}</div></div>
+      </div>
+      <div class="space-y-1.5">${rows}</div>
+    </div>`;
+}
+
 function invItemAvatar(it, cls) {
   const img = /^https:\/\/images\.openfoodfacts\.org\//.test(String(it.img || '')) ? it.img : '';
   return `<span class="relative ${cls} shrink-0 rounded-2xl bg-zinc-900 border border-border flex items-center justify-center text-zinc-400 overflow-hidden">
@@ -322,7 +511,7 @@ function invRenderItemPage() {
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-base font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${invFmtGrams(it.currentGrams, u)} auf Lager</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${invFmtStock(it)} auf Lager</div>
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
@@ -331,7 +520,7 @@ function invRenderItemPage() {
         ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
       </div>
       <div class="grid grid-cols-2 gap-2">
-        ${kpi('Bestand', invFmtGrams(it.currentGrams, u), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
+        ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
         ${kpi('Lagerwert', invEur(it.totalValue), `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit}`)}
         ${kpi('Verbrauch (30 Tage)', g30 > 0 ? invFmtGrams(g30, u) : '–', g30 > 0 ? invEur(v30) : 'keine Buchungen')}
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
@@ -372,6 +561,35 @@ function invRenderItemPage() {
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
           </label>
         </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Standardportion (${u})
+            <input type="text" inputmode="decimal" value="${it.defaultServingSize || ''}" placeholder="z. B. 80" onchange="invSetMaster('${key}', 'defaultServingSize', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Bezeichnung
+            <input type="text" value="${invEsc(it.servingLabel || '')}" placeholder="Portion, Scheibe …" onchange="invSetMaster('${key}', 'servingLabel', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-400">
+          <input type="checkbox" class="accent-emerald-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)"> Stückzahl mitführen (z. B. Flaschen, Dosen)
+        </label>
+        ${it.trackDiscreteUnits ? `
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Inhalt je Stück (${u})
+            <input type="text" inputmode="decimal" value="${it.unitSize || ''}" placeholder="z. B. 500" onchange="invSetMaster('${key}', 'unitSize', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Stück-Bezeichnung
+            <input type="text" value="${invEsc(it.unitLabel || '')}" placeholder="Flasche, Dose …" onchange="invSetMaster('${key}', 'unitLabel', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+        </div>` : ''}
+        <label class="block text-[10px] text-zinc-500">Kategorie
+          <select onchange="invSetCategory('${key}', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500">
+            ${INV_CATEGORIES.map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.id)}</option>`).join('')}
+          </select>
+        </label>
         <div class="grid grid-cols-2 gap-1.5">
           ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('alert', 'w-3.5 h-3.5')}Verderb buchen</button>` : ''}
           <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('cart', 'w-3.5 h-3.5')}Auf Einkaufsliste</button>

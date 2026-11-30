@@ -1069,6 +1069,7 @@ function invSaveDraft(force = false) {
   let booked = 0;
   let revalued = 0;
   const purchasedKeys = invPurchasedKeys();
+  const docCats = {};
   d.items.forEach(it => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const asFood = it.consumptionType === 'STOCK';
@@ -1087,6 +1088,7 @@ function invSaveDraft(force = false) {
       }
       docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
       purchasedKeys.add(key);
+      docCats[key] = it.category;
       const aliasKey = invNormalizeText(it.rawName);
       if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
       bookedKey = key;
@@ -1120,7 +1122,13 @@ function invSaveDraft(force = false) {
   });
   if (!grRes.ok) { showToast(`Einkauf nicht gespeichert: ${grRes.errors[0]}`); return; } // alles oder nichts: nichts gebucht
   const grDoc = grRes.doc;
-  docItems.forEach(di => { if (state.inventory[di.foodId]) state.inventory[di.foodId].valueEst = false; });
+  docItems.forEach(di => {
+    const inv = state.inventory[di.foodId];
+    if (!inv) return;
+    inv.valueEst = false;
+    // Bon-Kategorie nur übernehmen, wenn am Artikel noch keine gesetzt ist
+    if (!inv.category && typeof INV_CATEGORIES !== 'undefined' && INV_CATEGORIES.some(c => c.id === docCats[di.foodId])) inv.category = docCats[di.foodId];
+  });
   // Ein zweiter Beleg (DIRECT_CONSUMPTION) für Direktverzehr: Verbrauchswert ohne Bestandsänderung, gleiche referenceId
   const dcRes = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
@@ -1274,6 +1282,7 @@ function invRenderStock() {
   const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
     <div class="space-y-2.5">
+      ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
       <div class="flex items-center gap-2">
         <div class="relative flex-1 min-w-0">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
@@ -1329,7 +1338,7 @@ function invStockRowsHtml() {
         <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
         <span class="min-w-0 flex-1">
           <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[10px] text-zinc-500">${invFmtGrams(it.currentGrams, it.unit)} · ${val}</span>
+          <span class="block text-[10px] text-zinc-500">${invFmtStock(it)} · ${val}</span>
           ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
         <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
@@ -1559,6 +1568,7 @@ function invOpenStockAddForm(prefill) {
           class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
         <div id="invSsResults" class="flex flex-wrap gap-1.5"></div>
         <div id="invSsMatch" class="text-[10px] text-zinc-500"></div>
+        <div id="invSsUnits"></div>
       </div>
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Menge
@@ -2114,12 +2124,36 @@ function invSsPreview() {
       ? `Lager-Treffer: <span class="text-emerald-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
       : (r.name ? 'Neuer Lagerartikel' : '');
   }
+  const uEl = document.getElementById('invSsUnits');
+  if (uEl) {
+    uEl.innerHTML = invHasUnits(match) ? `
+      <div class="flex items-center gap-2 mt-1">
+        <span class="text-[10px] text-zinc-500">${invEsc(invUnitLabel(match, 2))}:</span>
+        <button type="button" onclick="invSsStepUnits(-1)" class="w-8 h-8 rounded-lg bg-zinc-900 border border-border text-white">−</button>
+        <b class="text-sm text-white min-w-[2rem] text-center">${r.grams > 0 ? Math.round((r.grams / match.unitSize) * 10) / 10 : 0}</b>
+        <button type="button" onclick="invSsStepUnits(1)" class="w-8 h-8 rounded-lg bg-zinc-900 border border-border text-white">+</button>
+        <span class="text-[10px] text-zinc-500">à ${invFmtGrams(match.unitSize, match.unit)}</span>
+      </div>` : '';
+  }
   if (!el) return;
   if (r.grams <= 0) { el.textContent = ''; return; }
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
   const hint = r.price !== null ? '' : (avg > 0 ? ' (zum bisherigen Ø-Preis)' : ' (ohne Preis – Bewertung folgt beim nächsten Bon)');
   el.textContent = `Zugang: ${invFmtGrams(r.grams, r.unit)} · Wert ${invEur(value)}${hint}`;
+}
+
+// Stück-Stepper: rechnet Stückzahl * Inhalt in die Basiseinheit um und trägt sie in Menge/Einheit ein
+function invSsStepUnits(dir) {
+  const r = invSsRead();
+  const m = r.name ? invFindMatch(r.name) : null;
+  if (!invHasUnits(m)) return;
+  const count = Math.max(0, Math.round(r.grams / m.unitSize) + dir);
+  const amt = document.getElementById('invSsAmount');
+  const unit = document.getElementById('invSsUnit');
+  if (unit) unit.value = m.unit === 'ml' ? 'ml' : 'g';
+  if (amt) amt.value = count > 0 ? String(count * m.unitSize) : '';
+  invSsPreview();
 }
 
 function invSsOnName() {

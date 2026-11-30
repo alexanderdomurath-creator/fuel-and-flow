@@ -3226,6 +3226,9 @@ function applyFoodSuggestion(mode, term) {
 }
 
 function suggestDefaultGrams(foodName) {
+  // Standardportion aus dem Artikelstamm (Lager) hat Vorrang vor der Schlagwort-Schätzung
+  const stockDef = typeof invDefaultServing === 'function' ? invDefaultServing(foodName) : null;
+  if (stockDef) return Math.round(stockDef.size);
   const n = String(foodName || '').toLowerCase();
   // Körniger Frischkäse / Hüttenkäse / Cottage Cheese (1 Becher = 200 g) vor normalem Frischkäse prüfen
   if (/(körnige[rn]?\s+frischkäse|hüttenkäse|cottage cheese)/.test(n)) {
@@ -14701,7 +14704,9 @@ function renderScannedFoodPanel() {
   const presets = Array.isArray(currentScannedFood.presets) && currentScannedFood.presets.length
     ? currentScannedFood.presets
     : (isMl ? [200, 250, 330, 500, 1000] : [50, 100, 150, 250, 500]);
-  const defAmt = currentScannedFood.defaultAmount || currentScannedFood.servingGrams || (isMl ? 330 : 100);
+  const stockDef = typeof invDefaultServing === 'function' ? invDefaultServing(currentScannedFood.name) : null;
+  const stockDefOk = stockDef && stockDef.unit === currentScannedFood.unit;
+  const defAmt = (stockDefOk ? stockDef.size : 0) || currentScannedFood.defaultAmount || currentScannedFood.servingGrams || (isMl ? 330 : 100);
 
   let btnsHtml = presets.map(amt => {
     const label = formatScannedAmountLabel(amt, currentScannedFood.unit);
@@ -14717,6 +14722,14 @@ function renderScannedFoodPanel() {
     btnsHtml = `<button type="button" onclick="setScannedGrams(${sg})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs text-sky-300 font-semibold transition">1 ${isMl ? 'Gebinde' : 'Portion'} (${sgLabel})</button>` + btnsHtml;
   }
 
+  // Artikelstamm: Standardportion und Stückzahl-Schnellwahl (z. B. 1/2/3 Flaschen)
+  if (stockDefOk && !presets.includes(stockDef.size)) {
+    btnsHtml = `<button type="button" onclick="setScannedGrams(${stockDef.size})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs text-sky-300 font-semibold transition">1 ${escapeHtmlAttr(stockDef.label)} (${formatScannedAmountLabel(stockDef.size, currentScannedFood.unit)})</button>` + btnsHtml;
+  }
+  const stockIt = typeof invFindMatch === 'function' && typeof invEnabled === 'function' && invEnabled() ? invFindMatch(currentScannedFood.name) : null;
+  if (typeof invHasUnits === 'function' && invHasUnits(stockIt) && stockIt.unit === currentScannedFood.unit) {
+    btnsHtml = [1, 2, 3, 6].map(n => `<button type="button" onclick="setScannedGrams(${n * stockIt.unitSize})" class="px-3 py-1.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-xs text-violet-300 font-semibold transition">${n} ${escapeHtmlAttr(invUnitLabel(stockIt, n))}</button>`).join('') + btnsHtml;
+  }
   const quickBox = document.getElementById('portionQuickButtons');
   if (quickBox) quickBox.innerHTML = btnsHtml;
   const amtInp = document.getElementById('scannedGramsInput');
