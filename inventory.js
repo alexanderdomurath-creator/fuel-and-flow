@@ -534,14 +534,18 @@ const INV_RECEIPT_SCHEMA = {
         properties: {
           rawName: { type: 'string' },
           normalizedName: { type: 'string' },
-          isFood: { type: 'boolean' },
+          consumptionType: { type: 'string', enum: ['STOCK', 'DIRECT_FOOD', 'NON_FOOD'] },
           quantity: { type: 'number' },
           unit: { type: 'string', enum: ['g', 'ml'] },
           packSizeGrams: { type: 'number' },
           totalPrice: { type: 'number' },
-          category: { type: 'string' }
+          category: { type: 'string' },
+          estKcal: { type: 'number' },
+          estProtein: { type: 'number' },
+          estCarbs: { type: 'number' },
+          estFat: { type: 'number' }
         },
-        required: ['rawName', 'normalizedName', 'isFood', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
+        required: ['rawName', 'normalizedName', 'consumptionType', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
       }
     }
   },
@@ -556,11 +560,12 @@ Regeln:
 - items: jede Artikelposition einzeln.
   - rawName: Text exakt wie auf dem Bon.
   - normalizedName: lesbarer deutscher Produktname ohne Marke und ohne Mengenangabe (z. B. "JA! HAFERFL. ZART 500G" -> "Haferflocken").
-  - isFood: true nur für Lebensmittel und Getränke; false für Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.
+  - consumptionType: "STOCK" für Vorratsware, die zu Hause gelagert wird (Haferflocken, Öl, TK-Beeren, Eier, Packungen); "DIRECT_FOOD" für Direktverzehr bzw. To-go-Artikel, die sofort verzehrt werden (Kaffee, belegte Brötchen, Einzelriegel, Bäcker-/Bistro-/Mensa-Artikel, einzelne Snacks); "NON_FOOD" für alles Nicht-Essbare und Sonstiges (Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.).
   - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
   - unit: "g" für feste Ware, "ml" für Flüssigkeiten.
   - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
   - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
+  - estKcal, estProtein, estCarbs, estFat: nur bei DIRECT_FOOD geschätzte Nährwerte für die GESAMTE Position (kcal; Protein, Kohlenhydrate, Fett in g). Sonst weglassen.
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 
@@ -680,6 +685,51 @@ function invSaveApiKey() {
 // ---------- Einspruch gegen KI-Ergebnisse ----------
 const INV_ITEM_SCHEMA = INV_RECEIPT_SCHEMA.properties.items.items;
 
+// ---------- 3-Wege-Klassifizierung je Bon-Position ----------
+const INV_CONS_TYPES = ['STOCK', 'DIRECT_FOOD', 'NON_FOOD'];
+const INV_CONS_LABELS = { STOCK: 'Lager', DIRECT_FOOD: 'Direkt', NON_FOOD: 'Sonst.' };
+
+function invConsType(raw) {
+  const t = String(raw && raw.consumptionType || '').toUpperCase();
+  if (INV_CONS_TYPES.includes(t)) return t;
+  return raw && raw.isFood === false ? 'NON_FOOD' : 'STOCK'; // ältere Stände / Modelle ohne das Feld
+}
+
+// Bäcker-/Café-Bons: Direktverzehr wird standardmäßig ins heutige Daily Log übernommen
+function invIsEatOutStore(store) {
+  return /b[äa]e?ck|caf[eé]|coffee|kaffee|bistro|mensa|imbiss|snack|kantine|starbucks|subway|konditor|to go/i.test(String(store || ''));
+}
+
+// Split-Summen: stockFood + directFood + nonFood === totalAmount (Rest/Rundung/nicht erkannte Zeilen landen in nonFood)
+function invSplitTotals(items, totalAmount) {
+  let stock = 0, direct = 0, non = 0;
+  (items || []).forEach(it => {
+    const v = Number(it.totalPrice) || 0;
+    if (it.consumptionType === 'STOCK') stock += v;
+    else if (it.consumptionType === 'DIRECT_FOOD') direct += v;
+    else non += v;
+  });
+  stock = invRound(stock, 2); direct = invRound(direct, 2); non = invRound(non, 2);
+  let total = invRound(Number(totalAmount) || 0, 2);
+  let adjustment = 0;
+  if (total > 0) {
+    const nonFood = invRound(total - stock - direct, 2);
+    adjustment = invRound(nonFood - non, 2);
+    non = nonFood;
+  } else {
+    total = invRound(stock + direct + non, 2);
+  }
+  return { stockFood: stock, directFood: direct, nonFood: non, totalAmount: total, ...(Math.abs(adjustment) >= 0.005 ? { adjustment } : {}) };
+}
+
+// Split eines (ggf. älteren) archivierten Bons
+function invPurchaseSplit(p) {
+  if (p.splitTotals) return p.splitTotals;
+  const food = invRound(Number(p.foodAmount) || 0, 2);
+  const total = invRound(Number(p.totalAmount) || 0, 2);
+  return { stockFood: food, directFood: 0, nonFood: invRound(total - food, 2), totalAmount: total };
+}
+
 function invDisputeToggle(i) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
@@ -690,8 +740,8 @@ function invDisputeToggle(i) {
 function invDisputeReject(i) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
-  it.isFood = false;
-  it.include = false;
+  it.consumptionType = 'NON_FOOD';
+  it.logToDaily = false;
   it.disputeOpen = false;
   invRenderReview();
   if (typeof showToast === 'function') showToast('Position abgelehnt – wird nicht übernommen.');
@@ -708,16 +758,20 @@ async function invDisputeReevaluate(i) {
   it.disputeBusy = true;
   invRenderReview();
   try {
-    const prompt = `Du korrigierst EINE Position eines deutschen Kassenbons anhand eines Nutzerhinweises. Gib genau diese eine Position als JSON-Objekt zurück (Felder: rawName, normalizedName, isFood, quantity, unit g/ml, packSizeGrams = Inhalt EINER Einheit in g bzw. ml, totalPrice = Gesamtpreis der Position in Euro, category). Erfinde nichts.\n`
-      + `Bisherige Auswertung: ${JSON.stringify({ rawName: it.rawName, normalizedName: it.name, isFood: it.isFood, quantity: it.quantity, unit: it.unit, packSizeGrams: it.packSizeGrams, totalPrice: it.totalPrice, category: it.category })}\n`
+    const prompt = `Du korrigierst EINE Position eines deutschen Kassenbons anhand eines Nutzerhinweises. Gib genau diese eine Position als JSON-Objekt zurück (Felder: rawName, normalizedName, consumptionType (STOCK = Vorrat, DIRECT_FOOD = Direktverzehr/To-go, NON_FOOD = Nicht-Lebensmittel/Pfand), quantity, unit g/ml, packSizeGrams = Inhalt EINER Einheit in g bzw. ml, totalPrice = Gesamtpreis der Position in Euro, category; bei DIRECT_FOOD zusätzlich geschätzte Nährwerte der ganzen Position: estKcal, estProtein, estCarbs, estFat). Erfinde nichts.\n`
+      + `Bisherige Auswertung: ${JSON.stringify({ rawName: it.rawName, normalizedName: it.name, consumptionType: it.consumptionType, quantity: it.quantity, unit: it.unit, packSizeGrams: it.packSizeGrams, totalPrice: it.totalPrice, category: it.category })}\n`
       + `Hinweis des Nutzers (hat Vorrang): ${hint}`;
     const fixed = await invCallGemini(apiKey, [{ text: prompt }], INV_ITEM_SCHEMA, null);
     const name = String(fixed.normalizedName || it.name).trim() || it.name;
     const m = invFindMatch(name);
     Object.assign(it, {
       name: m ? m.name : name,
-      isFood: fixed.isFood !== false,
-      include: fixed.isFood !== false,
+      consumptionType: invConsType(fixed),
+      logToDaily: invConsType(fixed) === 'DIRECT_FOOD' ? (it.logToDaily !== undefined ? !!it.logToDaily : invIsEatOutStore(invDraft && invDraft.store)) : false,
+      estKcal: Math.max(0, invNum(fixed.estKcal, 0)),
+      estProtein: Math.max(0, invNum(fixed.estProtein, 0)),
+      estCarbs: Math.max(0, invNum(fixed.estCarbs, 0)),
+      estFat: Math.max(0, invNum(fixed.estFat, 0)),
       quantity: Math.max(0, invNum(fixed.quantity, it.quantity)) || 1,
       unit: fixed.unit === 'ml' ? 'ml' : 'g',
       packSizeGrams: Math.max(0, invNum(fixed.packSizeGrams, it.packSizeGrams)),
@@ -817,11 +871,16 @@ function invBuildDraft(data) {
     const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
     if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
+    const consumptionType = invConsType(raw);
     return {
       rawName,
       name: match ? match.name : name,
-      isFood: raw.isFood !== false,
-      include: raw.isFood !== false,
+      consumptionType,
+      logToDaily: consumptionType === 'DIRECT_FOOD' && invIsEatOutStore(data.store),
+      estKcal: Math.max(0, invNum(raw.estKcal, 0)),
+      estProtein: Math.max(0, invNum(raw.estProtein, 0)),
+      estCarbs: Math.max(0, invNum(raw.estCarbs, 0)),
+      estFat: Math.max(0, invNum(raw.estFat, 0)),
       quantity: qty,
       unit: raw.unit === 'ml' ? 'ml' : (match && match.unit === 'ml' ? 'ml' : 'g'),
       packSizeGrams: pack,
@@ -840,27 +899,27 @@ function invBuildDraft(data) {
   };
 }
 
-function invDraftFoodSum() {
-  return invDraft.items.reduce((s, it) => s + (it.isFood && it.include ? Number(it.totalPrice) || 0 : 0), 0);
+function invDraftSplit() {
+  return invSplitTotals(invDraft.items, invDraft.totalAmount);
 }
 
 function invRenderReview() {
   if (!invDraft) return;
   const rows = invDraft.items.map((it, i) => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
-    const warn = it.isFood && it.include && grams <= 0;
+    const type = it.consumptionType;
+    const warn = type === 'STOCK' && grams <= 0;
+    const seg = INV_CONS_TYPES.map(t => `<button type="button" onclick="invDraftSet(${i}, 'consumptionType', '${t}')" aria-pressed="${type === t}"
+        class="flex-1 px-1.5 py-1 text-[10px] font-semibold transition ${type === t ? (t === 'STOCK' ? 'bg-emerald-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
     return `
-      <div class="rounded-2xl border ${it.isFood && it.include ? 'bg-zinc-900/90 border-border' : 'bg-zinc-950/60 border-zinc-800 opacity-80'} p-2.5 space-y-2">
+      <div class="rounded-2xl border ${type === 'STOCK' ? 'bg-zinc-900/90 border-border' : type === 'DIRECT_FOOD' ? 'bg-zinc-900/90 border-orange-500/30' : 'bg-zinc-950/60 border-zinc-800 opacity-80'} p-2.5 space-y-2">
         <div class="flex items-start gap-2">
-          <input type="checkbox" ${it.include ? 'checked' : ''} onchange="invDraftSet(${i}, 'include', this.checked)" class="mt-1 accent-emerald-500 shrink-0" title="Position übernehmen">
           <div class="min-w-0 flex-1">
             <input type="text" value="${invEsc(it.name)}" onchange="invDraftSet(${i}, 'name', this.value)"
               class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
             <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-emerald-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}</div>
           </div>
-          <label class="flex items-center gap-1 text-[10px] text-zinc-400 shrink-0" title="Lebensmittel (in Bestand buchen)">
-            <input type="checkbox" ${it.isFood ? 'checked' : ''} onchange="invDraftSet(${i}, 'isFood', this.checked)" class="accent-emerald-500"> Food
-          </label>
+          <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
@@ -877,7 +936,14 @@ function invRenderReview() {
           </label>
         </div>
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
-        ${(() => { const ex = it.include && it.isFood ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
+        ${type === 'DIRECT_FOOD' ? `
+          <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>
+          ${it.logToDaily ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
+            <label class="text-[10px] text-zinc-500">${l}
+              <input type="text" inputmode="decimal" value="${Math.round((Number(it[f]) || 0) * 10) / 10}" onchange="invDraftSet(${i}, '${f}', this.value)"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-400" />
+            </label>`).join('')}</div>` : ''}` : ''}
+        ${(() => { const ex = type === 'STOCK' ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
         <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="inline-flex items-center gap-1 text-[10px] ${it.disputeOpen ? 'text-amber-300' : 'text-zinc-500 hover:text-amber-300'}">${uiIcon('flag', 'w-3 h-3')} Einspruch</button></div>
         ${it.disputeOpen ? `
           <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2 space-y-1.5">
@@ -897,7 +963,7 @@ function invRenderReview() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Bon prüfen</h3>
-          <p class="text-[11px] text-zinc-400">Nicht-Lebensmittel sind abgewählt. Werte können vor dem Buchen korrigiert werden.</p>
+          <p class="text-[11px] text-zinc-400">Jede Position ist Lager (Vorrat), Direkt (sofort verzehrt) oder Sonstiges. Werte können vor dem Buchen korrigiert werden.</p>
         </div>
         <button type="button" onclick="invDraft = null; closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -937,18 +1003,24 @@ function invRenderReview() {
 function invUpdateDraftSum() {
   const el = document.getElementById('invDraftSum');
   if (!el || !invDraft) return;
-  const food = invDraftFoodSum();
+  const sp = invDraftSplit();
   const itemsSum = invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0);
   const diff = Math.abs(itemsSum - invDraft.totalAmount);
-  el.innerHTML = `Lebensmittel: <b class="text-emerald-400">${invEur(food)}</b> · Positionen gesamt: ${invEur(itemsSum)}${diff > 0.05 && invDraft.totalAmount > 0 ? ` · <span class="text-amber-400">weicht ${invEur(diff)} von der Bon-Summe ab</span>` : ''}`;
+  el.innerHTML = `Lager: <b class="text-emerald-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
 }
 
 function invDraftSet(i, field, value) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
-  if (field === 'include' || field === 'isFood') {
-    it[field] = !!value;
-    if (field === 'isFood') it.include = !!value;
+  if (field === 'consumptionType') {
+    if (!INV_CONS_TYPES.includes(value)) return;
+    it.consumptionType = value;
+    it.logToDaily = value === 'DIRECT_FOOD' ? (it.logToDaily === undefined ? invIsEatOutStore(invDraft.store) : !!it.logToDaily) : false;
+    invRenderReview();
+    return;
+  }
+  if (field === 'logToDaily') {
+    it.logToDaily = !!value;
     invRenderReview();
     return;
   }
@@ -988,13 +1060,20 @@ function invSaveDraft(force = false) {
 
   const items = [];
   const docItems = [];
+  const directItems = [];
+  const logItems = [];
   let booked = 0;
   let revalued = 0;
   const purchasedKeys = invPurchasedKeys();
   d.items.forEach(it => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
-    const asFood = it.isFood && it.include;
+    const asFood = it.consumptionType === 'STOCK';
+    const asDirect = it.consumptionType === 'DIRECT_FOOD';
     let bookedKey = '';
+    if (asDirect && Number(it.totalPrice) > 0) {
+      directItems.push({ foodId: invSlug(it.name), foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
+    }
+    if (asDirect && it.logToDaily) logItems.push(it);
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
       const prev = state.inventory[key];
@@ -1012,7 +1091,10 @@ function invSaveDraft(force = false) {
     items.push({
       rawName: it.rawName,
       name: it.name,
+      normalizedName: it.name,
+      consumptionType: it.consumptionType,
       isFood: asFood,
+      ...(asDirect ? { logToDailyToday: !!it.logToDaily } : {}),
       quantity: it.quantity,
       unit: it.unit,
       packSizeGrams: it.packSizeGrams,
@@ -1033,14 +1115,42 @@ function invSaveDraft(force = false) {
     save: false
   });
   docItems.forEach(di => { if (state.inventory[di.foodId]) state.inventory[di.foodId].valueEst = false; });
+  // Ein zweiter Beleg (DIRECT_CONSUMPTION) für Direktverzehr: Verbrauchswert ohne Bestandsänderung, gleiche referenceId
+  const dcDoc = postMaterialDocument({
+    movementType: 'DIRECT_CONSUMPTION',
+    postingDate: d.date,
+    referenceId: purId,
+    referenceLabel: `Direktverzehr: ${d.store || 'Kassenbon'} ${d.date}`,
+    items: directItems,
+    save: false
+  });
 
+  // Direktverzehr optional ins heutige Daily Log (nur Kalorien-/Makrobilanz, keine Bestandsbuchung)
+  if (logItems.length && typeof ensureDayLog === 'function') {
+    const log = ensureDayLog(getTodayStr());
+    logItems.forEach((it, n) => {
+      log.entries.push({
+        id: 'ent_' + Date.now() + '_' + n,
+        name: it.name,
+        kcal: Math.round(Number(it.estKcal) || 0),
+        p: Math.round((Number(it.estProtein) || 0) * 10) / 10,
+        c: Math.round((Number(it.estCarbs) || 0) * 10) / 10,
+        f: Math.round((Number(it.estFat) || 0) * 10) / 10,
+        purchaseId: purId
+      });
+    });
+  }
+
+  const split = invSplitTotals(items, d.totalAmount);
   state.purchases.push({
     id: purId,
     ...(grDoc ? { docId: grDoc.docId } : {}),
+    materialDocIds: [grDoc, dcDoc].filter(Boolean).map(x => x.docId),
     date: d.date,
     store: d.store,
-    totalAmount: d.totalAmount,
-    foodAmount: invRound(invDraftFoodSum(), 2),
+    totalAmount: split.totalAmount,
+    foodAmount: invRound(split.stockFood + split.directFood, 2),
+    splitTotals: split,
     items,
     createdAt: new Date().toISOString()
   });
@@ -1048,7 +1158,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}`);
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
 }
@@ -1059,14 +1169,15 @@ function invDeletePurchase(id) {
   showConfirmDialog({
     title: 'Einkauf löschen?',
     message: `${p.store} · ${p.date} · ${invEur(p.totalAmount)}`,
-    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen.',
+    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen, Direktverzehr wird storniert und daraus erzeugte Daily-Log-Einträge werden entfernt.',
     confirmLabel: 'Löschen',
     danger: true,
     onConfirm: () => {
-      const grDoc = p.docId ? invDocFind(p.docId) : null;
-      if (grDoc) {
-        // Beleg-Pfad: Storno-Beleg (nur, falls nicht schon manuell storniert)
-        if (!grDoc.isReversed) invReverseDocument(grDoc.docId, { save: false, label: `Storno ${grDoc.docId}: Bon gelöscht (${p.store || ''} ${p.date})` });
+      const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
+      const docs = docIds.map(invDocFind).filter(Boolean);
+      if (docs.length) {
+        // Beleg-Pfad: Storno-Belege (nur, falls nicht schon manuell storniert)
+        docs.forEach(dc => { if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Bon gelöscht (${p.store || ''} ${p.date})` }); });
       } else {
         (p.items || []).forEach(it => {
           if (it.invKey && it.grams) invRemoveStock(it.invKey, it.grams, Number(it.totalPrice) || 0);
@@ -1074,6 +1185,12 @@ function invDeletePurchase(id) {
           if (inv) inv.avgPricePer100g = inv.currentGrams > 0 ? invRound((inv.totalValue / inv.currentGrams) * 100, 4) : inv.avgPricePer100g;
         });
       }
+      Object.keys(state.logs || {}).forEach(dk => {
+        const lg = state.logs[dk];
+        if (!lg || !Array.isArray(lg.entries)) return;
+        lg.entries.filter(e => e && e.purchaseId === id).forEach(e => markDeletedId(e.id));
+        lg.entries = lg.entries.filter(e => !(e && e.purchaseId === id));
+      });
       state.purchases = state.purchases.filter(x => x.id !== id);
       markDeletedId(id);
       saveState();
@@ -1084,6 +1201,15 @@ function invDeletePurchase(id) {
 }
 
 // ---------- Lager-/Einkaufs-View ----------
+function invDocSumAbs(doc) {
+  return (doc.items || []).reduce((s, l) => s + (Number(l.totalValue) || 0), 0);
+}
+
+// Nicht stornierte Direktverzehr-Belege eines Monats (YYYY-MM)
+function invDirectMonthDocs(month) {
+  return (state.materialDocuments || []).filter(d => d.movementType === 'DIRECT_CONSUMPTION' && !d.isReversed && invMonthKey(d.postingDate) === month);
+}
+
 function invComputeKpis() {
   invEnsureState();
   const month = invMonthKey(getTodayStr());
@@ -1103,10 +1229,23 @@ function invComputeKpis() {
       days.add(dk);
     });
   });
+  // Direktverzehr (DIRECT_CONSUMPTION): Verbrauchswert ohne Bestandsabgang
+  const consumedStock = consumed;
+  let consumedDirect = 0;
+  invDirectMonthDocs(month).forEach(dc => {
+    const v = invDocSumAbs(dc);
+    if (v <= 0) return;
+    consumedDirect += v;
+    kcalBooked += (dc.items || []).reduce((s, l) => s + (Number(l.kcal) || 0), 0);
+    days.add(dc.postingDate);
+  });
+  consumed = consumedStock + consumedDirect;
   return {
     stockValue,
     spent,
     consumed,
+    consumedStock,
+    consumedDirect,
     perDay: days.size ? consumed / days.size : 0,
     per1000kcal: kcalBooked > 0 ? (consumed / kcalBooked) * 1000 : 0
   };
@@ -1277,10 +1416,10 @@ function invArchiveRowsHtml() {
   return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
     const [y, m, d] = String(p.date).split('-');
     const rows = (p.items || []).map(it => `
-      <div class="flex items-start justify-between gap-2 py-1 border-t border-zinc-800 text-[11px] ${it.isFood ? 'text-zinc-200' : 'text-zinc-500'}">
+      <div class="flex items-start justify-between gap-2 py-1 border-t border-zinc-800 text-[11px] ${it.isFood || it.consumptionType === 'DIRECT_FOOD' ? 'text-zinc-200' : 'text-zinc-500'}">
         <div class="min-w-0">
           <div class="truncate">${invEsc(it.name || it.rawName)}</div>
-          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.isFood ? '' : ' · kein Lebensmittel'}</div>
+          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ' · <span class="text-orange-300">Direktverzehr</span>' : it.isFood ? '' : ' · kein Lebensmittel'}</div>
         </div>
         <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>
       </div>`).join('');
@@ -1294,9 +1433,12 @@ function invArchiveRowsHtml() {
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
+          ${(() => { const sp = invPurchaseSplit(p); return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid grid-cols-4 gap-1 text-center">
+            ${[['Lager', sp.stockFood, 'text-emerald-400'], ['Direkt', sp.directFood, 'text-orange-300'], ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']].map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
+          </div>`; })()}
           <div class="mt-2 flex items-center justify-between gap-2">
             <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
-            ${p.docId ? `<button type="button" onclick="invDocGoto('${invEsc(p.docId)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(p.docId)}${(invDocFind(p.docId) || {}).isReversed ? ' (storniert)' : ''}</button>` : ''}
+            <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${(invDocFind(id) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
           </div>
         </div>
       </details>`;
@@ -1315,6 +1457,8 @@ function invRenderStats() {
   const spent = {};
   const used = {};
   months.forEach(m => { spent[m] = 0; used[m] = 0; });
+  const direct = {};
+  months.forEach(m => { direct[m] = invDirectMonthDocs(m).reduce((s, dc) => s + invDocSumAbs(dc), 0); used[m] += direct[m]; });
   state.purchases.forEach(p => { const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(p.foodAmount) || 0; });
   const drivers = {};
   const curMonth = months[months.length - 1];
@@ -1340,7 +1484,7 @@ function invRenderStats() {
   const top = Object.entries(drivers).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const topHtml = top.length
     ? top.map(([key, v]) => `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-zinc-200">${invEsc((state.inventory[key] && state.inventory[key].name) || key)}</span><span class="font-semibold text-white shrink-0">${invEur(v)}</span></div>`).join('')
-    : '<p class="text-[11px] text-zinc-500">In diesem Monat noch kein gebuchter Verbrauch.</p>';
+    : (direct[curMonth] > 0 ? '' : '<p class="text-[11px] text-zinc-500">In diesem Monat noch kein gebuchter Verbrauch.</p>');
   return `
     <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
@@ -1350,6 +1494,7 @@ function invRenderStats() {
       </div>
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3">
         <div class="text-xs font-semibold text-white mb-1">Top-Kostentreiber (aktueller Monat)</div>
+        ${direct[curMonth] > 0 ? `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-orange-300">Unterwegs / Direktverzehr</span><span class="font-semibold text-white shrink-0">${invEur(direct[curMonth])}</span></div>` : ''}
         ${topHtml}
       </div>
     </div>`;

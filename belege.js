@@ -10,6 +10,7 @@ const INV_DOC_TYPES = {
   GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' },
   GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
   INV_ADJUSTMENT: { badge: '± Inventur', short: 'INV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
+  DIRECT_CONSUMPTION: { badge: '→ Direktverzehr', short: 'DV', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
   REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
 };
 
@@ -45,7 +46,9 @@ function invDocNextId(dateStr) {
 //  - GR_PURCHASE:   quantityGrams > 0, totalValue = Bon-Preis → gleitender Durchschnittspreis
 //  - GI_CONSUMPTION: quantityGrams < 0 → bewertet zum aktuellen Ø-Preis (nie mehr als Bestand)
 //  - INV_ADJUSTMENT: ± Differenz; Zugang mit totalValue → Ø-Preis neu, sonst zum Ø-Preis
-//  - REVERSAL:      exakte Gegenbuchung (quantityGrams/totalValue bereits negiert)
+//  - DIRECT_CONSUMPTION: Direktkontierung auf Verbrauch (Bäcker, Coffee to go …): totalValue > 0, quantityGrams nur
+//                    informativ; der Lagerbestand bleibt unberührt (Zeile trägt noStock: true, stockAfterGrams null)
+//  - REVERSAL:      exakte Gegenbuchung (quantityGrams/totalValue bereits negiert; noStock-Zeilen bleiben bestandsneutral)
 // opts: reversedDocId, save (Standard true), onLine(srcItem, line|null) je Eingabeposition
 // Rückgabe: fertiger Beleg oder null (Modul aus / nichts gebucht).
 // ---------------------------------------------------------------------
@@ -59,6 +62,26 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
   items.forEach(src => {
     const key = String(src && src.foodId || '');
     const q = Number(src && src.quantityGrams) || 0;
+    // Direktkontierung: reine Wertbuchung ohne Bestandsänderung (auch im Storno eines solchen Belegs)
+    if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
+      const v = movementType === 'REVERSAL' ? Number(src.totalValue) || 0 : Math.max(0, Number(src.totalValue) || 0);
+      if (!key || !v) { if (onLine) onLine(src, null); return; }
+      const line = {
+        line: lines.length + 1,
+        foodId: key,
+        foodName: String(src.foodName || key),
+        unit: src.unit === 'ml' ? 'ml' : 'g',
+        quantityGrams: invRound(q, 1),
+        unitPricePer100g: Math.abs(q) > 0 ? invRound((Math.abs(v) / Math.abs(q)) * 100, 4) : 0,
+        totalValue: invRound(v, 4),
+        stockAfterGrams: null,
+        noStock: true,
+        ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {})
+      };
+      lines.push(line);
+      if (onLine) onLine(src, line);
+      return;
+    }
     if (!key || !q) { if (onLine) onLine(src, null); return; }
     let it = state.inventory[key];
     const explicit = src.totalValue !== undefined && src.totalValue !== null && Number.isFinite(Number(src.totalValue));
@@ -143,7 +166,8 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
     save: false,
     items: orig.items.map(l => ({
       foodId: l.foodId, foodName: l.foodName, unit: l.unit,
-      quantityGrams: -l.quantityGrams, totalValue: -l.totalValue, unitPricePer100g: l.unitPricePer100g
+      quantityGrams: -l.quantityGrams, totalValue: -l.totalValue, unitPricePer100g: l.unitPricePer100g,
+      ...(l.noStock ? { noStock: true } : {})
     }))
   });
   orig.isReversed = true;
@@ -233,7 +257,7 @@ function invDocRefresh(withChips) {
 
 function invDocMatches(d) {
   if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE') return false;
-  if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION') return false;
+  if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION' && d.movementType !== 'DIRECT_CONSUMPTION') return false;
   if (invDocFilter === 'adj' && d.movementType !== 'INV_ADJUSTMENT' && d.movementType !== 'REVERSAL') return false;
   const q = invNormalizeText(invDocQ);
   if (!q) return true;
@@ -255,10 +279,10 @@ function invDocRowsHtml() {
       <div class="grid grid-cols-[1fr_auto] gap-x-2 py-1.5 border-t border-zinc-800 text-[11px]">
         <div class="min-w-0">
           <div class="text-zinc-200 truncate">${l.line}. ${invEsc(l.foodName)}</div>
-          <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · Bestand danach ${invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+          <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
-          <div class="text-zinc-200 font-semibold">${invSignedGrams(l.quantityGrams, l.unit)}</div>
+          <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? invSignedGrams(l.quantityGrams, l.unit) : '–'}</div>
           <div class="text-[10px] text-zinc-500">${invSignedEur(l.totalValue)}</div>
         </div>
       </div>`).join('');
@@ -276,7 +300,7 @@ function invDocRowsHtml() {
             <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
             <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
           </div>
-          <div class="text-xs font-bold shrink-0 ${sum < 0 ? 'text-amber-300' : 'text-emerald-300'}">${invSignedEur(sum)}</div>
+          <div class="text-xs font-bold shrink-0 ${sum < 0 || d.movementType === 'DIRECT_CONSUMPTION' ? 'text-amber-300' : 'text-emerald-300'}">${invSignedEur(sum)}</div>
         </summary>
         <div class="mt-2">
           ${lines}
@@ -322,7 +346,7 @@ function invDocGoto(docId) {
 // ---------------------------------------------------------------------
 function invItemDocLines(foodId) {
   const out = [];
-  invDocs().forEach(d => (d.items || []).forEach(l => { if (l.foodId === foodId) out.push({ doc: d, line: l }); }));
+  invDocs().forEach(d => (d.items || []).forEach(l => { if (l.foodId === foodId && !l.noStock) out.push({ doc: d, line: l }); }));
   return out; // neueste zuerst (Belegreihenfolge)
 }
 

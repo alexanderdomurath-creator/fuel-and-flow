@@ -81,7 +81,7 @@ function invTabKpiHtml() {
     <div class="grid grid-cols-2 gap-2">
       ${kpi('Lagerwert', invEur(k.stockValue))}
       ${kpi('Einkäufe (Monat)', invEur(k.spent))}
-      ${kpi('Verbrauch (Monat)', invEur(k.consumed))}
+      ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
       ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
       ${waste > 0 ? kpi('Verderb (Monat)', invEur(waste), 'ausgebucht / vernichtet') : ''}
     </div>`;
