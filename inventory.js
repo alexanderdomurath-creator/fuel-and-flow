@@ -385,17 +385,25 @@ Regeln:
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 
 async function invCallGeminiReceipt(apiKey, base64, mimeType, signal) {
-  const body = JSON.stringify({
+  // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
+  // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt.
+  const buildBody = (noThinking) => JSON.stringify({
     contents: [{ parts: [{ text: INV_RECEIPT_PROMPT }, { inlineData: { mimeType, data: base64 } }] }],
     generationConfig: {
       responseMimeType: 'application/json',
       responseJsonSchema: INV_RECEIPT_SCHEMA,
-      temperature: 0.1
+      temperature: 0.1,
+      ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
     }
   });
   let lastError = 'Unbekannter Fehler';
-  const models = typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash'];
+  // Günstiges Lite-Modell zuerst (gleiche Kette wie Sprach-Quick-Log), dann stärkere Modelle als Fallback
+  const models = typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
+    ? GEMINI_FAST_MODELS_TO_TRY
+    : (typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash']);
   for (const model of models) {
+   for (const noThinking of [true, false]) {
+    const body = buildBody(noThinking);
     const controller = new AbortController();
     let timedOut = false;
     const onAbort = () => controller.abort();
@@ -411,7 +419,7 @@ async function invCallGeminiReceipt(apiKey, base64, mimeType, signal) {
       });
     } catch (err) {
       if (signal && signal.aborted) throw new Error('__cancelled__');
-      if (timedOut) { lastError = `Zeitüberschreitung bei ${model}.`; continue; }
+      if (timedOut) { lastError = `Zeitüberschreitung bei ${model}.`; break; }
       throw new Error(navigator.onLine === false ? 'Keine Internetverbindung.' : `Netzwerkfehler (${err.message || 'Verbindung unterbrochen'}).`);
     } finally {
       clearTimeout(timer);
@@ -423,7 +431,11 @@ async function invCallGeminiReceipt(apiKey, base64, mimeType, signal) {
     }
     const errData = await res.json().catch(() => ({}));
     lastError = (errData.error && errData.error.message) || `HTTP ${res.status}`;
+    // Modell unterstützt thinkingBudget 0 nicht → gleicher Aufruf ohne Option
+    if (noThinking && res.status === 400 && /thinking/i.test(lastError)) continue;
     if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+    break;
+   }
   }
   throw new Error(lastError);
 }

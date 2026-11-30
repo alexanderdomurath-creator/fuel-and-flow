@@ -209,9 +209,9 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="app.js?v=20261129-91"></script>
-  <script src="sport.js?v=20261129-91"></script>
-  <script src="inventory.js?v=20261129-91"></script>
+  <script src="app.js?v=20261129-93"></script>
+  <script src="sport.js?v=20261129-93"></script>
+  <script src="inventory.js?v=20261129-93"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -234,7 +234,7 @@
             class="hidden px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
             ↻ Neu scannen
           </button>
-          <button type="button" onclick="closeBarcodeModal()" aria-label="Schließen"
+          <button type="button" onclick="dismissBarcodeModal()" aria-label="Schließen"
             class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white text-xs transition">✕</button>
         </div>
       </div>

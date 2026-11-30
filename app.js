@@ -14364,6 +14364,13 @@ function restartBarcodeScan() {
   startBarcodeCamera();
 }
 
+// Schließen per ✕: im Lager-Kontext einen Schritt zurück zu „Lager & Einkäufe“ statt bis zum Food-Tab
+function dismissBarcodeModal() {
+  const wasStock = barcodeScanContext === 'stock';
+  closeBarcodeModal();
+  if (wasStock && typeof openInventoryModal === 'function') openInventoryModal('stock');
+}
+
 function closeBarcodeModal() {
   stopBarcodeCamera();
   const modal = document.getElementById('barcodeModal');
