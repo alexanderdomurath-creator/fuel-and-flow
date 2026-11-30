@@ -278,6 +278,7 @@ function invTabKpiHtml() {
 
 function invSetTab(tab) {
   invTab = tab;
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   if (invViewKey) { invCloseItem(); }
   render();
 }
@@ -364,10 +365,11 @@ function invOpenItem(key) {
   invNutrResults = [];
   try {
     if (!invItemHistPushed && window.history && window.history.pushState) {
-      window.history.pushState({ ffView: 'invItem', tab: 'inventory' }, '', String(window.location.href || '').split('#')[0] + '#inventory');
+      window.history.pushState({ ffView: 'invItem', tab: 'inventory' }, '', String(window.location.href || '').split('#')[0] + '#inventory/item/' + encodeURIComponent(key));
       invItemHistPushed = true;
     }
   } catch (e) {}
+  if (typeof persistActiveViewState === 'function') persistActiveViewState(invItemHistPushed ? 'none' : 'replace'); // Reload bleibt auf der Artikelseite
   render();
   window.scrollTo({ top: 0 });
   const it = state.inventory[key];
@@ -379,6 +381,7 @@ function invCloseItem(fromPop = false) {
   invViewKey = null;
   invItemHistPushed = false;
   if (!fromPop && had) { try { window.history.back(); } catch (e) {} }
+  if (typeof persistActiveViewState === 'function') persistActiveViewState(had ? 'none' : 'replace');
   render();
 }
 
@@ -845,4 +848,15 @@ function invRenderReport() {
 
       ${(unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : ''}
     </div>`;
+}
+
+// Wiederherstellung nach Reload: Lager-Reiter und Artikelseite (Route wurde in app.js gelesen)
+if (typeof window !== 'undefined') {
+  if (window.__pendingInvTab) { invTab = window.__pendingInvTab; delete window.__pendingInvTab; }
+  if (window.__pendingInvItemKey) {
+    invViewKey = window.__pendingInvItemKey;
+    delete window.__pendingInvItemKey;
+    invItemHistPushed = true; // Eintrag steht durch den Reload bereits in der History
+  }
+  if (typeof currentTab !== 'undefined' && currentTab === 'inventory' && typeof render === 'function') render();
 }

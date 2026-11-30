@@ -2319,6 +2319,9 @@ function getCurrentRouteHash() {
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
     return `#sport/exercise/${encodeURIComponent(viewingExerciseName)}`;
   }
+  if (currentTab === 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) {
+    return `#inventory/item/${encodeURIComponent(invViewKey)}`;
+  }
   return `#${currentTab || 'dashboard'}`;
 }
 
@@ -2326,7 +2329,9 @@ function persistActiveViewState(historyMode = 'replace', historyStateObj = null)
   const payload = {
     tab: currentTab || 'dashboard',
     recipeId: viewingRecipeId || null,
-    exerciseName: (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) ? viewingExerciseName : null
+    exerciseName: (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) ? viewingExerciseName : null,
+    invItemKey: (currentTab === 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) ? invViewKey : null,
+    invTab: (typeof invTab !== 'undefined' && invTab) ? invTab : null
   };
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -2352,6 +2357,12 @@ function restoreActiveViewState() {
   let targetTab = null;
   let targetRecipeId = null;
   let targetExerciseName = null;
+  let targetInvItem = null;
+  let targetInvTab = null;
+  try {
+    const sv = typeof sessionStorage !== 'undefined' ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null') : null;
+    if (sv && ['stock', 'archive', 'waste', 'docs', 'stats'].includes(sv.invTab)) targetInvTab = sv.invTab;
+  } catch (e) {}
 
   const rawHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string')
     ? window.location.hash.trim()
@@ -2362,6 +2373,9 @@ function restoreActiveViewState() {
   } else if (rawHash.startsWith('#sport/exercise/')) {
     targetTab = 'sport';
     try { targetExerciseName = decodeURIComponent(rawHash.slice('#sport/exercise/'.length)); } catch (e) { targetExerciseName = rawHash.slice('#sport/exercise/'.length); }
+  } else if (rawHash.startsWith('#inventory/item/')) {
+    targetTab = 'inventory';
+    try { targetInvItem = decodeURIComponent(rawHash.slice('#inventory/item/'.length)); } catch (e) { targetInvItem = rawHash.slice('#inventory/item/'.length); }
   } else if (['#dashboard', '#food', '#sport', '#habits', '#inventory'].includes(rawHash)) {
     targetTab = rawHash.slice(1);
   } else {
@@ -2373,10 +2387,16 @@ function restoreActiveViewState() {
         if (['dashboard', 'food', 'sport', 'habits', 'inventory'].includes(saved.tab)) targetTab = saved.tab;
         if (saved.recipeId) targetRecipeId = String(saved.recipeId);
         if (saved.exerciseName) targetExerciseName = String(saved.exerciseName);
+        if (saved.invItemKey && saved.tab === 'inventory') targetInvItem = String(saved.invItemKey);
       }
     } catch (e) {}
   }
 
+  // lager.js wird erst nach app.js geladen: Artikelseite/Lager-Reiter dort wiederherstellen
+  if (typeof window !== 'undefined') {
+    if (targetInvItem && targetTab === 'inventory') window.__pendingInvItemKey = targetInvItem;
+    if (targetInvTab) window.__pendingInvTab = targetInvTab;
+  }
   if (targetTab) {
     currentTab = targetTab;
     if (navHistory[navHistory.length - 1] !== targetTab) navHistory.push(targetTab);
