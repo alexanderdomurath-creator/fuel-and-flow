@@ -1357,6 +1357,17 @@ function invOpenStockAddForm(prefill) {
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5" ${pf.kcal100 ? 'open' : ''}>
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
+        <div class="mt-2 grid grid-cols-2 gap-1.5">
+          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
+            ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
+            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsScanNutrition(event)">
+          </label>
+          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
+            ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
+            <input type="file" accept="image/*" class="hidden" onchange="invSsScanNutrition(event)">
+          </label>
+        </div>
+        <div id="invSsNutrStatus" class="mt-1.5 text-[10px] text-zinc-500"></div>
         <div class="mt-2 grid grid-cols-4 gap-1.5">
           ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', 'Protein', pf.p100], ['invSsC', 'KH', pf.c100], ['invSsF', 'Fett', pf.f100]].map(([id, lb, v]) => `
           <label class="text-[10px] text-zinc-500">${lb}
@@ -1596,6 +1607,66 @@ function invBackfillApply() {
   render();
   showToast(`${n} Artikel bewertet`);
   openInventoryModal('stock');
+}
+
+// ---------- Nährwerttabelle per Foto auslesen ----------
+const INV_NUTR_SCHEMA = {
+  type: 'object',
+  properties: {
+    found: { type: 'boolean' },
+    productName: { type: 'string' },
+    unit: { type: 'string', enum: ['g', 'ml'] },
+    kcal100: { type: 'number' },
+    protein100: { type: 'number' },
+    carbs100: { type: 'number' },
+    fat100: { type: 'number' },
+    packSize: { type: 'number' }
+  },
+  required: ['found', 'productName', 'unit', 'kcal100', 'protein100', 'carbs100', 'fat100', 'packSize']
+};
+
+const INV_NUTR_PROMPT = `Du siehst das Foto einer Nährwerttabelle bzw. Packungsrückseite eines Lebensmittels (meist deutsch).
+Lies die Werte JE 100 g bzw. JE 100 ml aus (Spalte "pro 100 g/ml"). Gibt es nur eine Spalte "pro Portion", rechne mit der angegebenen Portionsgröße auf 100 g/ml um.
+- kcal100: Energie in kcal (nur kJ angegeben: kJ / 4,184).
+- protein100 = Eiweiß, carbs100 = Kohlenhydrate (gesamt), fat100 = Fett (gesamt), jeweils in Gramm.
+- unit: "ml" bei Getränken/Flüssigkeiten, sonst "g".
+- productName: Produktname, falls auf dem Foto lesbar, sonst leerer String.
+- packSize: Nettofüllmenge der Packung in g bzw. ml, falls lesbar, sonst 0.
+- found: false, wenn keine Nährwerttabelle erkennbar ist (dann alle Zahlen 0).
+Erfinde keine Werte.`;
+
+async function invSsScanNutrition(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const setStatus = (html) => { const el = document.getElementById('invSsNutrStatus'); if (el) el.innerHTML = html; };
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) { setStatus('<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan oder bei „KI-Mahlzeit scannen“ hinterlegen).</span>'); return; }
+  setStatus('Foto wird vorbereitet …');
+  try {
+    const img = await invCompressReceipt(file); // verkleinert & komprimiert im Browser, wird nicht gespeichert
+    setStatus('Nährwerte werden ausgelesen …');
+    const d = await invCallGemini(apiKey, [{ text: INV_NUTR_PROMPT }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_NUTR_SCHEMA, null);
+    if (!d || d.found === false || !(Number(d.kcal100) > 0 || Number(d.protein100) > 0 || Number(d.carbs100) > 0 || Number(d.fat100) > 0)) {
+      setStatus('<span class="text-amber-400">Keine Nährwerttabelle erkannt – bitte näher heran oder von Hand eintragen.</span>');
+      return;
+    }
+    const put = (id, v) => { const f = document.getElementById(id); if (f) f.value = String(invRound(Number(v) || 0, 1)).replace('.', ','); };
+    put('invSsKcal', Math.round(Number(d.kcal100) || 0));
+    put('invSsP', d.protein100);
+    put('invSsC', d.carbs100);
+    put('invSsF', d.fat100);
+    invSsNutrSrc = 'Foto der Nährwerttabelle (KI)';
+    const nameEl = document.getElementById('invSsName');
+    if (nameEl && !nameEl.value.trim() && d.productName) { nameEl.value = String(d.productName).trim(); }
+    if (d.unit === 'ml') { const u = document.getElementById('invSsUnit'); if (u && (u.value === 'g' || u.value === 'kg')) u.value = 'ml'; }
+    const amt = document.getElementById('invSsAmount');
+    if (amt && !amt.value.trim() && Number(d.packSize) > 0) amt.value = String(Math.round(d.packSize));
+    invSsPreview();
+    setStatus('<span class="text-emerald-400">Werte übernommen – bitte kurz prüfen.</span>');
+  } catch (err) {
+    setStatus(`<span class="text-rose-400">${invEsc(err && err.message ? err.message : 'Auslesen fehlgeschlagen')}</span>`);
+  }
 }
 
 // ---------- Verderb / Vernichtung ----------
