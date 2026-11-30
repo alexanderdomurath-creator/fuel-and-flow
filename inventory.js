@@ -558,7 +558,8 @@ async function invCallGemini(apiKey, parts, schema, signal) {
     const errData = await res.json().catch(() => ({}));
     lastError = (errData.error && errData.error.message) || `HTTP ${res.status}`;
     // Modell unterstützt thinkingBudget 0 nicht → gleicher Aufruf ohne Option
-    if (noThinking && res.status === 400 && /thinking/i.test(lastError)) continue;
+    // Jedes 400 mit Denk-Budget 0: einmal ohne thinkingConfig wiederholen (Meldung nennt "thinking" nicht immer)
+    if (noThinking && res.status === 400) continue;
     if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
     break;
    }
