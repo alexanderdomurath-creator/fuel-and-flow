@@ -4144,10 +4144,22 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
   `);
 }
 
+// Direktverzehr-Eintrag -> Stammsatz (Artikelseite im Lager), sofern Modul an und Artikel noch vorhanden
+function dayEntryDirectKey(entry) {
+  const k = entry && entry.directKey;
+  if (!k || typeof invOpenItem !== 'function' || typeof invEnabled !== 'function' || !invEnabled()) return null;
+  return state.inventory && state.inventory[k] ? k : null;
+}
+
 function openDayEntryEntity(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const entry = (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
+  const directKey = dayEntryDirectKey(entry);
+  if (directKey) {
+    openRecipeIngredientItem(directKey);
+    return;
+  }
   const resolved = resolveDayEntryEntity(entry);
   if (resolved.kind === 'recipe' && resolved.recipe) {
     openRecipeDetail(resolved.recipe.id, 'dashboard');
@@ -7198,9 +7210,10 @@ function renderDashboard() {
           ${log.entries.map(e => {
             const entRes = resolveDayEntryEntity(e);
             const isRec = entRes.kind === 'recipe';
+            const isDirectItem = !!dayEntryDirectKey(e);
             return `
             <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 border border-transparent hover:border-border transition">
-              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
+              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isDirectItem ? 'Artikel-Stammsatz öffnen' : isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
                   <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
@@ -11574,7 +11587,6 @@ function openFoodTabSettingsModal() {
       </button>
 
       ${typeof invRenderSettingsToggle === 'function' ? invRenderSettingsToggle() : ''}
-      ${typeof saRenderSettingsToggle === 'function' ? saRenderSettingsToggle() : ''}
 
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
@@ -16278,9 +16290,13 @@ function saveAiMealToLog(asSingleEntry) {
       name: aiParsedMeal.mealName || 'KI-Mahlzeit',
       logDate: state.selectedDate,
       grams: aiParsedMeal.items.reduce((s, it) => s + (Number(it.grams) || 0), 0),
-      kcal: aiParsedMeal.items.reduce((s, it) => s + (Number(it.kcal) || 0), 0)
+      kcal: aiParsedMeal.items.reduce((s, it) => s + (Number(it.kcal) || 0), 0),
+      p: aiParsedMeal.items.reduce((s, it) => s + (Number(it.p) || 0), 0),
+      c: aiParsedMeal.items.reduce((s, it) => s + (Number(it.c) || 0), 0),
+      f: aiParsedMeal.items.reduce((s, it) => s + (Number(it.f) || 0), 0)
     });
-    made.forEach(e => { e.purchaseId = purId; });
+    const directKey = invSlug(aiParsedMeal.mealName || 'KI-Mahlzeit');
+    made.forEach(e => { e.purchaseId = purId; e.directKey = directKey; });
   }
 
   saveState();

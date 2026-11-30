@@ -2537,6 +2537,8 @@ function renderSportTab() {
       </section>
     ` : ''}
 
+    ${typeof saRenderSportSection === 'function' ? saRenderSportSection() : ''}
+
     <!-- Training starten (aufgeräumtes Kachel-Layout) -->
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -2544,13 +2546,10 @@ function renderSportTab() {
           <h2 class="text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-        ${typeof saRenderSportButton === 'function' ? saRenderSportButton() : ''}
         <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
           class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
           ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Anpassen</span>
         </button>
-        </div>
       </div>
 
       ${(() => {

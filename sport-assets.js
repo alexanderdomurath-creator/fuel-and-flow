@@ -28,6 +28,7 @@ const SA_DEFAULT_TARGET = { Running: 800, Surf: 150, Gym: 500, Other: 0 };
 
 let saView = { mode: 'list', id: null };
 let saTab = 'assets'; // 'assets' | 'supp' | 'imports'
+let saFocusId = '';
 
 // ---------- Grundlagen ----------
 function saEnabled() {
@@ -47,23 +48,56 @@ function saToggleEnabled() {
   saView = { mode: 'list', id: null };
   saveState();
   render();
-  if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
 }
 
-function saRenderSettingsToggle() {
-  const on = saEnabled();
+// ---------- Sport-Tab: Modul-Schalter & Equipment-Abschnitt ----------
+function saRenderSportSection() {
+  if (!saEnabled()) {
+    return `
+    <section id="sec-sport-assets" class="bg-card border border-border rounded-3xl p-4">
+      <button type="button" onclick="saToggleEnabled()" class="w-full flex items-center justify-between gap-3 text-left">
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-white">🎽 Sport-Belege &amp; Equipment</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">Equipment mit Laufleistung, Konto-Tags je Bon-Position, Supplement-Verbrauch, Import-Storno</div>
+        </div>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">Aus</span>
+      </button>
+    </section>`;
+  }
+  saEnsureState();
+  const active = state.sportAssets.filter(a => a.status === 'ACTIVE')
+    .sort((x, y) => (y.isPrimary === true) - (x.isPrimary === true) || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
+  const lowSupp = saSupplementItems().filter(saSupplementLow);
+  const canScan = typeof invEnabled === 'function' && invEnabled() && typeof openReceiptScanModal === 'function';
+  const rows = active.slice(0, 3).map(a => {
+    const pct = a.targetLifeUnits > 0 ? Math.min(100, Math.round(a.currentUnits / a.targetLifeUnits * 100)) : 0;
+    const warn = a.targetLifeUnits > 0 && a.currentUnits >= a.targetLifeUnits * 0.9;
+    const cpu = saCostPerUnit(a);
+    const u = a.unitType === 'km' ? 'km' : 'Session';
+    return `
+      <button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="w-full text-left rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border border-border p-3 space-y-1.5 transition">
+        <div class="flex items-center justify-between gap-2">
+          <div class="min-w-0 text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary ? ' <span class="text-[10px] text-sky-300">★</span>' : ''}${a.receiptId ? ' <span class="text-[10px] text-zinc-500">🧾</span>' : ''}</div>
+          <div class="text-xs font-bold text-white shrink-0">${saFmtUnits(a, a.currentUnits)}</div>
+        </div>
+        ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
+        <div class="flex justify-between text-[10px] ${warn ? 'text-amber-300' : 'text-zinc-500'}"><span>${a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category)}</span><span class="${cpu === null ? '' : 'text-emerald-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
+      </button>`;
+  }).join('');
   return `
-    <button type="button" onclick="saToggleEnabled()"
-      class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
-        on ? 'bg-sky-500/15 border-sky-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
-      }">
-      <div class="text-left min-w-0">
-        <div class="text-xs font-semibold">Sport-Belege &amp; Equipment</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5">Konto-Tags je Bon-Position, Equipment mit Laufleistung, Finanz-Split</div>
+    <section id="sec-sport-assets" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-white whitespace-nowrap">🎽 Equipment</h2>
+        <button type="button" onclick="saOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition shrink-0">Alle verwalten${state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : ''}</button>
       </div>
-      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-sky-400 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
-    </button>
-  `;
+      ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Gear-Positionen oder lege es manuell an.</p>'}
+      ${lowSupp.length ? `<button type="button" onclick="saTab='supp'; saOpenModal()" class="w-full text-left text-[11px] text-amber-300 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2">⚠ Supplements knapp: ${invEsc(lowSupp.slice(0, 3).map(i => i.name).join(', '))}</button>` : ''}
+      <div class="grid ${canScan ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
+        ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">🧾 Bon scannen</button>` : ''}
+        <button type="button" onclick="saView = { mode: 'form', id: null }; saTab = 'assets'; saRender()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">+ Equipment</button>
+      </div>
+      <button type="button" onclick="saToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300">Modul deaktivieren (Daten bleiben erhalten)</button>
+    </section>`;
 }
 
 function saNewId(prefix) { return prefix + '_' + Date.now() + '_' + Math.floor(Math.random() * 1000); }
@@ -362,14 +396,6 @@ function saOnPurchaseDeleted(purId) {
   });
 }
 
-// ---------- Sport-Tab-Einstieg ----------
-function saRenderSportButton() {
-  if (!saEnabled()) return '';
-  const low = saSupplementItems().some(saSupplementLow);
-  return `<button type="button" onclick="saOpenModal()" title="Equipment" aria-label="Equipment"
-    class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border ${low ? 'border-amber-500/60' : 'border-border'} text-sky-300 hover:text-white text-xs font-medium transition shrink-0"><span>🎽 Equipment${low ? ' <span class="text-amber-400">⚠</span>' : ''}</span></button>`;
-}
-
 // ---------- Equipment-Modal ----------
 function saOpenModal() {
   if (!saEnabled()) return;
@@ -387,7 +413,7 @@ function saAssetCardHtml(a) {
   const retired = a.status === 'RETIRED';
   const id = invEsc(a.id);
   return `
-    <div class="rounded-2xl border ${retired ? 'border-zinc-800 bg-zinc-950/60 opacity-75' : 'border-border bg-zinc-900/90'} p-3 space-y-2">
+    <div id="saAsset_${id}" class="rounded-2xl border ${retired ? 'border-zinc-800 bg-zinc-950/60 opacity-75' : a.id === saFocusId ? 'border-sky-400/70 bg-zinc-900/90' : 'border-border bg-zinc-900/90'} p-3 space-y-2">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary && !retired ? ' <span class="text-[10px] text-sky-300 font-bold">★ primär</span>' : ''}</div>
@@ -398,6 +424,7 @@ function saAssetCardHtml(a) {
           <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-emerald-300'}">${cpu === null ? '– € je ' + (a.unitType === 'km' ? 'km' : 'Session') : invEur(cpu) + ' je ' + (a.unitType === 'km' ? 'km' : 'Session')}</div>
         </div>
       </div>
+      ${saReceiptLinkHtml(a)}
       ${a.targetLifeUnits > 0 ? `
         <div>
           <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>
@@ -453,6 +480,8 @@ function saRender() {
           <label class="text-[10px] text-zinc-500">Ziel-Lebensdauer (0 = ohne)<input id="saFTarget" type="text" inputmode="decimal" value="${v.targetLifeUnits}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Aktueller Stand<input id="saFCur" type="text" inputmode="decimal" value="${v.currentUnits}" class="${saInputCls()}"></label>
         </div>
+        <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
+          <select id="saFReceipt" class="${saInputCls()}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(v.receiptId)}</select></label>
       </div>
       <div class="flex gap-2">
         <button type="button" onclick="saShow('list')" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
@@ -497,7 +526,7 @@ function saSaveForm(id) {
   if (!name) { showToast('Bitte einen Namen eingeben.'); return; }
   const f = {
     name, category: saVal('saFCat'), unitType: saVal('saFUnit'), purchaseDate: saVal('saFDate') || getTodayStr(),
-    purchasePrice: saNum(saVal('saFPrice')), targetLifeUnits: saNum(saVal('saFTarget'))
+    purchasePrice: saNum(saVal('saFPrice')), targetLifeUnits: saNum(saVal('saFTarget')), receiptId: saVal('saFReceipt')
   };
   const cur = Math.max(0, saNum(saVal('saFCur')));
   const a = id ? saAssetFind(id) : null;
@@ -713,4 +742,55 @@ function saImportsHtml() {
       ${b.isReversed ? '' : `<button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-[11px] font-semibold shrink-0">↺ Storno</button>`}
     </div>`).join('');
   return `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Importe seit Aktivierung des Moduls.</p>'}</div>`;
+}
+
+// ---------- Verknüpfung Equipment ↔ Bon ↔ Finanz-Beleg ----------
+function saPurchase(id) { return id ? (state.purchases || []).find(p => p.id === id) || null : null; }
+
+function saGearAmount(p) {
+  const sp = (p.splits || []).find(x => x.accountTag === 'SPORT_GEAR');
+  return sp ? sp.grossAmount : null;
+}
+
+function saReceiptOptionsHtml(selectedId) {
+  const list = [...(state.purchases || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 40);
+  return list.map(p => `<option value="${invEsc(p.id)}" ${p.id === selectedId ? 'selected' : ''}>${invEsc(p.date)} · ${invEsc(p.store)} · ${invEur(p.totalAmount)}</option>`).join('');
+}
+
+function saReceiptLinkHtml(a) {
+  if (!a.receiptId) return '<div class="text-[10px] text-zinc-600">Kein Bon verknüpft</div>';
+  const p = saPurchase(a.receiptId);
+  if (!p) return '<div class="text-[10px] text-zinc-600">Bon nicht mehr vorhanden</div>';
+  const gear = saGearAmount(p);
+  return `<button type="button" onclick="saOpenReceipt('${invEsc(p.id)}')" class="text-left text-[11px] text-sky-300 underline">🧾 ${invEsc(p.store)} · ${invEsc(p.date)} · ${invEur(p.totalAmount)}${gear !== null ? ' (Gear ' + invEur(gear) + ')' : ''}</button>`;
+}
+
+// Bon im Einkaufsarchiv öffnen (aufgeklappt)
+function saOpenReceipt(purId) {
+  if (typeof invEnabled !== 'function' || !invEnabled() || typeof openInventoryModal !== 'function') { showToast('Bon-Archiv benötigt die aktive Warenwirtschaft.'); return; }
+  invArchiveQ = ''; invArchiveMonth = ''; invArchiveOpenId = purId; invTab = 'archive';
+  openInventoryModal('archive');
+}
+
+// Equipment-Modal mit hervorgehobenem Asset öffnen
+function saOpenAsset(id) {
+  saFocusId = id; saTab = 'assets'; saOpenModal();
+  setTimeout(() => { const el = document.getElementById('saAsset_' + id); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 50);
+}
+
+// Finanz-Header, Splits und verknüpftes Equipment im Bon-Archiv
+function saPurchaseFinanceHtml(p) {
+  const assets = (state.sportAssets || []).filter(a => a.receiptId === p.id);
+  if (!p.splits && !assets.length) return '';
+  const split = (p.splits || []).map(s => `
+    <div class="flex items-center justify-between gap-2 text-[10px] py-0.5">
+      <span class="text-sky-300 font-semibold">${(SA_TAGS[s.accountTag] || SA_TAGS.OTHER).label}</span>
+      <span class="text-zinc-400">netto ${invEur(s.netAmount)}${s.taxRate === null || s.taxRate === undefined ? '' : ' · ' + s.taxRate + '% MwSt'}</span>
+      <span class="text-white font-semibold">${invEur(s.grossAmount)}</span>
+    </div>`).join('');
+  return `
+    <div class="mt-2 rounded-xl bg-zinc-950/70 border border-sky-500/20 p-2 space-y-1">
+      ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split</div>${split}` : ''}
+      ${assets.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🎽 ${invEsc(a.name)}</button>`).join('')}</div>` : ''}
+    </div>`;
 }

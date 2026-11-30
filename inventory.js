@@ -26,6 +26,7 @@ let invScanRunId = 0;
 let invLastReceiptImg = null;
 let invArchiveQ = '';
 let invArchiveMonth = '';
+let invArchiveOpenId = '';
 
 // ---------- Grundlagen ----------
 function invEnabled() {
@@ -196,6 +197,23 @@ function invGetOrCreateItem(key, name, unit) {
   return state.inventory[key];
 }
 
+// Stammsatz für Direktverzehr-Artikel (Bäcker, Coffee to go …): kein Bestand, aber Name, Nährwerte je 100 g
+// und Kaufhistorie sind auf der Artikelseite abrufbar. Ein bestehender Lagerartikel wird nur wiederverwendet.
+// Rückgabe: Artikelschlüssel (state.inventory) – wird am Log-Eintrag als directKey abgelegt.
+function invEnsureDirectItem({ name, key, unit, grams, kcal, p, c, f } = {}) {
+  invEnsureState();
+  const k = key || invSlug(name);
+  const isNew = !state.inventory[k];
+  const it = invGetOrCreateItem(k, name, unit);
+  if (isNew) it.direct = true;
+  const g = Number(grams) || 0;
+  if (!it.nutr && g > 0 && Number(kcal) > 0) {
+    const per = v => invRound(((Number(v) || 0) / g) * 100, 1);
+    it.nutr = { kcal100: Math.round((Number(kcal) / g) * 100), p100: per(p), c100: per(c), f100: per(f), src: 'KI-Schätzung (Bon)', auto: true };
+  }
+  return k;
+}
+
 // Zugang: neuerPreisPro100g = (alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
 function invAddStock(key, name, unit, grams, price) {
   const it = invGetOrCreateItem(key, name, unit);
@@ -273,6 +291,7 @@ function invBookConsumption(entry, items, force = false) {
     if (grams <= 0) return;
     const it = invFindMatch(src.name);
     if (!it) { unmatched.push(String(src.name || '').trim()); return; }
+    if (it.direct && !(Number(it.currentGrams) > 0)) return; // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
   const postRes = invPostDoc({
@@ -1128,10 +1147,15 @@ function invSaveDraft(force = false) {
     const asFood = it.consumptionType === 'STOCK';
     const asDirect = it.consumptionType === 'DIRECT_FOOD';
     let bookedKey = '';
-    if (asDirect && Number(it.totalPrice) > 0) {
-      directItems.push({ foodId: invSlug(it.name), foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
+    let directKey = '';
+    if (asDirect) {
+      // Stammsatz anlegen (auch ohne Preis), damit der Artikel aus dem Log und dem Lager abrufbar ist
+      directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat });
+      if (Number(it.totalPrice) > 0) {
+        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
+      }
     }
-    if (asDirect && it.logToDaily) logItems.push(it);
+    if (asDirect && it.logToDaily) logItems.push({ ...it, directKey });
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
       const prev = state.inventory[key];
@@ -1161,7 +1185,8 @@ function invSaveDraft(force = false) {
       totalPrice: it.totalPrice,
       category: it.category,
       ...(it.accountTag ? { accountTag: it.accountTag, taxRate: it.taxRate === undefined ? null : it.taxRate } : {}),
-      ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {})
+      ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {}),
+      ...(directKey ? { directKey } : {})
     });
   });
 
@@ -1208,7 +1233,8 @@ function invSaveDraft(force = false) {
         p: Math.round((Number(it.estProtein) || 0) * 10) / 10,
         c: Math.round((Number(it.estCarbs) || 0) * 10) / 10,
         f: Math.round((Number(it.estFat) || 0) * 10) / 10,
-        purchaseId: purId
+        purchaseId: purId,
+        ...(it.directKey ? { directKey: it.directKey } : {})
       });
     });
   }
@@ -1384,12 +1410,13 @@ function invStockRowsHtml() {
   const q = invNormalizeText(invStockFilter);
   const list = Object.values(state.inventory)
     .filter(it => !q || invNormalizeText(it.name).includes(q))
-    .filter(it => !invStockLowOnly || (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0))
+    .filter(it => !invStockLowOnly || (!(it.direct && !(Number(it.currentGrams) > 0)) && (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
   if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
-    const low = min > 0 ? it.currentGrams <= min : it.currentGrams <= 0;
+    const isDirect = !!it.direct && !(Number(it.currentGrams) > 0);
+    const low = !isDirect && (min > 0 ? it.currentGrams <= min : it.currentGrams <= 0);
     const key = invEsc(it.foodId);
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
     const val = Number(it.totalValue) > 0 ? invEur(it.totalValue) : '<span class="text-zinc-600">unbewertet</span>';
@@ -1398,7 +1425,7 @@ function invStockRowsHtml() {
         <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
         <span class="min-w-0 flex-1">
           <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[10px] text-zinc-500">${invFmtStock(it)} · ${val}</span>
+          <span class="block text-[10px] text-zinc-500">${isDirect ? '<span class="text-orange-300">Direktverzehr</span> · kein Lagerbestand' : `${invFmtStock(it)} · ${val}`}</span>
           ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
         <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
@@ -1497,12 +1524,12 @@ function invArchiveRowsHtml() {
       <div class="flex items-start justify-between gap-2 py-1 border-t border-zinc-800 text-[11px] ${it.isFood || it.consumptionType === 'DIRECT_FOOD' ? 'text-zinc-200' : 'text-zinc-500'}">
         <div class="min-w-0">
           <div class="truncate">${invEsc(it.name || it.rawName)}</div>
-          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ' · <span class="text-orange-300">Direktverzehr</span>' : it.isFood ? '' : ' · kein Lebensmittel'}</div>
+          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ' · <span class="text-orange-300">Direktverzehr</span>' : it.isFood ? '' : ' · kein Lebensmittel'}${it.accountTag && typeof SA_TAGS !== 'undefined' && SA_TAGS[it.accountTag] ? ' · <span class="text-sky-300">' + SA_TAGS[it.accountTag].label + '</span>' : ''}</div>
         </div>
         <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>
       </div>`).join('');
     return `
-      <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
+      <details class="rounded-2xl bg-zinc-900/90 border ${p.id === invArchiveOpenId ? 'border-sky-400/60' : 'border-border'} p-2.5" ${p.id === invArchiveOpenId ? 'open' : ''}>
         <summary class="cursor-pointer flex items-center justify-between gap-2 list-none">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white truncate">${invEsc(p.store)}</div>
@@ -1514,6 +1541,7 @@ function invArchiveRowsHtml() {
           ${(() => { const sp = invPurchaseSplit(p); return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid grid-cols-4 gap-1 text-center">
             ${[['Lager', sp.stockFood, 'text-emerald-400'], ['Direkt', sp.directFood, 'text-orange-300'], ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']].map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
+          ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
           <div class="mt-2 flex items-center justify-between gap-2">
             <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
             <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${(invDocFind(id) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
@@ -2417,23 +2445,24 @@ function invAiDirectActive() {
 }
 
 // Legt Einkaufsbeleg + Direktverzehr-Materialbeleg an. Rückgabe: Einkaufs-ID. Speichern übernimmt der Aufrufer.
-function invAiDirectPost({ name, logDate, grams, kcal }) {
+function invAiDirectPost({ name, logDate, grams, kcal, p, c, f }) {
   invEnsureState();
   const d = invAiDirectEnsure();
+  const directKey = invEnsureDirectItem({ name, unit: 'g', grams, kcal, p, c, f });
   const date = d.date || logDate || getTodayStr();
   const store = d.store || 'Direktverzehr';
   const price = invRound(Number(d.price) || 0, 2);
   const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const item = {
     rawName: name, name, normalizedName: name, consumptionType: 'DIRECT_FOOD', isFood: false, logToDailyToday: true,
-    quantity: 1, unit: 'g', packSizeGrams: Math.round(Number(grams) || 0), totalPrice: price, category: 'Sonstiges'
+    quantity: 1, unit: 'g', packSizeGrams: Math.round(Number(grams) || 0), totalPrice: price, category: 'Sonstiges', directKey
   };
   const dcDoc = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: date,
     referenceId: purId,
     referenceLabel: `Direktverzehr: ${store} ${date}`,
-    items: [{ foodId: invSlug(name), foodName: name, unit: 'g', quantityGrams: Number(grams) || 0, totalValue: price, kcal: Number(kcal) || 0 }],
+    items: [{ foodId: directKey, foodName: name, unit: 'g', quantityGrams: Number(grams) || 0, totalValue: price, kcal: Number(kcal) || 0 }],
     save: false
   });
   const split = invSplitTotals([item], d.total > 0 ? d.total : price);
