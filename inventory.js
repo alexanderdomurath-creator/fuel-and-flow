@@ -2188,3 +2188,141 @@ function invSsSave() {
   showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);
   invOpenStockAddForm();
 }
+
+// =====================================================================
+// Foto + Bon kombiniert: KI-Mahlzeitenfoto (Nährwerte) mit Preis/Bon als Direktverzehr verbuchen
+// Zustand lebt nur, solange die KI-Foto-Analyse offen ist (Reset beim Öffnen des Modals).
+// =====================================================================
+let aiDirect = null; // { price, store, date, total, items:[{name, totalPrice, consumptionType}], sel, busy, error }
+
+function invAiDirectReset() { aiDirect = null; }
+
+function invAiDirectEnsure() {
+  if (!aiDirect) aiDirect = { price: 0, store: '', date: '', total: 0, items: [], sel: 0, busy: false, error: '' };
+  return aiDirect;
+}
+
+function invAiDirectSet(field, value) {
+  const d = invAiDirectEnsure();
+  if (field === 'price') d.price = Math.max(0, invRound(invNum(value, 0), 2));
+  else if (field === 'store') d.store = String(value || '').trim();
+  else if (field === 'sel') {
+    d.sel = Math.max(0, Math.min(d.items.length - 1, parseInt(value, 10) || 0));
+    if (d.items[d.sel]) d.price = Math.max(0, invRound(Number(d.items[d.sel].totalPrice) || 0, 2));
+  }
+  if (typeof renderAiMealPreview === 'function') renderAiMealPreview();
+}
+
+// Wird in der Foto-Vorschau von app.js eingebunden (leer, wenn das Modul aus ist)
+function invAiDirectHtml() {
+  if (!invEnabled()) return '';
+  const d = invAiDirectEnsure();
+  const inp = 'width:100%;box-sizing:border-box;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:8px;padding:6px 8px;font-size:0.82rem;';
+  const sel = d.items.length > 1 ? `
+    <label style="display:block;margin-top:6px;font-size:0.72rem;color:#a1a1aa;">Position auf dem Bon
+      <select onchange="invAiDirectSet('sel', this.value)" style="${inp}margin-top:2px;">
+        ${d.items.map((it, i) => `<option value="${i}" ${i === d.sel ? 'selected' : ''}>${invEsc(it.name)} · ${invEur(it.totalPrice)}</option>`).join('')}
+      </select>
+    </label>` : '';
+  return `
+    <div style="margin-top:12px;border:1px solid rgba(251,146,60,0.35);background:rgba(251,146,60,0.07);border-radius:10px;padding:10px;">
+      <div style="font-size:0.82rem;font-weight:700;color:#fdba74;">Als Direktverzehr verbuchen (optional)</div>
+      <div style="font-size:0.72rem;color:#a1a1aa;margin:2px 0 8px;">Mit Preis wird ein Einkaufsbeleg angelegt (kein Lagerabgang); Kalorien/Makros kommen aus dem Foto.</div>
+      <div style="display:flex;gap:6px;">
+        <label style="flex:1;font-size:0.72rem;color:#a1a1aa;">Preis (€)
+          <input type="text" inputmode="decimal" value="${d.price || ''}" placeholder="z. B. 4,90" onchange="invAiDirectSet('price', this.value)" style="${inp}margin-top:2px;">
+        </label>
+        <label style="flex:1;font-size:0.72rem;color:#a1a1aa;">Markt
+          <input type="text" value="${invEsc(d.store)}" placeholder="z. B. Nordsee" onchange="invAiDirectSet('store', this.value)" style="${inp}margin-top:2px;">
+        </label>
+      </div>
+      ${sel}
+      <div style="margin-top:8px;font-size:0.72rem;color:#a1a1aa;">${d.busy ? '⏳ Bon wird ausgelesen …' : (d.items.length ? 'Anderen Bon scannen (füllt Preis & Markt)' : 'Bon scannen (füllt Preis & Markt)')}</div>
+      <div style="display:flex;gap:6px;margin-top:4px;${d.busy ? 'opacity:.6;pointer-events:none;' : ''}">
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">📸 Kamera
+          <input type="file" accept="image/*" capture="environment" onchange="invAiDirectScanReceipt(event)" style="display:none;">
+        </label>
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">🖼️ Galerie
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="invAiDirectScanReceipt(event)" style="display:none;">
+        </label>
+      </div>
+      ${d.items.length ? `<div style="margin-top:4px;font-size:0.72rem;color:#a1a1aa;">Bon-Summe ${invEur(d.total)} – übrige Positionen zählen zu „Sonstiges“. Für Vorratsware den normalen Bon-Scan nutzen.</div>` : ''}
+      ${d.error ? `<div style="margin-top:4px;font-size:0.74rem;color:#f87171;">${invEsc(d.error)}</div>` : ''}
+    </div>`;
+}
+
+async function invAiDirectScanReceipt(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const d = invAiDirectEnsure();
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) { d.error = 'Gemini API-Key fehlt.'; renderAiMealPreview(); return; }
+  d.busy = true; d.error = '';
+  renderAiMealPreview();
+  try {
+    const img = await invCompressReceipt(file);
+    const data = await invCallGeminiReceipt(apiKey, img.base64, img.mimeType, null);
+    const items = (Array.isArray(data.items) ? data.items : []).map(r => ({
+      name: String(r.normalizedName || r.rawName || 'Position').trim(),
+      totalPrice: invRound(invNum(r.totalPrice, 0), 2),
+      consumptionType: invConsType(r)
+    })).filter(it => it.totalPrice > 0);
+    if (!items.length) throw new Error('Keine Positionen auf dem Bon erkannt.');
+    // Vorauswahl: teuerste Direktverzehr-Position, sonst teuerste Lebensmittelposition, sonst erste
+    const best = (pred) => items.reduce((b, it, i) => (pred(it) && (b < 0 || it.totalPrice > items[b].totalPrice) ? i : b), -1);
+    let sel = best(it => it.consumptionType === 'DIRECT_FOOD');
+    if (sel < 0) sel = best(it => it.consumptionType !== 'NON_FOOD');
+    if (sel < 0) sel = 0;
+    d.items = items;
+    d.sel = sel;
+    d.price = items[sel].totalPrice;
+    d.store = String(data.store || '').trim() || d.store;
+    d.date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : '';
+    d.total = invRound(invNum(data.totalAmount, 0), 2) || invRound(items.reduce((s, it) => s + it.totalPrice, 0), 2);
+  } catch (err) {
+    d.error = 'Bon konnte nicht gelesen werden: ' + (err && err.message ? err.message : 'Fehler');
+  } finally {
+    d.busy = false;
+    renderAiMealPreview();
+  }
+}
+
+// true, wenn für die Foto-Mahlzeit ein Direktverzehr-Beleg gebucht werden soll
+function invAiDirectActive() {
+  return invEnabled() && !!aiDirect && Number(aiDirect.price) > 0;
+}
+
+// Legt Einkaufsbeleg + Direktverzehr-Materialbeleg an. Rückgabe: Einkaufs-ID. Speichern übernimmt der Aufrufer.
+function invAiDirectPost({ name, logDate, grams, kcal }) {
+  invEnsureState();
+  const d = invAiDirectEnsure();
+  const date = d.date || logDate || getTodayStr();
+  const store = d.store || 'Direktverzehr';
+  const price = invRound(Number(d.price) || 0, 2);
+  const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  const item = {
+    rawName: name, name, normalizedName: name, consumptionType: 'DIRECT_FOOD', isFood: false, logToDailyToday: true,
+    quantity: 1, unit: 'g', packSizeGrams: Math.round(Number(grams) || 0), totalPrice: price, category: 'Sonstiges'
+  };
+  const dcDoc = postMaterialDocument({
+    movementType: 'DIRECT_CONSUMPTION',
+    postingDate: date,
+    referenceId: purId,
+    referenceLabel: `Direktverzehr: ${store} ${date}`,
+    items: [{ foodId: invSlug(name), foodName: name, unit: 'g', quantityGrams: Number(grams) || 0, totalValue: price, kcal: Number(kcal) || 0 }],
+    save: false
+  });
+  const split = invSplitTotals([item], d.total > 0 ? d.total : price);
+  state.purchases.push({
+    id: purId,
+    materialDocIds: dcDoc ? [dcDoc.docId] : [],
+    date, store,
+    totalAmount: split.totalAmount,
+    foodAmount: invRound(split.stockFood + split.directFood, 2),
+    splitTotals: split,
+    items: [item],
+    createdAt: new Date().toISOString()
+  });
+  return purId;
+}

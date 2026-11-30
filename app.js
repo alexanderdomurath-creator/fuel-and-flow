@@ -15606,6 +15606,7 @@ function openAiMealModal(source) {
   document.getElementById('aiKeyDetails').open = !savedKey;
 
   aiParsedMeal = null;
+  if (typeof invAiDirectReset === 'function') invAiDirectReset();
   aiSelectedImageBase64 = null;
   aiSelectedImageMime = 'image/jpeg';
   aiSelectedImageDataUrl = null;
@@ -16056,6 +16057,7 @@ function renderAiMealPreview() {
       <div style="margin-top:10px;font-size:0.85rem;font-weight:600;color:#a5b4fc;">
         Gesamt: ${Math.round(totals.kcal)} kcal · P ${totals.p.toFixed(1)}g · C ${totals.c.toFixed(1)}g · F ${totals.f.toFixed(1)}g
       </div>
+      ${typeof invAiDirectHtml === 'function' ? invAiDirectHtml() : ''}
       <div style="display:flex;gap:8px;margin-top:12px;">
         <button type="button" onclick="saveAiMealToLog(false)" style="flex:1;background:#6366f1;color:#fff;border:none;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
           Als Einzelzutaten
@@ -16139,6 +16141,10 @@ function saveAiMealToLog(asSingleEntry) {
   if (!aiParsedMeal || !aiParsedMeal.items.length) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
+  // Mit Preis/Bon: Direktverzehr (Einkaufsbeleg + Materialbeleg ohne Lagerabgang), Einträge verweisen auf den Bon
+  const direct = typeof invAiDirectActive === 'function' && invAiDirectActive();
+  const firstNew = log.entries.length;
+  const hook = (items) => { if (!direct) invHook(log, items); };
 
   if (asSingleEntry) {
     const totals = aiParsedMeal.items.reduce((acc, it) => ({
@@ -16156,7 +16162,7 @@ function saveAiMealToLog(asSingleEntry) {
       c: Math.round(totals.c * 10) / 10,
       f: Math.round(totals.f * 10) / 10
     });
-    invHook(log, aiParsedMeal.items.map(it => ({ name: it.name, grams: it.grams })));
+    hook(aiParsedMeal.items.map(it => ({ name: it.name, grams: it.grams })));
   } else {
     aiParsedMeal.items.forEach((it, idx) => {
       log.entries.push({
@@ -16167,8 +16173,19 @@ function saveAiMealToLog(asSingleEntry) {
         c: Math.round(it.c * 10) / 10,
         f: Math.round(it.f * 10) / 10
       });
-      invHook(log, [{ name: it.name, grams: it.grams }]);
+      hook([{ name: it.name, grams: it.grams }]);
     });
+  }
+
+  if (direct) {
+    const made = log.entries.slice(firstNew);
+    const purId = invAiDirectPost({
+      name: aiParsedMeal.mealName || 'KI-Mahlzeit',
+      logDate: state.selectedDate,
+      grams: aiParsedMeal.items.reduce((s, it) => s + (Number(it.grams) || 0), 0),
+      kcal: aiParsedMeal.items.reduce((s, it) => s + (Number(it.kcal) || 0), 0)
+    });
+    made.forEach(e => { e.purchaseId = purId; });
   }
 
   saveState();
