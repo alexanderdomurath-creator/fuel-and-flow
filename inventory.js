@@ -245,7 +245,7 @@ function invToggleOutside() {
   } catch (e) {}
   showToast(invOutsideMode()
     ? `🍽️ Auswärts-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang`
-    : '📦 Auswärts-Modus aus – Verbrauch wird wieder vom Lager gebucht');
+    : 'Auswärts-Modus aus – Verbrauch wird wieder vom Lager gebucht');
   render();
 }
 
@@ -285,7 +285,7 @@ function invBookConsumption(entry, items, force = false) {
   // Bei leerem Lager keine Warnung (Modul gerade erst aktiviert, nichts zu verknüpfen).
   const names = (list) => `${list.slice(0, 2).join(', ')}${list.length > 2 ? ` (+${list.length - 2})` : ''}`;
   const warnings = [];
-  if (depleted.length) warnings.push(`📦 Bestand aufgebraucht: ${names(depleted)}`);
+  if (depleted.length) warnings.push(`Bestand aufgebraucht: ${names(depleted)}`);
   if (unmatched.length && Object.keys(state.inventory).length) {
     warnings.push(`⚠️ Nicht im Lager gefunden: ${names(unmatched)} – kein Verbrauch gebucht`);
   }
@@ -391,7 +391,7 @@ function invToggleEntryOutside(entryId) {
     delete entry.outside;
     delete entry.invItems;
     if (items.length) invBookConsumption(entry, items, true);
-    showToast('📦 Vom Lager abgebucht');
+    showToast('Vom Lager abgebucht');
   }
   saveState();
   closeModal();
@@ -424,12 +424,12 @@ function invRenderFoodActions() {
   return `
     <div id="sec-food-inventory" class="flex items-center gap-2">
       <button type="button" onclick="openReceiptScanModal()"
-        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/30 text-violet-300">
-        <span>🧾</span><span class="truncate">Bon scannen</span>
+        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+        ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
       </button>
       <button type="button" onclick="openInventoryModal('stock')"
-        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/30 text-amber-300">
-        <span>📦</span><span class="truncate">Lager &amp; Einkäufe</span>
+        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+        ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
       </button>
     </div>
   `;
@@ -443,7 +443,7 @@ function invRenderSettingsToggle() {
         on ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
       }">
       <div class="text-left min-w-0">
-        <div class="text-xs font-semibold">🧾 Warenwirtschaft &amp; Einkaufsarchiv</div>
+        <div class="text-xs font-semibold">Warenwirtschaft &amp; Einkaufsarchiv</div>
         <div class="text-[11px] text-zinc-400 mt-0.5">Kassenbon-Scan, Lagerbestand &amp; Kosten (bucht Verbrauch automatisch)</div>
       </div>
       <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
@@ -619,7 +619,7 @@ function openReceiptScanModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🧾 Kassenbon scannen</h3>
+          <h3 class="text-base font-semibold text-white">Kassenbon scannen</h3>
           <p class="text-[11px] text-zinc-400">Foto wird verkleinert und per Gemini in Positionen umgewandelt. Das Bild wird nicht gespeichert.</p>
         </div>
         <button type="button" onclick="invCancelScan(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -724,7 +724,7 @@ async function invDisputeWholeReceipt() {
   const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   if (!apiKey) return;
   const btn = document.getElementById('invDisputeAllBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Wird neu ausgewertet …'; }
+  if (btn) { btn.disabled = true; btn.textContent = 'Wird neu ausgewertet …'; }
   try {
     const data = await invCallGeminiReceipt(apiKey, invLastReceiptImg.base64, invLastReceiptImg.mimeType, null, hint);
     invBuildDraft(data);
@@ -760,9 +760,9 @@ async function invHandleReceiptFile(ev) {
   const started = Date.now();
   const timer = setInterval(() => {
     if (runId !== invScanRunId) return clearInterval(timer);
-    setStatus(`⏳ Bon wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
+    setStatus(`Bon wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
   }, 500);
-  setStatus('⏳ Foto wird vorbereitet …');
+  setStatus('Foto wird vorbereitet …');
   try {
     const img = await invCompressReceipt(file);
     if (runId !== invScanRunId) return;
@@ -857,13 +857,13 @@ function invRenderReview() {
         </div>
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
         ${(() => { const ex = it.include && it.isFood ? state.inventory[it.invKey] : null; return ex && ex.currentGrams > 0 && invIsEstimated(ex) ? '<div class="text-[10px] text-sky-300">Bestand war geschätzt – wird mit diesem Bon-Preis neu bewertet.</div>' : ''; })()}
-        <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="text-[10px] ${it.disputeOpen ? 'text-amber-300' : 'text-zinc-500 hover:text-amber-300'}">⚑ Einspruch</button></div>
+        <div class="flex justify-end"><button type="button" onclick="invDisputeToggle(${i})" class="inline-flex items-center gap-1 text-[10px] ${it.disputeOpen ? 'text-amber-300' : 'text-zinc-500 hover:text-amber-300'}">${uiIcon('flag', 'w-3 h-3')} Einspruch</button></div>
         ${it.disputeOpen ? `
           <div class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2 space-y-1.5">
             <input type="text" id="invDisputeHint${i}" placeholder="Was stimmt nicht? z. B. „1 kg, kein Lebensmittel, Preis 2,49“"
               class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-amber-500" />
             <div class="flex gap-1.5">
-              <button type="button" ${it.disputeBusy ? 'disabled' : ''} onclick="invDisputeReevaluate(${i})" class="flex-1 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 text-[11px] font-semibold">${it.disputeBusy ? '⏳ …' : 'Neu auswerten'}</button>
+              <button type="button" ${it.disputeBusy ? 'disabled' : ''} onclick="invDisputeReevaluate(${i})" class="flex-1 py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 text-[11px] font-semibold">${it.disputeBusy ? '…' : 'Neu auswerten'}</button>
               <button type="button" onclick="invDisputeReject(${i})" class="flex-1 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px] font-semibold">Ablehnen</button>
             </div>
             <p class="text-[10px] text-zinc-500">Oder Werte oben direkt korrigieren.</p>
@@ -897,7 +897,7 @@ function invRenderReview() {
       <div class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
       <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
       <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
-        <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">⚑ Einspruch gegen die gesamte Auswertung</summary>
+        <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
         <div class="mt-2 space-y-1.5">
           <input type="text" id="invDisputeAllHint" placeholder="z. B. „Datum ist 12.03., Markt ist EDEKA, Pfand fehlt“"
             class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-white focus:outline-none focus:border-amber-500" />
@@ -959,7 +959,7 @@ function invSaveDraft(force = false) {
       message: `Für ${d.store} am ${d.date} (${invEur(d.totalAmount)}) existiert schon ein Einkauf.`,
       detail: 'Trotzdem erneut speichern und Bestand nochmals buchen?',
       confirmLabel: 'Trotzdem speichern',
-      icon: '🧾',
+      icon: uiIcon('receipt', 'w-6 h-6 text-emerald-400'),
       onConfirm: () => invSaveDraft(true)
     });
     return;
@@ -1083,19 +1083,24 @@ function openInventoryModal(tab) {
 
 // --- Bestand ---
 function invRenderStock() {
+  const unv = invUnvaluedItems().length;
+  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
-    <div class="space-y-2">
-      <div class="flex gap-2">
-        <input type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen …" oninput="invStockFilter = this.value; invRefreshStockList()"
-          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
-        <label class="flex items-center gap-1 text-[11px] text-zinc-400 shrink-0">
-          <input type="checkbox" ${invStockLowOnly ? 'checked' : ''} onchange="invStockLowOnly = this.checked; invRefreshStockList()" class="accent-emerald-500"> niedrig
-        </label>
+    <div class="space-y-2.5">
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1 min-w-0">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
+          <input type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen" oninput="invStockFilter = this.value; invRefreshStockList()"
+            class="w-full pl-9 pr-3 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+        </div>
+        <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
+          class="shrink-0 px-3 py-2 rounded-xl border text-[11px] font-medium transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">niedrig</button>
       </div>
-      ${invUnvaluedItems().length ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold text-[11px] transition">💶 ${invUnvaluedItems().length} unbewertete Artikel bewerten</button>` : ''}
-      <button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">🛒 Niedrige Bestände auf die Einkaufsliste</button>
+      <div class="flex gap-2">
+        ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
+        ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
+      </div>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
-      <p class="text-[10px] text-zinc-500">Inventur: Menge direkt ändern (Schwund, Verderb, nicht gescannte Vorräte). Verbrauch wird beim Loggen von Lebensmitteln/Rezepten automatisch abgezogen, sofern der Name zum Lagerartikel passt.</p>
     </div>`;
 }
 
@@ -1106,7 +1111,7 @@ function invLowStockToShoppingList() {
     .map(it => ({ name: it.name, grams: Math.max(1, Math.round(it.minThresholdGrams * 2 - Math.max(0, it.currentGrams))) }));
   if (!items.length) { if (typeof showToast === 'function') showToast('Keine Artikel unter dem Mindestbestand (Mindestbestand je Artikel setzen).'); return; }
   const cnt = typeof mergeIngredientsIntoShoppingList === 'function' ? mergeIngredientsIntoShoppingList(items, 'Lager: Nachkauf') : 0;
-  if (typeof showToast === 'function') showToast(`🛒 ${cnt || items.length} Artikel auf die Einkaufsliste gesetzt`);
+  if (typeof showToast === 'function') showToast(`${cnt || items.length} Artikel auf die Einkaufsliste gesetzt`);
 }
 
 // Kompakte KPI-Kachel fürs Haupt-Dashboard (nur bei aktivem Modul)
@@ -1125,33 +1130,23 @@ function invStockRowsHtml() {
     .filter(it => !q || invNormalizeText(it.name).includes(q))
     .filter(it => !invStockLowOnly || (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine Artikel im Lager. Scanne einen Kassenbon, um Bestand zu buchen.</p>';
+  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {
-    const low = Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0;
+    const min = Number(it.minThresholdGrams) || 0;
+    const low = min > 0 ? it.currentGrams <= min : it.currentGrams <= 0;
     const key = invEsc(it.foodId);
+    const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
+    const val = Number(it.totalValue) > 0 ? invEur(it.totalValue) : '<span class="text-zinc-600">unbewertet</span>';
     return `
-      <div class="rounded-2xl bg-zinc-900/90 border ${low ? 'border-amber-500/40' : 'border-border'} p-2.5">
-        <div class="flex items-start justify-between gap-2">
-          <div class="min-w-0">
-            <button type="button" onclick="invOpenItem('${key}')" class="block max-w-full text-left text-xs font-semibold text-white hover:text-emerald-300 truncate">${invEsc(it.name)}${low ? ' <span class="text-amber-400">· niedrig</span>' : ''} <span class="text-zinc-500">›</span></button>
-            <div class="text-[10px] text-zinc-500">Ø ${invEur(it.avgPricePer100g)} / 100 ${it.unit === 'ml' ? 'ml' : 'g'} · Wert ${invEur(it.totalValue)}</div>
-          </div>
-          <div class="flex items-center shrink-0">
-            ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" title="Verderb / Vernichtung buchen" class="text-zinc-500 hover:text-amber-400 px-1">🗑</button>` : ''}
-            <button type="button" onclick="invDeleteItem('${key}')" title="Artikel entfernen" class="text-zinc-500 hover:text-rose-400 px-1">✕</button>
-          </div>
-        </div>
-        <div class="mt-2 grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Ist-Bestand (${it.unit === 'ml' ? 'ml' : 'g'}) · ${invFmtGrams(it.currentGrams, it.unit)}
-            <input type="text" inputmode="decimal" value="${Math.round(it.currentGrams)}" onchange="invSetStock('${key}', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
-          </label>
-          <label class="text-[10px] text-zinc-500">Mindestbestand
-            <input type="text" inputmode="decimal" value="${Math.round(it.minThresholdGrams || 0)}" onchange="invSetMin('${key}', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
-          </label>
-        </div>
-      </div>`;
+      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/30' : 'border-border'} px-3 py-2.5 text-left transition">
+        <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
+          <span class="block text-[10px] text-zinc-500">${invFmtGrams(it.currentGrams, it.unit)} · ${val}</span>
+          ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
+        </span>
+        <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+      </button>`;
   }).join('');
 }
 
@@ -1326,7 +1321,7 @@ function invOpenStockAddForm(prefill) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">📦 Bestand ohne Bon buchen</h3>
+          <h3 class="text-base font-semibold text-white">Bestand ohne Bon buchen</h3>
           <p class="text-[11px] text-zinc-400">Bestehende Vorräte erfassen. Zählt nicht als Einkauf, nur als Lagerzugang.</p>
         </div>
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1359,7 +1354,7 @@ function invOpenStockAddForm(prefill) {
       <div id="invSsPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
-          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">▮▯ Barcode scannen</button>
+          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} Barcode scannen</button>
         <button type="button" onclick="invSsSave()"
           class="py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Zum Bestand buchen</button>
       </div>
@@ -1507,7 +1502,7 @@ async function invOpenBackfill() {
   if (!invEnabled()) return;
   const items = invUnvaluedItems();
   if (!items.length) { showToast('Alle Lagerartikel sind bereits bewertet.'); return; }
-  openModal('<div class="py-8 text-center text-xs text-zinc-400">⏳ Preise werden ermittelt …</div>');
+  openModal('<div class="py-8 text-center text-xs text-zinc-400">Preise werden ermittelt …</div>');
   const rows = items.map(it => {
     const own = invOwnPricePer100(it.name);
     return { key: it.foodId, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g', grams: Number(it.currentGrams) || 0, per100: own ? own.per100 : 0, src: own ? own.src : '' };
@@ -1541,7 +1536,7 @@ function invRenderBackfill(err) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">💶 Bestand bewerten</h3>
+          <h3 class="text-base font-semibold text-white">Bestand bewerten</h3>
           <p class="text-[11px] text-zinc-400">Vorschläge prüfen, Werte anpassen und übernehmen. Leere Felder bleiben unbewertet.</p>
         </div>
         <button type="button" onclick="invBackfill = null; openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1570,7 +1565,7 @@ function invBackfillApply() {
   invBackfill = null;
   saveState();
   render();
-  showToast(`💶 ${n} Artikel bewertet`);
+  showToast(`${n} Artikel bewertet`);
   openInventoryModal('stock');
 }
 
@@ -1584,7 +1579,7 @@ function invOpenWasteModal(key) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🗑 Verderb buchen</h3>
+          <h3 class="text-base font-semibold text-white">Verderb buchen</h3>
           <p class="text-[11px] text-zinc-400">${invEsc(it.name)} · Bestand ${invFmtGrams(it.currentGrams, u)}</p>
         </div>
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1647,7 +1642,7 @@ function invWasteSave(key) {
   invRemoveStock(key, g, value);
   saveState();
   render();
-  showToast(`🗑 ${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
+  showToast(`${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
   openInventoryModal('stock');
 }
 

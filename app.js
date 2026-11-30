@@ -22,7 +22,26 @@ const UI_ICONS = {
   clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
-  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>'
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
+  plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  euro: '<path d="M18 7a7 7 0 1 0 0 10"/><path d="M4 10h9"/><path d="M4 14h9"/>',
+  box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
+  flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  alert: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
+  x: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+  chevron: '<path d="m9 6 6 6-6 6"/>',
+  wifioff: '<path d="M2 8.8a15 15 0 0 1 4-2.6"/><path d="M10 5.2A15 15 0 0 1 22 8.8"/><path d="M5 12.9a10 10 0 0 1 3-1.9"/><path d="M15 11a10 10 0 0 1 4 1.9"/><path d="M12 20h.01"/><path d="m3 3 18 18"/>',
+  leaf: '<path d="M5 19c0-8 5-14 15-14 0 9-5 15-13 15"/><path d="M5 19 13 11"/>',
+  bread: '<path d="M4 11a4 4 0 0 1 3-6.5 5 5 0 0 1 10 0A4 4 0 0 1 20 11v8H4Z"/><path d="M9 14v3"/><path d="M15 14v3"/>',
+  milk: '<path d="M8 3h8l1 4v14H7V7Z"/><path d="M7 11h10"/>',
+  meat: '<path d="M15 4a5 5 0 0 1 4.5 7.5C17 15 12 19 8.5 19A4 4 0 0 1 5 15.5C5 12 9 7 12.5 5A5 5 0 0 1 15 4Z"/>',
+  fish: '<path d="M3 12c3-5 8-6 12-3l6-3v12l-6-3c-4 3-9 2-12-3Z"/><path d="M8 11h.01"/>',
+  snow: '<path d="M12 2v20"/><path d="m4 7 16 10"/><path d="m4 17 16-10"/>',
+  jar: '<rect x="6" y="7" width="12" height="14" rx="2"/><path d="M8 3h8v4H8Z"/>',
+  cookie: '<circle cx="12" cy="12" r="9"/><path d="M9 9h.01"/><path d="M15 11h.01"/><path d="M10 15h.01"/><path d="M14 16h.01"/>',
+  cup: '<path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/>'
 };
 
 function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
@@ -3250,7 +3269,7 @@ async function searchFoodsLive(query, signal = null) {
   const usdaResults = [];
   const fetchOpts = signal ? { signal } : {};
 
-  const offPromise = fetch(`https://de.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&lc=de&cc=de&page_size=12&fields=product_name,product_name_de,brands,nutriments`, fetchOpts)
+  const offPromise = fetch(`https://de.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&lc=de&cc=de&page_size=12&fields=product_name,product_name_de,brands,nutriments,image_front_small_url`, fetchOpts)
     .then(r => r.json())
     .then(data => {
       (data.products || []).forEach(p => {
@@ -3262,6 +3281,7 @@ async function searchFoodsLive(query, signal = null) {
         offResults.push({
           name: fullName,
           source: 'Open Food Facts',
+          image: /^https:\/\/images\.openfoodfacts\.org\//.test(String(p.image_front_small_url || '')) ? p.image_front_small_url : '',
           defaultGrams: suggestDefaultGrams(`${q} ${fullName}`),
           kcal100: Math.round(kcal),
           p100: Math.round((Number(n.proteins_100g) || 0) * 10) / 10,
@@ -7269,7 +7289,7 @@ function renderDashboard() {
       const invTile = typeof invRenderDashboardTile === 'function' ? invRenderDashboardTile() : null;
       if (invTile) {
         tiles.push({ span: false, html: tile("openInventoryModal('stock')", false, 'Lager öffnen', `
-          ${tileHead('<span class="text-xs">📦</span>', 'Lager')}
+          ${tileHead(uiIcon('box', 'w-3.5 h-3.5 text-zinc-300 shrink-0'), 'Lager')}
           <div class="text-xl font-bold text-white">${invTile.value}</div>
           <div class="text-[11px] ${invTile.low > 0 ? 'text-amber-400' : 'text-zinc-400'}">${invTile.low > 0 ? `${invTile.low} Artikel niedrig` : `Ø ${invTile.perDay} / Tag`}</div>`) });
       }
@@ -12838,7 +12858,8 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
       </div>
     </div>`;
   const q = sel => overlay.querySelector(sel);
-  q('[data-cd-icon]').textContent = icon;
+  if (icon === '⚠️' || !icon) icon = uiIcon(danger ? 'alert' : 'info', `w-6 h-6 ${danger ? 'text-rose-400' : 'text-emerald-400'}`);
+  if (String(icon).startsWith('<svg')) q('[data-cd-icon]').innerHTML = icon; else q('[data-cd-icon]').textContent = icon;
   q('[data-cd-title]').textContent = title || '';
   q('[data-cd-message]').textContent = message;
   if (!message) q('[data-cd-message]').classList.add('hidden');
@@ -12847,8 +12868,12 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
     d.textContent = detail;
     d.classList.remove('hidden');
   }
-  q('[data-cd-cancel]').textContent = cancelLabel;
+  q('[data-cd-cancel]').textContent = cancelLabel || '';
   q('[data-cd-ok]').textContent = confirmLabel;
+  if (cancelLabel === null) {
+    q('[data-cd-cancel]').classList.add('hidden');
+    q('[data-cd-ok]').parentElement.classList.replace('grid-cols-2', 'grid-cols-1');
+  }
 
   q('[data-cd-cancel]').onclick = closeConfirmDialog;
   q('[data-cd-ok]').onclick = () => {
@@ -12860,8 +12885,29 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
   document.addEventListener('keydown', confirmDialogKeyHandler);
 
   document.body.appendChild(overlay);
-  q('[data-cd-cancel]').focus();
+  (cancelLabel === null ? q('[data-cd-ok]') : q('[data-cd-cancel]')).focus();
 }
+
+// Native alert() durch den App-Dialog ersetzen (einheitliches Design statt Browser-Standard)
+function showAlertDialog(message) {
+  let text = String(message === undefined || message === null ? '' : message).trim();
+  const kinds = [
+    { re: /^(✅|✔️?|🎉)\s*/u, icon: 'check', title: 'Erledigt', cls: 'text-emerald-400' },
+    { re: /^(❌|⛔|🚫)\s*/u, icon: 'x', title: 'Fehlgeschlagen', cls: 'text-rose-400' },
+    { re: /^(📡)\s*/u, icon: 'wifioff', title: 'Offline', cls: 'text-amber-400' },
+    { re: /^(⚠️?)\s*/u, icon: 'alert', title: 'Hinweis', cls: 'text-amber-400' }
+  ];
+  let kind = { icon: 'info', title: 'Hinweis', cls: 'text-sky-400' };
+  for (const k of kinds) { if (k.re.test(text)) { kind = k; text = text.replace(k.re, ''); break; } }
+  showConfirmDialog({
+    title: kind.title,
+    message: text,
+    confirmLabel: 'OK',
+    cancelLabel: null,
+    icon: `<svg class="w-6 h-6 ${kind.cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${UI_ICONS[kind.icon] || ''}</svg>`
+  });
+}
+if (typeof window !== 'undefined') window.alert = showAlertDialog;
 
 let quickLogActiveTab = 'quick'; // 'quick' | 'recipes' | 'manual'
 let quickLogSnapshotCache = {};

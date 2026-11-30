@@ -80,6 +80,32 @@
     .anatomy-muscle-idle { fill: #252530; stroke: #3f3f4c; stroke-width: 0.85; }
     html.light .anatomy-body-base { fill: #e4e4e7; stroke: #a1a1aa; }
     html.light .anatomy-muscle-idle { fill: #d4d4d8; stroke: #a1a1aa; }
+
+    /* Einheitliche Formularfelder (statt Browser-Standard): Fokus, Dropdown-Pfeil, Zahlenfelder, Datum/Zeit */
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea {
+      font-family: inherit;
+      transition: border-color .15s ease, box-shadow .15s ease, background-color .15s ease;
+    }
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]):focus, select:focus, textarea:focus {
+      outline: none;
+      border-color: #34d399;
+      box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.16);
+    }
+    select {
+      -webkit-appearance: none; appearance: none;
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-repeat: no-repeat; background-position: right .55rem center; background-size: .9rem;
+      padding-right: 1.9rem; cursor: pointer;
+    }
+    select option { background: #18181b; color: #f4f4f5; }
+    html.light select option { background: #ffffff; color: #18181b; }
+    textarea { resize: vertical; }
+    input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
+    input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+    input[type="date"], input[type="time"], input[type="datetime-local"] { color-scheme: dark; }
+    html.light input[type="date"], html.light input[type="time"], html.light input[type="datetime-local"] { color-scheme: light; }
+    input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: #10b981; }
+    input::placeholder, textarea::placeholder { color: #71717a; }
     .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
   </style>
@@ -209,10 +235,10 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="app.js?v=20261130-105"></script>
-  <script src="sport.js?v=20261130-105"></script>
-  <script src="inventory.js?v=20261130-105"></script>
-  <script src="lager.js?v=20261130-105"></script>
+  <script src="app.js?v=20261130-106"></script>
+  <script src="sport.js?v=20261130-106"></script>
+  <script src="inventory.js?v=20261130-106"></script>
+  <script src="lager.js?v=20261130-106"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">

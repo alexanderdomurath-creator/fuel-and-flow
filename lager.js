@@ -4,6 +4,70 @@
 // Nur sichtbar, wenn state.settings.inventoryEnabled aktiv ist.
 // =====================================================================
 
+// Minimalistisches Linien-Icon je Lebensmittel (Schlagwort-Zuordnung, offline und ohne Netzwerklast)
+const INV_ICON_RULES = [
+  ['snow', ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes']],
+  ['fish', ['fisch', 'lachs', 'thunfisch', 'garnele', 'forelle', 'hering']],
+  ['meat', ['fleisch', 'hähnchen', 'huhn', 'hack', 'wurst', 'schinken', 'salami', 'speck', 'rind', 'schwein', 'pute', 'tofu', 'tempeh', 'seitan', 'steak']],
+  ['milk', ['milch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'margarine', 'becel', 'frischkäse', 'ei ', 'eier']],
+  ['bread', ['brot', 'brötchen', 'toast', 'mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'wrap']],
+  ['cup', ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink']],
+  ['cookie', ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel']],
+  ['leaf', ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer']],
+  ['jar', ['öl', 'essig', 'mayo', 'senf', 'meerrettich', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet']]
+];
+
+function invItemIconName(name) {
+  const n = ' ' + String(name || '').toLowerCase() + ' ';
+  for (const [icon, words] of INV_ICON_RULES) {
+    if (words.some(w => n.includes(w.endsWith(' ') ? ' ' + w : w))) return icon;
+  }
+  return 'box';
+}
+
+function invItemIcon(name, cls = 'w-5 h-5') {
+  return uiIcon(invItemIconName(name), cls);
+}
+
+// Kreisdiagramm der Makronährstoffe (Anteil an der Energie: Protein/KH je 4 kcal, Fett 9 kcal)
+function invDonutHtml(n) {
+  const p = (Number(n.p100) || 0) * 4, c = (Number(n.c100) || 0) * 4, f = (Number(n.f100) || 0) * 9;
+  const total = p + c + f;
+  const segs = [
+    { label: 'Protein', g: n.p100 || 0, v: p, color: '#38bdf8' },
+    { label: 'Kohlenhydrate', g: n.c100 || 0, v: c, color: '#fbbf24' },
+    { label: 'Fett', g: n.f100 || 0, v: f, color: '#fb7185' }
+  ];
+  let off = 0;
+  const arcs = total > 0 ? segs.map(s => {
+    const pct = (s.v / total) * 100;
+    const el = `<circle cx="21" cy="21" r="15.9155" fill="none" stroke="${s.color}" stroke-width="5" stroke-dasharray="${pct.toFixed(2)} ${(100 - pct).toFixed(2)}" stroke-dashoffset="${(25 - off).toFixed(2)}"/>`;
+    off += pct;
+    return el;
+  }).join('') : '';
+  const legend = segs.map(s => `
+    <div class="flex items-center justify-between gap-2 text-[11px]">
+      <span class="inline-flex items-center gap-1.5 text-zinc-300"><span class="w-2 h-2 rounded-full" style="background:${s.color}"></span>${s.label}</span>
+      <span class="text-zinc-400"><b class="text-white">${fmtNum(s.g, 1)} g</b>${total > 0 ? ` · ${Math.round((s.v / total) * 100)} %` : ''}</span>
+    </div>`).join('');
+  return `
+    <div class="flex items-center gap-4">
+      <div class="relative w-24 h-24 shrink-0">
+        <svg viewBox="0 0 42 42" class="w-24 h-24 -rotate-90" aria-hidden="true"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800"/>${arcs}</svg>
+        <div class="absolute inset-0 flex flex-col items-center justify-center"><span class="text-sm font-bold text-white leading-none">${Math.round(n.kcal100 || 0)}</span><span class="text-[9px] text-zinc-500">kcal</span></div>
+      </div>
+      <div class="flex-1 min-w-0 space-y-1">${legend}</div>
+    </div>`;
+}
+
+function invItemAvatar(it, cls) {
+  const img = /^https:\/\/images\.openfoodfacts\.org\//.test(String(it.img || '')) ? it.img : '';
+  return `<span class="relative ${cls} shrink-0 rounded-2xl bg-zinc-900 border border-border flex items-center justify-center text-zinc-400 overflow-hidden">
+    ${invItemIcon(it.name, 'w-6 h-6')}
+    ${img ? `<img src="${invEsc(img)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()" class="absolute inset-0 w-full h-full object-contain bg-white p-0.5" />` : ''}
+  </span>`;
+}
+
 function invTabKpiHtml() {
   const k = invComputeKpis();
   const waste = invWasteMonthValue();
@@ -32,7 +96,7 @@ function invSetTab(tab) {
 function invRenderWasteList() {
   invEnsureState();
   const list = [...state.invWaste].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Über das 🗑 im Bestand lassen sich verdorbene Lebensmittel ausbuchen.</p>';
+  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.</p>';
   const total = list.reduce((s, w) => s + (Number(w.value) || 0), 0);
   return `
     <div class="space-y-1.5">
@@ -55,6 +119,7 @@ function renderInventoryTab() {
   if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Food-Tab → Zahnrad).</p>';
   invEnsureState();
   if (invViewKey && state.inventory[invViewKey]) return invRenderItemPage();
+  invViewKey = null;
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
       class="flex-1 py-1.5 rounded-lg text-[11px] font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
@@ -68,17 +133,13 @@ function renderInventoryTab() {
   return `
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold text-white">📦 Lager</h2>
+        <h2 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-4 h-4 text-zinc-400')}Lager</h2>
         <span class="text-[10px] text-zinc-500">gleitender Durchschnittspreis</span>
       </div>
       ${invTabKpiHtml()}
       <div class="grid grid-cols-3 gap-2">
-        <button type="button" onclick="openReceiptScanModal()"
-          class="py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 font-semibold text-[11px] transition">🧾 Bon</button>
-        <button type="button" onclick="openBarcodeModal('stock')"
-          class="py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">▮▯ Barcode</button>
-        <button type="button" onclick="invOpenStockAddForm()"
-          class="py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold text-[11px] transition">🔍 Zugang</button>
+        ${[['openReceiptScanModal()', 'receipt', 'Bon'], ["openBarcodeModal('stock')", 'barcode', 'Barcode'], ['invOpenStockAddForm()', 'plus', 'Zugang']].map(([fn, ic, lb]) => `
+        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-semibold transition">${uiIcon(ic, 'w-3.5 h-3.5 shrink-0')}${lb}</button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
         ${tabBtn('stock', 'Bestand')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('stats', 'Reporting')}
@@ -255,7 +316,13 @@ function invRenderItemPage() {
       <div class="flex items-center gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück zum Lager"
           class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 shrink-0">← Lager</button>
-        <h2 class="text-base font-semibold text-white truncate">${invEsc(it.name)}</h2>
+      </div>
+      <div class="flex items-center gap-3">
+        ${invItemAvatar(it, 'w-16 h-16')}
+        <div class="min-w-0">
+          <h2 class="text-base font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${invFmtGrams(it.currentGrams, u)} auf Lager</div>
+        </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
         ${low ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">niedriger Bestand</span>' : ''}
@@ -270,6 +337,7 @@ function invRenderItemPage() {
       </div>
 
       ${card('Nährwerte je 100 ' + u, `
+        ${n && n.kcal100 > 0 ? invDonutHtml(n) : ''}
         <div class="grid grid-cols-4 gap-1.5">
           ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}
         </div>
@@ -302,9 +370,10 @@ function invRenderItemPage() {
           </label>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
-          ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-[11px] font-semibold">🗑 Verderb buchen</button>` : ''}
-          <button type="button" onclick="invItemToShoppingList('${key}')" class="py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 text-[11px] font-semibold">🛒 Auf Einkaufsliste</button>
-        </div>`)}
+          ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('alert', 'w-3.5 h-3.5')}Verderb buchen</button>` : ''}
+          <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('cart', 'w-3.5 h-3.5')}Auf Einkaufsliste</button>
+        </div>
+        <button type="button" onclick="invDeleteItem('${key}')" class="text-[10px] text-zinc-600 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
     </div>`;
 }
 
@@ -327,6 +396,7 @@ function invNutrPick(i) {
   const it = invViewKey && state.inventory[invViewKey];
   if (!r || !it) return;
   it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src: `${r.source || 'Datenbank'}: ${r.name}`, auto: false };
+  if (r.image) it.img = r.image;
   it.lastUpdated = new Date().toISOString();
   saveState();
   render();
@@ -348,6 +418,7 @@ async function invNutrSearch(key, auto) {
   if (auto && invNutrResults.length && !it.nutr) {
     const r = invNutrResults[0];
     it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src: `${r.source || 'Datenbank'}: ${r.name}`, auto: true };
+    if (r.image && !it.img) it.img = r.image;
     saveState();
   }
   if (invViewKey === key && currentTab === 'inventory') {
@@ -362,7 +433,7 @@ function invItemToShoppingList(key) {
   const min = Number(it.minThresholdGrams) || 0;
   const grams = Math.max(1, Math.round(min > 0 ? min * 2 - Math.max(0, it.currentGrams) : 500));
   if (typeof mergeIngredientsIntoShoppingList === 'function') mergeIngredientsIntoShoppingList([{ name: it.name, grams }], 'Lager: Nachkauf');
-  showToast(`🛒 ${it.name} auf die Einkaufsliste gesetzt`);
+  showToast(`${it.name} auf die Einkaufsliste gesetzt`);
 }
 
 // =====================================================================
@@ -542,7 +613,7 @@ function invRenderReport() {
 
       ${card('Kritische Bestände', critical.length ? `
         ${critical.slice(0, 8).map(c => linkRow(c.it.foodId, invFmtGrams(c.it.currentGrams, c.it.unit), c.why)).join('')}
-        <button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">🛒 Nachkauf auf die Einkaufsliste</button>`
+        <button type="button" onclick="invLowStockToShoppingList()" class="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-[11px] transition">${uiIcon('cart', 'w-3.5 h-3.5')}Nachkauf auf die Einkaufsliste</button>`
         : '<p class="text-[11px] text-zinc-500">Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.</p>')}
 
       ${card('Top-Kostentreiber', topCost.length ? topCost.map(([k, v]) => linkRow(k, invEur(v))).join('') : '<p class="text-[11px] text-zinc-500">Im Zeitraum noch kein bewerteter Verbrauch.</p>', perLabel)}
