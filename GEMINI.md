@@ -36,4 +36,7 @@
 - `currentUnits` eines Assets ist abgeleitet: `initialUnits` + Σ `units` aller Belege (wird nach Merge neu berechnet).
 - Bon-Scanner (`inventory.js`) vergibt je Position `accountTag` (FOOD_STOCK, SUPPLEMENT_STOCK, SPORT_GEAR, SPORT_EVENT, MEDICAL_DIAGNOSTIC, OTHER); `SPORT_GEAR` legt Assets an.
 - Workouts: `saSyncWorkout(w)` bucht Distanz/Session auf das primäre aktive Asset (idempotent); `saReverseWorkout(id)` beim Löschen.
-- Stand: Phase 1 umgesetzt. Offen: Phase 2 (Supplement-Auto-Verbrauch, `importBatchId`/CSV-Storno), Phase 3 (Diagnostik-Archiv, Finanz-Export).
+- Supplements: `inventory[key].sportDose` {grams, trigger workout|creatine}; Auto-Verbrauch als `GI_CONSUMPTION` (Referenz `supw_<workoutId>` / `supr_<datum>`), Storno beim Löschen/Abwählen.
+- Import-Belege: `sportDocuments` mit `docType: 'IMPORT_BATCH'` (`importBatchId`, `raw_hash`, `kind` workout|weight). Stornierte Batches werden per Tombstone (`markDeletedId(importBatchId)`) im Sync-Merge herausgefiltert (Workouts/weightHistory tragen `importBatchId`).
+- Modul `sport-finance.js`: `state.sportRecords[]` (Diagnostik-Belege, Anhänge in `photos` → IndexedDB, PDFs erlaubt), Karte im Körperdaten-Bereich, Finanz-Export (JSON/CSV/Supabase `receipt_headers` + `receipt_splits`, SQL-Schema im Export-Dialog).
+- Stand: Phase 1–3 umgesetzt. Das Toggle liegt im Sport-Tab.

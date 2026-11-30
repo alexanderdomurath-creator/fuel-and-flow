@@ -1242,6 +1242,7 @@ function invSaveDraft(force = false) {
   const split = invSplitTotals(items, d.totalAmount);
   const saMeta = (typeof saEnabled === 'function' && saEnabled()) ? saBuildReceiptMeta(d, items, purId) : null;
   const assetsCreated = saMeta ? saCreateAssetsFromReceipt(items, purId, d.date) : 0;
+  const recordsCreated = saMeta && typeof sfCreateRecordsFromReceipt === 'function' ? sfCreateRecordsFromReceipt(items, purId, d.date) : 0;
   state.purchases.push({
     id: purId,
     ...(saMeta ? { header: saMeta.header, splits: saMeta.splits } : {}),
@@ -1259,7 +1260,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}`);
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
 }

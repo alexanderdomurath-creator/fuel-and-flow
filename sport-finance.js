@@ -1,0 +1,463 @@
+// =====================================================================
+// Sport-Addon Phase 3: Diagnostik-Archiv (sport_records) & Finanz-Export
+// Wird nach sport-assets.js geladen. Nur aktiv, wenn state.settings.modules.sportReceipts === true.
+//
+//   state.sportRecords : [{ id, date, type, title, provider, amount, notes, receiptId,
+//                           photos: [{ id, name, mime, dataUrl }], createdAt, updatedAt }]
+//     Anhänge liegen in `photos` → werden wie Rezeptfotos lokal in IndexedDB ausgelagert (app.js: collectPhotoLists).
+//   Finanz-Export: receipt_headers + receipt_splits (JSON/CSV-Download oder Push in die Supabase-Tabellen).
+// =====================================================================
+
+const SF_TYPES = {
+  LACTATE: 'Laktattest',
+  VO2MAX: 'VO₂max',
+  PHYSIO: 'Physio',
+  CHECKUP: 'Check-up',
+  OTHER: 'Sonstiges'
+};
+const SF_MAX_PDF_BYTES = 1500000;
+const SF_BODY_WINDOW_DAYS = 21;
+
+let sfView = { mode: 'list', id: null };
+let sfDraftFiles = []; // Anhänge des gerade bearbeiteten Belegs (noch nicht gespeichert)
+
+function sfEnsure() {
+  if (!Array.isArray(state.sportRecords)) state.sportRecords = [];
+}
+
+function sfDayDiff(a, b) {
+  return Math.round((Date.parse(a + 'T12:00:00') - Date.parse(b + 'T12:00:00')) / 86400000);
+}
+
+// Nächster FitDays-/Körperdatenpunkt zum Beleg-Datum (Zeitstrahl-Verknüpfung)
+function sfBodyAt(dateStr) {
+  let best = null;
+  (state.weightHistory || []).forEach(w => {
+    if (!w || !w.date || !(Number(w.weight) > 0)) return;
+    const d = Math.abs(sfDayDiff(w.date, dateStr));
+    if (d <= SF_BODY_WINDOW_DAYS && (!best || d < best.d)) best = { d, w };
+  });
+  return best;
+}
+
+function sfBodyLine(dateStr) {
+  const b = sfBodyAt(dateStr);
+  if (!b) return '';
+  const w = b.w;
+  const diff = sfDayDiff(w.date, dateStr);
+  const when = diff === 0 ? 'am selben Tag' : (Math.abs(diff) + ' T ' + (diff < 0 ? 'davor' : 'danach'));
+  const parts = [`${Number(w.weight).toFixed(1)} kg`];
+  if (Number(w.bodyFat) > 0) parts.push(`${Number(w.bodyFat).toFixed(1)} % KFA`);
+  if (Number(w.muscle) > 0) parts.push(`${Number(w.muscle).toFixed(1)} kg Muskel`);
+  return `${parts.join(' · ')} <span class="text-zinc-600">(${w.source === 'fitdays' ? 'FitDays' : 'Messung'}, ${when})</span>`;
+}
+
+function sfRecordsFor(purId) {
+  return (state.sportRecords || []).filter(r => r.receiptId === purId);
+}
+
+function sfGuessType(name) {
+  const s = String(name || '').toLowerCase();
+  if (/laktat|lactat/.test(s)) return 'LACTATE';
+  if (/vo2|vo₂|spiro|leistungsdiag/.test(s)) return 'VO2MAX';
+  if (/physio|massage|therapie|osteo/.test(s)) return 'PHYSIO';
+  if (/check|vorsorge|arzt|blut|sportmed/.test(s)) return 'CHECKUP';
+  return 'OTHER';
+}
+
+// Bon-Positionen mit Tag MEDICAL_DIAGNOSTIC → Beleg im Archiv (Anhang kann nachgereicht werden)
+function sfCreateRecordsFromReceipt(items, purId, date) {
+  sfEnsure();
+  let n = 0;
+  items.forEach(it => {
+    if (it.accountTag !== 'MEDICAL_DIAGNOSTIC') return;
+    const now = new Date().toISOString();
+    state.sportRecords.push({
+      id: 'rec_' + Date.now() + '_' + Math.floor(Math.random() * 100000), date, type: sfGuessType(it.name), title: it.name,
+      provider: '', amount: Math.max(0, Number(it.totalPrice) || 0), notes: '', receiptId: purId, photos: [], createdAt: now, updatedAt: now
+    });
+    n++;
+  });
+  return n;
+}
+
+// Bon gelöscht: Belege ohne Anhang entfernen, übrige vom Bon lösen
+function sfOnPurchaseDeleted(purId) {
+  if (!Array.isArray(state.sportRecords)) return;
+  state.sportRecords = state.sportRecords.filter(r => {
+    if (r.receiptId !== purId) return true;
+    if ((r.photos || []).length || r.notes) { r.receiptId = ''; r.updatedAt = new Date().toISOString(); return true; }
+    if (typeof markDeletedId === 'function') markDeletedId(r.id);
+    return false;
+  });
+}
+
+// ---------- Anhänge ----------
+function sfReadAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result));
+    fr.onerror = () => reject(fr.error || new Error('Datei nicht lesbar'));
+    fr.readAsDataURL(file);
+  });
+}
+
+async function sfHandleFiles(ev) {
+  const files = [...((ev && ev.target && ev.target.files) || [])];
+  if (ev && ev.target) ev.target.value = '';
+  for (const file of files) {
+    try {
+      let dataUrl, mime;
+      if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
+        if (file.size > SF_MAX_PDF_BYTES) { showToast(`PDF „${file.name}“ ist zu groß (max. ${Math.round(SF_MAX_PDF_BYTES / 1000)} KB) – bitte als Foto ablegen.`); continue; }
+        dataUrl = await sfReadAsDataUrl(file);
+        mime = 'application/pdf';
+      } else {
+        const img = await invCompressReceipt(file); // verkleinert & komprimiert (JPEG)
+        mime = img.mimeType;
+        dataUrl = `data:${img.mimeType};base64,${img.base64}`;
+      }
+      sfDraftFiles.push({ id: 'ph_' + Date.now() + '_' + Math.floor(Math.random() * 100000), name: file.name, mime, dataUrl });
+    } catch (e) {
+      showToast(`„${file.name}“ konnte nicht verarbeitet werden.`);
+    }
+  }
+  sfCaptureForm();
+  sfRender();
+}
+
+function sfOpenFile(recId, photoId) {
+  const rec = (state.sportRecords || []).find(r => r.id === recId);
+  const p = rec && (rec.photos || []).find(x => x.id === photoId);
+  if (!p || !p.dataUrl) { showToast('Anhang wird noch geladen …'); return; }
+  try {
+    const [head, b64] = p.dataUrl.split(',');
+    const bin = atob(b64);
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const url = URL.createObjectURL(new Blob([bytes], { type: p.mime || head.slice(5, head.indexOf(';')) }));
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
+  } catch (e) { showToast('Anhang konnte nicht geöffnet werden.'); }
+}
+
+// ---------- Karte im Körperdaten-Bereich ----------
+function sfRenderRecordsCard() {
+  if (!saEnabled()) return '';
+  sfEnsure();
+  const list = [...state.sportRecords].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rows = list.slice(0, 4).map(r => `
+    <button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="w-full text-left rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border border-border p-3 transition">
+      <div class="flex items-center justify-between gap-2">
+        <div class="min-w-0 text-xs font-semibold text-white truncate">${invEsc(r.title)}</div>
+        <div class="text-[10px] text-zinc-500 shrink-0">${invEsc(r.date)}</div>
+      </div>
+      <div class="text-[10px] text-sky-300">${SF_TYPES[r.type] || SF_TYPES.OTHER}${(r.photos || []).length ? ' · 📎 ' + r.photos.length : ''}${r.receiptId ? ' · 🧾' : ''}</div>
+      ${sfBodyLine(r.date) ? `<div class="text-[10px] text-zinc-400 mt-0.5">${sfBodyLine(r.date)}</div>` : ''}
+    </button>`).join('');
+  return `
+    <section id="sec-dash-records" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-white">🩺 Diagnostik &amp; Check-ups</h2>
+        <div class="flex gap-1.5">
+          ${list.length > 4 ? `<button type="button" onclick="sfOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">Alle (${list.length})</button>` : ''}
+          <button type="button" onclick="sfOpenForm()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold">+ Beleg</button>
+        </div>
+      </div>
+      ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Laktattest, VO₂max, Physio oder Check-up als Foto/PDF ablegen – verknüpft mit deinen Körperdaten.</p>'}
+    </section>`;
+}
+
+// ---------- Modal ----------
+function sfOpenModal(focusId) {
+  if (!saEnabled()) return;
+  sfEnsure();
+  sfView = { mode: 'list', id: focusId || null };
+  sfRender();
+}
+
+function sfOpenForm(id) {
+  if (!saEnabled()) return;
+  sfEnsure();
+  const rec = id ? state.sportRecords.find(r => r.id === id) : null;
+  sfDraftFiles = rec ? (rec.photos || []).map(p => ({ ...p })) : [];
+  sfView = { mode: 'form', id: id || null, draft: rec ? { ...rec } : { date: getTodayStr(), type: 'LACTATE', title: '', provider: '', amount: '', notes: '', receiptId: '' } };
+  sfRender();
+}
+
+function sfCaptureForm() {
+  if (sfView.mode !== 'form' || !document.getElementById('sfFTitle')) return;
+  const g = id => (document.getElementById(id) || {}).value || '';
+  sfView.draft = { ...sfView.draft, date: g('sfFDate') || getTodayStr(), type: g('sfFType'), title: g('sfFTitle'), provider: g('sfFProv'), amount: g('sfFAmount'), notes: g('sfFNotes'), receiptId: g('sfFReceipt') };
+}
+
+function sfRender() {
+  const head = (t, s) => `
+    <div class="flex items-start justify-between gap-2">
+      <div><h3 class="text-base font-semibold text-white">${t}</h3><p class="text-[11px] text-zinc-400">${s}</p></div>
+      <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+    </div>`;
+  let body;
+  if (sfView.mode === 'form') {
+    const d = sfView.draft;
+    const inp = saInputCls();
+    body = `${head(sfView.id ? 'Beleg bearbeiten' : 'Neuer Diagnostik-Beleg', 'Fotos werden komprimiert, PDFs bis 1,5 MB direkt abgelegt.')}
+      <div class="space-y-2">
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Datum<input id="sfFDate" type="date" value="${invEsc(d.date)}" class="${inp}"></label>
+          <label class="text-[10px] text-zinc-500">Art<select id="sfFType" class="${inp}">${Object.keys(SF_TYPES).map(k => `<option value="${k}" ${k === d.type ? 'selected' : ''}>${SF_TYPES[k]}</option>`).join('')}</select></label>
+        </div>
+        <label class="block text-[10px] text-zinc-500">Titel<input id="sfFTitle" type="text" value="${invEsc(d.title)}" placeholder="z. B. Laktattest Stufentest" class="${inp}"></label>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Anbieter<input id="sfFProv" type="text" value="${invEsc(d.provider)}" class="${inp}"></label>
+          <label class="text-[10px] text-zinc-500">Kosten (€)<input id="sfFAmount" type="text" inputmode="decimal" value="${invEsc(d.amount)}" class="${inp}"></label>
+        </div>
+        <label class="block text-[10px] text-zinc-500">Notizen / Ergebnis<textarea id="sfFNotes" rows="2" class="${inp}">${invEsc(d.notes)}</textarea></label>
+        <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
+          <select id="sfFReceipt" class="${inp}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(d.receiptId)}</select></label>
+        <div>
+          <div class="text-[10px] text-zinc-500 mb-1">Anhänge</div>
+          <div class="flex flex-wrap gap-1.5">${sfDraftFiles.map((p, i) => `
+            <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? '📄' : '🖼️'} ${invEsc(p.name || 'Anhang')}
+              <button type="button" onclick="sfCaptureForm(); sfDraftFiles.splice(${i}, 1); sfRender()" class="text-zinc-500 hover:text-rose-300">✕</button></span>`).join('')}
+            <label class="px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">+ Foto / PDF
+              <input type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" onchange="sfHandleFiles(event)"></label>
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="sfOpenModal()" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
+        <button type="button" onclick="sfSave()" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
+      </div>`;
+  } else {
+    const list = [...state.sportRecords].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const rows = list.map(r => {
+      const bon = r.receiptId ? saReceiptLinkHtml({ receiptId: r.receiptId }) : '';
+      return `
+      <div class="relative pl-4 ${r.id === sfView.id ? '' : ''}">
+        <span class="absolute left-0 top-2 w-2 h-2 rounded-full ${r.id === sfView.id ? 'bg-sky-300' : 'bg-sky-500/70'}"></span>
+        <div class="rounded-2xl border ${r.id === sfView.id ? 'border-sky-400/70' : 'border-border'} bg-zinc-900/90 p-3 space-y-1.5">
+          <div class="flex items-start justify-between gap-2">
+            <div class="min-w-0"><div class="text-sm font-semibold text-white truncate">${invEsc(r.title)}</div>
+              <div class="text-[10px] text-zinc-500">${invEsc(r.date)} · <span class="text-sky-300">${SF_TYPES[r.type] || SF_TYPES.OTHER}</span>${r.provider ? ' · ' + invEsc(r.provider) : ''}</div></div>
+            ${Number(r.amount) > 0 ? `<div class="text-xs font-bold text-white shrink-0">${invEur(r.amount)}</div>` : ''}
+          </div>
+          ${sfBodyLine(r.date) ? `<div class="text-[11px] text-zinc-300">⚖ ${sfBodyLine(r.date)}</div>` : '<div class="text-[10px] text-zinc-600">Keine Körperdaten in ±' + SF_BODY_WINDOW_DAYS + ' Tagen</div>'}
+          ${r.notes ? `<div class="text-[11px] text-zinc-400 whitespace-pre-line">${invEsc(r.notes)}</div>` : ''}
+          ${bon}
+          <div class="flex flex-wrap gap-1.5">
+            ${(r.photos || []).map(p => `<button type="button" onclick="sfOpenFile('${invEsc(r.id)}', '${invEsc(p.id)}')" class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 text-[11px]">${p.mime === 'application/pdf' ? '📄' : '🖼️'} ${invEsc(p.name || 'Anhang')}</button>`).join('')}
+            <button type="button" onclick="sfOpenForm('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">Bearbeiten</button>
+            <button type="button" onclick="sfDelete('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">Löschen</button>
+          </div>
+        </div>
+      </div>`;
+    }).join('');
+    body = `${head('Diagnostik &amp; Check-ups', 'Zeitstrahl mit dem nächsten FitDays-Körperdatenpunkt')}
+      <div class="space-y-2 max-h-[58vh] overflow-y-auto pr-0.5 border-l border-sky-500/30 ml-1">${rows || '<p class="text-xs text-zinc-500 pl-4">Noch keine Belege.</p>'}</div>
+      <button type="button" onclick="sfOpenForm()" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Beleg ablegen</button>`;
+  }
+  openModal(`<div class="space-y-3">${body}</div>`);
+  if (sfView.mode === 'list' && sfView.id) setTimeout(() => { const el = document.querySelector('.border-sky-400\\/70'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 50);
+}
+
+function sfSave() {
+  sfCaptureForm();
+  const d = sfView.draft;
+  if (!String(d.title).trim()) { showToast('Bitte einen Titel eingeben.'); return; }
+  sfEnsure();
+  const now = new Date().toISOString();
+  const fields = {
+    date: d.date, type: SF_TYPES[d.type] ? d.type : 'OTHER', title: String(d.title).trim(), provider: String(d.provider).trim(),
+    amount: Math.max(0, saNum(d.amount)), notes: String(d.notes).trim(), receiptId: d.receiptId || '', photos: sfDraftFiles.map(p => ({ ...p })), updatedAt: now
+  };
+  const rec = sfView.id ? state.sportRecords.find(r => r.id === sfView.id) : null;
+  if (rec) Object.assign(rec, fields);
+  else state.sportRecords.push({ id: 'rec_' + Date.now() + '_' + Math.floor(Math.random() * 100000), createdAt: now, ...fields });
+  sfDraftFiles = [];
+  saveState();
+  render();
+  sfOpenModal();
+}
+
+function sfDelete(id) {
+  const r = (state.sportRecords || []).find(x => x.id === id);
+  if (!r) return;
+  showConfirmDialog({
+    title: 'Beleg löschen?', message: r.title, detail: 'Der Beleg und seine Anhänge werden dauerhaft entfernt.', confirmLabel: 'Löschen', danger: true,
+    onConfirm: () => {
+      state.sportRecords = state.sportRecords.filter(x => x.id !== id);
+      if (typeof markDeletedId === 'function') markDeletedId(id);
+      saveState(); render(); sfOpenModal();
+    }
+  });
+}
+
+// =====================================================================
+// Finanz-Export (receipt_headers + receipt_splits)
+// =====================================================================
+let sfExportMonth = '';
+let sfExportLegacy = true;
+
+function sfTagFromItem(it) {
+  if (it.accountTag) return it.accountTag;
+  return it.consumptionType === 'NON_FOOD' ? 'OTHER' : 'FOOD_STOCK';
+}
+
+// Ältere Bons ohne Header/Splits: aus den Positionen ableiten (Steuersatz unbekannt)
+function sfDerive(p) {
+  const buckets = {};
+  (p.items || []).forEach(it => { const t = sfTagFromItem(it); buckets[t] = invRound((buckets[t] || 0) + (Number(it.totalPrice) || 0), 2); });
+  const sum = Object.values(buckets).reduce((s, v) => s + v, 0);
+  const rest = invRound((Number(p.totalAmount) || 0) - sum, 2);
+  if (Math.abs(rest) >= 0.005) buckets.OTHER = invRound((buckets.OTHER || 0) + rest, 2);
+  return {
+    header: { id: p.id, merchant: p.store, date: p.date, totalAmount: invRound(Number(p.totalAmount) || 0, 2), currency: 'EUR', imageRef: '' },
+    splits: Object.keys(buckets).filter(t => Math.abs(buckets[t]) >= 0.005).map(t => ({ accountTag: t, grossAmount: buckets[t], netAmount: buckets[t], taxRate: null }))
+  };
+}
+
+function sfBuildExport(month, includeLegacy) {
+  const headers = [], splits = [];
+  [...(state.purchases || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(p => {
+    if (month && String(p.date).slice(0, 7) !== month) return;
+    if (!p.header && !includeLegacy) return;
+    const src = p.header ? { header: p.header, splits: p.splits || [] } : sfDerive(p);
+    headers.push({
+      ...src.header,
+      linkedAssetIds: (state.sportAssets || []).filter(a => a.receiptId === p.id).map(a => a.id),
+      linkedRecordIds: sfRecordsFor(p.id).map(r => r.id),
+      tagged: !!p.header
+    });
+    src.splits.forEach((s, i) => splits.push({ id: `${p.id}:${i}`, receiptId: p.id, accountTag: s.accountTag, grossAmount: s.grossAmount, netAmount: s.netAmount, taxRate: s.taxRate }));
+  });
+  return { headers, splits };
+}
+
+function sfCsv(rows, cols) {
+  const q = v => { const s = v === null || v === undefined ? '' : (Array.isArray(v) ? v.join('|') : String(v)); return /[",\n;]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  return [cols.join(','), ...rows.map(r => cols.map(c => q(r[c])).join(','))].join('\r\n');
+}
+
+function sfDownload(name, text, mime) {
+  const url = URL.createObjectURL(new Blob([text], { type: mime }));
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function sfExportDo(kind) {
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  if (!ex.headers.length) { showToast('Keine Bons im gewählten Zeitraum.'); return; }
+  const tag = sfExportMonth || 'alle';
+  if (kind === 'json') sfDownload(`fuel-flow-belege-${tag}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), receipt_headers: ex.headers, receipt_splits: ex.splits }, null, 2), 'application/json');
+  else if (kind === 'headers') sfDownload(`receipt_headers-${tag}.csv`, sfCsv(ex.headers, ['id', 'merchant', 'date', 'totalAmount', 'currency', 'imageRef', 'linkedAssetIds', 'linkedRecordIds']), 'text/csv');
+  else sfDownload(`receipt_splits-${tag}.csv`, sfCsv(ex.splits, ['id', 'receiptId', 'accountTag', 'grossAmount', 'netAmount', 'taxRate']), 'text/csv');
+}
+
+const SF_SQL = `-- Tabellen für die Finanz-App (Schema-Vorschlag, RLS-Policy an fuel_sync anpassen)
+create table if not exists public.receipt_headers (
+  sync_key text not null, id text not null,
+  merchant text, receipt_date date, total_amount numeric(10,2), currency text default 'EUR', image_ref text,
+  linked_asset_ids jsonb, linked_record_ids jsonb, updated_at timestamptz default now(),
+  primary key (sync_key, id));
+create table if not exists public.receipt_splits (
+  sync_key text not null, id text not null, receipt_id text not null,
+  account_tag text, gross_amount numeric(10,2), net_amount numeric(10,2), tax_rate numeric(5,2),
+  primary key (sync_key, id));
+alter table public.receipt_headers enable row level security;
+alter table public.receipt_splits enable row level security;
+create policy rh_sync on public.receipt_headers
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+create policy rs_sync on public.receipt_splits
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+-- Bankabbuchung matchen (Betrag + Datum ±3 Tage), Beispiel:
+-- select h.*, (select json_agg(s) from receipt_splits s where s.sync_key = h.sync_key and s.receipt_id = h.id) as splits
+--   from receipt_headers h where h.total_amount = :betrag and h.receipt_date between :datum::date - 3 and :datum::date + 3;`;
+
+function sfCopySql() {
+  const done = () => showToast('SQL-Schema kopiert');
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SF_SQL).then(done, () => sfDownload('finance-schema.sql', SF_SQL, 'text/plain'));
+  else sfDownload('finance-schema.sql', SF_SQL, 'text/plain');
+}
+
+function sfPushConfirm() {
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  if (!ex.headers.length) { showToast('Keine Bons im gewählten Zeitraum.'); return; }
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.syncKey) { showToast('Cloud-Sync ist nicht eingerichtet (Sync-Key fehlt).'); return; }
+  showConfirmDialog({
+    title: 'An Supabase senden?',
+    message: `${ex.headers.length} Bons · ${ex.splits.length} Splits`,
+    detail: 'Händler, Datum und Beträge werden in die Tabellen receipt_headers und receipt_splits deines Supabase-Projekts geschrieben. Bereits vorhandene Einträge werden aktualisiert, gelöschte Bons nicht entfernt.',
+    confirmLabel: 'Senden',
+    onConfirm: () => sfPush(ex, cfg)
+  });
+}
+
+async function sfPush(ex, cfg) {
+  const base = cfg.url.replace(/\/$/, '') + '/rest/v1/';
+  const post = async (table, rows) => {
+    const res = await fetch(`${base}${table}?on_conflict=sync_key,id`, {
+      method: 'POST',
+      headers: buildSyncHeaders(cfg, { 'Content-Type': 'application/json', 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(rows)
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(res.status === 404 ? `Tabelle ${table} fehlt – bitte das SQL-Schema ausführen.` : (err.message || `HTTP ${res.status}`));
+    }
+  };
+  try {
+    showToast('Sende Belege …');
+    await post('receipt_headers', ex.headers.map(h => ({ sync_key: cfg.syncKey, id: h.id, merchant: h.merchant, receipt_date: h.date, total_amount: h.totalAmount, currency: h.currency, image_ref: h.imageRef || '', linked_asset_ids: h.linkedAssetIds, linked_record_ids: h.linkedRecordIds, updated_at: new Date().toISOString() })));
+    await post('receipt_splits', ex.splits.map(s => ({ sync_key: cfg.syncKey, id: s.id, receipt_id: s.receiptId, account_tag: s.accountTag, gross_amount: s.grossAmount, net_amount: s.netAmount, tax_rate: s.taxRate })));
+    showToast(`✓ ${ex.headers.length} Bons an Supabase gesendet`);
+  } catch (e) {
+    showToast('Senden fehlgeschlagen: ' + (e && e.message ? e.message : 'Fehler'));
+  }
+}
+
+function sfOpenExportModal() {
+  if (!saEnabled()) return;
+  sfRenderExport();
+}
+
+function sfRenderExport() {
+  const months = [...new Set((state.purchases || []).map(p => String(p.date).slice(0, 7)))].sort().reverse();
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  const byTag = {};
+  ex.splits.forEach(s => { byTag[s.accountTag] = invRound((byTag[s.accountTag] || 0) + (Number(s.grossAmount) || 0), 2); });
+  const total = ex.headers.reduce((s, h) => s + (Number(h.totalAmount) || 0), 0);
+  const btn = 'py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white';
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div><h3 class="text-base font-semibold text-white">Finanz-Export</h3><p class="text-[11px] text-zinc-400">Bon-Header &amp; Konto-Splits für die Finanz-App (Matching: Betrag + Datum ±3 Tage)</p></div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="flex gap-2 items-center">
+        <select onchange="sfExportMonth = this.value; sfRenderExport()" class="${saInputCls()} flex-1">
+          <option value="">Alle Monate</option>${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select>
+        <label class="text-[11px] text-zinc-300 flex items-center gap-1.5 shrink-0"><input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfRenderExport()" class="accent-sky-400"> ältere Bons</label>
+      </div>
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-1">
+        <div class="flex justify-between text-xs"><span class="text-zinc-400">${ex.headers.length} Bons · ${ex.splits.length} Splits</span><span class="font-bold text-white">${invEur(total)}</span></div>
+        ${Object.keys(byTag).map(t => `<div class="flex justify-between text-[11px]"><span class="text-sky-300">${(SA_TAGS[t] || SA_TAGS.OTHER).label}</span><span class="text-zinc-200">${invEur(byTag[t])}</span></div>`).join('')}
+      </div>
+      <div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => `
+        <div class="flex justify-between gap-2 text-[11px] border-b border-zinc-800 py-1"><span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}</span><span class="text-white shrink-0">${invEur(h.totalAmount)}</span></div>`).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
+        <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>
+        <button type="button" onclick="sfExportDo('splits')" class="${btn}">Splits CSV</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="sfCopySql()" class="${btn}">SQL-Schema kopieren</button>
+        <button type="button" onclick="sfPushConfirm()" class="py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">An Supabase senden</button>
+      </div>
+    </div>`);
+}

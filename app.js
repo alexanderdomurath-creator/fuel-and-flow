@@ -1330,6 +1330,7 @@ function normalizeInventoryState(obj) {
   obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true };
   obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
+  obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
   return obj;
 }
 
@@ -1384,7 +1385,7 @@ let photoDbPromise = null;
 let photoFlushTimer = null;
 
 function isPhotoDataUrl(v) {
-  return typeof v === 'string' && v.startsWith('data:image/');
+  return typeof v === 'string' && (v.startsWith('data:image/') || v.startsWith('data:application/pdf'));
 }
 
 function openPhotoDb() {
@@ -1421,6 +1422,7 @@ function collectPhotoLists(st) {
   (st && st.recipes || []).forEach(r => { if (r && Array.isArray(r.photos)) lists.push(r.photos); });
   Object.values((st && st.exerciseMeta) || {}).forEach(m => { if (m && Array.isArray(m.photos)) lists.push(m.photos); });
   if (st && st.userProfile && Array.isArray(st.userProfile.photos)) lists.push(st.userProfile.photos);
+  (st && st.sportRecords || []).forEach(r => { if (r && Array.isArray(r.photos)) lists.push(r.photos); });
   return lists;
 }
 
@@ -1541,10 +1543,11 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
   merged._deletedIds = pruneDeletedIds(mergedDeleted);
   merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
-  merged.workouts = mergeByKey(primary.workouts, secondary.workouts, w => w.id)
+  const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId); // stornierte Import-Batches (Sport-Addon)
+  merged.workouts = mergeByKey((primary.workouts || []).filter(batchLive), (secondary.workouts || []).filter(batchLive), w => w.id)
     .filter(w => !isDeleted(w.id))
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
-  merged.weightHistory = mergeByKey(primary.weightHistory, secondary.weightHistory, w => w.date)
+  merged.weightHistory = mergeByKey((primary.weightHistory || []).filter(batchLive), (secondary.weightHistory || []).filter(batchLive), w => w.date)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   merged.recipes = mergeByKey(primary.recipes, secondary.recipes, r => r.id).filter(r => !isDeleted(r.id));
   merged.snacks = mergeByKey(primary.snacks, secondary.snacks, s => s.id).filter(s => !isDeleted(s.id));
@@ -1651,6 +1654,12 @@ function mergeCloudStates(localSt, remoteSt) {
     sdMap.set(k, prev && prev.isReversed && !d.isReversed ? prev : d);
   });
   merged.sportDocuments = [...sdMap.values()].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  const recMap = new Map();
+  [...(secondary.sportRecords || []), ...(primary.sportRecords || [])].forEach(r => {
+    const prev = recMap.get(r.id);
+    if (!prev || parseSyncTs(r.updatedAt) >= parseSyncTs(prev.updatedAt)) recMap.set(r.id, r);
+  });
+  merged.sportRecords = [...recMap.values()].filter(r => !isDeleted(r.id));
   if (typeof saRecalcAll === 'function') saRecalcAll(merged);
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
@@ -7295,7 +7304,7 @@ function renderDashboard() {
   `;
 
   if (dashboardSection === 'koerper') {
-    return `${dashSwitcherHtml}${koerperSectionHtml}`;
+    return `${dashSwitcherHtml}${koerperSectionHtml}${typeof sfRenderRecordsCard === 'function' ? sfRenderRecordsCard() : ''}`;
   }
   if (dashboardSection === 'bilanz') {
     return `${dashSwitcherHtml}${dateSelectorHtml}${bilanzSectionHtml}`;
@@ -12561,7 +12570,7 @@ function ensureXlsx() {
 
 // Liest eine FitDays-Datei (CSV/XLS/XLSX als ArrayBuffer), merged sie in state.weightHistory
 // und gibt { addedCount, updatedCount, total } zurück. Wirft Error mit Klartext bei leeren Dateien.
-async function importFitdaysBuffer(buf) {
+async function importFitdaysBuffer(buf, fileName = '') {
   if (!(await ensureXlsx())) {
     throw new Error('Excel-Parser konnte nicht geladen werden – bitte Internetverbindung prüfen und erneut versuchen.');
   }
@@ -12618,17 +12627,25 @@ async function importFitdaysBuffer(buf) {
 
   let addedCount = 0;
   let updatedCount = 0;
+  // Sport-Addon: Import als stornierbarer Beleg (importBatchId, raw_hash)
+  const importCtx = typeof saBeginImport === 'function' ? await saBeginImport('FitDays', fileName, buf, 'weight') : null;
+  if (importCtx && importCtx.duplicate && !confirm('Diese Datei wurde bereits importiert (' + importCtx.duplicate.postingDate + '). Trotzdem erneut importieren?')) {
+    throw new Error('Import abgebrochen – Datei bereits importiert.');
+  }
+  const addedDates = [];
+  const prevEntries = [];
 
   importedDates.forEach(d => {
     const next = byDate[d];
-    if (mergedMap[d]) updatedCount++;
-    else addedCount++;
+    if (mergedMap[d]) { updatedCount++; prevEntries.push(JSON.parse(JSON.stringify(mergedMap[d]))); }
+    else { addedCount++; addedDates.push(d); }
 
     // FitDays-Import überschreibt bestehende (z. B. manuelle) Einträge dieses Datums vollständig
     const authoritativeEntry = {
       date: d,
       timeStr: next.timeStr || '08:00',
-      source: 'fitdays'
+      source: 'fitdays',
+      ...(importCtx ? { importBatchId: importCtx.batchId } : {})
     };
     FITDAYS_METRICS.forEach(m => {
       authoritativeEntry[m.key] = (next[m.key] !== null && next[m.key] !== undefined) ? next[m.key] : null;
@@ -12637,6 +12654,7 @@ async function importFitdaysBuffer(buf) {
   });
 
   state.weightHistory = Object.values(mergedMap).sort((a, b) => a.date.localeCompare(b.date));
+  if (importCtx && typeof saFinishImport === 'function') saFinishImport(importCtx, addedDates, prevEntries, []);
   saveState();
   return { addedCount, updatedCount, total: state.weightHistory.length };
 }
@@ -12647,7 +12665,7 @@ async function importFitdaysCsv(event) {
 
   try {
     const buf = await file.arrayBuffer();
-    const res = await importFitdaysBuffer(buf);
+    const res = await importFitdaysBuffer(buf, file.name);
     closeModal();
     render();
     showFitdaysImportResult(res, file.name, false);
@@ -12839,7 +12857,7 @@ async function importFitdaysFromDrive() {
     setStatus('Suche neueste Datei …');
     const file = await fitdaysDriveFetchLatest(token, folderId);
     setStatus('Importiere „' + file.name + '“ …');
-    const res = await importFitdaysBuffer(file.buf);
+    const res = await importFitdaysBuffer(file.buf, file.name);
     closeFitdaysDriveModal();
     closeModal();
     render();

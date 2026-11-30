@@ -96,6 +96,7 @@ function saRenderSportSection() {
         ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">🧾 Bon scannen</button>` : ''}
         <button type="button" onclick="saView = { mode: 'form', id: null }; saTab = 'assets'; saRender()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">+ Equipment</button>
       </div>
+      ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">📤 Finanz-Export</button>` : ''}
       <button type="button" onclick="saToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300">Modul deaktivieren (Daten bleiben erhalten)</button>
     </section>`;
 }
@@ -386,6 +387,7 @@ function saSyncRoutine(dateStr) {
 
 // Beim Löschen eines Bons: Assets ohne Nutzung entfernen, genutzte behalten (Beleg-Bezug lösen)
 function saOnPurchaseDeleted(purId) {
+  if (typeof sfOnPurchaseDeleted === 'function') sfOnPurchaseDeleted(purId);
   if (!Array.isArray(state.sportAssets)) return;
   state.sportAssets = state.sportAssets.filter(a => {
     if (a.receiptId !== purId) return true;
@@ -649,7 +651,8 @@ function saUnflagSupp(key) {
 // ---------- Import-Belege (importBatchId, raw_hash, REVERSAL) ----------
 async function saHashText(text) {
   try {
-    const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(text || '')));
+    const data = text instanceof ArrayBuffer ? text : new TextEncoder().encode(String(text || ''));
+    const buf = await crypto.subtle.digest('SHA-256', data);
     return [...new Uint8Array(buf)].map(b => b.toString(16).padStart(2, '0')).join('');
   } catch (e) {
     let h = 5381; const s = String(text || '');
@@ -663,12 +666,12 @@ function saImportBatches() {
 }
 
 // Vor dem Import: Hash bilden, Duplikat erkennen. Rückgabe { hash, batchId, duplicate } oder null (Modul aus)
-async function saBeginImport(source, fileName, text) {
+async function saBeginImport(source, fileName, text, kind = 'workout') {
   if (!saEnabled()) return null;
   saEnsureState();
   const hash = await saHashText(text);
   const dup = saImportBatches().find(b => b.raw_hash === hash && !b.isReversed);
-  return { hash, source, fileName, batchId: 'ib_' + Date.now() + '_' + Math.floor(Math.random() * 1000), duplicate: dup || null };
+  return { hash, source, fileName, kind, batchId: 'ib_' + Date.now() + '_' + Math.floor(Math.random() * 1000), duplicate: dup || null };
 }
 
 // Nach dem Import: Beleg schreiben, Asset-/Supplement-Buchungen je neuem/aktualisiertem Workout
@@ -680,6 +683,7 @@ function saFinishImport(ctx, addedIds, updatedPrev, workouts) {
     docId: saNextDocId(getTodayStr()),
     docType: 'IMPORT_BATCH',
     importBatchId: ctx.batchId,
+    kind: ctx.kind || 'workout',
     source: ctx.source,
     fileName: ctx.fileName || '',
     raw_hash: ctx.hash,
@@ -700,10 +704,20 @@ function saReverseImport(docId) {
   showConfirmDialog({
     title: 'Import stornieren?',
     message: `${b.label} · ${b.addedIds.length} neu, ${b.updatedPrev.length} aktualisiert`,
-    detail: 'Neu angelegte Einheiten werden gelöscht, überschriebene Einheiten auf den alten Stand gesetzt. Asset-Kilometer und Supplement-Verbrauch werden zurückgebucht. Nachträgliche Änderungen an diesen Einheiten gehen verloren.',
+    detail: b.kind === 'weight'
+      ? 'Neu angelegte Körperdaten-Einträge werden entfernt, überschriebene Tage auf den alten Stand gesetzt. Nachträgliche Änderungen an diesen Tagen gehen verloren.'
+      : 'Neu angelegte Einheiten werden gelöscht, überschriebene Einheiten auf den alten Stand gesetzt. Asset-Kilometer und Supplement-Verbrauch werden zurückgebucht. Nachträgliche Änderungen an diesen Einheiten gehen verloren.',
     confirmLabel: 'Stornieren', danger: true,
     onConfirm: () => {
+      if (b.kind === 'weight') {
+        // FitDays: neue Tage entfernen, überschriebene Tage auf den alten Stand setzen; Batch-Tombstone verhindert die Rückkehr per Sync
+        state.weightHistory = (state.weightHistory || []).filter(w => w.importBatchId !== b.importBatchId);
+        b.updatedPrev.forEach(prev => { if (prev && prev.date) state.weightHistory.push(prev); });
+        state.weightHistory.sort((x, y) => x.date.localeCompare(y.date));
+        if (typeof markDeletedId === 'function') markDeletedId(b.importBatchId);
+      }
       b.addedIds.forEach(id => {
+        if (b.kind === 'weight') return;
         const w = getWorkouts().find(x => x.id === id);
         saReverseWorkout(id);
         if (!w) return;
@@ -711,7 +725,7 @@ function saReverseImport(docId) {
         if (typeof markDeletedId === 'function') markDeletedId(id);
         if (typeof syncSportDoneAfterRemoval === 'function') syncSportDoneAfterRemoval(w.date, w.activityId, id);
       });
-      b.updatedPrev.forEach(prev => {
+      (b.kind === 'weight' ? [] : b.updatedPrev).forEach(prev => {
         if (!prev || !prev.id) return;
         const cur = getWorkouts();
         const i = cur.findIndex(x => x.id === prev.id);
@@ -781,7 +795,8 @@ function saOpenAsset(id) {
 // Finanz-Header, Splits und verknüpftes Equipment im Bon-Archiv
 function saPurchaseFinanceHtml(p) {
   const assets = (state.sportAssets || []).filter(a => a.receiptId === p.id);
-  if (!p.splits && !assets.length) return '';
+  const recs = typeof sfRecordsFor === 'function' ? sfRecordsFor(p.id) : [];
+  if (!p.splits && !assets.length && !recs.length) return '';
   const split = (p.splits || []).map(s => `
     <div class="flex items-center justify-between gap-2 text-[10px] py-0.5">
       <span class="text-sky-300 font-semibold">${(SA_TAGS[s.accountTag] || SA_TAGS.OTHER).label}</span>
@@ -791,6 +806,6 @@ function saPurchaseFinanceHtml(p) {
   return `
     <div class="mt-2 rounded-xl bg-zinc-950/70 border border-sky-500/20 p-2 space-y-1">
       ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split</div>${split}` : ''}
-      ${assets.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🎽 ${invEsc(a.name)}</button>`).join('')}</div>` : ''}
+      ${assets.length || recs.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🎽 ${invEsc(a.name)}</button>`).join('')}${recs.map(r => `<button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🩺 ${invEsc(r.title)}</button>`).join('')}</div>` : ''}
     </div>`;
 }
