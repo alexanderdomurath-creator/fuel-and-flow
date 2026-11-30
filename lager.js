@@ -355,7 +355,8 @@ const INV_MOVE_LABELS = {
   adjust: ['Inventur', 'text-sky-300'],
   revalue: ['Neubewertung', 'text-violet-300'],
   out_waste: ['Verderb', 'text-rose-300'],
-  out_consume: ['Verbrauch', 'text-amber-300']
+  out_consume: ['Verbrauch', 'text-amber-300'],
+  direct: ['Direktverzehr', 'text-orange-300']
 };
 
 function invOpenItem(key) {
@@ -392,6 +393,9 @@ function invMovementsFor(key) {
   state.purchases.forEach(p => (p.items || []).forEach(it => {
     if (it.invKey === key && Number(it.grams) > 0) out.push({ date: p.date, ts: p.createdAt || p.date, type: 'in_receipt', grams: Number(it.grams), value: Number(it.totalPrice) || 0, note: p.store || '' });
   }));
+  state.purchases.forEach(p => (p.items || []).forEach(it => {
+    if (it.directKey === key) out.push({ date: p.date, ts: p.createdAt || p.date, type: 'direct', grams: 0, value: -(Number(it.totalPrice) || 0), note: p.store || '' });
+  }));
   state.invMoves.forEach(m => { if (m.key === key) out.push({ date: m.date, ts: m.ts || m.date, type: m.type, grams: Number(m.grams) || 0, value: Number(m.value) || 0, note: m.note || '' }); });
   state.invWaste.forEach(w => { if (w.key === key) out.push({ date: w.date, ts: w.createdAt || w.date, type: 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0), note: w.reason || '' }); });
   Object.keys(state.logs || {}).forEach(dk => {
@@ -418,7 +422,8 @@ function invRenderItemPage() {
   const u = it.unit === 'ml' ? 'ml' : 'g';
   const kgUnit = u === 'ml' ? 'l' : 'kg';
   const moves = invMovementsFor(it.foodId);
-  const low = Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0;
+  const isDirect = !!it.direct && !(Number(it.currentGrams) > 0);
+  const low = !isDirect && (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
   const est = invIsEstimated(it);
   const key = invEsc(it.foodId);
 
@@ -514,10 +519,11 @@ function invRenderItemPage() {
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-base font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${invFmtStock(it)} auf Lager</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${isDirect ? 'Direktverzehr · wird nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
+        ${isDirect ? '<span class="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-300">Direktverzehr – kein Lagerbestand</span>' : ''}
         ${low ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">niedriger Bestand</span>' : ''}
         ${est ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
         ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
