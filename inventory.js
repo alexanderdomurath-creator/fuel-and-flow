@@ -767,7 +767,7 @@ async function invDisputeReevaluate(i) {
     Object.assign(it, {
       name: m ? m.name : name,
       consumptionType: invConsType(fixed),
-      logToDaily: invConsType(fixed) === 'DIRECT_FOOD' ? (it.logToDaily !== undefined ? !!it.logToDaily : invIsEatOutStore(invDraft && invDraft.store)) : false,
+      logToDaily: invConsType(fixed) === 'DIRECT_FOOD' && (it.consumptionType === 'DIRECT_FOOD' ? !!it.logToDaily : true),
       estKcal: Math.max(0, invNum(fixed.estKcal, 0)),
       estProtein: Math.max(0, invNum(fixed.estProtein, 0)),
       estCarbs: Math.max(0, invNum(fixed.estCarbs, 0)),
@@ -876,7 +876,7 @@ function invBuildDraft(data) {
       rawName,
       name: match ? match.name : name,
       consumptionType,
-      logToDaily: consumptionType === 'DIRECT_FOOD' && invIsEatOutStore(data.store),
+      logToDaily: consumptionType === 'DIRECT_FOOD', // Direktverzehr zählt standardmäßig in die Tagesbilanz
       estKcal: Math.max(0, invNum(raw.estKcal, 0)),
       estProtein: Math.max(0, invNum(raw.estProtein, 0)),
       estCarbs: Math.max(0, invNum(raw.estCarbs, 0)),
@@ -1014,8 +1014,9 @@ function invDraftSet(i, field, value) {
   if (!it) return;
   if (field === 'consumptionType') {
     if (!INV_CONS_TYPES.includes(value)) return;
+    const wasDirect = it.consumptionType === 'DIRECT_FOOD';
     it.consumptionType = value;
-    it.logToDaily = value === 'DIRECT_FOOD' ? (it.logToDaily === undefined ? invIsEatOutStore(invDraft.store) : !!it.logToDaily) : false;
+    it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     invRenderReview();
     return;
   }
