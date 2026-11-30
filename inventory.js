@@ -546,7 +546,9 @@ const INV_RECEIPT_SCHEMA = {
           estKcal: { type: 'number' },
           estProtein: { type: 'number' },
           estCarbs: { type: 'number' },
-          estFat: { type: 'number' }
+          estFat: { type: 'number' },
+          accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'OTHER'] },
+          taxRate: { type: 'number' }
         },
         required: ['rawName', 'normalizedName', 'consumptionType', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
       }
@@ -596,7 +598,7 @@ No inventes líneas. Omite las líneas de totales, pago e IVA.`;
 
 async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '') {
   const es = invIsEs();
-  const basePrompt = es ? INV_RECEIPT_PROMPT_ES : INV_RECEIPT_PROMPT;
+  const basePrompt = (es ? INV_RECEIPT_PROMPT_ES : INV_RECEIPT_PROMPT) + (typeof saEnabled === 'function' && saEnabled() ? saReceiptPromptAddendum() : '');
   const prompt = hint ? `${basePrompt}\n\n${es ? 'INDICACIÓN DE CORRECCIÓN DEL USUARIO (tiene prioridad sobre tu primera valoración)' : 'KORREKTURHINWEIS DES NUTZERS (hat Vorrang vor deiner ersten Einschätzung)'}: ${hint}` : basePrompt;
   return invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType, data: base64 } }], INV_RECEIPT_SCHEMA, signal);
 }
@@ -770,6 +772,7 @@ function invDisputeReject(i) {
   it.consumptionType = 'NON_FOOD';
   it.logToDaily = false;
   it.disputeOpen = false;
+  if (typeof saSyncTag === 'function') saSyncTag(it);
   invRenderReview();
   if (typeof showToast === 'function') showToast('Position abgelehnt – wird nicht übernommen.');
 }
@@ -814,6 +817,7 @@ async function invDisputeReevaluate(i) {
       aliasKnown: false,
       disputeOpen: false
     });
+    if (typeof saSyncTag === 'function') saSyncTag(it);
     if (typeof showToast === 'function') showToast('✓ Position neu ausgewertet');
   } catch (err) {
     if (typeof showToast === 'function') showToast('Neu-Auswertung fehlgeschlagen: ' + (err && err.message ? err.message : 'Fehler'));
@@ -903,11 +907,19 @@ function invBuildDraft(data) {
     const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
     if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
-    const consumptionType = invConsType(raw);
+    let consumptionType = invConsType(raw);
+    let accountTag = '';
+    let taxRate = null;
+    if (typeof saEnabled === 'function' && saEnabled()) {
+      accountTag = saNormalizeTag(raw.accountTag, consumptionType);
+      consumptionType = saTagToConsumption(accountTag, consumptionType);
+      if (raw.taxRate !== undefined && raw.taxRate !== null && Number.isFinite(Number(raw.taxRate))) taxRate = Number(raw.taxRate);
+    }
     return {
       rawName,
       name: match ? match.name : name,
       consumptionType,
+      ...(accountTag ? { accountTag, taxRate } : {}),
       logToDaily: consumptionType === 'DIRECT_FOOD', // Direktverzehr zählt standardmäßig in die Tagesbilanz
       estKcal: Math.max(0, invNum(raw.estKcal, 0)),
       estProtein: Math.max(0, invNum(raw.estProtein, 0)),
@@ -953,6 +965,7 @@ function invRenderReview() {
           </div>
           <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
+        ${typeof saRenderTagChips === 'function' ? saRenderTagChips(i, it) : ''}
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
@@ -1049,6 +1062,16 @@ function invDraftSet(i, field, value) {
     const wasDirect = it.consumptionType === 'DIRECT_FOOD';
     it.consumptionType = value;
     it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
+    if (typeof saSyncTag === 'function') saSyncTag(it);
+    invRenderReview();
+    return;
+  }
+  if (field === 'accountTag') {
+    if (typeof saTagToConsumption !== 'function' || !SA_TAGS[value]) return;
+    const wasDirect = it.consumptionType === 'DIRECT_FOOD';
+    it.accountTag = value;
+    it.consumptionType = saTagToConsumption(value, it.consumptionType);
+    it.logToDaily = it.consumptionType === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     invRenderReview();
     return;
   }
@@ -1099,6 +1122,7 @@ function invSaveDraft(force = false) {
   let revalued = 0;
   const purchasedKeys = invPurchasedKeys();
   const docCats = {};
+  const docTags = {};
   d.items.forEach(it => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const asFood = it.consumptionType === 'STOCK';
@@ -1118,6 +1142,7 @@ function invSaveDraft(force = false) {
       docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
       purchasedKeys.add(key);
       docCats[key] = it.category;
+      if (it.accountTag) docTags[key] = it.accountTag;
       const aliasKey = invNormalizeText(it.rawName);
       if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
       bookedKey = key;
@@ -1135,6 +1160,7 @@ function invSaveDraft(force = false) {
       packSizeGrams: it.packSizeGrams,
       totalPrice: it.totalPrice,
       category: it.category,
+      ...(it.accountTag ? { accountTag: it.accountTag, taxRate: it.taxRate === undefined ? null : it.taxRate } : {}),
       ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {})
     });
   });
@@ -1155,6 +1181,7 @@ function invSaveDraft(force = false) {
     const inv = state.inventory[di.foodId];
     if (!inv) return;
     inv.valueEst = false;
+    if (docTags[di.foodId] === 'SUPPLEMENT_STOCK') inv.supplement = true;
     // Bon-Kategorie nur übernehmen, wenn am Artikel noch keine gesetzt ist
     if (!inv.category && typeof INV_CATEGORIES !== 'undefined' && INV_CATEGORIES.some(c => c.id === docCats[di.foodId])) inv.category = docCats[di.foodId];
   });
@@ -1187,8 +1214,11 @@ function invSaveDraft(force = false) {
   }
 
   const split = invSplitTotals(items, d.totalAmount);
+  const saMeta = (typeof saEnabled === 'function' && saEnabled()) ? saBuildReceiptMeta(d, items, purId) : null;
+  const assetsCreated = saMeta ? saCreateAssetsFromReceipt(items, purId, d.date) : 0;
   state.purchases.push({
     id: purId,
+    ...(saMeta ? { header: saMeta.header, splits: saMeta.splits } : {}),
     ...(grDoc ? { docId: grDoc.docId } : {}),
     materialDocIds: [grDoc, dcDoc].filter(Boolean).map(x => x.docId),
     date: d.date,
@@ -1203,7 +1233,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}`);
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
 }
@@ -1237,6 +1267,7 @@ function invDeletePurchase(id) {
         lg.entries = lg.entries.filter(e => !(e && e.purchaseId === id));
       });
       state.purchases = state.purchases.filter(x => x.id !== id);
+      if (typeof saOnPurchaseDeleted === 'function') saOnPurchaseDeleted(id);
       markDeletedId(id);
       saveState();
       render();

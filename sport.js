@@ -1043,6 +1043,7 @@ function saveCardioQuickLog(event) {
 
   attachWorkoutSummary(workout, []);
   getWorkouts().push(workout);
+  if (typeof saSyncWorkout === 'function') saSyncWorkout(workout);
   const log = ensureDayLog(workout.date);
   if (!Array.isArray(log.sportDone)) log.sportDone = [];
   if (!log.sportDone.includes(actId)) log.sportDone.push(actId);
@@ -2537,10 +2538,13 @@ function renderSportTab() {
           <h2 class="text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+        ${typeof saRenderSportButton === 'function' ? saRenderSportButton() : ''}
         <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
           class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
           ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Anpassen</span>
         </button>
+        </div>
       </div>
 
       ${(() => {
@@ -5991,6 +5995,7 @@ function saveWorkout() {
     list.push(w);
   }
 
+  if (typeof saSyncWorkout === 'function') saSyncWorkout(w);
   const log = ensureDayLog(w.date);
   if (!Array.isArray(log.sportDone)) log.sportDone = [];
   if (!log.sportDone.includes(w.activityId)) log.sportDone.push(w.activityId);
@@ -6020,6 +6025,7 @@ function deleteWorkout(id) {
     confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
     onConfirm: () => {
       state.workouts = getWorkouts().filter(x => x.id !== id);
+      if (typeof saReverseWorkout === 'function') saReverseWorkout(id);
       if (typeof markDeletedId === 'function') markDeletedId(id);
       syncSportDoneAfterRemoval(w.date, w.activityId, id);
       saveState();

@@ -1327,6 +1327,11 @@ function normalizeInventoryState(obj) {
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
   obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
+  // Sport-Belege & Equipment (Addon sport-assets.js)
+  const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? obj.settings.modules : {};
+  obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true };
+  obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
+  obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   return obj;
 }
 
@@ -1632,6 +1637,23 @@ function mergeCloudStates(localSt, remoteSt) {
 
   // Warenwirtschaft: Einkäufe nach ID, Lagerartikel nach jüngstem lastUpdated, Aliase vereinigen
   merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
+  merged.settings.modules = { ...((secondary.settings || {}).modules || {}), ...((primary.settings || {}).modules || {}) };
+  // Sport-Assets: je ID jüngstes updatedAt gewinnt; Belege unveränderlich (isReversed gewinnt); currentUnits wird aus dem Belegstrom neu berechnet
+  const astMap = new Map();
+  [...(secondary.sportAssets || []), ...(primary.sportAssets || [])].forEach(a => {
+    const prev = astMap.get(a.id);
+    if (!prev || parseSyncTs(a.updatedAt) >= parseSyncTs(prev.updatedAt)) astMap.set(a.id, a);
+  });
+  merged.sportAssets = [...astMap.values()].filter(a => !isDeleted(a.id));
+  const sdMap = new Map();
+  [...(secondary.sportDocuments || []), ...(primary.sportDocuments || [])].forEach(d => {
+    if (!d || !d.docId || isDeleted(d.assetId)) return;
+    const k = d.docId + '|' + d.timestamp;
+    const prev = sdMap.get(k);
+    sdMap.set(k, prev && prev.isReversed && !d.isReversed ? prev : d);
+  });
+  merged.sportDocuments = [...sdMap.values()].sort((a, b) => String(b.timestamp).localeCompare(String(a.timestamp)));
+  if (typeof saRecalcAll === 'function') saRecalcAll(merged);
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
@@ -11550,6 +11572,7 @@ function openFoodTabSettingsModal() {
       </button>
 
       ${typeof invRenderSettingsToggle === 'function' ? invRenderSettingsToggle() : ''}
+      ${typeof saRenderSettingsToggle === 'function' ? saRenderSettingsToggle() : ''}
 
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">

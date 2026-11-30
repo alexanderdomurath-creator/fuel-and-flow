@@ -29,3 +29,11 @@
 - State-Felder (alle defensiv über `normalizeInventoryState` in `app.js` initialisiert, Sync-Merge in `mergeCloudStates`): `purchases[]`, `inventory{}` (Key = foodId), `receiptAliases{}`, `logs[date].entries[].inv` (Verbrauchsbuchungen `{k,g,v,sv}`).
 - Kassenbon-Bild wird nur im Browser komprimiert und an Gemini gesendet, nie im State gespeichert.
 - Neue Log-Stellen für Lebensmittel müssen nach dem `log.entries.push(...)` `invHook(log, [{ name, grams }])` bzw. `invHook(log, invRecipeItems(rec, mult))` aufrufen; Löschen/Duplizieren läuft über `deleteDayEntry`/`duplicateDayEntry`.
+
+## Modul: Sport-Belege & Equipment (`sport-assets.js`)
+- Optional, Toggle `state.settings.modules.sportReceipts` (Food-Tab → Zahnrad). Aus = UI ausgeblendet, Daten bleiben erhalten.
+- State-Felder (in `normalizeInventoryState` initialisiert, Sync-Merge in `mergeCloudStates`): `sportAssets[]`, `sportDocuments[]` (`GI_ASSET_USAGE` / `REVERSAL`), `purchases[].header` + `.splits` (Finanz-Export).
+- `currentUnits` eines Assets ist abgeleitet: `initialUnits` + Σ `units` aller Belege (wird nach Merge neu berechnet).
+- Bon-Scanner (`inventory.js`) vergibt je Position `accountTag` (FOOD_STOCK, SUPPLEMENT_STOCK, SPORT_GEAR, SPORT_EVENT, MEDICAL_DIAGNOSTIC, OTHER); `SPORT_GEAR` legt Assets an.
+- Workouts: `saSyncWorkout(w)` bucht Distanz/Session auf das primäre aktive Asset (idempotent); `saReverseWorkout(id)` beim Löschen.
+- Stand: Phase 1 umgesetzt. Offen: Phase 2 (Supplement-Auto-Verbrauch, `importBatchId`/CSV-Storno), Phase 3 (Diagnostik-Archiv, Finanz-Export).
