@@ -12866,11 +12866,17 @@ function logQuickSnapshotEntry(snapKey) {
     c: Math.round((Number(item.c) || 0) * 10) / 10,
     f: Math.round((Number(item.f) || 0) * 10) / 10
   });
+  if (Array.isArray(item.inv) && typeof invRebookDuplicate === 'function') {
+    // Eintrag stammt von gestern und trägt Buchungsdaten → exakt diese Mengen erneut buchen
+    invRebookDuplicate(log.entries[log.entries.length - 1], item);
+  }
   if (item.recipeId) {
     const rec = (state.recipes || []).find(r => r.id === item.recipeId);
     if (rec) {
+      if (!Array.isArray(item.inv)) {
       const mm = /\((\d+(?:[.,]\d+)?)x\)\s*$/.exec(String(item.name || ''));
       invHook(log, invRecipeItems(rec, mm ? Number(mm[1].replace(',', '.')) : 1));
+      }
       rec.eatenCount = getRecipeEatenCount(rec);
     }
   }
@@ -12889,7 +12895,7 @@ function copyAllYesterdayEntries() {
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   yEntries.forEach((e, idx) => {
-    log.entries.push({
+    const copy = {
       id: `ent_${now}_y_${idx}_${Math.floor(Math.random() * 1000)}`,
       ...(e.recipeId ? { recipeId: e.recipeId } : {}),
       name: e.name,
@@ -12897,7 +12903,10 @@ function copyAllYesterdayEntries() {
       p: Math.round((Number(e.p) || 0) * 10) / 10,
       c: Math.round((Number(e.c) || 0) * 10) / 10,
       f: Math.round((Number(e.f) || 0) * 10) / 10
-    });
+    };
+    log.entries.push(copy);
+    // Warenwirtschaft: Verbrauch des Originals erneut vom Bestand buchen
+    if (typeof invRebookDuplicate === 'function') invRebookDuplicate(copy, e);
   });
   saveState();
   closeModal();
@@ -14225,7 +14234,7 @@ let scannerStream = null;
 let scannerRafId = null;
 let scannerTorchOn = false;
 let currentScannedFood = null;
-let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack'
+let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack' | 'stock'
 
 function parseLiquidVolumeMl(raw) {
   const s = String(raw || '').trim().toLowerCase();
@@ -14328,6 +14337,8 @@ function detectScannedProductUnitInfo(product) {
 async function openBarcodeModal(mode = 'auto') {
   if (mode === 'snack') {
     barcodeScanContext = 'snack';
+  } else if (mode === 'stock') {
+    barcodeScanContext = 'stock';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
     barcodeScanContext = 'recipe';
   } else {
@@ -14585,11 +14596,14 @@ function renderScannedFoodPanel() {
   const recipeBtn = document.getElementById('btnAddScannedToRecipe');
   const snackBtn = document.getElementById('btnAddScannedToSnack');
   const logBtn = document.getElementById('btnAddScannedToLog');
+  const stockBtn = document.getElementById('btnAddScannedToStock');
+  const isStockCtx = barcodeScanContext === 'stock';
+  if (stockBtn) stockBtn.classList.toggle('hidden', !isStockCtx);
   const isRecipeCtx = barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
   const isSnackCtx = barcodeScanContext === 'snack';
 
   if (recipeBtn) {
-    if (isRecipeCtx) recipeBtn.classList.remove('hidden');
+    if (isRecipeCtx && !isStockCtx) recipeBtn.classList.remove('hidden');
     else recipeBtn.classList.add('hidden');
   }
   if (snackBtn) {
@@ -14597,7 +14611,7 @@ function renderScannedFoodPanel() {
     else snackBtn.classList.add('hidden');
   }
   if (logBtn) {
-    if (isSnackCtx) logBtn.classList.add('hidden');
+    if (isSnackCtx || isStockCtx) logBtn.classList.add('hidden');
     else logBtn.classList.remove('hidden');
   }
 
@@ -14621,7 +14635,9 @@ function stepScannedGrams(dir) {
 }
 
 function confirmScannedPrimary() {
-  if (barcodeScanContext === 'snack') {
+  if (barcodeScanContext === 'stock') {
+    confirmScannedFood('stock');
+  } else if (barcodeScanContext === 'snack') {
     confirmScannedFood('snack');
   } else if (typeof editingRecipe !== 'undefined' && editingRecipe) {
     confirmScannedFood('recipe');
@@ -14656,6 +14672,13 @@ function confirmScannedFood(target) {
   const g = Math.max(1, Number(document.getElementById('scannedGramsInput')?.value) || (unit === 'ml' ? 330 : 100));
   const factor = g / 100;
   const amtLabel = formatScannedAmountLabel(g, unit);
+
+  if (target === 'stock') {
+    const scanned = { name: currentScannedFood.name, amount: g, unit };
+    closeBarcodeModal();
+    if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
+    return;
+  }
 
   if (target === 'snack') {
     const saved = addSnackItem({

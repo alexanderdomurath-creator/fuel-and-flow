@@ -815,8 +815,14 @@ function openInventoryModal(tab) {
         ${kpi('Verbrauch (Monat)', invEur(k.consumed))}
         ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
       </div>
-      <button type="button" onclick="openReceiptScanModal()"
-        class="w-full py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 font-semibold text-xs transition">🧾 Neuen Bon scannen</button>
+      <div class="grid grid-cols-3 gap-2">
+        <button type="button" onclick="openReceiptScanModal()"
+          class="py-2.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/30 text-violet-300 font-semibold text-[11px] transition">🧾 Bon</button>
+        <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
+          class="py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 font-semibold text-[11px] transition">▮▯ Barcode</button>
+        <button type="button" onclick="invOpenStockAddForm()"
+          class="py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/30 text-sky-300 font-semibold text-[11px] transition">🔍 Suche</button>
+      </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
         ${tabBtn('stock', 'Bestand')}${tabBtn('archive', 'Alle Einkäufe')}${tabBtn('stats', 'Auswertung')}
       </div>
@@ -999,4 +1005,143 @@ function invRenderStats() {
         ${topHtml}
       </div>
     </div>`;
+}
+
+// ---------- Zugang ohne Bon (Barcode / Begriffssuche / Freitext) ----------
+let invSsResults = [];
+let invSsTimer = null;
+let invSsAbort = null;
+
+function invOpenStockAddForm(prefill) {
+  if (!invEnabled()) return;
+  const pf = prefill || {};
+  const unit = pf.unit === 'ml' ? 'ml' : 'g';
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">📦 Bestand ohne Bon buchen</h3>
+          <p class="text-[11px] text-zinc-400">Bestehende Vorräte erfassen. Zählt nicht als Einkauf, nur als Lagerzugang.</p>
+        </div>
+        <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-1.5">
+        <label class="text-[10px] text-zinc-500">Artikel (Suchbegriff oder eigener Name)</label>
+        <input id="invSsName" type="text" value="${invEsc(pf.name || '')}" placeholder="z. B. Haferflocken, Olivenöl …" autocomplete="off"
+          oninput="invSsOnName()"
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        <div id="invSsResults" class="flex flex-wrap gap-1.5"></div>
+        <div id="invSsMatch" class="text-[10px] text-zinc-500"></div>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <label class="text-[10px] text-zinc-500">Menge
+          <input id="invSsAmount" type="text" inputmode="decimal" value="${pf.amount ? pf.amount : ''}" placeholder="500" oninput="invSsPreview()"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="text-[10px] text-zinc-500">Einheit
+          <select id="invSsUnit" onchange="invSsPreview()"
+            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            ${['g', 'kg', 'ml', 'l'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
+          </select>
+        </label>
+        <label class="text-[10px] text-zinc-500">Wert (€, optional)
+          <input id="invSsPrice" type="text" inputmode="decimal" placeholder="–" oninput="invSsPreview()"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+      </div>
+      <div id="invSsPreview" class="text-[11px] text-zinc-400"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
+          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">▮▯ Barcode scannen</button>
+        <button type="button" onclick="invSsSave()"
+          class="py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Zum Bestand buchen</button>
+      </div>
+      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Fertig</button>
+    </div>
+  `);
+  invSsPreview();
+}
+
+function invSsRead() {
+  const name = (document.getElementById('invSsName')?.value || '').trim();
+  const amount = invNum(document.getElementById('invSsAmount')?.value, 0);
+  const unit = document.getElementById('invSsUnit')?.value || 'g';
+  const priceRaw = (document.getElementById('invSsPrice')?.value || '').trim();
+  const factor = (unit === 'kg' || unit === 'l') ? 1000 : 1;
+  return {
+    name,
+    grams: amount * factor,
+    unit: (unit === 'ml' || unit === 'l') ? 'ml' : 'g',
+    price: priceRaw === '' ? null : Math.max(0, invNum(priceRaw, 0))
+  };
+}
+
+function invSsPreview() {
+  const el = document.getElementById('invSsPreview');
+  const mEl = document.getElementById('invSsMatch');
+  const r = invSsRead();
+  const match = r.name ? invFindMatch(r.name) : null;
+  if (mEl) {
+    mEl.innerHTML = match
+      ? `Lager-Treffer: <span class="text-emerald-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
+      : (r.name ? 'Neuer Lagerartikel' : '');
+  }
+  if (!el) return;
+  if (r.grams <= 0) { el.textContent = ''; return; }
+  const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
+  const value = r.price !== null ? r.price : (r.grams / 100) * avg;
+  const hint = r.price !== null ? '' : (avg > 0 ? ' (zum bisherigen Ø-Preis)' : ' (ohne Preis – Bewertung folgt beim nächsten Bon)');
+  el.textContent = `Zugang: ${invFmtGrams(r.grams, r.unit)} · Wert ${invEur(value)}${hint}`;
+}
+
+function invSsOnName() {
+  invSsPreview();
+  clearTimeout(invSsTimer);
+  const q = (document.getElementById('invSsName')?.value || '').trim();
+  const box = document.getElementById('invSsResults');
+  if (!box) return;
+  if (q.length < 2) { box.innerHTML = ''; return; }
+  invSsTimer = setTimeout(async () => {
+    if (invSsAbort) { try { invSsAbort.abort(); } catch (e) {} }
+    invSsAbort = new AbortController();
+    box.innerHTML = '<span class="text-[11px] text-zinc-500">Suche …</span>';
+    try {
+      const items = await searchFoodsLive(q, invSsAbort.signal);
+      if ((document.getElementById('invSsName')?.value || '').trim() !== q) return;
+      invSsResults = (items || []).slice(0, 8);
+      box.innerHTML = invSsResults.length
+        ? invSsResults.map((it, i) => `<button type="button" onclick="invSsPick(${i})" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 max-w-full truncate">${invEsc(it.name)}</button>`).join('')
+        : '<span class="text-[11px] text-zinc-500">Keine Treffer – eigener Name wird übernommen.</span>';
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+      box.innerHTML = '';
+    }
+  }, 350);
+}
+
+function invSsPick(i) {
+  const it = invSsResults[i];
+  if (!it) return;
+  const inp = document.getElementById('invSsName');
+  if (inp) inp.value = it.name;
+  const box = document.getElementById('invSsResults');
+  if (box) box.innerHTML = '';
+  invSsPreview();
+  document.getElementById('invSsAmount')?.focus();
+}
+
+function invSsSave() {
+  const r = invSsRead();
+  if (!r.name) { showToast('Bitte einen Artikel angeben'); return; }
+  if (r.grams <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
+  invEnsureState();
+  const match = invFindMatch(r.name);
+  const key = match ? match.foodId : invSlug(r.name);
+  const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
+  const value = r.price !== null ? r.price : (r.grams / 100) * avg;
+  const it = invAddStock(key, match ? match.name : r.name, match ? match.unit : r.unit, r.grams, value);
+  saveState();
+  render();
+  showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);
+  invOpenStockAddForm();
 }
