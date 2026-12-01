@@ -16507,7 +16507,7 @@ function openCaptureHub() {
         ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
         ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
         ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
-        ${inv ? opt('receipt', 'Einträge nachbuchen', 'Geloggte Foods nachträglich als Beleg buchen (Firma zahlt oder mit Preis)', 'invOpenBackfillModal()') : ''}
+        ${inv ? opt('receipt', 'Einträge nachbuchen', 'Geloggte Foods nachträglich als Beleg buchen (Firma zahlt oder mit Preis)', 'invNbOpen()') : ''}
         ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
         ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
         ${opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')")}

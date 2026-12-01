@@ -327,11 +327,11 @@ function invBookFreeEntries(ids) {
 // ---------- Nachbuchungs-Dialog ----------
 // Bereits geloggte Einträge (z. B. Foto-KI ohne Preis) nachträglich als Direktverzehr-Beleg buchen:
 // entweder „Firma zahlt“ (0 €) oder mit Einzelpreis. Es entsteht kein zweiter Log-Eintrag, die Kalorien bleiben unverändert.
-let invBf = null; // { date, mode: 'free'|'price', sel: {id:true}, price: {id:'4,90'}, store }
+let invNb = null; // { date, mode: 'free'|'price', sel: {id:true}, price: {id:'4,90'}, store }
 
 // Alle Einträge eines Tages; `blocked` nennt den Grund, falls ein Eintrag nicht nachgebucht werden kann
 // (Lagerabgang, Bon oder offener Barcode-Snack gebucht), sonst leer.
-function invBackfillRows(date) {
+function invNbRows(date) {
   const entries = (state.logs && state.logs[date] && state.logs[date].entries) || [];
   return entries.filter(e => e && e.id).map(e => {
     let grams = 0, unit = 'g';
@@ -348,42 +348,42 @@ function invBackfillRows(date) {
   });
 }
 
-function invOpenBackfillModal(date) {
+function invNbOpen(date) {
   if (!invEnabled()) return;
-  const prevDate = invBf && invBf.date;
-  invBf = { date: date || prevDate || state.selectedDate || getTodayStr(), mode: (invBf && invBf.mode) || 'free', sel: {}, price: {}, store: (invBf && invBf.store) || '' };
-  invRenderBackfill();
+  const prevDate = invNb && invNb.date;
+  invNb = { date: date || prevDate || state.selectedDate || getTodayStr(), mode: (invNb && invNb.mode) || 'free', sel: {}, price: {}, store: (invNb && invNb.store) || '' };
+  invNbRender();
 }
 
-function invBackfillSet(field, value) {
-  if (!invBf) return;
-  if (field === 'date') { if (/^\d{4}-\d{2}-\d{2}$/.test(value)) { invBf.date = value; invBf.sel = {}; invBf.price = {}; invRenderBackfill(); } return; }
-  if (field === 'mode') { invBf.mode = value === 'price' ? 'price' : 'free'; invRenderBackfill(); return; }
-  if (field === 'store') { invBf.store = String(value || '').trim(); return; }
+function invNbSet(field, value) {
+  if (!invNb) return;
+  if (field === 'date') { if (/^\d{4}-\d{2}-\d{2}$/.test(value)) { invNb.date = value; invNb.sel = {}; invNb.price = {}; invNbRender(); } return; }
+  if (field === 'mode') { invNb.mode = value === 'price' ? 'price' : 'free'; invNbRender(); return; }
+  if (field === 'store') { invNb.store = String(value || '').trim(); return; }
   if (field === 'all') {
-    const rows = invBackfillRows(invBf.date);
-    invBf.sel = value ? Object.fromEntries(rows.filter(r => !r.blocked).map(r => [r.id, true])) : {};
-    invRenderBackfill();
+    const rows = invNbRows(invNb.date);
+    invNb.sel = value ? Object.fromEntries(rows.filter(r => !r.blocked).map(r => [r.id, true])) : {};
+    invNbRender();
   }
 }
-function invBackfillToggle(id, on) { if (invBf) { if (on) invBf.sel[id] = true; else delete invBf.sel[id]; } }
-function invBackfillPrice(id, v) { if (invBf) invBf.price[id] = v; }
+function invNbToggle(id, on) { if (invNb) { if (on) invNb.sel[id] = true; else delete invNb.sel[id]; } }
+function invNbPrice(id, v) { if (invNb) invNb.price[id] = v; }
 
-function invRenderBackfill() {
-  if (!invBf) return;
-  const rows = invBackfillRows(invBf.date);
-  const priceMode = invBf.mode === 'price';
+function invNbRender() {
+  if (!invNb) return;
+  const rows = invNbRows(invNb.date);
+  const priceMode = invNb.mode === 'price';
   const inp = 'background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:8px;padding:5px 8px;font-size:0.8rem;';
   const list = rows.length ? rows.map(r => `
     <div class="flex items-center gap-2 rounded-xl bg-zinc-900/60 border border-border px-3 py-2 ${r.blocked ? 'opacity-50' : ''}">
-      <input type="checkbox" ${invBf.sel[r.id] ? 'checked' : ''} ${r.blocked ? 'disabled' : ''} onchange="invBackfillToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
+      <input type="checkbox" ${invNb.sel[r.id] ? 'checked' : ''} ${r.blocked ? 'disabled' : ''} onchange="invNbToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
       <div class="min-w-0 flex-1">
         <div class="text-xs font-medium text-white truncate">${invEsc(r.name)}</div>
         <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ''}</div>
       </div>
-      ${priceMode && !r.blocked ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invBf.price[r.id] || '')}" onchange="invBackfillPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
+      ${priceMode && !r.blocked ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invNb.price[r.id] || '')}" onchange="invNbPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
     </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">An diesem Tag gibt es keine Einträge. Datum prüfen.</p>';
-  const tab = (m, label) => `<button type="button" onclick="invBackfillSet('mode','${m}')" class="flex-1 px-2 py-1.5 text-[11px] font-semibold ${invBf.mode === m ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${label}</button>`;
+  const tab = (m, label) => `<button type="button" onclick="invNbSet('mode','${m}')" class="flex-1 px-2 py-1.5 text-[11px] font-semibold ${invNb.mode === m ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${label}</button>`;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -394,29 +394,29 @@ function invRenderBackfill() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="flex items-center gap-2">
-        <input type="date" value="${invEsc(invBf.date)}" onchange="invBackfillSet('date', this.value)" style="${inp}flex:1;">
+        <input type="date" value="${invEsc(invNb.date)}" onchange="invNbSet('date', this.value)" style="${inp}flex:1;">
         <div class="flex rounded-lg overflow-hidden border border-zinc-700 flex-1">${tab('free', 'Firma zahlt (0 €)')}${tab('price', 'Mit Preis')}</div>
       </div>
-      ${priceMode ? `<input type="text" placeholder="Markt (optional)" value="${invEsc(invBf.store)}" onchange="invBackfillSet('store', this.value)" style="${inp}width:100%;box-sizing:border-box;">` : ''}
+      ${priceMode ? `<input type="text" placeholder="Markt (optional)" value="${invEsc(invNb.store)}" onchange="invNbSet('store', this.value)" style="${inp}width:100%;box-sizing:border-box;">` : ''}
       <div class="space-y-1.5">${list}</div>
       ${rows.some(r => !r.blocked) ? `<div class="flex gap-2">
-        <button type="button" onclick="invBackfillSet('all', true)" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle wählen</button>
-        <button type="button" onclick="invBackfillBook()" class="flex-1 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-xs text-orange-200 font-semibold">Ausgewählte buchen</button>
+        <button type="button" onclick="invNbSet('all', true)" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle wählen</button>
+        <button type="button" onclick="invNbBook()" class="flex-1 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-xs text-orange-200 font-semibold">Ausgewählte buchen</button>
       </div>` : ''}
     </div>`);
 }
 
-function invBackfillBook() {
-  if (!invBf) return;
+function invNbBook() {
+  if (!invNb) return;
   invEnsureState();
-  const free = invBf.mode === 'free';
-  const picked = invBackfillRows(invBf.date).filter(r => !r.blocked && invBf.sel[r.id]);
+  const free = invNb.mode === 'free';
+  const picked = invNbRows(invNb.date).filter(r => !r.blocked && invNb.sel[r.id]);
   if (!picked.length) { showToast('Bitte mindestens einen Eintrag wählen'); return; }
-  const prices = picked.map(r => Math.max(0, invRound(invNum(invBf.price[r.id], 0), 2)));
+  const prices = picked.map(r => Math.max(0, invRound(invNum(invNb.price[r.id], 0), 2)));
   if (!free && prices.some(p => !(p > 0))) { showToast('Bitte für jeden gewählten Eintrag einen Preis eintragen'); return; }
 
-  const date = invBf.date;
-  const store = free ? 'Firma zahlt' : (invBf.store || 'Nachbuchung');
+  const date = invNb.date;
+  const store = free ? 'Firma zahlt' : (invNb.store || 'Nachbuchung');
   const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const keys = picked.map(r => invEnsureDirectItem({
     name: r.name, unit: r.unit, grams: r.grams, kcal: r.e.kcal, p: r.e.p, c: r.e.c, f: r.e.f
@@ -452,9 +452,9 @@ function invBackfillBook() {
   picked.forEach((r, i) => { r.e.purchaseId = purId; r.e.directKey = keys[i]; });
   saveState();
   showToast(`✓ ${picked.length} ${picked.length === 1 ? 'Eintrag' : 'Einträge'} nachgebucht${free ? ' (Firma zahlt)' : ''}`);
-  invBf.sel = {}; invBf.price = {};
+  invNb.sel = {}; invNb.price = {};
   if (typeof render === 'function') render();
-  invRenderBackfill();
+  invNbRender();
 }
 
 function invCloseAllWithoutReceipt() {
