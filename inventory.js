@@ -420,10 +420,11 @@ function invNbRows(date) {
     if (m) { if (!grams) grams = parseFloat(m[1].replace(',', '.')); unit = m[2].toLowerCase(); }
     const name = String(e.name || 'Eintrag').replace(/^✨\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Eintrag';
     let blocked = '';
-    if (e.purchaseId) blocked = 'schon mit Bon verknüpft';
+    const freePurchase = !!e.purchaseId && !!invEntryFreePurchase(e);
+    if (e.purchaseId && !freePurchase) blocked = 'schon mit Bon verknüpft';
     else if (e.docId || (Array.isArray(e.inv) && e.inv.length)) blocked = 'Lagerabgang schon gebucht' + (e.docId ? ` (${e.docId})` : '');
     else if (e.receiptPending) blocked = 'offener Barcode-Snack (unter „Offene Snacks“)';
-    let doc = 'ohne Beleg';
+    let doc = freePurchase ? 'alter Firma-zahlt-Einkauf (0 €)' : 'ohne Beleg';
     if (e.dcDocId) {
       const d = typeof invDocFind === 'function' ? invDocFind(e.dcDocId) : null;
       doc = d && d.valuation === 'COMPANY' ? 'Firma zahlt' : 'unbewertet';
@@ -497,6 +498,9 @@ function invNbBook() {
   const picked = invNbRows(invNb.date).filter(r => !r.blocked && invNb.sel[r.id]);
   if (!picked.length) { showToast('Bitte mindestens einen Eintrag wählen'); return; }
   const itemsOf = r => (Array.isArray(r.e.invItems) && r.e.invItems.length ? r.e.invItems : [{ name: r.name, grams: r.grams }]);
+  // Alte 0-€-Einkaufsbelege lösen, damit die Einträge frei umgebucht werden können
+  const pickedIds = picked.map(r => r.id);
+  picked.forEach(r => { if (r.e.purchaseId) invDetachFreePurchase(r.e, pickedIds); });
 
   if (mode === 'free' || mode === 'unvalued') {
     // Direktverzehr-Beleg ohne Wert: bestehenden Beleg des Eintrags stornieren, neuen Beleg mit der gewählten Bewertungsart buchen
@@ -1029,6 +1033,50 @@ function invOfferOrphanCleanup(pairs) {
   }), 250);
 }
 
+// Alte „Firma zahlt“-Nachbuchungen haben einen Einkaufsbeleg mit 0 € angelegt und den Eintrag per purchaseId daran gehängt.
+// Solche Einträge sind keine echten Bon-Käufe und müssen sich umstellen lassen.
+function invEntryFreePurchase(entry) {
+  if (!entry || !entry.purchaseId) return null;
+  const p = (state.purchases || []).find(x => x.id === entry.purchaseId);
+  if (!p) return null;
+  const free = p.free === true || ((Number(p.totalAmount) || 0) === 0 && (p.items || []).every(it => !(Number(it.totalPrice) > 0)));
+  return free ? p : null;
+}
+
+// Löst einen 0-€-Einkaufsbeleg vom Eintrag: Materialbelege werden storniert, der Einkaufsdatensatz entfernt.
+// Weitere Einträge desselben Einkaufs (außer `keepIds`) bleiben „Firma zahlt“ und bekommen einen eigenen Beleg.
+function invDetachFreePurchase(entry, keepIds) {
+  const p = invEntryFreePurchase(entry);
+  if (!p) return false;
+  const skip = new Set(keepIds || []);
+  skip.add(entry.id);
+  const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
+  docIds.forEach(id => {
+    const dc = invDocFind(id);
+    if (dc && !dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Firma-zahlt-Einkauf aufgelöst (${p.date || ''})` });
+  });
+  const siblings = [];
+  Object.keys(state.logs || {}).forEach(dk => ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+    if (e && e.purchaseId === p.id) {
+      delete e.purchaseId;
+      if (docIds.includes(e.dcDocId)) delete e.dcDocId;
+      siblings.push(e);
+    }
+  }));
+  state.purchases = state.purchases.filter(x => x.id !== p.id);
+  if (typeof saOnPurchaseDeleted === 'function') saOnPurchaseDeleted(p.id);
+  if (typeof markDeletedId === 'function') markDeletedId(p.id);
+  siblings.filter(s => !skip.has(s.id)).forEach(s => {
+    const items = invEntryBookItems(s);
+    if (!items.length) return;
+    invRevertEntry(s);
+    delete s.outside; delete s.payer;
+    s.invItems = items;
+    invBookConsumption(s, items, false, 'COMPANY');
+  });
+  return true;
+}
+
 function invEntryModeOf(entry) {
   return entry && entry.payer === 'company' ? 'COMPANY' : (entry && entry.outside === true ? 'OUTSIDE' : 'HOME');
 }
@@ -1039,10 +1087,11 @@ function invSetEntryMode(entryId, mode) {
   if (typeof closeModal === 'function') closeModal();
   const e = invFindEntryAny(entryId);
   if (!e) return;
-  if (e.purchaseId) { showToast('Schon mit Bon verknüpft – Verzehrtyp nicht änderbar'); return; }
-  if (invEntryModeOf(e) === mode && (e.dcDocId || e.docId)) { render(); return; }
+  if (e.purchaseId && !invEntryFreePurchase(e)) { showToast('Schon mit Bon verknüpft – Verzehrtyp nicht änderbar'); return; }
+  if (invEntryModeOf(e) === mode && (e.dcDocId || e.docId) && !e.purchaseId) { render(); return; }
   const items = invEntryBookItems(e);
   if (!items.length) { showToast('Menge fehlt – Eintrag kann nicht umgebucht werden'); return; }
+  if (e.purchaseId) invDetachFreePurchase(e);
   invRevertEntry(e);
   delete e.outside;
   delete e.payer;
