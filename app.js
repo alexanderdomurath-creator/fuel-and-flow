@@ -56,6 +56,7 @@ const REMINDER_FIRED_STORAGE_KEY = 'fuel_and_flow_rem_fired_v1';
 function createDefaultReminderConfig() {
   return {
     enabled: false,
+    inAppEnabled: true,
     waterEnabled: true,
     waterIntervalHours: 2,
     routineEnabled: true,
@@ -72,6 +73,7 @@ function normalizeReminderConfig(raw) {
   const hhmm = (v, fb) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : fb);
   return {
     enabled: raw.enabled === true,
+    inAppEnabled: raw.inAppEnabled !== false,
     waterEnabled: raw.waterEnabled !== false,
     waterIntervalHours: Math.max(1, Math.min(6, Math.round(Number(raw.waterIntervalHours) || 2))),
     routineEnabled: raw.routineEnabled !== false,
@@ -109,6 +111,7 @@ function dismissReminderForToday(remId) {
 
 function getActiveSmartReminders(nowDate = new Date()) {
   const cfg = getReminderConfig();
+  if (!cfg.inAppEnabled) return [];
   const today = formatDateStr(nowDate);
   const dismissed = getDismissedRemindersToday(today);
   const log = state.logs && state.logs[today] ? state.logs[today] : null;
@@ -693,12 +696,18 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
         </p>
       </div>
     `
-    : `
+    : (!cfg.inAppEnabled ? `
+      <div class="rounded-2xl bg-zinc-900 border border-border p-5 text-center space-y-2">
+        <div class="text-sm font-semibold text-zinc-200">Erinnerungen sind deaktiviert</div>
+        <button type="button" onclick="updateReminderSettingField('inAppEnabled', true)"
+          class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] transition">Wieder aktivieren</button>
+      </div>
+    ` : `
       <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-1">
         <div class="text-sm font-semibold text-emerald-300">✓ Alles erledigt für heute!</div>
         <p class="text-xs text-zinc-400">Wasserziel erreicht, Routinen abgehakt und Tagesbilanz gut im Blick.</p>
       </div>
-    `;
+    `);
 
   const settingsHtml = `
       <div class="flex items-center justify-between gap-2 rounded-2xl border p-3 ${permTone}">
@@ -715,6 +724,19 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
           </button>
         ` : '')}
       </div>
+
+      <button type="button" onclick="updateReminderSettingField('inAppEnabled', ${!cfg.inAppEnabled})"
+        class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
+          cfg.inAppEnabled ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
+        }">
+        <div class="text-left">
+          <div class="text-xs font-semibold">Erinnerungen in der App</div>
+          <div class="text-[11px] text-zinc-400">Glocke &amp; Hinweisliste „Aktuell“</div>
+        </div>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.inAppEnabled ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
+          ${cfg.inAppEnabled ? 'An' : 'Aus'}
+        </span>
+      </button>
 
       <button type="button" onclick="updateReminderSettingField('enabled', ${!cfg.enabled})"
         class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
@@ -1116,6 +1138,7 @@ function buildInitialState() {
     foodTabConfig: { showPlan: false },
     reminderConfig: {
       enabled: false,
+      inAppEnabled: true,
       waterEnabled: true,
       waterIntervalHours: 2,
       routineEnabled: true,
@@ -16484,6 +16507,7 @@ function openCaptureHub() {
         ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
         ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
         ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
+        ${inv ? opt('receipt', 'Einträge nachbuchen', 'Geloggte Foods nachträglich als Beleg buchen (Firma zahlt oder mit Preis)', 'invOpenBackfillModal()') : ''}
         ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
         ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
         ${opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')")}
