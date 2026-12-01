@@ -329,24 +329,29 @@ function invBookFreeEntries(ids) {
 // entweder „Firma zahlt“ (0 €) oder mit Einzelpreis. Es entsteht kein zweiter Log-Eintrag, die Kalorien bleiben unverändert.
 let invBf = null; // { date, mode: 'free'|'price', sel: {id:true}, price: {id:'4,90'}, store }
 
-// Einträge eines Tages, die noch keinen Beleg haben (kein Bon, kein Lagerabgang, kein offener Barcode-Snack)
+// Alle Einträge eines Tages; `blocked` nennt den Grund, falls ein Eintrag nicht nachgebucht werden kann
+// (Lagerabgang, Bon oder offener Barcode-Snack gebucht), sonst leer.
 function invBackfillRows(date) {
   const entries = (state.logs && state.logs[date] && state.logs[date].entries) || [];
-  return entries.filter(e => e && e.id && !e.purchaseId && !e.docId && !e.receiptPending && !(Array.isArray(e.inv) && e.inv.length)).map(e => {
+  return entries.filter(e => e && e.id).map(e => {
     let grams = 0, unit = 'g';
     const items = Array.isArray(e.invItems) ? e.invItems : [];
     if (items.length) grams = items.reduce((s, it) => s + (Number(it.grams) || 0), 0);
     const m = String(e.name || '').match(/\((\d+(?:[.,]\d+)?)\s*(g|ml)\)\s*$/i);
     if (m) { if (!grams) grams = parseFloat(m[1].replace(',', '.')); unit = m[2].toLowerCase(); }
     const name = String(e.name || 'Eintrag').replace(/^✨\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim() || 'Eintrag';
-    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit };
+    let blocked = '';
+    if (e.purchaseId) blocked = 'schon mit Bon verknüpft';
+    else if (e.docId || (Array.isArray(e.inv) && e.inv.length)) blocked = 'Lagerabgang schon gebucht' + (e.docId ? ` (${e.docId})` : '');
+    else if (e.receiptPending) blocked = 'offener Barcode-Snack (unter „Offene Snacks“)';
+    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit, blocked };
   });
 }
 
 function invOpenBackfillModal(date) {
   if (!invEnabled()) return;
   const prevDate = invBf && invBf.date;
-  invBf = { date: date || prevDate || getTodayStr(), mode: (invBf && invBf.mode) || 'free', sel: {}, price: {}, store: (invBf && invBf.store) || '' };
+  invBf = { date: date || prevDate || state.selectedDate || getTodayStr(), mode: (invBf && invBf.mode) || 'free', sel: {}, price: {}, store: (invBf && invBf.store) || '' };
   invRenderBackfill();
 }
 
@@ -357,7 +362,7 @@ function invBackfillSet(field, value) {
   if (field === 'store') { invBf.store = String(value || '').trim(); return; }
   if (field === 'all') {
     const rows = invBackfillRows(invBf.date);
-    invBf.sel = value ? Object.fromEntries(rows.map(r => [r.id, true])) : {};
+    invBf.sel = value ? Object.fromEntries(rows.filter(r => !r.blocked).map(r => [r.id, true])) : {};
     invRenderBackfill();
   }
 }
@@ -370,14 +375,14 @@ function invRenderBackfill() {
   const priceMode = invBf.mode === 'price';
   const inp = 'background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:8px;padding:5px 8px;font-size:0.8rem;';
   const list = rows.length ? rows.map(r => `
-    <div class="flex items-center gap-2 rounded-xl bg-zinc-900/60 border border-border px-3 py-2">
-      <input type="checkbox" ${invBf.sel[r.id] ? 'checked' : ''} onchange="invBackfillToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
+    <div class="flex items-center gap-2 rounded-xl bg-zinc-900/60 border border-border px-3 py-2 ${r.blocked ? 'opacity-50' : ''}">
+      <input type="checkbox" ${invBf.sel[r.id] ? 'checked' : ''} ${r.blocked ? 'disabled' : ''} onchange="invBackfillToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
       <div class="min-w-0 flex-1">
         <div class="text-xs font-medium text-white truncate">${invEsc(r.name)}</div>
-        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}</div>
+        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ''}</div>
       </div>
-      ${priceMode ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invBf.price[r.id] || '')}" onchange="invBackfillPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
-    </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">An diesem Tag gibt es keine Einträge ohne Beleg.</p>';
+      ${priceMode && !r.blocked ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invBf.price[r.id] || '')}" onchange="invBackfillPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
+    </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">An diesem Tag gibt es keine Einträge. Datum prüfen.</p>';
   const tab = (m, label) => `<button type="button" onclick="invBackfillSet('mode','${m}')" class="flex-1 px-2 py-1.5 text-[11px] font-semibold ${invBf.mode === m ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${label}</button>`;
   openModal(`
     <div class="space-y-3">
@@ -394,7 +399,7 @@ function invRenderBackfill() {
       </div>
       ${priceMode ? `<input type="text" placeholder="Markt (optional)" value="${invEsc(invBf.store)}" onchange="invBackfillSet('store', this.value)" style="${inp}width:100%;box-sizing:border-box;">` : ''}
       <div class="space-y-1.5">${list}</div>
-      ${rows.length ? `<div class="flex gap-2">
+      ${rows.some(r => !r.blocked) ? `<div class="flex gap-2">
         <button type="button" onclick="invBackfillSet('all', true)" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle wählen</button>
         <button type="button" onclick="invBackfillBook()" class="flex-1 py-2 rounded-xl bg-orange-500/20 hover:bg-orange-500/30 border border-orange-500/40 text-xs text-orange-200 font-semibold">Ausgewählte buchen</button>
       </div>` : ''}
@@ -405,7 +410,7 @@ function invBackfillBook() {
   if (!invBf) return;
   invEnsureState();
   const free = invBf.mode === 'free';
-  const picked = invBackfillRows(invBf.date).filter(r => invBf.sel[r.id]);
+  const picked = invBackfillRows(invBf.date).filter(r => !r.blocked && invBf.sel[r.id]);
   if (!picked.length) { showToast('Bitte mindestens einen Eintrag wählen'); return; }
   const prices = picked.map(r => Math.max(0, invRound(invNum(invBf.price[r.id], 0), 2)));
   if (!free && prices.some(p => !(p > 0))) { showToast('Bitte für jeden gewählten Eintrag einen Preis eintragen'); return; }
