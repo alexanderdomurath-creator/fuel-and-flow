@@ -56,7 +56,7 @@ function invDocNextId(dateStr) {
 //   Phase 2 bucht (ab hier sicher). Weiche Fälle (Bestand gekappt, Storno-Artikel entfernt) sind Warnungen, keine Fehler.
 // Rückgabe: { ok, errors[], warnings[], doc } – doc ist null, wenn nicht gebucht wurde oder nichts zu buchen war.
 // ---------------------------------------------------------------------
-function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false } = {}) {
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, valuation = null } = {}) {
   const fail = errors => ({ ok: false, errors, warnings: [], doc: null });
   if (!invEnabled()) return fail(['Inventar-Modul deaktiviert']);
   if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return fail(['Ungültiger Belegkopf oder keine Positionen']);
@@ -189,6 +189,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     referenceLabel: String(referenceLabel || ''),
     reversedDocId: reversedDocId || null,
     isReversed: false,
+    ...(valuation ? { valuation } : {}), // 'UNVALUED' (außer Haus, ohne Wert) | 'COMPANY' (Firma zahlt)
     items: lines
   };
   invDocs().unshift(doc);
@@ -317,6 +318,16 @@ function invDocMatches(d) {
     || (d.items || []).some(l => invNormalizeText(l.foodName).includes(q));
 }
 
+// Bewertungsart eines Direktverzehr-Belegs: unbewertet (außer Haus) oder Firma zahlt; ältere 0-€-Belege werden erkannt
+function invValuationBadge(d) {
+  if (!d || d.movementType !== 'DIRECT_CONSUMPTION') return '';
+  const items = d.items || [];
+  const v = d.valuation || (items.length && items.every(l => l.free) ? 'COMPANY' : '');
+  if (v === 'UNVALUED') return '<span class="px-1.5 py-0.5 rounded-md border border-zinc-600 text-[10px] text-zinc-300">unbewertet</span>';
+  if (v === 'COMPANY') return '<span class="px-1.5 py-0.5 rounded-md border border-sky-500/40 text-[10px] text-sky-300">Firma zahlt</span>';
+  return '';
+}
+
 function invDocRowsHtml() {
   const all = invDocs();
   if (!all.length) return '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Materialbelege. Sie entstehen automatisch bei Bon-Buchung, Verbrauch im Daily Log, Inventur und Verderb.</p>';
@@ -347,7 +358,7 @@ function invDocRowsHtml() {
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}</div>
+            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
             <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
             <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
           </div>

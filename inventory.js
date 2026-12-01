@@ -245,6 +245,15 @@ function invLogDirectFromBarcode(food, amount, unit, dateStr) {
     ...(food.ean ? { ean: String(food.ean) } : {})
   };
   log.entries.push(entry);
+  // Beleg sofort: unbewertet (Bon folgt) bzw. Firma zahlt (kein Bon erwartet); der Bon ersetzt ihn später durch einen bewerteten Beleg
+  entry.invItems = [{ name: food.name, grams: g }];
+  if (invConsumptionMode() === 'COMPANY') {
+    entry.payer = 'company';
+    delete entry.receiptPending;
+    invPostEntryDirect(entry, entry.invItems, 'COMPANY');
+  } else {
+    invPostEntryDirect(entry, entry.invItems, 'UNVALUED');
+  }
   saveState();
   return entry;
 }
@@ -265,7 +274,7 @@ function invOpenReceiptEntries(days = 14) {
 }
 
 // „Ohne Beleg abschließen“: Eintrag und Kalorien bleiben, der Beleg wird nicht mehr erwartet.
-// Es entsteht bewusst kein Materialbeleg (Direktverbrauch verlangt einen Wert ≠ 0), der Verzehr bleibt nur nicht zuordenbar.
+// Der unbewertete Direktverzehr-Beleg vom Scan bleibt bestehen, es wird nur kein Bon mehr erwartet.
 function invCloseWithoutReceipt(id) {
   const e = invFindOpenEntry(id);
   if (!e) return;
@@ -275,62 +284,32 @@ function invCloseWithoutReceipt(id) {
   invOpenSnacksModal();
 }
 
-// „Firma zahlt“: offene Barcode-Einträge als kostenfreien Direktverzehr verbuchen (Beleg mit Menge/kcal, 0 € Wert).
-// Pro Datum entsteht ein Bon (0 €) mit einem Materialbeleg; die Einträge gehören danach zu diesem Bon.
+// „Firma zahlt“ für offene Barcode-Einträge: der unbewertete Beleg wird storniert, ein Firma-zahlt-Beleg (0 €) ersetzt ihn.
 function invBookFreeEntries(ids) {
   invEnsureState();
-  const byDate = {};
-  (ids || []).forEach(id => {
-    const o = invOpenReceiptEntries(3650).find(x => x.id === id);
-    const e = o && invFindOpenEntry(id);
-    if (e) (byDate[o.date] = byDate[o.date] || []).push({ e, o });
-  });
   let n = 0;
-  Object.keys(byDate).forEach(date => {
-    const group = byDate[date];
-    const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000) + '_' + n;
-    const store = 'Firma zahlt';
-    const docRes = invPostDoc({
-      movementType: 'DIRECT_CONSUMPTION',
-      postingDate: date,
-      referenceId: purId,
-      referenceLabel: `Direktverzehr: ${store} ${date}`,
-      items: group.map(({ e, o }) => ({
-        foodId: e.directKey, foodName: String(o.name).replace(/\s*\([^)]*\)\s*$/, '') || o.name, unit: /ml\)?$/.test(o.name) ? 'ml' : 'g',
-        quantityGrams: o.grams || 0, totalValue: 0, free: true, kcal: Number(e.kcal) || 0
-      })),
-      save: false
-    });
-    if (!docRes.ok) { showToast(`Beleg nicht gebucht: ${docRes.errors[0]}`); return; }
-    state.purchases.push({
-      id: purId,
-      free: true,
-      materialDocIds: docRes.doc ? [docRes.doc.docId] : [],
-      date, store,
-      totalAmount: 0,
-      foodAmount: 0,
-      splitTotals: { stockFood: 0, directFood: 0, nonFood: 0, totalAmount: 0 },
-      items: group.map(({ e, o }) => ({
-        rawName: o.name, name: o.name, normalizedName: o.name, consumptionType: 'DIRECT_FOOD', isFood: false,
-        quantity: 1, unit: 'g', packSizeGrams: Math.round(o.grams || 0), totalPrice: 0, category: 'Sonstiges', directKey: e.directKey
-      })),
-      createdAt: new Date().toISOString()
-    });
-    group.forEach(({ e }) => { e.purchaseId = purId; delete e.receiptPending; });
-    n += group.length;
+  (ids || []).forEach(id => {
+    const e = invFindOpenEntry(id);
+    if (!e) return;
+    const items = Array.isArray(e.invItems) && e.invItems.length
+      ? e.invItems
+      : [{ name: String(e.name || '').replace(/\s*\([^)]*\)\s*$/, ''), grams: Number(e.directGrams) || 0 }];
+    invRevertEntry(e);
+    if (invPostEntryDirect(e, items, 'COMPANY')) { e.payer = 'company'; delete e.receiptPending; n++; }
   });
   if (n) saveState();
   if (typeof showToast === 'function') showToast(n ? `✓ ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} als „Firma zahlt“ gebucht` : 'Nichts zu buchen');
   invOpenSnacksModal();
 }
 
-// ---------- Nachbuchungs-Dialog ----------
-// Bereits geloggte Einträge (z. B. Foto-KI ohne Preis) nachträglich als Direktverzehr-Beleg buchen:
-// entweder „Firma zahlt“ (0 €) oder mit Einzelpreis. Es entsteht kein zweiter Log-Eintrag, die Kalorien bleiben unverändert.
-let invNb = null; // { date, mode: 'free'|'price', sel: {id:true}, price: {id:'4,90'}, store }
+// ---------- Beleg nachbuchen / ändern (Ausnahme) ----------
+// Normalerweise entsteht der Beleg automatisch beim Loggen. Dieser Dialog ist für ältere Einträge ohne Beleg
+// und zum Umstellen eines Belegs: Firma zahlt (0 €), außer Haus (unbewertet) oder mit Einzelpreis.
+// Log-Einträge und Kalorien bleiben unverändert.
+let invNb = null; // { date, mode: 'free'|'unvalued'|'price', sel: {id:true}, price: {id:'4,90'}, store }
 
-// Alle Einträge eines Tages; `blocked` nennt den Grund, falls ein Eintrag nicht nachgebucht werden kann
-// (Lagerabgang, Bon oder offener Barcode-Snack gebucht), sonst leer.
+// Alle Einträge eines Tages; `blocked` nennt den Grund, falls ein Eintrag nicht geändert werden kann
+// (Lagerabgang oder Bon gebucht, offener Barcode-Snack), `doc` die aktuelle Bewertungsart des Direktverzehr-Belegs.
 function invNbRows(date) {
   const entries = (state.logs && state.logs[date] && state.logs[date].entries) || [];
   return entries.filter(e => e && e.id).map(e => {
@@ -344,7 +323,12 @@ function invNbRows(date) {
     if (e.purchaseId) blocked = 'schon mit Bon verknüpft';
     else if (e.docId || (Array.isArray(e.inv) && e.inv.length)) blocked = 'Lagerabgang schon gebucht' + (e.docId ? ` (${e.docId})` : '');
     else if (e.receiptPending) blocked = 'offener Barcode-Snack (unter „Offene Snacks“)';
-    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit, blocked };
+    let doc = 'ohne Beleg';
+    if (e.dcDocId) {
+      const d = typeof invDocFind === 'function' ? invDocFind(e.dcDocId) : null;
+      doc = d && d.valuation === 'COMPANY' ? 'Firma zahlt' : 'unbewertet';
+    }
+    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit, blocked, doc };
   });
 }
 
@@ -358,7 +342,7 @@ function invNbOpen(date) {
 function invNbSet(field, value) {
   if (!invNb) return;
   if (field === 'date') { if (/^\d{4}-\d{2}-\d{2}$/.test(value)) { invNb.date = value; invNb.sel = {}; invNb.price = {}; invNbRender(); } return; }
-  if (field === 'mode') { invNb.mode = value === 'price' ? 'price' : 'free'; invNbRender(); return; }
+  if (field === 'mode') { invNb.mode = ['unvalued', 'price'].includes(value) ? value : 'free'; invNbRender(); return; }
   if (field === 'store') { invNb.store = String(value || '').trim(); return; }
   if (field === 'all') {
     const rows = invNbRows(invNb.date);
@@ -379,24 +363,22 @@ function invNbRender() {
       <input type="checkbox" ${invNb.sel[r.id] ? 'checked' : ''} ${r.blocked ? 'disabled' : ''} onchange="invNbToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
       <div class="min-w-0 flex-1">
         <div class="text-xs font-medium text-white truncate">${invEsc(r.name)}</div>
-        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ''}</div>
+        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ` · <span class="${r.doc === 'ohne Beleg' ? 'text-amber-400' : 'text-sky-300'}">${invEsc(r.doc)}</span>`}</div>
       </div>
       ${priceMode && !r.blocked ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invNb.price[r.id] || '')}" onchange="invNbPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
     </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">An diesem Tag gibt es keine Einträge. Datum prüfen.</p>';
-  const tab = (m, label) => `<button type="button" onclick="invNbSet('mode','${m}')" class="flex-1 px-2 py-1.5 text-[11px] font-semibold ${invNb.mode === m ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${label}</button>`;
+  const tab = (m, label) => `<button type="button" onclick="invNbSet('mode','${m}')" class="flex-1 px-1.5 py-1.5 text-[11px] font-semibold ${invNb.mode === m ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${label}</button>`;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Einträge nachbuchen</h3>
-          <p class="text-[11px] text-zinc-400">Geloggte Foods ohne Beleg als Direktverzehr buchen. Kalorien und Log bleiben unverändert.</p>
+          <h3 class="text-base font-semibold text-white">Beleg nachbuchen / ändern</h3>
+          <p class="text-[11px] text-zinc-400">Normalerweise entsteht der Beleg automatisch beim Loggen. Hier für Einträge ohne Beleg oder zum Umstellen. Kalorien und Log bleiben unverändert.</p>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      <div class="flex items-center gap-2">
-        <input type="date" value="${invEsc(invNb.date)}" onchange="invNbSet('date', this.value)" style="${inp}flex:1;">
-        <div class="flex rounded-lg overflow-hidden border border-zinc-700 flex-1">${tab('free', 'Firma zahlt (0 €)')}${tab('price', 'Mit Preis')}</div>
-      </div>
+      <input type="date" value="${invEsc(invNb.date)}" onchange="invNbSet('date', this.value)" style="${inp}width:100%;box-sizing:border-box;">
+      <div class="flex rounded-lg overflow-hidden border border-zinc-700">${tab('free', 'Firma zahlt')}${tab('unvalued', 'Außer Haus')}${tab('price', 'Mit Preis')}</div>
       ${priceMode ? `<input type="text" placeholder="Markt (optional)" value="${invEsc(invNb.store)}" onchange="invNbSet('store', this.value)" style="${inp}width:100%;box-sizing:border-box;">` : ''}
       <div class="space-y-1.5">${list}</div>
       ${rows.some(r => !r.blocked) ? `<div class="flex gap-2">
@@ -409,49 +391,68 @@ function invNbRender() {
 function invNbBook() {
   if (!invNb) return;
   invEnsureState();
-  const free = invNb.mode === 'free';
+  const mode = invNb.mode;
   const picked = invNbRows(invNb.date).filter(r => !r.blocked && invNb.sel[r.id]);
   if (!picked.length) { showToast('Bitte mindestens einen Eintrag wählen'); return; }
-  const prices = picked.map(r => Math.max(0, invRound(invNum(invNb.price[r.id], 0), 2)));
-  if (!free && prices.some(p => !(p > 0))) { showToast('Bitte für jeden gewählten Eintrag einen Preis eintragen'); return; }
+  const itemsOf = r => (Array.isArray(r.e.invItems) && r.e.invItems.length ? r.e.invItems : [{ name: r.name, grams: r.grams }]);
 
-  const date = invNb.date;
-  const store = free ? 'Firma zahlt' : (invNb.store || 'Nachbuchung');
-  const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-  const keys = picked.map(r => invEnsureDirectItem({
-    name: r.name, unit: r.unit, grams: r.grams, kcal: r.e.kcal, p: r.e.p, c: r.e.c, f: r.e.f
-  }));
-  const docRes = invPostDoc({
-    movementType: 'DIRECT_CONSUMPTION',
-    postingDate: date,
-    referenceId: purId,
-    referenceLabel: `Direktverzehr: ${store} ${date}`,
-    items: picked.map((r, i) => ({
-      foodId: keys[i], foodName: r.name, unit: r.unit, quantityGrams: r.grams || 0,
-      totalValue: free ? 0 : prices[i], kcal: Number(r.e.kcal) || 0, ...(free ? { free: true } : {})
-    })),
-    save: false
-  });
-  if (!docRes.ok) { showToast(`Beleg nicht gebucht: ${docRes.errors[0]}`); return; } // alles oder nichts
-  const items = picked.map((r, i) => ({
-    rawName: r.name, name: r.name, normalizedName: r.name, consumptionType: 'DIRECT_FOOD', isFood: false,
-    quantity: 1, unit: r.unit, packSizeGrams: Math.round(r.grams || 0), totalPrice: free ? 0 : prices[i], category: 'Sonstiges', directKey: keys[i]
-  }));
-  const split = invSplitTotals(items, free ? 0 : prices.reduce((s, p) => s + p, 0));
-  state.purchases.push({
-    id: purId,
-    ...(free ? { free: true } : {}),
-    materialDocIds: docRes.doc ? [docRes.doc.docId] : [],
-    date, store,
-    totalAmount: split.totalAmount,
-    foodAmount: invRound(split.stockFood + split.directFood, 2),
-    splitTotals: split,
-    items,
-    createdAt: new Date().toISOString()
-  });
-  picked.forEach((r, i) => { r.e.purchaseId = purId; r.e.directKey = keys[i]; });
-  saveState();
-  showToast(`✓ ${picked.length} ${picked.length === 1 ? 'Eintrag' : 'Einträge'} nachgebucht${free ? ' (Firma zahlt)' : ''}`);
+  if (mode === 'free' || mode === 'unvalued') {
+    // Direktverzehr-Beleg ohne Wert: bestehenden Beleg des Eintrags stornieren, neuen Beleg mit der gewählten Bewertungsart buchen
+    let n = 0;
+    picked.forEach(r => {
+      invRevertEntry(r.e);
+      const doc = invPostEntryDirect(r.e, itemsOf(r), mode === 'free' ? 'COMPANY' : 'UNVALUED');
+      if (!doc) return;
+      r.e.outside = true;
+      r.e.invItems = itemsOf(r);
+      if (mode === 'free') r.e.payer = 'company'; else delete r.e.payer;
+      n++;
+    });
+    saveState();
+    showToast(n ? `✓ ${n} ${n === 1 ? 'Beleg' : 'Belege'} gebucht (${mode === 'free' ? 'Firma zahlt' : 'unbewertet'})` : 'Nichts gebucht (Menge fehlt?)');
+  } else {
+    const prices = picked.map(r => Math.max(0, invRound(invNum(invNb.price[r.id], 0), 2)));
+    if (prices.some(p => !(p > 0))) { showToast('Bitte für jeden gewählten Eintrag einen Preis eintragen'); return; }
+    const date = invNb.date;
+    const store = invNb.store || 'Nachbuchung';
+    const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    // vorhandene unbewertete Belege der Einträge ersetzen
+    picked.forEach(r => { if (r.e.dcDocId) invRevertEntry(r.e); });
+    const keys = picked.map(r => invEnsureDirectItem({
+      name: r.name, unit: r.unit, grams: r.grams, kcal: r.e.kcal, p: r.e.p, c: r.e.c, f: r.e.f
+    }));
+    const docRes = invPostDoc({
+      movementType: 'DIRECT_CONSUMPTION',
+      postingDate: date,
+      referenceId: purId,
+      referenceLabel: `Direktverzehr: ${store} ${date}`,
+      valuation: 'VALUED',
+      items: picked.map((r, i) => ({
+        foodId: keys[i], foodName: r.name, unit: r.unit, quantityGrams: r.grams || 0,
+        totalValue: prices[i], kcal: Number(r.e.kcal) || 0
+      })),
+      save: false
+    });
+    if (!docRes.ok) { showToast(`Beleg nicht gebucht: ${docRes.errors[0]}`); return; }
+    const items = picked.map((r, i) => ({
+      rawName: r.name, name: r.name, normalizedName: r.name, consumptionType: 'DIRECT_FOOD', isFood: false,
+      quantity: 1, unit: r.unit, packSizeGrams: Math.round(r.grams || 0), totalPrice: prices[i], category: 'Sonstiges', directKey: keys[i]
+    }));
+    const split = invSplitTotals(items, prices.reduce((s, p) => s + p, 0));
+    state.purchases.push({
+      id: purId,
+      materialDocIds: docRes.doc ? [docRes.doc.docId] : [],
+      date, store,
+      totalAmount: split.totalAmount,
+      foodAmount: invRound(split.stockFood + split.directFood, 2),
+      splitTotals: split,
+      items,
+      createdAt: new Date().toISOString()
+    });
+    picked.forEach((r, i) => { r.e.purchaseId = purId; r.e.directKey = keys[i]; delete r.e.payer; });
+    saveState();
+    showToast(`✓ ${picked.length} ${picked.length === 1 ? 'Eintrag' : 'Einträge'} mit Preis nachgebucht`);
+  }
   invNb.sel = {}; invNb.price = {};
   if (typeof render === 'function') render();
   invNbRender();
@@ -486,7 +487,7 @@ function invOpenSnacksModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Offene Snacks</h3>
-          <p class="text-[11px] text-zinc-400">Geloggt, aber noch ohne Bon. „Ohne Beleg“ behält den Eintrag, erwartet aber keinen Bon mehr. Der Verzehr ist dann nicht zuordenbar.</p>
+          <p class="text-[11px] text-zinc-400">Geloggt, aber noch ohne Bon. „Ohne Beleg“ behält Eintrag und unbewerteten Beleg, erwartet aber keinen Bon mehr.</p>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
@@ -565,19 +566,85 @@ function invOutsideMode() {
   return invOutsideUntil() > 0;
 }
 
+// Verzehrtyp beim Loggen: HOME (Lagerabgang, bewertet), OUTSIDE (außer Haus, unbewertet), COMPANY (Firma zahlt, 0 €)
+// Auswärts und Firma zahlt sind zeitlich begrenzte Modi (6 h) und schließen sich gegenseitig aus.
+const INV_COMPANY_KEY = 'fuel_and_flow_inv_company_until';
+
+function invCompanyUntil() {
+  try {
+    const t = Number(localStorage.getItem(INV_COMPANY_KEY)) || 0;
+    return t > Date.now() ? t : 0;
+  } catch (e) { return 0; }
+}
+
+function invConsumptionMode() {
+  if (invCompanyUntil() > 0) return 'COMPANY';
+  if (invOutsideMode()) return 'OUTSIDE';
+  return 'HOME';
+}
+
 function invToggleOutside() {
   try {
     if (invOutsideMode()) localStorage.removeItem(INV_OUTSIDE_KEY);
-    else localStorage.setItem(INV_OUTSIDE_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
+    else {
+      localStorage.setItem(INV_OUTSIDE_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
+      localStorage.removeItem(INV_COMPANY_KEY);
+    }
   } catch (e) {}
   showToast(invOutsideMode()
-    ? `🍽️ Auswärts-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang`
+    ? `🍽️ Auswärts-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege ohne Wert`
     : 'Auswärts-Modus aus – Verbrauch wird wieder vom Lager gebucht');
   render();
 }
 
+function invToggleCompany() {
+  try {
+    if (invCompanyUntil() > 0) localStorage.removeItem(INV_COMPANY_KEY);
+    else {
+      localStorage.setItem(INV_COMPANY_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
+      localStorage.removeItem(INV_OUTSIDE_KEY);
+    }
+  } catch (e) {}
+  showToast(invCompanyUntil() > 0
+    ? `🏢 Firma-zahlt-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
+    : 'Firma-zahlt-Modus aus');
+  render();
+}
+
+// Direktverzehr-Beleg (DIRECT_CONSUMPTION) für einen Log-Eintrag ohne Lagerabgang: unbewertet (außer Haus) oder Firma zahlt.
+// Der Beleg hängt über entry.dcDocId am Eintrag und wird beim Löschen/Umstellen storniert.
+// valuation: 'UNVALUED' | 'COMPANY'. Rückgabe: Beleg oder null.
+function invPostEntryDirect(entry, items, valuation) {
+  if (!entry || !Array.isArray(items) || !items.length) return null;
+  invEnsureState();
+  const list = items.filter(s => s && s.name && Number(s.grams) > 0);
+  if (!list.length) return null;
+  const totalG = list.reduce((a, s) => a + Number(s.grams), 0);
+  const single = list.length === 1;
+  const keys = list.map(s => invEnsureDirectItem(single
+    ? { name: s.name, unit: 'g', grams: Number(s.grams), kcal: entry.kcal, p: entry.p, c: entry.c, f: entry.f }
+    : { name: s.name, unit: 'g' }));
+  const res = invPostDoc({
+    movementType: 'DIRECT_CONSUMPTION',
+    postingDate: invEntryDate(entry),
+    referenceId: entry.id,
+    referenceLabel: `Direktverzehr: ${String(entry.name || 'Eintrag').replace(/^✨\s*/, '')}`,
+    valuation,
+    items: list.map((s, i) => ({
+      foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
+      kcal: Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
+    })),
+    save: false
+  });
+  if (!res.ok || !res.doc) return null;
+  entry.dcDocId = res.doc.docId;
+  if (single) entry.directKey = keys[0];
+  return res.doc;
+}
+
 // items: [{ name, grams }]; force = true ignoriert den Auswärts-Modus (z. B. beim Zurückstellen eines Eintrags)
-function invBookConsumption(entry, items, force = false) {
+// mode (optional): erzwingt den Verzehrtyp ('HOME' | 'OUTSIDE' | 'COMPANY'), sonst gilt der aktive Modus.
+function invBookConsumption(entry, items, force = false, mode = null) {
   if (!invEnabled() || !entry || !Array.isArray(items) || !items.length) return;
   invEnsureState();
   // Geloggte Mengen immer am Eintrag mitführen (auch ohne Lager-Treffer / im Auswärts-Modus),
@@ -585,10 +652,16 @@ function invBookConsumption(entry, items, force = false) {
   const src = items.map(s => ({ name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0 })).filter(s => s.name && s.grams > 0);
   if (!src.length) return;
   entry.invItems = src;
-  if (!force && invOutsideMode()) {
-    entry.outside = true; // Auswärts: kein Lagerabgang
+  const kind = force ? 'HOME' : (mode || invConsumptionMode());
+  if (kind !== 'HOME') {
+    // Außer Haus / Firma zahlt: kein Lagerabgang, aber immer ein Beleg (ohne Wert bzw. mit 0 €)
+    entry.outside = true;
+    if (kind === 'COMPANY') entry.payer = 'company'; else delete entry.payer;
+    invPostEntryDirect(entry, src, kind === 'COMPANY' ? 'COMPANY' : 'UNVALUED');
     return;
   }
+  delete entry.payer;
+  const unbooked = []; // Artikel ohne Lagertreffer: unbewerteter Direktverzehr statt gar keinem Beleg
   const bookings = [];
   const depleted = [];
   const unmatched = [];
@@ -598,8 +671,8 @@ function invBookConsumption(entry, items, force = false) {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
     const it = invFindMatch(src.name);
-    if (!it) { unmatched.push(String(src.name || '').trim()); return; }
-    if (it.direct && !(Number(it.currentGrams) > 0)) return; // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
+    if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ name: String(src.name || '').trim(), grams }); return; }
+    if (it.direct && !(Number(it.currentGrams) > 0)) { unbooked.push({ name: it.name, grams }); return; } // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
   const postRes = invPostDoc({
@@ -622,6 +695,8 @@ function invBookConsumption(entry, items, force = false) {
   const doc = postRes.doc;
   if (bookings.length) entry.inv = bookings;
   if (doc) entry.docId = doc.docId;
+  // Nicht lagergeführte Artikel (z. B. Fertiggericht, Direktverzehr-Stammsatz): unbewerteter Direktverzehr-Beleg
+  if (unbooked.length) invPostEntryDirect(entry, unbooked, 'UNVALUED');
   const postError = postRes.ok ? '' : `Beleg nicht gebucht: ${postRes.errors[0]}`;
 
   // Warnungen: Der Aufrufer zeigt direkt danach seinen eigenen Toast (überschreibt unseren) → verzögert anzeigen.
@@ -630,9 +705,6 @@ function invBookConsumption(entry, items, force = false) {
   const warnings = [];
   if (postError) warnings.push(`⚠️ ${postError}`);
   if (depleted.length) warnings.push(`Bestand aufgebraucht: ${names(depleted)}`);
-  if (unmatched.length && Object.keys(state.inventory).length) {
-    warnings.push(`⚠️ Nicht im Lager gefunden: ${names(unmatched)} – kein Verbrauch gebucht`);
-  }
   if (warnings.length && typeof showToast === 'function') {
     setTimeout(() => showToast(warnings.join(' · ')), 2600);
   }
@@ -644,7 +716,14 @@ function invItemsForRecipe(rec, mult) {
 }
 
 function invRevertEntry(entry) {
-  if (!entry || !Array.isArray(entry.inv)) return;
+  if (!entry) return;
+  // Direktverzehr-Beleg (außer Haus / Firma zahlt / nicht lagergeführt) stornieren
+  if (entry.dcDocId) {
+    const dc = invDocFind(entry.dcDocId);
+    if (dc && !dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: ${dc.referenceLabel}` });
+    delete entry.dcDocId;
+  }
+  if (!Array.isArray(entry.inv)) return;
   const doc = entry.docId ? invDocFind(entry.docId) : null;
   if (doc) {
     // Beleg-Pfad: Storno-Beleg statt stiller Rückbuchung (bereits stornierte Belege bleiben unberührt)
@@ -668,6 +747,7 @@ function invRebookDuplicate(copy, src) {
   if (!copy) return;
   delete copy.inv;
   delete copy.docId;
+  delete copy.dcDocId;
   delete copy.outside;
   delete copy.invItems;
   if (!src || !invEnabled()) return;
@@ -677,9 +757,8 @@ function invRebookDuplicate(copy, src) {
     : (Array.isArray(src.inv) ? invEntryItemsFromBookings(src) : []);
   if (!items.length) return;
   if (src.outside === true) {
-    // Auswärts-Eintrag bleibt auswärts (kein Lagerabgang), Mengen bleiben für späteres Nachbuchen erhalten
-    copy.outside = true;
-    copy.invItems = items.map(s => ({ name: s.name, grams: s.grams }));
+    // Auswärts-/Firma-zahlt-Eintrag bleibt dieser Typ (kein Lagerabgang), bekommt aber seinen eigenen Beleg
+    invBookConsumption(copy, items, false, src.payer === 'company' ? 'COMPANY' : 'OUTSIDE');
     return;
   }
   invBookConsumption(copy, items);
@@ -702,6 +781,9 @@ function invRenderDayCostChip(dateStr) {
   const until = invOutsideUntil();
   const on = until > 0;
   const hhmm = on ? new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const cUntil = invCompanyUntil();
+  const cOn = cUntil > 0;
+  const cHhmm = cOn ? new Date(cUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
   return `
     <div class="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
       ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
@@ -709,6 +791,11 @@ function invRenderDayCostChip(dateStr) {
         title="${on ? 'Auswärts-Modus beenden' : 'Auswärts essen/trinken: neue Einträge buchen nichts vom Lager ab'}"
         class="px-2 py-0.5 rounded-lg border transition ${on ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
         🍽️ Auswärts${on ? ` · an bis ${hhmm}` : ''}
+      </button>
+      <button type="button" onclick="invToggleCompany()"
+        title="${cOn ? 'Firma-zahlt-Modus beenden' : 'Firma zahlt: neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €'}"
+        class="px-2 py-0.5 rounded-lg border transition ${cOn ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        🏢 Firma zahlt${cOn ? ` · an bis ${cHhmm}` : ''}
       </button>
     </div>`;
 }
@@ -734,11 +821,14 @@ function invToggleEntryOutside(entryId) {
       : (Array.isArray(entry.inv) ? invEntryItemsFromBookings(entry) : []);
     invRevertEntry(entry);
     entry.outside = true;
-    if (items.length) entry.invItems = items;
-    showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht');
+    delete entry.payer;
+    if (items.length) { entry.invItems = items; invPostEntryDirect(entry, items, 'UNVALUED'); }
+    showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht, Beleg ohne Wert');
   } else {
     const items = entry.invItems || [];
+    invRevertEntry(entry); // Direktverzehr-Beleg stornieren, danach normal vom Lager buchen
     delete entry.outside;
+    delete entry.payer;
     delete entry.invItems;
     if (items.length) invBookConsumption(entry, items, true);
     showToast('Vom Lager abgebucht');
@@ -1484,6 +1574,12 @@ function invSaveDraft(force = false) {
       directKey = linked.directKey;
       const lg = Number(linked.directGrams) || grams;
       if (Number(it.totalPrice) > 0) {
+        // der bisherige unbewertete Beleg wird storniert, der Bon bucht den bewerteten Beleg
+        if (linked.dcDocId) {
+          const old = invDocFind(linked.dcDocId);
+          if (old && !old.isReversed) invReverseDocument(old.docId, { save: false, label: `Storno ${old.docId}: Bon verknüpft` });
+          delete linked.dcDocId;
+        }
         directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0 });
       }
       linkedEntries.push(linked);
