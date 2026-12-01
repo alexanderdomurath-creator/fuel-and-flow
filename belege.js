@@ -73,6 +73,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     const label = (src && src.foodName) || key;
     if (!key) { errors.push(`Pos. ${lineNo}: Keine Artikel-ID angegeben.`); return; }
     if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
+      if (src.free) return; // Kostenfrei (z. B. Firma zahlt): Wert 0 ist hier ausdrücklich erlaubt
       const v = Number(src.totalValue) || 0;
       if (!v) errors.push(`Pos. ${lineNo} (${label}): Wert darf nicht 0 sein.`);
       else if (movementType === 'DIRECT_CONSUMPTION' && v < 0) errors.push(`Pos. ${lineNo} (${label}): Wert muss positiv sein.`);
@@ -106,7 +107,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     // Direktkontierung: reine Wertbuchung ohne Bestandsänderung (auch im Storno eines solchen Belegs)
     if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
       const v = movementType === 'REVERSAL' ? Number(src.totalValue) || 0 : Math.max(0, Number(src.totalValue) || 0);
-      if (!key || !v) { if (onLine) onLine(src, null); return; }
+      if (!key || (!v && !src.free)) { if (onLine) onLine(src, null); return; }
       const line = {
         line: lines.length + 1,
         foodId: key,
@@ -117,6 +118,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         totalValue: invRound(v, 4),
         stockAfterGrams: null,
         noStock: true,
+        ...(src.free ? { free: true } : {}),
         ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {})
       };
       lines.push(line);
@@ -214,7 +216,8 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
     items: orig.items.map(l => ({
       foodId: l.foodId, foodName: l.foodName, unit: l.unit,
       quantityGrams: -l.quantityGrams, totalValue: -l.totalValue, unitPricePer100g: l.unitPricePer100g,
-      ...(l.noStock ? { noStock: true } : {})
+      ...(l.noStock ? { noStock: true } : {}),
+      ...(l.free ? { free: true } : {})
     }))
   });
   if (!rev.ok) return rev; // alles oder nichts: Original bleibt unberührt
