@@ -6656,7 +6656,7 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
       res = null;
     }
 
-    if (!res) throw new Error(lastError);
+    if (!res) { if (typeof geminiFlushQuotaNotice === 'function') geminiFlushQuotaNotice(); throw new Error(lastError); }
     const jsonRes = await res.json();
     const raw = extractGeminiJsonText(jsonRes);
     const parsed = JSON.parse(raw);

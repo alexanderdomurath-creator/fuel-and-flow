@@ -1372,6 +1372,7 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
     break;
    }
   }
+  if (typeof geminiFlushQuotaNotice === 'function') geminiFlushQuotaNotice();
   throw new Error(lastError);
 }
 

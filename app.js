@@ -8879,7 +8879,7 @@ Aufgabe:
       if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
       res = null;
     }
-    if (!res) throw new Error(lastError);
+    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
@@ -10444,7 +10444,7 @@ Gib für jede Mahlzeit die konkreten Lebensmittel mit Gramm-Mengen ("items"), re
       if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
       res = null;
     }
-    if (!res) throw new Error(lastError);
+    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
@@ -15708,6 +15708,133 @@ function openGeminiKeyHelpModal() {
 }
 const GEMINI_MODELS_TO_TRY = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
 const GEMINI_FETCH_TIMEOUT_MS = 25000;
+
+// ---------- Gemini-Kontingent: Hinweis bei erreichtem Limit ----------
+// Ein globaler fetch-Hook merkt sich 429-Antworten der Gemini-API (Erfolg setzt zurück).
+// Erst wenn eine Modell-Kette komplett scheitert, rufen die Aufrufer geminiFlushQuotaNotice() auf.
+let geminiQuotaPending = null;
+let geminiQuotaLastShownAt = 0;
+
+function geminiClassifyQuotaError(errData) {
+  let raw = '';
+  try { raw = JSON.stringify(errData || {}); } catch (e) {}
+  const daily = /PerDay|per_day|daily/i.test(raw);
+  const minute = /PerMinute|per_minute/i.test(raw);
+  let retrySec = 0;
+  const m = raw.match(/"retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"/) || raw.match(/retry in (\d+(?:\.\d+)?)s/i);
+  if (m) retrySec = Math.ceil(Number(m[1]));
+  return { daily, minute, retrySec };
+}
+
+(function installGeminiQuotaWatcher() {
+  if (typeof window === 'undefined' || typeof window.fetch !== 'function' || window.__geminiQuotaWatcher) return;
+  window.__geminiQuotaWatcher = true;
+  const origFetch = window.fetch.bind(window);
+  window.fetch = function (input, init) {
+    const url = typeof input === 'string' ? input : ((input && input.url) || '');
+    const p = origFetch(input, init);
+    if (!url.startsWith('https://generativelanguage.googleapis.com/')) return p;
+    return p.then(res => {
+      try {
+        if (res.ok) {
+          geminiQuotaPending = null;
+        } else if (res.status === 429) {
+          geminiQuotaPending = { at: Date.now(), daily: false, minute: false, retrySec: 0 };
+          res.clone().json().then(d => {
+            if (geminiQuotaPending) Object.assign(geminiQuotaPending, geminiClassifyQuotaError(d));
+          }).catch(() => {});
+        }
+      } catch (e) {}
+      return res;
+    });
+  };
+})();
+
+function closeGeminiQuotaModal() {
+  const el = document.getElementById('geminiQuotaOverlay');
+  if (el) el.remove();
+}
+
+function geminiFlushQuotaNotice() {
+  const q = geminiQuotaPending;
+  geminiQuotaPending = null;
+  if (!q || Date.now() - q.at > 90000) return;
+  // Kurz warten, damit die Klassifizierung (Klon des Response-Bodys) sicher durch ist
+  setTimeout(() => {
+    const es = appLang === 'es';
+    // Nur das Minutenlimit erreicht: kurze Wartezeit reicht, kein Tarifwechsel nötig
+    if (q.minute && !q.daily) {
+      const s = q.retrySec ? ` (~${q.retrySec} s)` : '';
+      showToast(es ? `Límite por minuto de Gemini alcanzado${s}. Espera un momento.` : `Gemini-Minutenlimit erreicht${s}. Bitte kurz warten.`);
+      return;
+    }
+    if (Date.now() - geminiQuotaLastShownAt < 5 * 60000) return;
+    geminiQuotaLastShownAt = Date.now();
+    openGeminiQuotaModal(q);
+  }, 150);
+}
+
+function openGeminiQuotaModal(q) {
+  closeGeminiQuotaModal();
+  const es = appLang === 'es';
+  const num = n => `<span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">${n}</span>`;
+  const link = (href, label) => `<a href="${href}" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 underline font-semibold">${label}</a>`;
+  const T = es ? {
+    title: 'Cuota de Gemini agotada',
+    sub: q && q.daily ? 'Se alcanzó el límite diario gratuito de tu clave API.' : 'Se alcanzó el límite de tu clave API.',
+    wait: '<strong class="text-amber-300">Opción 1 – esperar:</strong> el límite gratuito se restablece cada día (a medianoche, hora del Pacífico, aprox. 9:00 en España). Después, las funciones de IA funcionan de nuevo.',
+    paid: '<strong class="text-emerald-300">Opción 2 – nivel de pago (Paid Tier):</strong> para seguir usando la IA ahora mismo, activa la facturación de tu proyecto:',
+    s1: `Abre ${link('https://aistudio.google.com/apikey', 'Google AI Studio (aistudio.google.com/apikey)')} con la misma cuenta de Google de tu clave.`,
+    s2: 'Junto a tu clave / proyecto pulsa <strong>«Configurar facturación»</strong> (<em>Set up billing</em>) o <strong>«Actualizar»</strong> (<em>Upgrade</em>).',
+    s3: `Crea o vincula una cuenta de facturación de Google Cloud e indica un método de pago (${link('https://console.cloud.google.com/billing', 'console.cloud.google.com/billing')}).`,
+    s4: 'Tras unos minutos el proyecto pasa a <strong>Tier 1</strong>. <strong>La misma clave sigue funcionando</strong>: no tienes que cambiar nada en la app.',
+    note: 'Se factura por uso (tokens). Con un uso normal de esta app suelen ser unos céntimos al mes. Puedes fijar una alerta de presupuesto en Google Cloud. Tu suscripción Gemini (Google AI Pro) es independiente y no cuenta para esta cuota. Los nombres de los menús pueden cambiar.',
+    open: 'Abrir AI Studio ↗', usage: 'Ver uso y límites ↗', close: 'Cerrar'
+  } : {
+    title: 'Gemini-Kontingent aufgebraucht',
+    sub: q && q.daily ? 'Das kostenlose Tageslimit deines API-Keys ist erreicht.' : 'Das Limit deines API-Keys ist erreicht.',
+    wait: '<strong class="text-amber-300">Option 1 – warten:</strong> Das kostenlose Limit setzt sich täglich zurück (um Mitternacht Pacific Time, bei uns ca. 9 Uhr). Danach laufen die KI-Funktionen wieder.',
+    paid: '<strong class="text-emerald-300">Option 2 – Paid Tier:</strong> Wenn du die KI jetzt weiter nutzen willst, aktiviere die Abrechnung für dein Projekt:',
+    s1: `Öffne ${link('https://aistudio.google.com/apikey', 'Google AI Studio (aistudio.google.com/apikey)')} mit demselben Google-Konto wie dein Key.`,
+    s2: 'Tippe bei deinem Key bzw. Projekt auf <strong>„Abrechnung einrichten“</strong> (<em>Set up billing</em>) oder <strong>„Upgrade“</strong>.',
+    s3: `Lege ein Google-Cloud-Rechnungskonto an oder verknüpfe eins und hinterlege eine Zahlungsmethode (${link('https://console.cloud.google.com/billing', 'console.cloud.google.com/billing')}).`,
+    s4: 'Nach wenigen Minuten wechselt das Projekt auf <strong>Tier 1</strong>. <strong>Derselbe Key funktioniert weiter</strong> – in der App musst du nichts ändern.',
+    note: 'Abgerechnet wird nach Verbrauch (Tokens). Bei normaler Nutzung dieser App sind das voraussichtlich nur Cent-Beträge pro Monat. In Google Cloud kannst du zusätzlich einen Budget-Alarm setzen. Dein Gemini-Abo (Google AI Pro) ist davon unabhängig und zählt nicht auf dieses Kontingent. Die Menübezeichnungen können sich bei Google ändern.',
+    open: 'Google AI Studio öffnen ↗', usage: 'Nutzung & Limits ansehen ↗', close: 'Schließen'
+  };
+  const overlay = document.createElement('div');
+  overlay.id = 'geminiQuotaOverlay';
+  overlay.className = 'fixed inset-0 z-[10060] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+  overlay.innerHTML = `
+    <div class="w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">⚠️ ${T.title}</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${T.sub}</p>
+        </div>
+        <button type="button" onclick="closeGeminiQuotaModal()" aria-label="${T.close}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">${T.wait}</div>
+      <div class="text-[11px] text-zinc-300 leading-relaxed">${T.paid}</div>
+      <ol class="space-y-2.5 text-xs text-zinc-200">
+        <li class="flex gap-2.5 items-start">${num(1)}<div>${T.s1}</div></li>
+        <li class="flex gap-2.5 items-start">${num(2)}<div>${T.s2}</div></li>
+        <li class="flex gap-2.5 items-start">${num(3)}<div>${T.s3}</div></li>
+        <li class="flex gap-2.5 items-start">${num(4)}<div>${T.s4}</div></li>
+      </ol>
+      <p class="text-[11px] text-zinc-500 leading-relaxed">${T.note}</p>
+      <div class="flex flex-wrap gap-2">
+        <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
+          class="flex-1 min-w-[10rem] py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs text-center transition">${T.open}</a>
+        <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer"
+          class="flex-1 min-w-[10rem] py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 font-semibold text-xs text-center transition">${T.usage}</a>
+        <button type="button" onclick="closeGeminiQuotaModal()"
+          class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">${T.close}</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+}
 let aiParsedMeal = null;
 let aiSelectedImageBase64 = null;
 let aiSelectedImageMime = 'image/jpeg';
@@ -16194,7 +16321,7 @@ Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Br
     }
 
     if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
-    if (!res) throw new Error(lastError);
+    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
@@ -17029,7 +17156,7 @@ ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
       if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
       res = null;
     }
-    if (!res) throw new Error(lastError);
+    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
@@ -17509,7 +17636,7 @@ WICHTIGE REGELN:
       if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
       res = null;
     }
-    if (!res) throw new Error(lastError);
+    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
@@ -19753,6 +19880,7 @@ async function coachCallGemini(apiKey) {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
+      if (res.status === 429) geminiFlushQuotaNotice();
       throw new Error(res.status === 429 ? 'Gemini-Limit erreicht. Bitte kurz warten.' : (err.error?.message || `HTTP ${res.status}`));
     }
     return await res.json();
