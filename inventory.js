@@ -613,10 +613,47 @@ function invFindOpenEntry(id) {
   return null;
 }
 
+// Einträge ohne Lagerabgang mit unbewertetem Beleg (Außer Haus bzw. Artikel ohne Bestand), die noch keinem Bon gehören.
+// Auch sie können nachträglich per Bon bewertet werden (nur Einzelartikel, damit die Position eindeutig ist).
+function invIsUnvaluedLinkable(e) {
+  if (!e || !e.id || e.purchaseId || e.payer === 'company' || e.receiptPending) return false;
+  if (e.docId || (Array.isArray(e.inv) && e.inv.length) || !e.dcDocId) return false;
+  const d = typeof invDocFind === 'function' ? invDocFind(e.dcDocId) : null;
+  if (!d || d.isReversed || d.valuation !== 'UNVALUED') return false;
+  return invEntryBookItems(e).length === 1;
+}
+
+// Kandidaten für die Bon-Zuordnung: offene Barcode-Snacks zuerst, dann unbewertete Außer-Haus-Einträge (30 Tage)
+function invReceiptLinkCandidates() {
+  const out = invOpenReceiptEntries().map(o => ({ ...o, unvalued: false }));
+  const logs = (state && state.logs) || {};
+  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 30);
+  const cutStr = cutoff.toISOString().slice(0, 10);
+  const extra = [];
+  Object.keys(logs).forEach(date => {
+    if (date < cutStr) return;
+    ((logs[date] && logs[date].entries) || []).forEach(e => {
+      if (!invIsUnvaluedLinkable(e)) return;
+      const it = invEntryBookItems(e)[0];
+      extra.push({ id: e.id, date, name: e.name, kcal: e.kcal, directKey: e.directKey || '', grams: Number(it.grams) || 0, unvalued: true });
+    });
+  });
+  extra.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  return out.concat(extra);
+}
+
+// Eintrag zur Verknüpfung: offener Barcode-Snack oder unbewerteter Außer-Haus-Eintrag
+function invFindLinkableEntry(id) {
+  const open = invFindOpenEntry(id);
+  if (open) return open;
+  const e = invFindEntryAny(id);
+  return invIsUnvaluedLinkable(e) ? e : null;
+}
+
 // Vorbelegung: Bon-Position ↔ offener Eintrag (gemeinsames Wort ≥ 4 Buchstaben, sonst eindeutiger Einzelfall)
 function invAutoLinkDirect() {
   if (!invDraft) return;
-  const open = invOpenReceiptEntries();
+  const open = invReceiptLinkCandidates();
   if (!open.length) return;
   const taken = new Set(invDraft.items.map(i => i.linkEntryId).filter(Boolean));
   const words = s => String(s || '').toLowerCase().split(/[^a-zäöüß0-9]+/).filter(w => w.length >= 4);
@@ -1158,17 +1195,45 @@ function invRenderEntryOutsideBtn(entry, safeId) {
 function invRenderFoodActions() {
   if (!invEnabled()) return '';
   return `
-    <div id="sec-food-inventory" class="flex items-center gap-2">
-      <button type="button" onclick="openReceiptScanModal()"
-        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-        ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
-      </button>
-      <button type="button" onclick="openInventoryModal('stock')"
-        class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-        ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
-      </button>
+    <div id="sec-food-inventory" class="space-y-1">
+      <div class="flex items-center gap-2">
+        <button type="button" onclick="openReceiptScanModal()"
+          class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+          ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
+        </button>
+        <button type="button" onclick="openInventoryModal('stock')"
+          class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+          ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
+        </button>
+      </div>
+      <button type="button" onclick="invOpenGuideModal()" class="w-full text-left text-[11px] text-sky-300 hover:text-sky-200 px-1 py-0.5 transition">Anleitung: Zuhause, Außer Haus, Firma zahlt und Bons zuordnen</button>
     </div>
   `;
+}
+
+// Anleitung zu den Verzehr-/Beleg-Anwendungsfällen
+function invOpenGuideModal() {
+  const sec = (icon, title, body) => `
+    <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-1">
+      <div class="text-xs font-semibold text-white">${icon} ${title}</div>
+      <div class="text-[11px] text-zinc-400 leading-relaxed">${body}</div>
+    </div>`;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Anleitung: Verzehr &amp; Belege</h3>
+          <p class="text-[11px] text-zinc-400">Jeder Log-Eintrag bekommt automatisch einen Beleg. Welcher, hängt davon ab, woher es kommt und wer zahlt.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      ${sec('🏠', 'Zuhause aus dem Vorrat', 'Normal loggen (Suche, Rezept, Snack mit „+“). Der Verbrauch wird vom Lager abgebucht und mit dem Durchschnittspreis bewertet. Ist ein Artikel nicht im Lager, entsteht ein Beleg „unbewertet“.')}
+      ${sec('🍽️', 'Außer Haus (Kosten offen oder privat)', 'Vor dem Loggen oben im Tag <b>🍽️ Auswärts</b> einschalten (6 Stunden) oder am Eintrag den 🍽️-Button tippen und „Außer Haus“ wählen. Kein Lagerabgang, Beleg „unbewertet“. Du verlierst nichts: Kalorien sind erfasst, der Preis kann später folgen.')}
+      ${sec('🧾', 'Bon später zuordnen', '<b>Bon scannen</b>, Position als „Direkt“ lassen und im Feld „Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen“ den Eintrag wählen (wird bei ähnlichem Namen vorgewählt). Der Bon ersetzt den unbewerteten Beleg, es entsteht kein zweiter Log-Eintrag. Ohne Foto: <b>Beleg nachbuchen / ändern</b> → „Mit Preis“ und je Eintrag den Preis eintragen.')}
+      ${sec('🏢', 'Firma zahlt', 'Vor dem Loggen <b>🏢 Firma zahlt</b> einschalten (6 Stunden) oder am Eintrag „Firma zahlt“ wählen. Kein Lagerabgang, Beleg mit ausdrücklich 0 €, kein Bon nötig. Der Unterschied zu „Außer Haus“: Die Kosten sind hier endgültig null und werden nie nachbewertet.')}
+      ${sec('📷', 'Barcode-Snack', 'Per Scan loggen. Der Eintrag erscheint unter „Offene Snacks“, bis ein Bon ihn bewertet. Dort kannst du ihn auch direkt als „Firma zahlt“ buchen oder „ohne Beleg“ abschließen.')}
+      ${sec('🛠️', 'Falsch gebucht? Korrigieren', 'Am Eintrag den 🍽️/🏢-Button tippen und den richtigen Typ wählen. Der alte Beleg wird storniert und ersetzt. Für ältere Tage: „Erfassen“ → <b>Beleg nachbuchen / ändern</b>. Findet die App danach einen übrig gebliebenen wertlosen Beleg zum selben Artikel, fragt sie, ob er mitstorniert werden soll. Einträge, die an einem echten Bon mit Preis hängen, sind gesperrt (Einkauf im Archiv löschen, um sie freizugeben).')}
+    </div>`);
 }
 
 function invRenderSettingsToggle() {
@@ -1661,11 +1726,11 @@ function invDraftSplit() {
 }
 
 function invLinkSelectHtml(i, it) {
-  const open = invOpenReceiptEntries();
+  const open = invReceiptLinkCandidates();
   if (!open.length) return '';
   const taken = new Set(invDraft.items.filter((x, n) => n !== i).map(x => x.linkEntryId).filter(Boolean));
-  const opts = open.filter(o => !taken.has(o.id)).map(o => `<option value="${invEsc(o.id)}" ${it.linkEntryId === o.id ? 'selected' : ''}>${invEsc(o.name)} · ${invEsc(o.date.slice(5).split('-').reverse().join('.'))} · ${Math.round(Number(o.kcal) || 0)} kcal</option>`).join('');
-  return `<label class="block text-[10px] text-zinc-500">Mit geloggtem Snack verknüpfen
+  const opts = open.filter(o => !taken.has(o.id)).map(o => `<option value="${invEsc(o.id)}" ${it.linkEntryId === o.id ? 'selected' : ''}>${invEsc(o.name)} · ${invEsc(o.date.slice(5).split('-').reverse().join('.'))} · ${Math.round(Number(o.kcal) || 0)} kcal${o.unvalued ? ' · außer Haus' : ''}</option>`).join('');
+  return `<label class="block text-[10px] text-zinc-500">Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen
       <select onchange="invDraftSet(${i}, 'linkEntryId', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-400">
         <option value="">Nicht verknüpfen (neuer Verzehr)</option>${opts}
       </select></label>`;
@@ -1708,7 +1773,7 @@ function invRenderReview() {
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
         ${type === 'DIRECT_FOOD' ? `
           ${invLinkSelectHtml(i, it)}
-          ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Barcode, kein zweiter Log-Eintrag. Der Bon wird nur als Beleg verknüpft.</div>' : `
+          ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
           <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
           ${it.logToDaily && !it.linkEntryId ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
             <label class="text-[10px] text-zinc-500">${l}
@@ -1864,11 +1929,13 @@ function invSaveDraft(force = false) {
     const asDirect = it.consumptionType === 'DIRECT_FOOD';
     let bookedKey = '';
     let directKey = '';
-    const linked = asDirect && it.linkEntryId ? invFindOpenEntry(it.linkEntryId) : null;
+    const linked = asDirect && it.linkEntryId ? invFindLinkableEntry(it.linkEntryId) : null;
     if (linked) {
-      // Barcode zuerst: vorhandenen Log-Eintrag und Stammsatz nutzen, nur Beleg verknüpfen (kein zweiter Log-Eintrag)
-      directKey = linked.directKey;
-      const lg = Number(linked.directGrams) || grams;
+      // Barcode zuerst / Außer-Haus-Eintrag: vorhandenen Log-Eintrag und Stammsatz nutzen, nur Beleg verknüpfen (kein zweiter Log-Eintrag)
+      const li = invEntryBookItems(linked)[0];
+      directKey = linked.directKey || invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams: Number(li && li.grams) || grams, kcal: linked.kcal, p: linked.p, c: linked.c, f: linked.f });
+      linked.directKey = directKey;
+      const lg = Number(linked.directGrams) || Number(li && li.grams) || grams;
       if (Number(it.totalPrice) > 0) {
         // der bisherige unbewertete Beleg wird storniert, der Bon bucht den bewerteten Beleg
         if (linked.dcDocId) {
