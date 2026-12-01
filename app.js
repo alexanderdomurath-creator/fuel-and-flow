@@ -19513,7 +19513,7 @@ setInterval(() => {
 // Nutzt den lokalen Gemini-Key (GEMINI_KEY_STORAGE). Der Chatverlauf lebt nur im Arbeitsspeicher
 // und wird weder in fuel_and_flow_v4 noch in die Cloud geschrieben.
 // =====================================================================
-const COACH_MODEL = 'gemini-2.5-flash';
+const COACH_MODEL = 'gemini-3.8-flash';
 const COACH_MAX_TURNS = 24;      // maximal gesendete Verlaufseinträge (spart Tokens)
 const COACH_MAX_TOOL_ROUNDS = 4; // Schutz gegen Endlosschleifen bei Function Calls
 let coachMessages = [];          // [{ role:'user'|'model', parts:[...] }] – nur RAM
