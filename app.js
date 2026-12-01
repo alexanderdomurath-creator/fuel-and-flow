@@ -14632,6 +14632,8 @@ function detectScannedProductUnitInfo(product) {
 async function openBarcodeModal(mode = 'auto') {
   if (mode === 'snack') {
     barcodeScanContext = 'snack';
+  } else if (mode === 'direct') {
+    barcodeScanContext = 'direct';
   } else if (mode === 'stock') {
     barcodeScanContext = 'stock';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
@@ -14915,6 +14917,8 @@ function renderScannedFoodPanel() {
   if (stockBtn) stockBtn.classList.toggle('hidden', !isStockCtx);
   const isRecipeCtx = barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
   const isSnackCtx = barcodeScanContext === 'snack';
+  const isDirectCtx = barcodeScanContext === 'direct';
+  document.getElementById('btnAddScannedToDirect')?.classList.toggle('hidden', !isDirectCtx);
 
   if (recipeBtn) {
     if (isRecipeCtx && !isStockCtx) recipeBtn.classList.remove('hidden');
@@ -14925,7 +14929,7 @@ function renderScannedFoodPanel() {
     else snackBtn.classList.add('hidden');
   }
   if (logBtn) {
-    if (isSnackCtx || isStockCtx) logBtn.classList.add('hidden');
+    if (isSnackCtx || isStockCtx || isDirectCtx) logBtn.classList.add('hidden');
     else logBtn.classList.remove('hidden');
   }
 
@@ -14953,6 +14957,8 @@ function confirmScannedPrimary() {
     confirmScannedFood('stock');
   } else if (barcodeScanContext === 'snack') {
     confirmScannedFood('snack');
+  } else if (barcodeScanContext === 'direct') {
+    confirmScannedFood('direct');
   } else if (typeof editingRecipe !== 'undefined' && editingRecipe) {
     confirmScannedFood('recipe');
   } else {
@@ -14991,6 +14997,21 @@ function confirmScannedFood(target) {
     const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0 };
     closeBarcodeModal();
     if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
+    return;
+  }
+
+  if (target === 'direct') {
+    // Direktverzehr: sofort mit exakten Barcode-Nährwerten loggen, Beleg (Bon) wird später verknüpft
+    const entry = typeof invLogDirectFromBarcode === 'function'
+      ? invLogDirectFromBarcode(currentScannedFood, g, unit, state.selectedDate)
+      : null;
+    closeBarcodeModal();
+    if (entry) {
+      render();
+      if (typeof showToast === 'function') showToast(`„${currentScannedFood.name}“ (${amtLabel}) geloggt · Bon später nachreichen`);
+    } else if (typeof showToast === 'function') {
+      showToast('Direktverzehr nicht gespeichert (Inventar-Modul aus?)');
+    }
     return;
   }
 
@@ -16431,6 +16452,55 @@ function saveVqlGeminiKey() {
   const det = document.getElementById('vqlKeyDetails');
   if (det) det.open = false;
   showToast(appLang === 'es' ? '✓ Clave API guardada' : '✓ Gemini API Key gespeichert');
+}
+
+// ---------- ZENTRALER ERFASSEN-EINSTIEG ----------
+// Ein Einstieg, getrennt nach Situation. Die Einträge leiten nur in die bestehenden Abläufe weiter.
+function openCaptureHub() {
+  const inv = typeof invEnabled === 'function' && invEnabled();
+  const open = inv && typeof invOpenReceiptEntries === 'function' ? invOpenReceiptEntries().length : 0;
+  const opt = (icon, title, sub, fn, badge = 0) => `
+    <button type="button" onclick="${fn}"
+      class="w-full flex items-center gap-3 text-left rounded-xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-border px-3.5 py-2.5 transition">
+      <span class="text-zinc-400 shrink-0">${uiIcon(icon, 'w-5 h-5')}</span>
+      <span class="min-w-0 flex-1">
+        <span class="block text-[13px] font-medium text-white">${title}</span>
+        <span class="block text-[11px] text-zinc-500">${sub}</span>
+      </span>
+      ${badge > 0 ? `<span class="shrink-0 text-[10px] font-semibold text-orange-300 border border-orange-500/40 rounded-full px-1.5 py-0.5">${badge} offen</span>` : ''}
+      <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+    </button>`;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Erfassen</h3>
+          <p class="text-[11px] text-zinc-400">Was möchtest du festhalten?</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      <div class="space-y-2">
+        ${inv ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
+        ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
+        ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
+        ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
+        ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
+        ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
+        ${opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')")}
+      </div>
+    </div>`);
+}
+
+function captureHubGo(kind) {
+  if (kind === 'receipt') {
+    openReceiptScanModal(); // ersetzt den Hub-Inhalt im selben Modal
+    return;
+  }
+  closeModal();
+  if (kind === 'direct') openBarcodeModal(typeof invEnabled === 'function' && invEnabled() ? 'direct' : 'auto');
+  else if (kind === 'meal') openAiMealModal();
+  else if (kind === 'voice') openVoiceQuickLogModal();
+  else if (kind === 'coach') openCoachModal();
 }
 
 function openVoiceQuickLogModal() {
@@ -19413,3 +19483,372 @@ setInterval(() => {
   }
   updateOfflineBanner();
 }, 5000);
+
+// =====================================================================
+// AMBER COACH – KI-Chat mit Kontext (Stufe 1) und Aktionen per Function Calling (Stufe 2)
+// Nutzt den lokalen Gemini-Key (GEMINI_KEY_STORAGE). Der Chatverlauf lebt nur im Arbeitsspeicher
+// und wird weder in fuel_and_flow_v4 noch in die Cloud geschrieben.
+// =====================================================================
+const COACH_MODEL = 'gemini-2.5-flash';
+const COACH_MAX_TURNS = 24;      // maximal gesendete Verlaufseinträge (spart Tokens)
+const COACH_MAX_TOOL_ROUNDS = 4; // Schutz gegen Endlosschleifen bei Function Calls
+let coachMessages = [];          // [{ role:'user'|'model', parts:[...] }] – nur RAM
+let coachView = [];              // [{ kind:'user'|'bot'|'action'|'error', text }] – nur Anzeige
+let coachBusy = false;
+
+function coachEsc(s) {
+  return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+function coachRound(n, d = 0) { const f = Math.pow(10, d); return Math.round((Number(n) || 0) * f) / f; }
+function coachNorm(s) {
+  return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function coachDayTotals(dateStr) {
+  const log = state.logs && state.logs[dateStr];
+  return ((log && log.entries) || []).reduce((a, e) => {
+    a.kcal += Number(e.kcal) || 0; a.p += Number(e.p) || 0; a.c += Number(e.c) || 0; a.f += Number(e.f) || 0;
+    return a;
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+}
+
+// Schlanker Snapshot für systemInstruction (kein localStorage-Dump)
+function buildAmberContext() {
+  const today = getTodayStr();
+  const log = (state.logs && state.logs[today]) || null;
+  const tot = coachDayTotals(today);
+  let kcalGoal = Number(state.calorieGoal) || 0;
+  try { kcalGoal = getDynamicCalorieTarget(today).total || kcalGoal; } catch (e) {}
+
+  const ctx = {
+    heute: today,
+    ziele: { kcal: kcalGoal, protein_g: Number(state.proteinGoal) || 0, carbs_g: Number(state.carbsGoal) || 0, fett_g: Number(state.fatGoal) || 0 },
+    ist_heute: { kcal: coachRound(tot.kcal), protein_g: coachRound(tot.p, 1), carbs_g: coachRound(tot.c, 1), fett_g: coachRound(tot.f, 1) },
+    mahlzeiten_heute: ((log && log.entries) || []).slice(-15).map(e => `${e.name} (${coachRound(e.kcal)} kcal)`),
+    sport_heute: (log && Array.isArray(log.sportDone)) ? log.sportDone.map(id => (state.sportHabits || []).find(h => h.id === id)?.name).filter(Boolean) : []
+  };
+
+  // Vorrat (nur Bestand > 0, max. 60 Artikel)
+  if (typeof invEnabled === 'function' && invEnabled() && state.inventory) {
+    ctx.vorrat = Object.values(state.inventory)
+      .filter(it => Number(it.currentGrams) > 0)
+      .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'))
+      .slice(0, 60)
+      .map(it => `${it.name}: ${coachRound(it.currentGrams)} ${it.unit === 'ml' ? 'ml' : 'g'}`);
+  }
+
+  // Routinen & Bad Habits heute
+  const label = v => (v === true ? 'erledigt' : v === false ? 'nicht erledigt' : 'offen');
+  const habitLabel = v => (v === 'clean' ? 'clean' : v === 'consumed' ? 'konsumiert' : 'offen');
+  const routines = {};
+  try {
+    getEnabledBuiltinRoutines().forEach(r => { routines[r.name] = label(normalizeRoutineStatus(log?.routines?.[r.id])); });
+    getCustomHabits(true).forEach(h => {
+      const v = log?.customHabits?.[h.id];
+      routines[h.name || h.id] = h.type === 'avoid' ? habitLabel(v) : label(v === undefined ? null : v);
+    });
+  } catch (e) {}
+  ctx.routinen_heute = routines;
+  const bh = {};
+  ['alcohol', 'cigarettes', 'vape'].forEach(k => {
+    try { if (k !== 'alcohol' || isHabitCategoryEnabled('alcohol')) bh[k] = habitLabel(normalizeHabitStatus(log?.badHabits?.[k])); } catch (e) {}
+  });
+  ctx.bad_habits_heute = bh;
+
+  // Verlauf: Makros 14 Tage, Körperdaten 14 Tage
+  ctx.verlauf_makros = [];
+  for (let i = 1; i <= 14; i++) {
+    const ds = getPastDateStr(i);
+    const t = coachDayTotals(ds);
+    if (t.kcal > 0) ctx.verlauf_makros.push(`${ds}: ${coachRound(t.kcal)} kcal, P${coachRound(t.p)} C${coachRound(t.c)} F${coachRound(t.f)}`);
+  }
+  const cutoff = getPastDateStr(14);
+  ctx.verlauf_koerper = (state.weightHistory || [])
+    .filter(w => w && w.date >= cutoff)
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .map(w => `${w.date}: ${w.weight ?? '?'} kg` + (w.bodyFat ? `, KFA ${w.bodyFat}%` : '') + (w.muscle ? `, Muskel ${w.muscle}` : ''));
+
+  ctx.rezepte = (state.recipes || []).slice(0, 40).map(r => r.name);
+  return ctx;
+}
+
+function coachSystemInstruction() {
+  return {
+    parts: [{
+      text: 'Du bist „Amber Coach“, der Ernährungs- und Trainingscoach in der App Amber. Antworte kurz, konkret und auf Deutsch. ' +
+        'Nutze ausschließlich den folgenden Daten-Snapshot als Faktenbasis und erfinde keine Werte; fehlen Daten, sag das. ' +
+        'Du gibst keine medizinische Diagnose. Wenn der Nutzer etwas erfassen, buchen oder abhaken will, rufe das passende Tool auf ' +
+        '(log_meal, log_recipe, post_goods_movement, set_routine) und bestätige danach in einem Satz, was ausgeführt wurde. ' +
+        'Schätze Nährwerte nur, wenn der Nutzer Mengen nennt, und sage dann, dass es eine Schätzung ist. Datumsangaben beziehen sich auf heute, sofern nicht anders genannt.\n\n' +
+        'DATEN-SNAPSHOT (JSON):\n' + JSON.stringify(buildAmberContext())
+    }]
+  };
+}
+
+// ---------- Tools (Function Calling) ----------
+function coachTools() {
+  const num = d => ({ type: 'NUMBER', description: d });
+  const str = d => ({ type: 'STRING', description: d });
+  const decls = [
+    {
+      name: 'log_meal',
+      description: 'Erfasst eine Mahlzeit oder einen Snack im heutigen Tageslog.',
+      parameters: { type: 'OBJECT', properties: { name: str('Name der Mahlzeit'), grams: num('Menge in Gramm'), kcal: num('Kalorien gesamt'), protein: num('Protein in g'), carbs: num('Kohlenhydrate in g'), fat: num('Fett in g') }, required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'] }
+    },
+    {
+      name: 'log_recipe',
+      description: 'Erfasst ein gespeichertes Rezept bzw. einen Favoriten im heutigen Tageslog.',
+      parameters: { type: 'OBJECT', properties: { recipe_name: str('Name des Rezepts aus der Rezeptliste'), multiplier: num('Portionsfaktor, Standard 1') }, required: ['recipe_name'] }
+    },
+    {
+      name: 'set_routine',
+      description: 'Hakt eine Routine für heute ab oder setzt sie zurück.',
+      parameters: { type: 'OBJECT', properties: { routine_name: str('Name der Routine, z. B. Kreatin, Skincare'), done: { type: 'BOOLEAN', description: 'true = erledigt, false = nicht erledigt' } }, required: ['routine_name', 'done'] }
+    }
+  ];
+  if (typeof invEnabled === 'function' && invEnabled()) {
+    decls.push({
+      name: 'post_goods_movement',
+      description: 'Bucht eine Warenbewegung im Vorrat: GR_PURCHASE (Wareneingang/Einkauf) oder GI_CONSUMPTION (Verbrauch ohne Mahlzeit, z. B. Verderb). Mahlzeiten nicht hier, sondern mit log_meal erfassen.',
+      parameters: {
+        type: 'OBJECT',
+        properties: {
+          movement_type: { type: 'STRING', enum: ['GR_PURCHASE', 'GI_CONSUMPTION'] },
+          items: { type: 'ARRAY', items: { type: 'OBJECT', properties: { name: str('Artikelname'), grams: num('Menge in g/ml, immer positiv'), total_price_eur: num('Gesamtpreis in EUR, nur bei GR_PURCHASE') }, required: ['name', 'grams'] } }
+        },
+        required: ['movement_type', 'items']
+      }
+    });
+  }
+  return [{ functionDeclarations: decls }];
+}
+
+function coachFindByName(list, name, getName) {
+  const n = coachNorm(name);
+  if (!n) return null;
+  return list.find(x => coachNorm(getName(x)) === n)
+    || list.find(x => { const m = coachNorm(getName(x)); return m && (m.includes(n) || n.includes(m)); })
+    || null;
+}
+
+// Führt ein Tool aus. Rückgabe: { result, summary } – result geht an Gemini zurück, summary erscheint im Chat.
+function coachExecuteTool(name, args) {
+  args = args || {};
+  const today = getTodayStr();
+  if (name === 'log_meal') {
+    const grams = Math.max(0, Number(args.grams) || 0);
+    const kcal = Math.round(Number(args.kcal));
+    if (!args.name || !Number.isFinite(kcal) || kcal < 0 || kcal > 5000) return { result: { ok: false, error: 'Ungültige Angaben zur Mahlzeit.' } };
+    const log = ensureDayLog(today);
+    log.entries.push({
+      id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      name: grams ? `${args.name} (${coachRound(grams)}g)` : String(args.name),
+      kcal, p: coachRound(args.protein, 1), c: coachRound(args.carbs, 1), f: coachRound(args.fat, 1)
+    });
+    if (grams > 0) invHook(log, [{ name: String(args.name), grams }]);
+    saveState(); render();
+    return { result: { ok: true, kcal_heute_gesamt: coachRound(coachDayTotals(today).kcal) }, summary: `✓ Mahlzeit erfasst: ${args.name} · ${kcal} kcal` };
+  }
+  if (name === 'log_recipe') {
+    const rec = coachFindByName(state.recipes || [], args.recipe_name, r => r.name);
+    if (!rec) return { result: { ok: false, error: `Rezept „${args.recipe_name}“ nicht gefunden.`, verfuegbar: (state.recipes || []).slice(0, 40).map(r => r.name) } };
+    const mult = Math.min(20, Math.max(0.1, Number(args.multiplier) || 1));
+    const prevDate = state.selectedDate;
+    state.selectedDate = today; // logRecipeToDay schreibt auf selectedDate
+    const before = ensureDayLog(today).entries.length;
+    try { logRecipeToDay(rec.id, mult); } finally { state.selectedDate = prevDate; }
+    const added = ensureDayLog(today).entries.length > before;
+    return added
+      ? { result: { ok: true }, summary: `✓ Rezept erfasst: ${rec.name}${mult === 1 ? '' : ` (${mult}×)`}` }
+      : { result: { ok: false, error: 'Rezept konnte nicht erfasst werden.' } };
+  }
+  if (name === 'set_routine') {
+    const defs = getEnabledBuiltinRoutines().map(r => ({ kind: 'builtin', id: r.id, name: r.name }));
+    getCustomHabits(true).filter(h => h.type !== 'avoid').forEach(h => defs.push({ kind: 'custom', id: h.id, name: h.name }));
+    const hit = coachFindByName(defs, args.routine_name, d => d.name);
+    if (!hit) return { result: { ok: false, error: `Routine „${args.routine_name}“ nicht gefunden.`, verfuegbar: defs.map(d => d.name) } };
+    const log = ensureDayLog(today);
+    const val = args.done !== false;
+    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); }
+    else log.customHabits[hit.id] = val;
+    saveState(); render();
+    return { result: { ok: true }, summary: `✓ Routine „${hit.name}“ ${val ? 'abgehakt' : 'zurückgesetzt'}` };
+  }
+  if (name === 'post_goods_movement') {
+    if (typeof invEnabled !== 'function' || !invEnabled()) return { result: { ok: false, error: 'Vorratsmodul ist deaktiviert.' } };
+    const type = args.movement_type;
+    if (type !== 'GR_PURCHASE' && type !== 'GI_CONSUMPTION') return { result: { ok: false, error: 'Unbekannter Belegtyp.' } };
+    const raw = Array.isArray(args.items) ? args.items : [];
+    if (!raw.length) return { result: { ok: false, error: 'Keine Positionen.' } };
+    // Erst alles prüfen, dann Artikel anlegen/buchen (Alles-oder-Nichts)
+    const items = [];
+    const toCreate = [];
+    for (const it of raw) {
+      const grams = Math.abs(Number(it && it.grams) || 0);
+      if (!it || !it.name || grams <= 0) return { result: { ok: false, error: 'Position ohne Namen oder Menge.' } };
+      const existing = invFindMatch(it.name);
+      if (type === 'GI_CONSUMPTION') {
+        if (!existing) return { result: { ok: false, error: `„${it.name}“ ist nicht im Vorrat.` } };
+        items.push({ foodId: existing.foodId, foodName: existing.name, unit: existing.unit, quantityGrams: -grams });
+      } else {
+        const key = existing ? existing.foodId : invSlug(it.name);
+        if (!existing) toCreate.push({ key, name: it.name });
+        items.push({ foodId: key, foodName: existing ? existing.name : String(it.name).trim(), unit: existing ? existing.unit : 'g', quantityGrams: grams, totalValue: Math.max(0, Number(it.total_price_eur) || 0) });
+      }
+    }
+    toCreate.forEach(c => invGetOrCreateItem(c.key, c.name, 'g'));
+    const res = postMaterialDocument({
+      movementType: type, postingDate: today, referenceId: 'coach_' + Date.now(),
+      referenceLabel: 'Amber Coach', items, strictStock: type === 'GI_CONSUMPTION'
+    });
+    if (!res.ok) return { result: { ok: false, error: (res.errors || [])[0] || 'Buchung fehlgeschlagen.' } };
+    render();
+    const what = type === 'GR_PURCHASE' ? 'Wareneingang' : 'Verbrauch';
+    return { result: { ok: true, warnungen: res.warnings || [] }, summary: `✓ ${what} gebucht: ${items.map(i => i.foodName).join(', ')}` };
+  }
+  return { result: { ok: false, error: 'Unbekanntes Tool.' } };
+}
+
+// ---------- Gemini-Aufruf ----------
+async function coachCallGemini(apiKey) {
+  const body = {
+    systemInstruction: coachSystemInstruction(),
+    contents: coachMessages.slice(-COACH_MAX_TURNS),
+    tools: coachTools(),
+    generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
+  };
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 30000);
+  try {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${COACH_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(res.status === 429 ? 'Gemini-Limit erreicht. Bitte kurz warten.' : (err.error?.message || `HTTP ${res.status}`));
+    }
+    return await res.json();
+  } catch (e) {
+    if (e && e.name === 'AbortError') throw new Error('Zeitüberschreitung bei Gemini.');
+    throw e;
+  } finally {
+    clearTimeout(timeoutId);
+  }
+}
+
+// Das Kürzen des Verlaufs darf kein functionResponse ohne vorangehenden functionCall hinterlassen
+function coachTrimHistory() {
+  while (coachMessages.length > COACH_MAX_TURNS) coachMessages.shift();
+  while (coachMessages.length) {
+    const first = coachMessages[0];
+    const startsClean = first.role === 'user' && !first.parts.some(p => p.functionResponse);
+    if (startsClean) break;
+    coachMessages.shift();
+  }
+}
+
+async function coachSend(text) {
+  text = String(text || '').trim();
+  if (!text || coachBusy) return;
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey) {
+    coachView.push({ kind: 'error', text: 'Kein Gemini API-Key hinterlegt. Du kannst ihn z. B. im Sprach-Quick-Log eintragen.' });
+    coachRenderMessages();
+    return;
+  }
+  coachBusy = true;
+  coachView.push({ kind: 'user', text });
+  coachMessages.push({ role: 'user', parts: [{ text }] });
+  coachTrimHistory();
+  coachRenderMessages();
+  try {
+    for (let round = 0; round <= COACH_MAX_TOOL_ROUNDS; round++) {
+      const result = await coachCallGemini(apiKey);
+      const parts = result?.candidates?.[0]?.content?.parts;
+      if (!Array.isArray(parts) || !parts.length) {
+        const reason = result?.promptFeedback?.blockReason || result?.candidates?.[0]?.finishReason;
+        throw new Error(reason ? `Keine Antwort (${reason}).` : 'Leere Antwort von Gemini.');
+      }
+      const calls = parts.filter(p => p.functionCall);
+      coachMessages.push({ role: 'model', parts });
+      if (!calls.length) {
+        const reply = parts.filter(p => !p.thought && typeof p.text === 'string').map(p => p.text).join('\n').trim();
+        coachView.push({ kind: 'bot', text: reply || '…' });
+        break;
+      }
+      if (round === COACH_MAX_TOOL_ROUNDS) throw new Error('Zu viele Aktionen in Folge, abgebrochen.');
+      const responseParts = calls.map(p => {
+        let out;
+        try { out = coachExecuteTool(p.functionCall.name, p.functionCall.args); }
+        catch (e) { out = { result: { ok: false, error: String((e && e.message) || e) } }; }
+        if (out.summary) coachView.push({ kind: 'action', text: out.summary });
+        return { functionResponse: { name: p.functionCall.name, response: out.result } };
+      });
+      coachMessages.push({ role: 'user', parts: responseParts });
+      coachRenderMessages();
+    }
+  } catch (e) {
+    coachView.push({ kind: 'error', text: String((e && e.message) || e) });
+    // Verlauf bereinigen: offener functionCall ohne Antwort würde die nächste Anfrage ablehnen lassen
+    const last = coachMessages[coachMessages.length - 1];
+    if (last && last.role === 'model' && last.parts.some(p => p.functionCall)) coachMessages.pop();
+  } finally {
+    coachBusy = false;
+    coachRenderMessages();
+  }
+}
+
+// ---------- UI ----------
+function coachRenderMessages() {
+  const box = document.getElementById('coachMessages');
+  if (!box) return;
+  const bubble = m => {
+    if (m.kind === 'user') return `<div class="flex justify-end"><div class="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-500/90 text-zinc-950 text-[13px] px-3 py-2 whitespace-pre-wrap">${coachEsc(m.text)}</div></div>`;
+    if (m.kind === 'action') return `<div class="flex"><div class="rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-emerald-300 text-[12px] px-3 py-1.5">${coachEsc(m.text)}</div></div>`;
+    if (m.kind === 'error') return `<div class="flex"><div class="rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[12px] px-3 py-1.5">${coachEsc(m.text)}</div></div>`;
+    return `<div class="flex"><div class="max-w-[88%] rounded-2xl rounded-bl-md bg-zinc-800 text-zinc-100 text-[13px] px-3 py-2 whitespace-pre-wrap">${coachEsc(m.text)}</div></div>`;
+  };
+  box.innerHTML = (coachView.length ? coachView.map(bubble).join('') :
+    `<div class="text-[12px] text-zinc-500 text-center py-6">Frag mich etwas zu deinen Makros, deinem Vorrat oder Training, oder sag z. B. „Trag 200 g Skyr ein“.</div>`)
+    + (coachBusy ? '<div class="text-[11px] text-zinc-500 px-1">Coach denkt nach…</div>' : '');
+  box.scrollTop = box.scrollHeight;
+  const btn = document.getElementById('coachSendBtn');
+  if (btn) btn.disabled = coachBusy;
+}
+
+function openCoachModal() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Amber Coach</h3>
+          <p class="text-[11px] text-zinc-400">Kennt deinen Tag, Vorrat und Verlauf. Der Chat wird nicht gespeichert.</p>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="coachReset()" class="text-[11px] text-zinc-400 hover:text-white px-2 py-1">Neu</button>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        </div>
+      </div>
+      <div id="coachMessages" class="space-y-2 overflow-y-auto rounded-2xl bg-zinc-950 border border-border p-3" style="height:46vh"></div>
+      <form onsubmit="event.preventDefault(); coachSubmitForm();" class="flex gap-2">
+        <input id="coachInput" type="text" autocomplete="off" placeholder="Nachricht an den Coach…"
+          class="flex-1 min-w-0 rounded-xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60" />
+        <button id="coachSendBtn" type="submit" class="shrink-0 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-zinc-950 font-semibold text-sm transition">Senden</button>
+      </form>
+    </div>`);
+  coachRenderMessages();
+  setTimeout(() => { const i = document.getElementById('coachInput'); if (i) i.focus(); }, 50);
+}
+
+function coachSubmitForm() {
+  const inp = document.getElementById('coachInput');
+  if (!inp) return;
+  const v = inp.value;
+  inp.value = '';
+  coachSend(v);
+}
+
+function coachReset() {
+  coachMessages = [];
+  coachView = [];
+  coachRenderMessages();
+}
