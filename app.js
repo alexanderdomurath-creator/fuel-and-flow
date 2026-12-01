@@ -13029,6 +13029,7 @@ function closeModal() {
   if (typeof stopVoiceQuickLogStreamOnly === 'function') stopVoiceQuickLogStreamOnly();
   if (typeof stopMealPlanVoiceStreamOnly === 'function') stopMealPlanVoiceStreamOnly();
   if (typeof stopRecipeAiAssistantStreamOnly === 'function') stopRecipeAiAssistantStreamOnly();
+  if (typeof coachMicStop === 'function') coachMicStop();
   document.getElementById('modal-backdrop').classList.add('hidden');
 }
 
@@ -15011,6 +15012,10 @@ function updateScannedPreview() {
 
 function confirmScannedFood(target) {
   if (!currentScannedFood) return;
+  // Exakte Barcode-Nährwerte verfeinern ähnliche Artikel, die bisher nur eine Näherung haben
+  if (typeof invRefineNutrition === 'function' && Number(currentScannedFood.kcal100) > 0) {
+    invRefineNutrition(currentScannedFood.name, currentScannedFood, 'Barcode');
+  }
   const unit = currentScannedFood.unit === 'ml' ? 'ml' : 'g';
   const g = Math.max(1, Number(document.getElementById('scannedGramsInput')?.value) || (unit === 'ml' ? 330 : 100));
   const factor = g / 100;
@@ -19856,6 +19861,7 @@ function openCoachModal() {
       <form onsubmit="event.preventDefault(); coachSubmitForm();" class="flex gap-2">
         <input id="coachInput" type="text" autocomplete="off" placeholder="Nachricht an den Coach…"
           class="flex-1 min-w-0 rounded-xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60" />
+        ${getSpeechRecognitionCtor() ? `<button id="coachMicBtn" type="button" onclick="coachMicToggle()" aria-label="Spracheingabe" class="shrink-0 w-11 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">${VQL_MIC_SVG}</button>` : ''}
         <button id="coachSendBtn" type="submit" class="shrink-0 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-zinc-950 font-semibold text-sm transition">Senden</button>
       </form>
     </div>`);
@@ -19863,7 +19869,70 @@ function openCoachModal() {
   setTimeout(() => { const i = document.getElementById('coachInput'); if (i) i.focus(); }, 50);
 }
 
+// Spracheingabe: diktiert live ins Eingabefeld, gesendet wird weiterhin manuell.
+let coachRec = null;
+
+function coachMicSetUi(active) {
+  const b = document.getElementById('coachMicBtn');
+  if (!b) return;
+  b.classList.toggle('bg-rose-500', active);
+  b.classList.toggle('text-white', active);
+  b.classList.toggle('bg-zinc-800', !active);
+  b.classList.toggle('text-zinc-200', !active);
+  b.classList.toggle('animate-pulse', active);
+}
+
+function coachMicStop() {
+  const rec = coachRec;
+  coachRec = null;
+  if (rec) {
+    rec.onresult = rec.onend = rec.onerror = null;
+    try { rec.abort(); } catch (e) {}
+  }
+  coachMicSetUi(false);
+}
+
+function coachMicToggle() {
+  if (coachRec) {
+    // Normales Stoppen: onend übernimmt den Rest, Text bleibt im Feld.
+    try { coachRec.stop(); } catch (e) { coachMicStop(); }
+    return;
+  }
+  const SpeechRec = getSpeechRecognitionCtor();
+  const inp = document.getElementById('coachInput');
+  if (!SpeechRec || !inp) return;
+  const base = inp.value.trim();
+  const rec = new SpeechRec();
+  rec.lang = appLang === 'es' ? 'es-ES' : 'de-DE';
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.onresult = (ev) => {
+    let t = '';
+    for (let i = 0; i < ev.results.length; i++) t += ev.results[i][0]?.transcript || '';
+    const el = document.getElementById('coachInput');
+    if (el) el.value = `${base} ${t}`.trim();
+  };
+  rec.onerror = (ev) => {
+    const code = ev?.error || '';
+    if (code === 'aborted' || code === 'no-speech') return;
+    coachMicStop();
+    const msg = (code === 'not-allowed' || code === 'service-not-allowed')
+      ? 'Mikrofon-Zugriff nicht erlaubt.' : `Spracherkennung fehlgeschlagen (${code}).`;
+    coachView.push({ kind: 'error', text: msg });
+    coachRenderMessages();
+  };
+  rec.onend = () => { coachRec = null; coachMicSetUi(false); };
+  coachRec = rec;
+  try {
+    rec.start();
+    coachMicSetUi(true);
+  } catch (e) {
+    coachMicStop();
+  }
+}
+
 function coachSubmitForm() {
+  coachMicStop();
   const inp = document.getElementById('coachInput');
   if (!inp) return;
   const v = inp.value;

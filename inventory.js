@@ -201,19 +201,117 @@ function invGetOrCreateItem(key, name, unit) {
 // Stammsatz für Direktverzehr-Artikel (Bäcker, Coffee to go …): kein Bestand, aber Name, Nährwerte je 100 g
 // und Kaufhistorie sind auf der Artikelseite abrufbar. Ein bestehender Lagerartikel wird nur wiederverwendet.
 // Rückgabe: Artikelschlüssel (state.inventory) – wird am Log-Eintrag als directKey abgelegt.
-function invEnsureDirectItem({ name, key, unit, grams, kcal, p, c, f } = {}) {
+// est = true: Werte stammen aus einer Schätzung (KI-Eintrag, Rezeptzutat) und gelten nur als Näherung.
+function invEnsureDirectItem({ name, key, unit, grams, kcal, p, c, f, est = false } = {}) {
   invEnsureState();
   const k = key || invSlug(name);
   const isNew = !state.inventory[k];
   const it = invGetOrCreateItem(k, name, unit);
   if (isNew) it.direct = true;
   const g = Number(grams) || 0;
-  if (!it.nutr && g > 0 && Number(kcal) > 0) {
+  if ((!it.nutr || (est && it.nutr.est)) && g > 0 && Number(kcal) > 0) {
     const per = v => invRound(((Number(v) || 0) / g) * 100, 1);
-    it.nutr = { kcal100: Math.round((Number(kcal) / g) * 100), p100: per(p), c100: per(c), f100: per(f), src: 'KI-Schätzung (Bon)', auto: true };
+    const v = { kcal100: Math.round((Number(kcal) / g) * 100), p100: per(p), c100: per(c), f100: per(f) };
+    if (est) invSetEstNutr(it, v, 'Schätzung aus Eintrag/Rezept', 0.5);
+    else it.nutr = { ...v, src: 'KI-Schätzung (Bon)', auto: true };
   }
+  if (!it.nutr) invGuessNutrLocal(it); // sonst wenigstens ein Näherungswert aus der lokalen Datenbank
   return k;
 }
+
+// ---------- Näherungswerte für Nährwerte ----------
+// Artikel ohne gepflegte Nährwerte bekommen eine Näherung (nutr.est = true, nutr.estScore = Ähnlichkeit 0..1).
+// Exakte Werte (Barcode, Nährwerttabelle, manuell) werden nie überschrieben. Eine Näherung wird ersetzt, sobald ein ähnlicher
+// Artikel exakt erfasst wird (invRefineNutrition) oder eine bessere Näherung vorliegt.
+function invSetEstNutr(it, v, src, score) {
+  if (!it || !v) return false;
+  let kcal = Number(v.kcal100) || 0;
+  const p = Number(v.p100) || 0, c = Number(v.c100) || 0, f = Number(v.f100) || 0;
+  if (!(kcal > 0)) kcal = Math.round(p * 4 + c * 4 + f * 9);
+  if (!(kcal > 0)) return false;
+  if (it.nutr && !it.nutr.est) return false; // exakte Werte bleiben
+  if (it.nutr && it.nutr.est && !(score > (Number(it.nutr.estScore) || 0))) return false;
+  it.nutr = { kcal100: Math.round(kcal), p100: invRound(p, 1), c100: invRound(c, 1), f100: invRound(f, 1), src, auto: true, est: true, estScore: invRound(score, 2) };
+  it.lastUpdated = new Date().toISOString();
+  return true;
+}
+
+// Schätzung aus der lokalen Lebensmitteldatenbank (synchron). Deckel 0,55, damit jeder ähnliche exakte Scan (≥ 0,6) sie ersetzt.
+function invGuessNutrLocal(it) {
+  if (!it || it.nutr || typeof getLocalFoodMatches !== 'function') return false;
+  try {
+    const clean = String(it.name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
+    const tokens = invNormalizeText(clean).split(' ').filter(t => t.length >= 4).sort((a, b) => b.length - a.length);
+    for (const q of [clean, ...tokens]) {
+      const res = getLocalFoodMatches(q);
+      if (!res || !res.length) continue;
+      let best = res[0], bs = 0;
+      res.forEach(r => { const sc = invScoreNames(clean, r.name); if (sc > bs) { bs = sc; best = r; } });
+      const score = Math.min(0.55, Math.max(0.3, bs) * (q === clean ? 1 : 0.8));
+      return invSetEstNutr(it, best, `Datenbank (Schätzung): ${best.name}`, score);
+    }
+  } catch (e) {}
+  return false;
+}
+
+// Online-Näherung (Open Food Facts / USDA) für Artikel ohne Nährwerte, nacheinander und höchstens alle 7 Tage je Artikel.
+let invNutrLiveRunning = false;
+async function invNutrLiveFill(keys, max = 8) {
+  if (invNutrLiveRunning || typeof searchFoodsLive !== 'function' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+  invNutrLiveRunning = true;
+  let n = 0;
+  try {
+    const todo = (keys || []).map(k => state.inventory && state.inventory[k]).filter(it => it && !it.nutr && (Date.now() - (Number(it.nutrTried) || 0)) > 7 * 86400000).slice(0, max);
+    for (const it of todo) {
+      it.nutrTried = Date.now();
+      try {
+        const clean = String(it.name).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\b\d{8,14}\b/g, '').trim() || it.name;
+        const res = (await searchFoodsLive(clean)) || [];
+        let best = null, bs = 0;
+        res.forEach(r => { if (!(Number(r.kcal100) > 0)) return; const sc = invScoreNames(clean, r.name); if (sc > bs) { bs = sc; best = r; } });
+        if (best && bs >= 0.34 && !it.nutr && invSetEstNutr(it, best, `${best.source || 'Datenbank'} (Schätzung): ${best.name}`, Math.min(0.55, bs))) n++;
+      } catch (e) {}
+    }
+    if (n || todo.length) saveState();
+  } finally { invNutrLiveRunning = false; }
+  return n;
+}
+
+// Exakte Werte (Barcode, Nährwerttabelle) auf ähnliche Artikel ohne exakte Nährwerte übertragen.
+// Gleicher Name (Ähnlichkeit ≥ 0,99) gilt als derselbe Artikel und bekommt die Werte als exakt, sonst als verbesserte Näherung.
+function invRefineNutrition(name, n, srcLabel, exceptKey) {
+  if (!invEnabled() || !name || !n || !(Number(n.kcal100) > 0)) return 0;
+  invEnsureState();
+  let cnt = 0;
+  Object.values(state.inventory).forEach(it => {
+    if (!it || it.foodId === exceptKey) return;
+    if (it.nutr && !it.nutr.est) return; // exakte Werte nie überschreiben
+    const sc = invScoreNames(name, it.name);
+    if (sc < INV_MATCH_THRESHOLD) return;
+    if (sc >= 0.99) {
+      it.nutr = { kcal100: Math.round(Number(n.kcal100)), p100: Number(n.p100) || 0, c100: Number(n.c100) || 0, f100: Number(n.f100) || 0, src: srcLabel, auto: true };
+      it.lastUpdated = new Date().toISOString();
+      cnt++;
+    } else if (invSetEstNutr(it, n, `${srcLabel}: ${name} (ähnlich)`, sc)) cnt++;
+  });
+  if (cnt) {
+    saveState();
+    if (typeof showToast === 'function') setTimeout(() => showToast(`≈ Nährwerte von ${cnt} ähnlichen Artikeln aktualisiert`), 2800);
+  }
+  return cnt;
+}
+
+// Einmal je Start: Artikel ohne Nährwerte bekommen eine Näherung (lokal sofort, online im Hintergrund)
+function invFillMissingNutrition() {
+  if (!invEnabled() || !state.inventory) return;
+  const missing = Object.values(state.inventory).filter(it => it && !it.nutr);
+  if (!missing.length) return;
+  let changed = false;
+  missing.forEach(it => { if (invGuessNutrLocal(it)) changed = true; });
+  if (changed) saveState();
+  invNutrLiveFill(missing.filter(it => !it.nutr).map(it => it.foodId));
+}
+document.addEventListener('DOMContentLoaded', () => { setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 1500); });
 
 // ---------- Direktverzehr: erst Barcode, dann Bon ----------
 // Barcode-Scan loggt sofort mit exakten Nährwerten (Eintrag mit receiptPending). Der Bon verknüpft später per
@@ -288,6 +386,7 @@ function invCloseWithoutReceipt(id) {
 function invBookFreeEntries(ids) {
   invEnsureState();
   let n = 0;
+  const pairs = [];
   (ids || []).forEach(id => {
     const e = invFindOpenEntry(id);
     if (!e) return;
@@ -295,11 +394,12 @@ function invBookFreeEntries(ids) {
       ? e.invItems
       : [{ name: String(e.name || '').replace(/\s*\([^)]*\)\s*$/, ''), grams: Number(e.directGrams) || 0 }];
     invRevertEntry(e);
-    if (invPostEntryDirect(e, items, 'COMPANY')) { e.payer = 'company'; delete e.receiptPending; n++; }
+    if (invPostEntryDirect(e, items, 'COMPANY')) { e.payer = 'company'; delete e.receiptPending; n++; pairs.push({ entry: e, items }); }
   });
   if (n) saveState();
   if (typeof showToast === 'function') showToast(n ? `✓ ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} als „Firma zahlt“ gebucht` : 'Nichts zu buchen');
   invOpenSnacksModal();
+  invOfferOrphanCleanup(pairs);
 }
 
 // ---------- Beleg nachbuchen / ändern (Ausnahme) ----------
@@ -328,7 +428,9 @@ function invNbRows(date) {
       const d = typeof invDocFind === 'function' ? invDocFind(e.dcDocId) : null;
       doc = d && d.valuation === 'COMPANY' ? 'Firma zahlt' : 'unbewertet';
     }
-    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit, blocked, doc };
+    // Wertlose Belege zum selben Artikel/Tag ohne Verknüpfung zum Eintrag (würden doppelt zählen)
+    const dupes = !blocked && typeof invFindOrphanDirectDocs === 'function' ? invFindOrphanDirectDocs(e, invEntryBookItems(e)).length : 0;
+    return { e, id: e.id, name, grams: Math.round(grams * 10) / 10, unit, blocked, doc, dupes };
   });
 }
 
@@ -363,7 +465,7 @@ function invNbRender() {
       <input type="checkbox" ${invNb.sel[r.id] ? 'checked' : ''} ${r.blocked ? 'disabled' : ''} onchange="invNbToggle('${invEsc(r.id)}', this.checked)" style="width:16px;height:16px;flex-shrink:0;">
       <div class="min-w-0 flex-1">
         <div class="text-xs font-medium text-white truncate">${invEsc(r.name)}</div>
-        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ` · <span class="${r.doc === 'ohne Beleg' ? 'text-amber-400' : 'text-sky-300'}">${invEsc(r.doc)}</span>`}</div>
+        <div class="text-[10px] text-zinc-500">${Math.round(Number(r.e.kcal) || 0)} kcal${r.grams ? ` · ${r.grams} ${r.unit}` : ''}${r.blocked ? ` · <span class="text-amber-400">${invEsc(r.blocked)}</span>` : ` · <span class="${r.doc === 'ohne Beleg' ? 'text-amber-400' : 'text-sky-300'}">${invEsc(r.doc)}</span>`}${r.dupes ? ` · <span class="text-rose-400">⚠ ${r.dupes} weitere${r.dupes === 1 ? 'r' : ''} Beleg${r.dupes === 1 ? '' : 'e'} ohne Verknüpfung (Doppelbuchung?)</span>` : ''}</div>
       </div>
       ${priceMode && !r.blocked ? `<input type="text" inputmode="decimal" placeholder="€" value="${invEsc(invNb.price[r.id] || '')}" onchange="invNbPrice('${invEsc(r.id)}', this.value)" style="${inp}width:70px;flex-shrink:0;">` : ''}
     </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">An diesem Tag gibt es keine Einträge. Datum prüfen.</p>';
@@ -456,6 +558,7 @@ function invNbBook() {
   invNb.sel = {}; invNb.price = {};
   if (typeof render === 'function') render();
   invNbRender();
+  invOfferOrphanCleanup(picked.map(r => ({ entry: r.e, items: itemsOf(r) })));
 }
 
 function invCloseAllWithoutReceipt() {
@@ -621,9 +724,14 @@ function invPostEntryDirect(entry, items, valuation) {
   if (!list.length) return null;
   const totalG = list.reduce((a, s) => a + Number(s.grams), 0);
   const single = list.length === 1;
-  const keys = list.map(s => invEnsureDirectItem(single
-    ? { name: s.name, unit: 'g', grams: Number(s.grams), kcal: entry.kcal, p: entry.p, c: entry.c, f: entry.f }
-    : { name: s.name, unit: 'g' }));
+  // Nährwerte je Position: Rezeptzutat (kcal100 …) > Eintragswerte bei nur einer Position > lokale/online Näherung
+  const keys = list.map(s => invEnsureDirectItem(Number(s.kcal100) > 0
+    ? { name: s.name, unit: 'g', grams: 100, kcal: s.kcal100, p: s.p100, c: s.c100, f: s.f100, est: true }
+    : (single
+      ? { name: s.name, unit: 'g', grams: Number(s.grams), kcal: entry.kcal, p: entry.p, c: entry.c, f: entry.f, est: true }
+      : { name: s.name, unit: 'g' })));
+  const lacking = keys.filter(k => state.inventory[k] && !state.inventory[k].nutr);
+  if (lacking.length) invNutrLiveFill(lacking);
   const res = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: invEntryDate(entry),
@@ -632,7 +740,7 @@ function invPostEntryDirect(entry, items, valuation) {
     valuation,
     items: list.map((s, i) => ({
       foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
-      kcal: Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
+      kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
     })),
     save: false
   });
@@ -649,7 +757,10 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   invEnsureState();
   // Geloggte Mengen immer am Eintrag mitführen (auch ohne Lager-Treffer / im Auswärts-Modus),
   // damit Kopieren, Nachbuchen und Auswärts-Umschalten später exakt mit denselben Mengen arbeiten können.
-  const src = items.map(s => ({ name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0 })).filter(s => s.name && s.grams > 0);
+  const src = items.map(s => ({
+    name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0,
+    ...(Number(s && s.kcal100) > 0 ? { kcal100: Number(s.kcal100), p100: Number(s.p100) || 0, c100: Number(s.c100) || 0, f100: Number(s.f100) || 0 } : {})
+  })).filter(s => s.name && s.grams > 0);
   if (!src.length) return;
   entry.invItems = src;
   const kind = force ? 'HOME' : (mode || invConsumptionMode());
@@ -671,8 +782,8 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
     const it = invFindMatch(src.name);
-    if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ name: String(src.name || '').trim(), grams }); return; }
-    if (it.direct && !(Number(it.currentGrams) > 0)) { unbooked.push({ name: it.name, grams }); return; } // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
+    if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return; }
+    if (it.direct && !(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
   const postRes = invPostDoc({
@@ -712,7 +823,10 @@ function invBookConsumption(entry, items, force = false, mode = null) {
 
 function invItemsForRecipe(rec, mult) {
   const m = Number(mult) || 1;
-  return ((rec && rec.items) || []).map(it => ({ name: it.name, grams: (Number(it.grams) || 0) * m }));
+  return ((rec && rec.items) || []).map(it => ({
+    name: it.name, grams: (Number(it.grams) || 0) * m,
+    ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
+  }));
 }
 
 function invRevertEntry(entry) {
@@ -838,14 +952,146 @@ function invToggleEntryOutside(entryId) {
   render();
 }
 
+// ---------- Verzehrtyp je Eintrag (Privat/Lager · Außer Haus · Firma zahlt) ----------
+function invFindEntryAny(id) {
+  const logs = (state && state.logs) || {};
+  for (const date of Object.keys(logs)) {
+    const e = ((logs[date] && logs[date].entries) || []).find(x => x && x.id === id);
+    if (e) return e;
+  }
+  return null;
+}
+
+// Mengen eines Eintrags: bevorzugt die geloggten (invItems), sonst aus Lagerbuchungen, sonst aus Name „Xyz (600g)“
+function invEntryBookItems(entry) {
+  if (!entry) return [];
+  if (Array.isArray(entry.invItems) && entry.invItems.length) return entry.invItems;
+  if (Array.isArray(entry.inv) && entry.inv.length) {
+    const fromInv = invEntryItemsFromBookings(entry);
+    if (fromInv.length) return fromInv;
+  }
+  const raw = String(entry.name || '');
+  const m = raw.match(/\((\d+(?:[.,]\d+)?)\s*(g|ml)\)\s*$/i);
+  const name = raw.replace(/^✨\s*/, '').replace(/\s*\([^)]*\)\s*$/, '').trim();
+  const grams = Number(entry.directGrams) || (m ? parseFloat(m[1].replace(',', '.')) : 0);
+  return name && grams > 0 ? [{ name, grams }] : [];
+}
+
+// Wertlose Direktverzehr-Belege (Firma zahlt / unbewertet) am selben Tag für denselben Artikel, die an KEINEM Log-Eintrag hängen
+// (z. B. Altbestand aus der früheren Nachbuchung). Sie würden neben dem Beleg des Eintrags doppelt zählen.
+function invFindOrphanDirectDocs(entry, items) {
+  if (!entry || !Array.isArray(items) || !items.length) return [];
+  const date = invEntryDate(entry);
+  const linked = new Set();
+  Object.keys(state.logs || {}).forEach(dk => ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
+    if (e && e.dcDocId) linked.add(e.dcDocId);
+    if (e && e.docId) linked.add(e.docId);
+  }));
+  const keys = new Set();
+  const names = new Set();
+  items.forEach(s => {
+    const n = invNormalizeText(s && s.name);
+    if (!n) return;
+    names.add(n);
+    keys.add(invSlug(s.name));
+  });
+  if (entry.directKey) keys.add(entry.directKey);
+  if (!names.size) return [];
+  return invDocs().filter(d =>
+    d.movementType === 'DIRECT_CONSUMPTION' && !d.isReversed && d.postingDate === date &&
+    d.docId !== entry.dcDocId && !linked.has(d.docId) &&
+    Array.isArray(d.items) && d.items.length &&
+    d.items.every(l => !(Number(l.totalValue) > 0)) &&
+    d.items.some(l => keys.has(l.foodId) || names.has(invNormalizeText(l.foodName)))
+  );
+}
+
+// Nach dem Umbuchen: gefundene Doppelbelege zeigen und auf Wunsch mitstornieren
+function invOfferOrphanCleanup(pairs) {
+  const seen = new Set();
+  const docs = [];
+  (pairs || []).forEach(p => invFindOrphanDirectDocs(p.entry, p.items).forEach(d => { if (!seen.has(d.docId)) { seen.add(d.docId); docs.push(d); } }));
+  if (!docs.length || typeof showConfirmDialog !== 'function') return;
+  setTimeout(() => showConfirmDialog({
+    title: 'Doppelte Belege gefunden',
+    message: `Am selben Tag gibt es ${docs.length === 1 ? 'einen weiteren wertlosen Beleg' : docs.length + ' weitere wertlose Belege'} für denselben Artikel, ohne Verknüpfung zum Log-Eintrag. Mitstornieren, damit nichts doppelt zählt?`,
+    detail: docs.map(d => `${d.docId} · ${d.referenceLabel}`).join(' | '),
+    confirmLabel: 'Mit stornieren',
+    cancelLabel: 'Behalten',
+    danger: true,
+    onConfirm: () => {
+      let n = 0;
+      docs.forEach(d => { const r = invReverseDocument(d.docId, { save: false, label: `Storno ${d.docId}: Doppelbeleg bereinigt` }); if (r && r.ok) n++; });
+      saveState();
+      if (typeof render === 'function') render();
+      if (typeof showToast === 'function') showToast(`↺ ${n} Doppelbeleg${n === 1 ? '' : 'e'} storniert`);
+    }
+  }), 250);
+}
+
+function invEntryModeOf(entry) {
+  return entry && entry.payer === 'company' ? 'COMPANY' : (entry && entry.outside === true ? 'OUTSIDE' : 'HOME');
+}
+
+// mode: 'HOME' (Lager, bewertet) | 'OUTSIDE' (außer Haus, unbewertet) | 'COMPANY' (Firma zahlt, 0 €). Ersetzt den bestehenden Beleg des Eintrags.
+function invSetEntryMode(entryId, mode) {
+  invEnsureState();
+  if (typeof closeModal === 'function') closeModal();
+  const e = invFindEntryAny(entryId);
+  if (!e) return;
+  if (e.purchaseId) { showToast('Schon mit Bon verknüpft – Verzehrtyp nicht änderbar'); return; }
+  if (invEntryModeOf(e) === mode && (e.dcDocId || e.docId)) { render(); return; }
+  const items = invEntryBookItems(e);
+  if (!items.length) { showToast('Menge fehlt – Eintrag kann nicht umgebucht werden'); return; }
+  invRevertEntry(e);
+  delete e.outside;
+  delete e.payer;
+  e.invItems = items;
+  invBookConsumption(e, items, mode === 'HOME', mode);
+  if (mode === 'COMPANY') delete e.receiptPending;
+  saveState();
+  render();
+  showToast(mode === 'COMPANY' ? '🏢 Firma zahlt gebucht (0 €)' : mode === 'OUTSIDE' ? '🍽️ Außer Haus gebucht (unbewertet)' : 'Vom Lager abgebucht');
+  invOfferOrphanCleanup([{ entry: e, items }]);
+}
+
+function invOpenEntryModeModal(entryId) {
+  if (!invEnabled()) return;
+  const e = invFindEntryAny(entryId);
+  if (!e) return;
+  const cur = invEntryModeOf(e);
+  const id = invEsc(entryId);
+  const opt = (m, icon, title, sub, tone) => `
+    <button type="button" onclick="invSetEntryMode('${id}','${m}')"
+      class="w-full text-left rounded-2xl border px-3 py-2.5 transition ${cur === m ? tone : 'bg-zinc-900 hover:bg-zinc-800 border-border'}">
+      <div class="text-xs font-semibold text-white">${icon} ${title}${cur === m ? ' · aktuell' : ''}</div>
+      <div class="text-[11px] text-zinc-400 mt-0.5">${sub}</div>
+    </button>`;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Wer zahlt / woher kommt es?</h3>
+          <p class="text-[11px] text-zinc-400 truncate">${invEsc(e.name)} · Kalorien und Log bleiben unverändert. Der bisherige Beleg wird storniert und ersetzt.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      ${opt('HOME', '🏠', 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-emerald-500/15 border-emerald-500/40')}
+      ${opt('OUTSIDE', '🍽️', 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-amber-500/15 border-amber-500/40')}
+      ${opt('COMPANY', '🏢', 'Firma zahlt', 'Kein Lagerabgang, Beleg mit ausdrücklich 0 €. Kein Bon nötig.', 'bg-sky-500/15 border-sky-500/40')}
+    </div>`);
+}
+
 // Kompakter Schalter direkt in der Eintragszeile (funktioniert auch für Rezept-Einträge, die kein Detailfenster öffnen)
 function invRenderRowOutsideBtn(entry) {
   if (!invEnabled() || !entry) return '';
-  const out = entry.outside === true;
-  return `<button type="button" onclick="invToggleEntryOutside('${invEsc(entry.id)}')"
-    title="${out ? 'Auswärts – tippen, um doch vom Lager abzubuchen' : 'Auswärts gegessen – Lagerabgang zurückbuchen'}"
-    aria-label="Auswärts umschalten"
-    class="w-7 h-7 flex items-center justify-center rounded-lg border text-xs transition ${out ? 'bg-amber-500/20 border-amber-500/50' : 'border-transparent opacity-50 hover:opacity-100 hover:bg-zinc-800'}">🍽️</button>`;
+  const mode = invEntryModeOf(entry);
+  const icon = mode === 'COMPANY' ? '🏢' : '🍽️';
+  const title = mode === 'COMPANY' ? 'Firma zahlt – tippen zum Ändern' : mode === 'OUTSIDE' ? 'Außer Haus – tippen zum Ändern' : 'Verzehrtyp wählen: Privat, Außer Haus oder Firma zahlt';
+  const cls = mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50' : mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50' : 'border-transparent opacity-50 hover:opacity-100 hover:bg-zinc-800';
+  return `<button type="button" onclick="invOpenEntryModeModal('${invEsc(entry.id)}')"
+    title="${title}" aria-label="Verzehrtyp ändern"
+    class="w-7 h-7 flex items-center justify-center rounded-lg border text-xs transition ${cls}">${icon}</button>`;
 }
 
 function invRenderEntryOutsideBtn(entry, safeId) {
@@ -1585,7 +1831,7 @@ function invSaveDraft(force = false) {
       linkedEntries.push(linked);
     } else if (asDirect) {
       // Stammsatz anlegen (auch ohne Preis), damit der Artikel aus dem Log und dem Lager abrufbar ist
-      directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat });
+      directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat, est: true });
       if (Number(it.totalPrice) > 0) {
         directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
       }
@@ -2773,6 +3019,8 @@ function invSsSave() {
   const kcal = nv('invSsKcal'), np = nv('invSsP'), nc = nv('invSsC'), nf = nv('invSsF');
   if (kcal > 0 || np > 0 || nc > 0 || nf > 0) {
     it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: invSsNutrAuto === true };
+    // exakte Werte (Nährwerttabelle, Barcode, Datenbanktreffer, manuell; nicht die KI-Schätzung aus dem Foto) verfeinern ähnliche Artikel
+    if (invSsNutrAuto !== true) invRefineNutrition(it.name, it.nutr, invSsNutrSrc || 'manuell', key);
   }
   saveState();
   render();
@@ -2893,7 +3141,7 @@ function invAiDirectActive() {
 function invAiDirectPost({ name, logDate, grams, kcal, p, c, f }) {
   invEnsureState();
   const d = invAiDirectEnsure();
-  const directKey = invEnsureDirectItem({ name, unit: 'g', grams, kcal, p, c, f });
+  const directKey = invEnsureDirectItem({ name, unit: 'g', grams, kcal, p, c, f, est: true });
   const date = d.date || logDate || getTodayStr();
   const free = !!d.free; // Firma zahlt: Beleg mit Menge/kcal, aber 0 € Wert
   const store = d.store || (free ? 'Firma zahlt' : 'Direktverzehr');

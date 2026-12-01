@@ -541,7 +541,7 @@ function invRenderItemPage() {
           ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}
         </div>
         ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
-        <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
+        <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
         <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
         <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>`)}
 
@@ -616,6 +616,7 @@ function invNutrSet(key, field, value) {
   if (!it) return;
   const v = Math.max(0, invNum(value, 0));
   it.nutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}), [field]: v, src: 'manuell', auto: false };
+  delete it.nutr.est; delete it.nutr.estScore; // manuell gepflegte Werte sind keine Näherung mehr und werden nie überschrieben
   it.lastUpdated = new Date().toISOString();
   saveState();
   render();
@@ -645,9 +646,9 @@ async function invNutrSearch(key, auto) {
     if (!results.length && clean !== it.name) results = (await searchFoodsLive(it.name)) || [];
   } catch (e) { results = []; }
   invNutrResults = results.slice(0, 6);
-  if (auto && invNutrResults.length && !it.nutr) {
+  if (auto && invNutrResults.length && (!it.nutr || it.nutr.est)) {
     const r = invNutrResults[0];
-    it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src: `${r.source || 'Datenbank'}: ${r.name}`, auto: true };
+    invSetEstNutr(it, r, `${r.source || 'Datenbank'} (Schätzung): ${r.name}`, Math.min(0.55, Math.max(0.3, invScoreNames(it.name, r.name))));
     if (r.image && !it.img) it.img = r.image;
     saveState();
   }
