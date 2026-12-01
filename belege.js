@@ -56,7 +56,9 @@ function invDocNextId(dateStr) {
 //   Phase 2 bucht (ab hier sicher). Weiche Fälle (Bestand gekappt, Storno-Artikel entfernt) sind Warnungen, keine Fehler.
 // Rückgabe: { ok, errors[], warnings[], doc } – doc ist null, wenn nicht gebucht wurde oder nichts zu buchen war.
 // ---------------------------------------------------------------------
-function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false } = {}) {
+//  - source (optional): Herkunft des Belegs, z. B. 'ai_text_estimate'. Zeilen mit estimated: true dürfen als DIRECT_CONSUMPTION
+//    (und deren REVERSAL) den Wert 0 tragen (reine Mengen-/kcal-Schätzung, kein Kaufpreis, kein Stammsatz nötig).
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, source = null, paidBy = null } = {}) {
   const fail = errors => ({ ok: false, errors, warnings: [], doc: null });
   if (!invEnabled()) return fail(['Inventar-Modul deaktiviert']);
   if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return fail(['Ungültiger Belegkopf oder keine Positionen']);
@@ -74,6 +76,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     if (!key) { errors.push(`Pos. ${lineNo}: Keine Artikel-ID angegeben.`); return; }
     if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
       const v = Number(src.totalValue) || 0;
+      if (!v && src.estimated) return; // KI-Schätzung ohne Preis: erlaubt
       if (!v) errors.push(`Pos. ${lineNo} (${label}): Wert darf nicht 0 sein.`);
       else if (movementType === 'DIRECT_CONSUMPTION' && v < 0) errors.push(`Pos. ${lineNo} (${label}): Wert muss positiv sein.`);
       return;
@@ -106,7 +109,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     // Direktkontierung: reine Wertbuchung ohne Bestandsänderung (auch im Storno eines solchen Belegs)
     if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
       const v = movementType === 'REVERSAL' ? Number(src.totalValue) || 0 : Math.max(0, Number(src.totalValue) || 0);
-      if (!key || !v) { if (onLine) onLine(src, null); return; }
+      if (!key || (!v && !src.estimated)) { if (onLine) onLine(src, null); return; }
       const line = {
         line: lines.length + 1,
         foodId: key,
@@ -117,6 +120,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         totalValue: invRound(v, 4),
         stockAfterGrams: null,
         noStock: true,
+        ...(src.estimated ? { estimated: true } : {}),
         ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {})
       };
       lines.push(line);
@@ -187,6 +191,8 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     referenceLabel: String(referenceLabel || ''),
     reversedDocId: reversedDocId || null,
     isReversed: false,
+    ...(source ? { source: String(source) } : {}),
+    ...(paidBy ? { paidBy: String(paidBy) } : {}), // z. B. 'company': Wert 0 ist dann bewusst "kostenlos für mich", nicht "unbekannt"
     items: lines
   };
   invDocs().unshift(doc);
@@ -211,10 +217,13 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
     referenceLabel: label || `Storno ${orig.docId}: ${orig.referenceLabel}`,
     reversedDocId: orig.docId,
     save: false,
+    source: orig.source || null,
+    paidBy: orig.paidBy || null,
     items: orig.items.map(l => ({
       foodId: l.foodId, foodName: l.foodName, unit: l.unit,
       quantityGrams: -l.quantityGrams, totalValue: -l.totalValue, unitPricePer100g: l.unitPricePer100g,
-      ...(l.noStock ? { noStock: true } : {})
+      ...(l.noStock ? { noStock: true } : {}),
+      ...(l.estimated ? { estimated: true } : {})
     }))
   });
   if (!rev.ok) return rev; // alles oder nichts: Original bleibt unberührt

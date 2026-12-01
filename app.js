@@ -4686,22 +4686,18 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
     const dateStr = formatDateStr(d);
     const log = (state.logs && state.logs[dateStr]) || null;
     const entries = Array.isArray(log?.entries) ? log.entries : [];
-    const totals = entries.reduce((a, e) => {
-      a.kcal += Number(e.kcal) || 0;
-      a.p += Number(e.p) || 0;
-      a.c += Number(e.c) || 0;
-      a.f += Number(e.f) || 0;
-      return a;
-    }, { kcal: 0, p: 0, c: 0, f: 0 });
-
-    const hasFood = entries.length > 0;
+    const totals = getDailyNutritionSummary(dateStr);
+    const isEstimatedDay = totals.isEstimatedDay;
+    const hasRealFood = entries.length > 0;
+    const hasFood = hasRealFood || isEstimatedDay; // geschätzte Tage fließen in Durchschnitte ein
     const targetKcal = Math.max(1, Math.round(getDynamicCalorieTarget(dateStr).total));
     const kcal = Math.round(totals.kcal);
     const p = Math.round(totals.p * 10) / 10;
     const c = Math.round(totals.c * 10) / 10;
     const f = Math.round(totals.f * 10) / 10;
-    const kcalInRange = hasFood && kcal <= targetKcal * 1.05;
-    const proteinHit = hasFood && p >= proteinGoal * 0.9;
+    // Zielerreichung nur für echt geloggte Tage
+    const kcalInRange = hasRealFood && kcal <= targetKcal * 1.05;
+    const proteinHit = hasRealFood && p >= proteinGoal * 0.9;
 
     const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
     const waterHit = waterMl >= waterGoal;
@@ -5310,10 +5306,8 @@ function renderWeightCalorieChart() {
       values[m.key] = carryValues[m.key];
     });
 
-    const log = state.logs[d.dateStr];
-    const kcal = log && Array.isArray(log.entries)
-      ? log.entries.reduce((sum, e) => sum + (Number(e.kcal) || 0), 0)
-      : 0;
+    const daySummary = getDailyNutritionSummary(d.dateStr);
+    const kcal = daySummary.kcal;
     const yearShort = String(d.dateStr).slice(2, 4);
 
     return {
@@ -5325,7 +5319,8 @@ function renderWeightCalorieChart() {
       values,
       exactFlags,
       hasAnyMeasurement: Boolean(exactEntry),
-      kcal
+      kcal,
+      isEstimatedDay: daySummary.isEstimatedDay
     };
   });
 
@@ -5344,7 +5339,9 @@ function renderWeightCalorieChart() {
       values: { ...rep.values },
       exactFlags: { ...rep.exactFlags },
       hasAnyMeasurement: measured.length > 0,
-      kcal: avgKcal
+      kcal: avgKcal,
+      // Bucket gilt als geschätzt, wenn die Mehrheit seiner Tage geschätzt ist
+      isEstimatedDay: chunk.filter(c => c.isEstimatedDay).length > chunk.length / 2
     });
   }
 
@@ -5460,7 +5457,8 @@ function renderWeightCalorieChart() {
     ${showKcalBars ? `
       <span class="inline-flex items-center gap-1">
         <span class="text-zinc-600">·</span>
-        <span class="text-sky-400 font-semibold">${Math.round(pt.kcal)} kcal</span>
+        <span class="text-sky-400 font-semibold">${pt.isEstimatedDay ? '~' : ''}${Math.round(pt.kcal)} kcal</span>
+        ${pt.isEstimatedDay ? '<span class="text-[10px] text-zinc-500">(geschätzt)</span>' : ''}
       </span>
     ` : ''}
     ${(recMarks[idx] || []).map(r => `<span class="inline-flex items-center gap-1 text-sky-300 font-semibold">🩺 ${escapeHtmlAttr(r.title)}</span>`).join('')}
@@ -5583,7 +5581,8 @@ function renderWeightCalorieChart() {
             <g>
               ${showKcalBars ? `
                 <rect x="${(x - barW / 2).toFixed(1)}" y="${by.toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, bh).toFixed(1)}"
-                  rx="2" fill="#0284c7" fill-opacity="0.32" />
+                  rx="2" fill="#0284c7" fill-opacity="${s.isEstimatedDay ? '0.1' : '0.32'}"
+                  ${s.isEstimatedDay ? 'stroke="#38bdf8" stroke-opacity="0.7" stroke-width="1" stroke-dasharray="3 2"' : ''} />
               ` : ''}
               ${idx % labelInterval === 0 ? `
                 <text x="${x.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#71717a" font-size="9">${s.shortLabel}</text>
@@ -5716,12 +5715,12 @@ function renderCalorieMacroHistoryCard() {
   const days = [];
   for (let i = range - 1; i >= 0; i--) {
     const dateStr = getPastDateStr(i);
-    const dayLog = state.logs[dateStr];
-    const entries = Array.isArray(dayLog?.entries) ? dayLog.entries : [];
-    const kcal = Math.round(entries.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-    const p = Math.round(entries.reduce((s, e) => s + (Number(e.p) || 0), 0));
-    const c = Math.round(entries.reduce((s, e) => s + (Number(e.c) || 0), 0));
-    const f = Math.round(entries.reduce((s, e) => s + (Number(e.f) || 0), 0));
+    const sum = getDailyNutritionSummary(dateStr);
+    const isEst = sum.isEstimatedDay;
+    const kcal = Math.round(sum.kcal);
+    const p = Math.round(sum.p);
+    const c = Math.round(sum.c);
+    const f = Math.round(sum.f);
     const t = getDynamicCalorieTarget(dateStr);
     const tdee = t.baseTdee + t.sportBonus;
     const pKcal = p * 4;
@@ -5736,7 +5735,7 @@ function renderCalorieMacroHistoryCard() {
     const shortLabel = dt.toLocaleDateString(loc, { day: '2-digit', month: '2-digit' });
     const wdLabel = dt.toLocaleDateString(loc, { weekday: 'short', day: '2-digit', month: '2-digit' });
     days.push({
-      dateStr, shortLabel, wdLabel, kcal, p, c, f, tdee,
+      dateStr, shortLabel, wdLabel, kcal, p, c, f, tdee, isEst,
       sportBonus: t.sportBonus, pPct, cPct, fPct, mSum,
       pKcal, cKcal, fKcal, diff: kcal - tdee
     });
@@ -5766,6 +5765,7 @@ function renderCalorieMacroHistoryCard() {
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="text-xs font-semibold text-white">${d.wdLabel}</span>
+          ${d.isEst ? '<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-zinc-800 text-zinc-400 font-medium">~ geschätzt</span>' : ''}
           ${d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-medium">⚡ +${d.sportBonus} Sport</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
@@ -5776,7 +5776,8 @@ function renderCalorieMacroHistoryCard() {
       <div class="flex items-baseline justify-between gap-2 mt-1.5 text-xs">
         <div>
           <span class="text-zinc-400">Aufnahme:</span>
-          <span class="font-bold text-white ml-1">${hasLog ? d.kcal.toLocaleString('de-DE') + ' kcal' : '—'}</span>
+          <span class="font-bold text-white ml-1">${hasLog ? (d.isEst ? '~' : '') + d.kcal.toLocaleString('de-DE') + ' kcal' : '—'}</span>
+          ${d.isEst ? '<span class="text-[10px] text-zinc-500">(geschätzt)</span>' : ''}
         </div>
         <div>
           <span class="text-zinc-400">Verbrauch:</span>
@@ -5835,7 +5836,10 @@ function renderCalorieMacroHistoryCard() {
 
     if (d.kcal > 0) {
       const totalH = Math.max(3, (d.kcal / maxY) * plotH);
-      if (d.mSum > 0) {
+      if (d.isEst) {
+        // Geschätzter Tag: gedimmt, gestrichelte Kontur, keine Makro-Segmente
+        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#71717a" fill-opacity="0.18" stroke="#a1a1aa" stroke-opacity="0.8" stroke-width="1" stroke-dasharray="3 2" rx="2" />`);
+      } else if (d.mSum > 0) {
         const pH = (d.pKcal / d.mSum) * totalH;
         const cH = (d.cKcal / d.mSum) * totalH;
         const fH = Math.max(0, totalH - pH - cH);
@@ -6302,6 +6306,120 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
     }),
     offset,
     weightKg
+  };
+}
+
+// ---------- TAGESSCHÄTZUNG FÜR UNGELOGGTE, ABGESCHLOSSENE TAGE ----------
+// Reine Anzeige-/Aggregationsschicht: erzeugt NIE Einträge oder Materialbelege und schreibt nichts in den State.
+// Geschätzte Tage zählen nie als Referenztage (Referenz = nur Tage mit echten Einträgen).
+const DAY_ESTIMATE_MIN_REF_DAYS = 5;      // darunter: Kaltstart-Fallback (dynamisches Tagesziel)
+const DAY_ESTIMATE_MAX_REF_DAYS = 21;     // Rolling-Fenster (Anzahl vollständig geloggter Tage)
+const DAY_ESTIMATE_LOOKBACK_DAYS = 90;    // so weit wird max. zurückgesucht
+const DAY_ESTIMATE_MIN_REF_KCAL = 400;    // darunter gilt ein Tag als unvollständig geloggt
+const DAY_ESTIMATE_SPORT_FACTOR = 0.9;    // Anteil des Aktivitätsverbrauchs, der zusätzlich gegessen wird (0.8-1.0)
+let _dayEstFirstCache = { stamp: '', date: null };
+
+function dayEstMedian(arr) {
+  if (!arr.length) return 0;
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}
+
+function dayEstIsWeekend(dateStr) {
+  const dow = new Date(dateStr + 'T12:00:00').getDay();
+  return dow === 0 || dow === 6;
+}
+
+// Frühester Tag mit mindestens einem echten Eintrag (davor wurde die App noch nicht genutzt → keine Schätzung)
+function dayEstFirstLoggedDate() {
+  const logs = state.logs || {};
+  const stamp = `${state._updatedAt || ''}|${Object.keys(logs).length}`;
+  if (_dayEstFirstCache.stamp === stamp) return _dayEstFirstCache.date;
+  let first = null;
+  Object.keys(logs).forEach(k => {
+    const l = logs[k];
+    if (l && Array.isArray(l.entries) && l.entries.length && (first === null || k < first)) first = k;
+  });
+  _dayEstFirstCache = { stamp, date: first };
+  return first;
+}
+
+function dayEstSumEntries(entries) {
+  return entries.reduce((a, e) => {
+    a.kcal += Number(e.kcal) || 0;
+    a.p += Number(e.p) || 0;
+    a.c += Number(e.c) || 0;
+    a.f += Number(e.f) || 0;
+    return a;
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+}
+
+// Referenztage vor dateStr: nur echt geloggte, plausibel vollständige Tage, neueste zuerst
+function dayEstCollectRefs(dateStr) {
+  const refs = [];
+  const cursor = new Date(dateStr + 'T12:00:00');
+  for (let i = 1; i <= DAY_ESTIMATE_LOOKBACK_DAYS && refs.length < DAY_ESTIMATE_MAX_REF_DAYS; i++) {
+    cursor.setDate(cursor.getDate() - 1);
+    const ds = formatDateStr(cursor);
+    const l = state.logs && state.logs[ds];
+    const entries = l && Array.isArray(l.entries) ? l.entries : [];
+    if (!entries.length) continue;
+    const t = dayEstSumEntries(entries);
+    if (t.kcal < DAY_ESTIMATE_MIN_REF_KCAL) continue;
+    const sport = getDynamicCalorieTarget(ds).sportBonus || 0;
+    refs.push({ dateStr: ds, weekend: dayEstIsWeekend(ds), sport, ...t });
+  }
+  return refs;
+}
+
+// Liefert die Tagessumme: echte Werte, oder (nur abgeschlossene Tage mit 0 Einträgen) eine Schätzung mit isEstimatedDay: true.
+function getDailyNutritionSummary(dateStr) {
+  const log = state.logs && state.logs[dateStr];
+  const entries = log && Array.isArray(log.entries) ? log.entries : [];
+  if (entries.length > 0) {
+    const t = dayEstSumEntries(entries);
+    return { ...t, entryCount: entries.length, isEstimatedDay: false, estimateMethod: null, refDays: 0 };
+  }
+  const real0 = { kcal: 0, p: 0, c: 0, f: 0, entryCount: 0, isEstimatedDay: false, estimateMethod: null, refDays: 0 };
+  if (!dateStr || dateStr >= getTodayStr()) return real0; // heute/Zukunft: nie schätzen
+  const first = dayEstFirstLoggedDate();
+  if (!first || dateStr < first) return real0;            // vor der App-Nutzung: nicht schätzen
+
+  const target = getDynamicCalorieTarget(dateStr);
+  let refs = dayEstCollectRefs(dateStr);
+  if (refs.length < DAY_ESTIMATE_MIN_REF_DAYS) {
+    // Kaltstart: dynamisches Tagesziel, Makros nach Zielverteilung
+    const kcal = Math.round(target.total);
+    const pg = Number(state.proteinGoal) || 0, cg = Number(state.carbsGoal) || 0, fg = Number(state.fatGoal) || 0;
+    const goalKcal = pg * 4 + cg * 4 + fg * 9;
+    const k = goalKcal > 0 ? kcal / goalKcal : 0;
+    return {
+      kcal, p: Math.round(pg * k), c: Math.round(cg * k), f: Math.round(fg * k),
+      entryCount: 0, isEstimatedDay: true, estimateMethod: 'cold_start', refDays: refs.length
+    };
+  }
+  // Werktag/Wochenende getrennt, sofern genug Vergleichstage vorhanden
+  const wkd = dayEstIsWeekend(dateStr);
+  const same = refs.filter(r => r.weekend === wkd);
+  if (same.length >= DAY_ESTIMATE_MIN_REF_DAYS) refs = same;
+  // Referenzen um ihren eigenen Sport-Anteil bereinigen, damit er nicht doppelt zählt
+  const adj = refs.map(r => {
+    const base = Math.max(0, r.kcal - DAY_ESTIMATE_SPORT_FACTOR * r.sport);
+    const scale = r.kcal > 0 ? base / r.kcal : 0;
+    return { kcal: base, p: r.p * scale, c: r.c * scale, f: r.f * scale };
+  });
+  const baseKcal = dayEstMedian(adj.map(r => r.kcal));
+  const medP = dayEstMedian(adj.map(r => r.p));
+  const medC = dayEstMedian(adj.map(r => r.c));
+  const medF = dayEstMedian(adj.map(r => r.f));
+  const kcal = baseKcal + DAY_ESTIMATE_SPORT_FACTOR * (target.sportBonus || 0);
+  // Makros proportional auf die Gesamt-kcal skalieren
+  const macroKcal = medP * 4 + medC * 4 + medF * 9;
+  const k = macroKcal > 0 ? kcal / macroKcal : 0;
+  return {
+    kcal: Math.round(kcal), p: Math.round(medP * k), c: Math.round(medC * k), f: Math.round(medF * k),
+    entryCount: 0, isEstimatedDay: true, estimateMethod: 'baseline', refDays: refs.length
   };
 }
 
@@ -7249,6 +7367,8 @@ function renderDashboard() {
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
                   <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
+                  ${e.source === 'ai_text_estimate' ? '<span class="ml-1 px-1 py-0.5 rounded-md bg-violet-500/15 border border-violet-500/35 text-violet-300 text-[10px] font-semibold" title="KI-Schätzung aus Text">~ KI</span>' : ''}
+                  ${e.paidBy === 'company' ? '<span class="ml-1 px-1 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold" title="Von der Firma bezahlt">Firma</span>' : ''}
                   <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
                 </div>
                 <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
@@ -7264,7 +7384,24 @@ function renderDashboard() {
           `;
           }).join('')}
         </div>
-      ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
+      ` : (() => {
+        const est = getDailyNutritionSummary(state.selectedDate);
+        if (!est.isEstimatedDay) return `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`;
+        return `
+        <div class="rounded-2xl border border-dashed border-zinc-600 bg-zinc-900/50 p-3 space-y-2">
+          <div class="flex items-start gap-2">
+            <span class="text-zinc-400 shrink-0" aria-hidden="true">${uiIcon('info', 'w-4 h-4')}</span>
+            <div class="text-xs text-zinc-300 space-y-0.5">
+              <div class="font-semibold text-zinc-200">Keine Einträge – Tag wird geschätzt</div>
+              <div class="text-zinc-400">In Diagrammen und Durchschnitten wird dieser Tag mit ca. <strong class="text-zinc-200">~${est.kcal.toLocaleString('de-DE')} kcal</strong> (P ${est.p} g · C ${est.c} g · F ${est.f} g) berücksichtigt – ${est.estimateMethod === 'cold_start' ? 'noch zu wenig Vergleichstage, daher auf Basis deines Tagesziels' : `Median von ${est.refDays} vergleichbaren Tagen${(getDynamicCalorieTarget(state.selectedDate).sportBonus || 0) > 0 ? ' plus Sport' : ''}`}. Es wird nichts gebucht.</div>
+            </div>
+          </div>
+          <button type="button" onclick="openQuickLogModal()"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-xs font-semibold text-zinc-100 transition">
+            Trotzdem Eintrag hinzufügen
+          </button>
+        </div>`;
+      })()}
     </section>
 
     ${isTileEnabled('water') ? renderWaterWidgetHtml(log) : ''}
@@ -11694,6 +11831,7 @@ function renderFoodTab() {
         </svg>
       </button>
     </div>
+    ${renderTextSnackCard()}
     ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
     ${renderRecipesTab()}
@@ -16484,6 +16622,7 @@ function openCaptureHub() {
         ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
         ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
         ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
+        ${opt('plus', 'Per Text beschreiben', 'Snack oder Mahlzeit tippen, KI schätzt Nährwerte', "captureHubGo('text')")}
         ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
         ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
         ${opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')")}
@@ -16501,6 +16640,411 @@ function captureHubGo(kind) {
   else if (kind === 'meal') openAiMealModal();
   else if (kind === 'voice') openVoiceQuickLogModal();
   else if (kind === 'coach') openCoachModal();
+  else if (kind === 'text') openTextSnackModal('');
+}
+
+// ---------- TEXT-SNACK: KI-SCHÄTZUNG OHNE FOTO/BARCODE ----------
+// Freitext (optional diktiert) → Gemini (Text-only, Structured JSON) → Vorschau mit Feinjustierung → Tages-Log.
+// Buchung: Log-Einträge mit source 'ai_text_estimate'; bei aktivem Inventar-Modul zusätzlich DIRECT_CONSUMPTION über
+// postMaterialDocument (Wert 0, kein Stammsatz, kein Wareneingang nötig).
+const TEXT_SNACK_SOURCE = 'ai_text_estimate';
+const TEXT_SNACK_SYSTEM_PROMPT = `Du bist ein präziser Ernährungs-Tracker für deutschsprachige Essensbeschreibungen.
+- Zerlege komplexe Eingaben (z. B. "Döner mit Pommes und eine Cola") in einzelne Positionen.
+- Nennt der Nutzer Mengen, nutze sie. Sonst schätze realistische Standard-Portionsgrößen in Gramm (bei Getränken Milliliter als Gramm), z. B. 1 Scheibe Brot ≈ 50 g, 1 Brötchen ≈ 60 g, 1 Apfel ≈ 180 g, 1 Riegel ≈ 40 g.
+- Schätze für jede Position kcal, Protein, Kohlenhydrate und Fett für die GESAMTE angegebene Portion (nicht pro 100 g), plausibel nach üblichen Nährwerttabellen.
+- confidence ist eine Zahl von 0 bis 1 (wie sicher die Schätzung ist).
+- mealName: kurzer deutscher Name für die gesamte Eingabe.`;
+let tsDraft = null; // { text, busy, error, mealName, items[] }
+let tsRunId = 0;
+let tsAbort = null;
+let tsSpeech = null;
+let tsSpeechBtn = null;
+
+function tsSpeechSupported() {
+  return !!(window.SpeechRecognition || window.webkitSpeechRecognition);
+}
+
+function tsStopDictation() {
+  if (tsSpeech) {
+    try { tsSpeech.onresult = null; tsSpeech.onend = null; tsSpeech.onerror = null; tsSpeech.abort(); } catch (e) {}
+    tsSpeech = null;
+  }
+  if (tsSpeechBtn) { tsSpeechBtn.classList.remove('bg-rose-500/25', 'text-rose-300'); tsSpeechBtn = null; }
+}
+
+// Diktat in ein beliebiges Eingabefeld (Food-Tab-Karte oder Modal)
+function toggleTextSnackDictation(inputId, btn) {
+  if (tsSpeech) { tsStopDictation(); return; }
+  const input = document.getElementById(inputId);
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!input || !Rec) { showToast('Diktat wird von diesem Browser nicht unterstützt'); return; }
+  const rec = new Rec();
+  rec.lang = appLang === 'es' ? 'es-ES' : 'de-DE';
+  rec.interimResults = true;
+  rec.continuous = false;
+  const prefix = input.value ? input.value.replace(/\s+$/, '') + ' ' : '';
+  rec.onresult = (ev) => {
+    let txt = '';
+    for (let i = 0; i < ev.results.length; i++) txt += ev.results[i][0].transcript;
+    input.value = prefix + txt;
+    if (tsDraft && inputId === 'ts-modal-input') tsDraft.text = input.value;
+  };
+  rec.onerror = () => tsStopDictation();
+  rec.onend = () => tsStopDictation();
+  tsSpeech = rec;
+  tsSpeechBtn = btn || null;
+  if (tsSpeechBtn) tsSpeechBtn.classList.add('bg-rose-500/25', 'text-rose-300');
+  try { rec.start(); } catch (e) { tsStopDictation(); }
+}
+
+function tsMicBtnHtml(inputId) {
+  if (!tsSpeechSupported()) return '';
+  return `<button type="button" onclick="toggleTextSnackDictation('${inputId}', this)" title="Diktieren" aria-label="Diktieren"
+    class="w-10 h-10 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 transition">${uiIcon('mic', 'w-4 h-4')}</button>`;
+}
+
+// Eingabekarte im Food-Tab
+function renderTextSnackCard() {
+  return `
+    <div id="sec-food-textsnack" class="flex items-center gap-2">
+      <input id="ts-food-input" type="text" maxlength="400" autocomplete="off" placeholder="Snack oder Mahlzeit beschreiben..."
+        onkeydown="if(event.key==='Enter') startTextSnackFromInput('ts-food-input')"
+        class="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+      ${tsMicBtnHtml('ts-food-input')}
+      <button type="button" onclick="startTextSnackFromInput('ts-food-input')"
+        class="px-3.5 py-2.5 rounded-2xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-200 text-xs font-semibold transition shrink-0">✨ Schätzen</button>
+    </div>`;
+}
+
+function startTextSnackFromInput(inputId) {
+  tsStopDictation();
+  const text = (document.getElementById(inputId)?.value || '').trim();
+  if (!text) { showToast('Bitte kurz beschreiben, was du gegessen hast'); return; }
+  openTextSnackModal(text);
+}
+
+function openTextSnackModal(text = '') {
+  tsStopDictation();
+  tsCancel();
+  tsDraft = { text: String(text || ''), busy: false, error: '', mealName: '', items: [], price: '', company: false };
+  renderTextSnackModal();
+  if (tsDraft.text.trim()) runTextSnackAnalysis();
+}
+
+function tsCancel() {
+  tsRunId++;
+  if (tsAbort) { try { tsAbort.abort(); } catch (e) {} tsAbort = null; }
+}
+
+function tsCancelClick() {
+  tsCancel();
+  if (tsDraft) tsDraft.busy = false;
+  renderTextSnackModal();
+}
+
+function tsCloseModal() {
+  tsStopDictation();
+  tsCancel();
+  tsDraft = null;
+  closeModal();
+}
+
+function tsItemTotals(it) {
+  const k = (Number(it.grams) || 0) / 100;
+  return {
+    kcal: Math.round(it.k100 * k),
+    p: Math.round(it.p100 * k * 10) / 10,
+    c: Math.round(it.c100 * k * 10) / 10,
+    f: Math.round(it.f100 * k * 10) / 10
+  };
+}
+
+function tsSetGrams(idx, val) {
+  if (!tsDraft || !tsDraft.items[idx]) return;
+  tsDraft.items[idx].grams = Math.max(0, Math.round(Number(val) || 0));
+  renderTextSnackModal();
+}
+
+function tsRemoveItem(idx) {
+  if (!tsDraft) return;
+  tsDraft.items.splice(idx, 1);
+  renderTextSnackModal();
+}
+
+function tsSaveKey() {
+  const v = (document.getElementById('ts-key-input')?.value || '').trim();
+  if (!v) return;
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, v); } catch (e) {}
+  if (tsDraft) { tsDraft.error = ''; tsDraft.text = document.getElementById('ts-modal-input')?.value || tsDraft.text; }
+  renderTextSnackModal();
+  showToast('✓ Gemini API Key gespeichert');
+}
+
+function renderTextSnackModal() {
+  const d = tsDraft;
+  if (!d) return;
+  const dateLbl = formatDisplayDate(state.selectedDate);
+  const rows = d.items.map((it, idx) => {
+    const t = tsItemTotals(it);
+    const conf = Number(it.confidence);
+    const confBadge = Number.isFinite(conf)
+      ? `<span class="ml-1 text-[10px] ${conf >= 0.75 ? 'text-emerald-400' : (conf >= 0.5 ? 'text-amber-400' : 'text-rose-400')}" title="Sicherheit der Schätzung">${Math.round(conf * 100)} %</span>`
+      : '';
+    return `
+      <div class="flex items-center justify-between gap-2 py-2 border-b border-zinc-800 text-xs">
+        <div class="min-w-0 flex-1">
+          <div class="font-semibold text-zinc-100 truncate">${escapeHtmlAttr(it.name)}${confBadge}</div>
+          <div class="text-[11px] text-zinc-400">${t.kcal} kcal · P ${t.p}g · C ${t.c}g · F ${t.f}g</div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          <input type="number" min="0" inputmode="numeric" value="${it.grams}" onchange="tsSetGrams(${idx}, this.value)" aria-label="Gramm"
+            class="w-16 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-right text-xs text-white" />
+          <span class="text-zinc-400">g</span>
+          <button type="button" onclick="tsRemoveItem(${idx})" aria-label="Position entfernen" title="Position entfernen"
+            class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition">✕</button>
+        </div>
+      </div>`;
+  }).join('');
+  const valid = d.items.filter(it => (Number(it.grams) || 0) > 0);
+  const tot = valid.reduce((a, it) => {
+    const t = tsItemTotals(it);
+    return { kcal: a.kcal + t.kcal, p: a.p + t.p, c: a.c + t.c, f: a.f + t.f };
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+  const hasKey = !!(localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">✨ Per Text erfassen</h3>
+          <p class="text-[11px] text-zinc-400">KI-Schätzung für ${escapeHtmlAttr(dateLbl)} – prüfen und anpassen, dann loggen.</p>
+        </div>
+        <button type="button" onclick="tsCloseModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      ${!hasKey ? `
+        <div class="flex gap-2">
+          <input id="ts-key-input" type="password" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="Gemini API Key (AIzaSy...)"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
+          <button type="button" onclick="tsSaveKey()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-xs text-zinc-100">Speichern</button>
+        </div>` : ''}
+      <div class="flex items-center gap-2">
+        <input id="ts-modal-input" type="text" maxlength="400" autocomplete="off" value="${escapeHtmlAttr(d.text)}" placeholder="z. B. 2 Scheiben Vollkornbrot mit Käse und ein Apfel"
+          oninput="tsDraft && (tsDraft.text = this.value)" onkeydown="if(event.key==='Enter') runTextSnackAnalysis()"
+          class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+        ${tsMicBtnHtml('ts-modal-input')}
+      </div>
+      <button type="button" onclick="runTextSnackAnalysis()" ${d.busy ? 'disabled' : ''}
+        class="w-full px-3 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-white font-semibold text-sm transition">
+        ${d.busy ? '⏳ Schätze…' : (d.items.length ? '✨ Neu schätzen' : '✨ Nährwerte schätzen')}
+      </button>
+      ${d.busy ? '<button type="button" onclick="tsCancelClick()" class="w-full text-[11px] text-zinc-400 hover:text-zinc-200">Abbrechen</button>' : ''}
+      ${d.error ? `<div class="text-xs text-rose-400">${escapeHtmlAttr(d.error)}</div>` : ''}
+      ${d.items.length ? `
+        <div class="rounded-2xl bg-zinc-950/70 border border-border p-3">
+          <input type="text" value="${escapeHtmlAttr(d.mealName)}" oninput="tsDraft.mealName = this.value" aria-label="Name der Mahlzeit"
+            class="w-full mb-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-sm font-semibold text-white" />
+          ${rows}
+          <div class="mt-2 text-xs font-semibold text-violet-300">~ Gesamt: ${Math.round(tot.kcal)} kcal · P ${tot.p.toFixed(1)}g · C ${tot.c.toFixed(1)}g · F ${tot.f.toFixed(1)}g</div>
+          ${typeof invEnabled === 'function' && invEnabled() ? `
+          <div class="mt-3 pt-2 border-t border-zinc-800 space-y-1.5">
+            <div class="flex items-center gap-2 text-xs">
+              <label for="ts-price-input" class="text-zinc-400 shrink-0">Preis (optional)</label>
+              <input id="ts-price-input" type="text" inputmode="decimal" placeholder="leer = unbekannt" value="${escapeHtmlAttr(d.price)}" ${d.company ? 'disabled' : ''}
+                oninput="tsDraft.price = this.value"
+                class="w-28 px-2 py-1 rounded-lg bg-zinc-900 border border-border text-right text-xs text-white disabled:opacity-40" />
+              <span class="text-zinc-400">€</span>
+            </div>
+            <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+              <input type="checkbox" ${d.company ? 'checked' : ''} onchange="tsDraft.company = this.checked; renderTextSnackModal()" class="accent-violet-500" />
+              Firma zahlt (0 € für mich, bewusst kostenlos)
+            </label>
+          </div>` : ''}
+          <div class="flex gap-2 mt-3">
+            <button type="button" onclick="saveTextSnack(true)" ${valid.length ? '' : 'disabled'}
+              class="flex-1 px-2 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 disabled:opacity-50 text-white text-xs font-semibold transition">Als eine Mahlzeit loggen</button>
+            <button type="button" onclick="saveTextSnack(false)" ${valid.length ? '' : 'disabled'}
+              class="flex-1 px-2 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-100 text-xs font-semibold transition">Als Einzelzutaten loggen</button>
+          </div>
+        </div>` : ''}
+    </div>`);
+}
+
+async function runTextSnackAnalysis() {
+  const d = tsDraft;
+  if (!d || d.busy) return;
+  tsStopDictation();
+  const text = (document.getElementById('ts-modal-input')?.value ?? d.text ?? '').trim();
+  d.text = text;
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!text) { d.error = 'Bitte kurz beschreiben, was du gegessen hast.'; renderTextSnackModal(); return; }
+  if (!apiKey) { d.error = 'Bitte zuerst deinen Gemini API Key speichern.'; renderTextSnackModal(); return; }
+
+  const runId = ++tsRunId;
+  d.busy = true; d.error = ''; d.items = [];
+  renderTextSnackModal();
+
+  // Text-only: keine Bild-Komprimierung, kein inlineData
+  const body = JSON.stringify({
+    systemInstruction: { parts: [{ text: TEXT_SNACK_SYSTEM_PROMPT }] },
+    contents: [{ role: 'user', parts: [{ text }] }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: {
+        type: 'object',
+        properties: {
+          mealName: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                name: { type: 'string' },
+                estimated_grams: { type: 'number' },
+                kcal: { type: 'number' },
+                protein: { type: 'number' },
+                carbs: { type: 'number' },
+                fat: { type: 'number' },
+                confidence: { type: 'number' }
+              },
+              required: ['name', 'estimated_grams', 'kcal', 'protein', 'carbs', 'fat', 'confidence']
+            }
+          }
+        },
+        required: ['mealName', 'items']
+      }
+    }
+  });
+
+  try {
+    let res = null;
+    let lastError = 'Unbekannter Fehler';
+    // Gleiche Fallback-Kette wie die Foto-Analyse
+    for (const model of GEMINI_MODELS_TO_TRY) {
+      if (runId !== tsRunId) return;
+      const controller = new AbortController();
+      tsAbort = controller;
+      let timedOut = false;
+      const timeoutId = setTimeout(() => { timedOut = true; try { controller.abort(); } catch (e) {} }, GEMINI_FETCH_TIMEOUT_MS);
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: controller.signal
+        });
+      } catch (fetchErr) {
+        if (runId !== tsRunId) return;
+        if (timedOut) { lastError = `Zeitüberschreitung bei ${model}.`; res = null; continue; }
+        throw new Error(navigator.onLine === false ? 'Keine Internetverbindung.' : `Netzwerkfehler (${fetchErr.message || 'Verbindung unterbrochen'}).`);
+      } finally {
+        clearTimeout(timeoutId);
+        if (tsAbort === controller) tsAbort = null;
+      }
+      if (res.ok) break;
+      const errData = await res.json().catch(() => ({}));
+      lastError = errData.error?.message || `HTTP ${res.status}`;
+      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
+      res = null;
+    }
+    if (runId !== tsRunId) return;
+    if (!res) throw new Error(lastError);
+    const data = JSON.parse(extractGeminiJsonText(await res.json()));
+    if (runId !== tsRunId) return;
+
+    const items = (Array.isArray(data.items) ? data.items : []).map(it => {
+      const grams = Math.max(1, Math.round(Number(it.estimated_grams) || 100));
+      const per100 = v => (Math.max(0, Number(v) || 0) / grams) * 100;
+      return {
+        name: String(it.name || 'Position').trim() || 'Position',
+        grams,
+        k100: per100(it.kcal), p100: per100(it.protein), c100: per100(it.carbs), f100: per100(it.fat),
+        confidence: Number(it.confidence)
+      };
+    });
+    if (!items.length) throw new Error('Keine Positionen erkannt. Bitte genauer beschreiben.');
+    d.items = items;
+    d.mealName = String(data.mealName || '').trim() || text.slice(0, 60);
+  } catch (err) {
+    if (runId !== tsRunId) return;
+    d.error = `Fehler bei der Schätzung: ${err.message || err}`;
+  } finally {
+    if (runId === tsRunId) { d.busy = false; renderTextSnackModal(); }
+  }
+}
+
+// Bucht einen Log-Eintrag als DIRECT_CONSUMPTION-Beleg (nur bei aktivem Inventar-Modul), ohne Stammsatz und ohne Wareneingang.
+// price: Gesamtpreis dieses Eintrags in € (0/leer = unbekannt, außer company). company: Firma zahlt → paidBy 'company', Wert 0.
+function tsPostDirectConsumption(entry, list, dateStr, price = 0, company = false) {
+  if (typeof postMaterialDocument !== 'function' || typeof invEnabled !== 'function' || !invEnabled()) return;
+  const totalG = list.reduce((s, it) => s + it.grams, 0) || 1;
+  let left = company ? 0 : Math.round(price * 100) / 100;
+  const res = postMaterialDocument({
+    paidBy: company ? 'company' : null,
+    movementType: 'DIRECT_CONSUMPTION',
+    postingDate: dateStr,
+    referenceId: entry.id,
+    referenceLabel: `KI-Schätzung (Text): ${entry.name}`,
+    source: TEXT_SNACK_SOURCE,
+    save: false,
+    items: list.map((it, i) => {
+      // Preis anteilig nach Gramm auf die Positionen verteilen, Rest auf die letzte
+      const share = left > 0 ? (i === list.length - 1 ? left : Math.min(left, Math.round(price * (it.grams / totalG) * 100) / 100)) : 0;
+      left = Math.round((left - share) * 100) / 100;
+      return {
+        foodId: 'ai_est_' + (typeof invSlug === 'function' ? invSlug(it.name) : String(it.name).toLowerCase().replace(/[^a-z0-9]+/g, '_')),
+        foodName: it.name,
+        unit: 'g',
+        quantityGrams: it.grams,
+        totalValue: share,
+        estimated: true,
+        kcal: it.kcal
+      };
+    })
+  });
+  if (res.ok && res.doc) {
+    if (company) entry.paidBy = 'company';
+    entry.docId = res.doc.docId;
+    entry.inv = []; // damit deleteDayEntry den Beleg per Storno zurücknimmt
+  }
+}
+
+function saveTextSnack(asSingleMeal) {
+  const d = tsDraft;
+  if (!d) return;
+  const list = d.items.filter(it => (Number(it.grams) || 0) > 0).map(it => ({ name: it.name, grams: Math.round(it.grams), ...tsItemTotals(it) }));
+  if (!list.length) return;
+  const dateStr = state.selectedDate;
+  const log = ensureDayLog(dateStr);
+  const stamp = Date.now();
+  const mkId = (n) => 'ent_' + stamp + '_' + n + '_' + Math.floor(Math.random() * 1000);
+  const round1 = v => Math.round(v * 10) / 10;
+  const company = !!d.company;
+  const price = company ? 0 : Math.max(0, parseFloat(String(d.price || '').replace(',', '.')) || 0);
+  const totalG = list.reduce((s, it) => s + it.grams, 0) || 1;
+
+  if (asSingleMeal) {
+    const entry = {
+      id: mkId(0),
+      name: (d.mealName || '').trim() || list[0].name,
+      kcal: Math.round(list.reduce((s, it) => s + it.kcal, 0)),
+      p: round1(list.reduce((s, it) => s + it.p, 0)),
+      c: round1(list.reduce((s, it) => s + it.c, 0)),
+      f: round1(list.reduce((s, it) => s + it.f, 0)),
+      source: TEXT_SNACK_SOURCE
+    };
+    log.entries.push(entry);
+    tsPostDirectConsumption(entry, list, dateStr, price, company);
+  } else {
+    let left = price;
+    list.forEach((it, i) => {
+      const entry = { id: mkId(i), name: `${it.name} (${it.grams}g)`, kcal: it.kcal, p: it.p, c: it.c, f: it.f, source: TEXT_SNACK_SOURCE };
+      log.entries.push(entry);
+      const share = i === list.length - 1 ? left : Math.round(price * (it.grams / totalG) * 100) / 100;
+      left = Math.round((left - share) * 100) / 100;
+      tsPostDirectConsumption(entry, [it], dateStr, Math.max(0, share), company);
+    });
+  }
+  saveState();
+  tsCloseModal();
+  render();
+  showToast(`✓ ${asSingleMeal ? 'Mahlzeit' : list.length + ' Position' + (list.length === 1 ? '' : 'en')} als KI-Schätzung geloggt`);
 }
 
 function openVoiceQuickLogModal() {
