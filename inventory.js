@@ -275,6 +275,55 @@ function invCloseWithoutReceipt(id) {
   invOpenSnacksModal();
 }
 
+// „Firma zahlt“: offene Barcode-Einträge als kostenfreien Direktverzehr verbuchen (Beleg mit Menge/kcal, 0 € Wert).
+// Pro Datum entsteht ein Bon (0 €) mit einem Materialbeleg; die Einträge gehören danach zu diesem Bon.
+function invBookFreeEntries(ids) {
+  invEnsureState();
+  const byDate = {};
+  (ids || []).forEach(id => {
+    const o = invOpenReceiptEntries(3650).find(x => x.id === id);
+    const e = o && invFindOpenEntry(id);
+    if (e) (byDate[o.date] = byDate[o.date] || []).push({ e, o });
+  });
+  let n = 0;
+  Object.keys(byDate).forEach(date => {
+    const group = byDate[date];
+    const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000) + '_' + n;
+    const store = 'Firma zahlt';
+    const docRes = invPostDoc({
+      movementType: 'DIRECT_CONSUMPTION',
+      postingDate: date,
+      referenceId: purId,
+      referenceLabel: `Direktverzehr: ${store} ${date}`,
+      items: group.map(({ e, o }) => ({
+        foodId: e.directKey, foodName: String(o.name).replace(/\s*\([^)]*\)\s*$/, '') || o.name, unit: /ml\)?$/.test(o.name) ? 'ml' : 'g',
+        quantityGrams: o.grams || 0, totalValue: 0, free: true, kcal: Number(e.kcal) || 0
+      })),
+      save: false
+    });
+    if (!docRes.ok) { showToast(`Beleg nicht gebucht: ${docRes.errors[0]}`); return; }
+    state.purchases.push({
+      id: purId,
+      free: true,
+      materialDocIds: docRes.doc ? [docRes.doc.docId] : [],
+      date, store,
+      totalAmount: 0,
+      foodAmount: 0,
+      splitTotals: { stockFood: 0, directFood: 0, nonFood: 0, totalAmount: 0 },
+      items: group.map(({ e, o }) => ({
+        rawName: o.name, name: o.name, normalizedName: o.name, consumptionType: 'DIRECT_FOOD', isFood: false,
+        quantity: 1, unit: 'g', packSizeGrams: Math.round(o.grams || 0), totalPrice: 0, category: 'Sonstiges', directKey: e.directKey
+      })),
+      createdAt: new Date().toISOString()
+    });
+    group.forEach(({ e }) => { e.purchaseId = purId; delete e.receiptPending; });
+    n += group.length;
+  });
+  if (n) saveState();
+  if (typeof showToast === 'function') showToast(n ? `✓ ${n} Eintrag${n === 1 ? '' : 'e'} als „Firma zahlt“ gebucht` : 'Nichts zu buchen');
+  invOpenSnacksModal();
+}
+
 function invCloseAllWithoutReceipt() {
   const open = invOpenReceiptEntries(3650);
   open.forEach(o => { const e = invFindOpenEntry(o.id); if (e) { delete e.receiptPending; e.noReceipt = true; } });
@@ -296,6 +345,7 @@ function invOpenSnacksModal() {
         <div class="text-xs font-medium text-white truncate">${invEsc(o.name)}</div>
         <div class="text-[10px] text-zinc-500">${invEsc(o.date.split('-').reverse().join('.'))} · ${Math.round(Number(o.kcal) || 0)} kcal</div>
       </div>
+      <button type="button" onclick="invBookFreeEntries(['${invEsc(o.id)}'])" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-[11px] text-orange-300 font-semibold">Firma zahlt</button>
       <button type="button" onclick="invCloseWithoutReceipt('${invEsc(o.id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200 font-semibold">Ohne Beleg</button>
     </div>`).join('');
   openModal(`
@@ -308,6 +358,7 @@ function invOpenSnacksModal() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="space-y-1.5">${rows}</div>
+      <button type="button" onclick="invBookFreeEntries(invOpenReceiptEntries(3650).map(o => o.id))" class="w-full py-2 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-xs text-orange-300 font-semibold">Alle als „Firma zahlt“ buchen</button>
       <button type="button" onclick="invCloseAllWithoutReceipt()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle ohne Beleg abschließen</button>
     </div>`);
 }
@@ -2509,7 +2560,7 @@ let aiDirect = null; // { price, store, date, total, items:[{name, totalPrice, c
 function invAiDirectReset() { aiDirect = null; }
 
 function invAiDirectEnsure() {
-  if (!aiDirect) aiDirect = { price: 0, store: '', date: '', total: 0, items: [], sel: 0, busy: false, error: '' };
+  if (!aiDirect) aiDirect = { price: 0, free: false, store: '', date: '', total: 0, items: [], sel: 0, busy: false, error: '' };
   return aiDirect;
 }
 
@@ -2517,6 +2568,7 @@ function invAiDirectSet(field, value) {
   const d = invAiDirectEnsure();
   if (field === 'price') d.price = Math.max(0, invRound(invNum(value, 0), 2));
   else if (field === 'store') d.store = String(value || '').trim();
+  else if (field === 'free') d.free = value === true || value === 'true';
   else if (field === 'sel') {
     d.sel = Math.max(0, Math.min(d.items.length - 1, parseInt(value, 10) || 0));
     if (d.items[d.sel]) d.price = Math.max(0, invRound(Number(d.items[d.sel].totalPrice) || 0, 2));
@@ -2539,9 +2591,13 @@ function invAiDirectHtml() {
     <div style="margin-top:12px;border:1px solid rgba(251,146,60,0.35);background:rgba(251,146,60,0.07);border-radius:10px;padding:10px;">
       <div style="font-size:0.82rem;font-weight:700;color:#fdba74;">Als Direktverzehr verbuchen (optional)</div>
       <div style="font-size:0.72rem;color:#a1a1aa;margin:2px 0 8px;">Mit Preis wird ein Einkaufsbeleg angelegt (kein Lagerabgang); Kalorien/Makros kommen aus dem Foto.</div>
-      <div style="display:flex;gap:6px;">
+      <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:0.8rem;font-weight:600;color:#fdba74;cursor:pointer;">
+        <input type="checkbox" ${d.free ? 'checked' : ''} onchange="invAiDirectSet('free', this.checked)" style="width:16px;height:16px;">
+        Firma zahlt / kostenlos (0 €)
+      </label>
+      <div style="display:flex;gap:6px;${d.free ? 'opacity:.45;' : ''}">
         <label style="flex:1;font-size:0.72rem;color:#a1a1aa;">Preis (€)
-          <input type="text" inputmode="decimal" value="${d.price || ''}" placeholder="z. B. 4,90" onchange="invAiDirectSet('price', this.value)" style="${inp}margin-top:2px;">
+          <input type="text" inputmode="decimal" ${d.free ? 'disabled' : ''} value="${d.price || ''}" placeholder="z. B. 4,90" onchange="invAiDirectSet('price', this.value)" style="${inp}margin-top:2px;">
         </label>
         <label style="flex:1;font-size:0.72rem;color:#a1a1aa;">Markt
           <input type="text" value="${invEsc(d.store)}" placeholder="z. B. Nordsee" onchange="invAiDirectSet('store', this.value)" style="${inp}margin-top:2px;">
@@ -2601,7 +2657,7 @@ async function invAiDirectScanReceipt(ev) {
 
 // true, wenn für die Foto-Mahlzeit ein Direktverzehr-Beleg gebucht werden soll
 function invAiDirectActive() {
-  return invEnabled() && !!aiDirect && Number(aiDirect.price) > 0;
+  return invEnabled() && !!aiDirect && (!!aiDirect.free || Number(aiDirect.price) > 0);
 }
 
 // Legt Einkaufsbeleg + Direktverzehr-Materialbeleg an. Rückgabe: Einkaufs-ID. Speichern übernimmt der Aufrufer.
@@ -2610,8 +2666,9 @@ function invAiDirectPost({ name, logDate, grams, kcal, p, c, f }) {
   const d = invAiDirectEnsure();
   const directKey = invEnsureDirectItem({ name, unit: 'g', grams, kcal, p, c, f });
   const date = d.date || logDate || getTodayStr();
-  const store = d.store || 'Direktverzehr';
-  const price = invRound(Number(d.price) || 0, 2);
+  const free = !!d.free; // Firma zahlt: Beleg mit Menge/kcal, aber 0 € Wert
+  const store = d.store || (free ? 'Firma zahlt' : 'Direktverzehr');
+  const price = free ? 0 : invRound(Number(d.price) || 0, 2);
   const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const item = {
     rawName: name, name, normalizedName: name, consumptionType: 'DIRECT_FOOD', isFood: false, logToDailyToday: true,
@@ -2622,13 +2679,14 @@ function invAiDirectPost({ name, logDate, grams, kcal, p, c, f }) {
     postingDate: date,
     referenceId: purId,
     referenceLabel: `Direktverzehr: ${store} ${date}`,
-    items: [{ foodId: directKey, foodName: name, unit: 'g', quantityGrams: Number(grams) || 0, totalValue: price, kcal: Number(kcal) || 0 }],
+    items: [{ foodId: directKey, foodName: name, unit: 'g', quantityGrams: Number(grams) || 0, totalValue: price, kcal: Number(kcal) || 0, ...(free ? { free: true } : {}) }],
     save: false
   });
-  const split = invSplitTotals([item], d.total > 0 ? d.total : price);
+  const split = invSplitTotals([item], free ? 0 : (d.total > 0 ? d.total : price));
   state.purchases.push({
     id: purId,
     materialDocIds: dcDoc ? [dcDoc.docId] : [],
+    ...(free ? { free: true } : {}),
     date, store,
     totalAmount: split.totalAmount,
     foodAmount: invRound(split.stockFood + split.directFood, 2),
