@@ -6100,6 +6100,7 @@ function getFioriAnchorsForCurrentView() {
       { id: 'sec-food-actions', label: 'Aktionen' },
       { id: 'sec-food-snacks', label: 'Schnell' },
       { id: 'sec-food-recipes', label: 'Rezepte' }
+      ,{ id: 'sec-food-history', label: 'Historie' }
     ];
   }
   if (currentTab === 'habits') {
