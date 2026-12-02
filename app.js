@@ -3357,7 +3357,7 @@ async function searchFoodsLive(query, signal = null) {
   const usdaResults = [];
   const fetchOpts = signal ? { signal } : {};
 
-  const offPromise = fetch(`https://de.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&search_simple=1&action=process&json=1&lc=de&cc=de&page_size=12&fields=product_name,product_name_de,brands,nutriments,image_front_small_url`, fetchOpts)
+  const offPromise = fetch(`https://world.openfoodfacts.org/api/v2/search?search_terms=${encodeURIComponent(q)}&lc=de&cc=de&page_size=12&fields=product_name,product_name_de,brands,nutriments,image_front_small_url`, fetchOpts)
     .then(r => r.json())
     .then(data => {
       (data.products || []).forEach(p => {
@@ -4013,6 +4013,84 @@ function duplicateDayEntry(entryId) {
   if (typeof showToast === 'function') {
     showToast(`+ „${src.name}“ erneut geloggt`);
   }
+}
+
+let foodReportDays = 14;
+let selectedFoodHistoryDate = null;
+
+function getOffsetDateStr(baseDateStr, offsetDays) {
+  const [y, m, d] = String(baseDateStr || getTodayStr()).split('-').map(Number);
+  const dt = new Date(y, (m || 1) - 1, (d || 1) + offsetDays);
+  const yy = dt.getFullYear();
+  const mm = String(dt.getMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function getEntryMacros(e) {
+  return {
+    kcal: Math.round(Number(e?.kcal ?? e?.calories ?? 0) || 0),
+    p: Math.round((Number(e?.protein ?? e?.p ?? 0) || 0) * 10) / 10,
+    c: Math.round((Number(e?.carbs ?? e?.c ?? 0) || 0) * 10) / 10,
+    f: Math.round((Number(e?.fat ?? e?.f ?? 0) || 0) * 10) / 10
+  };
+}
+
+function copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr = state.selectedDate) {
+  const srcLog = state.logs?.[sourceDateStr];
+  const src = (srcLog?.entries || []).find(e => e.id === entryId);
+  if (!src) return;
+  const tgtLog = ensureDayLog(targetDateStr);
+  const copy = {
+    ...src,
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
+  };
+  tgtLog.entries.push(copy);
+  if (typeof invRebookDuplicate === 'function') invRebookDuplicate(copy, src);
+  if (src.recipeId) {
+    const rec = (state.recipes || []).find(r => r.id === src.recipeId);
+    if (rec && typeof getRecipeEatenCount === 'function') {
+      rec.eatenCount = getRecipeEatenCount(rec);
+    }
+  }
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`+ "${src.name}" übernommen`);
+  }
+}
+
+function copyAllFoodFromDate(sourceDateStr, targetDateStr = state.selectedDate) {
+  if (!sourceDateStr || sourceDateStr === targetDateStr) return;
+  const srcEntries = (state.logs?.[sourceDateStr]?.entries || []);
+  if (!srcEntries.length) {
+    if (typeof showToast === 'function') showToast('Keine Einträge an diesem Tag vorhanden');
+    return;
+  }
+  const tgtLog = ensureDayLog(targetDateStr);
+  srcEntries.forEach((src, idx) => {
+    const copy = {
+      ...src,
+      id: 'ent_' + Date.now() + '_' + idx + '_' + Math.floor(Math.random() * 1000)
+    };
+    tgtLog.entries.push(copy);
+    if (typeof invRebookDuplicate === 'function') invRebookDuplicate(copy, src);
+  });
+  saveState();
+  render();
+  if (typeof showToast === 'function') {
+    showToast(`+ ${srcEntries.length} Einträge vom ${sourceDateStr.slice(8,10)}.${sourceDateStr.slice(5,7)}. übernommen`);
+  }
+}
+
+function setFoodReportRange(days) {
+  foodReportDays = Number(days) || 14;
+  render();
+}
+
+function selectFoodHistoryDate(dateStr) {
+  selectedFoodHistoryDate = (selectedFoodHistoryDate === dateStr) ? null : dateStr;
+  render();
 }
 
 function resolveDayEntryEntity(entry) {
@@ -11692,6 +11770,266 @@ function openFoodTabSettingsModal() {
   `);
 }
 
+function renderQuickRelogBar() {
+  const targetDate = state.selectedDate || getTodayStr();
+  const yesterdayStr = getOffsetDateStr(targetDate, -1);
+  const yesterdayCount = (state.logs?.[yesterdayStr]?.entries || []).length;
+
+  const recentMap = new Map();
+  for (let i = 1; i <= 7; i++) {
+    const dStr = getOffsetDateStr(targetDate, -i);
+    const entries = state.logs?.[dStr]?.entries || [];
+    for (let j = entries.length - 1; j >= 0; j--) {
+      const e = entries[j];
+      if (!e?.name) continue;
+      const key = e.name.trim().toLowerCase();
+      if (!recentMap.has(key)) {
+        recentMap.set(key, { dateStr: dStr, entry: e });
+      }
+      if (recentMap.size >= 8) break;
+    }
+    if (recentMap.size >= 8) break;
+  }
+
+  const chips = Array.from(recentMap.values());
+  if (!yesterdayCount && !chips.length) return '';
+
+  return `
+    <div class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-semibold text-white">Schnell-Re-Logging</span>
+          <span class="text-[11px] text-zinc-500">letzte 7 Tage</span>
+        </div>
+        ${yesterdayCount > 0 ? `
+          <button type="button" onclick="copyAllFoodFromDate('${yesterdayStr}')"
+            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition">
+            + Gestern komplett (${yesterdayCount})
+          </button>
+        ` : ''}
+      </div>
+      ${chips.length > 0 ? `
+        <div class="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+          ${chips.map(({ dateStr, entry }) => {
+            const m = getEntryMacros(entry);
+            const safeName = String(entry.name).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            return `
+              <button type="button" onclick="copyFoodEntryToDate('${dateStr}', '${entry.id}')"
+                class="shrink-0 px-2.5 py-1.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-left transition flex items-center gap-1.5">
+                <span class="text-emerald-400 font-bold text-xs">+</span>
+                <span class="text-xs text-zinc-200 max-w-[140px] truncate">${safeName}</span>
+                <span class="text-[10px] text-zinc-500">${m.kcal} kcal</span>
+              </button>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
+function renderFoodHistoryAndReporting() {
+  const baseDate = state.selectedDate || getTodayStr();
+  const days = [];
+  for (let i = foodReportDays - 1; i >= 0; i--) {
+    const dStr = getOffsetDateStr(baseDate, -i);
+    const entries = state.logs?.[dStr]?.entries || [];
+    let kcal = 0, p = 0, c = 0, f = 0;
+    entries.forEach(e => {
+      const m = getEntryMacros(e);
+      kcal += m.kcal; p += m.p; c += m.c; f += m.f;
+    });
+    const [yy, mm, dd] = dStr.split('-').map(Number);
+    const dow = new Date(yy, mm - 1, dd).getDay();
+    days.push({
+      dateStr: dStr,
+      label: `${String(dd).padStart(2, '0')}.${String(mm).padStart(2, '0')}.`,
+      isWeekend: dow === 0 || dow === 6,
+      entries,
+      kcal: Math.round(kcal),
+      p: Math.round(p),
+      c: Math.round(c),
+      f: Math.round(f)
+    });
+  }
+
+  const loggedDays = days.filter(d => d.kcal > 0);
+  const avgKcal = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.kcal, 0) / loggedDays.length) : 0;
+  const avgP = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.p, 0) / loggedDays.length) : 0;
+  const avgC = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.c, 0) / loggedDays.length) : 0;
+  const avgF = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.f, 0) / loggedDays.length) : 0;
+
+  const wdDays = loggedDays.filter(d => !d.isWeekend);
+  const weDays = loggedDays.filter(d => d.isWeekend);
+  const avgWd = wdDays.length ? Math.round(wdDays.reduce((s, d) => s + d.kcal, 0) / wdDays.length) : 0;
+  const avgWe = weDays.length ? Math.round(weDays.reduce((s, d) => s + d.kcal, 0) / weDays.length) : 0;
+
+  const freq = new Map();
+  days.forEach(d => {
+    d.entries.forEach(e => {
+      if (!e?.name) return;
+      const key = e.name.trim().toLowerCase();
+      const m = getEntryMacros(e);
+      const cur = freq.get(key) || { name: e.name.trim(), count: 0, totalKcal: 0 };
+      cur.count += 1;
+      cur.totalKcal += m.kcal;
+      freq.set(key, cur);
+    });
+  });
+  const topFoods = Array.from(freq.values()).sort((a, b) => b.count - a.count || b.totalKcal - a.totalKcal).slice(0, 5);
+
+  const maxKcal = Math.max(2200, ...days.map(d => d.kcal));
+  const chartW = 340;
+  const chartH = 110;
+  const stepW = chartW / days.length;
+  const barW = Math.max(2, stepW * 0.68);
+
+  const barsSvg = days.map((d, i) => {
+    const x = i * stepW + (stepW - barW) / 2;
+    const pKcal = d.p * 4;
+    const cKcal = d.c * 4;
+    const fKcal = d.f * 9;
+    const macroSum = pKcal + cKcal + fKcal;
+    const scale = macroSum > 0 ? (d.kcal / macroSum) : 1;
+
+    const hP = ((pKcal * scale) / maxKcal) * chartH;
+    const hC = ((cKcal * scale) / maxKcal) * chartH;
+    const hF = ((fKcal * scale) / maxKcal) * chartH;
+
+    const yF = chartH - hF;
+    const yC = yF - hC;
+    const yP = yC - hP;
+    const isSel = selectedFoodHistoryDate === d.dateStr;
+
+    return `
+      <g onclick="selectFoodHistoryDate('${d.dateStr}')" class="cursor-pointer">
+        <rect x="${x.toFixed(1)}" y="0" width="${barW.toFixed(1)}" height="${chartH}" fill="${isSel ? 'rgba(16,185,129,0.14)' : 'transparent'}" rx="2" />
+        ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#f59e0b" rx="1" />` : ''}
+        ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#38bdf8" />` : ''}
+        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#10b981" rx="1" />` : ''}
+      </g>
+    `;
+  }).join('');
+
+  const drillDay = selectedFoodHistoryDate ? days.find(d => d.dateStr === selectedFoodHistoryDate) : null;
+
+  return `
+    <div id="sec-food-history" class="bg-card border border-border rounded-3xl p-4 space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">Food-Historie & Reporting</h2>
+          <p class="text-[11px] text-zinc-400">${loggedDays.length} von ${foodReportDays} Tagen getrackt · Balken antippen für Details</p>
+        </div>
+        <div class="flex gap-1 bg-zinc-900 p-1 rounded-xl border border-border">
+          ${[7, 14, 30, 90].map(r => `
+            <button type="button" onclick="setFoodReportRange(${r})"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${foodReportDays === r ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+              ${r}T
+            </button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="grid grid-cols-4 gap-2 text-center">
+        <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
+          <div class="text-[10px] text-zinc-400">Ø Kalorien</div>
+          <div class="text-sm font-bold text-white">${avgKcal}</div>
+        </div>
+        <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
+          <div class="text-[10px] text-emerald-400">Ø Protein</div>
+          <div class="text-sm font-bold text-white">${avgP}g</div>
+        </div>
+        <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
+          <div class="text-[10px] text-sky-400">Ø Carbs</div>
+          <div class="text-sm font-bold text-white">${avgC}g</div>
+        </div>
+        <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
+          <div class="text-[10px] text-amber-400">Ø Fett</div>
+          <div class="text-sm font-bold text-white">${avgF}g</div>
+        </div>
+      </div>
+
+      <div class="bg-zinc-950/70 border border-border rounded-2xl p-3 space-y-2">
+        <svg viewBox="0 0 ${chartW} ${chartH}" class="w-full h-28 overflow-visible">
+          ${barsSvg}
+        </svg>
+        <div class="flex items-center justify-between text-[10px] text-zinc-500">
+          <span>${days[0]?.label || ''}</span>
+          <div class="flex items-center gap-3">
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>Protein</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400 inline-block"></span>Carbs</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>Fett</span>
+          </div>
+          <span>${days[days.length - 1]?.label || ''}</span>
+        </div>
+      </div>
+
+      ${drillDay ? `
+        <div class="bg-zinc-900 border border-emerald-500/40 rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold text-emerald-300">Tages-Drilldown: ${drillDay.label} (${drillDay.kcal} kcal)</span>
+            <div class="flex items-center gap-2">
+              ${drillDay.entries.length > 0 && drillDay.dateStr !== baseDate ? `
+                <button type="button" onclick="copyAllFoodFromDate('${drillDay.dateStr}')"
+                  class="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
+                  Tag kopieren
+                </button>
+              ` : ''}
+              <button type="button" onclick="selectFoodHistoryDate('${drillDay.dateStr}')" class="text-xs text-zinc-400 hover:text-white">✕</button>
+            </div>
+          </div>
+          ${drillDay.entries.length ? `
+            <div class="space-y-1">
+              ${drillDay.entries.map(e => {
+                const m = getEntryMacros(e);
+                const safeName = String(e.name || '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+                return `
+                  <div class="flex items-center justify-between text-xs py-1 border-b border-border/50 last:border-0">
+                    <span class="text-zinc-200 truncate pr-2">${safeName}</span>
+                    <div class="flex items-center gap-2 shrink-0">
+                      <span class="text-zinc-400">${m.kcal} kcal · P ${m.p}g</span>
+                      ${drillDay.dateStr !== baseDate ? `
+                        <button type="button" onclick="copyFoodEntryToDate('${drillDay.dateStr}', '${e.id}')"
+                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-emerald-500/20 text-emerald-400 text-[11px]">+</button>
+                      ` : ''}
+                    </div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          ` : `<p class="text-xs text-zinc-500">Keine Einträge an diesem Tag.</p>`}
+        </div>
+      ` : ''}
+
+      <div class="grid grid-cols-2 gap-2 text-xs">
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5 flex items-center justify-between">
+          <span class="text-zinc-400">Mo–Fr Ø</span>
+          <span class="font-semibold text-white">${avgWd} kcal</span>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5 flex items-center justify-between">
+          <span class="text-zinc-400">Sa–So Ø</span>
+          <span class="font-semibold text-white">${avgWe} kcal</span>
+        </div>
+      </div>
+
+      ${topFoods.length > 0 ? `
+        <div class="space-y-1.5">
+          <div class="text-xs font-semibold text-zinc-300">Top-5 Lebensmittel (${foodReportDays} Tage)</div>
+          ${topFoods.map((tf, idx) => {
+            const safeName = tf.name.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+            return `
+              <div class="flex items-center justify-between text-xs bg-zinc-900/60 border border-border/60 rounded-xl px-3 py-1.5">
+                <span class="text-zinc-200 truncate pr-2"><span class="text-emerald-400 font-semibold mr-1.5">#${idx + 1}</span>${safeName}</span>
+                <span class="text-zinc-400 shrink-0">${tf.count}× · Ø ${Math.round(tf.totalKcal / tf.count)} kcal</span>
+              </div>
+            `;
+          }).join('')}
+        </div>
+      ` : ''}
+    </div>
+  `;
+}
+
 function renderFoodTab() {
   if (editingRecipe || viewingRecipeId) {
     return renderRecipesTab();
@@ -11700,6 +12038,7 @@ function renderFoodTab() {
   const foodCfg = getFoodTabConfig();
   return `
     ${typeof renderFavoriteRecipesBar === 'function' ? renderFavoriteRecipesBar() : ''}
+    ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     <div id="sec-food-actions" class="flex items-center gap-2">
       ${foodCfg.showPlan ? `
         <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
@@ -11720,6 +12059,7 @@ function renderFoodTab() {
     ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
     ${renderRecipesTab()}
+    ${typeof renderFoodHistoryAndReporting === 'function' ? renderFoodHistoryAndReporting() : ''}
   `;
 }
 
