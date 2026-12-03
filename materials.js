@@ -118,6 +118,19 @@ function matFromInventoryItem(it) {
   return m;
 }
 
+// Holt vorhandene EANs nach (alte Direktverzehr-Einträge tragen entry.ean + directKey). Idempotent, läuft bei jedem Start.
+function matBackfillBarcodes() {
+  matEnsureState();
+  let n = 0;
+  Object.values(state.logs || {}).forEach(log => ((log && log.entries) || []).forEach(e => {
+    if (!e || !e.ean || !e.directKey) return;
+    const m = state.materials.find(x => !x.barcode && (x.invKey === e.directKey || x.id === 'MAT-' + e.directKey));
+    if (m) { m.barcode = String(e.ean); m.updatedAt = new Date().toISOString(); n++; }
+  }));
+  if (n) saveState();
+  return n;
+}
+
 // ---------- Backup vor der Migration (IndexedDB, nicht localStorage: 5-MB-Limit) ----------
 function matOpenBackupDb() {
   return new Promise((resolve, reject) => {
@@ -342,4 +355,4 @@ function matDownloadBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded(); });
+document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded().finally(() => { try { matBackfillBarcodes(); } catch (e) {} }); });

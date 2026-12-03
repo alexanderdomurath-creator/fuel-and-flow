@@ -328,6 +328,9 @@ function invLogDirectFromBarcode(food, amount, unit, dateStr) {
   const fat = Math.round((Number(food.f100) || 0) * f * 10) / 10;
   const key = invEnsureDirectItem({ name: food.name, unit: u, grams: 100, kcal: food.kcal100, p: food.p100, c: food.c100, f: food.f100 });
   const it = state.inventory[key];
+  if (typeof resolveOrCreateMaterial === 'function') {
+    try { resolveOrCreateMaterial({ name: food.name, barcode: food.ean, unit: u, invKey: key, per100: food }); } catch (e) {}
+  }
   // exakte Barcode-Werte ersetzen eine reine Schätzung, überschreiben aber keine gepflegten Werte
   if (it && (!it.nutr || it.nutr.auto)) {
     it.nutr = { kcal100: Math.round(Number(food.kcal100) || 0), p100: Number(food.p100) || 0, c100: Number(food.c100) || 0, f100: Number(food.f100) || 0, src: 'Barcode', auto: true };
@@ -3138,6 +3141,9 @@ function invSsSave() {
     it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: invSsNutrAuto === true };
     // exakte Werte (Nährwerttabelle, Barcode, Datenbanktreffer, manuell; nicht die KI-Schätzung aus dem Foto) verfeinern ähnliche Artikel
     if (invSsNutrAuto !== true) invRefineNutrition(it.name, it.nutr, invSsNutrSrc || 'manuell', key);
+  }
+  if (typeof resolveOrCreateMaterial === 'function') {
+    try { resolveOrCreateMaterial({ name: it.name, barcode: invSsEan, unit: it.unit, invKey: key, per100: it.nutr || null }); } catch (e) {}
   }
   saveState();
   render();

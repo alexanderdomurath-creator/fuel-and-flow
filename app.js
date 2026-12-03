@@ -9443,6 +9443,7 @@ function addSnackItem(snackObj) {
     name: cleanName,
     grams,
     ...(snackObj.unit === 'ml' ? { unit: 'ml' } : {}),
+    ...(snackObj.ean ? { ean: String(snackObj.ean) } : {}),
     kcal100: Math.max(0, Math.round(Number(snackObj.kcal100) || 0)),
     p100: Math.max(0, Math.round((Number(snackObj.p100) || 0) * 10) / 10),
     c100: Math.max(0, Math.round((Number(snackObj.c100) || 0) * 10) / 10),
@@ -9458,6 +9459,12 @@ function addSnackItem(snackObj) {
 // Legt zum Snack einen Artikelstammsatz an (nur bei aktiver Warenwirtschaft). Rückgabe: true, wenn ein neuer Artikel entstand.
 function snackEnsureMasterItem(snack) {
   if (!snack || !snack.name) return false;
+  // Materialstamm immer (auch ohne Inventar-Modul), inkl. Barcode aus dem Scan
+  if (typeof resolveOrCreateMaterial === 'function') {
+    try {
+      resolveOrCreateMaterial({ name: snack.name, barcode: snack.ean, unit: snack.unit, per100: snack });
+    } catch (e) {}
+  }
   if (typeof invEnabled !== 'function' || !invEnabled() || typeof invEnsureDirectItem !== 'function') return false;
   try {
     const before = Object.keys(state.inventory || {}).length;
@@ -15437,7 +15444,8 @@ function confirmScannedFood(target) {
       kcal100: currentScannedFood.kcal100,
       p100: currentScannedFood.p100,
       c100: currentScannedFood.c100,
-      f100: currentScannedFood.f100
+      f100: currentScannedFood.f100,
+      ean: currentScannedFood.ean
     });
     closeBarcodeModal();
     render();
