@@ -127,7 +127,7 @@ function matRepRecipeCosts() {
     const grams = matPortionGrams(m);
     const k = grams > 0 ? 100 / grams : 0;
     const row = {
-      id: rec.id, name: rec.name, grams, complete: !!calc.complete,
+      id: rec.id, name: rec.name, grams, complete: !!calc.complete, missing: calc.missing || [],
       cost: calc.cost, kcal: calc.macros.kcal, protein: calc.macros.protein, carbs: calc.macros.carbs, fat: calc.macros.fat,
       cost100: calc.cost * k, kcal100: calc.macros.kcal * k, protein100: calc.macros.protein * k,
       proteinPerEur: calc.cost > 0 ? calc.macros.protein / calc.cost : null,
@@ -225,10 +225,11 @@ function matRepSections(card, balanceSince, balanceLabel) {
       const cmp = lp && lp.diff !== null ? ` · vorgekocht ${lp.date.split('-').reverse().join('.')} ${invEur(lp.cost)} (${lp.diff >= 0 ? '+' : '−'}${invEur(Math.abs(lp.diff))} seitdem)` : '';
       return `
       <div class="py-1.5 border-t border-zinc-800 text-[11px]">
-        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="text-white font-semibold shrink-0">${invEur(r.cost)}${r.complete ? '' : ' *'}</span></div>
+        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-amber-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
+        ${r.complete ? '' : `<div class="text-[10px] text-amber-300/90">Preis fehlt für: ${r.missing.map(invEsc).join(', ')}</div>`}
         <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${cmp}</div>
       </div>`;
-    }).join('') + `<div class="text-[10px] text-zinc-500">Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' * = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}</div>`
+    }).join('') + `<div class="text-[10px] text-zinc-500">Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' „≥“ = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}</div>`
     : '<p class="text-[11px] text-zinc-500">Noch keine Rezepte mit Stückliste.</p>';
 
   // 5. Einkauf vs. Verbrauch

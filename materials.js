@@ -468,11 +468,15 @@ function matCalc(id, trail = []) {
   if (m.materialType !== 'RECIPE') {
     const it = matInvItem(m);
     const avg100 = it && Number(it.avgPricePer100g) > 0 ? Number(it.avgPricePer100g) : 0;
-    const price = avg100 > 0 ? (avg100 / 100) * m.yieldQuantity : (Number(m.movingAvgPrice) || 0);
-    return { macros: { ...m.macrosPerYield }, cost: price, complete: price > 0 };
+    let price = avg100 > 0 ? (avg100 / 100) * m.yieldQuantity : (Number(m.movingAvgPrice) || 0);
+    // Rückfall: Preis aus einem eigenen Bon, auch wenn (noch) kein Lagerartikel mit Bewertung existiert
+    if (!(price > 0) && typeof invOwnPricePer100 === 'function') {
+      try { const o = invOwnPricePer100(m.name); if (o && o.per100 > 0) price = (o.per100 / 100) * m.yieldQuantity; } catch (e) { /* ohne Rückfall weiter */ }
+    }
+    return { macros: { ...m.macrosPerYield }, cost: price, complete: price > 0, missing: price > 0 ? [] : [m.name] };
   }
   if (trail.includes(id)) throw new Error('Zyklus in der Stückliste: ' + trail.concat(id).map(x => (matById(x) || {}).name || x).join(' → '));
-  const sum = { macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, cost: 0, complete: true };
+  const sum = { macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, cost: 0, complete: true, missing: [] };
   matBomOf(id).forEach(b => {
     const c = matById(b.componentMaterialId);
     if (!c) throw new Error('Komponente fehlt: ' + b.componentMaterialId);
@@ -481,7 +485,7 @@ function matCalc(id, trail = []) {
     const f = (Number(b.quantity) || 0) / (c.yieldQuantity || 1);
     Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * f; });
     sum.cost += r.cost * f;
-    if (!r.complete) sum.complete = false;
+    if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
   });
   return sum;
 }
