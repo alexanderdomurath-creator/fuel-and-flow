@@ -208,4 +208,49 @@ async function matMigrateIfNeeded() {
   } finally { matMigrationRunning = false; }
 }
 
+// ---------- Statuszeile (Food-Ansicht anpassen) ----------
+function matRenderStatus() {
+  const v = Number(state.schemaVersion) || 1;
+  const n = (state.materials || []).length;
+  const ok = v >= MAT_SCHEMA_VERSION;
+  return `
+    <div class="p-3.5 rounded-2xl border ${ok ? 'bg-zinc-900/90 border-border' : 'bg-amber-500/10 border-amber-500/40'} space-y-2">
+      <div class="text-xs font-semibold text-white">Materialstamm</div>
+      <div id="mat-status-line" class="text-[11px] ${ok ? 'text-zinc-300' : 'text-amber-300'}">
+        ${ok ? `${n} Materialien · Schema v${v}` : `Schema v${v} – Migration ausstehend`}
+        <span id="mat-status-backup" class="text-zinc-500"> · Backup: …</span>
+      </div>
+      <div class="flex gap-2">
+        ${ok ? '' : `<button type="button" onclick="matUiMigrate()" class="flex-1 py-2 rounded-xl bg-amber-500 text-zinc-950 text-[11px] font-semibold">Jetzt migrieren</button>`}
+        <button type="button" onclick="matDownloadBackup()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Backup herunterladen</button>
+      </div>
+    </div>`;
+}
+
+// Füllt die Backup-Angabe nach dem Öffnen des Dialogs (IndexedDB ist asynchron)
+async function matRefreshStatus() {
+  const el = document.getElementById('mat-status-backup');
+  if (!el) return;
+  try {
+    const list = (await matListBackups()).sort((a, b) => b.createdAt - a.createdAt);
+    el.textContent = list.length
+      ? ` · Backup: ${new Date(list[0].createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+      : ' · Backup: keines';
+  } catch (e) { el.textContent = ' · Backup: nicht verfügbar'; }
+}
+
+async function matUiMigrate() {
+  await matMigrateIfNeeded();
+  if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
+}
+
+function matDownloadBackup() {
+  const blob = new Blob([serializeStateForLocal(state)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `ember-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
 document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded(); });

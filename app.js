@@ -11796,6 +11796,8 @@ function openFoodTabSettingsModal() {
 
       ${typeof invRenderSettingsToggle === 'function' ? invRenderSettingsToggle() : ''}
 
+      ${typeof matRenderStatus === 'function' ? matRenderStatus() : ''}
+
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
         📅 Ernährungsplan jetzt direkt öffnen
@@ -11807,6 +11809,7 @@ function openFoodTabSettingsModal() {
       </button>
     </div>
   `);
+  if (typeof matRefreshStatus === 'function') matRefreshStatus();
 }
 
 function renderQuickRelogBar() {
