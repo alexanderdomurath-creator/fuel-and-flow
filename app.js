@@ -2210,6 +2210,7 @@ function invRecipeItems(rec, mult) {
 
 function saveState() {
   if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) { console.warn('Stücklisten-Abgleich fehlgeschlagen', e); } }
+  if (typeof matMirrorSchedule === 'function') matMirrorSchedule(); // relationaler Spiegel (nur wenn aktiviert, entprellt)
   state._updatedAt = nextMonotonicIsoTs();
   setPendingLocalPush(true, true);
   try {
@@ -11809,6 +11810,8 @@ function openFoodTabSettingsModal() {
 
       ${typeof matRenderStatus === 'function' ? matRenderStatus() : ''}
 
+      ${typeof matMirrorRenderCard === 'function' ? matMirrorRenderCard() : ''}
+
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
         📅 Ernährungsplan jetzt direkt öffnen
@@ -11821,6 +11824,7 @@ function openFoodTabSettingsModal() {
     </div>
   `);
   if (typeof matRefreshStatus === 'function') matRefreshStatus();
+  if (typeof matMirrorUpdateStatusUi === 'function') matMirrorUpdateStatusUi();
 }
 
 function renderQuickRelogBar() {

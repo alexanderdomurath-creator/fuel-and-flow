@@ -1,0 +1,366 @@
+// =====================================================================
+// Relationaler Spiegel nach Supabase (Phase 3b)
+// Wird nach materials.js geladen. Der lokale state bleibt führend und wird sofort geschrieben (offline-first); parallel dazu
+// werden Stammdaten und Belege in normalisierte Tabellen gespiegelt – nach dem Vorbild von receipt_headers/receipt_splits
+// (Mandant = sync_key, RLS über den Header x-sync-key, Upsert mit on_conflict=sync_key,id):
+//   materials → bom_items → material_documents → material_document_items   (Reihenfolge = Fremdschlüssel)
+// Einseitig (state → Postgres), es wird nie zurückgelesen; zwischen den Geräten synchronisiert weiter der JSON-Blob.
+// Statt einer Warteschlange: aus dem state werden die Zeilen abgeleitet und nur die gepusht, deren Hash sich seit dem
+// letzten erfolgreichen Push geändert hat (selbstheilend nach Funkloch, erfasst auch Änderungen per Cloud-Merge).
+// Die Hashes liegen geräte-lokal in IndexedDB. Belege sind unveränderlich (Upsert; nur is_reversed ändert sich),
+// Materialien werden per deleted_at weich gelöscht, Stücklistenpositionen hart.
+// Ältere Belege ohne UUIDs bekommen deterministische (UUIDv5) – der state wird dafür nicht verändert.
+// =====================================================================
+
+const MIRROR_CFG_KEY = 'fuel_and_flow_mirror_cfg';
+const MIRROR_DB = 'fuel_and_flow_mirror';
+const MIRROR_STORE = 'kv';
+const MIRROR_TABLES = ['materials', 'bom_items', 'material_documents', 'material_document_items'];
+const MIRROR_CHUNK = 200;
+
+const MIRROR_SQL = `-- Relationaler Spiegel für Ember: Materialstamm, Stücklisten, Materialbelege
+-- Einseitig: die App schreibt per Upsert und liest nie zurück. Mandant = sync_key (wie bei fuel_sync und receipt_headers).
+create table if not exists public.materials (
+  sync_key text not null, id uuid not null,
+  key text, name text not null,
+  material_type text not null check (material_type in ('RAW','RECIPE')),
+  base_unit text not null, yield_quantity numeric not null default 100,
+  kcal_per_yield numeric, protein_per_yield numeric, carbs_per_yield numeric, fat_per_yield numeric,
+  moving_avg_price numeric, stock_quantity numeric,
+  barcode text, recipe_id text, inv_key text, aliases jsonb,
+  created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
+  primary key (sync_key, id));
+create index if not exists materials_barcode_idx on public.materials (sync_key, barcode);
+
+create table if not exists public.bom_items (
+  sync_key text not null, id uuid not null,
+  parent_material_id uuid not null, component_material_id uuid not null,
+  quantity numeric not null, unit text not null,
+  primary key (sync_key, id),
+  foreign key (sync_key, parent_material_id) references public.materials (sync_key, id),
+  foreign key (sync_key, component_material_id) references public.materials (sync_key, id));
+
+create table if not exists public.material_documents (
+  sync_key text not null, id uuid not null,
+  doc_number text, posted_at timestamptz, posting_date date,
+  movement_type text not null, reference_id text, reference_label text, reversed_doc_number text,
+  is_reversed boolean not null default false, is_opening boolean not null default false, valuation text,
+  snapshot_kcal numeric, snapshot_protein numeric, snapshot_carbs numeric, snapshot_fat numeric, snapshot_cost numeric,
+  primary key (sync_key, id));
+create index if not exists material_documents_date_idx on public.material_documents (sync_key, posting_date);
+
+create table if not exists public.material_document_items (
+  sync_key text not null, id uuid not null, document_id uuid not null, line_no int,
+  material_id uuid, food_id text, food_name text, unit text,
+  quantity numeric, unit_price_per_100 numeric, total_value numeric, stock_after numeric,
+  no_stock boolean not null default false, is_free boolean not null default false,
+  snapshot_kcal numeric, snapshot_protein numeric, snapshot_carbs numeric, snapshot_fat numeric, snapshot_cost numeric,
+  primary key (sync_key, id),
+  foreign key (sync_key, document_id) references public.material_documents (sync_key, id) on delete cascade,
+  foreign key (sync_key, material_id) references public.materials (sync_key, id));
+create index if not exists material_document_items_mat_idx on public.material_document_items (sync_key, material_id);
+
+alter table public.materials enable row level security;
+alter table public.bom_items enable row level security;
+alter table public.material_documents enable row level security;
+alter table public.material_document_items enable row level security;
+create policy mat_sync on public.materials
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+create policy bom_sync on public.bom_items
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+create policy mdoc_sync on public.material_documents
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+create policy mdi_sync on public.material_document_items
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+
+-- Beispiel: Verbrauch je Tag (immer mit sync_key filtern; Views würden die Row-Level-Security umgehen)
+-- select posting_date, sum(snapshot_kcal) kcal, sum(snapshot_cost) cost
+--   from material_documents
+--  where sync_key = :key and movement_type in ('GI_CONSUMPTION','DIRECT_CONSUMPTION') and not is_reversed
+--  group by 1 order by 1;`;
+
+// ---------- Einstellung (geräte-lokal) ----------
+function matMirrorEnabled() {
+  try { return (JSON.parse(localStorage.getItem(MIRROR_CFG_KEY) || 'null') || {}).enabled === true; } catch (e) { return false; }
+}
+function matMirrorSetEnabled(on) {
+  try { localStorage.setItem(MIRROR_CFG_KEY, JSON.stringify({ enabled: !!on })); } catch (e) {}
+}
+
+// ---------- Zeilen ableiten (rein, verändert den state nicht) ----------
+const mirrorNum = v => (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) ? null : Number(v);
+
+function matFindByInvKey(key, name) {
+  const raw = (state.materials || []).filter(x => x.materialType === 'RAW');
+  return raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key)
+    || (name ? raw.find(x => matSlug(x.name) === matSlug(name)) : null) || null;
+}
+
+function matMirrorBuildRows() {
+  matEnsureState();
+  const mats = state.materials.filter(m => m && matIsUuid(m.id));
+  const matIds = new Set(mats.map(m => m.id));
+  const rows = { materials: [], bom_items: [], material_documents: [], material_document_items: [] };
+
+  mats.forEach(m => {
+    const x = m.macrosPerYield || {};
+    rows.materials.push({
+      id: m.id, key: m.key || null, name: m.name, material_type: m.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
+      base_unit: m.baseUnit || 'g', yield_quantity: mirrorNum(m.yieldQuantity) || 100,
+      kcal_per_yield: mirrorNum(x.kcal), protein_per_yield: mirrorNum(x.protein), carbs_per_yield: mirrorNum(x.carbs), fat_per_yield: mirrorNum(x.fat),
+      moving_avg_price: mirrorNum(m.movingAvgPrice), stock_quantity: mirrorNum(m.stockQuantity),
+      barcode: m.barcode || null, recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
+      created_at: m.createdAt || null, updated_at: m.updatedAt || null, deleted_at: null
+    });
+  });
+
+  state.bomItems.forEach(b => {
+    if (!b || !matIsUuid(b.id) || !matIds.has(b.parentMaterialId) || !matIds.has(b.componentMaterialId)) return;
+    rows.bom_items.push({ id: b.id, parent_material_id: b.parentMaterialId, component_material_id: b.componentMaterialId, quantity: mirrorNum(b.quantity) || 0, unit: b.unit || 'g' });
+  });
+
+  const seenDocs = new Set(), seenItems = new Set();
+  (state.materialDocuments || []).forEach(d => {
+    if (!d || !d.docId) return;
+    const docId = matIsUuid(d.id) ? d.id : matUuid(`doc:${d.docId}|${d.timestamp}`);
+    if (seenDocs.has(docId)) return;
+    seenDocs.add(docId);
+    const sm = d.snapshotMacros || {};
+    rows.material_documents.push({
+      id: docId, doc_number: d.docId, posted_at: d.timestamp || null, posting_date: d.postingDate || null,
+      movement_type: d.movementType, reference_id: d.referenceId || null, reference_label: d.referenceLabel || null, reversed_doc_number: d.reversedDocId || null,
+      is_reversed: !!d.isReversed, is_opening: !!d.opening, valuation: d.valuation || null,
+      snapshot_kcal: mirrorNum(sm.kcal), snapshot_protein: mirrorNum(sm.protein), snapshot_carbs: mirrorNum(sm.carbs), snapshot_fat: mirrorNum(sm.fat),
+      snapshot_cost: mirrorNum(d.snapshotCost)
+    });
+    (d.items || []).forEach((l, idx) => {
+      const lineNo = Number(l.line) || idx + 1;
+      let id = matIsUuid(l.id) ? l.id : matUuid(`docline:${d.docId}|${d.timestamp}|${lineNo}`);
+      if (seenItems.has(id)) id = matUuid(`docline:${d.docId}|${d.timestamp}|${lineNo}|${idx}`);
+      seenItems.add(id);
+      // Material: gespeicherte materialId, sonst (zusammengeführt/ältere Belege) über den Lagerschlüssel; sonst null
+      const mid = matIds.has(l.materialId) ? l.materialId : ((matFindByInvKey(l.foodId, l.foodName) || {}).id || null);
+      const sl = l.snapshotMacros || {};
+      rows.material_document_items.push({
+        id, document_id: docId, line_no: lineNo, material_id: mid && matIds.has(mid) ? mid : null,
+        food_id: l.foodId || null, food_name: l.foodName || null, unit: l.unit || null,
+        quantity: mirrorNum(l.quantityGrams), unit_price_per_100: mirrorNum(l.unitPricePer100g), total_value: mirrorNum(l.totalValue), stock_after: mirrorNum(l.stockAfterGrams),
+        no_stock: !!l.noStock, is_free: !!l.free,
+        snapshot_kcal: mirrorNum(sl.kcal), snapshot_protein: mirrorNum(sl.protein), snapshot_carbs: mirrorNum(sl.carbs), snapshot_fat: mirrorNum(sl.fat),
+        snapshot_cost: mirrorNum(l.snapshotCost)
+      });
+    });
+  });
+  return rows;
+}
+
+// Zwei 32-Bit-Hashes + Länge: reicht, um Änderungen einer Zeile zu erkennen
+function mirrorHash(obj) {
+  const s = JSON.stringify(obj);
+  let h1 = 0x811c9dc5, h2 = 5381;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+    h2 = (Math.imul(h2, 33) + c) >>> 0;
+  }
+  return h1.toString(36) + h2.toString(36) + '.' + s.length;
+}
+
+// ---------- Hash-Speicher (IndexedDB, Rückfall: Arbeitsspeicher) ----------
+const mirrorMemStore = new Map();
+function mirrorOpenDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB nicht verfügbar')); return; }
+    const req = indexedDB.open(MIRROR_DB, 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(MIRROR_STORE)) req.result.createObjectStore(MIRROR_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Spiegel-DB nicht öffnbar'));
+  });
+}
+async function mirrorKvGet(key) {
+  try {
+    const db = await mirrorOpenDb();
+    try { return await new Promise((res, rej) => { const r = db.transaction(MIRROR_STORE).objectStore(MIRROR_STORE).get(key); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }); }
+    finally { db.close(); }
+  } catch (e) { return mirrorMemStore.get(key); }
+}
+async function mirrorKvPut(key, val) {
+  try {
+    const db = await mirrorOpenDb();
+    try { await new Promise((res, rej) => { const tx = db.transaction(MIRROR_STORE, 'readwrite'); tx.objectStore(MIRROR_STORE).put(val, key); tx.oncomplete = res; tx.onerror = () => rej(tx.error); tx.onabort = () => rej(tx.error); }); }
+    finally { db.close(); }
+  } catch (e) { mirrorMemStore.set(key, val); }
+}
+const mirrorStoreKey = cfg => 'state:' + mirrorHash(`${cfg.url}|${cfg.syncKey}`);
+
+// ---------- HTTP ----------
+function mirrorBase(cfg) { return cfg.url.replace(/\/$/, '') + '/rest/v1/'; }
+
+async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
+  const res = await fetchSyncWithTimeout(mirrorBase(cfg) + path, {
+    method,
+    headers: buildSyncHeaders(cfg, { 'Content-Type': 'application/json', ...extraHeaders }),
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+  }, 30000);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    const e = new Error(err.message || `HTTP ${res.status}`);
+    e.status = res.status; e.code = err.code || '';
+    e.missing = res.status === 404 || e.code === 'PGRST205' || e.code === '42P01';
+    throw e;
+  }
+}
+
+// ---------- Abgleich ----------
+const matMirrorStatus = { state: 'off', message: '', pushed: 0, total: 0, at: null };
+let matMirrorBusy = false, matMirrorDirty = false, matMirrorTimer = null;
+
+function matMirrorSetStatus(st, message, extra = {}) {
+  Object.assign(matMirrorStatus, { state: st, message }, extra);
+  matMirrorUpdateStatusUi();
+}
+
+function matMirrorSchedule(delay = 5000) {
+  if (!matMirrorEnabled()) return;
+  clearTimeout(matMirrorTimer);
+  matMirrorTimer = setTimeout(() => { matMirrorRun(); }, delay);
+}
+
+async function matMirrorRun({ force = false } = {}) {
+  if (matMirrorBusy) { matMirrorDirty = true; return; }
+  if (!force && !matMirrorEnabled()) return;
+  const cfg = getSyncConfig();
+  if (!cfg.syncKey) { matMirrorSetStatus('error', 'Sync-Key fehlt (Cloud-Sync einrichten).'); return; }
+  if (isAppOffline()) { matMirrorSetStatus('offline', 'Offline – Abgleich folgt, sobald wieder Empfang da ist.'); return; }
+  matMirrorBusy = true;
+  matMirrorSetStatus('running', 'Gleiche ab …');
+  let pushed = 0, total = 0;
+  try {
+    const rows = matMirrorBuildRows();
+    const skey = mirrorStoreKey(cfg);
+    const store = (await mirrorKvGet(skey)) || { hashes: {}, lastOk: null };
+    for (const table of MIRROR_TABLES) {
+      const map = store.hashes[table] || (store.hashes[table] = {});
+      const changed = [];
+      rows[table].forEach(r => { const h = mirrorHash(r); if (map[r.id] !== h) changed.push([r, h]); });
+      total += rows[table].length;
+      for (let i = 0; i < changed.length; i += MIRROR_CHUNK) {
+        const chunk = changed.slice(i, i + MIRROR_CHUNK);
+        await mirrorRequest(cfg, 'POST', `${table}?on_conflict=sync_key,id`, chunk.map(([r]) => ({ sync_key: cfg.syncKey, ...r })),
+          { 'Prefer': 'resolution=merge-duplicates,return=minimal' });
+        chunk.forEach(([r, h]) => { map[r.id] = h; });
+        pushed += chunk.length;
+        await mirrorKvPut(skey, store); // Fortschritt sichern (Abbruch bei langem Erst-Abgleich verliert nichts)
+        matMirrorSetStatus('running', `Gleiche ab … ${pushed} Zeilen gesendet`, { pushed, total });
+      }
+      // Entfernte Zeilen: Materialien weich löschen, Stücklistenpositionen löschen (Belege sind unveränderlich)
+      const live = new Set(rows[table].map(r => r.id));
+      const gone = Object.keys(map).filter(id => !live.has(id));
+      if (gone.length && table === 'materials') {
+        for (const id of gone) {
+          await mirrorRequest(cfg, 'PATCH', `materials?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=eq.${id}`, { deleted_at: new Date().toISOString() }, { 'Prefer': 'return=minimal' });
+          delete map[id];
+        }
+      } else if (gone.length && table === 'bom_items') {
+        for (let i = 0; i < gone.length; i += MIRROR_CHUNK) {
+          const ids = gone.slice(i, i + MIRROR_CHUNK);
+          await mirrorRequest(cfg, 'DELETE', `bom_items?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=in.(${ids.join(',')})`, undefined, { 'Prefer': 'return=minimal' });
+          ids.forEach(id => { delete map[id]; });
+        }
+      }
+    }
+    store.lastOk = new Date().toISOString();
+    await mirrorKvPut(skey, store);
+    matMirrorSetStatus('ok', pushed ? `${pushed} Zeilen gesendet` : 'Alles aktuell', { pushed, total, at: store.lastOk });
+  } catch (e) {
+    if (e && e.missing) matMirrorSetStatus('missing', 'Tabellen fehlen – SQL im Supabase-SQL-Editor ausführen („Tabellen-SQL“), danach „Jetzt abgleichen“.', { pushed, total });
+    else matMirrorSetStatus('error', `Abgleich fehlgeschlagen: ${e && e.message ? e.message : 'Fehler'} – wird später erneut versucht.`, { pushed, total });
+  } finally {
+    matMirrorBusy = false;
+    if (matMirrorDirty) { matMirrorDirty = false; matMirrorSchedule(3000); }
+  }
+}
+
+// ---------- Oberfläche (Karte im Food-Zahnrad) ----------
+function matMirrorStatusText() {
+  const s = matMirrorStatus;
+  if (!matMirrorEnabled()) return 'Aus – lokale Daten werden nicht in Tabellen gespiegelt.';
+  const when = s.at ? ` · letzter Abgleich ${new Date(s.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
+  if (s.state === 'ok') return `${s.message}${s.total ? ` · ${s.total} Zeilen gespiegelt` : ''}${when}`;
+  return (s.message || 'Bereit.') + when;
+}
+
+function matMirrorUpdateStatusUi() {
+  const el = typeof document !== 'undefined' ? document.getElementById('mat-mirror-status') : null;
+  if (!el) return;
+  el.textContent = matMirrorStatusText();
+  el.className = 'text-[11px] ' + (matMirrorStatus.state === 'error' || matMirrorStatus.state === 'missing' ? 'text-amber-300' : 'text-zinc-300');
+}
+
+function matMirrorRenderCard() {
+  const on = matMirrorEnabled();
+  return `
+    <div class="p-3.5 rounded-2xl border bg-zinc-900/90 border-border space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-xs font-semibold text-white">Relationaler Spiegel (Supabase)</div>
+        <button type="button" onclick="matMirrorToggle()" class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</button>
+      </div>
+      <div class="text-[10px] text-zinc-500">Stammdaten, Stücklisten und Materialbelege zusätzlich in Tabellen (Auswertungen, Power BI). Die App arbeitet weiter lokal zuerst.</div>
+      <div id="mat-mirror-status" class="text-[11px] text-zinc-300">${matMirrorStatusText()}</div>
+      <div class="flex gap-2">
+        ${on ? `<button type="button" onclick="matMirrorNow()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Jetzt abgleichen</button>` : ''}
+        <button type="button" onclick="matMirrorShowSql()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Tabellen-SQL</button>
+      </div>
+    </div>`;
+}
+
+function matMirrorToggle() {
+  const on = !matMirrorEnabled();
+  matMirrorSetEnabled(on);
+  if (on) matMirrorRun({ force: true }); else matMirrorSetStatus('off', '');
+  if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
+}
+
+function matMirrorNow() { matMirrorRun({ force: true }); }
+
+function matMirrorShowSql() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Tabellen-SQL</h3>
+          <p class="text-[11px] text-zinc-400">Einmalig im Supabase-SQL-Editor ausführen, danach „Jetzt abgleichen“.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <pre class="max-h-72 overflow-auto rounded-xl bg-zinc-950 border border-border p-3 text-[10px] leading-snug text-zinc-300 whitespace-pre">${invEsc(MIRROR_SQL)}</pre>
+      <button type="button" onclick="matMirrorCopySql()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">SQL kopieren</button>
+    </div>`);
+}
+
+function matMirrorCopySql() {
+  const done = () => { if (typeof showToast === 'function') showToast('SQL kopiert'); };
+  const fallback = () => {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([MIRROR_SQL], { type: 'text/plain' }));
+    a.download = 'ember-material-schema.sql';
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(MIRROR_SQL).then(done, fallback);
+  else fallback();
+}
+
+// Start: letzten Stand anzeigen und (falls aktiv) abgleichen; bei wiederkehrendem Empfang erneut
+document.addEventListener('DOMContentLoaded', async () => {
+  try {
+    const cfg = getSyncConfig();
+    const store = cfg.syncKey ? await mirrorKvGet(mirrorStoreKey(cfg)) : null;
+    if (store && store.lastOk) matMirrorStatus.at = store.lastOk;
+  } catch (e) {}
+  matMirrorSchedule(8000);
+});
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', () => matMirrorSchedule(2000));
