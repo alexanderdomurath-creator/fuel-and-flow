@@ -108,17 +108,14 @@ function matRepLinkRow(r, right, sub) {
     : `<div class="${cls}">${inner}</div>`;
 }
 
-function matRenderReport() {
+// Liefert die Karten als HTML-Teile; die Seite „Reporting“ (lager.js, invRenderReport) setzt sie zusammen.
+// card = Kartenhelfer der Seite (title, inner, hint), damit alle Karten gleich aussehen.
+function matRepSections(card) {
   if (typeof matEnsureState === 'function') matEnsureState();
   const since = invDaysAgoStr(matRepDays - 1);
   const daily = matRepDaily(since);
   const top = matRepTopIngredients(since);
   const stock = matRepStockValue();
-  const card = (title, inner, hint = '') => `
-    <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
-      <div class="flex items-baseline justify-between gap-2"><div class="text-xs font-semibold text-white">${title}</div>${hint ? `<div class="text-[10px] text-zinc-500">${hint}</div>` : ''}</div>
-      ${inner}
-    </section>`;
   const seg = d => `<button type="button" onclick="matRepSet(${d})" class="flex-1 py-1 rounded-lg text-[11px] font-semibold transition ${matRepDays === d ? 'bg-zinc-700 text-white' : 'text-zinc-400 hover:text-white'}">${d} Tage</button>`;
   const perLabel = `letzte ${matRepDays} Tage`;
   const n = daily.rows.length;
@@ -155,12 +152,10 @@ function matRenderReport() {
       + `<div class="text-[10px] text-zinc-500">${stock.rows.length > 25 ? `Top 25 von ${stock.rows.length} Artikeln. ` : ''}${stock.unvalued ? `${stock.unvalued} Artikel ohne Bewertung. ` : ''}Reichweite = Bestand ÷ Ø-Verbrauch der letzten 30 Tage.</div>`
     : '<p class="text-[11px] text-zinc-500">Kein Bestand vorhanden.</p>';
 
-  return `
-    <div class="space-y-3">
-      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>
-      ${card('Verbrauch je Tag', dailyHtml, perLabel)}
-      ${card('Top-Zutaten nach Kosten', topHtml, perLabel)}
-      ${card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell')}
-      <p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>
-    </div>`;
+  return {
+    period: `<div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>`,
+    daily: card('Verbrauch je Tag', dailyHtml, perLabel),
+    top: card('Top-Zutaten nach Kosten', topHtml, perLabel),
+    stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell')
+  };
 }

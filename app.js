@@ -2443,7 +2443,7 @@ function restoreActiveViewState() {
   let targetInvTab = null;
   try {
     const sv = typeof sessionStorage !== 'undefined' ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null') : null;
-    if (sv && ['stock', 'archive', 'waste', 'docs', 'stats', 'materials', 'analysis'].includes(sv.invTab)) targetInvTab = sv.invTab;
+    if (sv && ['stock', 'archive', 'waste', 'docs', 'stats', 'materials'].includes(sv.invTab)) targetInvTab = sv.invTab;
   } catch (e) {}
 
   const rawHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string')

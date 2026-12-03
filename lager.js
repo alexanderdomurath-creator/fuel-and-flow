@@ -319,7 +319,6 @@ function renderInventoryTab() {
   else if (invTab === 'waste') body = invRenderWasteList();
   else if (invTab === 'docs') body = invRenderDocs();
   else if (invTab === 'materials' && typeof matRenderDirectory === 'function') body = matRenderDirectory();
-  else if (invTab === 'analysis' && typeof matRenderReport === 'function') body = matRenderReport();
   else body = invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
@@ -335,7 +334,7 @@ function renderInventoryTab() {
         <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-semibold transition">${uiIcon(ic, 'w-3.5 h-3.5 shrink-0')}${lb}</button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1 overflow-x-auto">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}${tabBtn('analysis', 'Auswertung')}
+        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}
       </div>
       <div id="invBody">${body}</div>
     </div>`;
@@ -676,6 +675,12 @@ function invItemToShoppingList(key) {
 // =====================================================================
 let invRepGran = 'week';   // 'week' (12 Wochen) | 'month' (12 Monate)
 let invRepMode = 'value';  // 'value' (Euro) | 'qty' (kg/l)
+let invRepView = 'use';    // 'use' (Verbrauch) | 'stock' (Bestand) | 'flow' (Zu-/Abgänge)
+
+function invRepSetView(v) {
+  invRepView = ['use', 'stock', 'flow'].includes(v) ? v : 'use';
+  render();
+}
 
 function invRepSet(field, v) {
   if (field === 'gran') invRepGran = v === 'month' ? 'month' : 'week';
@@ -813,7 +818,6 @@ function invRenderReport() {
       <span class="min-w-0"><span class="block text-zinc-200 truncate">${invEsc(nameOf(k))}</span>${sub ? `<span class="block text-[10px] text-zinc-500">${sub}</span>` : ''}</span>
       <span class="font-semibold text-white shrink-0">${right}</span>
     </button>`;
-  const topCost = Object.entries(costByKey).sort((a, b) => b[1] - a[1]).slice(0, 6);
   const topWaste = Object.entries(wasteByKey).sort((a, b) => b[1] - a[1]).slice(0, 5);
   const card = (title, inner, hint = '') => `
     <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
@@ -827,35 +831,45 @@ function invRenderReport() {
   const estimated = items.filter(it => invIsEstimated(it)).length;
   const perLabel = gran === 'month' ? 'letzte 12 Monate' : 'letzte 12 Wochen';
 
-  return `
-    <div class="space-y-3">
-      <div class="grid grid-cols-2 gap-2">
-        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', 'Wochen')}${seg('gran', gran, 'month', 'Monate')}</div>
-        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', 'Wert €')}${seg('mode', mode, 'qty', 'Menge')}</div>
-      </div>
+  // ---- Eine Reporting-Seite, drei Ansichten: Verbrauch · Bestand · Zu-/Abgänge ----
+  const mr = typeof matRepSections === 'function' ? matRepSections(card) : null;
+  const view = ['use', 'stock', 'flow'].includes(invRepView) ? invRepView : 'use';
+  const viewBtn = (id, label, sub) => `<button type="button" onclick="invRepSetView('${id}')" class="flex-1 py-1.5 rounded-lg text-center transition ${view === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}"><span class="block text-[11px] font-semibold">${label}</span><span class="block text-[9px] ${view === id ? 'text-zinc-800' : 'text-zinc-500'}">${sub}</span></button>`;
+  const unvaluedNote = (unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : '';
 
-      ${card('Zugänge vs. Abgänge', `
+  const cardFlow = card('Zugänge vs. Abgänge', `
         <div class="flex gap-0.5">${bars}</div>
         <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400"><span><span class="text-sky-400">■</span> Zugang ${invRepFmt(tot.inn, mode)}</span><span><span class="text-emerald-400">■</span> Verbrauch ${invRepFmt(tot.out, mode)}</span><span><span class="text-rose-400">■</span> Verderb ${invRepFmt(tot.waste, mode)}</span></div>
-        <div class="text-[10px] text-zinc-500">Inventur-Korrekturen ${tot.adjust >= 0 ? '+' : '−'}${invRepFmt(tot.adjust, mode)}${mode === 'value' ? ` · Neubewertungen ${tot.revalue >= 0 ? '+' : '−'}${invRepFmt(tot.revalue, mode)}` : ''} · Verderbquote ${wasteRate} %`, perLabel)}
-
-      ${card(mode === 'qty' ? 'Bestandsmenge im Verlauf' : 'Lagerwert im Verlauf', `
+        <div class="text-[10px] text-zinc-500">Inventur-Korrekturen ${tot.adjust >= 0 ? '+' : '−'}${invRepFmt(tot.adjust, mode)}${mode === 'value' ? ` · Neubewertungen ${tot.revalue >= 0 ? '+' : '−'}${invRepFmt(tot.revalue, mode)}` : ''} · Verderbquote ${wasteRate} %`, perLabel);
+  const cardWaste = card('Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : '<p class="text-[11px] text-zinc-500">Kein Verderb im Zeitraum.</p>', perLabel);
+  const cardLevel = card(mode === 'qty' ? 'Bestandsmenge im Verlauf' : 'Lagerwert im Verlauf', `
         ${levelSvg}
         <div class="text-[11px] text-zinc-400">Aktuell <b class="text-white">${invRepFmt(nowTotal, mode)}</b> · Spanne ${invRepFmt(lo, mode)} – ${invRepFmt(hi, mode)}</div>
-        <div class="text-[10px] text-zinc-500">Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.</div>`, perLabel)}
-
-      ${card('Kritische Bestände', critical.length ? `
+        <div class="text-[10px] text-zinc-500">Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.</div>`, perLabel);
+  const cardCritical = card('Kritische Bestände', critical.length ? `
         ${critical.slice(0, 8).map(c => linkRow(c.it.foodId, invFmtGrams(c.it.currentGrams, c.it.unit), c.why)).join('')}
         <button type="button" onclick="invLowStockToShoppingList()" class="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-[11px] transition">${uiIcon('cart', 'w-3.5 h-3.5')}Nachkauf auf die Einkaufsliste</button>`
-        : '<p class="text-[11px] text-zinc-500">Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.</p>')}
+        : '<p class="text-[11px] text-zinc-500">Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.</p>');
+  const cardIdle = card('Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : 'nie verbraucht')).join('') : '<p class="text-[11px] text-zinc-500">Kein gebundenes Kapital ohne Verbrauch.</p>', 'seit 30 Tagen unbewegt');
 
-      ${card('Top-Kostentreiber', topCost.length ? topCost.map(([k, v]) => linkRow(k, invEur(v))).join('') : '<p class="text-[11px] text-zinc-500">Im Zeitraum noch kein bewerteter Verbrauch.</p>', perLabel)}
+  let body;
+  if (view === 'use') {
+    body = mr ? `${mr.period}${mr.daily}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : '<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>';
+  } else if (view === 'stock') {
+    body = `${mr ? mr.stock : ''}${cardCritical}${cardIdle}${cardLevel}${unvaluedNote}`;
+  } else {
+    body = `<div class="grid grid-cols-2 gap-2">
+        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', 'Wochen')}${seg('gran', gran, 'month', 'Monate')}</div>
+        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', 'Wert €')}${seg('mode', mode, 'qty', 'Menge')}</div>
+      </div>${cardFlow}${cardWaste}`;
+  }
 
-      ${card('Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : '<p class="text-[11px] text-zinc-500">Kein Verderb im Zeitraum.</p>', perLabel)}
-
-      ${card('Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : 'nie verbraucht')).join('') : '<p class="text-[11px] text-zinc-500">Kein gebundenes Kapital ohne Verbrauch.</p>', 'seit 30 Tagen unbewegt')}
-
-      ${(unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : ''}
+  return `
+    <div class="space-y-3">
+      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+        ${viewBtn('use', 'Verbrauch', 'Tag · Zutaten')}${viewBtn('stock', 'Bestand', 'Wert · Warnungen')}${viewBtn('flow', 'Zu-/Abgänge', 'Verlauf · Verderb')}
+      </div>
+      ${body}
     </div>`;
 }
 
