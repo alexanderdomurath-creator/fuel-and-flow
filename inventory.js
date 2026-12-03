@@ -8,7 +8,7 @@
 //   state.purchases                 : [{ id, date, store, totalAmount, foodAmount, items:[...], createdAt }]
 //   state.inventory                 : { [foodId]: { foodId, name, unit, currentGrams, avgPricePer100g,
 //                                                   totalValue, minThresholdGrams, lastUpdated } }
-//   state.receiptAliases            : { [normalizedBonText]: { foodId, packSizeGrams } }
+//   state.receiptAliases            : { [normalizedBonText]: { foodId, packSizeGrams, consType: 'STOCK'|'DIRECT_FOOD' } }
 //   log.entries[].inv               : [{ k, g, v, sv }]  Verbrauchsbuchung je Tages-Eintrag
 //        k = foodId, g = vom Bestand abgezogene Menge, v = Verbrauchswert (€), sv = vom Lagerwert abgezogen (€)
 // =====================================================================
@@ -1698,6 +1698,8 @@ function invBuildDraft(data) {
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
     if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
     let consumptionType = invConsType(raw);
+    // zuletzt gewählte Verbrauchsart für diesen Bon-Text hat Vorrang vor der KI-Einschätzung (nicht bei Nicht-Lebensmittel)
+    if (alias && (alias.consType === 'STOCK' || alias.consType === 'DIRECT_FOOD') && consumptionType !== 'NON_FOOD') consumptionType = alias.consType;
     let accountTag = '';
     let taxRate = null;
     if (typeof saEnabled === 'function' && saEnabled()) {
@@ -1978,9 +1980,16 @@ function invSaveDraft(force = false) {
       docCats[key] = it.category;
       if (it.accountTag) docTags[key] = it.accountTag;
       const aliasKey = invNormalizeText(it.rawName);
-      if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0 };
+      if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0, consType: 'STOCK' };
       bookedKey = key;
       booked++;
+    } else if (asDirect) {
+      // Verbrauchsart merken: beim nächsten Scan wird dieser Bon-Text wieder als Direktverzehr vorbelegt (vorhandene Lager-Zuordnung bleibt erhalten)
+      const aliasKey = invNormalizeText(it.rawName);
+      if (aliasKey) {
+        const prevAlias = state.receiptAliases[aliasKey] || {};
+        state.receiptAliases[aliasKey] = { foodId: prevAlias.foodId || '', packSizeGrams: Number(it.packSizeGrams) || Number(prevAlias.packSizeGrams) || 0, consType: 'DIRECT_FOOD' };
+      }
     }
     items.push({
       rawName: it.rawName,
