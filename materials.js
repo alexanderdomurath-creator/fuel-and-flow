@@ -123,6 +123,97 @@ function matUpgradeIds(st = state) {
   return true;
 }
 
+// ---------- Namen: eindeutig je Rohware ----------
+// Der normalisierte Name (Slug) ist die Identität einer Rohware; zwei Rohwaren mit gleichem Namen darf es nicht geben.
+// Verschiedene Marken sind erlaubt, dann muss der Name die Marke enthalten ("Haferflocken Kölln", "Haferflocken ja!").
+const matSlugCache = new Map();
+function matSlug(name) {
+  const k = String(name || '');
+  let v = matSlugCache.get(k);
+  if (v === undefined) { v = invSlug(k); if (matSlugCache.size > 5000) matSlugCache.clear(); matSlugCache.set(k, v); }
+  return v;
+}
+
+// Ist der Name (als Rohware) noch frei? exceptId: das Material selbst ausnehmen
+function matNameClash(name, exceptId = null) {
+  const slug = matSlug(name);
+  return (state.materials || []).find(x => x.id !== exceptId && x.materialType === 'RAW' && (matSlug(x.name) === slug || (x.aliases || []).includes(slug))) || null;
+}
+
+function matUniqueName(...candidates) {
+  for (const c of candidates) if (!matNameClash(c)) return c;
+  return `${candidates[candidates.length - 1]} ${Date.now().toString(36).slice(-3)}`;
+}
+
+// Benennt um. Der alte Name bleibt als Alias erhalten, damit Loggen, Rezepte und Bon-Namen weiter auf denselben Stammsatz zeigen.
+// Rückgabe: Fehlertext oder null.
+function matRename(m, newName) {
+  const clean = String(newName || '').trim();
+  if (!clean) return 'Bitte einen Namen eingeben.';
+  if (clean === m.name) return null;
+  const clash = matNameClash(clean, m.id);
+  if (clash) return `Den Namen gibt es schon: „${clash.name}“. Bitte die Marke oder Sorte ergänzen.`;
+  if (!m.invKey) { const it = matInvItem(m); if (it) m.invKey = it.foodId; } // Lagerverknüpfung vor dem Umbenennen sichern
+  const slug = matSlug(clean);
+  m.aliases = [...new Set([...(m.aliases || []), matSlug(m.name)])].filter(a => a !== slug);
+  m.name = clean;
+  m.updatedAt = new Date().toISOString();
+  return null;
+}
+
+let matLastMergeCount = 0;
+// Bereinigt Rohwaren mit identischem Namen (entstanden z. B. durch frühere nach EAN benannte Schlüssel oder zwei Geräte):
+//  - höchstens eine EAN im Spiel → zusammenführen (EAN, Lagerverknüpfung, Nährwerte, Aliase wandern zum behaltenen Satz)
+//  - zwei verschiedene EANs → verschiedene Produkte: der zweite bekommt „(…1234)“ im Namen
+// Deterministisch (behalten wird der Satz, dessen key dem Namens-Slug entspricht, sonst die kleinste ID) – beide Geräte kommen zum selben Ergebnis.
+function matDedupeNames(st = state) {
+  matEnsureState(st);
+  const groups = new Map();
+  st.materials.forEach(m => {
+    if (!m || m.materialType !== 'RAW') return;
+    const s = matSlug(m.name);
+    if (!groups.has(s)) groups.set(s, []);
+    groups.get(s).push(m);
+  });
+  const nowIso = new Date().toISOString();
+  const map = {};
+  let merged = 0, renamed = 0;
+  groups.forEach((list, s) => {
+    if (list.length < 2) return;
+    list.sort((a, b) => ((b.key === s) - (a.key === s)) || String(a.id).localeCompare(String(b.id)));
+    const keep = list[0];
+    list.slice(1).forEach(o => {
+      if (o.barcode && keep.barcode && o.barcode !== keep.barcode) {
+        o.name = `${o.name} (…${o.barcode.slice(-4)})`;
+        o.updatedAt = nowIso; renamed++;
+        return;
+      }
+      if (!keep.barcode && o.barcode) keep.barcode = o.barcode;
+      if (!keep.invKey && o.invKey) keep.invKey = o.invKey;
+      if (!matHasMacros(keep) && matHasMacros(o)) keep.macrosPerYield = o.macrosPerYield;
+      keep.aliases = [...new Set([...(keep.aliases || []), ...(o.aliases || [])])].filter(a => a !== s);
+      keep.updatedAt = nowIso;
+      map[o.id] = keep.id;
+      merged++;
+    });
+  });
+  if (merged) {
+    st.materials = st.materials.filter(m => !map[m.id]);
+    st.bomItems = st.bomItems.map(b => ({ ...b, componentMaterialId: map[b.componentMaterialId] || b.componentMaterialId, parentMaterialId: map[b.parentMaterialId] || b.parentMaterialId }));
+    st._deletedIds = (st._deletedIds && typeof st._deletedIds === 'object') ? st._deletedIds : {};
+    Object.keys(map).forEach(id => { st._deletedIds[id] = new Date().toISOString(); });
+  }
+  matLastMergeCount += merged;
+  return merged + renamed;
+}
+
+// ID-Umstellung + Dubletten-Bereinigung (Start, Migration, saveState, nach Cloud-Merge)
+function matNormalizeMaterials(st = state) {
+  const a = matUpgradeIds(st);
+  const b = matDedupeNames(st);
+  return a || b > 0;
+}
+
 function matById(id) {
   matEnsureState();
   return state.materials.find(m => m.id === id) || null;
@@ -171,14 +262,25 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return null;
   matEnsureState();
-  const slug = invSlug(cleanName);
+  const slug = matSlug(cleanName);
   const ean = barcode ? String(barcode).trim() : '';
-  let m = (ean && state.materials.find(x => x.barcode === ean))
-    || state.materials.find(x => x.materialType === 'RAW' && x.key === slug)
-    || (ean ? state.materials.find(x => x.materialType === 'RAW' && x.key === ean) : null);
+  const raw = state.materials.filter(x => x.materialType === 'RAW');
+  // Reihenfolge: Barcode → Name (normalisiert) → Alias (früherer Name) → alte, nach EAN benannte Schlüssel
+  let m = (ean && raw.find(x => x.barcode === ean))
+    || raw.find(x => matSlug(x.name) === slug)
+    || raw.find(x => (x.aliases || []).includes(slug))
+    || (ean ? raw.find(x => x.key === ean) : null);
+  // Gleicher Name, aber andere EAN → anderes Produkt (z. B. andere Marke ohne Markenname): Name eindeutig machen, nicht zusammenlegen
+  let createName = cleanName;
+  if (m && ean && m.barcode && m.barcode !== ean) {
+    createName = matUniqueName(`${cleanName} (…${ean.slice(-4)})`, `${cleanName} (EAN ${ean})`);
+    m = null;
+    if (typeof showToast === 'function') showToast(`„${cleanName}“ gibt es schon mit anderer EAN – angelegt als „${createName}“. Bitte im Verzeichnis umbenennen (z. B. Marke ergänzen).`);
+  }
   if (!m) {
+    const key = matSlug(createName);
     m = matCreate({
-      id: matUuid('material:' + (ean || slug)), key: ean || slug, name: cleanName, materialType: 'RAW',
+      id: matUuid('material:' + key), key, name: createName, materialType: 'RAW',
       baseUnit: unit === 'ml' ? 'ml' : 'g', yieldQuantity: 100,
       macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
     });
@@ -308,7 +410,7 @@ async function matMigrateIfNeeded() {
       return;
     }
     matEnsureState();
-    matUpgradeIds(state);
+    matNormalizeMaterials(state);
     const before = state.materials.length;
     Object.values(state.inventory || {}).forEach(matFromInventoryItem);
     (state.snacks || []).forEach(s => resolveOrCreateMaterial({
@@ -398,7 +500,7 @@ function matFlatten(id, qty, trail = [], out = []) {
 // Leitet RECIPE-Stammsätze und Stücklisten aus state.recipes ab. Ändert nur, was abweicht (kein Updated-Churn).
 function matSyncRecipes() {
   matEnsureState();
-  matUpgradeIds(state);
+  matNormalizeMaterials(state);
   const live = new Set();
   const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
   (state.recipes || []).forEach(rec => {
@@ -453,8 +555,10 @@ function matSyncRecipes() {
 function matSyncRecipesAndSave() {
   matEnsureState();
   const before = JSON.stringify([state.materials, state.bomItems]);
+  matLastMergeCount = 0;
   matSyncRecipes();
   if (JSON.stringify([state.materials, state.bomItems]) !== before) saveState();
+  if (matLastMergeCount > 0 && typeof showToast === 'function') showToast(`📦 ${matLastMergeCount} doppelte Stammsätze zusammengeführt`);
 }
 
 // Diagnose: Abweichung zwischen Stücklisten-Berechnung und den im Rezept gespeicherten Nährwerten
@@ -475,7 +579,7 @@ let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode
 function matInvItem(m) {
   if (m.materialType === 'RECIPE') return null;
   const inv = state.inventory || {};
-  return (m.invKey && inv[m.invKey]) || inv[invSlug(m.name)] || null;
+  return (m.invKey && inv[m.invKey]) || inv[matSlug(m.name)] || null;
 }
 
 function matDirRows() {
@@ -513,7 +617,7 @@ function matDirRowsHtml() {
     }
     const open = isRec ? `onclick="openRecipeDetail('${invEsc(m.recipeId || '')}','inventory')"` : (it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '');
     const eanBtn = m.materialType === 'RAW'
-      ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="EAN pflegen" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? 'EAN ✎' : '+ EAN'}</button>`
+      ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? '✎ Bearb.' : '+ EAN'}</button>`
       : '';
     return `
       <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
@@ -594,13 +698,19 @@ function matEanOpen(id) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">EAN pflegen</h3>
-          <p class="text-[11px] text-zinc-400 truncate">${invEsc(m.name)}</p>
+          <h3 class="text-base font-semibold text-white">Stammsatz bearbeiten</h3>
+          <p class="text-[11px] text-zinc-400">Name eindeutig halten – bei mehreren Marken die Marke im Namen führen.</p>
         </div>
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="EAN / Barcode (8, 12, 13 oder 14 Ziffern)"
-        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      <label class="block text-[11px] text-zinc-400">Name
+        <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="z. B. Haferflocken Kölln"
+          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      </label>
+      <label class="block text-[11px] text-zinc-400">EAN / Barcode
+      <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
+        class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      </label>
       <div id="matEanStatus" class="text-[11px] text-zinc-500 min-h-[1rem]"></div>
       <div id="matEanVideoBox" class="hidden rounded-2xl overflow-hidden border border-border bg-black">
         <video id="matEanVideo" class="w-full max-h-56 object-cover" playsinline muted></video>
@@ -653,19 +763,23 @@ function matEanSave(id) {
   const m = matById(id);
   if (!m) return;
   const code = String((document.getElementById('matEanInput') || {}).value || '').replace(/\D/g, '');
+  const nameVal = String((document.getElementById('matNameInput') || {}).value || '');
   const status = document.getElementById('matEanStatus');
   const say = msg => { if (status) { status.textContent = msg; status.className = 'text-[11px] text-rose-300 min-h-[1rem]'; } };
-  if (!code) { say('Bitte eine EAN eingeben oder „Entfernen“ wählen.'); return; }
-  if (!matEanValid(code)) { say('Ungültige EAN (Länge oder Prüfziffer stimmt nicht) – bitte prüfen.'); return; }
-  const other = state.materials.find(x => x.id !== m.id && x.barcode === code);
-  if (other) { say(`Diese EAN gehört schon zu „${other.name}“.`); return; }
+  if (!code && m.barcode) { say('Bitte eine EAN eingeben oder „Entfernen“ wählen.'); return; }
+  if (code) {
+    if (!matEanValid(code)) { say('Ungültige EAN (Länge oder Prüfziffer stimmt nicht) – bitte prüfen.'); return; }
+    const other = state.materials.find(x => x.id !== m.id && x.barcode === code);
+    if (other) { say(`Diese EAN gehört schon zu „${other.name}“.`); return; }
+  }
+  const nameErr = matRename(m, nameVal);
+  if (nameErr) { say(nameErr); return; }
   matEanStop();
-  m.barcode = code;
-  m.updatedAt = new Date().toISOString();
+  if (code && code !== m.barcode) { m.barcode = code; m.updatedAt = new Date().toISOString(); }
   saveState();
   closeModal();
   render();
-  if (typeof showToast === 'function') showToast(`✓ EAN für „${m.name}“ gespeichert`);
+  if (typeof showToast === 'function') showToast(`✓ „${m.name}“ gespeichert`);
 }
 
 function matEanRemove(id) {

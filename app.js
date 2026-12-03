@@ -1731,7 +1731,7 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.materials = [...matMap.values()].filter(m => !isDeleted(m.id));
   merged.bomItems = mergeByKey(primary.bomItems, secondary.bomItems, b => b.id).filter(b => !isDeleted(b.id));
   merged.schemaVersion = Math.max(Number(primary.schemaVersion) || 1, Number(secondary.schemaVersion) || 1);
-  if (typeof matUpgradeIds === 'function') { try { matUpgradeIds(merged); } catch (e) { console.warn('Materialstamm: ID-Umstellung nach Merge fehlgeschlagen', e); } }
+  if (typeof matNormalizeMaterials === 'function') { try { matNormalizeMaterials(merged); } catch (e) { console.warn('Materialstamm: Bereinigung nach Merge fehlgeschlagen', e); } }
   restoreMissingPhotoData(merged, loc, rem);
   merged._updatedAt = nextMonotonicIsoTs();
   return normalizeLoadedState(merged);
