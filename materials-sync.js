@@ -60,19 +60,24 @@ create table if not exists public.material_document_items (
   foreign key (sync_key, material_id) references public.materials (sync_key, id));
 create index if not exists material_document_items_mat_idx on public.material_document_items (sync_key, material_id);
 
+grant select, insert, update, delete on public.materials, public.bom_items, public.material_documents, public.material_document_items to anon, authenticated;
 alter table public.materials enable row level security;
 alter table public.bom_items enable row level security;
 alter table public.material_documents enable row level security;
 alter table public.material_document_items enable row level security;
+drop policy if exists mat_sync on public.materials;
 create policy mat_sync on public.materials
   using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
   with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+drop policy if exists bom_sync on public.bom_items;
 create policy bom_sync on public.bom_items
   using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
   with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+drop policy if exists mdoc_sync on public.material_documents;
 create policy mdoc_sync on public.material_documents
   using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
   with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+drop policy if exists mdi_sync on public.material_document_items;
 create policy mdi_sync on public.material_document_items
   using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
   with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
