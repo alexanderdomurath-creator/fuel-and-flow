@@ -205,9 +205,7 @@ function invGetOrCreateItem(key, name, unit) {
 function invEnsureDirectItem({ name, key, unit, grams, kcal, p, c, f, est = false } = {}) {
   invEnsureState();
   const k = key || invSlug(name);
-  const isNew = !state.inventory[k];
   const it = invGetOrCreateItem(k, name, unit);
-  if (isNew) it.direct = true;
   const g = Number(grams) || 0;
   if ((!it.nutr || (est && it.nutr.est)) && g > 0 && Number(kcal) > 0) {
     const per = v => invRound(((Number(v) || 0) / g) * 100, 1);
@@ -833,7 +831,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     if (grams <= 0) return;
     const it = (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId)) || invFindMatch(src.name);
     if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return; }
-    if (it.direct && !(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
+    if (!(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
   const postRes = invPostDoc({
@@ -2233,13 +2231,13 @@ function invStockRowsHtml() {
   const q = invNormalizeText(invStockFilter);
   const list = Object.values(state.inventory)
     .filter(it => !q || invNormalizeText(it.name).includes(q))
-    .filter(it => !invStockLowOnly || (!(it.direct && !(Number(it.currentGrams) > 0)) && (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
+    .filter(it => !invStockLowOnly || ((Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
   if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
-    const isDirect = !!it.direct && !(Number(it.currentGrams) > 0);
-    const low = !isDirect && (min > 0 ? it.currentGrams <= min : it.currentGrams <= 0);
+    const noStock = !(Number(it.currentGrams) > 0);
+    const low = (min > 0 ? it.currentGrams <= min : it.currentGrams <= 0);
     const key = invEsc(it.foodId);
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
     const val = Number(it.totalValue) > 0 ? invEur(it.totalValue) : '<span class="text-zinc-600">unbewertet</span>';
@@ -2248,7 +2246,7 @@ function invStockRowsHtml() {
         <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
         <span class="min-w-0 flex-1">
           <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[10px] text-zinc-500">${isDirect ? 'Kein Lagerbestand' :`${invFmtStock(it)} · ${val}`}</span>
+          <span class="block text-[10px] text-zinc-500">${noStock ? 'Kein Lagerbestand' : `${invFmtStock(it)} · ${val}`}</span>
           ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
         <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>

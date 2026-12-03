@@ -423,8 +423,8 @@ function invRenderItemPage() {
   const u = it.unit === 'ml' ? 'ml' : 'g';
   const kgUnit = u === 'ml' ? 'l' : 'kg';
   const moves = invMovementsFor(it.foodId);
-  const isDirect = !!it.direct && !(Number(it.currentGrams) > 0);
-  const low = !isDirect && (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
+  const noStock = !(Number(it.currentGrams) > 0);
+  const low = (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
   const est = invIsEstimated(it);
   const key = invEsc(it.foodId);
 
@@ -520,11 +520,11 @@ function invRenderItemPage() {
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-base font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${isDirect ? 'Direktverzehr · wird nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
+          <div class="text-[11px] text-zinc-500 mt-0.5">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
-        ${isDirect ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-400">Kein Lagerbestand</span>' : ''}
+        ${noStock ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-400">Kein Lagerbestand</span>' : ''}
         ${low ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">niedriger Bestand</span>' : ''}
         ${est ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
         ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
