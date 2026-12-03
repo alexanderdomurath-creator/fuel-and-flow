@@ -35,6 +35,7 @@
 - State-Felder (in `normalizeInventoryState` initialisiert, Sync-Merge in `mergeCloudStates`): `sportAssets[]`, `sportDocuments[]` (`GI_ASSET_USAGE` / `REVERSAL`), `purchases[].header` + `.splits` (Finanz-Export).
 - `currentUnits` eines Assets ist abgeleitet: `initialUnits` + Σ `units` aller Belege (wird nach Merge neu berechnet).
 - Bon-Scanner (`inventory.js`) vergibt je Position `accountTag` (FOOD_STOCK, SUPPLEMENT_STOCK, SPORT_GEAR, SPORT_EVENT, MEDICAL_DIAGNOSTIC, OTHER); `SPORT_GEAR` legt Assets an.
+- Bon-Position „Für Dritte / eingeladen“: nur bei `DIRECT_FOOD` ohne Verknüpfung, Feld `guestPct` (0–100). Nur der eigene Anteil geht ins Daily Log und in den Verbrauchsbeleg; `splitTotals.guestAmount` hält den Dritten-Anteil, `foodAmount` enthält ihn nicht.
 - Workouts: `saSyncWorkout(w)` bucht Distanz/Session auf das primäre aktive Asset (idempotent); `saReverseWorkout(id)` beim Löschen.
 - Supplements: `inventory[key].sportDose` {grams, trigger workout|creatine}; Auto-Verbrauch als `GI_CONSUMPTION` (Referenz `supw_<workoutId>` / `supr_<datum>`), Storno beim Löschen/Abwählen.
 - Import-Belege: `sportDocuments` mit `docType: 'IMPORT_BATCH'` (`importBatchId`, `raw_hash`, `kind` workout|weight). Stornierte Batches werden per Tombstone (`markDeletedId(importBatchId)`) im Sync-Merge herausgefiltert (Workouts/weightHistory tragen `importBatchId`).

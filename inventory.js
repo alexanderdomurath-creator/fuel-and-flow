@@ -1241,6 +1241,7 @@ function invOpenGuideModal() {
       ${sec('🍽️', 'Außer Haus (Kosten offen oder privat)', 'Vor dem Loggen oben im Tag <b>🍽️ Auswärts</b> einschalten (6 Stunden) oder am Eintrag den 🍽️-Button tippen und „Außer Haus“ wählen. Kein Lagerabgang, Beleg „unbewertet“. Du verlierst nichts: Kalorien sind erfasst, der Preis kann später folgen.')}
       ${sec('🧾', 'Bon später zuordnen', '<b>Bon scannen</b>, Position als „Direkt“ lassen und im Feld „Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen“ den Eintrag wählen (wird bei ähnlichem Namen vorgewählt). Der Bon ersetzt den unbewerteten Beleg, es entsteht kein zweiter Log-Eintrag. Ohne Foto: <b>Beleg nachbuchen / ändern</b> → „Mit Preis“ und je Eintrag den Preis eintragen.')}
       ${sec('🏢', 'Firma zahlt', 'Vor dem Loggen <b>🏢 Firma zahlt</b> einschalten (6 Stunden) oder am Eintrag „Firma zahlt“ wählen. Kein Lagerabgang, Beleg mit ausdrücklich 0 €, kein Bon nötig. Der Unterschied zu „Außer Haus“: Die Kosten sind hier endgültig null und werden nie nachbewertet.')}
+      ${sec('🤝', 'Jemand eingeladen / geteilt', '<b>Bon scannen</b>, bei den Positionen der anderen Person (Position auf „Direkt“) <b>Für Dritte / eingeladen</b> ankreuzen. Anteil 100 % = alles der andere, 50 % = geteilt. Nur dein Anteil geht ins Daily Log (Kalorien/Makros) und wird als Verbrauch bewertet; der Rest erscheint als „Dritte“ im Bon-Split. Der Bon bleibt in voller Höhe gespeichert.')}
       ${sec('📷', 'Barcode-Snack', 'Per Scan loggen. Der Eintrag erscheint unter „Offene Snacks“, bis ein Bon ihn bewertet. Dort kannst du ihn auch direkt als „Firma zahlt“ buchen oder „ohne Beleg“ abschließen.')}
       ${sec('🛠️', 'Falsch gebucht? Korrigieren', 'Am Eintrag den 🍽️/🏢-Button tippen und den richtigen Typ wählen. Der alte Beleg wird storniert und ersetzt. Für ältere Tage: „Erfassen“ → <b>Beleg nachbuchen / ändern</b>. Findet die App danach einen übrig gebliebenen wertlosen Beleg zum selben Artikel, fragt sie, ob er mitstorniert werden soll. Einträge, die an einem echten Bon mit Preis hängen, sind gesperrt (Einkauf im Archiv löschen, um sie freizugeben).')}
     </div>`);
@@ -1519,24 +1520,36 @@ function invIsEatOutStore(store) {
 
 // Split-Summen: stockFood + directFood + nonFood === totalAmount (Rest/Rundung/nicht erkannte Zeilen landen in nonFood)
 function invSplitTotals(items, totalAmount) {
-  let stock = 0, direct = 0, non = 0;
+  let stock = 0, direct = 0, non = 0, guest = 0;
   (items || []).forEach(it => {
     const v = Number(it.totalPrice) || 0;
     if (it.consumptionType === 'STOCK') stock += v;
-    else if (it.consumptionType === 'DIRECT_FOOD') direct += v;
+    else if (it.consumptionType === 'DIRECT_FOOD') {
+      const g = invGuestPct(it) / 100; // Anteil „Für Dritte / eingeladen“
+      guest += v * g;
+      direct += v * (1 - g);
+    }
     else non += v;
   });
-  stock = invRound(stock, 2); direct = invRound(direct, 2); non = invRound(non, 2);
+  stock = invRound(stock, 2); direct = invRound(direct, 2); non = invRound(non, 2); guest = invRound(guest, 2);
   let total = invRound(Number(totalAmount) || 0, 2);
   let adjustment = 0;
   if (total > 0) {
-    const nonFood = invRound(total - stock - direct, 2);
+    const nonFood = invRound(total - stock - direct - guest, 2);
     adjustment = invRound(nonFood - non, 2);
     non = nonFood;
   } else {
-    total = invRound(stock + direct + non, 2);
+    total = invRound(stock + direct + non + guest, 2);
   }
-  return { stockFood: stock, directFood: direct, nonFood: non, totalAmount: total, ...(Math.abs(adjustment) >= 0.005 ? { adjustment } : {}) };
+  return { stockFood: stock, directFood: direct, nonFood: non, ...(guest > 0 ? { guestAmount: guest } : {}), totalAmount: total, ...(Math.abs(adjustment) >= 0.005 ? { adjustment } : {}) };
+}
+
+// „Für Dritte / eingeladen“: Anteil (0–100 %) einer Direktverzehr-Position, den eine andere Person verzehrt hat.
+// Nur bei Direkt und ohne Verknüpfung mit einem bereits geloggten Eintrag wirksam.
+function invGuestPct(it) {
+  if (!it || it.consumptionType !== 'DIRECT_FOOD' || it.linkEntryId) return 0;
+  const n = Number(it.guestPct);
+  return Number.isFinite(n) ? Math.min(100, Math.max(0, n)) : 0;
 }
 
 // Split eines (ggf. älteren) archivierten Bons
@@ -1545,6 +1558,11 @@ function invPurchaseSplit(p) {
   const food = invRound(Number(p.foodAmount) || 0, 2);
   const total = invRound(Number(p.totalAmount) || 0, 2);
   return { stockFood: food, directFood: 0, nonFood: invRound(total - food, 2), totalAmount: total };
+}
+
+// Gäste-Anteil (Bewirtung) eines Bons in €, 0 bei älteren Bons
+function invPurchaseGuest(p) {
+  return invRound(Number(p && p.splitTotals && p.splitTotals.guestAmount) || 0, 2);
 }
 
 function invDisputeToggle(i) {
@@ -1787,7 +1805,15 @@ function invRenderReview() {
           ${invLinkSelectHtml(i, it)}
           ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
           <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
-          ${it.logToDaily && !it.linkEntryId ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
+          ${it.linkEntryId ? '' : `
+          <div class="flex items-center gap-2">
+            <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400"> Für Dritte / eingeladen</label>
+            ${it.guestPct > 0 ? `<label class="flex items-center gap-1 text-[10px] text-zinc-500">Anteil
+              <input type="text" inputmode="decimal" value="${Math.round(it.guestPct * 10) / 10}" onchange="invDraftSet(${i}, 'guestPct', this.value)"
+                class="w-14 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-sky-400" /> %</label>` : ''}
+          </div>
+          ${it.guestPct > 0 ? `<div class="text-[10px] text-sky-300">Dein Anteil: ${invEur((Number(it.totalPrice) || 0) * (1 - invGuestPct(it) / 100))} · Dritte: ${invEur((Number(it.totalPrice) || 0) * invGuestPct(it) / 100)}${it.logToDaily && invGuestPct(it) < 100 ? ` · ins Log: ${Math.round((Number(it.estKcal) || 0) * (1 - invGuestPct(it) / 100))} kcal` : ''}</div>` : ''}`}
+          ${it.logToDaily && !it.linkEntryId && invGuestPct(it) < 100 ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
             <label class="text-[10px] text-zinc-500">${l}
               <input type="text" inputmode="decimal" value="${Math.round((Number(it[f]) || 0) * 10) / 10}" onchange="invDraftSet(${i}, '${f}', this.value)"
                 class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-orange-400" />
@@ -1855,7 +1881,7 @@ function invUpdateDraftSum() {
   const sp = invDraftSplit();
   const itemsSum = invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0);
   const diff = Math.abs(itemsSum - invDraft.totalAmount);
-  el.innerHTML = `Lager: <b class="text-emerald-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
+  el.innerHTML = `Lager: <b class="text-emerald-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
 }
 
 function invDraftSet(i, field, value) {
@@ -1865,7 +1891,7 @@ function invDraftSet(i, field, value) {
     if (!INV_CONS_TYPES.includes(value)) return;
     const wasDirect = it.consumptionType === 'DIRECT_FOOD';
     it.consumptionType = value;
-    if (value !== 'DIRECT_FOOD') { it.linkEntryId = ''; it.linkAuto = undefined; }
+    if (value !== 'DIRECT_FOOD') { it.linkEntryId = ''; it.linkAuto = undefined; it.guestPct = 0; }
     it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     if (typeof saSyncTag === 'function') saSyncTag(it);
     invRenderReview();
@@ -1888,6 +1914,16 @@ function invDraftSet(i, field, value) {
   }
   if (field === 'logToDaily') {
     it.logToDaily = !!value;
+    invRenderReview();
+    return;
+  }
+  if (field === 'guestOn') {
+    it.guestPct = value ? 100 : 0;
+    invRenderReview();
+    return;
+  }
+  if (field === 'guestPct') {
+    it.guestPct = Math.min(100, Math.max(0, invNum(value, 0)));
     invRenderReview();
     return;
   }
@@ -1932,6 +1968,7 @@ function invSaveDraft(force = false) {
   const linkedEntries = [];
   let booked = 0;
   let revalued = 0;
+  let guestItems = 0;
   const purchasedKeys = invPurchasedKeys();
   const docCats = {};
   const docTags = {};
@@ -1942,6 +1979,8 @@ function invSaveDraft(force = false) {
     let bookedKey = '';
     let directKey = '';
     const linked = asDirect && it.linkEntryId ? invFindLinkableEntry(it.linkEntryId) : null;
+    const guestShare = linked ? 0 : invGuestPct(it) / 100; // „Für Dritte / eingeladen“
+    const ownShare = 1 - guestShare;
     if (linked) {
       // Barcode zuerst / Außer-Haus-Eintrag: vorhandenen Log-Eintrag und Stammsatz nutzen, nur Beleg verknüpfen (kein zweiter Log-Eintrag)
       const li = invEntryBookItems(linked)[0];
@@ -1958,14 +1997,18 @@ function invSaveDraft(force = false) {
         directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0 });
       }
       linkedEntries.push(linked);
-    } else if (asDirect) {
+    } else if (asDirect && ownShare > 0) {
       // Stammsatz anlegen (auch ohne Preis), damit der Artikel aus dem Log und dem Lager abrufbar ist
       directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat, est: true });
+      // nur der eigene Anteil wird als Verbrauch bewertet; der Dritten-Anteil steht im Split des Bons
       if (Number(it.totalPrice) > 0) {
-        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Number(it.totalPrice) || 0, kcal: Number(it.estKcal) || 0 });
+        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams * ownShare, totalValue: invRound((Number(it.totalPrice) || 0) * ownShare, 2), kcal: (Number(it.estKcal) || 0) * ownShare });
       }
     }
-    if (asDirect && it.logToDaily && !linked) logItems.push({ ...it, directKey });
+    if (asDirect && it.logToDaily && !linked && ownShare > 0) {
+      logItems.push({ ...it, directKey, estKcal: (Number(it.estKcal) || 0) * ownShare, estProtein: (Number(it.estProtein) || 0) * ownShare, estCarbs: (Number(it.estCarbs) || 0) * ownShare, estFat: (Number(it.estFat) || 0) * ownShare });
+    }
+    if (guestShare > 0) guestItems++;
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
       const prev = state.inventory[key];
@@ -1996,6 +2039,7 @@ function invSaveDraft(force = false) {
       consumptionType: it.consumptionType,
       isFood: asFood,
       ...(asDirect ? { logToDailyToday: !!it.logToDaily } : {}),
+      ...(guestShare > 0 ? { guestPct: invRound(guestShare * 100, 1) } : {}),
       quantity: it.quantity,
       unit: it.unit,
       packSizeGrams: it.packSizeGrams,
@@ -2080,7 +2124,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
+  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${guestItems ? ` · ${guestItems} für Dritte (${invEur(split.guestAmount || 0)})` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
 }
@@ -2360,8 +2404,8 @@ function invArchiveRowsHtml() {
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
-          ${(() => { const sp = invPurchaseSplit(p); return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid grid-cols-4 gap-1 text-center">
-            ${[['Lager', sp.stockFood, 'text-emerald-400'], ['Direkt', sp.directFood, 'text-orange-300'], ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']].map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
+          ${(() => { const sp = invPurchaseSplit(p); const cells = [['Lager', sp.stockFood, 'text-emerald-400'], ['Direkt', sp.directFood, 'text-orange-300'], ...(sp.guestAmount ? [['Dritte', sp.guestAmount, 'text-sky-300']] : []), ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
+            ${cells.map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
           <div class="mt-2 flex items-center justify-between gap-2">
