@@ -307,7 +307,13 @@ function sfTagFromItem(it) {
 // Ältere Bons ohne Header/Splits: aus den Positionen ableiten (Steuersatz unbekannt)
 function sfDerive(p) {
   const buckets = {};
-  (p.items || []).forEach(it => { const t = sfTagFromItem(it); buckets[t] = invRound((buckets[t] || 0) + (Number(it.totalPrice) || 0), 2); });
+  (p.items || []).forEach(it => {
+    const gross = Number(it.totalPrice) || 0;
+    const guest = typeof invGuestPct === 'function' ? invRound(gross * invGuestPct(it) / 100, 2) : 0; // Dritten-Anteil → eigene Kategorie
+    const t = sfTagFromItem(it);
+    buckets[t] = invRound((buckets[t] || 0) + gross - guest, 2);
+    if (guest) buckets.GUEST = invRound((buckets.GUEST || 0) + guest, 2);
+  });
   const sum = Object.values(buckets).reduce((s, v) => s + v, 0);
   const rest = invRound((Number(p.totalAmount) || 0) - sum, 2);
   if (Math.abs(rest) >= 0.005) buckets.OTHER = invRound((buckets.OTHER || 0) + rest, 2);

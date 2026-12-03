@@ -20,9 +20,11 @@ const SA_TAGS = {
   SPORT_GEAR: { label: 'Gear', cons: 'NON_FOOD', cls: 'bg-sky-400 text-zinc-950' },
   SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-violet-400 text-zinc-950' },
   MEDICAL_DIAGNOSTIC: { label: 'Medizin', cons: 'NON_FOOD', cls: 'bg-rose-400 text-zinc-950' },
-  OTHER: { label: 'Sonstiges', cons: 'NON_FOOD', cls: 'bg-zinc-500 text-white' }
+  OTHER: { label: 'Sonstiges', cons: 'NON_FOOD', cls: 'bg-zinc-500 text-white' },
+  // Nur im Split/Export: Dritten-Anteil („Für Dritte / eingeladen“), nicht als Chip wählbar
+  GUEST: { label: 'Dritte', cons: 'NON_FOOD', cls: 'bg-sky-300 text-zinc-950', derived: true }
 };
-const SA_TAG_IDS = Object.keys(SA_TAGS);
+const SA_TAG_IDS = Object.keys(SA_TAGS).filter(t => !SA_TAGS[t].derived);
 const SA_CATEGORIES = ['Running', 'Surf', 'Gym', 'Other'];
 const SA_DEFAULT_TARGET = { Running: 800, Surf: 150, Gym: 500, Other: 0 };
 
@@ -153,11 +155,14 @@ function saBuildReceiptMeta(d, items, purId) {
   items.forEach(it => {
     const gross = invRound(Number(it.totalPrice) || 0, 2);
     const rate = it.taxRate === undefined || it.taxRate === null || it.taxRate === '' ? null : Number(it.taxRate);
-    const tag = it.accountTag || 'OTHER';
-    const key = tag + '|' + (rate === null ? '' : rate);
-    const b = buckets.get(key) || { accountTag: tag, taxRate: rate, grossAmount: 0 };
-    b.grossAmount = invRound(b.grossAmount + gross, 2);
-    buckets.set(key, b);
+    const guest = typeof invGuestPct === 'function' ? invRound(gross * invGuestPct(it) / 100, 2) : 0; // Dritten-Anteil → eigene Kategorie
+    [[it.accountTag || 'OTHER', invRound(gross - guest, 2)], ['GUEST', guest]].forEach(([tag, amount]) => {
+      if (!amount) return;
+      const key = tag + '|' + (rate === null ? '' : rate);
+      const b = buckets.get(key) || { accountTag: tag, taxRate: rate, grossAmount: 0 };
+      b.grossAmount = invRound(b.grossAmount + amount, 2);
+      buckets.set(key, b);
+    });
     sum = invRound(sum + gross, 2);
   });
   const total = invRound(Number(d.totalAmount) || 0, 2) || sum;
