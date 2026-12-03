@@ -524,7 +524,7 @@ function invRenderItemPage() {
         </div>
       </div>
       <div class="flex flex-wrap gap-1.5 text-[10px]">
-        ${isDirect ? '<span class="px-2 py-0.5 rounded-full bg-orange-500/15 border border-orange-500/35 text-orange-300">Direktverzehr – kein Lagerbestand</span>' : ''}
+        ${isDirect ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-400">Kein Lagerbestand</span>' : ''}
         ${low ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">niedriger Bestand</span>' : ''}
         ${est ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
         ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}

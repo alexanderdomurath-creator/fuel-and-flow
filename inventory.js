@@ -2248,7 +2248,7 @@ function invStockRowsHtml() {
         <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
         <span class="min-w-0 flex-1">
           <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[10px] text-zinc-500">${isDirect ? '<span class="text-orange-300">Direktverzehr</span> · kein Lagerbestand' : `${invFmtStock(it)} · ${val}`}</span>
+          <span class="block text-[10px] text-zinc-500">${isDirect ? 'Kein Lagerbestand' :`${invFmtStock(it)} · ${val}`}</span>
           ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
         <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
