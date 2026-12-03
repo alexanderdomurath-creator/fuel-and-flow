@@ -319,6 +319,7 @@ function renderInventoryTab() {
   else if (invTab === 'waste') body = invRenderWasteList();
   else if (invTab === 'docs') body = invRenderDocs();
   else if (invTab === 'materials' && typeof matRenderDirectory === 'function') body = matRenderDirectory();
+  else if (invTab === 'analysis' && typeof matRenderReport === 'function') body = matRenderReport();
   else body = invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
@@ -334,7 +335,7 @@ function renderInventoryTab() {
         <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-semibold transition">${uiIcon(ic, 'w-3.5 h-3.5 shrink-0')}${lb}</button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1 overflow-x-auto">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}
+        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}${tabBtn('analysis', 'Auswertung')}
       </div>
       <div id="invBody">${body}</div>
     </div>`;
