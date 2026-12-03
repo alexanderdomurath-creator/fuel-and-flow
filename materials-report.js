@@ -108,9 +108,73 @@ function matRepLinkRow(r, right, sub) {
     : `<div class="${cls}">${inner}</div>`;
 }
 
+// Report 4: Rezeptkosten aus der Stückliste (aktueller Preis) und – falls vorgekocht – Vergleich mit den Kosten beim letzten Vorkochen.
+// Ein Rezept-Stammsatz ist das ganze Rezept (1×); „je 100 g“ rechnet über das Gesamtgewicht der aufgelösten Zutaten.
+function matRepRecipeCosts() {
+  if (typeof matById !== 'function') return [];
+  const prod = new Map(); // recipeId → letzter Vorkoch-Beleg (nicht storniert)
+  (state.materialDocuments || []).forEach(d => {
+    if (d.movementType !== 'PRODUCTION' || d.isReversed || !d.referenceId) return;
+    const cur = prod.get(d.referenceId);
+    if (!cur || String(d.postingDate || '') >= String(cur.postingDate || '')) prod.set(d.referenceId, d);
+  });
+  const rows = [];
+  (state.recipes || []).forEach(rec => {
+    const m = matRecipeMaterialOf(rec);
+    if (!m || !matBomOf(m.id).length) return;
+    let calc;
+    try { calc = matCalc(m.id); } catch (e) { rows.push({ name: rec.name, error: e.message }); return; }
+    const grams = matPortionGrams(m);
+    const k = grams > 0 ? 100 / grams : 0;
+    const row = {
+      id: rec.id, name: rec.name, grams, complete: !!calc.complete,
+      cost: calc.cost, kcal: calc.macros.kcal, protein: calc.macros.protein, carbs: calc.macros.carbs, fat: calc.macros.fat,
+      cost100: calc.cost * k, kcal100: calc.macros.kcal * k, protein100: calc.macros.protein * k,
+      proteinPerEur: calc.cost > 0 ? calc.macros.protein / calc.cost : null,
+      kcalPerEur: calc.cost > 0 ? calc.macros.kcal / calc.cost : null,
+      lastProd: null
+    };
+    const d = prod.get(rec.id);
+    if (d && grams > 0) {
+      const inflow = (d.items || []).find(l => Number(l.quantityGrams) > 0);
+      const made = inflow ? Number(inflow.quantityGrams) / grams : 0; // Anzahl Rezepte (1×)
+      const spent = (d.items || []).filter(l => Number(l.quantityGrams) < 0).reduce((s, l) => s + matRepLineCost(l), 0);
+      if (made > 0 && spent > 0) row.lastProd = { date: d.postingDate, cost: spent / made, diff: calc.cost > 0 ? calc.cost - spent / made : null };
+    }
+    rows.push(row);
+  });
+  return rows.sort((a, b) => (b.cost100 || 0) - (a.cost100 || 0));
+}
+
+// Report 5: Einkauf vs. Verbrauch je Artikel (Mengenbilanz). Verbrauch = Küche + Direktverzehr + Zutaten fürs Vorkochen;
+// Inventur = Korrekturbuchungen (ohne Anfangsbestand). Rezeptvorräte (rec-…) bleiben außen vor.
+function matRepPurchaseVsUse(sinceStr) {
+  const acc = new Map();
+  const get = l => {
+    const key = l.foodId || l.foodName || '?';
+    if (!acc.has(key)) acc.set(key, { key, name: l.foodName || key, unit: l.unit === 'ml' ? 'ml' : 'g', buy: 0, buyVal: 0, use: 0, useVal: 0, adj: 0, adjVal: 0 });
+    return acc.get(key);
+  };
+  const skip = l => String(l.foodId || '').startsWith(typeof MAT_RECIPE_STOCK_PREFIX === 'string' ? MAT_RECIPE_STOCK_PREFIX : 'rec-');
+  (state.materialDocuments || []).forEach(d => {
+    if (d.isReversed || d.movementType === 'REVERSAL' || d.opening || String(d.postingDate || '') < sinceStr) return;
+    (d.items || []).forEach(l => {
+      if (skip(l)) return;
+      const q = Number(l.quantityGrams) || 0;
+      if (d.movementType === 'GR_PURCHASE' && q > 0) { const r = get(l); r.buy += q; r.buyVal += Math.abs(Number(l.totalValue) || 0); }
+      else if ((d.movementType === 'GI_CONSUMPTION' || d.movementType === 'DIRECT_CONSUMPTION' || d.movementType === 'PRODUCTION') && q < 0) { const r = get(l); r.use += -q; r.useVal += matRepLineCost(l); }
+      else if (d.movementType === 'INV_ADJUSTMENT') { const r = get(l); r.adj += q; r.adjVal += Number(l.totalValue) || 0; }
+    });
+  });
+  const rows = [...acc.values()].map(r => ({ ...r, saldo: r.buy - r.use + r.adj })).filter(r => r.buy || r.use || r.adj);
+  const tot = rows.reduce((s, r) => ({ buyVal: s.buyVal + r.buyVal, useVal: s.useVal + r.useVal, adjVal: s.adjVal + r.adjVal }), { buyVal: 0, useVal: 0, adjVal: 0 });
+  rows.sort((a, b) => b.buyVal - a.buyVal || b.useVal - a.useVal);
+  return { rows, tot };
+}
+
 // Liefert die Karten als HTML-Teile; die Seite „Reporting“ (lager.js, invRenderReport) setzt sie zusammen.
 // card = Kartenhelfer der Seite (title, inner, hint), damit alle Karten gleich aussehen.
-function matRepSections(card) {
+function matRepSections(card, balanceSince, balanceLabel) {
   if (typeof matEnsureState === 'function') matEnsureState();
   const since = invDaysAgoStr(matRepDays - 1);
   const daily = matRepDaily(since);
@@ -152,10 +216,41 @@ function matRepSections(card) {
       + `<div class="text-[10px] text-zinc-500">${stock.rows.length > 25 ? `Top 25 von ${stock.rows.length} Artikeln. ` : ''}${stock.unvalued ? `${stock.unvalued} Artikel ohne Bewertung. ` : ''}Reichweite = Bestand ÷ Ø-Verbrauch der letzten 30 Tage.</div>`
     : '<p class="text-[11px] text-zinc-500">Kein Bestand vorhanden.</p>';
 
+  // 4. Rezeptkosten
+  const rcs = matRepRecipeCosts();
+  const recHtml = rcs.length
+    ? rcs.slice(0, 30).map(r => {
+      if (r.error) return `<div class="py-1.5 border-t border-zinc-800 text-[11px] text-rose-300">${invEsc(r.name)}: ${invEsc(r.error)}</div>`;
+      const lp = r.lastProd;
+      const cmp = lp && lp.diff !== null ? ` · vorgekocht ${lp.date.split('-').reverse().join('.')} ${invEur(lp.cost)} (${lp.diff >= 0 ? '+' : '−'}${invEur(Math.abs(lp.diff))} seitdem)` : '';
+      return `
+      <div class="py-1.5 border-t border-zinc-800 text-[11px]">
+        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="text-white font-semibold shrink-0">${invEur(r.cost)}${r.complete ? '' : ' *'}</span></div>
+        <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${cmp}</div>
+      </div>`;
+    }).join('') + `<div class="text-[10px] text-zinc-500">Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' * = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}</div>`
+    : '<p class="text-[11px] text-zinc-500">Noch keine Rezepte mit Stückliste.</p>';
+
+  // 5. Einkauf vs. Verbrauch
+  const pv = balanceSince ? matRepPurchaseVsUse(balanceSince) : { rows: [], tot: { buyVal: 0, useVal: 0, adjVal: 0 } };
+  const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '±');
+  const pvHtml = pv.rows.length
+    ? `<div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Einkauf</div><div class="text-xs font-bold text-sky-300">${invEur(pv.tot.buyVal)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch</div><div class="text-xs font-bold text-emerald-300">${invEur(pv.tot.useVal)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Inventur</div><div class="text-xs font-bold ${pv.tot.adjVal < 0 ? 'text-rose-300' : 'text-white'}">${pv.tot.adjVal < 0 ? '−' : pv.tot.adjVal > 0 ? '+' : ''}${invEur(Math.abs(pv.tot.adjVal))}</div></div>
+      </div>`
+      + pv.rows.slice(0, 20).map(r => matRepLinkRow(r, `${sgn(r.saldo)}${invFmtGrams(Math.abs(r.saldo), r.unit)}`,
+        `Einkauf ${invFmtGrams(r.buy, r.unit)} · Verbrauch ${invFmtGrams(r.use, r.unit)}${r.adj ? ` · Inventur ${r.adj > 0 ? '+' : '−'}${invFmtGrams(Math.abs(r.adj), r.unit)}` : ''}`)).join('')
+      + `<div class="text-[10px] text-zinc-500">${pv.rows.length > 20 ? `Top 20 von ${pv.rows.length} Artikeln nach Einkaufswert. ` : ''}Saldo = Einkauf − Verbrauch ± Inventur, also die Bestandsänderung im Zeitraum. Verbrauch enthält Zutaten fürs Vorkochen.</div>`
+    : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine Einkaufs- oder Verbrauchsbelege.</p>';
+
   return {
     period: `<div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>`,
     daily: card('Verbrauch je Tag', dailyHtml, perLabel),
     top: card('Top-Zutaten nach Kosten', topHtml, perLabel),
-    stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell')
+    stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell'),
+    recipes: card('Rezeptkosten', recHtml, 'aktueller Preis'),
+    balance: card('Einkauf vs. Verbrauch je Artikel', pvHtml, balanceLabel || '')
   };
 }

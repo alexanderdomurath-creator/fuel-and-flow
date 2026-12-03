@@ -675,10 +675,10 @@ function invItemToShoppingList(key) {
 // =====================================================================
 let invRepGran = 'week';   // 'week' (12 Wochen) | 'month' (12 Monate)
 let invRepMode = 'value';  // 'value' (Euro) | 'qty' (kg/l)
-let invRepView = 'use';    // 'use' (Verbrauch) | 'stock' (Bestand) | 'flow' (Zu-/Abgänge)
+let invRepView = 'use';    // 'use' (Verbrauch) | 'stock' (Bestand) | 'flow' (Zu-/Abgänge) | 'recipes' (Rezepte)
 
 function invRepSetView(v) {
-  invRepView = ['use', 'stock', 'flow'].includes(v) ? v : 'use';
+  invRepView = ['use', 'stock', 'flow', 'recipes'].includes(v) ? v : 'use';
   render();
 }
 
@@ -832,8 +832,8 @@ function invRenderReport() {
   const perLabel = gran === 'month' ? 'letzte 12 Monate' : 'letzte 12 Wochen';
 
   // ---- Eine Reporting-Seite, drei Ansichten: Verbrauch · Bestand · Zu-/Abgänge ----
-  const mr = typeof matRepSections === 'function' ? matRepSections(card) : null;
-  const view = ['use', 'stock', 'flow'].includes(invRepView) ? invRepView : 'use';
+  const mr = typeof matRepSections === 'function' ? matRepSections(card, periodStart, perLabel) : null;
+  const view = ['use', 'stock', 'flow', 'recipes'].includes(invRepView) ? invRepView : 'use';
   const viewBtn = (id, label, sub) => `<button type="button" onclick="invRepSetView('${id}')" class="flex-1 py-1.5 rounded-lg text-center transition ${view === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}"><span class="block text-[11px] font-semibold">${label}</span><span class="block text-[9px] ${view === id ? 'text-zinc-800' : 'text-zinc-500'}">${sub}</span></button>`;
   const unvaluedNote = (unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : '';
 
@@ -855,19 +855,21 @@ function invRenderReport() {
   let body;
   if (view === 'use') {
     body = mr ? `${mr.period}${mr.daily}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : '<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>';
+  } else if (view === 'recipes') {
+    body = mr ? mr.recipes : '';
   } else if (view === 'stock') {
     body = `${mr ? mr.stock : ''}${cardCritical}${cardIdle}${cardLevel}${unvaluedNote}`;
   } else {
     body = `<div class="grid grid-cols-2 gap-2">
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', 'Wochen')}${seg('gran', gran, 'month', 'Monate')}</div>
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', 'Wert €')}${seg('mode', mode, 'qty', 'Menge')}</div>
-      </div>${cardFlow}${cardWaste}`;
+      </div>${cardFlow}${mr ? mr.balance : ''}${cardWaste}`;
   }
 
   return `
     <div class="space-y-3">
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
-        ${viewBtn('use', 'Verbrauch', 'Tag · Zutaten')}${viewBtn('stock', 'Bestand', 'Wert · Warnungen')}${viewBtn('flow', 'Zu-/Abgänge', 'Verlauf · Verderb')}
+        ${viewBtn('use', 'Verbrauch', 'Tag · Zutaten')}${viewBtn('stock', 'Bestand', 'Wert · Warnungen')}${viewBtn('flow', 'Zu/Abgang', 'Verlauf · Saldo')}${viewBtn('recipes', 'Rezepte', 'Kosten')}
       </div>
       ${body}
     </div>`;
