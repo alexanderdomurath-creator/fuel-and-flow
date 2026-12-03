@@ -1769,6 +1769,11 @@ function invLinkSelectHtml(i, it) {
 function invRenderReview() {
   if (!invDraft) return;
   invAutoLinkDirect();
+  // Scrollposition merken: openModal baut das Fenster neu auf, sonst springt die Liste zurück zur ersten Position
+  const prevList = document.getElementById('invReviewList');
+  const prevBox = document.getElementById('modal-box');
+  const listTop = prevList ? prevList.scrollTop : 0;
+  const boxTop = prevList && prevBox ? prevBox.scrollTop : 0;
   const rows = invDraft.items.map((it, i) => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const type = it.consumptionType;
@@ -1806,12 +1811,16 @@ function invRenderReview() {
           ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
           <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
           ${it.linkEntryId ? '' : `
-          <div class="flex items-center gap-2">
-            <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400"> Für Dritte / eingeladen</label>
-            ${it.guestPct > 0 ? `<label class="flex items-center gap-1 text-[10px] text-zinc-500">Anteil
-              <input type="text" inputmode="decimal" value="${Math.round(it.guestPct * 10) / 10}" onchange="invDraftSet(${i}, 'guestPct', this.value)"
-                class="w-14 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-sky-400" /> %</label>` : ''}
-          </div>
+          <label class="flex items-center gap-3 min-h-[44px] px-3 rounded-xl border ${it.guestPct > 0 ? 'bg-sky-400/15 border-sky-400/50 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-300'} text-xs font-medium cursor-pointer select-none">
+            <input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400 w-5 h-5 shrink-0"> Für Dritte / eingeladen
+          </label>
+          ${it.guestPct > 0 ? `<div class="flex items-center gap-1.5">
+            <span class="text-[10px] text-zinc-500 mr-0.5">Anteil</span>
+            ${[25, 50, 75, 100].map(v => `<button type="button" onclick="invDraftSet(${i}, 'guestPct', ${v})" aria-pressed="${Math.round(it.guestPct) === v}"
+              class="flex-1 min-h-[40px] rounded-lg border text-xs font-semibold ${Math.round(it.guestPct) === v ? 'bg-sky-400 text-zinc-950 border-sky-400' : 'bg-zinc-950 text-zinc-300 border-zinc-800 hover:text-white'}">${v} %</button>`).join('')}
+            <input type="text" inputmode="decimal" value="${Math.round(it.guestPct * 10) / 10}" onchange="invDraftSet(${i}, 'guestPct', this.value)" aria-label="Anteil in Prozent"
+              class="w-16 min-h-[40px] px-2 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white text-center focus:outline-none focus:border-sky-400" />
+          </div>` : ''}
           ${it.guestPct > 0 ? `<div class="text-[10px] text-sky-300">Dein Anteil: ${invEur((Number(it.totalPrice) || 0) * (1 - invGuestPct(it) / 100))} · Dritte: ${invEur((Number(it.totalPrice) || 0) * invGuestPct(it) / 100)}${it.logToDaily && invGuestPct(it) < 100 ? ` · ins Log: ${Math.round((Number(it.estKcal) || 0) * (1 - invGuestPct(it) / 100))} kcal` : ''}</div>` : ''}`}
           ${it.logToDaily && !it.linkEntryId && invGuestPct(it) < 100 ? `<div class="grid grid-cols-4 gap-1.5">${[['estKcal', 'kcal'], ['estProtein', 'P (g)'], ['estCarbs', 'KH (g)'], ['estFat', 'F (g)']].map(([f, l]) => `
             <label class="text-[10px] text-zinc-500">${l}
@@ -1856,7 +1865,7 @@ function invRenderReview() {
             class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
         </label>
       </div>
-      <div class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
+      <div id="invReviewList" class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
       <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
       <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
         <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
@@ -1872,6 +1881,10 @@ function invRenderReview() {
       </button>
     </div>
   `);
+  const newList = document.getElementById('invReviewList');
+  const newBox = document.getElementById('modal-box');
+  if (newList) newList.scrollTop = listTop;
+  if (newBox && boxTop) newBox.scrollTop = boxTop;
   invUpdateDraftSum();
 }
 
