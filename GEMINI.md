@@ -43,7 +43,7 @@
 
 ## Modul: Materialstamm & Stücklisten (`materials.js`)
 - Immer aktiv (unabhängig von `inventoryEnabled`); verändert keinen Bestand. State-Felder (in `normalizeInventoryState` initialisiert, Merge in `mergeCloudStates`): `materials[]`, `bomItems[]`, `schemaVersion`.
-- `materials`: `materialType` `RAW` | `RECIPE`, Nährwerte/Preis je `yieldQuantity`. IDs deterministisch: `MAT-<barcode|slug>` (RAW), `MAT-R-<rec.id>` (RECIPE) – so ergeben zwei Geräte beim Merge dieselben Materialien.
+- `materials`: `materialType` `RAW` | `RECIPE`, Nährwerte/Preis je `yieldQuantity`. IDs sind echte UUIDs: Stammdaten UUIDv5 (`matUuid('material:<barcode|slug>')`, RECIPE `material:R-<rec.id>`, Schlüssel zusätzlich im Feld `key`/`recipeId`) – so ergeben zwei Geräte beim Merge dieselben Materialien und Postgres-Fremdschlüssel passen; Ereignisse (Belege) UUIDv4 (`matUuid4`). `matUpgradeIds` stellt alte `MAT-…`-IDs idempotent um (Start, Migration, nach Cloud-Merge).
 - `resolveOrCreateMaterial` ordnet nur per Barcode oder exaktem Namens-Slug zu (kein Fuzzy-Match), reichert fehlende Werte an und überschreibt nie. Aufgerufen aus `invHook`, `snackEnsureMasterItem`, `invSsSave`, `invLogDirectFromBarcode`.
 - Migration `matMigrateIfNeeded` (Start): Backup in IndexedDB `fuel_and_flow_backups` (Rückweg `matRestoreBackup(key)`), Flag `schemaVersion` zuletzt. Statuszeile im Food-Zahnrad.
 - Stücklisten: `matSyncRecipes()` (läuft in `saveState` und beim Start) leitet RECIPE-Stammsatz + `bomItems` aus `rec.items` ab. Nährwerte/Preis werden rekursiv mit `matCalc` berechnet (Zyklenschutz `matWouldCycle`, Auflösung bis RAW `matFlatten`).

@@ -10,10 +10,11 @@
 // Phase 1: Der Stamm wird ohne Zutun angelegt (auch bei deaktiviertem Inventar-Modul), verändert aber
 // KEINEN Bestand. Quelle der Wahrheit für Bestand/Ø-Preis bleibt bis Phase 3 state.inventory;
 // stockQuantity/movingAvgPrice am Material sind bis dahin nur eine Momentaufnahme der Migration.
-// IDs sind deterministisch (MAT-<barcode|slug>), damit zwei Geräte beim Merge dieselben Materialien ergeben.
+// IDs sind UUIDv5 aus einem stabilen Schlüssel (material:<barcode|slug>, material:R-<rec.id>), damit zwei Geräte beim Merge
+// dieselben Materialien ergeben; der Schlüssel steht zusätzlich im Feld key.
 // =====================================================================
 
-const MAT_SCHEMA_VERSION = 2;
+const MAT_SCHEMA_VERSION = 3; // 2 = Materialstamm, 3 = UUID-IDs
 const MAT_BACKUP_DB = 'fuel_and_flow_backups';
 const MAT_BACKUP_STORE = 'backups';
 
@@ -21,6 +22,105 @@ function matEnsureState(st = state) {
   if (!Array.isArray(st.materials)) st.materials = [];
   if (!Array.isArray(st.bomItems)) st.bomItems = [];
   return st;
+}
+
+// ---------- UUIDs ----------
+// Stammdaten (Material, Stücklistenposition): UUIDv5 aus einem stabilen Schlüssel → auf jedem Gerät identisch, damit zwei Geräte
+// beim Merge dasselbe Material ergeben und Postgres-Fremdschlüssel (später material_*-Tabellen) exakt passen.
+// Ereignisse (Belege): UUIDv4 (matUuid4), sie sind einmalig.
+const MAT_RECIPE_PREFIX = 'MAT-R-'; // nur noch zur Erkennung alter IDs
+const MAT_UUID_NS = '7b1f3c52-8d4e-4a6b-9c0d-2e5f1a8b3c47';
+
+function matSha1(bytes) {
+  const h = [0x67452301, 0xEFCDAB89, 0x98BADCFE, 0x10325476, 0xC3D2E1F0];
+  const ml = bytes.length;
+  const padLen = ((ml + 9 + 63) >> 6) << 6;
+  const buf = new Uint8Array(padLen);
+  buf.set(bytes);
+  buf[ml] = 0x80;
+  const dv = new DataView(buf.buffer);
+  dv.setUint32(padLen - 8, Math.floor((ml * 8) / 0x100000000));
+  dv.setUint32(padLen - 4, (ml * 8) >>> 0);
+  const w = new Uint32Array(80);
+  for (let off = 0; off < padLen; off += 64) {
+    for (let i = 0; i < 16; i++) w[i] = dv.getUint32(off + i * 4);
+    for (let i = 16; i < 80; i++) { const x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]; w[i] = (x << 1) | (x >>> 31); }
+    let a = h[0], b = h[1], c = h[2], d = h[3], e = h[4];
+    for (let i = 0; i < 80; i++) {
+      let f, k;
+      if (i < 20) { f = (b & c) | (~b & d); k = 0x5A827999; }
+      else if (i < 40) { f = b ^ c ^ d; k = 0x6ED9EBA1; }
+      else if (i < 60) { f = (b & c) | (b & d) | (c & d); k = 0x8F1BBCDC; }
+      else { f = b ^ c ^ d; k = 0xCA62C1D6; }
+      const t = (((a << 5) | (a >>> 27)) + f + e + k + w[i]) >>> 0;
+      e = d; d = c; c = (b << 30) | (b >>> 2); b = a; a = t;
+    }
+    h[0] = (h[0] + a) >>> 0; h[1] = (h[1] + b) >>> 0; h[2] = (h[2] + c) >>> 0; h[3] = (h[3] + d) >>> 0; h[4] = (h[4] + e) >>> 0;
+  }
+  const out = new Uint8Array(20);
+  const odv = new DataView(out.buffer);
+  h.forEach((v, i) => odv.setUint32(i * 4, v));
+  return out;
+}
+
+function matUuid(name, ns = MAT_UUID_NS) {
+  const nsBytes = new Uint8Array(ns.replace(/-/g, '').match(/../g).map(x => parseInt(x, 16)));
+  const nameBytes = new TextEncoder().encode(String(name));
+  const data = new Uint8Array(nsBytes.length + nameBytes.length);
+  data.set(nsBytes); data.set(nameBytes, nsBytes.length);
+  const b = matSha1(data).slice(0, 16);
+  b[6] = (b[6] & 0x0f) | 0x50;
+  b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function matUuid4() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+  const b = new Uint8Array(16);
+  (typeof crypto !== 'undefined' && crypto.getRandomValues) ? crypto.getRandomValues(b) : b.forEach((_, i) => { b[i] = Math.floor(Math.random() * 256); });
+  b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+  const hex = Array.from(b, x => x.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function matIsUuid(s) { return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(s || '')); }
+
+// Stellt alte Kennungen (MAT-<key>, MAT-R-<rec.id>) auf UUIDv5 um. Idempotent und rein umbenennend; wird beim Start, in der
+// Migration, in matSyncRecipes und nach jedem Cloud-Merge aufgerufen (ein noch nicht aktualisiertes Gerät kann alte IDs zurückspielen).
+// Gleicher Schlüssel → gleiche UUID; entstehen dadurch doppelte Materialien, gewinnt das jüngere (Barcode wird übernommen).
+// Alte Stücklistenpositionen werden verworfen – matSyncRecipes leitet sie mit UUIDs neu aus den Rezepten ab.
+function matUpgradeIds(st = state) {
+  matEnsureState(st);
+  const map = {};
+  let changed = false;
+  st.materials.forEach(m => {
+    if (!m || matIsUuid(m.id)) return;
+    let key = m.key, recipeId = m.recipeId;
+    if (String(m.id).startsWith(MAT_RECIPE_PREFIX)) { recipeId = recipeId || String(m.id).slice(MAT_RECIPE_PREFIX.length); key = 'R-' + recipeId; }
+    else key = key || String(m.id).replace(/^MAT-/, '');
+    const nid = matUuid('material:' + key);
+    map[m.id] = nid;
+    m.id = nid; m.key = key;
+    if (recipeId) m.recipeId = recipeId;
+    changed = true;
+  });
+  if (!changed) return false;
+  const byId = new Map();
+  st.materials.forEach(m => {
+    const prev = byId.get(m.id);
+    if (!prev) { byId.set(m.id, m); return; }
+    const keep = parseSyncTs(prev.updatedAt) >= parseSyncTs(m.updatedAt) ? prev : m;
+    const other = keep === prev ? m : prev;
+    if (!keep.barcode && other.barcode) keep.barcode = other.barcode;
+    if (!keep.invKey && other.invKey) keep.invKey = other.invKey;
+    byId.set(m.id, keep);
+  });
+  st.materials = [...byId.values()];
+  st.bomItems = st.bomItems.filter(b => matIsUuid(b.id)).map(b => ({
+    ...b, parentMaterialId: map[b.parentMaterialId] || b.parentMaterialId, componentMaterialId: map[b.componentMaterialId] || b.componentMaterialId
+  }));
+  return true;
 }
 
 function matById(id) {
@@ -45,6 +145,8 @@ function matCreate(fields) {
   const nowIso = new Date().toISOString();
   const m = {
     id: fields.id,
+    key: fields.key || '',
+    ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
     materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
     baseUnit: ['g', 'ml', 'PIECE', 'PORTION'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
@@ -72,11 +174,11 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
   const slug = invSlug(cleanName);
   const ean = barcode ? String(barcode).trim() : '';
   let m = (ean && state.materials.find(x => x.barcode === ean))
-    || state.materials.find(x => x.id === 'MAT-' + slug && x.materialType === 'RAW')
-    || (ean ? state.materials.find(x => x.id === 'MAT-' + ean) : null);
+    || state.materials.find(x => x.materialType === 'RAW' && x.key === slug)
+    || (ean ? state.materials.find(x => x.materialType === 'RAW' && x.key === ean) : null);
   if (!m) {
     m = matCreate({
-      id: 'MAT-' + (ean || slug), name: cleanName, materialType: 'RAW',
+      id: matUuid('material:' + (ean || slug)), key: ean || slug, name: cleanName, materialType: 'RAW',
       baseUnit: unit === 'ml' ? 'ml' : 'g', yieldQuantity: 100,
       macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
     });
@@ -124,7 +226,7 @@ function matBackfillBarcodes() {
   let n = 0;
   Object.values(state.logs || {}).forEach(log => ((log && log.entries) || []).forEach(e => {
     if (!e || !e.ean || !e.directKey) return;
-    const m = state.materials.find(x => !x.barcode && (x.invKey === e.directKey || x.id === 'MAT-' + e.directKey));
+    const m = state.materials.find(x => !x.barcode && (x.invKey === e.directKey || x.key === e.directKey));
     if (m) { m.barcode = String(e.ean); m.updatedAt = new Date().toISOString(); n++; }
   }));
   if (n) saveState();
@@ -206,6 +308,7 @@ async function matMigrateIfNeeded() {
       return;
     }
     matEnsureState();
+    matUpgradeIds(state);
     const before = state.materials.length;
     Object.values(state.inventory || {}).forEach(matFromInventoryItem);
     (state.snacks || []).forEach(s => resolveOrCreateMaterial({
@@ -223,13 +326,13 @@ async function matMigrateIfNeeded() {
 
 // =====================================================================
 // Stücklisten (Phase 2)
-// Jedes Rezept ist ein eigener Stammsatz (materialType 'RECIPE', ID MAT-R-<rec.id>, Bezugsmenge 1 PORTION = ganzes Rezept).
+// Jedes Rezept ist ein eigener Stammsatz (materialType 'RECIPE', key R-<rec.id>, Feld recipeId, Bezugsmenge 1 PORTION = ganzes Rezept).
 // bomItems verknüpfen ihn mit den Komponenten (RAW oder weitere RECIPE → mehrstufig).
 // Quelle bleibt vorerst rec.items: matSyncRecipes() leitet Stammsatz + Stückliste daraus ab (idempotent, läuft bei jedem
 // saveState und beim Start) – dadurch greift es auch nach Cloud-Merge, KI-Vorschlägen und Rezept-Import.
 // Nährwerte und Preis werden nicht eigenständig gepflegt, sondern rekursiv berechnet (matCalc).
 // =====================================================================
-const MAT_RECIPE_PREFIX = 'MAT-R-';
+
 
 function matUnitLabel(u) { return u === 'ml' ? 'ml' : (u === 'PORTION' ? 'Portion' : (u === 'PIECE' ? 'Stk.' : 'g')); }
 function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : u; } // g und ml gelten als gleichwertig (wie im Rest der App)
@@ -295,16 +398,17 @@ function matFlatten(id, qty, trail = [], out = []) {
 // Leitet RECIPE-Stammsätze und Stücklisten aus state.recipes ab. Ändert nur, was abweicht (kein Updated-Churn).
 function matSyncRecipes() {
   matEnsureState();
+  matUpgradeIds(state);
   const live = new Set();
   const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
   (state.recipes || []).forEach(rec => {
     if (!rec || !rec.id) return;
-    const pid = MAT_RECIPE_PREFIX + rec.id;
+    const pid = matUuid('material:R-' + rec.id);
     live.add(pid);
     let parent = state.materials.find(m => m.id === pid);
     let touched = false;
     if (!parent) {
-      parent = matCreate({ id: pid, name: rec.name || 'Rezept', materialType: 'RECIPE', baseUnit: 'PORTION', yieldQuantity: 1 });
+      parent = matCreate({ id: pid, key: 'R-' + rec.id, recipeId: rec.id, name: rec.name || 'Rezept', materialType: 'RECIPE', baseUnit: 'PORTION', yieldQuantity: 1 });
     }
     const name = String(rec.name || 'Rezept').trim();
     if (parent.name !== name) { parent.name = name; touched = true; }
@@ -315,8 +419,8 @@ function matSyncRecipes() {
       if (!it || !it.name || !(Number(it.grams) > 0)) return;
       const comp = resolveOrCreateMaterial({ name: it.name, per100: Number(it.kcal100) > 0 ? it : null });
       if (!comp) return;
-      let bid = `BOM-${pid}-${it.id || 'p' + idx}`;
-      if (used.has(bid)) bid += '-' + idx;
+      let bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}`);
+      if (used.has(bid)) bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}|${idx}`);
       used.add(bid);
       expected.push({ id: bid, parentMaterialId: pid, componentMaterialId: comp.id, quantity: Number(it.grams), unit: 'g' });
     });
@@ -337,7 +441,7 @@ function matSyncRecipes() {
   });
   // gelöschte Rezepte: Stammsatz samt Stückliste entfernen (außer, es liegt Bestand darauf – ab Phase 4)
   state.materials = state.materials.filter(m => {
-    const orphan = m.materialType === 'RECIPE' && String(m.id).startsWith(MAT_RECIPE_PREFIX) && !live.has(m.id) && !(Number(m.stockQuantity) > 0);
+    const orphan = m.materialType === 'RECIPE' && m.recipeId && !live.has(m.id) && !(Number(m.stockQuantity) > 0);
     if (orphan && typeof markDeletedId === 'function') markDeletedId(m.id);
     return !orphan;
   });
@@ -356,7 +460,7 @@ function matSyncRecipesAndSave() {
 // Diagnose: Abweichung zwischen Stücklisten-Berechnung und den im Rezept gespeicherten Nährwerten
 function matCompareRecipes() {
   return (state.recipes || []).map(rec => {
-    const m = matById(MAT_RECIPE_PREFIX + rec.id);
+    const m = matById(matUuid('material:R-' + rec.id));
     if (!m) return null;
     const t = calcRecipeTotals(rec);
     return { name: rec.name, kcalRezept: Math.round(t.kcal), kcalStueckliste: Math.round(m.macrosPerYield.kcal), diff: Math.round(m.macrosPerYield.kcal - t.kcal) };
@@ -401,13 +505,13 @@ function matDirRowsHtml() {
     const price = it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
     let recInfo = '';
     if (isRec) {
-      const rec = (state.recipes || []).find(r => MAT_RECIPE_PREFIX + r.id === m.id);
+      const rec = (state.recipes || []).find(r => r.id === m.recipeId);
       let cost = null;
       try { const c = matCalc(m.id); cost = c.complete ? invEur(c.cost) : `≥ ${invEur(c.cost)}`; } catch (e) {}
       const diff = rec ? Math.round(x.kcal - calcRecipeTotals(rec).kcal) : 0;
       recInfo = ` · ${matBomOf(m.id).length} Zutaten${cost ? ' · ' + cost + ' je Portion' : ''}${Math.abs(diff) > 10 ? ` · <span class="text-amber-400">Δ ${diff > 0 ? '+' : ''}${diff} kcal zum Rezept</span>` : ''}`;
     }
-    const open = isRec ? `onclick="openRecipeDetail('${invEsc(m.id.slice(MAT_RECIPE_PREFIX.length))}','inventory')"` : (it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '');
+    const open = isRec ? `onclick="openRecipeDetail('${invEsc(m.recipeId || '')}','inventory')"` : (it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '');
     const eanBtn = m.materialType === 'RAW'
       ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="EAN pflegen" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? 'EAN ✎' : '+ EAN'}</button>`
       : '';
