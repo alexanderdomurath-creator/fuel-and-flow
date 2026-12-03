@@ -5869,16 +5869,20 @@ function renderCalorieMacroHistoryCard() {
     const cKcal = c * 4;
     const fKcal = f * 9;
     const mSum = pKcal + cKcal + fKcal;
-    const pPct = mSum > 0 ? Math.round((pKcal / mSum) * 100) : 0;
-    const cPct = mSum > 0 ? Math.round((cKcal / mSum) * 100) : 0;
-    const fPct = mSum > 0 ? Math.max(0, 100 - pPct - cPct) : 0;
+    // Bezugsgröße = gebuchte kcal (damit Prozente/Balken zur Aufnahme passen); Rest = kcal ohne P/C/F (z. B. Ballaststoffe, Alkohol, Rundung)
+    const base = Math.max(kcal, mSum);
+    const pPct = base > 0 ? Math.round((pKcal / base) * 100) : 0;
+    const cPct = base > 0 ? Math.round((cKcal / base) * 100) : 0;
+    const fPct = base > 0 ? Math.round((fKcal / base) * 100) : 0;
+    const restKcal = Math.max(0, base - mSum);
+    const restPct = base > 0 ? Math.max(0, 100 - pPct - cPct - fPct) : 0;
     const dt = new Date(dateStr + 'T12:00:00');
     const loc = getAppLocale();
     const shortLabel = dt.toLocaleDateString(loc, { day: '2-digit', month: '2-digit' });
     const wdLabel = dt.toLocaleDateString(loc, { weekday: 'short', day: '2-digit', month: '2-digit' });
     days.push({
       dateStr, shortLabel, wdLabel, kcal, p, c, f, tdee,
-      sportBonus: t.sportBonus, pPct, cPct, fPct, mSum,
+      sportBonus: t.sportBonus, pPct, cPct, fPct, restPct, restKcal, base, mSum,
       pKcal, cKcal, fKcal, diff: kcal - tdee
     });
   }
@@ -5887,7 +5891,7 @@ function renderCalorieMacroHistoryCard() {
   const padL = 36, padR = 10, padT = 16, padB = 24;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const rawMax = Math.max(2400, ...days.map(d => Math.max(d.kcal, d.tdee)));
+  const rawMax = Math.max(2400, ...days.map(d => Math.max(d.base, d.tdee)));
   const maxY = Math.ceil(rawMax / 250) * 250;
   const yOf = val => padT + plotH - (Math.max(0, val) / maxY) * plotH;
   const slotW = plotW / Math.max(1, days.length);
@@ -5943,7 +5947,9 @@ function renderCalorieMacroHistoryCard() {
           <div style="width:${d.pPct}%" class="bg-sky-400"></div>
           <div style="width:${d.cPct}%" class="bg-amber-400"></div>
           <div style="width:${d.fPct}%" class="bg-rose-400"></div>
+          ${d.restKcal > 0 ? `<div style="width:${d.restPct}%" class="bg-zinc-500"></div>` : ''}
         </div>
+        ${d.restKcal >= 1 ? `<div class="text-[10px] text-zinc-500 mt-1">Rest ${Math.round(d.restKcal)} kcal (${d.restPct}%) – nicht aus P/C/F (z. B. Ballaststoffe, Alkohol)</div>` : ''}
       ` : ''}
     `;
   };
@@ -5975,14 +5981,16 @@ function renderCalorieMacroHistoryCard() {
     }
 
     if (d.kcal > 0) {
-      const totalH = Math.max(3, (d.kcal / maxY) * plotH);
+      const totalH = Math.max(3, (d.base / maxY) * plotH);
       if (d.mSum > 0) {
-        const pH = (d.pKcal / d.mSum) * totalH;
-        const cH = (d.cKcal / d.mSum) * totalH;
-        const fH = Math.max(0, totalH - pH - cH);
+        const pH = (d.pKcal / d.base) * totalH;
+        const cH = (d.cKcal / d.base) * totalH;
+        const fH = (d.fKcal / d.base) * totalH;
+        const rH = Math.max(0, totalH - pH - cH - fH);
         const yP = baseY - pH;
         const yC = yP - cH;
         const yF = yC - fH;
+        if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#71717a" rx="1.5" />`);
         if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#38bdf8" rx="1.2" />`);
         if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#fbbf24" />`);
         if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#fb7185" rx="1.5" />`);
@@ -6020,9 +6028,10 @@ function renderCalorieMacroHistoryCard() {
   const avgC = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.c, 0) / loggedDays.length) : 0;
   const avgF = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.f, 0) / loggedDays.length) : 0;
   const avgMSum = avgP * 4 + avgC * 4 + avgF * 9;
-  const avgPPct = avgMSum > 0 ? Math.round((avgP * 4 / avgMSum) * 100) : 0;
-  const avgCPct = avgMSum > 0 ? Math.round((avgC * 4 / avgMSum) * 100) : 0;
-  const avgFPct = avgMSum > 0 ? Math.max(0, 100 - avgPPct - avgCPct) : 0;
+  const avgBase = Math.max(avgKcal, avgMSum);
+  const avgPPct = avgBase > 0 ? Math.round((avgP * 4 / avgBase) * 100) : 0;
+  const avgCPct = avgBase > 0 ? Math.round((avgC * 4 / avgBase) * 100) : 0;
+  const avgFPct = avgBase > 0 ? Math.round((avgF * 9 / avgBase) * 100) : 0;
 
   return `
     <section id="sec-dash-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
