@@ -799,6 +799,11 @@ function invPostEntryDirect(entry, items, valuation) {
 function invBookConsumption(entry, items, force = false, mode = null) {
   if (!invEnabled() || !entry || !Array.isArray(items) || !items.length) return;
   invEnsureState();
+  // Rezept-Positionen auflösen: Modus B (Vorrat vom Vorkochen zuerst), Rest bzw. ohne Vorrat Modus A (Stückliste bis RAW)
+  items = typeof matExpandForBooking === 'function'
+    ? matExpandForBooking(items, (force ? 'HOME' : (mode || invConsumptionMode())) === 'HOME')
+    : items;
+  if (!items.length) return;
   // Geloggte Mengen immer am Eintrag mitführen (auch ohne Lager-Treffer / im Auswärts-Modus),
   // damit Kopieren, Nachbuchen und Auswärts-Umschalten später exakt mit denselben Mengen arbeiten können.
   const src = items.map(s => ({
@@ -869,8 +874,8 @@ function invBookConsumption(entry, items, force = false, mode = null) {
 function invItemsForRecipe(rec, mult) {
   const m = Number(mult) || 1;
   // Stückliste (mehrstufig bis RAW aufgelöst); ohne Stückliste wie bisher aus den Rezeptzutaten
-  const bomLines = typeof matRecipeLines === 'function' ? matRecipeLines(rec, m) : null;
-  if (bomLines) return bomLines;
+  const recItem = typeof matRecipeItem === 'function' ? matRecipeItem(rec, m) : null;
+  if (recItem) return [recItem]; // wird in invBookConsumption aufgelöst (Vorrat oder Stückliste)
   return ((rec && rec.items) || []).map(it => ({
     name: it.name, grams: (Number(it.grams) || 0) * m,
     ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})

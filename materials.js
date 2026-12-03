@@ -299,7 +299,7 @@ function matResolveForItems(items) {
   if (!Array.isArray(items)) return;
   items.forEach(s => {
     try {
-      if (!s || !s.name) return;
+      if (!s || !s.name || s.materialId) return;
       const m = resolveOrCreateMaterial({
         name: s.name, barcode: s.ean,
         per100: Number(s.kcal100) > 0 ? s : null
@@ -651,6 +651,12 @@ function matSyncStock() {
   matEnsureState();
   const nowIso = new Date().toISOString();
   state.materials.forEach(m => {
+    if (m.materialType === 'RECIPE') {
+      const rit = matInvItem(m), pg = rit ? matPortionGrams(m) : 0;
+      const ps = rit && pg > 0 ? Math.round(((Number(rit.currentGrams) || 0) / pg) * 100) / 100 : 0;
+      if (m.stockQuantity !== ps) { m.stockQuantity = ps; m.updatedAt = nowIso; }
+      return;
+    }
     if (m.materialType !== 'RAW') return;
     const it = matInvItem(m);
     const stock = it ? Math.round((Number(it.currentGrams) || 0) * 10) / 10 : 0;
@@ -659,13 +665,210 @@ function matSyncStock() {
   });
 }
 
+// =====================================================================
+// Meal-Prep / Vorkochen (Phase 4, Modus B)
+// Der Vorrat eines Rezepts ist ein Lagerartikel (Schlüssel rec-<rec.id>, in Gramm, mit Portion als Gebinde: unitSize = g je Portion),
+// dadurch laufen Anzeige, Bewertung (Ø-Preis) und Storno über die bestehende Engine. Vorkochen = ein PRODUCTION-Beleg:
+// Zutaten raus (zum Ø-Preis), Rezeptartikel rein (Wert = Summe der abgebuchten Zutaten). Beim Verzehr wird zuerst der Vorrat
+// verbraucht (matExpandForBooking), ein Rest bzw. fehlender Vorrat geht per Stückliste auf die Zutaten (Modus A).
+// =====================================================================
+const MAT_RECIPE_STOCK_PREFIX = 'rec-';
+
+function matRecipeMaterialOf(rec) { return rec && rec.id ? matById(matUuid('material:R-' + rec.id)) : null; }
+
+// Gramm je Portion (Summe der aufgelösten Zutatenmengen)
+function matPortionGrams(m) {
+  try { return matFlatten(m.id, 1).reduce((s, l) => s + (Number(l.quantity) || 0), 0); } catch (e) { return 0; }
+}
+
+// Rezept-Position für den Verzehr (eine Zeile, wird beim Buchen aufgelöst); null ohne Stückliste
+function matRecipeItem(rec, mult) {
+  const m = matRecipeMaterialOf(rec);
+  if (!m || !matBomOf(m.id).length) return null;
+  const pg = matPortionGrams(m);
+  if (!(pg > 0)) return null;
+  return { name: rec.name, grams: pg * (Number(mult) || 1), portions: Number(mult) || 1, materialId: m.id };
+}
+
+function matExpandForBooking(items, useStock) {
+  const out = [];
+  (items || []).forEach(src => {
+    const m = src && src.materialId ? matById(src.materialId) : null;
+    if (!m || m.materialType !== 'RECIPE') { out.push(src); return; }
+    const rec = (state.recipes || []).find(r => r.id === m.recipeId);
+    const pg = matPortionGrams(m);
+    const portions = Number(src.portions) > 0 ? Number(src.portions) : (pg > 0 ? (Number(src.grams) || 0) / pg : 0);
+    if (!(portions > 0)) return;
+    const rs = useStock ? matInvItem(m) : null;
+    const avail = rs ? Math.max(0, Number(rs.currentGrams) || 0) : 0;
+    let rest = portions;
+    if (avail > 0 && pg > 0) {
+      const takeG = Math.min(avail, portions * pg);
+      out.push({ name: rs.name, grams: takeG, materialId: m.id }); // vom Vorrat (Modus B)
+      rest = portions - takeG / pg;
+    }
+    if (rest > 0.0001 && rec) { const lines = matRecipeLines(rec, rest); if (lines) out.push(...lines); } // Modus A
+  });
+  return out;
+}
+
+// Vorschau: welche Zutaten sind da, was kostet es (aus dem Lager)
+function matProdPreview(rec, portions) {
+  const m = matRecipeMaterialOf(rec);
+  const lines = (m && matRecipeLines(rec, portions)) || [];
+  let cost = 0, missing = 0;
+  const rows = lines.map(l => {
+    const it = matInvItemById(l.materialId);
+    const avail = it ? Math.max(0, Number(it.currentGrams) || 0) : 0;
+    const used = Math.min(l.grams, avail);
+    if (it) cost += (used / 100) * (Number(it.avgPricePer100g) || 0);
+    const status = !it || avail <= 0 ? 'none' : (avail + 0.05 < l.grams ? 'short' : 'ok');
+    if (status !== 'ok') missing++;
+    return { name: l.name, grams: l.grams, avail, status, unit: (it && it.unit) || 'g' };
+  });
+  const pg = m ? matPortionGrams(m) : 0;
+  return { rows, cost, missing, portionGrams: pg, totalGrams: pg * portions };
+}
+
+// Bucht den Vorrat: { ok, errors[], warnings[], doc }
+function matProduce(recipeId, portions) {
+  const fail = e => ({ ok: false, errors: [e], warnings: [], doc: null });
+  if (typeof invEnabled !== 'function' || !invEnabled()) return fail('Warenwirtschaft ist deaktiviert.');
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return fail('Rezept nicht gefunden.');
+  const n = Number(portions);
+  if (!(n > 0)) return fail('Bitte eine Portionszahl > 0 angeben.');
+  matSyncRecipes();
+  const m = matRecipeMaterialOf(rec);
+  if (!m || !matBomOf(m.id).length) return fail('Das Rezept hat keine Zutaten.');
+  const pg = matPortionGrams(m);
+  if (!(pg > 0)) return fail('Das Rezept hat kein Gewicht (Zutatenmengen fehlen).');
+  const lines = matRecipeLines(rec, n) || [];
+  const items = [];
+  const skipped = [];
+  lines.forEach(l => {
+    const it = matInvItemById(l.materialId);
+    if (it && Number(it.currentGrams) > 0) items.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -l.grams });
+    else skipped.push(l.name);
+  });
+  const key = MAT_RECIPE_STOCK_PREFIX + rec.id;
+  items.push({ foodId: key, foodName: rec.name, unit: 'g', quantityGrams: n * pg, valueFromConsumed: true });
+  const res = postMaterialDocument({
+    movementType: 'PRODUCTION', postingDate: getTodayStr(), referenceId: rec.id,
+    referenceLabel: `Vorkochen: ${rec.name} × ${String(n).replace('.', ',')}`, items, save: false
+  });
+  if (!res.ok) return res;
+  const it = state.inventory[key];
+  if (it) {
+    const x = m.macrosPerYield || {};
+    it.recipeId = rec.id; it.trackDiscreteUnits = true; it.unitSize = Math.round(pg * 10) / 10; it.unitLabel = 'Portion/Portionen'; it.valueEst = false;
+    if (matHasMacros(m)) it.nutr = { kcal100: Math.round(x.kcal / pg * 100), p100: Math.round(x.protein / pg * 1000) / 10, c100: Math.round(x.carbs / pg * 1000) / 10, f100: Math.round(x.fat / pg * 1000) / 10, src: 'Rezept (Stückliste)', auto: true };
+  }
+  if (!m.invKey) m.invKey = key;
+  m.updatedAt = new Date().toISOString();
+  if (skipped.length) res.warnings.push(`${skipped.length} Zutat${skipped.length === 1 ? '' : 'en'} nicht im Lager (${skipped.slice(0, 3).join(', ')}${skipped.length > 3 ? ' …' : ''}) – Kosten unvollständig.`);
+  saveState();
+  return res;
+}
+
+// ---------- Dialog „Vorkochen“ ----------
+let matProdState = null; // { recipeId, portions }
+
+function matRenderProdButton(rec) {
+  if (typeof invEnabled !== 'function' || !invEnabled()) return '';
+  const m = matRecipeMaterialOf(rec);
+  const stock = m ? Number(m.stockQuantity) || 0 : 0;
+  return `
+    <button type="button" onclick="matProdOpen('${invEsc(rec.id)}')"
+      class="w-full py-2.5 px-3.5 rounded-2xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
+      <span>🍳 Vorkochen / auf Bestand buchen</span>
+      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-teal-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
+    </button>`;
+}
+
+function matProdPreviewHtml() {
+  const rec = (state.recipes || []).find(r => r.id === matProdState.recipeId);
+  if (!rec) return '';
+  const p = matProdPreview(rec, matProdState.portions);
+  const fmt = (g, u) => invFmtGrams(g, u);
+  return `
+    <div class="text-[11px] text-zinc-400">Gesamt ${invFmtGrams(p.totalGrams, 'g')} · ${p.cost > 0 ? `Kosten aus dem Lager ${invEur(p.cost)} (≙ ${invEur(p.cost / (matProdState.portions || 1))} je Portion)` : 'keine Kosten ermittelbar'}</div>
+    <div class="space-y-1 mt-1.5">
+      ${p.rows.map(r => `
+        <div class="flex items-center justify-between gap-2 text-[11px]">
+          <span class="text-zinc-200 truncate">${invEsc(r.name)}</span>
+          <span class="shrink-0 ${r.status === 'ok' ? 'text-emerald-300' : (r.status === 'short' ? 'text-amber-300' : 'text-rose-300')}">
+            ${fmt(r.grams, r.unit)} ${r.status === 'ok' ? '✓' : (r.status === 'short' ? `· nur ${fmt(r.avail, r.unit)} da` : '· nicht im Lager')}
+          </span>
+        </div>`).join('')}
+    </div>
+    ${p.missing ? `<div class="text-[10px] text-amber-300 mt-1.5">${p.missing} Zutat${p.missing === 1 ? '' : 'en'} nicht (voll) im Lager: es wird nur abgebucht, was da ist, die Kosten sind dann unvollständig.</div>` : ''}`;
+}
+
+function matProdOpen(recipeId, portions = 4) {
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return;
+  matSyncRecipes();
+  matProdState = { recipeId, portions };
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white">Vorkochen</h3>
+          <p class="text-[11px] text-zinc-400 truncate">${invEsc(rec.name)}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <label class="block text-[11px] text-zinc-400">Portionen
+        <div class="mt-1 flex items-center gap-2">
+          <button type="button" onclick="matProdStep(-1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">−</button>
+          <input id="matProdPortions" type="text" inputmode="decimal" value="${String(portions).replace('.', ',')}" oninput="matProdSet(this.value)"
+            class="flex-1 text-center bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-teal-400" />
+          <button type="button" onclick="matProdStep(1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">+</button>
+        </div>
+      </label>
+      <div id="matProdPreview" class="rounded-2xl bg-zinc-900/90 border border-border p-3">${matProdPreviewHtml()}</div>
+      <p class="text-[10px] text-zinc-500">Bucht die Zutaten vom Lager ab und die Portionen als Vorrat zu. Beim Loggen des Rezepts wird zuerst der Vorrat verbraucht, bis er aufgebraucht ist.</p>
+      <div id="matProdStatus" class="text-[11px] text-rose-300 min-h-[1rem]"></div>
+      <button type="button" onclick="matProdConfirm()" class="w-full py-2.5 rounded-2xl bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold text-xs">Vorkochen buchen</button>
+    </div>`);
+}
+
+function matProdSet(v) {
+  if (!matProdState) return;
+  const n = parseFloat(String(v).replace(',', '.'));
+  matProdState.portions = n > 0 ? n : 0;
+  const el = document.getElementById('matProdPreview');
+  if (el) el.innerHTML = matProdPreviewHtml();
+}
+
+function matProdStep(dir) {
+  if (!matProdState) return;
+  const n = Math.max(0.5, Math.round((matProdState.portions + dir) * 2) / 2);
+  const inp = document.getElementById('matProdPortions');
+  if (inp) inp.value = String(n).replace('.', ',');
+  matProdSet(n);
+}
+
+function matProdConfirm() {
+  if (!matProdState) return;
+  const res = matProduce(matProdState.recipeId, matProdState.portions);
+  if (!res.ok) { const s = document.getElementById('matProdStatus'); if (s) s.textContent = res.errors[0] || 'Nicht gebucht.'; return; }
+  const rec = (state.recipes || []).find(r => r.id === matProdState.recipeId);
+  const n = matProdState.portions;
+  matProdState = null;
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`🍳 ${String(n).replace('.', ',')} Portionen „${rec ? rec.name : ''}“ auf Bestand gebucht${res.warnings.length ? ' · ' + res.warnings[0] : ''}`);
+}
+
 // ---------- Artikelverzeichnis (Lager-Tab → „Stamm“) ----------
 let matDirQ = '';
 let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode
 
 // Zugehöriger Lagerartikel (Bestand/Ø-Preis sind bis Phase 3 dort maßgeblich)
 function matInvItem(m) {
-  if (m.materialType === 'RECIPE') return null;
+  if (m.materialType === 'RECIPE') return (m.invKey && (state.inventory || {})[m.invKey]) || null; // Vorrat vom Vorkochen
   const inv = state.inventory || {};
   return (m.invKey && inv[m.invKey]) || inv[matSlug(m.name)] || null;
 }
@@ -694,7 +897,7 @@ function matDirRowsHtml() {
     const unit = matUnitLabel(m.baseUnit);
     const isRec = m.materialType === 'RECIPE';
     const stock = it ? Number(it.currentGrams) || 0 : 0;
-    const price = it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
+    const price = !isRec && it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
     let recInfo = '';
     if (isRec) {
       const rec = (state.recipes || []).find(r => r.id === m.recipeId);
@@ -719,7 +922,7 @@ function matDirRowsHtml() {
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-[11px] font-semibold ${stock > 0 ? 'text-emerald-300' : 'text-zinc-500'}">${stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand'}</div>
+            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-emerald-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
             ${price ? `<div class="text-[10px] text-zinc-500">${price}</div>` : ''}
           </div>
         </button>

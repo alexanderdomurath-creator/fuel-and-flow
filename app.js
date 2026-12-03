@@ -8317,6 +8317,8 @@ function renderRecipeDetailPage(rec) {
           </button>
         </div>
 
+        ${typeof matRenderProdButton === 'function' ? matRenderProdButton(rec) : ''}
+
         <button type="button" onclick="openRecipeAiAssistantModal('${rec.id}')"
           class="w-full py-2.5 px-3.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
           ${uiIcon('mic', 'w-4 h-4 shrink-0 text-violet-300')}

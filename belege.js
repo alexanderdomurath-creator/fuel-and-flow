@@ -11,6 +11,7 @@ const INV_DOC_TYPES = {
   GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
   INV_ADJUSTMENT: { badge: '± Inventur', short: 'INV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
   DIRECT_CONSUMPTION: { badge: '→ Direktverzehr', short: 'DV', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
+  PRODUCTION: { badge: '🍳 Vorkochen', short: 'VK', cls: 'bg-teal-500/15 border-teal-500/35 text-teal-300' },
   REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
 };
 
@@ -48,6 +49,8 @@ function invDocNextId(dateStr) {
 //  - INV_ADJUSTMENT: ± Differenz; Zugang mit totalValue → Ø-Preis neu, sonst zum Ø-Preis
 //  - DIRECT_CONSUMPTION: Direktkontierung auf Verbrauch (Bäcker, Coffee to go …): totalValue > 0, quantityGrams nur
 //                    informativ; der Lagerbestand bleibt unberührt (Zeile trägt noStock: true, stockAfterGrams null)
+//  - PRODUCTION:    Vorkochen (Meal-Prep): Abgang der Zutaten (quantityGrams < 0) + Zugang des Rezeptartikels (valueFromConsumed: true →
+//                    Wert = Summe der tatsächlich abgebuchten Zutatenwerte; Zutaten stehen deshalb vor dem Zugang in items)
 //  - REVERSAL:      exakte Gegenbuchung (quantityGrams/totalValue bereits negiert; noStock-Zeilen bleiben bestandsneutral)
 // opts: reversedDocId, save (Standard true), onLine(srcItem, line|null) je Eingabeposition,
 //       strictStock (Standard false): Abgänge über den Bestand hinaus sind dann ein Fehler statt gekappt zu werden
@@ -100,6 +103,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
   // --- PHASE 2: BUCHUNG DURCHFÜHREN (ab hier sicher) ---
   const lines = [];
   const nowIso = new Date().toISOString();
+  let consumedValue = 0; // Summe der in diesem Beleg abgebuchten Werte (für PRODUCTION-Zugang)
 
   items.forEach(src => {
     const key = String(src && src.foodId || '');
@@ -151,7 +155,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     } else if (q > 0) {
       if (movementType === 'GI_CONSUMPTION') { if (onLine) onLine(src, null); return; }
       const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
-      const v = (movementType === 'GR_PURCHASE' || explicit) ? Math.max(0, Number(src.totalValue) || 0) : invRound((q / 100) * avg, 4);
+      const v = src.valueFromConsumed ? invRound(consumedValue, 4) : ((movementType === 'GR_PURCHASE' || explicit) ? Math.max(0, Number(src.totalValue) || 0) : invRound((q / 100) * avg, 4));
       it = invAddStock(key, src.foodName, src.unit, q, v);
       moved = q; value = v;
       unitPrice = invRound((v / q) * 100, 4);
@@ -164,6 +168,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
       const v = invRound((deduct / 100) * avg, 4);
       invRemoveStock(key, deduct, v);
       moved = -deduct; value = -v; unitPrice = avg;
+      consumedValue += v;
     }
 
     const line = {
@@ -211,6 +216,14 @@ function invPostDoc(args) {
 function invReverseDocument(docId, { save = true, label = '' } = {}) {
   const orig = invDocFind(docId);
   if (!orig || orig.isReversed || orig.movementType === 'REVERSAL' || orig.opening) return { ok: false, errors: ['Beleg nicht stornierbar'], warnings: [], doc: null };
+  // Vorgekochte Portionen, die schon (teilweise) verzehrt wurden, lassen sich nicht mehr zurückbuchen
+  if (orig.movementType === 'PRODUCTION') {
+    const inflow = orig.items.find(l => l.quantityGrams > 0);
+    const it = inflow && state.inventory[inflow.foodId];
+    if (inflow && (!it || (Number(it.currentGrams) || 0) + 0.05 < inflow.quantityGrams)) {
+      return { ok: false, errors: ['Die vorgekochten Portionen sind schon (teilweise) verzehrt – Storno nicht möglich.'], warnings: [], doc: null };
+    }
+  }
   const rev = postMaterialDocument({
     movementType: 'REVERSAL',
     postingDate: getTodayStr(),
@@ -312,8 +325,8 @@ function invDocRefresh(withChips) {
 }
 
 function invDocMatches(d) {
-  if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE') return false;
-  if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION' && d.movementType !== 'DIRECT_CONSUMPTION') return false;
+  if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE' && d.movementType !== 'PRODUCTION') return false;
+  if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION' && d.movementType !== 'DIRECT_CONSUMPTION' && d.movementType !== 'PRODUCTION') return false;
   if (invDocFilter === 'adj' && d.movementType !== 'INV_ADJUSTMENT' && d.movementType !== 'REVERSAL') return false;
   const q = invNormalizeText(invDocQ);
   if (!q) return true;
