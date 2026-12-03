@@ -208,6 +208,94 @@ async function matMigrateIfNeeded() {
   } finally { matMigrationRunning = false; }
 }
 
+// ---------- Artikelverzeichnis (Lager-Tab → „Stamm“) ----------
+let matDirQ = '';
+let matDirFilter = 'all'; // all | stock | nonutr | nobarcode
+
+// Zugehöriger Lagerartikel (Bestand/Ø-Preis sind bis Phase 3 dort maßgeblich)
+function matInvItem(m) {
+  const inv = state.inventory || {};
+  return (m.invKey && inv[m.invKey]) || inv[invSlug(m.name)] || null;
+}
+
+function matDirRows() {
+  matEnsureState();
+  const q = invNormalizeText(matDirQ);
+  return state.materials
+    .map(m => ({ m, it: matInvItem(m) }))
+    .filter(({ m, it }) => {
+      const stock = it ? Number(it.currentGrams) || 0 : 0;
+      if (matDirFilter === 'stock' && !(stock > 0)) return false;
+      if (matDirFilter === 'nonutr' && matHasMacros(m)) return false;
+      if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || m.barcode)) return false;
+      return !q || invNormalizeText(m.name + ' ' + (m.barcode || '')).includes(q);
+    })
+    .sort((a, b) => a.m.name.localeCompare(b.m.name, 'de'));
+}
+
+function matDirRowsHtml() {
+  const rows = matDirRows();
+  if (!rows.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Stammsätze für diese Auswahl.</p>';
+  return rows.map(({ m, it }) => {
+    const x = m.macrosPerYield || {};
+    const unit = m.baseUnit === 'ml' ? 'ml' : 'g';
+    const stock = it ? Number(it.currentGrams) || 0 : 0;
+    const price = it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
+    const open = it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '';
+    return `
+      <button type="button" ${open} class="w-full text-left rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center justify-between gap-2 ${it ? 'hover:bg-zinc-800' : 'cursor-default'}">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+          <div class="text-[10px] text-zinc-500">
+            ${m.materialType === 'RECIPE' ? 'Rezept' : 'Rohware'}
+            · ${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
+            ${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
+          </div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-[11px] font-semibold ${stock > 0 ? 'text-emerald-300' : 'text-zinc-500'}">${stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand'}</div>
+          ${price ? `<div class="text-[10px] text-zinc-500">${price}</div>` : ''}
+        </div>
+      </button>`;
+  }).join('');
+}
+
+function matDirRefresh() {
+  const el = document.getElementById('matDirList');
+  if (el) el.innerHTML = matDirRowsHtml();
+}
+
+function matDirSetQ(v) { matDirQ = String(v || ''); matDirRefresh(); }
+
+function matDirSetFilter(f) { matDirFilter = f; render(); }
+
+function matRenderDirectory() {
+  matEnsureState();
+  const all = state.materials;
+  const withStock = all.filter(m => { const it = matInvItem(m); return it && Number(it.currentGrams) > 0; }).length;
+  const noNutr = all.filter(m => !matHasMacros(m)).length;
+  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
+  return `
+    <div class="space-y-2.5">
+      <div class="text-[11px] text-zinc-400">${all.length} Stammsätze · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte</div>
+      <input type="search" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Name oder EAN suchen…"
+        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
+      </div>
+      <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
+    </div>`;
+}
+
+// Einstieg aus den Einstellungen
+function matOpenDirectory() {
+  if (typeof invEnabled !== 'function' || !invEnabled()) {
+    if (typeof showToast === 'function') showToast('Das Verzeichnis liegt im Lager-Tab – dafür die Warenwirtschaft aktivieren');
+    return;
+  }
+  openInventoryModal('materials');
+}
+
 // ---------- Statuszeile (Food-Ansicht anpassen) ----------
 function matRenderStatus() {
   const v = Number(state.schemaVersion) || 1;
@@ -222,6 +310,7 @@ function matRenderStatus() {
       </div>
       <div class="flex gap-2">
         ${ok ? '' : `<button type="button" onclick="matUiMigrate()" class="flex-1 py-2 rounded-xl bg-amber-500 text-zinc-950 text-[11px] font-semibold">Jetzt migrieren</button>`}
+        <button type="button" onclick="matOpenDirectory()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Verzeichnis öffnen</button>
         <button type="button" onclick="matDownloadBackup()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Backup herunterladen</button>
       </div>
     </div>`;

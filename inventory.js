@@ -2158,7 +2158,7 @@ function invComputeKpis() {
 // Das frühere Lager-Modal ist in den Tab „Lager“ umgezogen: alle bestehenden Aufrufe landen dort.
 function openInventoryModal(tab) {
   if (!invEnabled()) return;
-  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs') invTab = tab;
+  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs' || tab === 'materials') invTab = tab;
   if (typeof closeModal === 'function') closeModal();
   if (currentTab !== 'inventory') { if (typeof invViewKey !== 'undefined') invViewKey = null; switchTab('inventory'); }
   else render();
