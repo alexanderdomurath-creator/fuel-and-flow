@@ -119,7 +119,8 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         stockAfterGrams: null,
         noStock: true,
         ...(src.free ? { free: true } : {}),
-        ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {})
+        ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {}),
+        ...(typeof matLineExtras === 'function' ? matLineExtras(key, src.foodName || key, src.unit, q, v, src.kcal) : {})
       };
       lines.push(line);
       if (onLine) onLine(src, line);
@@ -173,7 +174,8 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
       quantityGrams: invRound(moved, 1),
       unitPricePer100g: invRound(unitPrice, 4),
       totalValue: invRound(value, 4),
-      stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, 1)
+      stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, 1),
+      ...(typeof matLineExtras === 'function' ? matLineExtras(key, String(src.foodName || (it && it.name) || key), (it && it.unit) || src.unit, moved, value, 0) : {})
     };
     lines.push(line);
     if (onLine) onLine(src, line);
@@ -181,6 +183,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
 
   if (!lines.length) return { ok: true, errors: [], warnings, doc: null };
   const doc = {
+    ...(typeof matUuid4 === 'function' ? { id: matUuid4() } : {}),
     docId: invDocNextId(),
     timestamp: nowIso,
     postingDate: postingDate || getTodayStr(),
@@ -190,6 +193,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     reversedDocId: reversedDocId || null,
     isReversed: false,
     ...(valuation ? { valuation } : {}), // 'UNVALUED' (außer Haus, ohne Wert) | 'COMPANY' (Firma zahlt)
+    ...(typeof matDocSnapshot === 'function' ? matDocSnapshot(lines) : {}), // feste Ist-Werte (Historienschutz)
     items: lines
   };
   invDocs().unshift(doc);

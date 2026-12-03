@@ -300,10 +300,11 @@ function matResolveForItems(items) {
   items.forEach(s => {
     try {
       if (!s || !s.name) return;
-      resolveOrCreateMaterial({
+      const m = resolveOrCreateMaterial({
         name: s.name, barcode: s.ean,
         per100: Number(s.kcal100) > 0 ? s : null
       });
+      if (m && !s.materialId) s.materialId = m.id;
     } catch (e) { console.warn('Materialstamm: Zuordnung fehlgeschlagen', e); }
   });
 }
@@ -549,6 +550,7 @@ function matSyncRecipes() {
   });
   const ids = new Set(state.materials.map(m => m.id));
   state.bomItems = state.bomItems.filter(b => ids.has(b.parentMaterialId));
+  matSyncStock();
 }
 
 // Für den Start: synchronisieren und nur speichern, wenn sich etwas geändert hat
@@ -569,6 +571,92 @@ function matCompareRecipes() {
     const t = calcRecipeTotals(rec);
     return { name: rec.name, kcalRezept: Math.round(t.kcal), kcalStueckliste: Math.round(m.macrosPerYield.kcal), diff: Math.round(m.macrosPerYield.kcal - t.kcal) };
   }).filter(Boolean);
+}
+
+// =====================================================================
+// Buchungs-Anbindung (Phase 3)
+// Das Lagerbuch bleibt state.inventory (nur postMaterialDocument verändert es). Hier hängen die Materialbezüge dran:
+//  - jede Belegposition trägt materialId (UUID), eine eigene id (UUIDv4) und feste Ist-Werte (snapshotMacros, snapshotCost),
+//    der Beleg die Summen davon → spätere Rezept-/Preisänderungen verfälschen keine Historie
+//  - Rezept-Verzehr (Modus A, Backflushing): die Stückliste wird rekursiv bis auf RAW aufgelöst (matRecipeLines)
+//  - stockQuantity/movingAvgPrice der Materialien spiegeln das Lagerbuch (matSyncStock, läuft mit jedem saveState)
+// =====================================================================
+
+// Material zu einem Lagerschlüssel (state.inventory-Key); legt es bei Bedarf an
+function matForInvKey(key, name, unit) {
+  matEnsureState();
+  const raw = state.materials.filter(x => x.materialType === 'RAW');
+  let m = raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key);
+  if (!m && name) m = resolveOrCreateMaterial({ name, unit, invKey: key });
+  if (m && !m.invKey && key) { m.invKey = key; m.updatedAt = new Date().toISOString(); }
+  return m || null;
+}
+
+function matInvItemById(materialId) {
+  const m = matById(materialId);
+  return m ? matInvItem(m) : null;
+}
+
+// Zusatzfelder einer Belegposition: Materialbezug + feste Ist-Werte (Beträge, ohne Vorzeichen – die Richtung steht in Menge/Belegart)
+function matLineExtras(foodId, foodName, unit, qty, value, srcKcal) {
+  try {
+    const m = matForInvKey(foodId, foodName, unit);
+    if (!m) return {};
+    const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
+    const f = Math.abs(Number(qty) || 0) / (m.yieldQuantity || 100);
+    const x = m.macrosPerYield || {};
+    let macros = null;
+    if (matHasMacros(m)) macros = { kcal: r1(x.kcal * f), protein: r1(x.protein * f), carbs: r1(x.carbs * f), fat: r1(x.fat * f) };
+    else if (Number(srcKcal) > 0) macros = { kcal: r1(srcKcal), protein: 0, carbs: 0, fat: 0 };
+    return { id: matUuid4(), materialId: m.id, snapshotMacros: macros, snapshotCost: Math.round(Math.abs(Number(value) || 0) * 10000) / 10000 };
+  } catch (e) { return {}; }
+}
+
+function matDocSnapshot(lines) {
+  const r1 = v => Math.round(v * 10) / 10;
+  const sum = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+  let cost = 0, any = false;
+  (lines || []).forEach(l => {
+    cost += Number(l.snapshotCost) || 0;
+    if (l.snapshotMacros) { any = true; Object.keys(sum).forEach(k => { sum[k] += Number(l.snapshotMacros[k]) || 0; }); }
+  });
+  return { snapshotMacros: any ? { kcal: r1(sum.kcal), protein: r1(sum.protein), carbs: r1(sum.carbs), fat: r1(sum.fat) } : null, snapshotCost: Math.round(cost * 10000) / 10000 };
+}
+
+// Modus A: Rezept (× Faktor) → Einzelzutaten auf RAW-Ebene, mehrstufig. null = keine Stückliste vorhanden (Aufrufer nutzt dann rec.items).
+function matRecipeLines(rec, mult) {
+  if (!rec || !rec.id) return null;
+  matEnsureState();
+  const pid = matUuid('material:R-' + rec.id);
+  if (!matById(pid) || !matBomOf(pid).length) return null;
+  let flat;
+  try { flat = matFlatten(pid, Number(mult) || 1); } catch (e) { console.warn('Stückliste nicht auflösbar:', e.message); return null; }
+  const acc = new Map();
+  flat.forEach(l => acc.set(l.materialId, (acc.get(l.materialId) || 0) + l.quantity));
+  const out = [];
+  acc.forEach((qty, id) => {
+    const m = matById(id);
+    if (!m || !(qty > 0)) return;
+    const y = m.yieldQuantity || 100, x = m.macrosPerYield || {};
+    out.push({
+      name: m.name, grams: qty, materialId: id,
+      ...(matHasMacros(m) && Number(x.kcal) > 0 ? { kcal100: x.kcal * 100 / y, p100: (x.protein || 0) * 100 / y, c100: (x.carbs || 0) * 100 / y, f100: (x.fat || 0) * 100 / y } : {})
+    });
+  });
+  return out.length ? out : null;
+}
+
+// Bestand/Ø-Preis der Materialien spiegeln das Lagerbuch (nur Änderungen schreiben → kein Updated-Churn)
+function matSyncStock() {
+  matEnsureState();
+  const nowIso = new Date().toISOString();
+  state.materials.forEach(m => {
+    if (m.materialType !== 'RAW') return;
+    const it = matInvItem(m);
+    const stock = it ? Math.round((Number(it.currentGrams) || 0) * 10) / 10 : 0;
+    const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
+    if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }
+  });
 }
 
 // ---------- Artikelverzeichnis (Lager-Tab → „Stamm“) ----------

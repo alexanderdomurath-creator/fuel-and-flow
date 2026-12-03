@@ -803,6 +803,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   // damit Kopieren, Nachbuchen und Auswärts-Umschalten später exakt mit denselben Mengen arbeiten können.
   const src = items.map(s => ({
     name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0,
+    ...(s && s.materialId ? { materialId: s.materialId } : {}),
     ...(Number(s && s.kcal100) > 0 ? { kcal100: Number(s.kcal100), p100: Number(s.p100) || 0, c100: Number(s.c100) || 0, f100: Number(s.f100) || 0 } : {})
   })).filter(s => s.name && s.grams > 0);
   if (!src.length) return;
@@ -825,7 +826,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   items.forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
-    const it = invFindMatch(src.name);
+    const it = (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId)) || invFindMatch(src.name);
     if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return; }
     if (it.direct && !(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // Direktverzehr-Stammsatz ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
@@ -867,6 +868,9 @@ function invBookConsumption(entry, items, force = false, mode = null) {
 
 function invItemsForRecipe(rec, mult) {
   const m = Number(mult) || 1;
+  // Stückliste (mehrstufig bis RAW aufgelöst); ohne Stückliste wie bisher aus den Rezeptzutaten
+  const bomLines = typeof matRecipeLines === 'function' ? matRecipeLines(rec, m) : null;
+  if (bomLines) return bomLines;
   return ((rec && rec.items) || []).map(it => ({
     name: it.name, grams: (Number(it.grams) || 0) * m,
     ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
