@@ -2208,6 +2208,7 @@ function invRecipeItems(rec, mult) {
 }
 
 function saveState() {
+  if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) { console.warn('Stücklisten-Abgleich fehlgeschlagen', e); } }
   state._updatedAt = nextMonotonicIsoTs();
   setPendingLocalPush(true, true);
   try {

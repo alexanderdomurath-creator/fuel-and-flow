@@ -40,3 +40,11 @@
 - Import-Belege: `sportDocuments` mit `docType: 'IMPORT_BATCH'` (`importBatchId`, `raw_hash`, `kind` workout|weight). Stornierte Batches werden per Tombstone (`markDeletedId(importBatchId)`) im Sync-Merge herausgefiltert (Workouts/weightHistory tragen `importBatchId`).
 - Modul `sport-finance.js`: `state.sportRecords[]` (Diagnostik-Belege, Anhänge in `photos` → IndexedDB, PDFs erlaubt), Karte im Körperdaten-Bereich, Finanz-Export (JSON/CSV/Supabase `receipt_headers` + `receipt_splits`, SQL-Schema im Export-Dialog).
 - Stand: Phase 1–3 umgesetzt. Das Toggle liegt im Sport-Tab.
+
+## Modul: Materialstamm & Stücklisten (`materials.js`)
+- Immer aktiv (unabhängig von `inventoryEnabled`); verändert keinen Bestand. State-Felder (in `normalizeInventoryState` initialisiert, Merge in `mergeCloudStates`): `materials[]`, `bomItems[]`, `schemaVersion`.
+- `materials`: `materialType` `RAW` | `RECIPE`, Nährwerte/Preis je `yieldQuantity`. IDs deterministisch: `MAT-<barcode|slug>` (RAW), `MAT-R-<rec.id>` (RECIPE) – so ergeben zwei Geräte beim Merge dieselben Materialien.
+- `resolveOrCreateMaterial` ordnet nur per Barcode oder exaktem Namens-Slug zu (kein Fuzzy-Match), reichert fehlende Werte an und überschreibt nie. Aufgerufen aus `invHook`, `snackEnsureMasterItem`, `invSsSave`, `invLogDirectFromBarcode`.
+- Migration `matMigrateIfNeeded` (Start): Backup in IndexedDB `fuel_and_flow_backups` (Rückweg `matRestoreBackup(key)`), Flag `schemaVersion` zuletzt. Statuszeile im Food-Zahnrad.
+- Stücklisten: `matSyncRecipes()` (läuft in `saveState` und beim Start) leitet RECIPE-Stammsatz + `bomItems` aus `rec.items` ab. Nährwerte/Preis werden rekursiv mit `matCalc` berechnet (Zyklenschutz `matWouldCycle`, Auflösung bis RAW `matFlatten`).
+- Bis Phase 3 bleibt `state.inventory` maßgeblich für Bestand/Ø-Preis; `stockQuantity`/`movingAvgPrice` an RAW-Materialien sind nur eine Momentaufnahme. Verzeichnis: Lager-Tab → „Stamm“.
