@@ -473,10 +473,14 @@ function matCalc(id, trail = []) {
     if (!(price > 0) && typeof invOwnPricePer100 === 'function') {
       try { const o = invOwnPricePer100(m.name); if (o && o.per100 > 0) price = (o.per100 / 100) * m.yieldQuantity; } catch (e) { /* ohne Rückfall weiter */ }
     }
-    return { macros: { ...m.macrosPerYield }, cost: price, complete: price > 0, missing: price > 0 ? [] : [m.name] };
+    // letzte Stufe: Näherungspreis (materials-prices.js); ein echter Preis hat immer Vorrang
+    if (!(price > 0) && Number(m.estPricePer100) > 0) {
+      return { macros: { ...m.macrosPerYield }, cost: (Number(m.estPricePer100) / 100) * m.yieldQuantity, complete: true, missing: [], estimated: [m.name] };
+    }
+    return { macros: { ...m.macrosPerYield }, cost: price, complete: price > 0, missing: price > 0 ? [] : [m.name], estimated: [] };
   }
   if (trail.includes(id)) throw new Error('Zyklus in der Stückliste: ' + trail.concat(id).map(x => (matById(x) || {}).name || x).join(' → '));
-  const sum = { macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, cost: 0, complete: true, missing: [] };
+  const sum = { macros: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, cost: 0, complete: true, missing: [], estimated: [] };
   matBomOf(id).forEach(b => {
     const c = matById(b.componentMaterialId);
     if (!c) throw new Error('Komponente fehlt: ' + b.componentMaterialId);
@@ -485,6 +489,7 @@ function matCalc(id, trail = []) {
     const f = (Number(b.quantity) || 0) / (c.yieldQuantity || 1);
     Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * f; });
     sum.cost += r.cost * f;
+    (r.estimated || []).forEach(n => { if (!sum.estimated.includes(n)) sum.estimated.push(n); });
     if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
   });
   return sum;
@@ -666,6 +671,8 @@ function matSyncStock() {
     const stock = it ? Math.round((Number(it.currentGrams) || 0) * 10) / 10 : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
     if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }
+    // echter Preis vorhanden (Bon, Zugang, Bewertung) → Näherungspreis entfällt
+    if (price > 0 && m.estPricePer100 !== undefined) { delete m.estPricePer100; delete m.estPriceSrc; delete m.estPriceAt; m.updatedAt = nowIso; }
   });
 }
 
@@ -906,7 +913,7 @@ function matDirRowsHtml() {
     if (isRec) {
       const rec = (state.recipes || []).find(r => r.id === m.recipeId);
       let cost = null;
-      try { const c = matCalc(m.id); cost = c.complete ? invEur(c.cost) : `≥ ${invEur(c.cost)}`; } catch (e) {}
+      try { const c = matCalc(m.id); cost = c.complete ? `${(c.estimated || []).length ? '≈ ' : ''}${invEur(c.cost)}` : `≥ ${invEur(c.cost)}`; } catch (e) {}
       const diff = rec ? Math.round(x.kcal - calcRecipeTotals(rec).kcal) : 0;
       recInfo = ` · ${matBomOf(m.id).length} Zutaten${cost ? ' · ' + cost + ' je Portion' : ''}${Math.abs(diff) > 10 ? ` · <span class="text-amber-400">Δ ${diff > 0 ? '+' : ''}${diff} kcal zum Rezept</span>` : ''}`;
     }

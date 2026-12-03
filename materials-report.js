@@ -127,7 +127,7 @@ function matRepRecipeCosts() {
     const grams = matPortionGrams(m);
     const k = grams > 0 ? 100 / grams : 0;
     const row = {
-      id: rec.id, name: rec.name, grams, complete: !!calc.complete, missing: calc.missing || [],
+      id: rec.id, name: rec.name, grams, complete: !!calc.complete, missing: calc.missing || [], estimated: calc.estimated || [],
       cost: calc.cost, kcal: calc.macros.kcal, protein: calc.macros.protein, carbs: calc.macros.carbs, fat: calc.macros.fat,
       cost100: calc.cost * k, kcal100: calc.macros.kcal * k, protein100: calc.macros.protein * k,
       proteinPerEur: calc.cost > 0 ? calc.macros.protein / calc.cost : null,
@@ -225,12 +225,23 @@ function matRepSections(card, balanceSince, balanceLabel) {
       const cmp = lp && lp.diff !== null ? ` · vorgekocht ${lp.date.split('-').reverse().join('.')} ${invEur(lp.cost)} (${lp.diff >= 0 ? '+' : '−'}${invEur(Math.abs(lp.diff))} seitdem)` : '';
       return `
       <div class="py-1.5 border-t border-zinc-800 text-[11px]">
-        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-amber-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
+        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-amber-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
         ${r.complete ? '' : `<div class="text-[10px] text-amber-300/90">Preis fehlt für: ${r.missing.map(invEsc).join(', ')}</div>`}
+        ${(r.estimated || []).length ? `<div class="text-[10px] text-sky-300/90">≈ Näherungspreis für: ${r.estimated.map(invEsc).join(', ')} (wird bei Bon oder Zugang ersetzt)</div>` : ''}
         <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${cmp}</div>
       </div>`;
     }).join('') + `<div class="text-[10px] text-zinc-500">Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' „≥“ = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}</div>`
     : '<p class="text-[11px] text-zinc-500">Noch keine Rezepte mit Stückliste.</p>';
+
+  const nMiss = typeof matPriceMissing === 'function' ? matPriceMissing().length : 0;
+  const nEst = typeof matPriceEstimatedCount === 'function' ? matPriceEstimatedCount() : 0;
+  const busy = typeof matPriceBusy !== 'undefined' && matPriceBusy;
+  const priceBar = (nMiss || nEst) ? `
+    <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
+      <div class="text-[11px] text-zinc-300">${nMiss ? `<b class="text-amber-300">${nMiss}</b> Zutat${nMiss === 1 ? '' : 'en'} in Rezepten ohne Preis` : 'Alle Zutaten haben einen Preis'}${nEst ? ` · ${nEst} mit Näherungspreis` : ''}</div>
+      ${nMiss ? `<button type="button" onclick="matPriceFillRun()" ${busy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 font-semibold text-[11px] transition">${busy ? 'Suche läuft …' : 'Fehlende Preise ergänzen (Näherung)'}</button>` : ''}
+      <div class="text-[10px] text-zinc-500">Näherung: Open Prices (bei Barcode), sonst typischer Supermarkt-Preis per KI. Echte Preise aus Bon, Zugang oder Bewertung ersetzen sie automatisch.</div>
+    </section>` : '';
 
   // 5. Einkauf vs. Verbrauch
   const pv = balanceSince ? matRepPurchaseVsUse(balanceSince) : { rows: [], tot: { buyVal: 0, useVal: 0, adjVal: 0 } };
@@ -251,7 +262,7 @@ function matRepSections(card, balanceSince, balanceLabel) {
     daily: card('Verbrauch je Tag', dailyHtml, perLabel),
     top: card('Top-Zutaten nach Kosten', topHtml, perLabel),
     stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell'),
-    recipes: card('Rezeptkosten', recHtml, 'aktueller Preis'),
+    recipes: priceBar + card('Rezeptkosten', recHtml, 'aktueller Preis'),
     balance: card('Einkauf vs. Verbrauch je Artikel', pvHtml, balanceLabel || '')
   };
 }
