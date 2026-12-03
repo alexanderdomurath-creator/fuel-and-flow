@@ -255,21 +255,27 @@ function matDirRowsHtml() {
     const stock = it ? Number(it.currentGrams) || 0 : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
     const open = it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '';
+    const eanBtn = m.materialType === 'RAW'
+      ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="EAN pflegen" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? 'EAN ✎' : '+ EAN'}</button>`
+      : '';
     return `
-      <button type="button" ${open} class="w-full text-left rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center justify-between gap-2 ${it ? 'hover:bg-zinc-800' : 'cursor-default'}">
-        <div class="min-w-0">
-          <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-          <div class="text-[10px] text-zinc-500">
-            ${m.materialType === 'RECIPE' ? 'Rezept' : 'Rohware'}
-            · ${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
-            ${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
+      <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
+        <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center justify-between gap-2 ${it ? '' : 'cursor-default'}">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+            <div class="text-[10px] text-zinc-500">
+              ${m.materialType === 'RECIPE' ? 'Rezept' : 'Rohware'}
+              · ${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
+              ${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
+            </div>
           </div>
-        </div>
-        <div class="text-right shrink-0">
-          <div class="text-[11px] font-semibold ${stock > 0 ? 'text-emerald-300' : 'text-zinc-500'}">${stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand'}</div>
-          ${price ? `<div class="text-[10px] text-zinc-500">${price}</div>` : ''}
-        </div>
-      </button>`;
+          <div class="text-right shrink-0">
+            <div class="text-[11px] font-semibold ${stock > 0 ? 'text-emerald-300' : 'text-zinc-500'}">${stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand'}</div>
+            ${price ? `<div class="text-[10px] text-zinc-500">${price}</div>` : ''}
+          </div>
+        </button>
+        ${eanBtn}
+      </div>`;
   }).join('');
 }
 
@@ -298,6 +304,122 @@ function matRenderDirectory() {
       </div>
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
+}
+
+// ---------- EAN-Pflege ----------
+// GS1-Prüfziffer (EAN-8, UPC-A, EAN-13, GTIN-14): fängt Tippfehler ab
+function matEanValid(code) {
+  if (!/^\d+$/.test(code) || ![8, 12, 13, 14].includes(code.length)) return false;
+  const d = code.split('').map(Number);
+  const check = d.pop();
+  let sum = 0;
+  d.reverse().forEach((v, i) => { sum += v * (i % 2 === 0 ? 3 : 1); });
+  return (10 - (sum % 10)) % 10 === check;
+}
+
+let matEanStream = null;
+let matEanRaf = null;
+
+function matEanStop() {
+  if (matEanRaf) { cancelAnimationFrame(matEanRaf); matEanRaf = null; }
+  if (matEanStream) { matEanStream.getTracks().forEach(t => t.stop()); matEanStream = null; }
+  const box = document.getElementById('matEanVideoBox');
+  if (box) box.classList.add('hidden');
+}
+
+function matEanCancel() { matEanStop(); closeModal(); }
+
+function matEanOpen(id) {
+  const m = matById(id);
+  if (!m) return;
+  matEanStop();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white">EAN pflegen</h3>
+          <p class="text-[11px] text-zinc-400 truncate">${invEsc(m.name)}</p>
+        </div>
+        <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="EAN / Barcode (8, 12, 13 oder 14 Ziffern)"
+        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      <div id="matEanStatus" class="text-[11px] text-zinc-500 min-h-[1rem]"></div>
+      <div id="matEanVideoBox" class="hidden rounded-2xl overflow-hidden border border-border bg-black">
+        <video id="matEanVideo" class="w-full max-h-56 object-cover" playsinline muted></video>
+      </div>
+      <button type="button" onclick="matEanScan()" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">📷 Mit Kamera scannen</button>
+      <div class="flex gap-2">
+        ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">Entfernen</button>` : ''}
+        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">Speichern</button>
+      </div>
+    </div>`);
+}
+
+async function matEanScan() {
+  const status = document.getElementById('matEanStatus');
+  const video = document.getElementById('matEanVideo');
+  const box = document.getElementById('matEanVideoBox');
+  if (!video || !status) return;
+  if (!('BarcodeDetector' in window)) { status.textContent = 'Kamera-Scanner auf diesem Gerät nicht verfügbar – EAN eintippen.'; return; }
+  matEanStop();
+  try {
+    matEanStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' } }, audio: false });
+  } catch (e) { status.textContent = 'Kamera blockiert – EAN eintippen.'; return; }
+  box.classList.remove('hidden');
+  video.srcObject = matEanStream;
+  try { await video.play(); } catch (e) {}
+  status.textContent = 'Barcode ins Bild halten …';
+  const det = new BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e'] });
+  const loop = async () => {
+    const backdrop = document.getElementById('modal-backdrop');
+    if (!matEanStream || !document.getElementById('matEanVideo') || (backdrop && backdrop.classList.contains('hidden'))) { matEanStop(); return; }
+    if (video.readyState === video.HAVE_ENOUGH_DATA) {
+      try {
+        const codes = await det.detect(video);
+        if (codes.length && codes[0].rawValue) {
+          const input = document.getElementById('matEanInput');
+          if (input) input.value = codes[0].rawValue;
+          try { if (navigator.vibrate) navigator.vibrate(40); } catch (e) {}
+          matEanStop();
+          status.textContent = `Erkannt: ${codes[0].rawValue} – mit „Speichern“ übernehmen.`;
+          return;
+        }
+      } catch (e) {}
+    }
+    matEanRaf = requestAnimationFrame(loop);
+  };
+  matEanRaf = requestAnimationFrame(loop);
+}
+
+function matEanSave(id) {
+  const m = matById(id);
+  if (!m) return;
+  const code = String((document.getElementById('matEanInput') || {}).value || '').replace(/\D/g, '');
+  const status = document.getElementById('matEanStatus');
+  const say = msg => { if (status) { status.textContent = msg; status.className = 'text-[11px] text-rose-300 min-h-[1rem]'; } };
+  if (!code) { say('Bitte eine EAN eingeben oder „Entfernen“ wählen.'); return; }
+  if (!matEanValid(code)) { say('Ungültige EAN (Länge oder Prüfziffer stimmt nicht) – bitte prüfen.'); return; }
+  const other = state.materials.find(x => x.id !== m.id && x.barcode === code);
+  if (other) { say(`Diese EAN gehört schon zu „${other.name}“.`); return; }
+  matEanStop();
+  m.barcode = code;
+  m.updatedAt = new Date().toISOString();
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`✓ EAN für „${m.name}“ gespeichert`);
+}
+
+function matEanRemove(id) {
+  const m = matById(id);
+  if (!m) return;
+  matEanStop();
+  m.barcode = null;
+  m.updatedAt = new Date().toISOString();
+  saveState();
+  closeModal();
+  render();
 }
 
 // Einstieg aus den Einstellungen
