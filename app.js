@@ -917,6 +917,17 @@ function getTodayStr() {
   return formatDateStr(new Date());
 }
 
+// Zurückliegende Tage: Food-Änderungen nur nach Rückfrage (pro Tag einmal bestätigen, bis ein anderer Tag gewählt wird)
+let pastDayUnlockedDate = null;
+function confirmPastDayEdit(dateStr) {
+  const d = dateStr || state.selectedDate;
+  if (!d || d >= getTodayStr()) return true;
+  if (pastDayUnlockedDate === d) return true;
+  const ok = confirm(`Du änderst einen zurückliegenden Tag (${formatDisplayDate(d)}). Wirklich fortfahren?`);
+  if (ok) pastDayUnlockedDate = d;
+  return ok;
+}
+
 function getPastDateStr(daysAgo) {
   const d = new Date();
   d.setDate(d.getDate() - daysAgo);
@@ -3954,6 +3965,7 @@ function showToast(message) {
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
+  if (!confirmPastDayEdit()) return;
   const tot = calcRecipeTotals(rec);
   const logDate = state.selectedDate;
   const log = ensureDayLog(logDate);
@@ -3983,6 +3995,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
 }
 
 function deleteDayEntry(entryId) {
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const removedEntry = log.entries.find(e => e.id === entryId);
   if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
@@ -3996,6 +4009,12 @@ function duplicateDayEntry(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const src = (log.entries || []).find(e => e.id === entryId);
   if (!src) return;
+  // Bei zurückliegendem Tag: „Noch einmal loggen“ bucht direkt auf heute (keine Rückfrage nötig)
+  if (state.selectedDate < getTodayStr()) {
+    copyFoodEntryToDate(state.selectedDate, entryId, getTodayStr());
+    return;
+  }
+  if (!confirmPastDayEdit()) return;
   const copy = {
     ...src,
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000)
@@ -4037,6 +4056,7 @@ function getEntryMacros(e) {
 }
 
 function copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr = state.selectedDate) {
+  if (!confirmPastDayEdit(targetDateStr)) return;
   const srcLog = state.logs?.[sourceDateStr];
   const src = (srcLog?.entries || []).find(e => e.id === entryId);
   if (!src) return;
@@ -4056,12 +4076,13 @@ function copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr = state.selec
   saveState();
   render();
   if (typeof showToast === 'function') {
-    showToast(`+ "${src.name}" übernommen`);
+    showToast(`+ "${src.name}" ${targetDateStr === getTodayStr() ? 'heute ' : ''}übernommen`);
   }
 }
 
 function copyAllFoodFromDate(sourceDateStr, targetDateStr = state.selectedDate) {
   if (!sourceDateStr || sourceDateStr === targetDateStr) return;
+  if (!confirmPastDayEdit(targetDateStr)) return;
   const srcEntries = (state.logs?.[sourceDateStr]?.entries || []);
   if (!srcEntries.length) {
     if (typeof showToast === 'function') showToast('Keine Einträge an diesem Tag vorhanden');
@@ -4123,6 +4144,7 @@ function resolveDayEntryEntity(entry) {
 }
 
 function updateDayEntryFromDetailModal(entryId) {
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const entry = (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
@@ -4506,6 +4528,7 @@ function logRestbudgetMatch(kind, id, multiplier = 1) {
 }
 
 function logRestbudgetCombo(recipeId, multiplier, snackId) {
+  if (!confirmPastDayEdit()) return;
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   const snack = ensureSnacksArray().find(s => s.id === snackId);
   if (!rec && !snack) return;
@@ -9517,6 +9540,7 @@ async function runSnackSearch(isAuto = false) {
 function addCachedFoodToSnacks(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
+  if (!confirmPastDayEdit()) return;
   const grams = food.defaultGrams || suggestDefaultGrams(food.name);
   const saved = addSnackItem({
     name: food.name,
@@ -11787,9 +11811,9 @@ function renderQuickRelogBar() {
       if (!recentMap.has(key)) {
         recentMap.set(key, { dateStr: dStr, entry: e });
       }
-      if (recentMap.size >= 8) break;
+      if (recentMap.size >= 12) break;
     }
-    if (recentMap.size >= 8) break;
+    if (recentMap.size >= 12) break;
   }
 
   const chips = Array.from(recentMap.values());
@@ -12878,6 +12902,7 @@ async function runGlobalFoodSearch() {
 function logCachedFoodToday(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
+  if (!confirmPastDayEdit()) return;
   const g = food.defaultGrams || suggestDefaultGrams(food.name);
   const f = g / 100;
   const log = ensureDayLog(state.selectedDate);
@@ -13515,6 +13540,7 @@ function getTopFrequentMeals(limit = 6) {
 function logQuickSnapshotEntry(snapKey) {
   const item = quickLogSnapshotCache[snapKey];
   if (!item) return;
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -13552,6 +13578,7 @@ function copyAllYesterdayEntries() {
   const yStr = getPreviousDateStr(state.selectedDate);
   const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
   if (!yEntries.length) return;
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   yEntries.forEach((e, idx) => {
@@ -13758,6 +13785,7 @@ function openQuickLogModal(tabOverride = null) {
 }
 
 function submitQuickManualEntry() {
+  if (!confirmPastDayEdit()) return;
   const name = document.getElementById('ql-name').value.trim() || 'Mahlzeit';
   const kcal = Number(document.getElementById('ql-kcal').value) || 0;
   const p = Number(document.getElementById('ql-p').value) || 0;
@@ -15419,6 +15447,7 @@ function confirmScannedFood(target) {
     return;
   }
 
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now(),
@@ -16840,6 +16869,7 @@ function saveAiMealAsRecipe() {
 
 function saveAiMealToLog(asSingleEntry) {
   if (!aiParsedMeal || !aiParsedMeal.items.length) return;
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   // Mit Preis/Bon: Direktverzehr (Einkaufsbeleg + Materialbeleg ohne Lagerabgang), Einträge verweisen auf den Bon
@@ -17614,6 +17644,7 @@ function renderVoiceQuickLogPreview() {
 
 function applyVoiceQuickLogDraft() {
   if (!vqlDraft) return;
+  if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   let mealCount = 0;
