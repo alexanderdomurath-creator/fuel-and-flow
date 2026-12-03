@@ -1359,6 +1359,10 @@ function normalizeInventoryState(obj) {
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
   obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
+  // Materialstamm & Stücklisten (materials.js)
+  obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id) : [];
+  obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
+  obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js)
   const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? obj.settings.modules : {};
   obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true };
@@ -1718,6 +1722,15 @@ function mergeCloudStates(localSt, remoteSt) {
   });
   merged.inventory = mergedInv;
   merged.receiptAliases = { ...(secondary.receiptAliases || {}), ...(primary.receiptAliases || {}) };
+  // Materialstamm: je ID jüngstes updatedAt gewinnt (IDs sind deterministisch, siehe materials.js); Stücklistenpositionen nach ID
+  const matMap = new Map();
+  [...(secondary.materials || []), ...(primary.materials || [])].forEach(m => {
+    const prev = matMap.get(m.id);
+    if (!prev || parseSyncTs(m.updatedAt) >= parseSyncTs(prev.updatedAt)) matMap.set(m.id, m);
+  });
+  merged.materials = [...matMap.values()].filter(m => !isDeleted(m.id));
+  merged.bomItems = mergeByKey(primary.bomItems, secondary.bomItems, b => b.id).filter(b => !isDeleted(b.id));
+  merged.schemaVersion = Math.max(Number(primary.schemaVersion) || 1, Number(secondary.schemaVersion) || 1);
   restoreMissingPhotoData(merged, loc, rem);
   merged._updatedAt = nextMonotonicIsoTs();
   return normalizeLoadedState(merged);
@@ -2185,6 +2198,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
 
 // Warenwirtschaft-Shims: buchen Verbrauch auf den zuletzt geloggten Eintrag (no-op, wenn Modul aus/nicht geladen)
 function invHook(log, items) {
+  if (typeof matResolveForItems === 'function') matResolveForItems(items); // Materialstamm immer, auch ohne Inventar-Modul
   if (typeof invBookConsumption === 'function' && log && Array.isArray(log.entries) && log.entries.length) {
     invBookConsumption(log.entries[log.entries.length - 1], items);
   }
@@ -15457,7 +15471,7 @@ function confirmScannedFood(target) {
     c: Math.round(currentScannedFood.c100 * factor * 10) / 10,
     f: Math.round(currentScannedFood.f100 * factor * 10) / 10
   });
-  invHook(log, [{ name: currentScannedFood.name, grams: g }]);
+  invHook(log, [{ name: currentScannedFood.name, grams: g, ...(currentScannedFood.ean ? { ean: currentScannedFood.ean } : {}) }]);
   saveState();
   closeBarcodeModal();
   switchTab('dashboard');

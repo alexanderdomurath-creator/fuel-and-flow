@@ -1,0 +1,211 @@
+// =====================================================================
+// Materialstamm (Phase 0/1 der Materialstamm- & Stücklisten-Architektur)
+// Wird nach belege.js geladen und nutzt deren Helfer (invSlug, invRound …).
+//
+// State-Felder (defensiv über normalizeInventoryState initialisiert, Merge in mergeCloudStates):
+//   materials[]  – Stammsätze, materialType 'RAW' | 'RECIPE'; Nährwerte/Preis je yieldQuantity
+//   bomItems[]   – Stücklistenpositionen (ab Phase 2 befüllt)
+//   schemaVersion – Migrationsstand (MAT_SCHEMA_VERSION)
+//
+// Phase 1: Der Stamm wird ohne Zutun angelegt (auch bei deaktiviertem Inventar-Modul), verändert aber
+// KEINEN Bestand. Quelle der Wahrheit für Bestand/Ø-Preis bleibt bis Phase 3 state.inventory;
+// stockQuantity/movingAvgPrice am Material sind bis dahin nur eine Momentaufnahme der Migration.
+// IDs sind deterministisch (MAT-<barcode|slug>), damit zwei Geräte beim Merge dieselben Materialien ergeben.
+// =====================================================================
+
+const MAT_SCHEMA_VERSION = 2;
+const MAT_BACKUP_DB = 'fuel_and_flow_backups';
+const MAT_BACKUP_STORE = 'backups';
+
+function matEnsureState(st = state) {
+  if (!Array.isArray(st.materials)) st.materials = [];
+  if (!Array.isArray(st.bomItems)) st.bomItems = [];
+  return st;
+}
+
+function matById(id) {
+  matEnsureState();
+  return state.materials.find(m => m.id === id) || null;
+}
+
+// { kcal100, p100, c100, f100 } → Nährwerte je 100 (RAW-Bezugsmenge)
+function matMacros(per100) {
+  const p = per100 || {};
+  const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
+  return { kcal: Math.round(Number(p.kcal100) || 0), protein: r1(p.p100), carbs: r1(p.c100), fat: r1(p.f100) };
+}
+
+function matHasMacros(m) {
+  const x = (m && m.macrosPerYield) || {};
+  return (Number(x.kcal) || 0) > 0 || (Number(x.protein) || 0) > 0 || (Number(x.carbs) || 0) > 0 || (Number(x.fat) || 0) > 0;
+}
+
+function matCreate(fields) {
+  matEnsureState();
+  const nowIso = new Date().toISOString();
+  const m = {
+    id: fields.id,
+    name: String(fields.name || '').trim(),
+    materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
+    baseUnit: ['g', 'ml', 'PIECE', 'PORTION'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
+    yieldQuantity: Number(fields.yieldQuantity) > 0 ? Number(fields.yieldQuantity) : 100,
+    macrosPerYield: fields.macrosPerYield || { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+    movingAvgPrice: Number(fields.movingAvgPrice) || 0,
+    stockQuantity: Number(fields.stockQuantity) || 0,
+    barcode: fields.barcode ? String(fields.barcode) : null,
+    ...(fields.invKey ? { invKey: fields.invKey } : {}),
+    createdAt: nowIso,
+    updatedAt: nowIso
+  };
+  state.materials.push(m);
+  if (state._deletedIds) delete state._deletedIds[m.id];
+  return m;
+}
+
+// Findet das RAW-Material zu Barcode oder normalisiertem Namen (exakt, kein Fuzzy-Match) oder legt es an.
+// Bestehende Werte werden nur angereichert (fehlender Barcode, fehlende Nährwerte), nie überschrieben.
+// args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey? } → Material | null
+function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName) return null;
+  matEnsureState();
+  const slug = invSlug(cleanName);
+  const ean = barcode ? String(barcode).trim() : '';
+  let m = (ean && state.materials.find(x => x.barcode === ean))
+    || state.materials.find(x => x.id === 'MAT-' + slug && x.materialType === 'RAW')
+    || (ean ? state.materials.find(x => x.id === 'MAT-' + ean) : null);
+  if (!m) {
+    m = matCreate({
+      id: 'MAT-' + (ean || slug), name: cleanName, materialType: 'RAW',
+      baseUnit: unit === 'ml' ? 'ml' : 'g', yieldQuantity: 100,
+      macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
+    });
+    return m;
+  }
+  let touched = false;
+  if (ean && !m.barcode) { m.barcode = ean; touched = true; }
+  if (invKey && !m.invKey) { m.invKey = invKey; touched = true; }
+  if (!matHasMacros(m) && per100 && Number(per100.kcal100) > 0) { m.macrosPerYield = matMacros(per100); touched = true; }
+  if (touched) m.updatedAt = new Date().toISOString();
+  return m;
+}
+
+// Hook für invHook(): items = [{ name, grams, kcal100?, p100?, c100?, f100?, ean? }]. Darf das Loggen nie stören.
+function matResolveForItems(items) {
+  if (!Array.isArray(items)) return;
+  items.forEach(s => {
+    try {
+      if (!s || !s.name) return;
+      resolveOrCreateMaterial({
+        name: s.name, barcode: s.ean,
+        per100: Number(s.kcal100) > 0 ? s : null
+      });
+    } catch (e) { console.warn('Materialstamm: Zuordnung fehlgeschlagen', e); }
+  });
+}
+
+function matFromInventoryItem(it) {
+  if (!it || !it.name) return null;
+  const n = it.nutr || null;
+  const m = resolveOrCreateMaterial({
+    name: it.name, unit: it.unit, invKey: it.foodId,
+    per100: n ? { kcal100: n.kcal100, p100: n.p100, c100: n.c100, f100: n.f100 } : null
+  });
+  if (m) {
+    m.stockQuantity = Number(it.currentGrams) || 0;       // Momentaufnahme, bis Phase 3 nicht maßgeblich
+    m.movingAvgPrice = Number(it.avgPricePer100g) || 0;
+  }
+  return m;
+}
+
+// ---------- Backup vor der Migration (IndexedDB, nicht localStorage: 5-MB-Limit) ----------
+function matOpenBackupDb() {
+  return new Promise((resolve, reject) => {
+    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB nicht verfügbar')); return; }
+    const req = indexedDB.open(MAT_BACKUP_DB, 1);
+    req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(MAT_BACKUP_STORE)) req.result.createObjectStore(MAT_BACKUP_STORE); };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Backup-DB nicht öffnbar'));
+  });
+}
+
+// Schreibt den kompletten State und liest ihn zur Kontrolle zurück. Rückgabe: Backup-Schlüssel; wirft bei Fehler.
+async function matBackupState(label = 'manual') {
+  const key = `${label}-${new Date().toISOString()}`;
+  const json = serializeStateForLocal(state);
+  const db = await matOpenBackupDb();
+  try {
+    await new Promise((resolve, reject) => {
+      const tx = db.transaction(MAT_BACKUP_STORE, 'readwrite');
+      tx.objectStore(MAT_BACKUP_STORE).put({ key, createdAt: Date.now(), label, json }, key);
+      tx.oncomplete = resolve;
+      tx.onerror = () => reject(tx.error || new Error('Backup nicht geschrieben'));
+      tx.onabort = () => reject(tx.error || new Error('Backup abgebrochen'));
+    });
+    const back = await new Promise((resolve, reject) => {
+      const r = db.transaction(MAT_BACKUP_STORE).objectStore(MAT_BACKUP_STORE).get(key);
+      r.onsuccess = () => resolve(r.result);
+      r.onerror = () => reject(r.error);
+    });
+    if (!back || back.json !== json) throw new Error('Backup-Prüfung fehlgeschlagen');
+  } finally { db.close(); }
+  return key;
+}
+
+async function matListBackups() {
+  const db = await matOpenBackupDb();
+  try {
+    return await new Promise((resolve, reject) => {
+      const r = db.transaction(MAT_BACKUP_STORE).objectStore(MAT_BACKUP_STORE).getAll();
+      r.onsuccess = () => resolve((r.result || []).map(b => ({ key: b.key, label: b.label, createdAt: b.createdAt, bytes: (b.json || '').length })));
+      r.onerror = () => reject(r.error);
+    });
+  } finally { db.close(); }
+}
+
+// Notfall: Stand aus dem Backup zurückschreiben (Konsole: matRestoreBackup('<key>')); lädt die Seite neu.
+async function matRestoreBackup(key) {
+  const db = await matOpenBackupDb();
+  const rec = await new Promise((resolve, reject) => {
+    const r = db.transaction(MAT_BACKUP_STORE).objectStore(MAT_BACKUP_STORE).get(key);
+    r.onsuccess = () => resolve(r.result);
+    r.onerror = () => reject(r.error);
+  });
+  db.close();
+  if (!rec || !rec.json) throw new Error('Backup nicht gefunden');
+  const parsed = JSON.parse(rec.json);
+  parsed._updatedAt = new Date().toISOString(); // jünger als der Cloud-Stand, damit der Merge das Backup bevorzugt
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+  location.reload();
+}
+
+// ---------- Migration (idempotent, Flag zuletzt) ----------
+let matMigrationRunning = false;
+async function matMigrateIfNeeded() {
+  if (matMigrationRunning || (Number(state.schemaVersion) || 1) >= MAT_SCHEMA_VERSION) return;
+  matMigrationRunning = true;
+  try {
+    try {
+      await matBackupState('pre-bom');
+    } catch (e) {
+      console.warn('Materialstamm-Migration abgebrochen (kein Backup möglich):', e);
+      if (typeof showToast === 'function') showToast('⚠️ Materialstamm-Migration übersprungen: Backup nicht möglich');
+      return;
+    }
+    matEnsureState();
+    const before = state.materials.length;
+    Object.values(state.inventory || {}).forEach(matFromInventoryItem);
+    (state.snacks || []).forEach(s => resolveOrCreateMaterial({
+      name: s.name, unit: s.unit, per100: { kcal100: s.kcal100, p100: s.p100, c100: s.c100, f100: s.f100 }
+    }));
+    (state.recipes || []).forEach(r => (r.items || []).forEach(i => resolveOrCreateMaterial({
+      name: i.name, per100: Number(i.kcal100) > 0 ? i : null
+    })));
+    state.schemaVersion = MAT_SCHEMA_VERSION;
+    saveState();
+    const created = state.materials.length - before;
+    if (created > 0 && typeof showToast === 'function') showToast(`📦 ${created} Materialstammsätze angelegt`);
+  } finally { matMigrationRunning = false; }
+}
+
+document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded(); });
