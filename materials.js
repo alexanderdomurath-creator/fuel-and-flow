@@ -965,6 +965,7 @@ function matRenderDirectory() {
       <div class="flex gap-1.5 overflow-x-auto pb-0.5">
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
+      ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }

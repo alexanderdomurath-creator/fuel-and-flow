@@ -1,0 +1,287 @@
+// =====================================================================
+// Dublettenprüfung für den Materialstamm (Lager-Tab → Stamm → „Dubletten prüfen“)
+// Rein lokal, ohne KI. Wird nach materials.js geladen und nutzt deren Helfer (matById, matSlug, matBackupState …).
+//
+// Idee: Name → Profil { core, brands, quals }.
+//   core   – Kernwörter des Artikels (Singular/Plural, Umlaute, Übersetzung DE/EN vereinheitlicht)
+//   brands – erkannte Marken (aus Standardliste + eigener Liste state.settings.matBrands)
+//   quals  – Merkmale, die Produkte unterscheiden (Fettstufe „1,5 %“, gekocht/getrocknet, light, vegan …)
+// Zwei Rohwaren sind ein Dublettenkandidat, wenn Kern und Merkmale gleich sind und die Marken nicht widersprechen.
+// Zwei verschiedene Marken („Haferflocken Kölln“ / „Haferflocken Alnatura“) sind bewusst KEINE Dublette,
+// ebenso zwei Artikel mit verschiedener EAN. Vorgeschlagen wird nur – zusammengeführt wird erst nach Bestätigung.
+//
+// State (nur in state.settings, defensiv gelesen): matBrands[] (eigene Marken), matDupeIgnore[] (Paare „kein Duplikat“).
+// =====================================================================
+
+const MD_BRANDS_DEFAULT = [
+  'koelln', 'alnatura', 'ja', 'gut guenstig', 'gut und guenstig', 'rewe', 'rewe bio', 'rewe beste wahl', 'edeka', 'edeka bio',
+  'dennree', 'dm', 'bio zentrale', 'milka', 'barilla', 'dr oetker', 'mueller', 'danone', 'ehrmann', 'bauer', 'arla',
+  'weihenstephan', 'zott', 'landliebe', 'oatly', 'alpro', 'rapunzel', 'seitenbacher', 'kuehne', 'maggi', 'knorr',
+  'ferrero', 'esn', 'myprotein', 'foodspring', 'barebells', 'layenberger', 'rinatura', 'nu3', 'milbona', 'lidl', 'aldi', 'k classic'
+];
+
+// Wörter ohne Aussage über das Produkt
+const MD_NEUTRAL = new Set([
+  'roh', 'raw', 'frisch', 'frische', 'fresh', 'bio', 'organic', 'natur', 'naturell', 'classic', 'original', 'xxl', 'packung',
+  'stueck', 'stk', 'und', 'and', 'mit', 'with', 'von', 'of', 'the', 'der', 'die', 'das', 'aus', 'fuer', 'for', 'ja'
+]);
+
+// Zubereitungsform: macht aus „Reis“ ein anderes Produkt (kcal je 100 g). „roh/raw“ gilt als Standard und ist neutral.
+const MD_FORMS = {
+  gekocht: 'gekocht', cooked: 'gekocht', gegart: 'gekocht', boiled: 'gekocht',
+  gebraten: 'gebraten', fried: 'gebraten', gebacken: 'gebacken', baked: 'gebacken', gerostet: 'gerostet', roasted: 'gerostet',
+  getrocknet: 'getrocknet', dried: 'getrocknet', gefroren: 'tk', tiefgekuehlt: 'tk', tk: 'tk', frozen: 'tk',
+  gedunstet: 'gedunstet', steamed: 'gedunstet', konserve: 'konserve', canned: 'konserve', eingelegt: 'konserve'
+};
+
+// Weitere Merkmale, die zwei Produkte unterscheiden
+const MD_QUALS = new Set([
+  'light', 'zero', 'protein', 'vegan', 'fettarm', 'mager', 'laktosefrei', 'zuckerfrei', 'vollkorn', 'voll', 'ungezuckert', 'gezuckert',
+  'glutenfrei', 'entrahmt', 'lowfat', 'skinless', 'ungesalzen', 'gesalzen'
+]);
+
+// Übersetzung / Schreibvarianten auf ein Kernwort (Schlüssel: Kleinschreibung, Umlaute gefaltet, ae→a, oe→o, ue→u)
+const MD_SYN = {
+  apple: 'apfel', apples: 'apfel', banana: 'banan', bananas: 'banan', tomato: 'tomat', tomatoes: 'tomat',
+  potato: 'kartoffel', potatoes: 'kartoffel', kartoffeln: 'kartoffel', egg: 'ei', eggs: 'ei', eier: 'ei', milk: 'milch',
+  cheese: 'kase', kaese: 'kase', chicken: 'huhn', hahnchen: 'huhn', haehnchen: 'huhn', huhnchen: 'huhn', beef: 'rind', rindfleisch: 'rind',
+  pork: 'schwein', schweinefleisch: 'schwein', rice: 'reis', carrot: 'karott', carrots: 'karott', karotte: 'karott', mohre: 'karott',
+  onion: 'zwiebel', onions: 'zwiebel', garlic: 'knoblauch', cucumber: 'gurk', bread: 'brot', flour: 'mehl', sugar: 'zucker',
+  salt: 'salz', water: 'wasser', yogurt: 'joghurt', yoghurt: 'joghurt', cream: 'sahne', oil: 'ol', butter: 'butter', pasta: 'nudel',
+  noodles: 'nudel', nudeln: 'nudel', spinach: 'spinat', broccoli: 'brokkoli', salmon: 'lachs', tuna: 'thunfisch', orange: 'orang',
+  oranges: 'orang', pear: 'birn', pears: 'birn', strawberry: 'erdbeer', strawberries: 'erdbeer', blueberries: 'heidelbeer', peas: 'erbs',
+  zucchini: 'zucchini', cucumbers: 'gurk', lemon: 'zitron', lemons: 'zitron', almond: 'mandel', almonds: 'mandel', walnuts: 'walnuss',
+  honey: 'honig', oats: 'hafer', oat: 'hafer', lentils: 'linse', beans: 'bohn'
+};
+
+function mdFold(t) { return t.replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u'); }
+
+function mdStem(t) {
+  if (t.length > 5) return t.replace(/(en|er|e|n|s)$/, '');
+  if (t.length > 3) return t.replace(/[ens]$/, '');
+  return t;
+}
+
+function mdCanon(t) {
+  const f = mdFold(t);
+  return MD_SYN[t] || MD_SYN[f] || MD_SYN[mdStem(f)] || mdStem(f);
+}
+
+function mdBrandList() {
+  const custom = ((state.settings && state.settings.matBrands) || []).map(b => invNormalizeText(b)).filter(Boolean);
+  return [...new Set([...MD_BRANDS_DEFAULT, ...custom])].sort((a, b) => b.length - a.length);
+}
+
+// Name → { core: [Kernwörter], brands: [Marken], quals: [Merkmale] }
+function mdProfile(name, brands) {
+  const quals = new Set();
+  const raw = String(name || '').toLowerCase().replace(/(\d+(?:[.,]\d+)?)\s*%/g, (_, n) => { quals.add('%' + n.replace(',', '.')); return ' '; });
+  let s = ' ' + invNormalizeText(raw) + ' ';
+  const found = [];
+  brands.forEach(b => {
+    const p = ` ${b} `;
+    if (s.includes(p)) { found.push(b); s = s.split(p).join(' '); }
+  });
+  const core = [];
+  s.trim().split(/\s+/).forEach(t => {
+    if (t.length < 2 || /^\d+(g|kg|ml|l|er|stk)?$/.test(t) || MD_NEUTRAL.has(t)) return;
+    if (MD_FORMS[t]) { quals.add('form:' + MD_FORMS[t]); return; }
+    if (MD_QUALS.has(t)) { quals.add(t); return; }
+    core.push(mdCanon(t));
+  });
+  return { core: [...new Set(core)].sort(), brands: [...new Set(found)].sort(), quals: [...quals].sort() };
+}
+
+function mdLev1(a, b) { // Abstand ≤ 1?
+  if (a === b) return true;
+  if (Math.abs(a.length - b.length) > 1) return false;
+  let i = 0, j = 0, diff = 0;
+  while (i < a.length && j < b.length) {
+    if (a[i] === b[j]) { i++; j++; continue; }
+    if (++diff > 1) return false;
+    if (a.length > b.length) i++; else if (b.length > a.length) j++; else { i++; j++; }
+  }
+  return diff + (a.length - i) + (b.length - j) <= 1;
+}
+
+function mdSameCore(A, B) {
+  if (!A.length || A.length !== B.length) return false;
+  const used = new Set();
+  return A.every(a => {
+    const k = B.findIndex((b, i) => !used.has(i) && (a === b || (a.length >= 6 && b.length >= 6 && mdLev1(a, b))));
+    if (k < 0) return false;
+    used.add(k);
+    return true;
+  });
+}
+
+function mdPairKey(a, b) { return [a, b].sort().join('|'); }
+
+function mdIgnored() { return new Set((state.settings && state.settings.matDupeIgnore) || []); }
+
+// Wie viel spricht dafür, dass dieser Satz der „Hauptsatz“ bleibt? (Bestand und EAN zählen am meisten)
+function mdKeepScore(m) {
+  const it = typeof matInvItem === 'function' ? matInvItem(m) : null;
+  return (it && Number(it.currentGrams) > 0 ? 4 : it ? 1 : 0) + (m.barcode ? 3 : 0) + (matHasMacros(m) ? 1 : 0)
+    + (Number(m.movingAvgPrice) > 0 ? 1 : 0) + ((m.aliases || []).length ? 0.5 : 0);
+}
+
+// Alle Dublettenkandidaten unter den Rohwaren: [{ a, b, core, note, keepFirst }]
+function mdFindDuplicates() {
+  matEnsureState();
+  const brands = mdBrandList();
+  const ignored = mdIgnored();
+  const rows = state.materials
+    .filter(m => m && m.materialType === 'RAW' && m.name)
+    .map(m => ({ m, p: mdProfile(m.name, brands) }))
+    .filter(r => r.p.core.length);
+  const out = [];
+  for (let i = 0; i < rows.length; i++) {
+    for (let j = i + 1; j < rows.length; j++) {
+      const x = rows[i], y = rows[j];
+      if (x.p.quals.join(',') !== y.p.quals.join(',')) continue;
+      if (!mdSameCore(x.p.core, y.p.core)) continue;
+      if (x.p.brands.length && y.p.brands.length && x.p.brands.join(',') !== y.p.brands.join(',')) continue; // verschiedene Marken
+      if (x.m.barcode && y.m.barcode && x.m.barcode !== y.m.barcode) continue;                              // verschiedene Produkte
+      if (ignored.has(mdPairKey(x.m.id, y.m.id))) continue;
+      const sx = mdKeepScore(x.m), sy = mdKeepScore(y.m);
+      const first = sx >= sy ? x : y, second = first === x ? y : x;
+      out.push({
+        a: first.m, b: second.m, core: x.p.core.join(' '),
+        note: (!!x.p.brands.length !== !!y.p.brands.length) ? 'Eine Seite nennt eine Marke, die andere nicht.' : ''
+      });
+    }
+  }
+  return out.sort((p, q) => p.core.localeCompare(q.core, 'de'));
+}
+
+// ---------- Zusammenführen ----------
+function mdRepoint(node, from, to, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 8) return 0;
+  let n = 0;
+  if (Array.isArray(node)) { node.forEach(x => { n += mdRepoint(x, from, to, depth + 1); }); return n; }
+  Object.keys(node).forEach(k => {
+    const v = node[k];
+    if (k === 'materialId' && v === from) { node[k] = to; n++; }
+    else if (v && typeof v === 'object') n += mdRepoint(v, from, to, depth + 1);
+  });
+  return n;
+}
+
+// Prüft, ob drop in keep aufgehen darf. Rückgabe: Fehlertext oder null.
+function mdMergeBlocker(keep, drop) {
+  if (!keep || !drop || keep.id === drop.id) return 'Ungültige Auswahl.';
+  if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return 'Nur Rohwaren lassen sich zusammenführen.';
+  if (keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
+  const di = matInvItem(drop), ki = matInvItem(keep);
+  if (di && ki && di !== ki && Number(di.currentGrams) > 0) {
+    return `„${drop.name}“ hat Bestand (${Math.round(Number(di.currentGrams))} ${di.unit || 'g'}) und „${keep.name}“ ebenfalls einen Lagerartikel. Bitte den Bestand zuerst verbrauchen oder die Richtung tauschen.`;
+  }
+  return null;
+}
+
+// drop geht in keep auf: Name wird Alias, Verweise (Stückliste, Belege, Log) zeigen auf keep. Backup zuvor (IndexedDB).
+async function mdMerge(keepId, dropId) {
+  const keep = matById(keepId), drop = matById(dropId);
+  const err = mdMergeBlocker(keep, drop);
+  if (err) return err;
+  try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+  const di = matInvItem(drop), ki = matInvItem(keep);
+  if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen; sonst bleibt er mit Verlauf (ohne Bestand) liegen
+  if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
+  if (!matHasMacros(keep) && matHasMacros(drop)) keep.macrosPerYield = drop.macrosPerYield;
+  if (!(Number(keep.estPricePer100) > 0) && Number(drop.estPricePer100) > 0) {
+    keep.estPricePer100 = drop.estPricePer100; keep.estPriceSrc = drop.estPriceSrc; keep.estPriceAt = drop.estPriceAt;
+  }
+  const keepSlug = matSlug(keep.name);
+  keep.aliases = [...new Set([...(keep.aliases || []), ...(drop.aliases || []), matSlug(drop.name)])].filter(a => a !== keepSlug);
+  keep.updatedAt = new Date().toISOString();
+  state.bomItems.forEach(b => {
+    if (b.componentMaterialId === dropId) b.componentMaterialId = keepId;
+    if (b.parentMaterialId === dropId) b.parentMaterialId = keepId;
+  });
+  [state.logs, state.materialDocuments, state.purchases, state.recipes].forEach(root => mdRepoint(root, dropId, keepId));
+  state.materials = state.materials.filter(m => m.id !== dropId);
+  markDeletedId(dropId);
+  saveState();
+  return null;
+}
+
+// ---------- Oberfläche ----------
+function mdButtonHtml() {
+  return `<button type="button" onclick="mdOpen()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">🔍 Dubletten prüfen</button>`;
+}
+
+function mdSideHtml(m) {
+  const it = matInvItem(m);
+  const stock = it ? Number(it.currentGrams) || 0 : 0;
+  const x = m.macrosPerYield || {};
+  return `<div class="min-w-0">
+    <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+    <div class="text-[10px] text-zinc-500">${m.barcode ? 'EAN ' + invEsc(m.barcode) : 'keine EAN'} · ${stock > 0 ? invFmtGrams(stock, matUnitLabel(m.baseUnit)) : 'kein Bestand'}${matHasMacros(m) ? ` · ${Math.round(x.kcal)} kcal/${m.yieldQuantity}` : ' · keine Nährwerte'}</div>
+  </div>`;
+}
+
+function mdOpen(msg = '') {
+  const pairs = mdFindDuplicates();
+  const custom = ((state.settings && state.settings.matBrands) || []).join(', ');
+  const cards = pairs.map(p => {
+    const k = invEsc(p.a.id), l = invEsc(p.b.id);
+    return `<div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-2">
+      <div class="text-[10px] text-zinc-500">Gemeinsamer Kern: <span class="text-zinc-300">${invEsc(p.core)}</span>${p.note ? ' · ' + invEsc(p.note) : ''}</div>
+      ${mdSideHtml(p.a)}${mdSideHtml(p.b)}
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" onclick="mdDoMerge('${k}','${l}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">„${invEsc(p.a.name.slice(0, 18))}“ behalten</button>
+        <button type="button" onclick="mdDoMerge('${l}','${k}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">„${invEsc(p.b.name.slice(0, 18))}“ behalten</button>
+        <button type="button" onclick="mdIgnore('${k}','${l}')" class="w-full py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 text-[11px] font-semibold">Kein Duplikat</button>
+      </div>
+    </div>`;
+  }).join('');
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Dubletten prüfen</h3>
+          <p class="text-[11px] text-zinc-400">Gleiche Ware unter verschiedenem Namen (Singular/Plural, Deutsch/Englisch). Verschiedene Marken oder EANs gelten nie als Duplikat. Beim Zusammenführen wird zuvor ein Backup angelegt, der andere Name bleibt als Alias erhalten.</p>
+        </div>
+        <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${msg ? `<div class="text-[11px] text-amber-300">${invEsc(msg)}</div>` : ''}
+      <div class="text-[11px] text-zinc-400">${pairs.length ? `${pairs.length} Kandidat${pairs.length === 1 ? '' : 'en'}` : 'Keine Dubletten gefunden.'}</div>
+      <div class="space-y-2 max-h-[55vh] overflow-y-auto">${cards}</div>
+      <label class="block text-[11px] text-zinc-400">Eigene Marken (kommagetrennt, werden nie zusammengeführt)
+        <input id="mdBrandInput" type="text" value="${invEsc(custom)}" placeholder="z. B. Seitenbacher, Bauer"
+          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      </label>
+      <button type="button" onclick="mdSaveBrands()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Marken speichern &amp; neu prüfen</button>
+    </div>`);
+}
+
+// Zurück ins Verzeichnis (der Lager-Dialog wurde vom Prüfdialog ersetzt)
+function mdClose() {
+  closeModal();
+  if (typeof openInventoryModal === 'function') openInventoryModal('materials');
+}
+
+async function mdDoMerge(keepId, dropId) {
+  const keep = matById(keepId), drop = matById(dropId);
+  const err = await mdMerge(keepId, dropId);
+  if (err) { mdOpen(err); return; }
+  mdOpen();
+  if (typeof showToast === 'function') showToast(`✓ „${drop ? drop.name : ''}“ in „${keep ? keep.name : ''}“ zusammengeführt`);
+}
+
+function mdIgnore(a, b) {
+  state.settings = state.settings || {};
+  state.settings.matDupeIgnore = [...new Set([...(state.settings.matDupeIgnore || []), mdPairKey(a, b)])];
+  saveState();
+  mdOpen();
+}
+
+function mdSaveBrands() {
+  const v = String((document.getElementById('mdBrandInput') || {}).value || '');
+  state.settings = state.settings || {};
+  state.settings.matBrands = v.split(',').map(s => s.trim()).filter(Boolean);
+  saveState();
+  mdOpen();
+}
