@@ -966,6 +966,7 @@ function matRenderDirectory() {
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
       ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
+      ${typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }
