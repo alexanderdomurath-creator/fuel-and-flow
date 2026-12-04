@@ -319,6 +319,7 @@ let sportProgressMode = 'strength'; // 'strength' | 'running'
 let sportRunChartMode = 'pace'; // 'pace' | 'monthly' | 'weekly'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
+let sportHistoryCategory = 'ALL';
 let viewingExerciseName = null;
 let exerciseDetailHistoryPushed = false;
 let sportExLibQuery = '';
@@ -2463,6 +2464,18 @@ function setSportHistoryQuery(val) {
   render();
 }
 
+// Kategorie eines Verlaufseintrags: Krafttraining oder Name der Aktivität (Joggen, Radfahren …)
+function getWorkoutHistoryCategory(w) {
+  if (w && w.type === 'strength') return 'Krafttraining';
+  return String((w && (getActivityName(w.activityId) || w.title)) || 'Sonstiges').trim() || 'Sonstiges';
+}
+
+function setSportHistoryCategory(val) {
+  sportHistoryCategory = val || 'ALL';
+  sportHistoryLimit = 25;
+  render();
+}
+
 function loadMoreSportHistory() {
   sportHistoryLimit += 30;
   render();
@@ -2523,14 +2536,19 @@ function renderSportTab() {
   const unconsolidated = countUnconsolidatedExercises();
 
   const q = sportHistoryQuery.trim().toLowerCase();
+  const catCounts = {};
+  workouts.forEach(w => { const c = getWorkoutHistoryCategory(w); catCounts[c] = (catCounts[c] || 0) + 1; });
+  if (sportHistoryCategory !== 'ALL' && !catCounts[sportHistoryCategory]) sportHistoryCategory = 'ALL';
+  const catList = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+  const catBase = sportHistoryCategory === 'ALL' ? workouts : workouts.filter(w => getWorkoutHistoryCategory(w) === sportHistoryCategory);
   const filtered = q
-    ? workouts.filter(w => {
+    ? catBase.filter(w => {
         const title = (w.title || getActivityName(w.activityId) || '').toLowerCase();
         const notes = (w.notes || '').toLowerCase();
         const hasEx = (w.exercises || []).some(ex => String(ex.name || '').toLowerCase().includes(q));
         return title.includes(q) || notes.includes(q) || hasEx || w.date.includes(q);
       })
-    : workouts;
+    : catBase;
 
   const shown = filtered.slice(0, sportHistoryLimit);
 
@@ -2693,6 +2711,16 @@ function renderSportTab() {
             class="w-44 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
         ` : ''}
       </div>
+      ${catList.length > 1 ? `
+        <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="group" aria-label="Nach Kategorie filtern">
+          ${[['ALL', 'Alle', workouts.length], ...catList.map(([c, n]) => [c, c, n])].map(([key, label, n]) => {
+            const active = sportHistoryCategory === key;
+            const safeKey = String(key).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
+            return `<button type="button" onclick="setSportHistoryCategory('${safeKey}')" aria-pressed="${active}"
+              class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${active ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${sportEsc(label)} <span class="opacity-60">${n}</span></button>`;
+          }).join('')}
+        </div>
+      ` : ''}
       ${shown.length === 0
         ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen RepCount-Import oder auf <b>+ Neu</b>.</p>'
         : shown.map(renderWorkoutCard).join('')}
