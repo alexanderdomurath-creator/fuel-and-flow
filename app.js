@@ -3241,12 +3241,37 @@ function getLocalFoodMatches(rawQuery) {
     else contains.push(entry);
   };
 
+  // Eigener Artikelstamm (Bestand) zuerst: gleicher Name → Rezept findet den Stammsatz samt Preis
+  const stockHits = [];
+  const norm = typeof invNormalizeText === 'function' ? invNormalizeText : (s => String(s || '').toLowerCase());
+  const qn = norm(q);
+  Object.values(state.inventory || {}).forEach(it => {
+    if (!it || !it.name) return;
+    const name = String(it.name).trim();
+    const key = name.toLowerCase();
+    if (!name || seen.has(key)) return;
+    const nn = norm(name);
+    if (!(key.includes(q) || (qn && nn.includes(qn)))) return;
+    seen.add(key);
+    const n = it.nutr || {};
+    stockHits.push({
+      name,
+      source: 'Artikelstamm',
+      ...(it.ean ? { ean: String(it.ean) } : {}),
+      defaultGrams: Math.max(1, Math.round(Number(it.defaultServingSize) || suggestDefaultGrams(name))),
+      kcal100: Math.round(Number(n.kcal100) || 0),
+      p100: Math.round((Number(n.p100) || 0) * 10) / 10,
+      c100: Math.round((Number(n.c100) || 0) * 10) / 10,
+      f100: Math.round((Number(n.f100) || 0) * 10) / 10
+    });
+  });
+
   (state.snacks || []).forEach(s => consider(s, 'Gespeichert'));
   (state.recipes || []).forEach(r => {
     (r.items || []).forEach(it => consider(it, 'Deine Zutaten'));
   });
 
-  return [...starts, ...contains].slice(0, 5);
+  return [...stockHits.slice(0, 5), ...starts, ...contains].slice(0, 8);
 }
 
 function getFoodSuggestions(rawQuery) {
