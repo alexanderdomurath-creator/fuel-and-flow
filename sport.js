@@ -764,6 +764,9 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+// adidas Running / Runtastic sport_type_id -> Aktivität in Fuel and Flow (nicht gelistete IDs werden übersprungen)
+const ADIDAS_SPORT_TYPE_MAP = { '1': 'Joggen', '2': 'Wandern', '3': 'Radfahren', '4': 'Radfahren' };
+
 // Offline-Parser für adidas Running (Runtastic) GPX- und JSON-Exporte
 function parseCardioImportText(text, fileName = '') {
   const raw = String(text || '').trim();
@@ -775,21 +778,47 @@ function parseCardioImportText(text, fileName = '') {
       const parsed = JSON.parse(raw);
       const obj = Array.isArray(parsed) ? parsed[0] : parsed;
       if (obj && typeof obj === 'object') {
-        const distM = Number(obj.distance ?? obj.distance_in_m ?? 0);
-        const durMs = Number(obj.duration ?? obj.duration_in_ms ?? 0);
-        const distKm = distM > 200 ? Math.round((distM / 1000) * 100) / 100 : Math.round(distM * 100) / 100;
+        // Aktuelles adidas-Format (version 2): Messwerte stecken in features[].attributes
+        const feat = {};
+        if (Array.isArray(obj.features)) {
+          obj.features.forEach(f => { if (f && f.type) feat[f.type] = f.attributes || {}; });
+        }
+        const tm = feat.track_metrics || {};
+        const init = feat.initial_values || {};
+        const hasFeat = tm.distance !== undefined || init.distance !== undefined;
+        const distM = Number(tm.distance ?? init.distance ?? obj.distance ?? obj.distance_in_m ?? 0) || 0;
+        const durMs = Number(obj.duration ?? init.duration ?? obj.duration_in_ms ?? 0) || 0;
+        const distKm = (hasFeat || distM > 200) ? Math.round((distM / 1000) * 100) / 100 : Math.round(distM * 100) / 100;
         const durMin = durMs > 10000 ? Math.round((durMs / 60000) * 10) / 10 : Math.round(durMs * 10) / 10;
         const startTs = obj.start_time || obj.created_at || obj.date;
         let dateStr = '';
         if (typeof startTs === 'number' && startTs > 1000000000) {
-          dateStr = formatDateStr(new Date(startTs > 1e12 ? startTs : startTs * 1000));
+          const ms = startTs > 1e12 ? startTs : startTs * 1000;
+          const off = Number(obj.start_time_timezone_offset);
+          if (isFinite(off) && obj.start_time_timezone_offset !== undefined) {
+            // Ortszeit der Aktivität (UTC + gespeicherter Offset), unabhängig vom Gerät
+            const d = new Date(ms + off);
+            dateStr = d.getUTCFullYear() + '-' + String(d.getUTCMonth() + 1).padStart(2, '0') + '-' + String(d.getUTCDate()).padStart(2, '0');
+          } else {
+            dateStr = formatDateStr(new Date(ms));
+          }
         } else if (typeof startTs === 'string' && /^\d{4}-\d{2}-\d{2}/.test(startTs)) {
           dateStr = startTs.slice(0, 10);
         }
-        const hr = Math.round(Number(obj.pulse_avg ?? obj.heart_rate_avg ?? obj.average_heart_rate ?? 0));
-        const elev = Math.round(Number(obj.elevation_gain ?? obj.total_elevation_gain ?? 0));
+        const hr = Math.round(Number((feat.heart_rate || {}).average ?? obj.pulse_avg ?? obj.heart_rate_avg ?? obj.average_heart_rate ?? 0)) || 0;
+        const elev = Math.round(Number(tm.elevation_gain ?? obj.elevation_gain ?? obj.total_elevation_gain ?? 0)) || 0;
+        const sportId = String(obj.sport_type_id ?? (init.sport_type && init.sport_type.id) ?? '');
         if (distKm > 0 || durMin > 0) {
-          return { distance: distKm, duration: durMin, date: dateStr, hr, elev, source: 'adidas Running JSON' };
+          const res = {
+            distance: distKm, duration: durMin, date: dateStr, hr, elev,
+            note: typeof obj.notes === 'string' ? obj.notes.trim() : '',
+            source: 'adidas Running JSON'
+          };
+          if (sportId) {
+            res.sportTypeId = sportId;
+            res.activity = ADIDAS_SPORT_TYPE_MAP[sportId] || null;
+          }
+          return res;
         }
       }
     } catch (e) {}
@@ -888,14 +917,26 @@ function applyParsedCardioImport(parsed) {
 }
 
 function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || 'Joggen') {
-  const def = getSportStartActivityDef(presetName);
-  const actId = getOrCreateCardioActivityId(def.label);
   const existing = getWorkouts();
+  const actCache = {};
   let added = 0;
   let skipped = 0;
+  const unmapped = {};
 
   (parsedList || []).forEach((p, idx) => {
     if (!p || (!(p.distance > 0) && !(p.duration > 0))) return;
+    // Sportart aus der Datei (adidas sport_type_id); ohne Angabe gilt die gewählte Aktivität
+    if (p.sportTypeId && !p.activity) {
+      unmapped[p.sportTypeId] = (unmapped[p.sportTypeId] || 0) + 1;
+      return;
+    }
+    const label = p.activity || presetName;
+    if (!actCache[label]) {
+      const d = getSportStartActivityDef(label);
+      actCache[label] = { def: d, id: getOrCreateCardioActivityId(d.label) };
+    }
+    const def = actCache[label].def;
+    const actId = actCache[label].id;
     const dateStr = p.date || state.selectedDate || getTodayStr();
     const dist = Math.round((Number(p.distance) || 0) * 100) / 100;
     const dur = Math.round((Number(p.duration) || 0) * 10) / 10;
@@ -918,7 +959,7 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
       distance: dist,
       hr: Math.round(Number(p.hr) || 0),
       elev: Math.round(Number(p.elev) || 0),
-      notes: p.source ? `Import (${p.source})` : '',
+      notes: (p.note ? p.note + ' · ' : '') + (p.source ? `Import (${p.source})` : ''),
       exercises: []
     };
     existing.push(workout);
@@ -930,7 +971,7 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
     closeModal();
     render();
   }
-  return { added, skipped };
+  return { added, skipped, unmapped };
 }
 
 function importAdidasRunningFile(event) {
@@ -947,22 +988,31 @@ function importAdidasRunningFile(event) {
     return;
   }
   // Mehrere GPX/JSON-Dateien gleichzeitig (z. B. komplette adidas Running Historie)
-  Promise.all(files.map(file => new Promise(resolve => {
-    const reader = new FileReader();
-    reader.onload = () => resolve(parseCardioImportText(reader.result, file.name));
-    reader.onerror = () => resolve(null);
-    reader.readAsText(file);
-  }))).then(results => {
-    const valid = results.filter(Boolean);
+  // Dateien nacheinander lesen (kein 155-MB-Spike im Speicher) und nur die Kennzahlen behalten
+  (async () => {
+    const valid = [];
+    for (let i = 0; i < files.length; i++) {
+      try {
+        const parsed = parseCardioImportText(await files[i].text(), files[i].name);
+        if (parsed) valid.push(parsed);
+      } catch (e) {}
+      if (i % 25 === 0 && typeof showToast === 'function') showToast(`Lese Dateien … ${i + 1}/${files.length}`);
+      if (i % 10 === 0) await new Promise(r => setTimeout(r, 0));
+    }
     if (!valid.length) {
       if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
       return;
     }
     const res = importParsedCardioBatch(valid, cardioQuickPreset || 'Joggen');
+    const unmappedTotal = Object.values(res.unmapped || {}).reduce((a, b) => a + b, 0);
+    const unmappedInfo = unmappedTotal
+      ? `, ${unmappedTotal} andere Sportarten ausgelassen (IDs: ${Object.entries(res.unmapped).map(([k, v]) => `${k}×${v}`).join(', ')})`
+      : '';
     if (typeof showToast === 'function') {
-      showToast(`✓ ${res.added} ${res.added === 1 ? 'Lauf' : 'Läufe'} importiert${res.skipped ? ` (${res.skipped} Duplikate übersprungen)` : ''}`);
+      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${unmappedInfo}`);
     }
-  });
+    if (res.added === 0) console.info('adidas-Import:', res);
+  })();
 }
 
 function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
