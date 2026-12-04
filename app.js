@@ -3692,9 +3692,8 @@ function computeHabitInsights() {
 
   days30.forEach(d => {
     const log = state.logs[d.dateStr] || null;
-    const hasSportChip = Boolean(log && Array.isArray(log.sportDone) && log.sportDone.length > 0);
     const hasWorkout = workoutDates.has(d.dateStr);
-    const hasSport = hasSportChip || hasWorkout;
+    const hasSport = hasWorkout;
 
     if (hasSport) {
       totalSportDays30++;
@@ -4899,7 +4898,7 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
     const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
     const waterHit = waterMl >= waterGoal;
 
-    // Training: Gym-Workouts aus state.workouts + Sport-Habits aus log.sportDone
+    // Training: nur geloggte Workouts aus state.workouts
     const dayWorkouts = workouts.filter(w => w && w.date === dateStr);
     let daySets = 0;
     let dayVol = 0;
@@ -4926,8 +4925,7 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
     totalSets += daySets;
     totalVolumeKg += dayVol;
 
-    const sportDoneCount = Array.isArray(log?.sportDone) ? log.sportDone.length : 0;
-    const trained = dayWorkouts.length > 0 || sportDoneCount > 0;
+    const trained = dayWorkouts.length > 0;
 
     // Routinen
     let dayRoutinesDone = 0;
@@ -4968,7 +4966,7 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
       waterMl,
       waterHit,
       trained,
-      workoutCount: dayWorkouts.length || (sportDoneCount > 0 ? 1 : 0),
+      workoutCount: dayWorkouts.length,
       sets: daySets,
       volumeKg: Math.round(dayVol),
       routinesDone: dayRoutinesDone,
@@ -20151,7 +20149,7 @@ function buildAmberContext() {
     ziele: { kcal: kcalGoal, protein_g: Number(state.proteinGoal) || 0, carbs_g: Number(state.carbsGoal) || 0, fett_g: Number(state.fatGoal) || 0 },
     ist_heute: { kcal: coachRound(tot.kcal), protein_g: coachRound(tot.p, 1), carbs_g: coachRound(tot.c, 1), fett_g: coachRound(tot.f, 1) },
     mahlzeiten_heute: ((log && log.entries) || []).slice(-15).map(e => `${e.name} (${coachRound(e.kcal)} kcal)`),
-    sport_heute: (log && Array.isArray(log.sportDone)) ? log.sportDone.map(id => (state.sportHabits || []).find(h => h.id === id)?.name).filter(Boolean) : []
+    sport_heute: [...new Set((state.workouts || []).filter(w => w && w.date === today && w.activityId).map(w => (state.sportHabits || []).find(h => h.id === w.activityId)?.name).filter(Boolean))]
   };
 
   // Vorrat (nur Bestand > 0, max. 60 Artikel)

@@ -2109,15 +2109,11 @@ function computeSportWeeklyGoalStats(referenceDateStr) {
   const refDate = new Date(refParts[0], (refParts[1] || 1) - 1, refParts[2] || 1);
   const curMonday = getIsoMondayDate(refDate);
 
-  // Pro Datum zählen: Gym-Workouts (state.workouts) + Sport-Habits (state.logs[d].sportDone) ohne Doppelzählung am selben Tag
+  // Pro Datum zählen: nur echte, geloggte Einheiten (state.workouts); das lose sportDone-Flag zählt nicht
   const workoutsByDate = {};
   getWorkouts().forEach(w => {
     if (!w || !w.date) return;
     workoutsByDate[w.date] = (workoutsByDate[w.date] || 0) + 1;
-  });
-  Object.entries(state.logs || {}).forEach(([dateStr, log]) => {
-    if (!dateStr || !log || !Array.isArray(log.sportDone) || log.sportDone.length === 0) return;
-    if (!workoutsByDate[dateStr]) workoutsByDate[dateStr] = 1;
   });
 
   // Nach Kalenderwoche (Montags-Datum YYYY-MM-DD) gruppieren
