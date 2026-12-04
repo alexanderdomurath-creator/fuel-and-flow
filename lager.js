@@ -137,17 +137,26 @@ function invCustomCategories() {
   const raw = state && state.settings && Array.isArray(state.settings.invCategories) ? state.settings.invCategories : [];
   return raw.filter(c => c && typeof c.id === 'string' && c.id.trim());
 }
+function invCategoryOverrides() {
+  const o = state && state.settings && state.settings.invCategoryOverrides;
+  return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+}
 function invSyncCategories() {
   const custom = invCustomCategories();
-  const sig = JSON.stringify(custom);
+  const ov = invCategoryOverrides();
+  const sig = JSON.stringify([custom, ov]);
   if (sig === invCatSig) return;
   invCatSig = sig;
-  const last = INV_BUILTIN_CATEGORIES[INV_BUILTIN_CATEGORIES.length - 1];
+  const withOv = b => {
+    const o = ov[b.id] || {};
+    return { ...b, label: typeof o.label === 'string' && o.label.trim() ? o.label.trim() : b.id, color: /^#[0-9a-f]{6}$/i.test(o.color) ? o.color : b.color };
+  };
+  const last = withOv(INV_BUILTIN_CATEGORIES[INV_BUILTIN_CATEGORIES.length - 1]);
   INV_CATEGORIES.length = 0;
-  INV_CATEGORIES.push(...INV_BUILTIN_CATEGORIES.slice(0, -1));
+  INV_CATEGORIES.push(...INV_BUILTIN_CATEGORIES.slice(0, -1).map(withOv));
   custom.forEach(c => {
     if (INV_CATEGORIES.some(x => x.id === c.id) || c.id === last.id) return;
-    INV_CATEGORIES.push({ id: c.id, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#a1a1aa', icon: 'box', words: [], custom: true });
+    INV_CATEGORIES.push({ id: c.id, label: c.id, color: /^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#a1a1aa', icon: 'box', words: [], custom: true });
   });
   INV_CATEGORIES.push(last);
 }
@@ -196,12 +205,23 @@ function invOpenCategoryModal(msg) {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Artikelkategorien</h3>
-          <p class="text-[11px] text-zinc-400">Eigene Kategorien ergänzen, umbenennen oder löschen. Die Standardkategorien bleiben fest.</p>
+          <p class="text-[11px] text-zinc-400">Kategorien umbenennen und einfärben, eigene ergänzen oder löschen. Standardkategorien lassen sich nur zurücksetzen, nicht löschen.</p>
         </div>
         <button type="button" onclick="closeModal(); render()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${msg ? `<p class="text-[11px] text-amber-300">${invEsc(msg)}</p>` : ''}
-      <div class="space-y-1.5">${rows}</div>
+      <div class="space-y-1.5">
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500">Standard</p>
+        ${INV_CATEGORIES.filter(c => !c.custom).map(c => `
+        <div class="flex items-center gap-2">
+          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="Farbe" />
+          <input type="text" value="${invEsc(c.label)}" maxlength="30" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <span class="text-[10px] text-zinc-500 shrink-0">${Object.values(state.inventory).filter(it => invItemCategory(it) === c.id).length} Art.</span>
+          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1">Standard</button>` : '<span class="w-[3.2rem]"></span>'}
+        </div>`).join('')}
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-1">Eigene</p>
+        ${rows}
+      </div>
       <div class="flex items-center gap-2 pt-1 border-t border-border">
         <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="Farbe" />
         <input id="invCatNewName" type="text" maxlength="30" placeholder="Neue Kategorie" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
@@ -213,7 +233,9 @@ function invOpenCategoryModal(msg) {
 // Prüft den Namen; liefert Fehlertext oder ''
 function invCatNameError(name, exceptIdx) {
   if (!name) return 'Bitte einen Namen eingeben.';
-  const taken = INV_BUILTIN_CATEGORIES.some(c => c.id.toLowerCase() === name.toLowerCase())
+  invSyncCategories();
+  const low = name.toLowerCase();
+  const taken = INV_CATEGORIES.some(c => !c.custom && (c.id.toLowerCase() === low || c.label.toLowerCase() === low))
     || invCustomCategories().some((c, i) => i !== exceptIdx && c.id.toLowerCase() === name.toLowerCase());
   return taken ? 'Diese Kategorie gibt es schon.' : '';
 }
@@ -247,6 +269,33 @@ function invCatUpdate(i, field, value) {
     }
   }
   state.settings.invCategories = list;
+  saveState();
+  invOpenCategoryModal();
+}
+
+function invCatBuiltin(id, field, value) {
+  invEnsureState();
+  invSyncCategories();
+  const base = INV_BUILTIN_CATEGORIES.find(b => b.id === id);
+  if (!base) return;
+  const ov = { ...invCategoryOverrides() };
+  const cur = { ...(ov[id] || {}) };
+  if (field === 'reset') {
+    delete ov[id];
+  } else if (field === 'color') {
+    cur.color = value; ov[id] = cur;
+  } else {
+    const name = String(value || '').trim().slice(0, 30);
+    if (name && name !== id) {
+      const low = name.toLowerCase();
+      const clash = INV_CATEGORIES.some(c => c.id !== id && (c.label.toLowerCase() === low || (!c.custom && c.id.toLowerCase() === low)));
+      if (clash) return invOpenCategoryModal('Diese Kategorie gibt es schon.');
+    }
+    if (!name || name === id) delete cur.label; else cur.label = name;
+    ov[id] = cur;
+  }
+  if (ov[id] && !ov[id].label && !ov[id].color) delete ov[id];
+  state.settings.invCategoryOverrides = ov;
   saveState();
   invOpenCategoryModal();
 }
@@ -330,7 +379,7 @@ function invRenderOverview() {
     </div>`;
   const legend = groups.slice(0, 5).map(g => {
     const c = invCategoryById(g.id);
-    return `<div class="flex items-center justify-between gap-2 text-[11px]"><span class="inline-flex items-center gap-1.5 text-zinc-300 min-w-0"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span><span class="truncate">${invEsc(g.id)}</span></span><b class="text-white shrink-0">${Math.round((g.total / grand) * 100)} %</b></div>`;
+    return `<div class="flex items-center justify-between gap-2 text-[11px]"><span class="inline-flex items-center gap-1.5 text-zinc-300 min-w-0"><span class="w-2 h-2 rounded-full shrink-0" style="background:${c.color}"></span><span class="truncate">${invEsc(c.label)}</span></span><b class="text-white shrink-0">${Math.round((g.total / grand) * 100)} %</b></div>`;
   }).join('') + (groups.length > 5 ? `<div class="text-[10px] text-zinc-600">+ ${groups.length - 5} weitere</div>` : '');
   const max = groups[0].total || 1;
   const rows = groups.map(g => {
@@ -348,7 +397,7 @@ function invRenderOverview() {
           <span class="flex items-center gap-2">
             <span class="w-7 h-7 shrink-0 rounded-lg flex items-center justify-center" style="background:${c.color}22;color:${c.color}">${uiIcon(c.icon, 'w-4 h-4')}</span>
             <span class="min-w-0 flex-1">
-              <span class="flex items-baseline justify-between gap-2"><span class="text-xs font-medium text-white truncate">${invEsc(g.id)}</span><span class="text-[11px] font-bold text-white shrink-0">${fmt(g.total)}</span></span>
+              <span class="flex items-baseline justify-between gap-2"><span class="text-xs font-medium text-white truncate">${invEsc(c.label)}</span><span class="text-[11px] font-bold text-white shrink-0">${fmt(g.total)}</span></span>
               <span class="block text-[10px] text-zinc-500">${g.items.length} Artikel · ${byValue ? invFmtGrams(g.qty, 'g') : invEur(g.value)}</span>
             </span>
           </span>
@@ -714,7 +763,7 @@ function invRenderItemPage() {
         </div>` : ''}
         <label class="block text-[10px] text-zinc-500"><span class="flex items-center justify-between">Kategorie<button type="button" onclick="invOpenCategoryModal()" class="text-sky-300 underline">verwalten</button></span>
           <select onchange="invSetCategory('${key}', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500">
-            ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.id)}</option>`).join('')}
+            ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
         <div class="grid grid-cols-2 gap-1.5">
