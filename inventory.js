@@ -241,8 +241,9 @@ function invGuessNutrLocal(it) {
     const clean = String(it.name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
     const tokens = invNormalizeText(clean).split(' ').filter(t => t.length >= 4).sort((a, b) => b.length - a.length);
     for (const q of [clean, ...tokens]) {
-      const res = getLocalFoodMatches(q);
-      if (!res || !res.length) continue;
+      // Bestandsartikel ohne Nährwerte (u. a. der Artikel selbst) taugen nicht als Schätzquelle
+      const res = (getLocalFoodMatches(q) || []).filter(r => Number(r.kcal100) > 0);
+      if (!res.length) continue;
       let best = res[0], bs = 0;
       res.forEach(r => { const sc = invScoreNames(clean, r.name); if (sc > bs) { bs = sc; best = r; } });
       const score = Math.min(0.55, Math.max(0.3, bs) * (q === clean ? 1 : 0.8));
