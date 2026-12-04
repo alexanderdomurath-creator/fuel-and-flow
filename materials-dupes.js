@@ -169,13 +169,14 @@ function mdRepoint(node, from, to, depth = 0) {
 }
 
 // Prüft, ob drop in keep aufgehen darf. Rückgabe: Fehlertext oder null.
+// Bestand auf beiden Seiten ist erlaubt (wird umgebucht); nur verschiedene Einheiten (g/ml) oder EANs blockieren.
 function mdMergeBlocker(keep, drop) {
   if (!keep || !drop || keep.id === drop.id) return 'Ungültige Auswahl.';
   if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return 'Nur Rohwaren lassen sich zusammenführen.';
   if (keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
   const di = matInvItem(drop), ki = matInvItem(keep);
-  if (di && ki && di !== ki && Number(di.currentGrams) > 0) {
-    return `„${drop.name}“ hat Bestand (${Math.round(Number(di.currentGrams))} ${di.unit || 'g'}) und „${keep.name}“ ebenfalls einen Lagerartikel. Bitte den Bestand zuerst verbrauchen oder die Richtung tauschen.`;
+  if (di && ki && di !== ki && Number(di.currentGrams) > 0 && (di.unit === 'ml') !== (ki.unit === 'ml')) {
+    return `„${drop.name}“ wird in ${di.unit === 'ml' ? 'ml' : 'g'}, „${keep.name}“ in ${ki.unit === 'ml' ? 'ml' : 'g'} geführt – der Bestand lässt sich nicht umbuchen.`;
   }
   return null;
 }
@@ -187,6 +188,23 @@ async function mdMerge(keepId, dropId) {
   if (err) return err;
   try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
   const di = matInvItem(drop), ki = matInvItem(keep);
+  let moved = 0;
+  if (di && ki && di !== ki && Number(di.currentGrams) > 0) {
+    // Beide haben Bestand: Umbuchung als Inventurbeleg (Abgang am alten, Zugang am behaltenen Artikel zum übertragenen Wert → neuer Ø-Preis).
+    // Der alte Lagerartikel bleibt ohne Bestand liegen, damit Einkäufe, Verbrauch und Belege auf ihn verweisen können.
+    const grams = Number(di.currentGrams) || 0;
+    const value = Math.max(0, Number(di.totalValue) || 0);
+    const res = postMaterialDocument({
+      movementType: 'INV_ADJUSTMENT', postingDate: getTodayStr(), referenceId: 'merge_' + dropId,
+      referenceLabel: `Umbuchung (Zusammenführung): „${drop.name}“ → „${keep.name}“`, save: false,
+      items: [
+        { foodId: di.foodId, foodName: di.name, unit: di.unit, quantityGrams: -grams },
+        { foodId: ki.foodId, foodName: ki.name, unit: ki.unit, quantityGrams: grams, totalValue: value }
+      ]
+    });
+    if (!res.ok) return (res.errors || [])[0] || 'Umbuchung des Bestands fehlgeschlagen – nichts geändert.';
+    moved = grams;
+  }
   if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen; sonst bleibt er mit Verlauf (ohne Bestand) liegen
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
   if (!matHasMacros(keep) && matHasMacros(drop)) keep.macrosPerYield = drop.macrosPerYield;
@@ -204,7 +222,7 @@ async function mdMerge(keepId, dropId) {
   state.materials = state.materials.filter(m => m.id !== dropId);
   markDeletedId(dropId);
   saveState();
-  return null;
+  return { moved };
 }
 
 // ---------- Oberfläche ----------
@@ -242,7 +260,7 @@ function mdOpen(msg = '') {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Dubletten prüfen</h3>
-          <p class="text-[11px] text-zinc-400">Gleiche Ware unter verschiedenem Namen (Singular/Plural, Deutsch/Englisch). Verschiedene Marken oder EANs gelten nie als Duplikat. Beim Zusammenführen wird zuvor ein Backup angelegt, der andere Name bleibt als Alias erhalten.</p>
+          <p class="text-[11px] text-zinc-400">Gleiche Ware unter verschiedenem Namen (Singular/Plural, Deutsch/Englisch). Verschiedene Marken oder EANs gelten nie als Duplikat. Beim Zusammenführen wird zuvor ein Backup angelegt, der andere Name bleibt als Alias erhalten. Hat auch der andere Artikel Bestand, wird er per Inventurbeleg auf den behaltenen umgebucht.</p>
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -265,10 +283,10 @@ function mdClose() {
 
 async function mdDoMerge(keepId, dropId) {
   const keep = matById(keepId), drop = matById(dropId);
-  const err = await mdMerge(keepId, dropId);
-  if (err) { mdOpen(err); return; }
+  const res = await mdMerge(keepId, dropId);
+  if (typeof res === 'string') { mdOpen(res); return; }
   mdOpen();
-  if (typeof showToast === 'function') showToast(`✓ „${drop ? drop.name : ''}“ in „${keep ? keep.name : ''}“ zusammengeführt`);
+  if (typeof showToast === 'function') showToast(`✓ „${drop ? drop.name : ''}“ in „${keep ? keep.name : ''}“ zusammengeführt${res.moved ? ` · ${Math.round(res.moved)} g Bestand umgebucht` : ''}`);
 }
 
 function mdIgnore(a, b) {
