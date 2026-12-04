@@ -64,6 +64,10 @@ function mdStem(t) {
 
 function mdCanon(t) {
   const f = mdFold(t);
+  // Nuss-/Kernaufstriche: Mus = Mark = Butter = Creme = Paste (z. B. „Erdnussmus“ auf der Packung, „Erdnussmark“ auf dem Bon).
+  // Bewusst nur für Nuss-Präfixe – „Tomatenmark“ und „Tomatenmus“ sind verschiedene Produkte.
+  const nut = f.match(/^(erdnuss|mandel|cashew|haselnuss|walnuss|pistazien|sesam|sonnenblumenkern|kokos)(mus|mark|butter|creme|paste)$/);
+  if (nut) return nut[1] + 'mus';
   return MD_SYN[t] || MD_SYN[f] || MD_SYN[mdStem(f)] || mdStem(f);
 }
 
