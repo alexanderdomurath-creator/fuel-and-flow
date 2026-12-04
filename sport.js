@@ -813,6 +813,7 @@ function parseCardioImportText(text, fileName = '') {
           const res = {
             distance: distKm, duration: durMin, date: dateStr, hr, elev,
             note: typeof obj.notes === 'string' ? obj.notes.trim() : '',
+            importId: typeof obj.id === 'string' ? obj.id : '',
             source: 'adidas Running JSON'
           };
           if (sportId) {
@@ -917,11 +918,12 @@ function applyParsedCardioImport(parsed) {
   return true;
 }
 
-function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || 'Joggen') {
+function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || 'Joggen', overwrite = false) {
   const existing = getWorkouts();
   const actCache = {};
   let added = 0;
   let skipped = 0;
+  let overwritten = 0;
   const unmapped = {};
 
   (parsedList || []).forEach((p, idx) => {
@@ -941,13 +943,25 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
     const dateStr = p.date || state.selectedDate || getTodayStr();
     const dist = Math.round((Number(p.distance) || 0) * 100) / 100;
     const dur = Math.round((Number(p.duration) || 0) * 10) / 10;
-    const isDup = existing.some(w =>
+    const notes = (p.note ? p.note + ' · ' : '') + (p.source ? `Import (${p.source})` : '');
+    // Dublette: gleiche adidas-ID (exakt) oder gleicher Tag mit nahezu gleicher Distanz/Dauer
+    const dupW = existing.find(w => w && p.importId && w.importId === p.importId) || existing.find(w =>
       w && w.type === 'cardio' && w.date === dateStr &&
       Math.abs((Number(w.distance) || 0) - dist) < 0.05 &&
       Math.abs((Number(w.duration) || 0) - dur) < 0.6
     );
-    if (isDup) {
-      skipped++;
+    if (dupW) {
+      if (!overwrite) {
+        skipped++;
+        return;
+      }
+      Object.assign(dupW, {
+        date: dateStr, title: def.label, activityId: actId, type: 'cardio',
+        duration: dur, distance: dist,
+        hr: Math.round(Number(p.hr) || 0), elev: Math.round(Number(p.elev) || 0), notes
+      });
+      if (p.importId) dupW.importId = p.importId;
+      overwritten++;
       return;
     }
     const workout = {
@@ -960,25 +974,39 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
       distance: dist,
       hr: Math.round(Number(p.hr) || 0),
       elev: Math.round(Number(p.elev) || 0),
-      notes: (p.note ? p.note + ' · ' : '') + (p.source ? `Import (${p.source})` : ''),
+      notes,
       exercises: []
     };
+    if (p.importId) workout.importId = p.importId;
     existing.push(workout);
     added++;
   });
 
-  if (added > 0) {
+  if (added > 0 || overwritten > 0) {
     saveState();
     closeModal();
     render();
   }
-  return { added, skipped, unmapped };
+  return { added, skipped, overwritten, unmapped };
 }
 
+let sportImportOverwrite = false;
+function setSportImportOverwrite(on) { sportImportOverwrite = !!on; }
+
 function importAdidasRunningFile(event) {
-  const files = event && event.target && event.target.files ? Array.from(event.target.files) : [];
+  let files = event && event.target && event.target.files ? Array.from(event.target.files) : [];
   if (!files.length) return;
-  if (files.length === 1) {
+  const fromFolder = !!(event.target.hasAttribute && event.target.hasAttribute('webkitdirectory'));
+  if (fromFolder) {
+    // Ordnerauswahl: nur .json/.gpx berücksichtigen, alles andere (Bilder, ZIPs …) ignorieren
+    files = files.filter(f => /\.(json|gpx)$/i.test(f.name));
+    if (!files.length) {
+      if (typeof showToast === 'function') showToast('Im Ordner wurden keine .json- oder .gpx-Dateien gefunden.');
+      event.target.value = '';
+      return;
+    }
+  }
+  if (files.length === 1 && !fromFolder) {
     const file = files[0];
     const reader = new FileReader();
     reader.onload = () => {
@@ -1004,15 +1032,15 @@ function importAdidasRunningFile(event) {
       if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
       return;
     }
-    const res = importParsedCardioBatch(valid, cardioQuickPreset || 'Joggen');
+    const res = importParsedCardioBatch(valid, cardioQuickPreset || 'Joggen', sportImportOverwrite);
     const unmappedTotal = Object.values(res.unmapped || {}).reduce((a, b) => a + b, 0);
     const unmappedInfo = unmappedTotal
       ? `, ${unmappedTotal} andere Sportarten ausgelassen (IDs: ${Object.entries(res.unmapped).map(([k, v]) => `${k}×${v}`).join(', ')})`
       : '';
     if (typeof showToast === 'function') {
-      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${unmappedInfo}`);
+      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.overwritten ? `, ${res.overwritten} Duplikate überschrieben` : ''}${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${unmappedInfo}`);
     }
-    if (res.added === 0) console.info('adidas-Import:', res);
+    if (res.added === 0 && !res.overwritten) console.info('adidas-Import:', res);
   })();
 }
 
@@ -1192,9 +1220,19 @@ function openCardioQuickLogModal(presetName = 'Joggen') {
             adidas / GPX
             <input type="file" multiple accept=".gpx,.json,.xml,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
           </label>
+          <label title="Kompletten Ordner importieren (alle .json/.gpx darin)"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-sky-300 cursor-pointer transition">
+            Ordner
+            <input type="file" webkitdirectory directory multiple onchange="importAdidasRunningFile(event)" class="hidden" />
+          </label>
           <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
       </div>
+
+      <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
+        <input type="checkbox" ${sportImportOverwrite ? 'checked' : ''} onchange="setSportImportOverwrite(this.checked)" class="accent-emerald-500" />
+        Beim Import Duplikate überschreiben (sonst überspringen)
+      </label>
 
       <!-- Distanz-Schnellwahl -->
       <div class="grid grid-cols-4 gap-1.5">
