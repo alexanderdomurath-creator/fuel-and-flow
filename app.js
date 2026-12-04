@@ -6473,8 +6473,12 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
   const baseTdee = Math.round(bmr * activityFactor);
 
-  const log = state.logs[dateStr];
-  const doneIds = Array.isArray(log?.sportDone) ? log.sportDone : [];
+  // Bonus nur aus echten Workouts des Tages (je Aktivität einmal), nicht aus dem losen sportDone-Flag
+  const doneIds = [...new Set(
+    (Array.isArray(state.workouts) ? state.workouts : [])
+      .filter(w => w && w.date === dateStr && w.activityId)
+      .map(w => w.activityId)
+  )];
   let sportBonus = 0;
 
   doneIds.forEach(id => {
