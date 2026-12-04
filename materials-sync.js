@@ -44,9 +44,11 @@ create table if not exists public.material_documents (
   sync_key text not null, id uuid not null,
   doc_number text, posted_at timestamptz, posting_date date,
   movement_type text not null, reference_id text, reference_label text, reversed_doc_number text,
-  is_reversed boolean not null default false, is_opening boolean not null default false, valuation text,
+  is_reversed boolean not null default false, is_opening boolean not null default false, valuation text, usage text,
   snapshot_kcal numeric, snapshot_protein numeric, snapshot_carbs numeric, snapshot_fat numeric, snapshot_cost numeric,
   primary key (sync_key, id));
+-- Bestehende Installation: Spalte Bewegungsart/Verwendungszweck nachrüsten (z. B. DIRECT_CONSUMPTION am WA-Beleg)
+alter table public.material_documents add column if not exists usage text;
 create index if not exists material_documents_date_idx on public.material_documents (sync_key, posting_date);
 
 create table if not exists public.material_document_items (
@@ -139,6 +141,7 @@ function matMirrorBuildRows() {
       id: docId, doc_number: d.docId, posted_at: d.timestamp || null, posting_date: d.postingDate || null,
       movement_type: d.movementType, reference_id: d.referenceId || null, reference_label: d.referenceLabel || null, reversed_doc_number: d.reversedDocId || null,
       is_reversed: !!d.isReversed, is_opening: !!d.opening, valuation: d.valuation || null,
+      ...(d.usage ? { usage: d.usage } : {}), // nur senden, wenn gesetzt: Belege ohne Bewegungsart brauchen die Spalte nicht
       snapshot_kcal: mirrorNum(sm.kcal), snapshot_protein: mirrorNum(sm.protein), snapshot_carbs: mirrorNum(sm.carbs), snapshot_fat: mirrorNum(sm.fat),
       snapshot_cost: mirrorNum(d.snapshotCost)
     });
@@ -215,7 +218,7 @@ async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
     const err = await res.json().catch(() => ({}));
     const e = new Error(err.message || `HTTP ${res.status}`);
     e.status = res.status; e.code = err.code || '';
-    e.missing = res.status === 404 || e.code === 'PGRST205' || e.code === '42P01';
+    e.missing = res.status === 404 || e.code === 'PGRST205' || e.code === '42P01' || e.code === 'PGRST204' || e.code === '42703'; // Tabelle oder Spalte fehlt
     throw e;
   }
 }
@@ -293,7 +296,7 @@ async function matMirrorRun({ force = false } = {}) {
     await mirrorKvPut(skey, store);
     matMirrorSetStatus('ok', pushed ? `${pushed} Zeilen gesendet` : 'Alles aktuell', { pushed, total, at: store.lastOk });
   } catch (e) {
-    if (e && e.missing) matMirrorSetStatus('missing', 'Tabellen fehlen – SQL im Supabase-SQL-Editor ausführen („Tabellen-SQL“), danach „Jetzt abgleichen“.', { pushed, total });
+    if (e && e.missing) matMirrorSetStatus('missing', 'Tabellen/Spalten fehlen – SQL im Supabase-SQL-Editor ausführen („Tabellen-SQL“), danach „Jetzt abgleichen“.', { pushed, total });
     else matMirrorSetStatus('error', `Abgleich fehlgeschlagen: ${e && e.message ? e.message : 'Fehler'} – wird später erneut versucht.`, { pushed, total });
   } finally {
     matMirrorBusy = false;
