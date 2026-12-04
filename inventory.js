@@ -856,7 +856,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     referenceId: entry.id,
     referenceLabel: `Daily Log: ${entry.name || 'Eintrag'}`,
     items: mergedDirect ? docItems.concat(mergedDirect.lines.map(l => ({ ...l, noStock: true }))) : docItems,
-    ...(mergedDirect ? { usage: 'DIRECT_CONSUMPTION' } : {}),
+    usage: 'DIRECT_CONSUMPTION', // Daily-Log-Verzehr = Direktverzehr (Bewegungsart am WA-Beleg)
     save: false,
     onLine: (src, line) => {
       if (src.noStock) return; // Direktverzehr-Position: keine Lagerbuchung am Eintrag
