@@ -922,9 +922,6 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
       exercises: []
     };
     existing.push(workout);
-    const log = ensureDayLog(dateStr);
-    if (!Array.isArray(log.sportDone)) log.sportDone = [];
-    if (!log.sportDone.includes(actId)) log.sportDone.push(actId);
     added++;
   });
 
@@ -1044,9 +1041,6 @@ function saveCardioQuickLog(event) {
   attachWorkoutSummary(workout, []);
   getWorkouts().push(workout);
   if (typeof saSyncWorkout === 'function') saSyncWorkout(workout);
-  const log = ensureDayLog(workout.date);
-  if (!Array.isArray(log.sportDone)) log.sportDone = [];
-  if (!log.sportDone.includes(actId)) log.sportDone.push(actId);
 
   saveState();
   closeModal();
@@ -1429,14 +1423,6 @@ function getRecentWorkoutTemplates(limit = 5) {
     if (out.length >= limit) break;
   }
   return out;
-}
-
-function syncSportDoneAfterRemoval(date, activityId, exceptId) {
-  if (!activityId) return;
-  const still = getWorkouts().some(w => w.id !== exceptId && w.date === date && w.activityId === activityId);
-  if (still) return;
-  const log = state.logs[date];
-  if (log && Array.isArray(log.sportDone)) log.sportDone = log.sportDone.filter(id => id !== activityId);
 }
 
 // ---------- ENTWURF-PERSISTENZ (LIVE-WORKOUT IM GYM) ----------
@@ -1951,12 +1937,6 @@ async function handleRepCountCsvImport(event) {
       else { added++; addedIds.push(w.id); }
       if (importCtx) w.importBatchId = importCtx.batchId;
       map.set(w.id, w);
-
-      if (w.activityId) {
-        const log = ensureDayLog(w.date);
-        if (!Array.isArray(log.sportDone)) log.sportDone = [];
-        if (!log.sportDone.includes(w.activityId)) log.sportDone.push(w.activityId);
-      }
     });
 
     state.workouts = [...map.values()].sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
@@ -2109,7 +2089,7 @@ function computeSportWeeklyGoalStats(referenceDateStr) {
   const refDate = new Date(refParts[0], (refParts[1] || 1) - 1, refParts[2] || 1);
   const curMonday = getIsoMondayDate(refDate);
 
-  // Pro Datum zählen: nur echte, geloggte Einheiten (state.workouts); das lose sportDone-Flag zählt nicht
+  // Pro Datum zählen: nur echte, geloggte Einheiten (state.workouts)
   const workoutsByDate = {};
   getWorkouts().forEach(w => {
     if (!w || !w.date) return;
@@ -5987,19 +5967,12 @@ function saveWorkout() {
   const idx = list.findIndex(x => x.id === w.id);
   const wasNewWorkout = idx < 0;
   if (idx >= 0) {
-    const old = list[idx];
     list[idx] = w;
-    if (old.date !== w.date || old.activityId !== w.activityId) {
-      syncSportDoneAfterRemoval(old.date, old.activityId, w.id);
-    }
   } else {
     list.push(w);
   }
 
   if (typeof saSyncWorkout === 'function') saSyncWorkout(w);
-  const log = ensureDayLog(w.date);
-  if (!Array.isArray(log.sportDone)) log.sportDone = [];
-  if (!log.sportDone.includes(w.activityId)) log.sportDone.push(w.activityId);
 
   stopSportRestTimer();
   clearSportDraftLocal();
@@ -6028,7 +6001,6 @@ function deleteWorkout(id) {
       state.workouts = getWorkouts().filter(x => x.id !== id);
       if (typeof saReverseWorkout === 'function') saReverseWorkout(id);
       if (typeof markDeletedId === 'function') markDeletedId(id);
-      syncSportDoneAfterRemoval(w.date, w.activityId, id);
       saveState();
       render();
     }

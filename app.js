@@ -1094,7 +1094,6 @@ function buildInitialState() {
     const ds = getPastDateStr(i);
     logs[ds] = {
       entries: [],
-      sportDone: [],
       badHabits: {
         cigarettes: i === 0 ? null : 'consumed',
         vape: i === 0 ? null : 'clean',
@@ -1702,7 +1701,6 @@ function mergeCloudStates(localSt, remoteSt) {
     const sLog = (secondary.logs && secondary.logs[dateKey]) || {};
     const entries = mergeByKey(pLog.entries || [], sLog.entries || [], e => e.id || `${e.name}_${e.kcal}`)
       .filter(e => !isDeleted(e.id));
-    const sportDone = [...new Set([...(sLog.sportDone || []), ...(pLog.sportDone || [])])];
     const badHabits = { ...(sLog.badHabits || {}) };
     Object.keys(pLog.badHabits || {}).forEach(k => {
       if (pLog.badHabits[k] !== null && pLog.badHabits[k] !== undefined) badHabits[k] = pLog.badHabits[k];
@@ -1718,7 +1716,8 @@ function mergeCloudStates(localSt, remoteSt) {
     const waterMl = typeof pLog.waterMl === 'number'
       ? Math.max(0, Math.round(pLog.waterMl))
       : (typeof sLog.waterMl === 'number' ? Math.max(0, Math.round(sLog.waterMl)) : 0);
-    mergedLogs[dateKey] = { ...sLog, ...pLog, entries, sportDone, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}) };
+    mergedLogs[dateKey] = { ...sLog, ...pLog, entries, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}) };
+    delete mergedLogs[dateKey].sportDone; // Altlast: Flag wird nicht mehr verwendet
   });
   merged.logs = mergedLogs;
 
@@ -2287,7 +2286,6 @@ function ensureDayLog(dateStr) {
   if (!state.logs[dateStr]) {
     state.logs[dateStr] = {
       entries: [],
-      sportDone: [],
       badHabits: { cigarettes: null, vape: null, alcohol: null },
       routines: { creatine: null, skincare: null, sertraline: null },
       customHabits: {}
@@ -3605,28 +3603,8 @@ function cycleCombinedNicotineDay(dateStr) {
   render();
 }
 
-function toggleSportHabit(sportId, targetDate = state.selectedDate) {
-  const log = ensureDayLog(targetDate);
-  const idx = log.sportDone.indexOf(sportId);
-  if (idx >= 0) log.sportDone.splice(idx, 1);
-  else log.sportDone.push(sportId);
-  saveState();
-  render();
-}
-
 function hasLoggedWorkoutOn(dateStr) {
   return Array.isArray(state.workouts) && state.workouts.some(w => w && w.date === dateStr);
-}
-
-function toggleHeatmapSportDay(dateStr) {
-  const log = ensureDayLog(dateStr);
-  if (log.sportDone && log.sportDone.length > 0) {
-    log.sportDone = [];
-  } else if (state.sportHabits.length > 0) {
-    log.sportDone = [state.sportHabits[0].id];
-  }
-  saveState();
-  render();
 }
 
 // ---------- KORRELATIONS-INSIGHTS ENGINE (v2: Workouts, Makros, Körperwerte & Routinen) ----------
@@ -6475,7 +6453,7 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
   const baseTdee = Math.round(bmr * activityFactor);
 
-  // Bonus nur aus echten Workouts des Tages (je Aktivität einmal), nicht aus dem losen sportDone-Flag
+  // Bonus nur aus echten Workouts des Tages (je Aktivität einmal)
   const doneIds = [...new Set(
     (Array.isArray(state.workouts) ? state.workouts : [])
       .filter(w => w && w.date === dateStr && w.activityId)

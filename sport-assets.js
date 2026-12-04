@@ -716,7 +716,6 @@ function saReverseImport(docId) {
         if (!w) return;
         state.workouts = getWorkouts().filter(x => x.id !== id);
         if (typeof markDeletedId === 'function') markDeletedId(id);
-        if (typeof syncSportDoneAfterRemoval === 'function') syncSportDoneAfterRemoval(w.date, w.activityId, id);
       });
       (b.kind === 'weight' ? [] : b.updatedPrev).forEach(prev => {
         if (!prev || !prev.id) return;
