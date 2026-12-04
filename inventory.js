@@ -756,13 +756,9 @@ function invToggleCompany() {
   render();
 }
 
-// Direktverzehr-Beleg (DIRECT_CONSUMPTION) für einen Log-Eintrag ohne Lagerabgang: unbewertet (außer Haus) oder Firma zahlt.
-// Der Beleg hängt über entry.dcDocId am Eintrag und wird beim Löschen/Umstellen storniert.
-// valuation: 'UNVALUED' | 'COMPANY'. Rückgabe: Beleg oder null.
-function invPostEntryDirect(entry, items, valuation) {
-  if (!entry || !Array.isArray(items) || !items.length) return null;
-  invEnsureState();
-  const list = items.filter(s => s && s.name && Number(s.grams) > 0);
+// Positionen (ohne Bestandswirkung, 0 €) für Zutaten ohne Lagerbestand; Rückgabe { keys, lines } oder null
+function invDirectLines(entry, items) {
+  const list = (items || []).filter(s => s && s.name && Number(s.grams) > 0);
   if (!list.length) return null;
   const totalG = list.reduce((a, s) => a + Number(s.grams), 0);
   const single = list.length === 1;
@@ -774,16 +770,32 @@ function invPostEntryDirect(entry, items, valuation) {
       : { name: s.name, unit: 'g' })));
   const lacking = keys.filter(k => state.inventory[k] && !state.inventory[k].nutr);
   if (lacking.length) invNutrLiveFill(lacking);
+  return {
+    keys,
+    lines: list.map((s, i) => ({
+      foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
+      kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
+    }))
+  };
+}
+
+// Eigenständiger Direktverzehr-Beleg (DIRECT_CONSUMPTION) für einen Log-Eintrag ohne Lagerabgang: unbewertet (außer Haus) oder Firma zahlt.
+// Der Beleg hängt über entry.dcDocId am Eintrag und wird beim Löschen/Umstellen storniert.
+// valuation: 'UNVALUED' | 'COMPANY'. Rückgabe: Beleg oder null.
+function invPostEntryDirect(entry, items, valuation) {
+  if (!entry || !Array.isArray(items) || !items.length) return null;
+  invEnsureState();
+  const dl = invDirectLines(entry, items);
+  if (!dl) return null;
+  const { keys, lines } = dl;
+  const single = lines.length === 1;
   const res = invPostDoc({
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: invEntryDate(entry),
     referenceId: entry.id,
     referenceLabel: `Direktverzehr: ${String(entry.name || 'Eintrag').replace(/^✨\s*/, '')}`,
     valuation,
-    items: list.map((s, i) => ({
-      foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
-      kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
-    })),
+    items: lines,
     save: false
   });
   if (!res.ok || !res.doc) return null;
@@ -834,14 +846,20 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     if (!(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // ohne Bestand: nichts abzubuchen
     docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
   });
+  // Teils ohne Lagerbestand: diese Zutaten laufen als Positionen ohne Bestandswirkung im SELBEN WA-Beleg mit
+  // (Bewegungsart Direktverzehr) statt in einem zweiten 0-€-Beleg. Ohne jeden Lagertreffer bleibt es beim eigenständigen Direktverzehr-Beleg.
+  let mergedDirect = null;
+  if (docItems.length && unbooked.length) mergedDirect = invDirectLines(entry, unbooked);
   const postRes = invPostDoc({
     movementType: 'GI_CONSUMPTION',
     postingDate: invEntryDate(entry),
     referenceId: entry.id,
     referenceLabel: `Daily Log: ${entry.name || 'Eintrag'}`,
-    items: docItems,
+    items: mergedDirect ? docItems.concat(mergedDirect.lines.map(l => ({ ...l, noStock: true }))) : docItems,
+    ...(mergedDirect ? { usage: 'DIRECT_CONSUMPTION' } : {}),
     save: false,
     onLine: (src, line) => {
+      if (src.noStock) return; // Direktverzehr-Position: keine Lagerbuchung am Eintrag
       const it = state.inventory[src.foodId];
       if (!it) return;
       const grams = Math.abs(src.quantityGrams);
@@ -855,7 +873,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   if (bookings.length) entry.inv = bookings;
   if (doc) entry.docId = doc.docId;
   // Nicht lagergeführte Artikel (z. B. Fertiggericht, Direktverzehr-Stammsatz): unbewerteter Direktverzehr-Beleg
-  if (unbooked.length) invPostEntryDirect(entry, unbooked, 'UNVALUED');
+  if (unbooked.length && !mergedDirect) invPostEntryDirect(entry, unbooked, 'UNVALUED');
   const postError = postRes.ok ? '' : `Beleg nicht gebucht: ${postRes.errors[0]}`;
 
   // Warnungen: Der Aufrufer zeigt direkt danach seinen eigenen Toast (überschreibt unseren) → verzögert anzeigen.

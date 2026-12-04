@@ -1348,6 +1348,53 @@ function markDeletedId(id) {
   state._deletedIds[String(id)] = nextMonotonicIsoTs();
 }
 
+// Tombstone-Schlüssel eines Materialbelegs (Belege haben keine eigene Löschfunktion, nur Storno; hier nur für die Bereinigung unten)
+function materialDocTombKey(d) {
+  return 'mdoc:' + (d && (d.id || (d.docId + '|' + d.timestamp)));
+}
+
+// Bereinigung Altbelege: Zweitbeleg „→ Direktverzehr“ (unbewertet, 0 €) beim Rezept-Loggen wandert in den zugehörigen
+// bewerteten „− WA Verbrauch“ (gleiches Buchungsdatum + gleiche referenceId = Log-Eintrag). Positionen (ohne Bestandswirkung) und
+// Nährwert-Snapshots werden übernommen, der WA-Beleg bekommt usage = 'DIRECT_CONSUMPTION'. Der 0-€-Beleg wird OHNE Storno entfernt
+// (er hat nie Bestand bewegt) und per Tombstone markiert, damit der Cloud-Merge ihn nicht zurückbringt.
+// Idempotent: ohne passenden 0-€-Beleg passiert nichts. Läuft beim Laden/Import/Cloud-Merge (normalizeInventoryState).
+function mergeDirectConsumptionDocs(obj) {
+  if (!obj || !Array.isArray(obj.materialDocuments) || !obj.materialDocuments.length) return 0;
+  const docs = obj.materialDocuments;
+  const isZero = d => (d.items || []).every(l => !(Number(l.totalValue) > 0));
+  const isDc = d => d.movementType === 'DIRECT_CONSUMPTION' && !d.isReversed && d.valuation === 'UNVALUED' && isZero(d) && (d.items || []).length > 0;
+  const dcs = docs.filter(isDc);
+  if (!dcs.length) return 0;
+  const nowIso = new Date().toISOString();
+  const removed = new Set();
+  const addMacros = (a, b) => {
+    if (!a && !b) return null;
+    const r = { kcal: 0, protein: 0, carbs: 0, fat: 0 };
+    Object.keys(r).forEach(k => { r[k] = Math.round(((Number(a && a[k]) || 0) + (Number(b && b[k]) || 0)) * 10) / 10; });
+    return r;
+  };
+  dcs.forEach(dc => {
+    const name = String(dc.referenceLabel || '').replace(/^Direktverzehr:\s*/, '').trim();
+    const cands = docs.filter(g => g.movementType === 'GI_CONSUMPTION' && !g.isReversed && g.postingDate === dc.postingDate && !removed.has(g) &&
+      (dc.referenceId ? g.referenceId === dc.referenceId : (!g.referenceId && name && g.referenceLabel === `Daily Log: ${name}`)));
+    if (cands.length !== 1) return; // nicht eindeutig zuordenbar: unverändert lassen
+    const gi = cands[0];
+    const taken = new Set((gi.items || []).map(l => l.id).filter(Boolean));
+    gi.items = (gi.items || []).concat((dc.items || []).map(l => ({ ...l, ...(l.id && taken.has(l.id) ? { id: undefined } : {}) })));
+    gi.items.forEach((l, i) => { l.line = i + 1; if (l.id === undefined) delete l.id; });
+    gi.snapshotMacros = addMacros(gi.snapshotMacros, dc.snapshotMacros);
+    gi.snapshotCost = Math.round(((Number(gi.snapshotCost) || 0) + (Number(dc.snapshotCost) || 0)) * 10000) / 10000;
+    gi.usage = 'DIRECT_CONSUMPTION';
+    gi.mergedDocIds = [...(gi.mergedDocIds || []), dc.docId];
+    removed.add(dc);
+    if (!obj._deletedIds || typeof obj._deletedIds !== 'object') obj._deletedIds = {};
+    obj._deletedIds[materialDocTombKey(dc)] = nowIso;
+    Object.keys(obj.logs || {}).forEach(dk => ((obj.logs[dk] && obj.logs[dk].entries) || []).forEach(e => { if (e && e.dcDocId === dc.docId) delete e.dcDocId; }));
+  });
+  if (removed.size) obj.materialDocuments = docs.filter(d => !removed.has(d));
+  return removed.size;
+}
+
 // Warenwirtschaft: neue Felder defensiv initialisieren (ältere Stände / Cloud-Stände ohne diese Felder)
 function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
@@ -1359,6 +1406,7 @@ function normalizeInventoryState(obj) {
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
   obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
+  mergeDirectConsumptionDocs(obj);
   // Materialstamm & Stücklisten (materials.js)
   obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id) : [];
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
@@ -1706,7 +1754,7 @@ function mergeCloudStates(localSt, remoteSt) {
   // einzige zulässige Änderung ist isReversed = true – diese gewinnt immer.
   const docMap = new Map();
   [...(secondary.materialDocuments || []), ...(primary.materialDocuments || [])].forEach(d => {
-    if (!d || !d.docId) return;
+    if (!d || !d.docId || isDeleted(materialDocTombKey(d))) return;
     const k = d.docId + '|' + d.timestamp;
     const prev = docMap.get(k);
     docMap.set(k, prev && prev.isReversed && !d.isReversed ? prev : d);

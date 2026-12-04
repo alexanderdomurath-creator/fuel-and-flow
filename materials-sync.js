@@ -248,6 +248,7 @@ async function matMirrorRun({ force = false } = {}) {
     const rows = matMirrorBuildRows();
     const skey = mirrorStoreKey(cfg);
     const store = (await mirrorKvGet(skey)) || { hashes: {}, lastOk: null };
+    const pendingDocDeletes = [];
     for (const table of MIRROR_TABLES) {
       const map = store.hashes[table] || (store.hashes[table] = {});
       const changed = [];
@@ -270,6 +271,10 @@ async function matMirrorRun({ force = false } = {}) {
           await mirrorRequest(cfg, 'PATCH', `materials?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=eq.${id}`, { deleted_at: new Date().toISOString() }, { 'Prefer': 'return=minimal' });
           delete map[id];
         }
+      } else if (gone.length && table === 'material_documents') {
+        // Entfernt durch die Belegbereinigung (0-€-Direktverzehr in WA-Beleg zusammengeführt). Löschen erst NACH dem Upsert der
+        // Positionen (die umgehängten Zeilen hängen dann schon am WA-Beleg), Rest löscht der Cascade.
+        pendingDocDeletes.push(...gone);
       } else if (gone.length && table === 'bom_items') {
         for (let i = 0; i < gone.length; i += MIRROR_CHUNK) {
           const ids = gone.slice(i, i + MIRROR_CHUNK);
@@ -277,6 +282,12 @@ async function matMirrorRun({ force = false } = {}) {
           ids.forEach(id => { delete map[id]; });
         }
       }
+    }
+    const docMap = store.hashes.material_documents || {};
+    for (let i = 0; i < pendingDocDeletes.length; i += MIRROR_CHUNK) {
+      const ids = pendingDocDeletes.slice(i, i + MIRROR_CHUNK);
+      await mirrorRequest(cfg, 'DELETE', `material_documents?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=in.(${ids.join(',')})`, undefined, { 'Prefer': 'return=minimal' });
+      ids.forEach(id => { delete docMap[id]; });
     }
     store.lastOk = new Date().toISOString();
     await mirrorKvPut(skey, store);

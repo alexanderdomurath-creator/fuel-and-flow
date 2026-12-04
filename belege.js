@@ -59,7 +59,7 @@ function invDocNextId(dateStr) {
 //   Phase 2 bucht (ab hier sicher). Weiche Fälle (Bestand gekappt, Storno-Artikel entfernt) sind Warnungen, keine Fehler.
 // Rückgabe: { ok, errors[], warnings[], doc } – doc ist null, wenn nicht gebucht wurde oder nichts zu buchen war.
 // ---------------------------------------------------------------------
-function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, valuation = null } = {}) {
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, valuation = null, usage = null } = {}) {
   const fail = errors => ({ ok: false, errors, warnings: [], doc: null });
   if (!invEnabled()) return fail(['Inventar-Modul deaktiviert']);
   if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return fail(['Ungültiger Belegkopf oder keine Positionen']);
@@ -198,6 +198,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     reversedDocId: reversedDocId || null,
     isReversed: false,
     ...(valuation ? { valuation } : {}), // 'UNVALUED' (außer Haus, ohne Wert) | 'COMPANY' (Firma zahlt)
+    ...(usage ? { usage } : {}), // Verwendungszweck/Bewegungsart eines WA-Belegs, z. B. 'DIRECT_CONSUMPTION' (Rezept im Daily Log gegessen)
     ...(typeof matDocSnapshot === 'function' ? matDocSnapshot(lines) : {}), // feste Ist-Werte (Historienschutz)
     items: lines
   };
@@ -269,6 +270,12 @@ function invEntryDate(entry) {
 function invDocBadge(type) {
   const t = INV_DOC_TYPES[type] || { badge: type, cls: 'bg-zinc-800 border-border text-zinc-300' };
   return `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${t.cls}">${invEsc(t.badge)}</span>`;
+}
+
+// Bewegungsart (Verwendungszweck) neben dem Belegtyp, z. B. „→ Direktverzehr“ am WA-Beleg
+function invUsageBadge(d) {
+  if (!d || d.movementType === 'DIRECT_CONSUMPTION' || d.usage !== 'DIRECT_CONSUMPTION') return '';
+  return invDocBadge('DIRECT_CONSUMPTION');
 }
 
 function invDocFmtDate(s) {
@@ -361,12 +368,13 @@ function invDocRowsHtml() {
           <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
-          <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? invSignedGrams(l.quantityGrams, l.unit) : '–'}</div>
+          <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? (l.noStock && d.movementType !== 'DIRECT_CONSUMPTION' ? invFmtGrams(Math.abs(l.quantityGrams), l.unit) : invSignedGrams(l.quantityGrams, l.unit)) : '–'}</div>
           <div class="text-[10px] text-zinc-500">${invSignedEur(l.totalValue)}</div>
         </div>
       </div>`).join('');
     const link = (id, text) => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-sky-300 underline">${invEsc(text)}</button>`;
     const notes = [
+      d.usage === 'DIRECT_CONSUMPTION' && (d.items || []).some(l => l.noStock) ? 'Positionen „ohne Bestandsänderung“ stammen aus Zutaten ohne Lagerbestand (0 €)' : '',
       d.movementType === 'REVERSAL' && d.reversedDocId ? `Storno zu ${link(d.reversedDocId, d.reversedDocId)}` : '',
       d.isReversed ? `Storniert${reversedBy ? ' durch ' + link(reversedBy.docId, reversedBy.docId) : ''}` : ''
     ].filter(Boolean).join(' · ');
@@ -375,7 +383,7 @@ function invDocRowsHtml() {
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
+            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
             <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
             <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
           </div>
