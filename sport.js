@@ -320,6 +320,25 @@ let sportRunChartMode = 'pace'; // 'pace' | 'monthly' | 'weekly'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
 let sportHistoryCategory = 'ALL';
+let sportSegment = 'training'; // 'training' | 'analyse' | 'bibliothek'
+const SPORT_SEGMENTS = [
+  { key: 'training', label: 'Training' },
+  { key: 'analyse', label: 'Analyse' },
+  { key: 'bibliothek', label: 'Bibliothek' }
+];
+function getSportSegment() {
+  return SPORT_SEGMENTS.some(x => x.key === sportSegment) ? sportSegment : 'training';
+}
+function setSportSegment(key, scrollToId) {
+  sportSegment = SPORT_SEGMENTS.some(x => x.key === key) ? key : 'training';
+  try { fioriActiveAnchorId = ''; } catch (e) {}
+  render();
+  setTimeout(() => {
+    const el = scrollToId ? document.getElementById(scrollToId) : null;
+    if (el && typeof scrollToFioriAnchor === 'function') scrollToFioriAnchor(scrollToId);
+    else window.scrollTo({ top: 0, behavior: 'auto' });
+  }, 0);
+}
 let viewingExerciseName = null;
 let exerciseDetailHistoryPushed = false;
 let sportExLibQuery = '';
@@ -990,6 +1009,48 @@ function importParsedCardioBatch(parsedList, presetName = cardioQuickPreset || '
   return { added, skipped, overwritten, unmapped };
 }
 
+// ZIP direkt im Browser lesen (ohne Bibliothek): nur Verzeichnis + benötigte Einträge, speicherschonend per Blob.slice
+async function readZipSources(file) {
+  const u16 = (dv, o) => dv.getUint16(o, true);
+  const u32 = (dv, o) => dv.getUint32(o, true);
+  const tailLen = Math.min(file.size, 65557);
+  const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
+  let eocd = -1;
+  for (let i = tailLen - 22; i >= 0; i--) { if (u32(tail, i) === 0x06054b50) { eocd = i; break; } }
+  if (eocd < 0) throw new Error('Kein gültiges ZIP');
+  const count = u16(tail, eocd + 10);
+  const cdSize = u32(tail, eocd + 12);
+  const cdOff = u32(tail, eocd + 16);
+  if (count === 0xFFFF || cdOff === 0xFFFFFFFF || cdSize === 0xFFFFFFFF) throw new Error('ZIP64 wird nicht unterstützt – bitte Ordner entpacken');
+  const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
+  const dec = new TextDecoder();
+  const out = [];
+  let o = 0;
+  while (o + 46 <= cd.byteLength && u32(cd, o) === 0x02014b50) {
+    const method = u16(cd, o + 10);
+    const cSize = u32(cd, o + 20);
+    const uSize = u32(cd, o + 24);
+    const nLen = u16(cd, o + 28), eLen = u16(cd, o + 30), cLen = u16(cd, o + 32);
+    const lho = u32(cd, o + 42);
+    const name = dec.decode(new Uint8Array(cd.buffer, o + 46, nLen));
+    o += 46 + nLen + eLen + cLen;
+    if (!/\.(json|gpx)$/i.test(name) || name.endsWith('/')) continue;
+    out.push({
+      name: name.split('/').pop(),
+      size: uSize,
+      getText: async () => {
+        const lh = new DataView(await file.slice(lho, lho + 30).arrayBuffer());
+        const start = lho + 30 + u16(lh, 26) + u16(lh, 28);
+        const blob = file.slice(start, start + cSize);
+        if (method === 0) return blob.text();
+        if (method !== 8) throw new Error('Kompression nicht unterstützt');
+        return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
+      }
+    });
+  }
+  return out;
+}
+
 let sportImportOverwrite = false;
 function setSportImportOverwrite(on) { sportImportOverwrite = !!on; }
 
@@ -1006,7 +1067,8 @@ function importAdidasRunningFile(event) {
       return;
     }
   }
-  if (files.length === 1 && !fromFolder) {
+  const isZip = files.length === 1 && /\.zip$/i.test(files[0].name);
+  if (files.length === 1 && !fromFolder && !isZip) {
     const file = files[0];
     const reader = new FileReader();
     reader.onload = () => {
@@ -1021,14 +1083,18 @@ function importAdidasRunningFile(event) {
   (async () => {
     const valid = [];
     let ignored = 0;
-    showSportImportProgress(0, files.length);
+    showSportImportProgress(0, files.length, isZip ? 'Öffne ZIP …' : undefined);
     let lastYield = Date.now();
     try {
-      for (let i = 0; i < files.length; i++) {
+      await new Promise(r => setTimeout(r, 0));
+      const sources = isZip
+        ? await readZipSources(files[0])
+        : files.map(f => ({ name: f.name, size: f.size, getText: () => f.text() }));
+      for (let i = 0; i < sources.length; i++) {
         try {
-          const f = files[i];
+          const f = sources[i];
           if (f.size > 8 * 1024 * 1024) { ignored++; continue; } // keine Aktivitätsdatei
-          const text = await f.text();
+          const text = await f.getText();
           // Schneller Vorfilter: JSON ohne Startzeit (Puls-/GPS-/Profildateien) gar nicht erst parsen
           if (/\.json$/i.test(f.name) && !text.includes('"start_time"') && !text.includes('"distance"')) { ignored++; continue; }
           const parsed = parseCardioImportText(text, f.name);
@@ -1036,12 +1102,12 @@ function importAdidasRunningFile(event) {
         } catch (e) { ignored++; }
         // UI regelmäßig freigeben (alle ~40 ms) und Fortschritt anzeigen
         if (Date.now() - lastYield > 40) {
-          showSportImportProgress(i + 1, files.length);
+          showSportImportProgress(i + 1, sources.length);
           await new Promise(r => setTimeout(r, 0));
           lastYield = Date.now();
         }
       }
-      showSportImportProgress(files.length, files.length, 'Speichere …');
+      showSportImportProgress(sources.length, sources.length, 'Speichere …');
       await new Promise(r => setTimeout(r, 30));
     if (!valid.length) {
       if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
@@ -1257,10 +1323,10 @@ function openCardioQuickLogModal(presetName = 'Joggen') {
           </p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <label title="Einen oder mehrere Läufe aus adidas Running (.gpx oder .json) importieren"
+          <label title="adidas-Export-ZIP (empfohlen am Handy) oder einzelne .gpx/.json importieren"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-sky-300 cursor-pointer transition">
             adidas / GPX
-            <input type="file" multiple accept=".gpx,.json,.xml,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
+            <input type="file" multiple accept=".zip,.gpx,.json,.xml,application/zip,application/gpx+xml,application/json" onchange="importAdidasRunningFile(event)" class="hidden" />
           </label>
           <label title="Kompletten Ordner importieren (alle .json/.gpx darin)"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-sky-300 cursor-pointer transition">
@@ -2182,6 +2248,7 @@ function selectProgressExerciseFromKpi(exName) {
   sportProgressMode = 'strength';
   sportProgressGroup = 'ALL';
   sportProgressEx = exName;
+  sportSegment = 'analyse';
   render();
   setTimeout(() => {
     const el = document.getElementById('sec-sport-progress');
@@ -2631,8 +2698,27 @@ function renderSportTab() {
     : catBase;
 
   const shown = filtered.slice(0, sportHistoryLimit);
+  const seg = getSportSegment();
+  const segControl = `
+    <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border" role="tablist" aria-label="Sport-Bereich">
+      ${SPORT_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setSportSegment('${x.key}')"
+        class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
+    </div>`;
+  const recent = workouts.slice(0, 5);
+  const historyShortHtml = `
+    <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h2 class="text-sm font-semibold text-white">Letzte Einheiten</h2>
+        ${workouts.length > recent.length ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-emerald-300 hover:text-emerald-200 transition">Alle ansehen (${workouts.length}) ›</button>` : ''}
+      </div>
+      ${recent.length === 0
+        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen RepCount-Import oder auf <b>+ Neu</b>.</p>'
+        : recent.map(renderWorkoutCard).join('')}
+    </section>`;
 
   return `
+    ${segControl}
+
     ${savedDraft ? `
       <section role="button" tabindex="0" onclick="resumeSavedWorkoutDraft()"
         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); resumeSavedWorkoutDraft();}"
@@ -2661,8 +2747,7 @@ function renderSportTab() {
       </section>
     ` : ''}
 
-    ${typeof saRenderSportSection === 'function' ? saRenderSportSection() : ''}
-
+    ${seg === 'training' ? `
     <!-- Training starten (aufgeräumtes Kachel-Layout) -->
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -2773,13 +2858,19 @@ function renderSportTab() {
 
     ${renderSportWeeklyGoalCard()}
 
-    ${renderPerformanceKpis()}
+    ${historyShortHtml}
+    ` : ''}
 
-    ${renderExerciseLibrarySection()}
+    ${seg === 'analyse' ? `
+    ${renderPerformanceKpis()}
 
     ${renderMuscleAnatomyCard(workouts)}
 
     ${renderSportProgress()}
+    ` : ''}
+
+    ${seg === 'bibliothek' ? `
+    ${renderExerciseLibrarySection()}
 
     <!-- Verlauf -->
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
@@ -2811,6 +2902,9 @@ function renderSportTab() {
         </button>
       ` : ''}
     </section>
+
+    ${typeof saRenderSportSection === 'function' ? saRenderSportSection() : ''}
+    ` : ''}
   `;
 }
 
@@ -2824,6 +2918,7 @@ function setSportAnatomyTarget(val) {
 
 function showWorkoutInAnatomy(workoutId) {
   sportAnatomyTarget = workoutId;
+  sportSegment = 'analyse';
   render();
   setTimeout(() => {
     const el = document.getElementById('sec-sport-anatomy');

@@ -6175,14 +6175,21 @@ function getFioriAnchorsForCurrentView() {
     if ((typeof sportLiveOpen !== 'undefined' && sportLiveOpen) || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName)) {
       return [];
     }
+    const seg = typeof getSportSegment === 'function' ? getSportSegment() : 'training';
+    if (seg === 'analyse') return [
+      { id: 'sec-sport-kpi', label: 'Leistungen' },
+      { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
+      { id: 'sec-sport-progress', label: 'Fortschritt' }
+    ];
+    if (seg === 'bibliothek') return [
+      { id: 'sec-sport-exercises', label: 'Übungen' },
+      { id: 'sec-sport-history', label: 'Verlauf' },
+      { id: 'sec-sport-assets', label: 'Equipment' }
+    ];
     return [
       { id: 'sec-sport-start', label: 'Start' },
       { id: 'sec-sport-goal', label: 'Wochenziel' },
-      { id: 'sec-sport-kpi', label: 'Leistungen' },
-      { id: 'sec-sport-exercises', label: 'Übungen' },
-      { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
-      { id: 'sec-sport-progress', label: 'Fortschritt' },
-      { id: 'sec-sport-history', label: 'Verlauf' }
+      { id: 'sec-sport-history', label: 'Letzte Einheiten' }
     ];
   }
   if (currentTab === 'dashboard') {
