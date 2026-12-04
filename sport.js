@@ -1020,14 +1020,29 @@ function importAdidasRunningFile(event) {
   // Dateien nacheinander lesen (kein 155-MB-Spike im Speicher) und nur die Kennzahlen behalten
   (async () => {
     const valid = [];
-    for (let i = 0; i < files.length; i++) {
-      try {
-        const parsed = parseCardioImportText(await files[i].text(), files[i].name);
-        if (parsed) valid.push(parsed);
-      } catch (e) {}
-      if (i % 25 === 0 && typeof showToast === 'function') showToast(`Lese Dateien … ${i + 1}/${files.length}`);
-      if (i % 10 === 0) await new Promise(r => setTimeout(r, 0));
-    }
+    let ignored = 0;
+    showSportImportProgress(0, files.length);
+    let lastYield = Date.now();
+    try {
+      for (let i = 0; i < files.length; i++) {
+        try {
+          const f = files[i];
+          if (f.size > 8 * 1024 * 1024) { ignored++; continue; } // keine Aktivitätsdatei
+          const text = await f.text();
+          // Schneller Vorfilter: JSON ohne Startzeit (Puls-/GPS-/Profildateien) gar nicht erst parsen
+          if (/\.json$/i.test(f.name) && !text.includes('"start_time"') && !text.includes('"distance"')) { ignored++; continue; }
+          const parsed = parseCardioImportText(text, f.name);
+          if (parsed) valid.push(parsed); else ignored++;
+        } catch (e) { ignored++; }
+        // UI regelmäßig freigeben (alle ~40 ms) und Fortschritt anzeigen
+        if (Date.now() - lastYield > 40) {
+          showSportImportProgress(i + 1, files.length);
+          await new Promise(r => setTimeout(r, 0));
+          lastYield = Date.now();
+        }
+      }
+      showSportImportProgress(files.length, files.length, 'Speichere …');
+      await new Promise(r => setTimeout(r, 30));
     if (!valid.length) {
       if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
       return;
@@ -1038,10 +1053,37 @@ function importAdidasRunningFile(event) {
       ? `, ${unmappedTotal} andere Sportarten ausgelassen (IDs: ${Object.entries(res.unmapped).map(([k, v]) => `${k}×${v}`).join(', ')})`
       : '';
     if (typeof showToast === 'function') {
-      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.overwritten ? `, ${res.overwritten} Duplikate überschrieben` : ''}${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${unmappedInfo}`);
+      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.overwritten ? `, ${res.overwritten} Duplikate überschrieben` : ''}${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${ignored ? `, ${ignored} Dateien ohne Aktivität ignoriert` : ''}${unmappedInfo}`);
     }
     if (res.added === 0 && !res.overwritten) console.info('adidas-Import:', res);
+    } catch (err) {
+      console.error('adidas-Import fehlgeschlagen', err);
+      if (typeof showToast === 'function') showToast('Import fehlgeschlagen: ' + (err && err.message ? err.message : err));
+    } finally {
+      hideSportImportProgress();
+      try { event.target.value = ''; } catch (e) {}
+    }
   })();
+}
+
+function showSportImportProgress(done, total, label) {
+  let el = document.getElementById('sport-import-progress');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'sport-import-progress';
+    el.className = 'fixed inset-0 z-[100] flex items-center justify-center bg-black/70 backdrop-blur-sm';
+    document.body.appendChild(el);
+  }
+  const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+  el.innerHTML = '<div class="bg-card border border-border rounded-3xl p-5 w-72 space-y-3 text-center">' +
+    '<p class="text-sm font-semibold text-white">' + (label || 'Importiere Dateien …') + '</p>' +
+    '<div class="h-2 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full bg-emerald-500" style="width:' + pct + '%"></div></div>' +
+    '<p class="text-xs text-zinc-400">' + done + ' / ' + total + '</p></div>';
+}
+
+function hideSportImportProgress() {
+  const el = document.getElementById('sport-import-progress');
+  if (el) el.remove();
 }
 
 function startLiveCardioWorkout(presetName = cardioQuickPreset || 'Joggen') {
