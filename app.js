@@ -3614,6 +3614,10 @@ function toggleSportHabit(sportId, targetDate = state.selectedDate) {
   render();
 }
 
+function hasLoggedWorkoutOn(dateStr) {
+  return Array.isArray(state.workouts) && state.workouts.some(w => w && w.date === dateStr);
+}
+
 function toggleHeatmapSportDay(dateStr) {
   const log = ensureDayLog(dateStr);
   if (log.sportDone && log.sportDone.length > 0) {
@@ -12246,9 +12250,8 @@ function renderHabitsTab() {
           else open++;
         }
       } else if (metricKey === 'sport') {
-        const done = log && Array.isArray(log.sportDone) && log.sportDone.length > 0;
-        if (done) clean++;
-        else open++;
+        if (hasLoggedWorkoutOn(d.dateStr)) clean++;
+        else consumed++;
       } else if (metricKey === 'routine') {
         const st = getCombinedRoutineStatus(log, d.dateStr);
         if (st === 'yes') clean++;
@@ -12300,6 +12303,7 @@ function renderHabitsTab() {
           let tileStyle = 'bg-amber-400/15 border-amber-400/45 text-amber-300 hover:bg-amber-400/25';
           let statusIcon = '?';
           let clickHandler = '';
+          let readOnlyTile = false;
 
           if (customHabit) {
             const val = getCustomHabitValue(log, customHabit, d.dateStr);
@@ -12322,12 +12326,13 @@ function renderHabitsTab() {
             }
             clickHandler = `cycleCustomHabitDay('${customHabit.id}', '${d.dateStr}')`;
           } else if (metricKey === 'sport') {
-            const done = log && Array.isArray(log.sportDone) && log.sportDone.length > 0;
+            // Nur lesend: grün = Einheit geloggt, rot = nicht erfasst (kein manuelles Umschalten)
+            const done = hasLoggedWorkoutOn(d.dateStr);
             tileStyle = done
-              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30'
-              : 'bg-amber-400/15 border-amber-400/40 text-amber-300 hover:bg-amber-400/25';
-            statusIcon = done ? '✓' : '?';
-            clickHandler = `toggleHeatmapSportDay('${d.dateStr}')`;
+              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300'
+              : 'bg-rose-500/25 border-rose-500/60 text-rose-300';
+            statusIcon = done ? '✓' : '✕';
+            readOnlyTile = true;
           } else if (metricKey === 'routine') {
             const st = getCombinedRoutineStatus(log, d.dateStr);
             if (st === 'yes') {
@@ -12375,8 +12380,8 @@ function renderHabitsTab() {
 
           const isToday = d.dateStr === todayIso;
           return `
-            <button onclick="${clickHandler}"
-              title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}."
+            <button ${readOnlyTile ? 'disabled' : `onclick="${clickHandler}"`}
+              title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}.${readOnlyTile ? (tileStyle.includes('emerald') ? ' · Einheit geloggt' : ' · nicht erfasst') : ''}"
               class="relative ${compact ? 'py-1 px-0.5' : 'py-1.5 px-0.5'} rounded-xl border text-center transition ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
               ${isToday ? '<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
               <div class="text-[9px] leading-none ${isToday ? 'font-bold text-white' : 'opacity-80'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
