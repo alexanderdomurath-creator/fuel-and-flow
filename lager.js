@@ -168,15 +168,67 @@ function invCategoryById(id) {
   return INV_CATEGORIES.find(c => c.id === id) || INV_CATEGORIES[INV_CATEGORIES.length - 1];
 }
 
+// Zusätzliche Suchwörter (an die Standardkategorien angehängt)
+const INV_CAT_EXTRA = {
+  'Obst & Gemüse': ['erdbeere', 'himbeere', 'heidelbeere', 'kirsche', 'pfirsich', 'ananas', 'melone', 'kiwi', 'radieschen', 'sellerie', 'kürbis', 'rote bete', 'fenchel', 'aubergine', 'schnittlauch', 'dill', 'minze', 'rucola', 'feldsalat', 'frühlingszwiebel', 'mandarine', 'clementine', 'grapefruit', 'limette', 'pflaume', 'nektarine', 'blumenkohl', 'rosenkohl', 'erbsen', 'mais', 'ingwer'],
+  'Milchprodukte': ['hüttenkäse', 'schmand', 'creme fraiche', 'crème fraîche', 'mascarpone', 'ricotta', 'feta', 'gouda', 'emmentaler', 'camembert', 'halloumi', 'ayran', 'buttermilch', 'molke', 'pudding'],
+  'Fleisch & Fisch': ['leberkäse', 'leberwurst', 'mettwurst', 'kassler', 'entenbrust', 'lamm', 'kabeljau', 'scholle', 'makrele', 'shrimp', 'scampi', 'surimi', 'bratwurst', 'frikadelle', 'filet', 'geflügel', 'sardine'],
+  'Backwaren': ['brezel', 'semmel', 'laugen', 'ciabatta', 'fladenbrot', 'knäcke', 'zwieback', 'tortilla', 'pita', 'brioche', 'hörnchen', 'brotchips'],
+  'Getränke': ['sprudel', 'mineral', 'energy', 'kombucha', 'eistee', 'hafermilchdrink', 'smoothie'],
+  'Vorrat': ['erdnussbutter', 'nussmus', 'mandelmus', 'tomatenmark', 'passata', 'kokosmilch', 'kichererbse', 'tahini', 'backpulver', 'speisestärke', 'semmelbrösel', 'granola', 'porridge', 'quinoa', 'polenta', 'grieß', 'pesto', 'olive', 'aufstrich', 'trockenfrüchte', 'rosine', 'dattel', 'protein', 'whey', 'kreatin', 'haferkleie', 'leinsamen', 'chiasamen', 'sojasauce', 'curry', 'paprikapulver', 'zimt'],
+  'Süßes & Snacks': ['nutella', 'praline', 'popcorn', 'brezelchen', 'lakritz', 'marzipan', 'müsliriegel', 'eiweißriegel', 'proteinriegel', 'muffin', 'donut', 'brownie', 'snack', 'erdnüsse', 'erdnuss'],
+};
+INV_BUILTIN_CATEGORIES.forEach(b => { (INV_CAT_EXTRA[b.id] || []).forEach(w => { if (!b.words.includes(w)) b.words.push(w); }); });
+
+// Eindeutige Sonderfälle, die die Wortlogik sonst falsch einordnet (Regex auf den kleingeschriebenen Namen)
+const INV_CAT_SPECIAL = [
+  [/(^|[^a-zäöüß])(tk|tiefkühl\w*|tiefgekühlt\w*|gefroren\w*|frozen|congelad\w*)([^a-zäöüß]|$)|tiefkühl/, 'Tiefkühl'],
+  [/erdnussbutter|erdnusscreme|nussmus|mandelmus|tahini|peanut butter|mantequilla de cacahuete/, 'Vorrat'],
+  [/kokosmilch|kokoscreme|tomatenmark|tomatensauce|tomatensoße|passata/, 'Vorrat'],
+  [/nutella|nuss-?nougat|schokocreme|schokoaufstrich/, 'Süßes & Snacks'],
+  [/leberk(ä|ae)se|leberwurst|fleischk(ä|ae)se/, 'Fleisch & Fisch'],
+  [/kartoffelchips|tortilla ?chips|kartoffelsnack/, 'Süßes & Snacks'],
+  [/kakao|trinkschokolade|schokomilch|proteindrink|proteinshake|eiweißshake/, 'Getränke'],
+  [/zitronensaft|limettensaft/, 'Vorrat'],
+  [/eier(nudel|teigware)|eiernudeln/, 'Vorrat'],
+];
+
+// Zerlegt den Namen in Wörter und bewertet jedes Suchwort nach Trefferart. In deutschen Komposita steht das
+// Grundwort hinten („Orangensaft“ = Saft, „Erdbeerjoghurt“ = Joghurt): Endtreffer zählen deshalb am meisten.
+// Kurze Suchwörter (≤ 3 Zeichen, z. B. „ei“, „öl“, „tee“) greifen nur als ganzes Wort bzw. als Wortende.
+const INV_SUFFIX_TAILS = ['', 'n', 's', 'e', 'en', 'er', 'es'];
+const INV_SHORT_SUFFIX_OK = ['öl', 'tee']; // „Olivenöl“, „Grüntee“ – aber nicht „Reis“/„Brei“ als Ei/Eis
+function invScoreWord(tok, kw) {
+  if (tok === kw) return 20 + kw.length;
+  if (kw.length > 3 || INV_SHORT_SUFFIX_OK.includes(kw)) {
+    for (const t of INV_SUFFIX_TAILS) {
+      if (tok.length > kw.length && tok.endsWith(kw + t) && (kw.length > 3 || t === '')) return 10 + kw.length;
+    }
+  }
+  if (kw.length > 3 && tok.startsWith(kw)) return 4 + kw.length;
+  if (kw.length > 4 && tok.includes(kw)) return 2 + kw.length;
+  return 0;
+}
+
 function invGuessCategory(name) {
   invSyncCategories();
-  const n = ' ' + String(name || '').toLowerCase() + ' ';
-  // Tiefkühl zuerst prüfen (z. B. „TK Pizza“), danach Reihenfolge der Liste
-  const order = [INV_CATEGORIES.find(c => c.id === 'Tiefkühl'), ...INV_CATEGORIES.filter(c => c.id !== 'Tiefkühl')];
-  for (const c of order) {
-    if (c.words.some(w => n.includes(w.endsWith(' ') ? ' ' + w : w))) return c.id;
+  const low = String(name || '').toLowerCase().replace(/\([^)]*\)/g, ' ');
+  for (const [re, cat] of INV_CAT_SPECIAL) {
+    if (re.test(low) && INV_CATEGORIES.some(c => c.id === cat)) return cat;
   }
-  return 'Sonstiges';
+  const toks = low.split(/[^a-zäöüßáéíóúñ]+/).filter(Boolean);
+  let best = 'Sonstiges', bestScore = 0;
+  for (const c of INV_CATEGORIES) {
+    let score = 0;
+    for (const w of c.words) {
+      const kw = w.trim();
+      if (!kw) continue;
+      if (kw.includes(' ')) { if (low.includes(kw)) score = Math.max(score, 20 + kw.length); continue; }
+      for (const tok of toks) score = Math.max(score, invScoreWord(tok, kw));
+    }
+    if (score > bestScore) { bestScore = score; best = c.id; }
+  }
+  return best;
 }
 
 function invItemCategory(it) {
