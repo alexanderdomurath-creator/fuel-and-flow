@@ -8339,6 +8339,14 @@ function renderRecipeDetailPage(rec) {
           <span>←</span><span>Meine Rezepte</span>
         </button>
         <div class="flex items-center gap-1.5">
+          <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
+            class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+            </svg>
+            <span>Vorlage</span>
+          </button>
           <button type="button" onclick="editRecipeById('${rec.id}')"
             class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -9237,6 +9245,21 @@ function renderRecipesTab() {
           <button onclick="editingRecipe=null; render();" class="text-xs text-zinc-400 hover:text-white">Abbrechen</button>
         </div>
 
+        ${editingRecipe._isNew && (state.recipes || []).length > 0 ? `
+          <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-1.5">
+            <label for="rec-template-select" class="text-xs font-medium text-zinc-300 flex items-center gap-1.5">
+              <span>📋</span><span>Kopiervorlage (optional)</span>
+            </label>
+            <select id="rec-template-select" onchange="applyRecipeTemplate(this.value)"
+              class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500">
+              <option value="">— Leeres Rezept starten —</option>
+              ${[...(state.recipes || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de')).map(r => `
+                <option value="${r.id}" ${editingRecipe._templateId === r.id ? 'selected' : ''}>${escapeHtmlAttr(r.name)} (${(r.items || []).length} Zutaten)</option>
+              `).join('')}
+            </select>
+          </div>
+        ` : ''}
+
         <div class="space-y-1.5">
           <label class="text-xs text-zinc-400">Rezeptname</label>
           <input id="rec-name-input" type="text" name="ff_recipe_title" autocomplete="off" data-lpignore="true" data-1p-ignore="true" value="${String(editingRecipe.name || '').replace(/"/g, '&quot;')}"
@@ -9528,6 +9551,13 @@ function renderRecipesTab() {
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 transition">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                </button>
+                <button onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
+                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-emerald-300 transition">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
+                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
                   </svg>
                 </button>
                 <button onclick="editRecipeById('${rec.id}')" title="Rezept anpassen" aria-label="Rezept anpassen"
@@ -12874,10 +12904,65 @@ function applySuggestedRecipeName(name) {
   render();
 }
 
+function buildRecipeDraftFromTemplate(tpl, newId) {
+  const copySuffix = appLang === 'es' ? ' (Copia)' : ' (Kopie)';
+  const items = Array.isArray(tpl.items)
+    ? tpl.items.map((it, idx) => ({
+        ...JSON.parse(JSON.stringify(it)),
+        id: 'it_' + Date.now() + '_' + idx
+      }))
+    : [];
+  const draft = {
+    id: newId || ('rec_' + Date.now()),
+    name: String(tpl.name || 'Rezept').trim() + copySuffix,
+    items,
+    tags: Array.isArray(tpl.tags) ? [...tpl.tags] : [],
+    eatenCount: 0,
+    rating: 0,
+    _isNew: true,
+    _templateId: tpl.id,
+    _autoNamed: false
+  };
+  if (tpl.summary) draft.summary = tpl.summary;
+  if (Array.isArray(tpl.steps) && tpl.steps.length) draft.steps = [...tpl.steps];
+  if (tpl.prepMinutes) draft.prepMinutes = tpl.prepMinutes;
+  if (tpl.searchQuery) draft.searchQuery = tpl.searchQuery;
+  return draft;
+}
+
 function startNewRecipe() {
   viewingRecipeId = null;
-  editingRecipe = { id: 'rec_' + Date.now(), name: appLang === 'es' ? 'Nueva receta' : 'Neues Rezept', items: [], _autoNamed: true };
+  editingRecipe = {
+    id: 'rec_' + Date.now(),
+    name: appLang === 'es' ? 'Nueva receta' : 'Neues Rezept',
+    items: [],
+    _autoNamed: true,
+    _isNew: true,
+    _templateId: ''
+  };
   render();
+}
+
+function copyRecipeAsTemplate(id) {
+  const found = (state.recipes || []).find(r => r.id === id);
+  if (!found) return;
+  viewingRecipeId = null;
+  editingRecipe = buildRecipeDraftFromTemplate(found);
+  render();
+  showToast(`📋 Vorlage „${found.name}“ geladen`);
+}
+
+function applyRecipeTemplate(tplId) {
+  if (!editingRecipe) return;
+  if (!tplId) {
+    editingRecipe._templateId = '';
+    return;
+  }
+  const found = (state.recipes || []).find(r => r.id === tplId);
+  if (!found) return;
+  editingRecipe = buildRecipeDraftFromTemplate(found, editingRecipe.id);
+  render();
+  showToast(`📋 Vorlage „${found.name}“ übernommen`);
 }
 
 function editRecipeById(id) {
@@ -13007,6 +13092,8 @@ function saveEditedRecipe(asCopy) {
   }
   const cleanRec = { ...editingRecipe };
   delete cleanRec._autoNamed;
+  delete cleanRec._isNew;
+  delete cleanRec._templateId;
   cleanRec.name = String(cleanRec.name || '').trim() || suggestRecipeNames(cleanRec.items)[0] || 'Rezept';
   if (asCopy) {
     cleanRec.id = 'rec_' + Date.now();
