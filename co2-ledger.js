@@ -24,6 +24,26 @@ const CO2_ACTIVITIES = {
 };
 
 const CO2_ACTIVITY_IDS = Object.keys(CO2_ACTIVITIES);
+// Reine Richtwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet); Buchungen ins Ledger nutzen ausschließlich Supabase emission_factors.
+const CO2_REPORT_FALLBACK = {
+  food_beef: 13.3, food_dairy: 1.9, food_veg: 0.7, food_drinks: 0.5, car_petrol: 2.37, car_diesel: 2.65
+};
+
+function co2ReportFactorVal(actId, dateStr) {
+  const f = co2FindFactor(actId, dateStr);
+  if (f) return { val: co2FactorValue(f), unit: f.unit || (CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg'), fromDb: true };
+  return { val: CO2_REPORT_FALLBACK[actId] || 0, unit: CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg', fromDb: false };
+}
+
+function co2EstimateGrams(name, category, unit, grams, dateStr) {
+  const actId = co2ClassifyItem({ name, category, unit, consumptionType: 'STOCK' });
+  if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return null;
+  const g = Math.abs(Number(grams) || 0);
+  if (g <= 0) return null;
+  const { val, unit: fUnit, fromDb } = co2ReportFactorVal(actId, dateStr);
+  const qty = (fUnit === 'kg' || fUnit === 'l' || fUnit === 'liter') ? g / 1000 : g;
+  return { activityType: actId, kg: qty * val, fromDb };
+}
 
 const co2State = {
   factors: null,

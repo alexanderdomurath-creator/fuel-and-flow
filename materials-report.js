@@ -126,9 +126,20 @@ function matRepRecipeCosts() {
     try { calc = matCalc(m.id); } catch (e) { rows.push({ name: rec.name, error: e.message }); return; }
     const grams = matPortionGrams(m);
     const k = grams > 0 ? 100 / grams : 0;
+    let co2 = 0;
+    if (typeof co2EstimateGrams === 'function' && typeof matFlatten === 'function') {
+      try {
+        matFlatten(m.id).forEach(flat => {
+          const rm = flat.material;
+          const inv = rm && rm.invKey ? state.inventory[rm.invKey] : null;
+          const est = co2EstimateGrams((rm && rm.name) || '', (inv && inv.category) || '', (rm && rm.baseUnit) || 'g', flat.qty);
+          if (est) co2 += est.kg;
+        });
+      } catch (e) {}
+    }
     const row = {
       id: rec.id, name: rec.name, grams, complete: !!calc.complete, missing: calc.missing || [], estimated: calc.estimated || [],
-      cost: calc.cost, kcal: calc.macros.kcal, protein: calc.macros.protein, carbs: calc.macros.carbs, fat: calc.macros.fat,
+      cost: calc.cost, co2, kcal: calc.macros.kcal, protein: calc.macros.protein, carbs: calc.macros.carbs, fat: calc.macros.fat,
       cost100: calc.cost * k, kcal100: calc.macros.kcal * k, protein100: calc.macros.protein * k,
       proteinPerEur: calc.cost > 0 ? calc.macros.protein / calc.cost : null,
       kcalPerEur: calc.cost > 0 ? calc.macros.kcal / calc.cost : null,
@@ -170,6 +181,28 @@ function matRepPurchaseVsUse(sinceStr) {
   const tot = rows.reduce((s, r) => ({ buyVal: s.buyVal + r.buyVal, useVal: s.useVal + r.useVal, adjVal: s.adjVal + r.adjVal }), { buyVal: 0, useVal: 0, adjVal: 0 });
   rows.sort((a, b) => b.buyVal - a.buyVal || b.useVal - a.useVal);
   return { rows, tot };
+}
+
+// Report 6: CO₂-Fußabdruck aus Verbrauchsbelegen (GI_CONSUMPTION + DIRECT_CONSUMPTION)
+function matRepConsumptionCo2(sinceStr) {
+  if (typeof co2EstimateGrams !== 'function' || typeof CO2_ACTIVITIES === 'undefined') return null;
+  const byAct = {};
+  const days = new Set();
+  let totalKg = 0;
+  let allFromDb = true;
+  matRepConsumptionDocs(sinceStr).forEach(d => {
+    (d.items || []).forEach(l => {
+      const inv = l.foodId ? state.inventory[l.foodId] : null;
+      const est = co2EstimateGrams(l.foodName || '', (inv && inv.category) || '', l.unit || 'g', l.quantityGrams, d.postingDate);
+      if (!est || est.kg <= 0) return;
+      if (!est.fromDb) allFromDb = false;
+      totalKg += est.kg;
+      days.add(d.postingDate);
+      byAct[est.activityType] = (byAct[est.activityType] || 0) + est.kg;
+    });
+  });
+  const rows = Object.keys(byAct).map(id => ({ id, label: CO2_ACTIVITIES[id].short, kg: byAct[id] })).sort((a, b) => b.kg - a.kg);
+  return { totalKg, days: days.size, rows, allFromDb };
 }
 
 // Liefert die Karten als HTML-Teile; die Seite „Reporting“ (lager.js, invRenderReport) setzt sie zusammen.
@@ -228,7 +261,7 @@ function matRepSections(card, balanceSince, balanceLabel) {
         <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-amber-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
         ${r.complete ? '' : `<div class="text-[10px] text-amber-300/90">Preis fehlt für: ${r.missing.map(invEsc).join(', ')}</div>`}
         ${(r.estimated || []).length ? `<div class="text-[10px] text-sky-300/90">≈ Näherungspreis für: ${r.estimated.map(invEsc).join(', ')} (wird bei Bon oder Zugang ersetzt)</div>` : ''}
-        <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${cmp}</div>
+        <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : ''}${cmp}</div>
       </div>`;
     }).join('') + `<div class="text-[10px] text-zinc-500">Kosten je Rezept (1×, ${rcs.length} Rezepte) zum aktuellen Ø-Preis der Zutaten, sortiert nach Preis je 100 g.${rcs.some(r => r.complete === false) ? ' „≥“ = mindestens eine Zutat ohne Preis, Kosten unvollständig.' : ''}</div>`
     : '<p class="text-[11px] text-zinc-500">Noch keine Rezepte mit Stückliste.</p>';
@@ -257,9 +290,21 @@ function matRepSections(card, balanceSince, balanceLabel) {
       + `<div class="text-[10px] text-zinc-500">${pv.rows.length > 20 ? `Top 20 von ${pv.rows.length} Artikeln nach Einkaufswert. ` : ''}Saldo = Einkauf − Verbrauch ± Inventur, also die Bestandsänderung im Zeitraum. Verbrauch enthält Zutaten fürs Vorkochen.</div>`
     : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine Einkaufs- oder Verbrauchsbelege.</p>';
 
+  // 6. CO₂-Verbrauch
+  const co2 = matRepConsumptionCo2(since);
+  const co2Html = co2 && co2.totalKg > 0
+    ? `<div class="grid grid-cols-2 gap-2 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch gesamt</div><div class="text-xs font-bold text-emerald-300">${fmtNum(co2.totalKg, 2)} kg CO₂e</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Ø / Tag</div><div class="text-xs font-bold text-white">${fmtNum(co2.days ? co2.totalKg / co2.days : 0, 2)} kg CO₂e</div></div>
+      </div>`
+      + co2.rows.map(r => `<div class="flex items-center justify-between py-1 border-t border-zinc-800 text-[11px]"><span class="text-zinc-300">${invEsc(r.label)}</span><span class="text-white font-semibold">${fmtNum(r.kg, 2)} kg <span class="text-[10px] font-normal text-zinc-500">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
+      + `<div class="text-[10px] text-zinc-500">${co2.allFromDb ? 'Berechnet mit Stash-Emissionsfaktoren.' : 'Berechnet mit Richtwerten (bei Stash-Login automatisch mit emission_factors).'}</div>`
+    : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>';
+
   return {
     period: `<div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>`,
     daily: card('Verbrauch je Tag', dailyHtml, perLabel),
+    co2: co2 ? card('🌱 CO₂-Fußabdruck (Verbrauch)', co2Html, perLabel) : '',
     top: card('Top-Zutaten nach Kosten', topHtml, perLabel),
     stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell'),
     recipes: priceBar + card('Rezeptkosten', recHtml, 'aktueller Preis'),

@@ -1076,7 +1076,7 @@ function invRenderReport() {
 
   let body;
   if (view === 'use') {
-    body = mr ? `${mr.period}${mr.daily}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : '<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>';
+    body = mr ? `${mr.period}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : '<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>';
   } else if (view === 'recipes') {
     body = mr ? mr.recipes : '';
   } else if (view === 'stock') {
