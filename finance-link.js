@@ -4,6 +4,9 @@
 //  - je Bon ein Beleg über die vorhandene RPC fin_post_document: Soll Aufwandskonto je Split (Zuordnung Tag → Konto),
 //    Haben 1900 „Verrechnung Ember“; Quelle 'ember_receipt', Status 'open'. Der Bank-Import in Stash gleicht ihn später
 //    automatisch mit der Abbuchung aus (Betrag ±0,05 €, Datum ±4 Tage): Soll 1900 / Haben Bank.
+//  - Storno: Wird ein gebuchter Bon in Amber gelöscht, landet er in state.settings.financeLink.pendingReversals und wird in Stash
+//    per fin_reverse_document storniert – nur solange der Beleg noch 'open' ist. Ist er schon mit einem Bankumsatz ausgeglichen
+//    (status 'cleared'), bleibt er stehen und wird als „blockiert“ gemeldet (Ausgleichsbuchung Soll 1900 / Haben Bank würde sonst verwaisen).
 //  - Idempotent: raw_hash 'ember:<Bon-ID>' (Unique in Stash) + purchase.finDocId in Amber. Gebuchte Belege werden hier nie geändert/gelöscht.
 // Einstellungen: state.settings.financeLink = { map: { <accountTag>: <Konto-ID> } } (nur beim Ändern geschrieben).
 // =====================================================================
@@ -86,6 +89,74 @@ function flSetMap(tag, id) {
   sfRenderExport();
 }
 
+// ---------- Storno-Warteschlange ----------
+const FL_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function flQueue() {
+  const q = state.settings && state.settings.financeLink && state.settings.financeLink.pendingReversals;
+  return Array.isArray(q) ? q : [];
+}
+function flQueueSet(list) {
+  state.settings = state.settings || {};
+  const f = state.settings.financeLink = state.settings.financeLink || {};
+  if (list.length) f.pendingReversals = list; else delete f.pendingReversals;
+}
+
+// Aufruf beim Löschen eines Einkaufs: nur Bons, die nach Stash gebucht wurden, kommen in die Warteschlange
+function flOnPurchaseDeleted(p) {
+  try {
+    if (!p || !p.finDocId) return;
+    const q = flQueue().filter(e => e.id !== p.id);
+    q.push({ id: p.id, finDocId: String(p.finDocId), hash: 'ember:' + p.id, label: [p.date, p.store, typeof invEur === 'function' ? invEur(p.totalAmount) : p.totalAmount].filter(Boolean).join(' · '), at: new Date().toISOString(), status: 'pending', note: '' });
+    flQueueSet(q);
+    if (flSession()) setTimeout(() => flProcessReversals(true).catch(() => {}), 0); // ohne Anmeldung bleibt es vorgemerkt
+    else if (typeof showToast === 'function') showToast('Stash-Beleg wird storniert, sobald du dich im Finanz-Export anmeldest.');
+  } catch (e) { /* Löschen in Amber darf nie an Finance scheitern */ }
+}
+
+async function flProcessReversals(auto = false) {
+  const q = flQueue().map(e => ({ ...e }));
+  const todo = q.filter(e => e.status !== 'blocked' || !auto);
+  if (!todo.length) return;
+  let done = 0, blocked = 0, failed = 0, firstErr = '';
+  for (const e of todo) {
+    try {
+      let docId = FL_UUID.test(e.finDocId) ? e.finDocId : null;
+      if (!docId) { // ID unbekannt (Duplikat-Verknüpfung): über die Duplikatsperre finden
+        const f = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent(e.hash)}&limit=1`);
+        docId = f && f[0] ? f[0].id : null;
+      }
+      const docs = docId ? await flRest(`fin_documents?select=id,status&id=eq.${docId}&limit=1`) : [];
+      const doc = docs && docs[0];
+      if (!doc || doc.status === 'reversed') { e.status = 'done'; done++; continue; }  // nie angelegt oder schon storniert
+      if (doc.status !== 'open') {
+        e.status = 'blocked'; blocked++;
+        e.note = 'Bereits mit einem Bankumsatz ausgeglichen – bitte in Stash prüfen und dort stornieren.';
+        continue;
+      }
+      await flRest('rpc/fin_reverse_document', { method: 'POST', body: { p_doc_id: doc.id } });
+      e.status = 'done'; done++;
+    } catch (err) {
+      failed++; if (!firstErr) firstErr = err.message || String(err);
+    }
+  }
+  flQueueSet(q.filter(e => e.status !== 'done'));
+  saveState();
+  const parts = [];
+  if (done) parts.push(`${done} Beleg(e) in Stash storniert`);
+  if (blocked) parts.push(`${blocked} blockiert (schon ausgeglichen)`);
+  if (failed) parts.push(`${failed} fehlgeschlagen (${firstErr})`);
+  const text = parts.join(' · ');
+  if (typeof showToast === 'function' && text) showToast('Finance: ' + text);
+  if (!auto) flMsg(text || 'Nichts zu stornieren.', failed > 0 || blocked > 0);
+  else if (text) { flState.msg = text; flState.msgErr = failed > 0 || blocked > 0; } // kein Re-Render: der Export-Dialog ist evtl. nicht offen
+}
+
+function flDiscardReversal(id) {
+  flQueueSet(flQueue().filter(e => e.id !== id));
+  saveState();
+  sfRenderExport();
+}
+
 function flMsg(text, err = false) { flState.msg = text; flState.msgErr = err; sfRenderExport(); }
 
 async function flLogin() {
@@ -98,6 +169,7 @@ async function flLogin() {
     await flAuth({ email: flState.email, password: pw }, 'password');
     flState.msg = '';
     await flLoadAccounts(true);
+    if (flQueue().length) await flProcessReversals(true).catch(() => {});
   } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
   flState.busy = false;
   sfRenderExport();
@@ -154,6 +226,45 @@ async function flMerchantId(name) {
   } catch (e) { return null; } // ohne Händlerverknüpfung buchen
 }
 
+// Artikelzeilen des Bons nach Stash schreiben (fin_receipt_lines, nur Anzeige in Stash). Nicht kritisch: Fehler brechen das Buchen nie ab.
+async function flPostLines(docId, p) {
+  if (!FL_UUID.test(String(docId || ''))) return false;
+  const rows = (p.items || []).map((it, i) => ({
+    document_id: docId, line_no: i + 1,
+    raw_name: String(it.rawName || it.name || ''), name: String(it.name || it.rawName || ''),
+    quantity: Number.isFinite(Number(it.quantity)) ? Number(it.quantity) : null, unit: it.unit || null,
+    total_price: Math.round((Number(it.totalPrice) || 0) * 100) / 100,
+    category: it.category || null, consumption_type: it.consumptionType || null
+  }));
+  if (!rows.length) { p.finLinesAt = new Date().toISOString(); return true; }
+  try {
+    await flRest('fin_receipt_lines?on_conflict=document_id,line_no', { method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal' });
+    p.finLinesAt = new Date().toISOString();
+    return true;
+  } catch (e) { return false; } // z. B. Migration receipt-lines.sql in Stash noch nicht ausgeführt
+}
+
+// Bereits gebuchte Bons ohne Positionen nachtragen (Beleg-ID ggf. über raw_hash 'ember:<id>' ermitteln)
+async function flBackfillLines() {
+  if (flState.busy) return;
+  const todo = (state.purchases || []).filter(p => p.finDocId && !p.finLinesAt && (p.items || []).length);
+  if (!todo.length) return flMsg('Alle gebuchten Bons haben ihre Positionen in Stash.');
+  flState.busy = true; flMsg(`Trage Positionen nach 0/${todo.length} …`);
+  let ok = 0, fail = 0;
+  for (const p of todo) {
+    let docId = FL_UUID.test(String(p.finDocId)) ? p.finDocId : null;
+    if (!docId) {
+      const f = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + p.id)}&limit=1`).catch(() => []);
+      docId = f && f[0] ? f[0].id : null;
+    }
+    if (docId && await flPostLines(docId, p)) ok++; else fail++;
+    flState.msg = `Trage Positionen nach ${ok + fail}/${todo.length} …`; sfRenderExport();
+  }
+  flState.busy = false;
+  if (ok) saveState();
+  flMsg(`${ok} Bons nachgetragen` + (fail ? ` · ${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)` : ''), fail > 0);
+}
+
 function flPending(ex) {
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
   return ex.headers.filter(h => { const p = byId.get(h.id); return p && !p.finDocId && Number(h.totalAmount) > 0; });
@@ -178,13 +289,13 @@ async function flPostAll() {
     try {
       const items = flBuildItems(h, ex.splits.filter(s => s.receiptId === h.id));
       const merchantId = await flMerchantId(h.merchant);
-      let docId = null;
+      let docId = null, fresh = false;
       try {
         docId = await flRest('rpc/fin_post_document', { method: 'POST', body: {
           p_doc_date: h.date, p_posting_date: h.date, p_merchant_id: merchantId, p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
           p_status: 'open', p_source: 'ember_receipt', p_raw_hash: 'ember:' + h.id, p_ember_receipt_id: null, p_items: items
         } });
-        ok++;
+        ok++; fresh = true;
       } catch (e) {
         if (e.code !== '23505') throw e;
         dup++; // schon in Stash vorhanden (z. B. von anderem Gerät): nur lokal als gebucht markieren
@@ -193,6 +304,7 @@ async function flPostAll() {
       }
       p.finDocId = typeof docId === 'string' ? docId : String(docId);
       p.finPostedAt = new Date().toISOString();
+      if (fresh) await flPostLines(p.finDocId, p); // Duplikate/Altbestand: Button „Positionen nachtragen“
     } catch (e) {
       fail++; if (!firstErr) firstErr = `${h.date} ${h.merchant || ''}: ${e.message || e}`;
     }
@@ -221,6 +333,17 @@ function flPostConfirm() {
 }
 
 // ---------- Darstellung (Abschnitt im Finanz-Export-Dialog) ----------
+function flQueueHtml() {
+  const q = flQueue();
+  if (!q.length) return '';
+  const wait = q.filter(e => e.status !== 'blocked');
+  return `<div class="rounded-xl bg-zinc-950/70 border border-amber-500/30 p-2 space-y-1">
+    <div class="text-[11px] font-semibold text-amber-300">Stornos in Stash (${q.length})</div>
+    ${q.map(e => `<div class="flex items-start justify-between gap-2 text-[10px]"><span class="text-zinc-300 min-w-0"><span class="block truncate">${invEsc(e.label)}</span>${e.status === 'blocked' ? `<span class="block text-amber-300">${invEsc(e.note)}</span>` : '<span class="block text-zinc-500">wartet auf Stornierung</span>'}</span>${e.status === 'blocked' ? `<button type="button" onclick="flDiscardReversal('${invEsc(e.id)}')" class="text-zinc-500 hover:text-white shrink-0">Verwerfen</button>` : ''}</div>`).join('')}
+    ${wait.length ? `<button type="button" onclick="flProcessReversals()" class="w-full py-1.5 rounded-xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[11px] font-semibold">Jetzt in Stash stornieren</button>` : ''}
+  </div>`;
+}
+
 function flSection(ex) {
   const s = flSession();
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
@@ -252,6 +375,8 @@ function flSection(ex) {
     <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
     ${mapHtml}
     <div class="flex justify-between text-[11px] text-zinc-400"><span>${pending.length} offen · ${done} bereits gebucht</span></div>
+    ${flQueueHtml()}
+    ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
     ${msg}</div>`;
 }
