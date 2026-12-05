@@ -1,0 +1,257 @@
+// =====================================================================
+// Finance-Link: Kassenbons als offene Belege ins Finance-Modul (Stash) buchen (wird nach sport-finance.js geladen)
+//  - Anmeldung am selben Supabase-Konto wie Stash (E-Mail/Passwort; nur Tokens in localStorage, geräte-lokal, nie im State/Sync)
+//  - je Bon ein Beleg über die vorhandene RPC fin_post_document: Soll Aufwandskonto je Split (Zuordnung Tag → Konto),
+//    Haben 1900 „Verrechnung Ember“; Quelle 'ember_receipt', Status 'open'. Der Bank-Import in Stash gleicht ihn später
+//    automatisch mit der Abbuchung aus (Betrag ±0,05 €, Datum ±4 Tage): Soll 1900 / Haben Bank.
+//  - Idempotent: raw_hash 'ember:<Bon-ID>' (Unique in Stash) + purchase.finDocId in Amber. Gebuchte Belege werden hier nie geändert/gelöscht.
+// Einstellungen: state.settings.financeLink = { map: { <accountTag>: <Konto-ID> } } (nur beim Ändern geschrieben).
+// =====================================================================
+
+const FL_SESSION_KEY = 'fuel_flow_fin_session';
+const FL_CLEARING_ACCOUNT = '1900';
+// Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
+const FL_DEFAULT_MAP = {
+  FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
+  MEDICAL_DIAGNOSTIC: ['4630'], OTHER: ['4690'], GUEST: ['4520', '4690']
+};
+const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, msg: '', msgErr: false };
+
+function flCfg() {
+  const c = typeof getSyncConfig === 'function' ? getSyncConfig() : { url: '', anonKey: '' };
+  return { url: String(c.url || '').replace(/\/$/, ''), anonKey: c.anonKey };
+}
+
+function flSession() {
+  try { return JSON.parse(localStorage.getItem(FL_SESSION_KEY) || 'null'); } catch (e) { return null; }
+}
+function flSaveSession(s) {
+  if (s) localStorage.setItem(FL_SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(FL_SESSION_KEY);
+}
+
+async function flAuth(body, grant) {
+  const cfg = flCfg();
+  const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=${grant}`, {
+    method: 'POST', headers: { apikey: cfg.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+  });
+  const j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.access_token) throw new Error(j.error_description || j.msg || j.message || `Anmeldung fehlgeschlagen (HTTP ${res.status})`);
+  const s = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (Number(j.expires_in) || 3600), email: (j.user && j.user.email) || flState.email };
+  flSaveSession(s);
+  return s;
+}
+
+// gültiges Access-Token (bei Bedarf erneuert)
+async function flToken() {
+  let s = flSession();
+  if (!s) throw new Error('Nicht angemeldet.');
+  if (s.expires_at - Math.floor(Date.now() / 1000) < 60) {
+    try { s = await flAuth({ refresh_token: s.refresh_token }, 'refresh_token'); }
+    catch (e) { flSaveSession(null); throw new Error('Sitzung abgelaufen – bitte neu anmelden.'); }
+  }
+  return s.access_token;
+}
+
+async function flRest(path, { method = 'GET', body = null, prefer = '' } = {}) {
+  const cfg = flCfg();
+  const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
+    method,
+    headers: { apikey: cfg.anonKey, Authorization: `Bearer ${await flToken()}`, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
+    body: body == null ? undefined : JSON.stringify(body)
+  });
+  const j = await res.json().catch(() => null);
+  if (!res.ok) { const e = new Error((j && (j.message || j.hint)) || `HTTP ${res.status}`); e.code = j && j.code; e.status = res.status; throw e; }
+  return j;
+}
+
+function flMap() {
+  const m = state.settings && state.settings.financeLink && state.settings.financeLink.map;
+  return m && typeof m === 'object' ? m : {};
+}
+
+// Zuordnung eines Tags: gespeicherte Wahl, sonst erster vorhandener Vorschlag
+function flAccountFor(tag) {
+  const saved = flMap()[tag];
+  const ids = new Set((flState.accounts || []).map(a => a.id));
+  if (saved && ids.has(saved)) return saved;
+  return (FL_DEFAULT_MAP[tag] || FL_DEFAULT_MAP.OTHER).find(id => ids.has(id)) || '';
+}
+
+function flSetMap(tag, id) {
+  state.settings = state.settings || {};
+  const f = state.settings.financeLink = state.settings.financeLink || {};
+  f.map = f.map && typeof f.map === 'object' ? f.map : {};
+  if (id) f.map[tag] = id; else delete f.map[tag];
+  saveState();
+  sfRenderExport();
+}
+
+function flMsg(text, err = false) { flState.msg = text; flState.msgErr = err; sfRenderExport(); }
+
+async function flLogin() {
+  const email = (document.getElementById('flEmail') || {}).value || '';
+  const pw = (document.getElementById('flPw') || {}).value || '';
+  flState.email = email.trim();
+  if (!flState.email || !pw) return flMsg('Bitte E-Mail und Passwort eingeben.', true);
+  flState.busy = true;
+  try {
+    await flAuth({ email: flState.email, password: pw }, 'password');
+    flState.msg = '';
+    await flLoadAccounts(true);
+  } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
+  flState.busy = false;
+  sfRenderExport();
+}
+
+function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.msg = ''; sfRenderExport(); }
+
+async function flLoadAccounts(silent = false) {
+  flState.loading = true; flState.loadFailed = false;
+  try {
+    const rows = await flRest('fin_accounts?select=id,name,account_class,is_active&order=id');
+    flState.accounts = (rows || []).filter(a => a.is_active !== false);
+    flState.msg = '';
+  } catch (e) {
+    flState.accounts = null; flState.loadFailed = true;
+    if (!silent) return flMsg('Konten laden fehlgeschlagen: ' + (e.message || e), true);
+    flState.msg = 'Konten laden fehlgeschlagen: ' + (e.message || e); flState.msgErr = true;
+  } finally { flState.loading = false; }
+  if (!silent) sfRenderExport();
+}
+
+function flIsExpense(a) {
+  const c = String(a.account_class || '').toLowerCase();
+  if (/expense|aufwand/.test(c)) return true;
+  return !c && /^[4-9]/.test(String(a.id));
+}
+
+// Positionen des Belegs: Soll je Split (Aufwand), Haben 1900; Summe immer exakt 0
+function flBuildItems(header, splits) {
+  const r2 = v => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
+  const total = r2(header.totalAmount);
+  const byAcc = new Map();
+  splits.forEach(s => {
+    const acc = flAccountFor(s.accountTag);
+    byAcc.set(acc, r2((byAcc.get(acc) || 0) + (Number(s.grossAmount) || 0)));
+  });
+  let sum = r2([...byAcc.values()].reduce((a, b) => a + b, 0));
+  const diff = r2(total - sum);
+  if (Math.abs(diff) >= 0.005) { // Rundungs-/Restdifferenz auf die größte Position (kein verlorener Cent)
+    const [maxAcc] = [...byAcc.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0] || [flAccountFor('OTHER')];
+    byAcc.set(maxAcc, r2((byAcc.get(maxAcc) || 0) + diff));
+  }
+  const items = [...byAcc.entries()].filter(([, v]) => Math.abs(v) >= 0.005).map(([acc, v]) => ({ account_id: acc, amount: v, description: `${header.merchant || 'Kassenbon'} – Ember-Bon` }));
+  items.push({ account_id: FL_CLEARING_ACCOUNT, amount: -total, description: `Kassenbon ${header.merchant || ''} (Ember)`.trim() });
+  return items;
+}
+
+async function flMerchantId(name) {
+  const n = String(name || '').trim();
+  if (!n) return null;
+  try {
+    const rows = await flRest('fin_merchants?on_conflict=user_id,name', { method: 'POST', body: [{ name: n }], prefer: 'resolution=merge-duplicates,return=representation' });
+    return rows && rows[0] ? rows[0].id : null;
+  } catch (e) { return null; } // ohne Händlerverknüpfung buchen
+}
+
+function flPending(ex) {
+  const byId = new Map((state.purchases || []).map(p => [p.id, p]));
+  return ex.headers.filter(h => { const p = byId.get(h.id); return p && !p.finDocId && Number(h.totalAmount) > 0; });
+}
+
+async function flPostAll() {
+  if (flState.busy) return;
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  const pending = flPending(ex);
+  if (!pending.length) return flMsg('Alle Bons im Zeitraum sind bereits gebucht.');
+  const hasAcc = id => (flState.accounts || []).some(a => a.id === id);
+  if (!hasAcc(FL_CLEARING_ACCOUNT)) return flMsg(`Konto ${FL_CLEARING_ACCOUNT} (Verrechnung Ember) fehlt in Stash.`, true);
+  const tags = new Set(ex.splits.filter(s => pending.some(h => h.id === s.receiptId)).map(s => s.accountTag));
+  const missing = [...tags].filter(t => !flAccountFor(t));
+  if (missing.length) return flMsg('Bitte zuerst Konten zuordnen: ' + missing.map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '), true);
+
+  const byId = new Map((state.purchases || []).map(p => [p.id, p]));
+  let ok = 0, dup = 0, fail = 0, firstErr = '';
+  flState.busy = true; flMsg(`Buche 0/${pending.length} …`);
+  for (const h of pending) {
+    const p = byId.get(h.id);
+    try {
+      const items = flBuildItems(h, ex.splits.filter(s => s.receiptId === h.id));
+      const merchantId = await flMerchantId(h.merchant);
+      let docId = null;
+      try {
+        docId = await flRest('rpc/fin_post_document', { method: 'POST', body: {
+          p_doc_date: h.date, p_posting_date: h.date, p_merchant_id: merchantId, p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
+          p_status: 'open', p_source: 'ember_receipt', p_raw_hash: 'ember:' + h.id, p_ember_receipt_id: null, p_items: items
+        } });
+        ok++;
+      } catch (e) {
+        if (e.code !== '23505') throw e;
+        dup++; // schon in Stash vorhanden (z. B. von anderem Gerät): nur lokal als gebucht markieren
+        const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + h.id)}&limit=1`).catch(() => []);
+        docId = found && found[0] ? found[0].id : 'vorhanden';
+      }
+      p.finDocId = typeof docId === 'string' ? docId : String(docId);
+      p.finPostedAt = new Date().toISOString();
+    } catch (e) {
+      fail++; if (!firstErr) firstErr = `${h.date} ${h.merchant || ''}: ${e.message || e}`;
+    }
+    flState.msg = `Buche ${ok + dup + fail}/${pending.length} …`; sfRenderExport();
+  }
+  flState.busy = false;
+  if (ok + dup) saveState();
+  const parts = [];
+  if (ok) parts.push(`${ok} gebucht`); if (dup) parts.push(`${dup} bereits vorhanden`); if (fail) parts.push(`${fail} fehlgeschlagen (${firstErr})`);
+  flMsg(parts.join(' · ') || 'Nichts zu tun.', fail > 0);
+  if (typeof showToast === 'function') showToast(fail ? 'Finance: ' + parts.join(' · ') : `✓ ${ok + dup} Bons ins Finance-Modul gebucht`);
+}
+
+function flPostConfirm() {
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  const pending = flPending(ex);
+  if (!pending.length) return flMsg('Alle Bons im Zeitraum sind bereits gebucht.');
+  const total = pending.reduce((s, h) => s + (Number(h.totalAmount) || 0), 0);
+  showConfirmDialog({
+    title: 'Ins Finance-Modul buchen?',
+    message: `${pending.length} Bons · ${invEur(total)}`,
+    detail: 'Jeder Bon wird in Stash als offener Beleg gebucht (Soll Aufwandskonten, Haben 1900). Der nächste Bank-Import gleicht ihn mit der Abbuchung aus. Gebuchte Belege lassen sich nur in Stash stornieren.',
+    confirmLabel: 'Buchen',
+    onConfirm: () => flPostAll()
+  });
+}
+
+// ---------- Darstellung (Abschnitt im Finanz-Export-Dialog) ----------
+function flSection(ex) {
+  const s = flSession();
+  const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
+  const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
+  const msg = flState.msg ? `<div class="text-[11px] ${flState.msgErr ? 'text-amber-300' : 'text-emerald-300'}">${invEsc(flState.msg)}</div>` : '';
+  const head = '<div class="text-xs font-semibold text-white">Ins Finance-Modul (Stash) buchen</div>';
+  if (!s) {
+    return `<div class="${box}">${head}
+      <p class="text-[10px] text-zinc-500">Melde dich mit dem Konto an, das du auch in Stash nutzt. Das Passwort wird nicht gespeichert, nur die Sitzung (nur dieses Gerät).</p>
+      <input id="flEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${invEsc(flState.email)}" class="${inp}">
+      <input id="flPw" type="password" autocomplete="current-password" placeholder="Passwort" class="${inp}">
+      <button type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">Anmelden</button>
+      ${msg}</div>`;
+  }
+  if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
+  const pending = flPending(ex);
+  const done = ex.headers.length - pending.length;
+  let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
+  if (flState.accounts) {
+    const exp = flState.accounts.filter(flIsExpense);
+    const tags = [...new Set(ex.splits.map(x => x.accountTag))];
+    mapHtml = tags.map(t => {
+      const cur = flAccountFor(t);
+      return `<label class="flex items-center justify-between gap-2 text-[11px]"><span class="text-sky-300 shrink-0">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</span>
+        <select onchange="flSetMap('${t}', this.value)" class="${inp} !w-auto flex-1 min-w-0 !py-1.5"><option value="">– Konto wählen –</option>${exp.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select></label>`;
+    }).join('');
+  }
+  return `<div class="${box}">
+    <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
+    ${mapHtml}
+    <div class="flex justify-between text-[11px] text-zinc-400"><span>${pending.length} offen · ${done} bereits gebucht</span></div>
+    <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
+    ${msg}</div>`;
+}

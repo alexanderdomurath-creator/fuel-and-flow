@@ -456,6 +456,7 @@ function sfRenderExport() {
       </div>
       <div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => `
         <div class="flex justify-between gap-2 text-[11px] border-b border-zinc-800 py-1"><span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}</span><span class="text-white shrink-0">${invEur(h.totalAmount)}</span></div>`).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>
+      ${typeof flSection === 'function' ? flSection(ex) : ''}
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
         <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>
