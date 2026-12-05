@@ -6260,7 +6260,8 @@ function getFioriAnchorsForCurrentView() {
     if (seg === 'analyse') return [
       { id: 'sec-sport-kpi', label: 'Leistungen' },
       { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
-      { id: 'sec-sport-progress', label: 'Fortschritt' }
+      { id: 'sec-sport-progress', label: 'Fortschritt' },
+      { id: 'sec-sport-mobility', label: 'Mobilität' }
     ];
     if (seg === 'bibliothek') return [
       { id: 'sec-sport-exercises', label: 'Übungen' },

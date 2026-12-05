@@ -2526,6 +2526,299 @@ function renderSportWeeklyGoalCard() {
   `;
 }
 
+let sportMobilityRange = 'year'; // '30d' | '90d' | 'year' | 'all'
+let sportMobilityMode = 'all';   // 'all' | 'walk' | 'cycle' | 'run'
+
+function setSportMobilityRange(val) {
+  sportMobilityRange = ['30d', '90d', 'year', 'all'].includes(val) ? val : 'year';
+  render();
+}
+
+function setSportMobilityMode(val) {
+  sportMobilityMode = ['all', 'walk', 'cycle', 'run'].includes(val) ? val : 'all';
+  render();
+}
+
+function getMobilityIsoWeekKey(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return dateStr;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  const kw = Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+  return `${d.getUTCFullYear()}-KW${String(kw).padStart(2, '0')}`;
+}
+
+function renderSportMobilityAnalysisCard() {
+  const rawMap = (typeof state !== 'undefined' && state && state.healthMetrics && typeof state.healthMetrics === 'object')
+    ? state.healthMetrics
+    : {};
+
+  const allEntries = Object.keys(rawMap)
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k))
+    .sort()
+    .map(date => {
+      const r = rawMap[date] || {};
+      const walk = Math.max(0, Number(r.walking_km) || 0);
+      const cycle = Math.max(0, Number(r.cycling_km) || 0);
+      const run = Math.max(0, Number(r.running_km) || 0);
+      const steps = Math.max(0, Math.round(Number(r.steps) || 0));
+      return { date, walk, cycle, run, steps, total: walk + cycle + run };
+    })
+    .filter(e => e.total > 0 || e.steps > 0);
+
+  if (allEntries.length === 0) {
+    return `
+      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
+          <button type="button" onclick="openBackupModal()"
+            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">
+            Timeline importieren
+          </button>
+        </div>
+        <p class="text-xs text-zinc-500">Noch keine Mobilitätsdaten vorhanden. Importiere deine Google <code class="text-zinc-300">Timeline.json</code> unter <b>Backup &amp; Sync</b> oder aktiviere den Health-Connect-Sync.</p>
+      </section>
+    `;
+  }
+
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const curYear = todayStr.slice(0, 4);
+  const min30 = typeof getPastDateStr === 'function' ? getPastDateStr(29) : '';
+  const min90 = typeof getPastDateStr === 'function' ? getPastDateStr(89) : '';
+
+  const filtered = allEntries.filter(e => {
+    if (sportMobilityRange === '30d') return e.date >= min30 && e.date <= todayStr;
+    if (sportMobilityRange === '90d') return e.date >= min90 && e.date <= todayStr;
+    if (sportMobilityRange === 'year') return e.date.startsWith(curYear);
+    return true;
+  });
+
+  const valForMode = (e) => {
+    if (sportMobilityMode === 'walk') return e.walk;
+    if (sportMobilityMode === 'cycle') return e.cycle;
+    if (sportMobilityMode === 'run') return e.run;
+    return e.total;
+  };
+
+  let sumWalk = 0, sumCycle = 0, sumRun = 0, sumSteps = 0, stepDays = 0;
+  let bestDay = null;
+  let bestDayVal = 0;
+
+  filtered.forEach(e => {
+    sumWalk += e.walk;
+    sumCycle += e.cycle;
+    sumRun += e.run;
+    if (e.steps > 0) { sumSteps += e.steps; stepDays += 1; }
+    const mv = valForMode(e);
+    if (mv > bestDayVal) {
+      bestDayVal = mv;
+      bestDay = e;
+    }
+  });
+
+  const sumTotal = sumWalk + sumCycle + sumRun;
+  const activeKm = sportMobilityMode === 'walk' ? sumWalk
+    : sportMobilityMode === 'cycle' ? sumCycle
+    : sportMobilityMode === 'run' ? sumRun
+    : sumTotal;
+  const kmDays = filtered.filter(e => valForMode(e) > 0).length;
+  const avgPerKmDay = kmDays > 0 ? activeKm / kmDays : 0;
+
+  const yearsSet = new Set(filtered.map(e => e.date.slice(0, 4)));
+  let buckets = [];
+  let bucketTitle = '';
+
+  if (sportMobilityRange === '30d') {
+    bucketTitle = 'Tagesverlauf (letzte 30 Tage)';
+    const byDate = Object.fromEntries(filtered.map(e => [e.date, e]));
+    for (let i = 29; i >= 0; i--) {
+      const d = typeof getPastDateStr === 'function' ? getPastDateStr(i) : '';
+      const e = byDate[d] || { walk: 0, cycle: 0, run: 0, total: 0 };
+      buckets.push({
+        label: d ? d.slice(8, 10) : '',
+        fullLabel: d,
+        walk: e.walk,
+        cycle: e.cycle,
+        run: e.run
+      });
+    }
+  } else if (sportMobilityRange === '90d') {
+    bucketTitle = 'Wochenverlauf (90 Tage)';
+    const map = {};
+    filtered.forEach(e => {
+      const k = getMobilityIsoWeekKey(e.date);
+      if (!map[k]) map[k] = { label: k.replace(/^\d{4}-/, ''), fullLabel: k, walk: 0, cycle: 0, run: 0 };
+      map[k].walk += e.walk;
+      map[k].cycle += e.cycle;
+      map[k].run += e.run;
+    });
+    buckets = Object.keys(map).sort().map(k => map[k]);
+  } else if (sportMobilityRange === 'year' || yearsSet.size <= 1) {
+    const targetYear = sportMobilityRange === 'year' ? curYear : (Array.from(yearsSet)[0] || curYear);
+    bucketTitle = `Monatsverlauf (${targetYear})`;
+    const months = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+    buckets = months.map((m) => ({
+      label: m,
+      fullLabel: `${m} ${targetYear}`,
+      walk: 0,
+      cycle: 0,
+      run: 0
+    }));
+    filtered.forEach(e => {
+      const mIdx = Number(e.date.slice(5, 7)) - 1;
+      if (buckets[mIdx]) {
+        buckets[mIdx].walk += e.walk;
+        buckets[mIdx].cycle += e.cycle;
+        buckets[mIdx].run += e.run;
+      }
+    });
+  } else {
+    bucketTitle = `Jahresvergleich (${Math.min(...Array.from(yearsSet).map(Number))}–${Math.max(...Array.from(yearsSet).map(Number))})`;
+    const map = {};
+    filtered.forEach(e => {
+      const y = e.date.slice(0, 4);
+      if (!map[y]) map[y] = { label: y, fullLabel: y, walk: 0, cycle: 0, run: 0 };
+      map[y].walk += e.walk;
+      map[y].cycle += e.cycle;
+      map[y].run += e.run;
+    });
+    buckets = Object.keys(map).sort().map(k => map[k]);
+  }
+
+  const bucketVal = (b) => {
+    if (sportMobilityMode === 'walk') return b.walk;
+    if (sportMobilityMode === 'cycle') return b.cycle;
+    if (sportMobilityMode === 'run') return b.run;
+    return b.walk + b.cycle + b.run;
+  };
+  const maxBucket = Math.max(1, ...buckets.map(bucketVal));
+  const fmtKmShort = (n) => n >= 1000 ? `${(n / 1000).toFixed(1).replace('.', ',')}k` : (n >= 100 ? Math.round(n) : n.toFixed(1).replace('.', ','));
+
+  const rangeBtns = [
+    ['30d', '30T'],
+    ['90d', '90T'],
+    ['year', curYear],
+    ['all', 'Gesamt']
+  ];
+  const modeBtns = [
+    ['all', 'Alle'],
+    ['walk', '🚶 Gehen'],
+    ['cycle', '🚴 Rad'],
+    ['run', '🏃 Laufen']
+  ];
+
+  const pctWalk = sumTotal > 0 ? Math.round((sumWalk / sumTotal) * 100) : 0;
+  const pctCycle = sumTotal > 0 ? Math.round((sumCycle / sumTotal) * 100) : 0;
+  const pctRun = sumTotal > 0 ? Math.round((sumRun / sumTotal) * 100) : 0;
+
+  return `
+    <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
+          <p class="text-[11px] text-zinc-400">${allEntries.length.toLocaleString('de-DE')} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})</p>
+        </div>
+        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+          ${rangeBtns.map(([k, lbl]) => `
+            <button type="button" onclick="setSportMobilityRange('${k}')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
+          `).join('')}
+        </div>
+      </div>
+
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+        ${modeBtns.map(([k, lbl]) => `
+          <button type="button" onclick="setSportMobilityMode('${k}')"
+            class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${sportMobilityMode === k ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${lbl}</button>
+        `).join('')}
+      </div>
+
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Gesamt</div>
+          <div class="text-base font-bold text-white mt-0.5">${Math.round(activeKm).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-[10px] text-zinc-500">${kmDays} aktive Tage · Ø ${avgPerKmDay.toFixed(1).replace('.', ',')} km</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">🚶 Gehen</div>
+          <div class="text-base font-bold text-teal-300 mt-0.5">${Math.round(sumWalk).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-[10px] text-zinc-500">${pctWalk}% Anteil</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400">🚴 Rad</div>
+          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumCycle).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-[10px] text-zinc-500">${pctCycle}% Anteil</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          ${sumRun > 0 || sportMobilityMode === 'run' ? `
+            <div class="text-[10px] text-zinc-400">🏃 Laufen</div>
+            <div class="text-base font-bold text-emerald-300 mt-0.5">${Math.round(sumRun).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+            <div class="text-[10px] text-zinc-500">${pctRun}% Anteil</div>
+          ` : `
+            <div class="text-[10px] text-zinc-400">👟 Schritte</div>
+            <div class="text-base font-bold text-white mt-0.5">${stepDays > 0 ? Math.round(sumSteps / stepDays).toLocaleString('de-DE') : '—'}</div>
+            <div class="text-[10px] text-zinc-500">${stepDays > 0 ? `Ø/Tag (${stepDays} Tage)` : 'Nur Timeline-km'}</div>
+          `}
+        </div>
+      </div>
+
+      ${buckets.length > 0 ? `
+        <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-zinc-300 font-medium">${bucketTitle}</span>
+            ${sportMobilityMode === 'all' ? `
+              <span class="flex items-center gap-2 text-[10px] text-zinc-400">
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-teal-400"></span>Gehen</span>
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>Rad</span>
+                ${sumRun > 0 ? `<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>Laufen</span>` : ''}
+              </span>
+            ` : ''}
+          </div>
+          <div class="flex items-end gap-1 h-28 pt-3">
+            ${buckets.map(b => {
+              const total = bucketVal(b);
+              const pctH = total > 0 ? Math.max(4, Math.round((total / maxBucket) * 100)) : 0;
+              const wPct = total > 0 ? Math.round((b.walk / total) * 100) : 0;
+              const cPct = total > 0 ? Math.round((b.cycle / total) * 100) : 0;
+              const rPct = Math.max(0, 100 - wPct - cPct);
+              const tip = `${b.fullLabel}: ${total.toFixed(1)} km (Gehen ${b.walk.toFixed(1)}, Rad ${b.cycle.toFixed(1)}${b.run > 0 ? `, Laufen ${b.run.toFixed(1)}` : ''})`;
+              return `
+                <div class="flex-1 min-w-0 h-full flex flex-col items-center justify-end group" title="${sportEsc(tip)}">
+                  ${buckets.length <= 14 && total > 0 ? `<span class="text-[9px] text-zinc-400 mb-0.5 tabular-nums">${fmtKmShort(total)}</span>` : ''}
+                  <div class="w-full max-w-[26px] rounded-t-md overflow-hidden bg-zinc-900/40 flex flex-col-reverse" style="height:${pctH}%">
+                    ${sportMobilityMode === 'all' ? `
+                      ${b.walk > 0 ? `<div class="w-full bg-teal-400" style="height:${wPct}%"></div>` : ''}
+                      ${b.cycle > 0 ? `<div class="w-full bg-sky-400" style="height:${cPct}%"></div>` : ''}
+                      ${b.run > 0 ? `<div class="w-full bg-emerald-400" style="height:${rPct}%"></div>` : ''}
+                    ` : `
+                      <div class="w-full h-full ${sportMobilityMode === 'walk' ? 'bg-teal-400' : sportMobilityMode === 'cycle' ? 'bg-sky-400' : 'bg-emerald-400'}"></div>
+                    `}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="flex gap-1">
+            ${buckets.map((b, idx) => {
+              const showLabel = buckets.length <= 14 || idx === 0 || idx === buckets.length - 1 || idx % 5 === 0;
+              return `<div class="flex-1 min-w-0 text-center text-[9px] text-zinc-500 truncate">${showLabel ? sportEsc(b.label) : ''}</div>`;
+            }).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${bestDay ? `
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
+          <span>🏆 Rekord-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(bestDay.date) : bestDay.date}</strong></span>
+          <span class="text-emerald-300 font-semibold">${bestDayVal.toFixed(1).replace('.', ',')} km</span>
+        </div>
+      ` : ''}
+    </section>
+  `;
+}
+
 function renderPerformanceKpis() {
   const pinned = getPinnedExercises();
   const cards = pinned.map(getExerciseKpiStats);
@@ -2867,6 +3160,8 @@ function renderSportTab() {
     ${renderMuscleAnatomyCard(workouts)}
 
     ${renderSportProgress()}
+
+    ${renderSportMobilityAnalysisCard()}
     ` : ''}
 
     ${seg === 'bibliothek' ? `
