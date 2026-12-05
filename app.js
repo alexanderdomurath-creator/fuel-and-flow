@@ -15126,6 +15126,27 @@ function openBackupModal() {
             JSON-Backup wiederherstellen
             <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
           </label>
+          <div class="rounded-2xl bg-zinc-950/70 border border-zinc-800/80 p-3 space-y-2">
+            <div>
+              <div class="text-xs font-semibold text-white">📍 Google-Zeitachse importieren (Timeline.json)</div>
+              <p class="text-[10px] text-zinc-400 mt-0.5 leading-relaxed">
+                Einmaliger Import historischer Tageswerte (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code>.
+              </p>
+            </div>
+            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+              <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <span>🏃 Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span>
+            </label>
+            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+              <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <span>Bestehende Tages-km überschreiben</span>
+            </label>
+            <label class="block w-full py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-center text-emerald-300 font-semibold text-xs cursor-pointer transition">
+              Timeline.json auswählen &amp; importieren
+              <input type="file" accept=".json,application/json" onchange="importGoogleTimelineJson(event)" class="hidden" />
+            </label>
+            <div id="tlImportStatus" class="hidden text-[11px] rounded-xl px-2.5 py-2"></div>
+          </div>
           <details>
             <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none">⚙ Server-Verbindung (fest hinterlegt)</summary>
             <div class="space-y-1.5 mt-1.5">
@@ -16561,6 +16582,205 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     return false;
   } finally {
     _hcSyncBusy = false;
+  }
+}
+
+function extractTimelineLocalDate(isoStr) {
+  if (typeof isoStr !== 'string' || !isoStr.trim()) return null;
+  const s = isoStr.trim();
+  if (/^\d{4}-\d{2}-\d{2}T.*[+-]\d{2}:\d{2}$/.test(s)) {
+    return s.slice(0, 10);
+  }
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    return `${y}-${m}-${d}`;
+  }
+  return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
+}
+
+function parseGoogleTimelineSegments(data, includeRunning = false) {
+  if (!data || !Array.isArray(data.semanticSegments)) {
+    throw new Error('Keine gültige Timeline.json (semanticSegments fehlt).');
+  }
+  const acc = {};
+  for (let i = 0; i < data.semanticSegments.length; i++) {
+    const seg = data.semanticSegments[i];
+    const act = seg && seg.activity;
+    if (!act) continue;
+    const type = String((act.topCandidate && act.topCandidate.type) || act.type || '').toUpperCase();
+    let field = null;
+    if (type === 'WALKING') field = 'walkingM';
+    else if (type === 'CYCLING') field = 'cyclingM';
+    else if (includeRunning && type === 'RUNNING') field = 'runningM';
+    if (!field) continue;
+
+    const meters = Number(act.distanceMeters);
+    if (!Number.isFinite(meters) || meters <= 0) continue;
+
+    const date = extractTimelineLocalDate(seg.startTime || seg.endTime);
+    if (!date) continue;
+
+    if (!acc[date]) acc[date] = { walkingM: 0, cyclingM: 0, runningM: 0 };
+    acc[date][field] += meters;
+  }
+
+  const byDate = {};
+  Object.keys(acc).sort().forEach(date => {
+    const row = acc[date];
+    const walking_km = Math.round((row.walkingM / 1000) * 100) / 100;
+    const cycling_km = Math.round((row.cyclingM / 1000) * 100) / 100;
+    const running_km = Math.round((row.runningM / 1000) * 100) / 100;
+    if (walking_km > 0 || cycling_km > 0 || (includeRunning && running_km > 0)) {
+      byDate[date] = { walking_km, cycling_km, running_km };
+    }
+  });
+  return byDate;
+}
+
+function setTimelineImportStatus(msg, tone = 'info') {
+  const el = document.getElementById('tlImportStatus');
+  if (!el) return;
+  const cls = tone === 'error'
+    ? 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
+    : tone === 'warn'
+      ? 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
+      : tone === 'ok'
+        ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+        : 'bg-zinc-900 border border-zinc-800 text-zinc-300';
+  el.className = `text-[11px] rounded-xl px-2.5 py-2 ${cls}`;
+  el.textContent = msg;
+}
+
+async function importGoogleTimelineJson(event) {
+  const input = event && event.target;
+  const file = input && input.files && input.files[0];
+  if (!file) return;
+
+  const includeRunning = !!document.getElementById('tlIncludeRunning')?.checked;
+  const overwrite = !!document.getElementById('tlOverwriteExisting')?.checked;
+  setTimelineImportStatus('Lese Timeline.json …');
+
+  try {
+    const text = await file.text();
+    const parsedJson = JSON.parse(text);
+    const byDate = parseGoogleTimelineSegments(parsedJson, includeRunning);
+    const dates = Object.keys(byDate);
+
+    if (!dates.length) {
+      setTimelineImportStatus('Keine passenden WALKING/CYCLING-Segmente in der Datei gefunden.', 'warn');
+      return;
+    }
+
+    if (!state.healthMetrics || typeof state.healthMetrics !== 'object' || Array.isArray(state.healthMetrics)) {
+      state.healthMetrics = {};
+    }
+
+    const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+    const nowIso = new Date().toISOString();
+    const upsertRows = [];
+    let updatedDays = 0;
+    let sumWalkKm = 0;
+    let sumCycleKm = 0;
+    let sumRunKm = 0;
+
+    dates.forEach(date => {
+      const imp = byDate[date];
+      const prev = (state.healthMetrics[date] && typeof state.healthMetrics[date] === 'object') ? state.healthMetrics[date] : null;
+      const prevWalk = Number(prev?.walking_km) || 0;
+      const prevCycle = Number(prev?.cycling_km) || 0;
+      const prevRun = Number(prev?.running_km) || 0;
+
+      const nextWalk = (overwrite || prevWalk <= 0) ? imp.walking_km : prevWalk;
+      const nextCycle = (overwrite || prevCycle <= 0) ? imp.cycling_km : prevCycle;
+      const nextRun = includeRunning
+        ? ((overwrite || prevRun <= 0) ? imp.running_km : prevRun)
+        : (prev?.running_km ?? null);
+
+      const changed = !prev || nextWalk !== prevWalk || nextCycle !== prevCycle || (includeRunning && nextRun !== prevRun);
+      if (changed) {
+        state.healthMetrics[date] = {
+          ...(prev || {}),
+          date,
+          walking_km: nextWalk,
+          cycling_km: nextCycle,
+          ...(nextRun !== null ? { running_km: nextRun } : {}),
+          updated_at: nowIso
+        };
+        updatedDays += 1;
+        sumWalkKm += nextWalk;
+        sumCycleKm += nextCycle;
+        if (includeRunning) sumRunKm += (Number(nextRun) || 0);
+
+        if (cfg && cfg.syncKey) {
+          const row = {
+            sync_key: cfg.syncKey,
+            date,
+            walking_km: nextWalk,
+            cycling_km: nextCycle,
+            updated_at: nowIso
+          };
+          if (includeRunning) row.running_km = Number(nextRun) || 0;
+          upsertRows.push(row);
+        }
+      }
+    });
+
+    if (updatedDays > 0) {
+      saveState();
+      render();
+    }
+
+    const summaryBase = `${updatedDays} von ${dates.length} Tagen lokal übernommen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})`;
+
+    if (!upsertRows.length) {
+      setTimelineImportStatus(
+        updatedDays === 0
+          ? `Alle ${dates.length} Tage hatten bereits Werte (nichts überschrieben).`
+          : `${summaryBase}.`,
+        'ok'
+      );
+      return;
+    }
+
+    if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) {
+      setTimelineImportStatus(`${summaryBase}. Hinweis: Kein Cloud-Sync-Key aktiv, daher nur lokal gespeichert.`, 'warn');
+      return;
+    }
+
+    if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+      setTimelineImportStatus(`${summaryBase}. Offline – Cloud-Upload in daily_health_metrics nicht möglich.`, 'warn');
+      return;
+    }
+
+    const base = cfg.url.replace(/\/$/, '');
+    const CHUNK = 200;
+    let uploaded = 0;
+    for (let i = 0; i < upsertRows.length; i += CHUNK) {
+      const chunk = upsertRows.slice(i, i + CHUNK);
+      setTimelineImportStatus(`Sichere in daily_health_metrics … ${uploaded}/${upsertRows.length} Tage`);
+      const res = await fetchSyncWithTimeout(`${base}/rest/v1/daily_health_metrics?on_conflict=sync_key,date`, {
+        method: 'POST',
+        headers: buildSyncHeaders(cfg, {
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        }),
+        body: JSON.stringify(chunk)
+      }, 20000);
+      if (!res.ok) {
+        const errText = await res.text().catch(() => '');
+        throw new Error(`Supabase HTTP ${res.status}${errText ? `: ${errText.slice(0, 140)}` : ''}`);
+      }
+      uploaded += chunk.length;
+    }
+
+    setTimelineImportStatus(`✓ ${summaryBase} und in daily_health_metrics gesichert.`, 'ok');
+  } catch (err) {
+    setTimelineImportStatus(`Import-Fehler: ${err?.message || err}`, 'error');
+  } finally {
+    if (input) input.value = '';
   }
 }
 
