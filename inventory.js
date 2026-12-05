@@ -2167,7 +2167,7 @@ function invDeletePurchase(id) {
   showConfirmDialog({
     title: 'Einkauf löschen?',
     message: `${p.store} · ${p.date} · ${invEur(p.totalAmount)}`,
-    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen, Direktverzehr wird storniert und daraus erzeugte Daily-Log-Einträge werden entfernt.',
+    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen, Direktverzehr wird storniert und daraus erzeugte Daily-Log-Einträge werden entfernt.' + (p.finDocId ? ' Der Beleg im Finance-Modul (Stash) wird mit storniert, sofern er noch nicht mit der Bank ausgeglichen ist.' : ''),
     confirmLabel: 'Löschen',
     danger: true,
     onConfirm: () => {
@@ -2191,6 +2191,7 @@ function invDeletePurchase(id) {
       });
       state.purchases = state.purchases.filter(x => x.id !== id);
       if (typeof saOnPurchaseDeleted === 'function') saOnPurchaseDeleted(id);
+      if (typeof flOnPurchaseDeleted === 'function') flOnPurchaseDeleted(p);
       markDeletedId(id);
       saveState();
       render();
