@@ -1,0 +1,143 @@
+// =====================================================================
+// Non-Food-Artikel (Seife, Duschgel, Putzmittel …) im Lager + Auto-Verbrauch über Habits
+// - Lagerartikel mit it.nonFood = true: keine Nährwerte, Kategorie „Haushalt & Hygiene“, nicht im Ernährungs-Reporting.
+// - it.habitUse = { habitId, amount }: Jedes Abhaken des (positiven, eigenen) Habits bucht `amount` (g/ml) als
+//   GI_CONSUMPTION (Referenz habit_<habitId>_<foodId>_<datum>); Abwählen/Zurücksetzen storniert den Beleg wieder (idempotent).
+// - Habit „Duschen“ (🚿) lässt sich beim Artikel mit einem Klick anlegen.
+// Nutzt die Warenwirtschaft (invEnabled) – ohne sie bleiben Habits unverändert.
+// =====================================================================
+
+const NF_SHOWER_RX = /dusch|shower|ducha/i;
+
+function nfPositiveHabits() {
+  return typeof getCustomHabits === 'function' ? getCustomHabits(true).filter(h => h.type !== 'avoid') : [];
+}
+
+function nfFindShowerHabit() {
+  return (typeof getCustomHabits === 'function' ? getCustomHabits(false) : []).find(h => h.type !== 'avoid' && NF_SHOWER_RX.test(h.name)) || null;
+}
+
+// Fester Schlüssel „ch_shower“: zwei Geräte legen beim Sync-Merge dasselbe Habit an statt zwei
+function nfEnsureShowerHabit() {
+  let h = nfFindShowerHabit();
+  if (h) { if (h.enabled === false) h.enabled = true; return h; }
+  const cfg = getHabitConfig();
+  h = { id: 'ch_shower', name: 'Duschen', icon: '🚿', type: 'positive', enabled: true, showInQuickCheck: true };
+  if (cfg.customHabits.some(x => x.id === h.id)) h.id = 'ch_' + Date.now();
+  cfg.customHabits.push(h);
+  return h;
+}
+
+function nfFindDoc(refId) {
+  return (typeof invDocs === 'function' ? invDocs() : []).find(d => d.movementType === 'GI_CONSUMPTION' && d.referenceId === refId && !d.isReversed) || null;
+}
+
+// Nach jeder Änderung eines Habits aufrufen (vor saveState). done = Habit an diesem Tag explizit auf „erledigt“.
+function nfSyncHabit(habitId, dateStr) {
+  if (!habitId || !dateStr || typeof invEnabled !== 'function' || !invEnabled()) return;
+  const day = state.logs && state.logs[dateStr];
+  const done = !!(day && day.customHabits && day.customHabits[habitId] === true);
+  const habit = typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null;
+  Object.values(state.inventory || {}).forEach(it => {
+    const hu = it && it.habitUse;
+    if (!hu || hu.habitId !== habitId || !(Number(hu.amount) > 0)) return;
+    const refId = `habit_${habitId}_${it.foodId}_${dateStr}`;
+    const existing = nfFindDoc(refId);
+    if (!done) {
+      if (existing) invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${habit ? habit.name : 'Habit'} zurückgenommen` });
+      return;
+    }
+    if (existing) return;
+    const avail = Number(it.currentGrams) || 0;
+    if (avail <= 0) { if (typeof showToast === 'function') showToast(`${it.name} ist leer – Verbrauch nicht gebucht`); return; }
+    const res = invPostDoc({
+      movementType: 'GI_CONSUMPTION', postingDate: dateStr, referenceId: refId,
+      referenceLabel: `${habit ? habit.name : 'Habit'}: ${it.name}`,
+      items: [{ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -Math.min(Number(hu.amount), avail) }],
+      save: false
+    });
+    if (!res.ok && typeof showToast === 'function') showToast(`Verbrauch nicht gebucht: ${res.errors[0]}`);
+  });
+}
+
+// Belege, die nur Non-Food-Artikel betreffen, zählen nicht zum Ernährungs-/Lebensmittel-Reporting
+function nfIsNonFoodDoc(d) {
+  const items = (d && d.items) || [];
+  return items.length > 0 && items.every(l => { const it = state.inventory && state.inventory[l.foodId]; return !!(it && it.nonFood); });
+}
+
+// ---------- Artikelseite ----------
+function nfItemCardHtml(it, card) {
+  const key = invEsc(it.foodId);
+  const u = it.unit === 'ml' ? 'ml' : 'g';
+  const chk = `<label class="flex items-start gap-2 text-[11px] text-zinc-300">
+      <input type="checkbox" ${it.nonFood ? 'checked' : ''} onchange="nfSetNonFood('${key}', this.checked)" class="accent-emerald-500 mt-0.5">
+      <span>Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting</span></label>`;
+  if (!it.nonFood) return card('Non-Food', chk);
+  const hu = it.habitUse || { habitId: '', amount: 0 };
+  const habits = nfPositiveHabits();
+  const cur = habits.find(h => h.id === hu.habitId);
+  const amount = Number(hu.amount) || 0;
+  const uses = cur && amount > 0 ? Math.floor((Number(it.currentGrams) || 0) / amount) : null;
+  const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500';
+  return card('Non-Food & Auto-Verbrauch', `
+    ${chk}
+    <div class="grid grid-cols-2 gap-1.5">
+      <label class="text-[10px] text-zinc-500">Habit (Auslöser)
+        <select onchange="nfSetHabitUse('${key}', 'habitId', this.value)" class="${inp}">
+          <option value="">– kein Habit –</option>
+          ${habits.map(h => `<option value="${invEsc(h.id)}" ${h.id === hu.habitId ? 'selected' : ''}>${invEsc(h.icon)} ${invEsc(h.name)}</option>`).join('')}
+        </select></label>
+      <label class="text-[10px] text-zinc-500">Verbrauch je Abhaken (${u})
+        <input type="text" inputmode="decimal" value="${amount > 0 ? String(amount).replace('.', ',') : ''}" placeholder="z. B. 5" onchange="nfSetHabitUse('${key}', 'amount', this.value)" class="${inp}"></label>
+    </div>
+    ${uses !== null ? `<div class="text-[11px] text-zinc-400">Bestand reicht für ca. <b class="text-white">${uses}×</b> ${invEsc(cur.icon)} ${invEsc(cur.name)}. Jedes Abhaken bucht ${invFmtGrams(amount, u)} ab, Zurücknehmen storniert den Beleg.</div>`
+      : '<div class="text-[11px] text-zinc-500">Habit und Menge wählen – dann wird der Bestand beim Abhaken automatisch gebucht.</div>'}
+    ${nfFindShowerHabit() ? '' : `<button type="button" onclick="nfCreateShowerHabit('${key}')" class="text-[11px] text-sky-300 underline">🚿 Habit „Duschen“ anlegen und verknüpfen</button>`}`);
+}
+
+function nfSetNonFood(key, on) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const now = new Date().toISOString();
+  if (on) {
+    it.nonFood = true;
+    if (!it.category) it.category = 'Haushalt & Hygiene';
+    if (it.nutr && (it.nutr.est || it.nutr.auto)) delete it.nutr; // geratene Nährwerte sind für Non-Food sinnlos
+  } else {
+    delete it.nonFood; delete it.habitUse;
+    if (it.category === 'Haushalt & Hygiene') delete it.category;
+  }
+  it.lastUpdated = now;
+  const m = (state.materials || []).find(x => x && x.invKey === key);
+  if (m) { if (on) m.nonFood = true; else delete m.nonFood; m.updatedAt = now; }
+  saveState();
+  render();
+}
+
+function nfSetHabitUse(key, field, value) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const hu = it.habitUse || { habitId: '', amount: 0 };
+  if (field === 'habitId') hu.habitId = String(value || '');
+  else hu.amount = Math.max(0, parseFloat(String(value || '').replace(',', '.')) || 0);
+  if (!hu.habitId && !(hu.amount > 0)) delete it.habitUse; else it.habitUse = hu;
+  it.lastUpdated = new Date().toISOString();
+  // Ist das Habit heute schon abgehakt, wird der Verbrauch für heute nachgebucht (idempotent)
+  if (it.habitUse && it.habitUse.habitId && it.habitUse.amount > 0) nfSyncHabit(it.habitUse.habitId, getTodayStr());
+  saveState();
+  render();
+}
+
+function nfCreateShowerHabit(key) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const h = nfEnsureShowerHabit();
+  const hu = it.habitUse || { habitId: '', amount: 0 };
+  hu.habitId = h.id;
+  it.habitUse = hu;
+  it.lastUpdated = new Date().toISOString();
+  saveState();
+  render();
+  if (typeof showToast === 'function') showToast(`✓ Habit „${h.icon} ${h.name}“ angelegt – jetzt Menge je Dusche eintragen`);
+}

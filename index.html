@@ -234,14 +234,15 @@
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="ui-select.js?v=20261202-152"></script>
-  <script src="app.js?v=20261204-201"></script>
-  <script src="sport.js?v=20261204-201"></script>
-  <script src="inventory.js?v=20261204-187"></script>
-  <script src="lager.js?v=20261204-201"></script>
+  <script src="app.js?v=20261205-210"></script>
+  <script src="sport.js?v=20261205-210"></script>
+  <script src="inventory.js?v=20261205-210"></script>
+  <script src="lager.js?v=20261205-210"></script>
+  <script src="nonfood.js?v=20261205-210"></script>
   <script src="belege.js?v=20261204-187"></script>
   <script src="materials.js?v=20261204-190"></script>
   <script src="materials-sync.js?v=20261204-187"></script>
-  <script src="materials-report.js?v=20261204-187"></script>
+  <script src="materials-report.js?v=20261205-210"></script>
   <script src="materials-prices.js?v=20261204-187"></script>
   <script src="materials-dupes.js?v=20261204-190"></script>
   <script src="materials-check.js?v=20261204-190"></script>
@@ -311,6 +312,9 @@
           Suchen
         </button>
       </form>
+
+      <!-- Nicht gefunden / unvollständig: von Hand ergänzen (wird per EAN gemerkt) -->
+      <div id="scannerManualCard" class="hidden rounded-2xl bg-zinc-950/90 border border-amber-500/30 p-4 space-y-2.5"></div>
 
       <!-- Ergebnis & Schnell-Portionierung -->
       <div id="scannedFoodPanel" class="hidden rounded-2xl bg-zinc-950/90 border border-border p-4 space-y-3.5">

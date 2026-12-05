@@ -2352,6 +2352,7 @@ function cycleCustomHabitDay(habitId, dateStr = state.selectedDate) {
     const cur = normalizeRoutineStatus(day.customHabits[habitId]);
     day.customHabits[habitId] = nextRoutineState(cur);
   }
+  if (typeof nfSyncHabit === 'function') nfSyncHabit(habitId, dateStr); // Auto-Verbrauch (z. B. Seife beim Duschen)
   saveState();
   render();
 }
@@ -15144,6 +15145,7 @@ async function openBarcodeModal(mode = 'auto') {
   if (!modal) return;
   modal.classList.remove('hidden');
   document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('scannerManualCard')?.classList.add('hidden');
   document.getElementById('scannerCamWrapper')?.classList.remove('hidden');
   document.getElementById('btnRescanBarcode')?.classList.add('hidden');
   const manualInp = document.getElementById('manualBarcodeInput');
@@ -15153,6 +15155,7 @@ async function openBarcodeModal(mode = 'auto') {
 
 function restartBarcodeScan() {
   document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('scannerManualCard')?.classList.add('hidden');
   document.getElementById('scannerCamWrapper')?.classList.remove('hidden');
   document.getElementById('btnRescanBarcode')?.classList.add('hidden');
   const manualInp = document.getElementById('manualBarcodeInput');
@@ -15208,12 +15211,210 @@ async function toggleBarcodeTorch() {
   }
 }
 
+// ---------- EAN-Helfer ----------
+function eanClean(raw) { return String(raw || '').replace(/\D/g, ''); }
+
+// Prüfziffer für GTIN-8/12/13/14. UPC-E (8 Stellen, beginnt mit 0/1) hat eine andere Berechnung und gilt als plausibel.
+function eanIsValid(code) {
+  const s = eanClean(code);
+  if (!/^\d{8}$|^\d{12,14}$/.test(s)) return false;
+  let sum = 0;
+  for (let i = s.length - 2, w = 3; i >= 0; i--, w = 4 - w) sum += (s.charCodeAt(i) - 48) * w;
+  if ((10 - (sum % 10)) % 10 === s.charCodeAt(s.length - 1) - 48) return true;
+  return s.length === 8 && (s[0] === '0' || s[0] === '1');
+}
+
+// UPC-A (12) ↔ EAN-13 mit führender Null: Datenbanken führen denselben Artikel mal so, mal so
+function eanVariants(code) {
+  const s = eanClean(code);
+  const out = [];
+  const add = v => { if (v && !out.includes(v)) out.push(v); };
+  add(s);
+  if (s.length === 12) add('0' + s);
+  if (s.length === 13 && s[0] === '0') add(s.slice(1));
+  if (s.length === 14 && s[0] === '0') { add(s.slice(1)); if (s[1] === '0') add(s.slice(2)); }
+  return out;
+}
+
+// Quellen: Lebensmittel zuerst, dann Kosmetik/Hygiene und sonstige Produkte (Seife, Putzmittel …).
+// Open Food Facts liefert für Nicht-Lebensmittel „status 0“ – dieselbe EAN steht dann in Open Beauty/Products Facts.
+const BARCODE_SOURCES = [
+  { host: 'world.openfoodfacts.org', kind: 'food', label: 'Open Food Facts' },
+  { host: 'world.openbeautyfacts.org', kind: 'nonfood', label: 'Open Beauty Facts' },
+  { host: 'world.openproductsfacts.org', kind: 'nonfood', label: 'Open Products Facts' }
+];
+const BARCODE_FIELDS = 'code,product_name,product_name_de,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,categories,categories_tags,categories_hierarchy,nutriments';
+
+async function fetchBarcodeSource(src, code, signal) {
+  const res = await fetch(`https://${src.host}/api/v2/product/${encodeURIComponent(code)}.json?fields=${BARCODE_FIELDS}`, { signal });
+  if (res.status >= 500 || res.status === 429) throw new Error('HTTP ' + res.status);
+  let data = null;
+  try { data = await res.json(); } catch (_) {}
+  return data && data.status === 1 && data.product ? data.product : null;
+}
+
+// Alle Quellen × EAN-Varianten parallel; Reihenfolge der Treffer = Quellenreihenfolge
+async function lookupBarcodeOnline(variants) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 9000);
+  let answered = 0;
+  const jobs = [];
+  BARCODE_SOURCES.forEach(src => variants.forEach(code => jobs.push({ src, code })));
+  try {
+    const results = await Promise.all(jobs.map(async j => {
+      try {
+        const product = await fetchBarcodeSource(j.src, j.code, ctrl.signal);
+        answered++;
+        return product ? { src: j.src, code: j.code, product } : null;
+      } catch (_) { return null; }
+    }));
+    return { hits: results.filter(Boolean), networkOk: answered > 0 };
+  } finally { clearTimeout(timer); }
+}
+
+function scannedRound1(v) { return Math.round((Number(v) || 0) * 10) / 10; }
+
+// Einheitlicher Aufbau von currentScannedFood (Online-Treffer, eigener Stamm, manuelle Eingabe)
+function makeScannedFood(o) {
+  const unit = o.unit === 'ml' ? 'ml' : 'g';
+  const pack = Math.max(0, Math.round(Number(o.pack) || 0));
+  let info = o.unitInfo;
+  if (!info) {
+    if (o.nonFood) info = { unit, beverageKind: null, presets: pack > 0 ? [pack, pack * 2, pack * 3] : [50, 100, 250, 500], defaultAmount: pack > 0 ? pack : 100, servingAmount: null };
+    else if (unit === 'ml') info = { unit, beverageKind: 'drink', presets: [200, 250, 330, 500, 1000], defaultAmount: 250, servingAmount: null };
+    else info = { unit, beverageKind: null, presets: [50, 100, 150, 250, 500], defaultAmount: 100, servingAmount: null };
+  }
+  return {
+    name: o.name,
+    kcal100: Math.round(Number(o.kcal100) || 0),
+    p100: scannedRound1(o.p100), c100: scannedRound1(o.c100), f100: scannedRound1(o.f100),
+    unit: info.unit, beverageKind: info.beverageKind, presets: info.presets,
+    defaultAmount: info.defaultAmount, servingGrams: info.servingAmount,
+    ean: String(o.ean || ''), packGrams: pack,
+    nonFood: !!o.nonFood, source: o.source || '', manual: !!o.manual, incomplete: !!o.incomplete
+  };
+}
+
+function nonFoodPackInfo(p) {
+  const qty = String(p.quantity || '');
+  const ml = parseLiquidVolumeMl(qty);
+  let pack = Number(p.product_quantity) || 0;
+  if (!(pack > 0)) {
+    if (ml) pack = ml;
+    else {
+      const m = qty.toLowerCase().match(/(\d+(?:[.,]\d+)?)\s*(kg|g)\b/);
+      if (m) pack = Math.round(parseFloat(m[1].replace(',', '.')) * (m[2] === 'kg' ? 1000 : 1));
+    }
+  }
+  return { unit: ml ? 'ml' : 'g', pack };
+}
+
+function buildScannedFoodFromHit(hit, ean) {
+  const p = hit.product || {};
+  const n = p.nutriments || {};
+  const num = k => (n[k] === '' || n[k] === null || n[k] === undefined ? NaN : Number(n[k]));
+  const pr = num('proteins_100g'), ca = num('carbohydrates_100g'), fa = num('fat_100g');
+  let kcal = num('energy-kcal_100g');
+  if (!(kcal >= 0)) kcal = num('energy-kcal');
+  if (!(kcal >= 0)) { const kj = num('energy-kj_100g'); kcal = kj >= 0 ? kj / 4.184 : num('energy_100g') / 4.184; } // nur kJ hinterlegt
+  const hasNutr = Object.keys(n).some(k => /_100g$/.test(k) && n[k] !== '' && n[k] !== null);
+  if (!(kcal >= 0) && (pr > 0 || ca > 0 || fa > 0)) kcal = (pr || 0) * 4 + (ca || 0) * 4 + (fa || 0) * 9;
+  const nonFood = hit.src.kind === 'nonfood';
+  const baseName = String(p.product_name_de || p.product_name || p.generic_name || '').trim();
+  const brand = p.brands ? ` (${p.brands.split(',')[0].trim()})` : '';
+  const common = { name: (baseName || `Produkt ${ean}`) + (baseName ? brand : ''), ean, source: hit.src.label, incomplete: !baseName || (!nonFood && !hasNutr) };
+  if (nonFood) {
+    const info = nonFoodPackInfo(p);
+    return makeScannedFood({ ...common, nonFood: true, unit: info.unit, pack: info.pack });
+  }
+  const unitInfo = detectScannedProductUnitInfo(p);
+  return makeScannedFood({
+    ...common, kcal100: kcal >= 0 ? kcal : 0, p100: pr, c100: ca, f100: fa,
+    unit: unitInfo.unit, unitInfo, pack: Number(p.product_quantity) || 0
+  });
+}
+
+// Eigener Stamm (Materialstamm): vom Nutzer gepflegte Artikel mit dieser EAN, funktioniert auch offline
+function barcodeLocalLookup(variants, ean) {
+  try {
+    const m = (state.materials || []).find(x => x && x.materialType === 'RAW' && x.barcode && variants.includes(String(x.barcode)));
+    if (!m) return null;
+    const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+    const nonFood = !!(m.nonFood || (inv && inv.nonFood));
+    const k = 100 / (Number(m.yieldQuantity) || 100);
+    const mac = m.macrosPerYield || {};
+    const f = makeScannedFood({
+      name: m.name, ean, nonFood, unit: m.baseUnit === 'ml' ? 'ml' : 'g', source: 'Eigener Stamm',
+      kcal100: (Number(mac.kcal) || 0) * k, p100: (Number(mac.protein) || 0) * k, c100: (Number(mac.carbs) || 0) * k, f100: (Number(mac.fat) || 0) * k
+    });
+    f.incomplete = !nonFood && !(f.kcal100 > 0);
+    return f;
+  } catch (_) { return null; }
+}
+
+// ---------- Kamera ----------
+let zxingLoadPromise = null;
+function loadZxing() {
+  if (window.ZXing) return Promise.resolve(window.ZXing);
+  if (zxingLoadPromise) return zxingLoadPromise;
+  zxingLoadPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js';
+    s.onload = () => (window.ZXing ? resolve(window.ZXing) : reject(new Error('ZXing fehlt')));
+    s.onerror = () => { zxingLoadPromise = null; reject(new Error('ZXing nicht ladbar')); };
+    document.head.appendChild(s);
+  });
+  return zxingLoadPromise;
+}
+
+// Native BarcodeDetector (Chrome/Android), sonst ZXing (iOS/Safari, Firefox, Desktop) – wird erst bei Bedarf nachgeladen
+async function createBarcodeReader(videoEl) {
+  if ('BarcodeDetector' in window) {
+    let formats = ['ean_13', 'ean_8', 'upc_a', 'upc_e'];
+    try {
+      const sup = await BarcodeDetector.getSupportedFormats();
+      formats = formats.filter(f => sup.includes(f));
+    } catch (_) {}
+    if (formats.length) {
+      const det = new BarcodeDetector({ formats });
+      return { engine: 'native', interval: 0, detect: async () => { const c = await det.detect(videoEl); return c && c[0] ? c[0].rawValue : null; } };
+    }
+  }
+  const ZX = await loadZxing();
+  const hints = new Map();
+  hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [ZX.BarcodeFormat.EAN_13, ZX.BarcodeFormat.EAN_8, ZX.BarcodeFormat.UPC_A, ZX.BarcodeFormat.UPC_E]);
+  hints.set(ZX.DecodeHintType.TRY_HARDER, true);
+  const reader = new ZX.MultiFormatReader();
+  reader.setHints(hints);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  return {
+    engine: 'zxing', interval: 130,
+    detect: async () => {
+      const vw = videoEl.videoWidth, vh = videoEl.videoHeight;
+      if (!vw || !vh) return null;
+      const scale = Math.min(1, 960 / vw);
+      canvas.width = Math.round(vw * scale); canvas.height = Math.round(vh * scale);
+      ctx.drawImage(videoEl, 0, 0, canvas.width, canvas.height);
+      try {
+        const bmp = new ZX.BinaryBitmap(new ZX.HybridBinarizer(new ZX.HTMLCanvasElementLuminanceSource(canvas)));
+        const r = reader.decode(bmp);
+        return r ? r.getText() : null;
+      } catch (_) { return null; } finally { try { reader.reset(); } catch (_) {} }
+    }
+  };
+}
+
 async function startBarcodeCamera() {
   const statusEl = document.getElementById('scannerStatus');
   const videoEl = document.getElementById('barcodeVideo');
 
-  if (!('BarcodeDetector' in window)) {
-    if (statusEl) statusEl.textContent = 'Kamera-Scanner nicht verfügbar – EAN unten eingeben.';
+  let reader = null;
+  try {
+    if (statusEl) statusEl.textContent = 'Scanner wird vorbereitet…';
+    reader = await createBarcodeReader(videoEl);
+  } catch (_) {
+    if (statusEl) statusEl.textContent = 'Kamera-Scanner nicht verfügbar (offline?) – EAN unten eingeben.';
     return;
   }
 
@@ -15247,26 +15448,36 @@ async function startBarcodeCamera() {
       }
     } catch (_) {}
 
-    const detector = new BarcodeDetector({
-      formats: ['ean_13', 'ean_8', 'upc_a', 'upc_e']
-    });
-
     let isLookingUp = false;
-    const scanLoop = async () => {
+    let lastCode = '', streak = 0, lastTick = 0, invalidSeen = 0, hinted = false;
+    const startedAt = Date.now();
+    const scanLoop = async (ts) => {
       if (!scannerStream) return;
-      if (!isLookingUp && videoEl.readyState === videoEl.HAVE_ENOUGH_DATA) {
+      if (!isLookingUp && videoEl.readyState >= 2 && (ts - lastTick) >= reader.interval) {
+        lastTick = ts;
         try {
-          const codes = await detector.detect(videoEl);
-          if (codes.length > 0 && codes[0].rawValue) {
-            isLookingUp = true;
-            const ean = codes[0].rawValue;
-            if (statusEl) statusEl.textContent = `Erkannt: ${ean} – lade Produkt…`;
-            try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) {}
-            await lookupBarcodeProduct(ean);
-            stopBarcodeCamera();
-            return;
+          const code = eanClean(await reader.detect());
+          if (code) {
+            // Nur plausible Codes zählen; derselbe Code muss zweimal in Folge gelesen werden (schützt vor Fehllesungen)
+            if (!eanIsValid(code)) { invalidSeen++; lastCode = ''; streak = 0; }
+            else if (code === lastCode) streak++;
+            else { lastCode = code; streak = 1; }
+            if (streak >= 2) {
+              isLookingUp = true;
+              if (statusEl) statusEl.textContent = `Erkannt: ${code} – lade Produkt…`;
+              try { if (navigator.vibrate) navigator.vibrate(40); } catch (_) {}
+              await lookupBarcodeProduct(code);
+              stopBarcodeCamera();
+              return;
+            }
           }
         } catch (_) {}
+      }
+      if (!hinted && Date.now() - startedAt > 12000 && statusEl) {
+        hinted = true;
+        statusEl.textContent = invalidSeen
+          ? 'Code unsicher gelesen – ruhig halten, Abstand ändern, Licht an – oder EAN unten eingeben.'
+          : 'Nichts erkannt – näher heran, mehr Licht (Taschenlampe) oder EAN unten eingeben.';
       }
       scannerRafId = requestAnimationFrame(scanLoop);
     };
@@ -15278,7 +15489,7 @@ async function startBarcodeCamera() {
 
 function handleManualBarcodeSubmit(e) {
   if (e) e.preventDefault();
-  const ean = (document.getElementById('manualBarcodeInput')?.value || '').trim();
+  const ean = eanClean(document.getElementById('manualBarcodeInput')?.value || '');
   if (!ean) return;
   stopBarcodeCamera();
   const statusEl = document.getElementById('scannerStatus');
@@ -15286,42 +15497,122 @@ function handleManualBarcodeSubmit(e) {
   lookupBarcodeProduct(ean);
 }
 
-async function lookupBarcodeProduct(ean) {
+function scannedShow(f, statusText) {
+  currentScannedFood = f;
   const statusEl = document.getElementById('scannerStatus');
-  try {
-    const res = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(ean)}.json`);
-    const data = await res.json();
-    if (data.status !== 1 || !data.product) {
-      if (statusEl) statusEl.textContent = `Kein Produkt für EAN ${ean} gefunden.`;
-      return;
-    }
+  if (statusEl) statusEl.textContent = statusText || `Gefunden: ${f.name}`;
+  renderScannedFoodPanel();
+}
 
-    const p = data.product;
-    const n = p.nutriments || {};
-    const kcal = Number(n['energy-kcal_100g'] || n['energy-kcal'] || 0);
-    const brand = p.brands ? ` (${p.brands.split(',')[0].trim()})` : '';
-    const unitInfo = detectScannedProductUnitInfo(p);
+async function lookupBarcodeProduct(rawEan) {
+  const statusEl = document.getElementById('scannerStatus');
+  const say = t => { if (statusEl) statusEl.textContent = t; };
+  const ean = eanClean(rawEan);
+  if (!ean) { say('Bitte eine gültige EAN eingeben.'); return; }
+  const variants = eanVariants(ean);
 
-    currentScannedFood = {
-      name: (p.product_name || `Produkt ${ean}`) + brand,
-      kcal100: Math.round(kcal),
-      p100: Math.round((Number(n.proteins_100g) || 0) * 10) / 10,
-      c100: Math.round((Number(n.carbohydrates_100g) || 0) * 10) / 10,
-      f100: Math.round((Number(n.fat_100g) || 0) * 10) / 10,
-      unit: unitInfo.unit,
-      beverageKind: unitInfo.beverageKind,
-      presets: unitInfo.presets,
-      defaultAmount: unitInfo.defaultAmount,
-      servingGrams: unitInfo.servingAmount,
-      ean: String(ean),
-      packGrams: Number(p.product_quantity) || 0
-    };
+  // 1. Eigener Stamm (vollständige Einträge gelten sofort, auch ohne Netz)
+  const local = barcodeLocalLookup(variants, ean);
+  if (local && !local.incomplete) { scannedShow(local, `Gefunden: ${local.name} (eigener Stamm)`); return; }
 
-    if (statusEl) statusEl.textContent = `Gefunden: ${currentScannedFood.name}`;
-    renderScannedFoodPanel();
-  } catch (err) {
-    if (statusEl) statusEl.textContent = 'Netzwerkfehler bei der Open Food Facts Abfrage.';
+  // 2. Open Food / Beauty / Products Facts
+  say('Suche in Open Food, Beauty & Products Facts…');
+  let found = { hits: [], networkOk: false };
+  try { found = await lookupBarcodeOnline(variants); } catch (_) {}
+
+  if (found.hits.length) {
+    const foods = found.hits.map(h => buildScannedFoodFromHit(h, ean));
+    const best = foods.find(f => !f.incomplete) || foods[0];
+    if (!best.incomplete) { scannedShow(best, `Gefunden: ${best.name} (${best.source})`); return; }
+    // Treffer ohne Namen/Nährwerte: ergänzen statt „0 kcal“ zu loggen
+    const why = `In ${best.source} gefunden, aber ${best.name.startsWith('Produkt ') ? 'ohne Namen' : 'ohne Nährwerte'}.`;
+    scannerManualOpen(ean, { name: best.name.startsWith('Produkt ') ? '' : best.name, nonFood: best.nonFood, unit: best.unit, pack: best.packGrams, f: best }, why);
+    return;
   }
+
+  // 3. Nichts gefunden: Eingabe anbieten, damit der nächste Scan klappt
+  const why = found.networkOk
+    ? `Kein Produkt für EAN ${ean} in Open Food/Beauty/Products Facts.${eanIsValid(ean) ? '' : ' Prüfziffer stimmt nicht – Tippfehler?'}`
+    : 'Keine Verbindung zu den Produktdatenbanken – du kannst das Produkt trotzdem von Hand anlegen.';
+  scannerManualOpen(ean, local ? { name: local.name, nonFood: local.nonFood, unit: local.unit, f: local } : {}, why);
+}
+
+// ---------- Manuelle Ergänzung (nicht gefunden / unvollständig) ----------
+let scannerManualEan = '';
+
+function scannerManualOpen(ean, pf, reason) {
+  scannerManualEan = ean;
+  pf = pf || {};
+  const card = document.getElementById('scannerManualCard');
+  if (!card) { const s = document.getElementById('scannerStatus'); if (s) s.textContent = reason; return; }
+  const f = pf.f || {};
+  const esc = v => escapeHtmlAttr(String(v == null ? '' : v));
+  const nv = v => (Number(v) > 0 ? String(v).replace('.', ',') : '');
+  const inp = 'mt-0.5 w-full bg-zinc-900 border border-border rounded-lg px-2.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500';
+  document.getElementById('scannerCamWrapper')?.classList.add('hidden');
+  document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('btnRescanBarcode')?.classList.remove('hidden');
+  const s = document.getElementById('scannerStatus'); if (s) s.textContent = reason;
+  card.innerHTML = `
+    <div class="text-xs font-semibold text-amber-300">${esc(reason)}</div>
+    <p class="text-[11px] text-zinc-400">Trage das Produkt einmal ein – die EAN <span class="font-mono text-zinc-200">${esc(ean)}</span> wird gemerkt, der nächste Scan findet es sofort.</p>
+    <label class="block text-[10px] text-zinc-500">Produktname
+      <input id="sbmName" type="text" value="${esc(pf.name || '')}" placeholder="z. B. Milde Seife Avocado" autocomplete="off" class="${inp}"></label>
+    <div class="grid grid-cols-3 gap-1.5">
+      <label class="text-[10px] text-zinc-500">Art
+        <select id="sbmKind" onchange="scannerManualKind()" class="${inp}">
+          <option value="food" ${pf.nonFood ? '' : 'selected'}>Lebensmittel</option>
+          <option value="nonfood" ${pf.nonFood ? 'selected' : ''}>Non-Food</option>
+        </select></label>
+      <label class="text-[10px] text-zinc-500">Einheit
+        <select id="sbmUnit" class="${inp}"><option value="g" ${pf.unit === 'ml' ? '' : 'selected'}>g</option><option value="ml" ${pf.unit === 'ml' ? 'selected' : ''}>ml</option></select></label>
+      <label class="text-[10px] text-zinc-500">Inhalt (optional)
+        <input id="sbmPack" type="text" inputmode="decimal" value="${esc(pf.pack > 0 ? pf.pack : '')}" placeholder="100" class="${inp}"></label>
+    </div>
+    <div id="sbmNutr" class="${pf.nonFood ? 'hidden' : ''}">
+      <div class="text-[10px] text-zinc-500 mb-0.5">Nährwerte je 100 g/ml (von der Packung)</div>
+      <div class="grid grid-cols-4 gap-1.5">
+        ${[['sbmKcal', 'kcal', f.kcal100], ['sbmP', 'Protein', f.p100], ['sbmC', 'KH', f.c100], ['sbmF', 'Fett', f.f100]].map(([id, lb, v]) => `
+        <label class="text-[10px] text-zinc-500">${lb}<input id="${id}" type="text" inputmode="decimal" value="${nv(v)}" placeholder="–" class="${inp}"></label>`).join('')}
+      </div>
+    </div>
+    <button type="button" onclick="scannerManualApply()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Übernehmen</button>`;
+  card.classList.remove('hidden');
+}
+
+function scannerManualKind() {
+  const nonFood = document.getElementById('sbmKind')?.value === 'nonfood';
+  document.getElementById('sbmNutr')?.classList.toggle('hidden', nonFood);
+}
+
+function scannerManualApply() {
+  const val = id => String(document.getElementById(id)?.value || '').trim();
+  const num = id => { const v = parseFloat(val(id).replace(',', '.')); return Number.isFinite(v) && v > 0 ? v : 0; };
+  const name = val('sbmName');
+  if (!name) { if (typeof showToast === 'function') showToast('Bitte einen Produktnamen eingeben.'); return; }
+  const nonFood = val('sbmKind') === 'nonfood';
+  const unit = val('sbmUnit') === 'ml' ? 'ml' : 'g';
+  const kcalIn = num('sbmKcal'), p = num('sbmP'), c = num('sbmC'), f = num('sbmF');
+  if (!nonFood && !(kcalIn > 0 || p > 0 || c > 0 || f > 0)) {
+    if (typeof showToast === 'function') showToast('Bitte Nährwerte je 100 g/ml eintragen – oder „Non-Food“ wählen.');
+    return;
+  }
+  const food = makeScannedFood({
+    name, ean: scannerManualEan, nonFood, unit, pack: num('sbmPack'), manual: true, source: 'manuell',
+    kcal100: nonFood ? 0 : (kcalIn || (p * 4 + c * 4 + f * 9)), p100: nonFood ? 0 : p, c100: nonFood ? 0 : c, f100: nonFood ? 0 : f
+  });
+  document.getElementById('scannerManualCard')?.classList.add('hidden');
+  scannedShow(food, `Übernommen: ${name}`);
+}
+
+// Von Hand ergänzte Produkte im Materialstamm merken (EAN → Name/Nährwerte), damit der nächste Scan sie findet
+function scannedRememberLocal() {
+  const f = currentScannedFood;
+  if (!f || !f.manual || !f.ean || typeof resolveOrCreateMaterial !== 'function') return;
+  try {
+    const m = resolveOrCreateMaterial({ name: f.name, barcode: f.ean, unit: f.unit, per100: f.kcal100 > 0 ? f : null });
+    if (m && f.nonFood && !m.nonFood) { m.nonFood = true; m.updatedAt = new Date().toISOString(); }
+  } catch (_) {}
 }
 
 function setScannedUnit(unit) {
@@ -15329,7 +15620,11 @@ function setScannedUnit(unit) {
   const nextUnit = unit === 'ml' ? 'ml' : 'g';
   if (currentScannedFood.unit === nextUnit) return;
   currentScannedFood.unit = nextUnit;
-  if (nextUnit === 'ml') {
+  if (currentScannedFood.nonFood) {
+    const pk = Number(currentScannedFood.packGrams) || 0;
+    currentScannedFood.presets = pk > 0 ? [pk, pk * 2, pk * 3] : [50, 100, 250, 500];
+    currentScannedFood.defaultAmount = pk > 0 ? pk : 100;
+  } else if (nextUnit === 'ml') {
     currentScannedFood.presets = currentScannedFood.beverageKind === 'beer'
       ? [330, 500, 250, 1000]
       : (currentScannedFood.beverageKind === 'wine' ? [100, 150, 200, 250, 750] : [200, 250, 330, 500, 1000]);
@@ -15346,14 +15641,18 @@ function renderScannedFoodPanel() {
   const panel = document.getElementById('scannedFoodPanel');
   if (panel) panel.classList.remove('hidden');
   document.getElementById('scannerCamWrapper')?.classList.add('hidden');
+  document.getElementById('scannerManualCard')?.classList.add('hidden');
   document.getElementById('btnRescanBarcode')?.classList.remove('hidden');
 
+  const isNonFood = !!currentScannedFood.nonFood;
   const isMl = currentScannedFood.unit === 'ml';
   const nameEl = document.getElementById('scannedFoodName');
   const baseEl = document.getElementById('scannedFoodBaseMacros');
   if (nameEl) nameEl.textContent = currentScannedFood.name;
   if (baseEl) {
-    baseEl.textContent = `Pro 100 ${isMl ? 'ml' : 'g'}: ${currentScannedFood.kcal100} kcal · ${currentScannedFood.p100}g P · ${currentScannedFood.c100}g KH · ${currentScannedFood.f100}g F`;
+    baseEl.textContent = isNonFood
+      ? `Non-Food (keine Nährwerte)${currentScannedFood.source ? ' · ' + currentScannedFood.source : ''}${currentScannedFood.packGrams > 0 ? ' · Packung ' + formatScannedAmountLabel(currentScannedFood.packGrams, currentScannedFood.unit) : ''}`
+      : `Pro 100 ${isMl ? 'ml' : 'g'}: ${currentScannedFood.kcal100} kcal · ${currentScannedFood.p100}g P · ${currentScannedFood.c100}g KH · ${currentScannedFood.f100}g F`;
   }
 
   const mlBtn = document.getElementById('scanUnitBtnMl');
@@ -15376,7 +15675,7 @@ function renderScannedFoodPanel() {
   const presets = Array.isArray(currentScannedFood.presets) && currentScannedFood.presets.length
     ? currentScannedFood.presets
     : (isMl ? [200, 250, 330, 500, 1000] : [50, 100, 150, 250, 500]);
-  const stockDef = typeof invDefaultServing === 'function' ? invDefaultServing(currentScannedFood.name) : null;
+  const stockDef = !isNonFood && typeof invDefaultServing === 'function' ? invDefaultServing(currentScannedFood.name) : null;
   const stockDefOk = stockDef && stockDef.unit === currentScannedFood.unit;
   const defAmt = (stockDefOk ? stockDef.size : 0) || currentScannedFood.defaultAmount || currentScannedFood.servingGrams || (isMl ? 330 : 100);
 
@@ -15398,7 +15697,7 @@ function renderScannedFoodPanel() {
   if (stockDefOk && !presets.includes(stockDef.size)) {
     btnsHtml = `<button type="button" onclick="setScannedGrams(${stockDef.size})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-xs text-sky-300 font-semibold transition">1 ${escapeHtmlAttr(stockDef.label)} (${formatScannedAmountLabel(stockDef.size, currentScannedFood.unit)})</button>` + btnsHtml;
   }
-  const stockIt = typeof invFindMatch === 'function' && typeof invEnabled === 'function' && invEnabled() ? invFindMatch(currentScannedFood.name) : null;
+  const stockIt = !isNonFood && typeof invFindMatch === 'function' && typeof invEnabled === 'function' && invEnabled() ? invFindMatch(currentScannedFood.name) : null;
   if (typeof invHasUnits === 'function' && invHasUnits(stockIt) && stockIt.unit === currentScannedFood.unit) {
     btnsHtml = [1, 2, 3, 6].map(n => `<button type="button" onclick="setScannedGrams(${n * stockIt.unitSize})" class="px-3 py-1.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-xs text-violet-300 font-semibold transition">${n} ${escapeHtmlAttr(invUnitLabel(stockIt, n))}</button>`).join('') + btnsHtml;
   }
@@ -15412,11 +15711,11 @@ function renderScannedFoodPanel() {
   const snackBtn = document.getElementById('btnAddScannedToSnack');
   const logBtn = document.getElementById('btnAddScannedToLog');
   const stockBtn = document.getElementById('btnAddScannedToStock');
-  const isStockCtx = barcodeScanContext === 'stock';
+  const isStockCtx = barcodeScanContext === 'stock' || isNonFood; // Non-Food gibt es nur im Lager
   if (stockBtn) stockBtn.classList.toggle('hidden', !isStockCtx);
-  const isRecipeCtx = barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
-  const isSnackCtx = barcodeScanContext === 'snack';
-  const isDirectCtx = barcodeScanContext === 'direct';
+  const isRecipeCtx = !isNonFood && barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
+  const isSnackCtx = !isNonFood && barcodeScanContext === 'snack';
+  const isDirectCtx = !isNonFood && barcodeScanContext === 'direct';
   document.getElementById('btnAddScannedToDirect')?.classList.toggle('hidden', !isDirectCtx);
 
   if (recipeBtn) {
@@ -15452,7 +15751,9 @@ function stepScannedGrams(dir) {
 }
 
 function confirmScannedPrimary() {
-  if (barcodeScanContext === 'stock') {
+  if (currentScannedFood && currentScannedFood.nonFood) {
+    confirmScannedFood('stock');
+  } else if (barcodeScanContext === 'stock') {
     confirmScannedFood('stock');
   } else if (barcodeScanContext === 'snack') {
     confirmScannedFood('snack');
@@ -15482,11 +15783,21 @@ function updateScannedPreview() {
   const c = Math.round(currentScannedFood.c100 * factor * 10) / 10;
   const f = Math.round(currentScannedFood.f100 * factor * 10) / 10;
   const liveEl = document.getElementById('scannedLiveMacros');
-  if (liveEl) liveEl.textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${f}g`;
+  if (liveEl) liveEl.textContent = currentScannedFood.nonFood
+    ? `${formatScannedAmountLabel(g, currentScannedFood.unit)} · Non-Food`
+    : `${kcal} kcal · P ${p}g · C ${c}g · F ${f}g`;
 }
 
 function confirmScannedFood(target) {
   if (!currentScannedFood) return;
+  if (currentScannedFood.nonFood) {
+    if (typeof invEnabled !== 'function' || !invEnabled()) {
+      if (typeof showToast === 'function') showToast('Non-Food-Artikel brauchen die Warenwirtschaft (Food-Tab → Zahnrad).');
+      return;
+    }
+    target = 'stock';
+  }
+  scannedRememberLocal();
   // Exakte Barcode-Nährwerte verfeinern ähnliche Artikel, die bisher nur eine Näherung haben
   if (typeof invRefineNutrition === 'function' && Number(currentScannedFood.kcal100) > 0) {
     invRefineNutrition(currentScannedFood.name, currentScannedFood, 'Barcode');
@@ -15497,7 +15808,7 @@ function confirmScannedFood(target) {
   const amtLabel = formatScannedAmountLabel(g, unit);
 
   if (target === 'stock') {
-    const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0 };
+    const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0, nonFood: !!currentScannedFood.nonFood };
     closeBarcodeModal();
     if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
     return;
@@ -17795,6 +18106,7 @@ function applyVoiceQuickLogDraft() {
       const ch = getCustomHabitById(cId);
       if (ch) {
         log.customHabits[cId] = ch.type === 'avoid' ? h.value : (h.value === 'yes');
+        if (ch.type !== 'avoid' && typeof nfSyncHabit === 'function') nfSyncHabit(cId, state.selectedDate);
         habitCount++;
       }
     }
@@ -20304,7 +20616,7 @@ function coachExecuteTool(name, args) {
     const log = ensureDayLog(today);
     const val = args.done !== false;
     if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); }
-    else log.customHabits[hit.id] = val;
+    else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); }
     saveState(); render();
     return { result: { ok: true }, summary: `✓ Routine „${hit.name}“ ${val ? 'abgehakt' : 'zurückgesetzt'}` };
   }

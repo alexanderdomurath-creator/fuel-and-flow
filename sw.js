@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261204-202';
+const SHELL_CACHE = 'fuel-flow-shell-v20261205-210';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -8,6 +8,7 @@ const SHELL_ASSETS = [
   './sport.js',
   './inventory.js',
   './lager.js',
+  './nonfood.js',
   './belege.js',
   './materials.js',
   './materials-sync.js',
@@ -24,10 +25,11 @@ const SHELL_ASSETS = [
   './icon-512.png'
 ];
 // Externe Bibliotheken (Tailwind, SheetJS), die offline aus dem Cache kommen sollen
-const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.sheetjs.com'];
+const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.sheetjs.com', 'cdn.jsdelivr.net'];
 const CDN_ASSETS = [
   'https://cdn.tailwindcss.com',
-  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js'
+  'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',
+  'https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js'
 ];
 
 function isCacheableResponse(res) {

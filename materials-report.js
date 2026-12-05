@@ -30,7 +30,7 @@ function matRepDocCost(d) {
 
 // Verbrauchsbelege ab einem Datum (YYYY-MM-DD, einschließlich)
 function matRepConsumptionDocs(sinceStr) {
-  return (state.materialDocuments || []).filter(d => matRepIsConsumption(d) && String(d.postingDate || '') >= sinceStr);
+  return (state.materialDocuments || []).filter(d => matRepIsConsumption(d) && String(d.postingDate || '') >= sinceStr && !(typeof nfIsNonFoodDoc === 'function' && nfIsNonFoodDoc(d)));
 }
 
 // Report 1: je Tag kcal, Makros, Kosten

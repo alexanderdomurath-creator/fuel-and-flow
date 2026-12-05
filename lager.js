@@ -127,6 +127,7 @@ const INV_CATEGORIES = [
   { id: 'Tiefkühl', color: '#67e8f9', icon: 'snow', words: ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes', 'congelado', 'helado'] },
   { id: 'Vorrat', color: '#f97316', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'harina', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre'] },
   { id: 'Süßes & Snacks', color: '#f472b6', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo'] },
+  { id: 'Haushalt & Hygiene', color: '#2dd4bf', icon: 'box', words: ['seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion'] },
   { id: 'Sonstiges', color: '#a1a1aa', icon: 'box', words: [] }
 ];
 // Eigene Kategorien: state.settings.invCategories = [{ id, color }] (id = Anzeigename). Sie werden vor „Sonstiges“
@@ -234,6 +235,7 @@ function invGuessCategory(name) {
 function invItemCategory(it) {
   invSyncCategories();
   if (it && INV_CATEGORIES.some(c => c.id === it.category)) return it.category;
+  if (it && it.nonFood) return 'Haushalt & Hygiene';
   return invGuessCategory(it && it.name);
 }
 
@@ -593,7 +595,7 @@ function invOpenItem(key) {
   render();
   window.scrollTo({ top: 0 });
   const it = state.inventory[key];
-  if (!it.nutr) invNutrSearch(key, true);
+  if (!it.nutr && !it.nonFood) invNutrSearch(key, true);
 }
 
 function invCloseItem(fromPop = false) {
@@ -754,7 +756,9 @@ function invRenderItemPage() {
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
       </div>
 
-      ${card('Nährwerte je 100 ' + u, `
+      ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
+
+      ${it.nonFood ? '' : card('Nährwerte je 100 ' + u, `
         ${n && n.kcal100 > 0 ? invDonutHtml(n) : ''}
         <div class="grid grid-cols-4 gap-1.5">
           ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}

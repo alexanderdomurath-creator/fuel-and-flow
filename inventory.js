@@ -236,7 +236,7 @@ function invSetEstNutr(it, v, src, score) {
 
 // Schätzung aus der lokalen Lebensmitteldatenbank (synchron). Deckel 0,55, damit jeder ähnliche exakte Scan (≥ 0,6) sie ersetzt.
 function invGuessNutrLocal(it) {
-  if (!it || it.nutr || typeof getLocalFoodMatches !== 'function') return false;
+  if (!it || it.nutr || it.nonFood || typeof getLocalFoodMatches !== 'function') return false;
   try {
     const clean = String(it.name || '').replace(/\s*\([^)]*\)\s*/g, ' ').trim();
     const tokens = invNormalizeText(clean).split(' ').filter(t => t.length >= 4).sort((a, b) => b.length - a.length);
@@ -260,7 +260,7 @@ async function invNutrLiveFill(keys, max = 8) {
   invNutrLiveRunning = true;
   let n = 0;
   try {
-    const todo = (keys || []).map(k => state.inventory && state.inventory[k]).filter(it => it && !it.nutr && (Date.now() - (Number(it.nutrTried) || 0)) > 7 * 86400000).slice(0, max);
+    const todo = (keys || []).map(k => state.inventory && state.inventory[k]).filter(it => it && !it.nutr && !it.nonFood && (Date.now() - (Number(it.nutrTried) || 0)) > 7 * 86400000).slice(0, max);
     for (const it of todo) {
       it.nutrTried = Date.now();
       try {
@@ -303,7 +303,7 @@ function invRefineNutrition(name, n, srcLabel, exceptKey) {
 // Einmal je Start: Artikel ohne Nährwerte bekommen eine Näherung (lokal sofort, online im Hintergrund)
 function invFillMissingNutrition() {
   if (!invEnabled() || !state.inventory) return;
-  const missing = Object.values(state.inventory).filter(it => it && !it.nutr);
+  const missing = Object.values(state.inventory).filter(it => it && !it.nutr && !it.nonFood);
   if (!missing.length) return;
   let changed = false;
   missing.forEach(it => { if (invGuessNutrLocal(it)) changed = true; });
@@ -2556,6 +2556,9 @@ function invOpenStockAddForm(prefill) {
         <div id="invSsMatch" class="text-[10px] text-zinc-500"></div>
         <div id="invSsUnits"></div>
       </div>
+      <label class="flex items-center gap-2 text-[11px] text-zinc-400">
+        <input type="checkbox" id="invSsNonFoodChk" onchange="invSsNonFoodChanged()" ${pf.nonFood ? 'checked' : ''} class="accent-emerald-500"> Non-Food-Artikel (Seife, Putzmittel … ohne Nährwerte)
+      </label>
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Menge
           <input id="invSsAmount" type="text" inputmode="decimal" value="${pf.amount ? pf.amount : ''}" placeholder="500" oninput="invSsPreview()"
@@ -2576,7 +2579,7 @@ function invOpenStockAddForm(prefill) {
         <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-emerald-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
       </label>
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
-      <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5" ${pf.kcal100 ? 'open' : ''}>
+      <details id="invSsNutrBox" class="rounded-2xl bg-zinc-900/60 border border-border p-2.5 ${pf.nonFood ? 'hidden' : ''}" ${pf.kcal100 ? 'open' : ''}>
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
         <div class="mt-2 grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
@@ -3160,6 +3163,12 @@ function invSsStepUnits(dir) {
   invSsPreview();
 }
 
+function invSsNonFoodChanged() {
+  const nf = document.getElementById('invSsNonFoodChk')?.checked === true;
+  document.getElementById('invSsNutrBox')?.classList.toggle('hidden', nf);
+  if (nf) { const box = document.getElementById('invSsResults'); if (box) box.innerHTML = ''; }
+}
+
 function invSsOnName() {
   invSsEan = ''; // Name geändert: Barcode-Bezug entfällt
   invSsPreview();
@@ -3167,7 +3176,7 @@ function invSsOnName() {
   const q = (document.getElementById('invSsName')?.value || '').trim();
   const box = document.getElementById('invSsResults');
   if (!box) return;
-  if (q.length < 2) { box.innerHTML = ''; return; }
+  if (q.length < 2 || document.getElementById('invSsNonFoodChk')?.checked) { box.innerHTML = ''; return; }
   invSsTimer = setTimeout(async () => {
     if (invSsAbort) { try { invSsAbort.abort(); } catch (e) {} }
     invSsAbort = new AbortController();
@@ -3211,7 +3220,11 @@ function invSsSave() {
   if (!r.name) { showToast('Bitte einen Artikel angeben'); return; }
   if (r.grams <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
   invEnsureState();
-  const match = invFindMatch(r.name);
+  let nonFood = document.getElementById('invSsNonFoodChk')?.checked === true;
+  let match = invFindMatch(r.name);
+  // Non-Food nie auf ein Lebensmittel mit ähnlichem Namen buchen („Milde Seife Avocado“ ≠ „Avocado“)
+  if (nonFood && match && !match.nonFood && match.foodId !== invSlug(r.name)) match = null;
+  if (match && match.nonFood) nonFood = true;
   const key = match ? match.foodId : invSlug(r.name);
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
@@ -3225,17 +3238,25 @@ function invSsSave() {
   });
   if (!res.ok) { showToast(`Zugang nicht gebucht: ${res.errors[0]}`); return; }
   const it = state.inventory[key];
+  if (nonFood) {
+    it.nonFood = true;
+    if (!it.category) it.category = 'Haushalt & Hygiene';
+    if (it.nutr && (it.nutr.est || it.nutr.auto)) delete it.nutr;
+  }
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
   invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
   const nv = id => Math.max(0, invNum(document.getElementById(id)?.value, 0));
   const kcal = nv('invSsKcal'), np = nv('invSsP'), nc = nv('invSsC'), nf = nv('invSsF');
-  if (kcal > 0 || np > 0 || nc > 0 || nf > 0) {
+  if (!nonFood && (kcal > 0 || np > 0 || nc > 0 || nf > 0)) {
     it.nutr = { kcal100: kcal || Math.round(np * 4 + nc * 4 + nf * 9), p100: np, c100: nc, f100: nf, src: invSsNutrSrc || 'manuell', auto: invSsNutrAuto === true };
     // exakte Werte (Nährwerttabelle, Barcode, Datenbanktreffer, manuell; nicht die KI-Schätzung aus dem Foto) verfeinern ähnliche Artikel
     if (invSsNutrAuto !== true) invRefineNutrition(it.name, it.nutr, invSsNutrSrc || 'manuell', key);
   }
   if (typeof resolveOrCreateMaterial === 'function') {
-    try { resolveOrCreateMaterial({ name: it.name, barcode: invSsEan, unit: it.unit, invKey: key, per100: it.nutr || null }); } catch (e) {}
+    try {
+      const mat = resolveOrCreateMaterial({ name: it.name, barcode: invSsEan, unit: it.unit, invKey: key, per100: it.nutr || null });
+      if (mat && nonFood && !mat.nonFood) { mat.nonFood = true; mat.updatedAt = new Date().toISOString(); }
+    } catch (e) {}
   }
   saveState();
   render();
