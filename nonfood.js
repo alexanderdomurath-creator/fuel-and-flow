@@ -10,18 +10,27 @@
 const NF_SHOWER_RX = /dusch|shower|ducha/i;
 
 function nfPositiveHabits() {
-  return typeof getCustomHabits === 'function' ? getCustomHabits(true).filter(h => h.type !== 'avoid') : [];
+  const builtins = typeof getEnabledBuiltinRoutines === 'function' ? getEnabledBuiltinRoutines() : [];
+  const custom = typeof getCustomHabits === 'function' ? getCustomHabits(true).filter(h => h.type !== 'avoid') : [];
+  return [...builtins, ...custom];
 }
 
 function nfFindShowerHabit() {
+  const builtin = (typeof getEnabledBuiltinRoutines === 'function' ? getEnabledBuiltinRoutines() : []).find(r => NF_SHOWER_RX.test(r.name));
+  if (builtin) return builtin;
   return (typeof getCustomHabits === 'function' ? getCustomHabits(false) : []).find(h => h.type !== 'avoid' && NF_SHOWER_RX.test(h.name)) || null;
 }
 
-// Fester Schlüssel „ch_shower“: zwei Geräte legen beim Sync-Merge dasselbe Habit an statt zwei
+// Aktiviert das Standard-Habit „shower“ (oder reaktiviert ein bestehendes eigenes Dusch-Habit)
 function nfEnsureShowerHabit() {
   let h = nfFindShowerHabit();
   if (h) { if (h.enabled === false) h.enabled = true; return h; }
   const cfg = getHabitConfig();
+  if (typeof BUILTIN_ROUTINE_DEFS !== 'undefined' && BUILTIN_ROUTINE_DEFS.some(r => r.id === 'shower')) {
+    cfg.categories.routine = true;
+    cfg.routineItems.shower = true;
+    return BUILTIN_ROUTINE_DEFS.find(r => r.id === 'shower');
+  }
   h = { id: 'ch_shower', name: 'Duschen', icon: '🚿', type: 'positive', enabled: true, showInQuickCheck: true };
   if (cfg.customHabits.some(x => x.id === h.id)) h.id = 'ch_' + Date.now();
   cfg.customHabits.push(h);
@@ -36,8 +45,11 @@ function nfFindDoc(refId) {
 function nfSyncHabit(habitId, dateStr) {
   if (!habitId || !dateStr || typeof invEnabled !== 'function' || !invEnabled()) return;
   const day = state.logs && state.logs[dateStr];
-  const done = !!(day && day.customHabits && day.customHabits[habitId] === true);
-  const habit = typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null;
+  const builtin = typeof BUILTIN_ROUTINE_DEFS !== 'undefined' ? BUILTIN_ROUTINE_DEFS.find(r => r.id === habitId) : null;
+  const done = builtin
+    ? !!(day && day.routines && day.routines[habitId] === true)
+    : !!(day && day.customHabits && day.customHabits[habitId] === true);
+  const habit = builtin || (typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null);
   Object.values(state.inventory || {}).forEach(it => {
     const hu = it && it.habitUse;
     if (!hu || hu.habitId !== habitId || !(Number(hu.amount) > 0)) return;

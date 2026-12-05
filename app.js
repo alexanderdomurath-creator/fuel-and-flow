@@ -954,7 +954,8 @@ function getCombinedNicotineStatus(log) {
 const BUILTIN_ROUTINE_DEFS = [
   { id: 'creatine', name: 'Kreatin', icon: '💊' },
   { id: 'skincare', name: 'Skincare', icon: '🧴' },
-  { id: 'sertraline', name: 'Sertralin', icon: '💊' }
+  { id: 'sertraline', name: 'Sertralin', icon: '💊' },
+  { id: 'shower', name: 'Duschen', icon: '🚿' }
 ];
 
 function createDefaultHabitConfig() {
@@ -969,7 +970,8 @@ function createDefaultHabitConfig() {
     routineItems: {
       creatine: true,
       skincare: true,
-      sertraline: true
+      sertraline: true,
+      shower: true
     },
     customHabits: []
   };
@@ -1011,7 +1013,8 @@ function normalizeHabitConfig(raw) {
     routineItems: {
       creatine: rawRoutines.creatine !== false,
       skincare: rawRoutines.skincare !== false,
-      sertraline: rawRoutines.sertraline !== false
+      sertraline: rawRoutines.sertraline !== false,
+      shower: rawRoutines.shower !== false
     },
     customHabits
   };
@@ -2290,7 +2293,7 @@ function ensureDayLog(dateStr) {
     state.logs[dateStr] = {
       entries: [],
       badHabits: { cigarettes: null, vape: null, alcohol: null },
-      routines: { creatine: null, skincare: null, sertraline: null },
+      routines: { creatine: null, skincare: null, sertraline: null, shower: null },
       customHabits: {}
     };
   }
@@ -2301,11 +2304,12 @@ function ensureDayLog(dateStr) {
     state.logs[dateStr].badHabits[k] = normalizeHabitStatus(state.logs[dateStr].badHabits[k]);
   });
   if (!state.logs[dateStr].routines) {
-    state.logs[dateStr].routines = { creatine: null, skincare: null, sertraline: null };
+    state.logs[dateStr].routines = { creatine: null, skincare: null, sertraline: null, shower: null };
   }
   state.logs[dateStr].routines.creatine = normalizeRoutineStatus(state.logs[dateStr].routines.creatine);
   state.logs[dateStr].routines.skincare = normalizeRoutineStatus(state.logs[dateStr].routines.skincare);
   state.logs[dateStr].routines.sertraline = normalizeRoutineStatus(state.logs[dateStr].routines.sertraline);
+  state.logs[dateStr].routines.shower = normalizeRoutineStatus(state.logs[dateStr].routines.shower);
   if (!state.logs[dateStr].customHabits || typeof state.logs[dateStr].customHabits !== 'object') {
     state.logs[dateStr].customHabits = {};
   }
@@ -2322,6 +2326,7 @@ function toggleRoutine(key) {
   const day = ensureDayLog(state.selectedDate);
   day.routines[key] = nextRoutineState(day.routines[key]);
   if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
+  if (typeof nfSyncHabit === 'function') nfSyncHabit(key, state.selectedDate);
   saveState();
   render();
 }
@@ -2330,14 +2335,18 @@ function toggleHeatmapRoutineDay(key, dateStr) {
   const day = ensureDayLog(dateStr);
   if (key === 'routine') {
     const activeRoutines = getEnabledBuiltinRoutines();
-    const keys = activeRoutines.length ? activeRoutines.map(r => r.id) : ['creatine', 'skincare', 'sertraline'];
+    const keys = activeRoutines.length ? activeRoutines.map(r => r.id) : ['creatine', 'skincare', 'sertraline', 'shower'];
     const vals = keys.map(k => day.routines[k]);
     let nextVal = true;
     if (vals.every(v => v === true)) nextVal = false;
     else if (vals.every(v => v === false)) nextVal = null;
-    keys.forEach(k => { day.routines[k] = nextVal; });
+    keys.forEach(k => {
+      day.routines[k] = nextVal;
+      if (typeof nfSyncHabit === 'function') nfSyncHabit(k, dateStr);
+    });
   } else {
     day.routines[key] = nextRoutineState(day.routines[key]);
+    if (typeof nfSyncHabit === 'function') nfSyncHabit(key, dateStr);
   }
   if (typeof saSyncRoutine === 'function') saSyncRoutine(dateStr);
   saveState();
@@ -3737,7 +3746,7 @@ function computeHabitInsights() {
 
   let routineAnyTracked = 0;
   let routineFullDays = 0;
-  const routineCounts = { creatine: 0, skincare: 0, sertraline: 0 };
+  const routineCounts = { creatine: 0, skincare: 0, sertraline: 0, shower: 0 };
   let fullRoutineCleanDays = 0, fullRoutineKonsumTracked = 0;
   let partialRoutineCleanDays = 0, partialRoutineKonsumTracked = 0;
 
@@ -4915,7 +4924,7 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
   const habitCfg = getHabitConfig();
   const activeRoutines = [];
   if (habitCfg.categories.routine !== false) {
-    ['sertraline', 'creatine', 'skincare'].forEach(id => {
+    ['sertraline', 'creatine', 'skincare', 'shower'].forEach(id => {
       if (habitCfg.routineItems[id] !== false) activeRoutines.push({ kind: 'builtin', id });
     });
   }
@@ -7340,7 +7349,8 @@ function renderDashboard() {
     const routineOrder = [
       { id: 'sertraline', icon: '💊', label: 'Sertralin' },
       { id: 'creatine', icon: '💊', label: 'Kreatin' },
-      { id: 'skincare', icon: '🧴', label: 'Skincare' }
+      { id: 'skincare', icon: '🧴', label: 'Skincare' },
+      { id: 'shower', icon: '🚿', label: 'Duschen' }
     ];
     routineOrder.forEach(r => {
       if (habitCfg.routineItems[r.id] !== false) {
@@ -7742,7 +7752,7 @@ function getHabitPreviewStats(log, dateStr) {
   const dots = [];
   const cfg = getHabitConfig();
   if (cfg.categories.routine !== false) {
-    ['sertraline', 'creatine', 'skincare'].forEach(id => {
+    ['sertraline', 'creatine', 'skincare', 'shower'].forEach(id => {
       if (cfg.routineItems[id] === false) return;
       const v = getRoutineValue(log, id, dateStr);
       dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
@@ -12356,7 +12366,7 @@ function renderHabitsTab() {
         if (st === 'yes') clean++;
         else if (st === 'no') consumed++;
         else open++;
-      } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline') {
+      } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline' || metricKey === 'shower') {
         const val = getRoutineValue(log, metricKey, d.dateStr);
         if (val === true) clean++;
         else if (val === false) consumed++;
@@ -12445,7 +12455,7 @@ function renderHabitsTab() {
               statusIcon = '½';
             }
             clickHandler = `toggleHeatmapRoutineDay('routine', '${d.dateStr}')`;
-          } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline') {
+          } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline' || metricKey === 'shower') {
             const val = getRoutineValue(log, metricKey, d.dateStr);
             if (val === true) {
               tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
@@ -17905,7 +17915,7 @@ function parseVoiceQuickLogResult(data) {
 
   const validHabitTargets = new Set([
     'badHabit:alcohol', 'badHabit:nicotine', 'badHabit:cigarettes', 'badHabit:vape',
-    'routine:creatine', 'routine:skincare', 'routine:sertraline'
+    'routine:creatine', 'routine:skincare', 'routine:sertraline', 'routine:shower'
   ]);
   getCustomHabits(false).forEach(h => validHabitTargets.add(`custom:${h.id}`));
 
@@ -18247,6 +18257,7 @@ function applyVoiceQuickLogDraft() {
       const rKey = h.target.slice(8);
       if (Object.prototype.hasOwnProperty.call(log.routines, rKey)) {
         log.routines[rKey] = h.value === 'yes';
+        if (typeof nfSyncHabit === 'function') nfSyncHabit(rKey, state.selectedDate);
         habitCount++;
       }
     } else if (h.target.startsWith('custom:')) {
@@ -20766,7 +20777,7 @@ function coachExecuteTool(name, args) {
     if (!hit) return { result: { ok: false, error: `Routine „${args.routine_name}“ nicht gefunden.`, verfuegbar: defs.map(d => d.name) } };
     const log = ensureDayLog(today);
     const val = args.done !== false;
-    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); }
+    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); }
     else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); }
     saveState(); render();
     return { result: { ok: true }, summary: `✓ Routine „${hit.name}“ ${val ? 'abgehakt' : 'zurückgesetzt'}` };
