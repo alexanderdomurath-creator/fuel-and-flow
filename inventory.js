@@ -1346,7 +1346,7 @@ const INV_RECEIPT_SCHEMA = {
           normalizedName: { type: 'string' },
           consumptionType: { type: 'string', enum: ['STOCK', 'DIRECT_FOOD', 'NON_FOOD'] },
           quantity: { type: 'number' },
-          unit: { type: 'string', enum: ['g', 'ml'] },
+          unit: { type: 'string', enum: ['g', 'ml', 'l'] },
           packSizeGrams: { type: 'number' },
           totalPrice: { type: 'number' },
           category: { type: 'string' },
@@ -1354,7 +1354,7 @@ const INV_RECEIPT_SCHEMA = {
           estProtein: { type: 'number' },
           estCarbs: { type: 'number' },
           estFat: { type: 'number' },
-          accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'OTHER'] },
+          accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'OTHER'] },
           taxRate: { type: 'number' }
         },
         required: ['rawName', 'normalizedName', 'consumptionType', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
@@ -1374,8 +1374,8 @@ Regeln:
   - normalizedName: lesbarer deutscher Produktname ohne Marke und ohne Mengenangabe (z. B. "JA! HAFERFL. ZART 500G" -> "Haferflocken").
   - consumptionType: "STOCK" für Vorratsware, die zu Hause gelagert wird (Haferflocken, Öl, TK-Beeren, Eier, Packungen); "DIRECT_FOOD" für Direktverzehr bzw. To-go-Artikel, die sofort verzehrt werden (Kaffee, belegte Brötchen, Einzelriegel, Bäcker-/Bistro-/Mensa-Artikel, einzelne Snacks); "NON_FOOD" für alles Nicht-Essbare und Sonstiges (Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.).
   - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
-  - unit: "g" für feste Ware, "ml" für Flüssigkeiten.
-  - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
+  - unit: "g" für feste Ware, "ml" für Flüssigkeiten (Lebensmittel), "l" für Kraftstoff auf Tankquittungen (Benzin, Super E5/E10, Diesel).
+  - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100; bei Tankquittungen die getankten Liter als Zahl, z. B. 42.5 mit quantity 1). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
   - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
   - estKcal, estProtein, estCarbs, estFat: nur bei DIRECT_FOOD geschätzte Nährwerte für die GESAMTE Position (kcal; Protein, Kohlenhydrate, Fett in g). Sonst weglassen.
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
@@ -1396,8 +1396,8 @@ Reglas:
   - normalizedName: nombre de producto legible en español, sin marca ni cantidad (p. ej. "AVENA COPOS 500G" -> "Copos de avena").
   - consumptionType: "STOCK" para productos de despensa que se guardan en casa (copos de avena, aceite, frutos rojos congelados, huevos, envases); "DIRECT_FOOD" para consumo inmediato o comida para llevar (café, bocadillos, barritas sueltas, artículos de panadería/bar/cafetería, snacks sueltos); "NON_FOOD" para todo lo no comestible y otros (envases retornables, bolsas, droguería, hogar, comida para mascotas, etc.).
   - quantity: número de envases/unidades compradas (en productos a peso como fruta/verdura/carne: 1).
-  - unit: "g" para productos sólidos, "ml" para líquidos.
-  - packSizeGrams: contenido de UNA unidad en g o ml (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100). Si se desconoce, estima un valor típico; solo si es imposible, 0.
+  - unit: "g" para productos sólidos, "ml" para líquidos (alimentos), "l" para combustible en tickets de gasolinera (gasolina, diésel).
+  - packSizeGrams: contenido de UNA unidad en g, ml o l (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100; en combustible, los litros repostados como número, p. ej. 42.5 con quantity 1). Si se desconoce, estima un valor típico; solo si es imposible, 0.
   - totalPrice: precio total de la línea en euros tras descuento (con "2 x 0,99" = 1,98). Las devoluciones de envases y los descuentos son negativos.
   - estKcal, estProtein, estCarbs, estFat: solo en DIRECT_FOOD, valores nutricionales estimados de TODA la línea (kcal; proteína, hidratos de carbono y grasa en g). En los demás casos, omitir.
   - category: una de estas cadenas EXACTAS (en alemán, no las traduzcas): "Obst & Gemüse" (fruta y verdura), "Milchprodukte" (lácteos), "Fleisch & Fisch" (carne y pescado), "Backwaren" (panadería), "Getränke" (bebidas), "Tiefkühl" (congelados), "Vorrat" (despensa), "Süßes & Snacks" (dulces y snacks), "Sonstiges" (otros).
@@ -1507,8 +1507,37 @@ function openReceiptScanModal() {
         </label>
       </div>
       <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
+      <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">⛽ Tankquittung manuell erfassen</button>
     </div>
   `);
+}
+
+function invOpenFuelDraft() {
+  if (!invEnabled()) return;
+  const item = {
+    rawName: 'Super E10',
+    name: 'Super E10',
+    consumptionType: 'NON_FOOD',
+    ...(typeof saEnabled === 'function' && saEnabled() ? { accountTag: 'FUEL', taxRate: 19 } : {}),
+    logToDaily: false,
+    estKcal: 0, estProtein: 0, estCarbs: 0, estFat: 0,
+    quantity: 1,
+    unit: 'l',
+    packSizeGrams: 0,
+    totalPrice: 0,
+    category: 'Sonstiges',
+    activityType: 'car_petrol',
+    invKey: 'super-e10',
+    known: false,
+    aliasKnown: false
+  };
+  invDraft = {
+    store: 'Tankstelle',
+    date: getTodayStr(),
+    totalAmount: 0,
+    items: [item]
+  };
+  invRenderReview();
 }
 
 function invSaveApiKey() {
@@ -1742,7 +1771,8 @@ function invBuildDraft(data) {
       consumptionType = saTagToConsumption(accountTag, consumptionType);
       if (raw.taxRate !== undefined && raw.taxRate !== null && Number.isFinite(Number(raw.taxRate))) taxRate = Number(raw.taxRate);
     }
-    return {
+    const unit = raw.unit === 'l' ? 'l' : (raw.unit === 'ml' ? 'ml' : (match && match.unit === 'ml' ? 'ml' : 'g'));
+    const draftItem = {
       rawName,
       name: match ? match.name : name,
       consumptionType,
@@ -1753,7 +1783,7 @@ function invBuildDraft(data) {
       estCarbs: Math.max(0, invNum(raw.estCarbs, 0)),
       estFat: Math.max(0, invNum(raw.estFat, 0)),
       quantity: qty,
-      unit: raw.unit === 'ml' ? 'ml' : (match && match.unit === 'ml' ? 'ml' : 'g'),
+      unit,
       packSizeGrams: pack,
       totalPrice: invRound(invNum(raw.totalPrice, 0), 2),
       category: String(raw.category || 'Sonstiges'),
@@ -1761,6 +1791,8 @@ function invBuildDraft(data) {
       known: !!match,
       aliasKnown
     };
+    if (typeof co2ClassifyItem === 'function') draftItem.activityType = co2ClassifyItem(draftItem, data.store);
+    return draftItem;
   });
   invDraft = {
     store: String(data.store || '').trim() || 'Unbekannt',
@@ -1815,7 +1847,7 @@ function invRenderReview() {
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
           </label>
-          <label class="text-[10px] text-zinc-500">Inhalt je (${it.unit})
+          <label class="text-[10px] text-zinc-500">${it.unit === 'l' ? 'Liter (l)' : `Inhalt je (${it.unit})`}
             <input type="text" inputmode="decimal" value="${it.packSizeGrams}" onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-amber-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-emerald-500" />
           </label>
@@ -1824,6 +1856,16 @@ function invRenderReview() {
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
           </label>
         </div>
+        ${typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l') ? (() => {
+          const curAct = it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : '');
+          return `<label class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+            <span class="shrink-0">🌱 CO₂-Kategorie</span>
+            <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-emerald-500">
+              <option value="">– keine CO₂-Buchung –</option>
+              ${CO2_ACTIVITY_IDS.map(id => `<option value="${id}" ${curAct === id ? 'selected' : ''}>${invEsc(CO2_ACTIVITIES[id].label)}</option>`).join('')}
+            </select>
+          </label>`;
+        })() : ''}
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
         ${type === 'DIRECT_FOOD' ? `
           ${invLinkSelectHtml(i, it)}
@@ -1926,6 +1968,10 @@ function invDraftSet(i, field, value) {
     if (value !== 'DIRECT_FOOD') { it.linkEntryId = ''; it.linkAuto = undefined; it.guestPct = 0; }
     it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     if (typeof saSyncTag === 'function') saSyncTag(it);
+    if (!it.activityTypeManual && typeof co2ClassifyItem === 'function') {
+      delete it.activityType;
+      it.activityType = co2ClassifyItem(it, invDraft.store);
+    }
     invRenderReview();
     return;
   }
@@ -1934,7 +1980,23 @@ function invDraftSet(i, field, value) {
     const wasDirect = it.consumptionType === 'DIRECT_FOOD';
     it.accountTag = value;
     it.consumptionType = saTagToConsumption(value, it.consumptionType);
+    if (value === 'FUEL') it.unit = 'l';
     it.logToDaily = it.consumptionType === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
+    if (!it.activityTypeManual && typeof co2ClassifyItem === 'function') {
+      delete it.activityType;
+      it.activityType = co2ClassifyItem(it, invDraft.store);
+    }
+    invRenderReview();
+    return;
+  }
+  if (field === 'activityType') {
+    it.activityType = String(value || '');
+    it.activityTypeManual = true;
+    if (it.activityType === 'car_petrol' || it.activityType === 'car_diesel') {
+      it.unit = 'l';
+      it.consumptionType = 'NON_FOOD';
+      if (typeof saEnabled === 'function' && saEnabled()) it.accountTag = 'FUEL';
+    }
     invRenderReview();
     return;
   }
@@ -2077,6 +2139,7 @@ function invSaveDraft(force = false) {
       packSizeGrams: it.packSizeGrams,
       totalPrice: it.totalPrice,
       category: it.category,
+      ...(it.activityType ? { activityType: it.activityType } : (typeof co2ClassifyItem === 'function' && co2ClassifyItem(it, d.store) ? { activityType: co2ClassifyItem(it, d.store) } : {})),
       ...(it.accountTag ? { accountTag: it.accountTag, taxRate: it.taxRate === undefined ? null : it.taxRate } : {}),
       ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {}),
       ...(directKey ? { directKey } : {})
@@ -2139,7 +2202,7 @@ function invSaveDraft(force = false) {
   const saMeta = (typeof saEnabled === 'function' && saEnabled()) ? saBuildReceiptMeta(d, items, purId) : null;
   const assetsCreated = saMeta ? saCreateAssetsFromReceipt(items, purId, d.date) : 0;
   const recordsCreated = saMeta && typeof sfCreateRecordsFromReceipt === 'function' ? sfCreateRecordsFromReceipt(items, purId, d.date) : 0;
-  state.purchases.push({
+  const purchaseRecord = {
     id: purId,
     ...(saMeta ? { header: saMeta.header, splits: saMeta.splits } : {}),
     ...(grDoc ? { docId: grDoc.docId } : {}),
@@ -2151,11 +2214,17 @@ function invSaveDraft(force = false) {
     splitTotals: split,
     items,
     createdAt: new Date().toISOString()
-  });
+  };
+  state.purchases.push(purchaseRecord);
   invDraft = null;
   saveState();
   closeModal();
   render();
+  if (typeof co2SyncPurchases === 'function' && typeof flSession === 'function' && flSession() && typeof co2PurchaseHasRelevantItems === 'function' && co2PurchaseHasRelevantItems(purchaseRecord)) {
+    co2SyncPurchases([purchaseRecord], { silent: true }).then(r => {
+      if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
+    }).catch(() => {});
+  }
   showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${guestItems ? ` · ${guestItems} für Dritte (${invEur(split.guestAmount || 0)})` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
   invTab = 'archive';
   setTimeout(() => openInventoryModal('archive'), 350);
@@ -2192,6 +2261,7 @@ function invDeletePurchase(id) {
       state.purchases = state.purchases.filter(x => x.id !== id);
       if (typeof saOnPurchaseDeleted === 'function') saOnPurchaseDeleted(id);
       if (typeof flOnPurchaseDeleted === 'function') flOnPurchaseDeleted(p);
+      if (typeof co2OnPurchaseDeleted === 'function') co2OnPurchaseDeleted(p);
       markDeletedId(id);
       saveState();
       render();

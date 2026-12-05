@@ -16,7 +16,7 @@ const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
   FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
-  MEDICAL_DIAGNOSTIC: ['4630'], OTHER: ['4690'], GUEST: ['4520', '4690']
+  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], OTHER: ['4690'], GUEST: ['4520', '4690']
 };
 const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, msg: '', msgErr: false };
 
@@ -170,12 +170,14 @@ async function flLogin() {
     flState.msg = '';
     await flLoadAccounts(true);
     if (flQueue().length) await flProcessReversals(true).catch(() => {});
+    if (typeof co2LoadMeta === 'function') await co2LoadMeta(true).catch(() => {});
+    if (typeof co2ProcessDeletes === 'function') await co2ProcessDeletes().catch(() => {});
   } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
   flState.busy = false;
   sfRenderExport();
 }
 
-function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.msg = ''; sfRenderExport(); }
+function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
 
 async function flLoadAccounts(silent = false) {
   flState.loading = true; flState.loadFailed = false;
@@ -312,6 +314,11 @@ async function flPostAll() {
   }
   flState.busy = false;
   if (ok + dup) saveState();
+  // CO2 / Carbon-Ledger für alle erfolgreich verbuchten Bons mitsynchronisieren (idempotent)
+  if (typeof co2SyncPurchases === 'function') {
+    const syncedPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId);
+    if (syncedPurs.length) await co2SyncPurchases(syncedPurs, { silent: true }).catch(() => {});
+  }
   const parts = [];
   if (ok) parts.push(`${ok} gebucht`); if (dup) parts.push(`${dup} bereits vorhanden`); if (fail) parts.push(`${fail} fehlgeschlagen (${firstErr})`);
   flMsg(parts.join(' · ') || 'Nichts zu tun.', fail > 0);
@@ -378,5 +385,6 @@ function flSection(ex) {
     ${flQueueHtml()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
-    ${msg}</div>`;
+    ${msg}</div>
+    ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;
 }
