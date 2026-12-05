@@ -8373,6 +8373,8 @@ function renderRecipeDetailPage(rec) {
           </div>
         </div>
 
+        ${typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : ''}
+
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale})"
             class="py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
@@ -9445,7 +9447,7 @@ function renderRecipesTab() {
                     <span class="text-[11px] text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
                   </div>
                   <p class="text-xs text-zinc-400 mt-0.5">
-                    ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · ${(rec.items || []).length} Zutaten
+                    ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · ${(rec.items || []).length} Zutaten${typeof rcListChip === 'function' ? rcListChip(rec) : ''}
                   </p>
                 </button>
                 ${typeof recipeStockBadgeHtml === 'function' ? `<div class="mt-1.5">${recipeStockBadgeHtml(rec)}</div>` : ''}
