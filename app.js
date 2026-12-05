@@ -1165,6 +1165,7 @@ function buildInitialState() {
     autoRestConfig: { seconds: 180, autoStart: false },
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
+    healthMetrics: {},
     logs: {}
   };
 }
@@ -1421,6 +1422,7 @@ function normalizeInventoryState(obj) {
   obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
+  obj.healthMetrics = (obj.healthMetrics && typeof obj.healthMetrics === 'object' && !Array.isArray(obj.healthMetrics)) ? obj.healthMetrics : {};
   return obj;
 }
 
@@ -1639,6 +1641,15 @@ function mergeCloudStates(localSt, remoteSt) {
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
   merged.weightHistory = mergeByKey((primary.weightHistory || []).filter(batchLive), (secondary.weightHistory || []).filter(batchLive), w => w.date)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  const hmMerged = { ...(secondary.healthMetrics || {}) };
+  Object.keys(primary.healthMetrics || {}).forEach(d => {
+    const p = primary.healthMetrics[d];
+    const s = hmMerged[d];
+    if (!s || parseSyncTs(p?.updated_at) >= parseSyncTs(s?.updated_at)) {
+      hmMerged[d] = p;
+    }
+  });
+  merged.healthMetrics = hmMerged;
   merged.recipes = mergeByKey(primary.recipes, secondary.recipes, r => r.id).filter(r => !isDeleted(r.id));
   merged.snacks = mergeByKey(primary.snacks, secondary.snacks, s => s.id).filter(s => !isDeleted(s.id));
   merged.shoppingList = mergeByKey(primary.shoppingList, secondary.shoppingList, it => it.id).filter(it => !isDeleted(it.id));
@@ -3574,6 +3585,7 @@ function changeSelectedDate(offsetDays) {
   state.selectedDate = formatDateStr(d);
   saveState();
   render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 function formatDisplayDate(dateStr) {
@@ -4910,6 +4922,7 @@ function jumpToDashboardDate(dateStr) {
   saveState();
   closeModal();
   render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) {
@@ -7553,6 +7566,8 @@ function renderDashboard() {
 
     ${isTileEnabled('water') ? renderWaterWidgetHtml(log) : ''}
 
+    ${typeof renderHealthMobilityCard === 'function' ? renderHealthMobilityCard(state.selectedDate) : ''}
+
     ${renderCalorieMacroHistoryCard()}
 
     ${renderWeeklyRecapCard()}
@@ -7671,6 +7686,9 @@ function renderDashboard() {
         <div class="text-xl font-bold text-zinc-500">—</div>
         <div class="text-[11px] text-zinc-500">Noch kein Eintrag</div>
       `}`) });
+  }
+  if (isTileEnabled('activity') && typeof renderHealthMobilityTile === 'function') {
+    tiles.push(renderHealthMobilityTile(state.selectedDate, tile, tileHead, miniBar));
   }
 
   // Modul-Kacheln folgen der Tab-Reihenfolge; ausgeblendete Tabs erscheinen hier nicht
@@ -14060,6 +14078,7 @@ function submitQuickManualEntry() {
   saveState();
   closeModal();
   render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 function openWeightModal() {
@@ -14143,6 +14162,7 @@ function saveWeightEntry() {
   saveState();
   closeModal();
   render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 function handleBulkWeightPaste(event) {
@@ -14305,6 +14325,7 @@ function saveBulkWeights() {
   saveState();
   closeModal();
   render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 let goalModalSexDraft = 'male';
@@ -16422,6 +16443,218 @@ async function initStorageProtection() {
 
 document.addEventListener('DOMContentLoaded', initStorageProtection);
 document.addEventListener('DOMContentLoaded', updateSyncWarnBanner);
+
+// === HEALTH CONNECT & MOBILITY SYNC (SUPABASE: daily_health_metrics) ===
+const _hcFetchedAt = {};
+let _hcSyncBusy = false;
+
+function getHealthMetricsForDate(dateStr) {
+  const map = (state && state.healthMetrics && typeof state.healthMetrics === 'object') ? state.healthMetrics : {};
+  return map[dateStr] || null;
+}
+
+function applyHealthMetricsToWeightHistory(rows) {
+  if (!Array.isArray(rows) || rows.length === 0) return false;
+  if (!Array.isArray(state.weightHistory)) state.weightHistory = [];
+  let changed = false;
+
+  rows.forEach(row => {
+    if (!row || !row.date || row.weight_kg == null) return;
+    const wVal = Math.round(Number(row.weight_kg) * 100) / 100;
+    if (!Number.isFinite(wVal) || wVal <= 0) return;
+
+    const bfVal = row.body_fat_pct != null && Number.isFinite(Number(row.body_fat_pct))
+      ? Math.round(Number(row.body_fat_pct) * 10) / 10 : null;
+    const muVal = row.muscle_mass_kg != null && Number.isFinite(Number(row.muscle_mass_kg))
+      ? Math.round(Number(row.muscle_mass_kg) * 10) / 10 : null;
+
+    const idx = state.weightHistory.findIndex(w => w && w.date === row.date);
+    if (idx === -1) {
+      state.weightHistory.push({
+        date: row.date,
+        weight: wVal,
+        bodyFat: bfVal,
+        muscle: muVal,
+        bioAge: null,
+        source: 'health_connect'
+      });
+      changed = true;
+    } else {
+      const prev = state.weightHistory[idx];
+      const next = {
+        ...prev,
+        weight: prev.source === 'health_connect' || prev.weight == null ? wVal : prev.weight,
+        bodyFat: prev.bodyFat != null ? prev.bodyFat : bfVal,
+        muscle: prev.muscle != null ? prev.muscle : muVal
+      };
+      if (next.weight !== prev.weight || next.bodyFat !== prev.bodyFat || next.muscle !== prev.muscle) {
+        state.weightHistory[idx] = next;
+        changed = true;
+      }
+    }
+  });
+
+  if (changed) {
+    state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  }
+  return changed;
+}
+
+async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force = false } = {}) {
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return false;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+
+  const cacheKey = dateStr ? `d:${dateStr}` : `range:${daysBack}`;
+  const now = Date.now();
+  if (!force && _hcFetchedAt[cacheKey] && (now - _hcFetchedAt[cacheKey] < 60000)) {
+    return false;
+  }
+  if (_hcSyncBusy && !force) return false;
+
+  _hcSyncBusy = true;
+  try {
+    const base = cfg.url.replace(/\/$/, '');
+    let query = `sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=date,weight_kg,body_fat_pct,muscle_mass_kg,steps,walking_km,running_km,cycling_km,updated_at`;
+    if (dateStr) {
+      query += `&date=eq.${encodeURIComponent(dateStr)}`;
+    } else {
+      const fromDate = getPastDateStr(Math.max(1, daysBack - 1));
+      query += `&date=gte.${encodeURIComponent(fromDate)}&order=date.asc`;
+    }
+
+    const res = await fetchSyncWithTimeout(`${base}/rest/v1/daily_health_metrics?${query}`, {
+      method: 'GET',
+      headers: buildSyncHeaders(cfg)
+    });
+    if (!res.ok) return false;
+
+    const rows = await res.json();
+    _hcFetchedAt[cacheKey] = Date.now();
+    if (!Array.isArray(rows)) return false;
+
+    if (!state.healthMetrics || typeof state.healthMetrics !== 'object' || Array.isArray(state.healthMetrics)) {
+      state.healthMetrics = {};
+    }
+
+    let changed = false;
+    rows.forEach(r => {
+      if (!r || !r.date) return;
+      _hcFetchedAt[`d:${r.date}`] = Date.now();
+      const prev = state.healthMetrics[r.date];
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(r)) {
+        state.healthMetrics[r.date] = r;
+        changed = true;
+      }
+    });
+
+    if (applyHealthMetricsToWeightHistory(rows)) changed = true;
+
+    if (changed) {
+      saveState();
+      render();
+    } else if (force) {
+      render();
+    }
+    return true;
+  } catch (e) {
+    return false;
+  } finally {
+    _hcSyncBusy = false;
+  }
+}
+
+function fmtKmDe(val) {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return '0,0 km';
+  return `${n.toFixed(1).replace('.', ',')} km`;
+}
+
+function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
+  const hm = getHealthMetricsForDate(dateStr);
+  const steps = Math.max(0, Math.round(Number(hm?.steps) || 0));
+  const stepsPct = Math.min(100, Math.round((steps / 10000) * 100));
+  const walkKm = Number(hm?.walking_km) || 0;
+  const runKm = Number(hm?.running_km) || 0;
+  const cycleKm = Number(hm?.cycling_km) || 0;
+  const totalKm = walkKm + runKm + cycleKm;
+
+  return {
+    span: false,
+    html: tile("openDashboardSection('bilanz','sec-dash-mobility')", false, 'Aktivität & Schritte öffnen', `
+      <div class="flex items-center justify-between gap-1">
+        <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">
+          <span>👟</span><span class="truncate">Aktivität</span>
+        </span>
+        <button type="button" onclick="event.stopPropagation(); syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
+          title="Health Connect aktualisieren" class="text-zinc-400 hover:text-emerald-400 text-xs px-1 transition">↻</button>
+      </div>
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-xl font-bold ${steps >= 10000 ? 'text-emerald-400' : 'text-white'}">${hm ? steps.toLocaleString('de-DE') : '—'}</span>
+        <span class="text-[11px] text-zinc-400">Schritte</span>
+      </div>
+      ${miniBar(stepsPct, steps >= 10000 ? 'bg-emerald-400' : 'bg-teal-400')}
+      <div class="text-[11px] text-zinc-400 truncate">${hm ? `${fmtKmDe(totalKm)} gesamt${runKm > 0 ? ` · 🏃 ${fmtKmDe(runKm)}` : ''}${cycleKm > 0 ? ` · 🚴 ${fmtKmDe(cycleKm)}` : ''}` : 'Noch kein Sync'}</div>
+    `)
+  };
+}
+
+function renderHealthMobilityCard(dateStr) {
+  const hm = getHealthMetricsForDate(dateStr);
+  const steps = Math.max(0, Math.round(Number(hm?.steps) || 0));
+  const stepsPct = Math.min(100, Math.round((steps / 10000) * 100));
+  const walkKm = Number(hm?.walking_km) || 0;
+  const runKm = Number(hm?.running_km) || 0;
+  const cycleKm = Number(hm?.cycling_km) || 0;
+  const updTime = hm?.updated_at ? new Date(hm.updated_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : null;
+
+  return `
+    <section id="sec-dash-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5">
+          <span class="text-sm">👟</span>
+          <h2 class="text-sm font-semibold text-white">Mobilität &amp; Schritte</h2>
+          ${updTime ? `<span class="text-[10px] text-zinc-500">· Sync ${updTime}</span>` : ''}
+        </div>
+        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
+          class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-zinc-200 transition">
+          ↻ Sync
+        </button>
+      </div>
+      ${hm ? `
+        <div class="space-y-1.5">
+          <div class="flex items-baseline justify-between">
+            <span class="text-lg font-bold text-white">${steps.toLocaleString('de-DE')} <span class="text-xs font-normal text-zinc-400">Schritte</span></span>
+            <span class="text-[11px] ${steps >= 10000 ? 'text-emerald-400' : 'text-zinc-400'}">${stepsPct}% von 10.000</span>
+          </div>
+          <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+            <div class="h-full rounded-full ${steps >= 10000 ? 'bg-emerald-400' : 'bg-teal-400'}" style="width:${stepsPct}%"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
+            <div class="text-[10px] text-zinc-400">🚶 Gehen</div>
+            <div class="text-xs font-semibold text-white mt-0.5">${fmtKmDe(walkKm)}</div>
+          </div>
+          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
+            <div class="text-[10px] text-zinc-400">🏃 Laufen</div>
+            <div class="text-xs font-semibold text-emerald-300 mt-0.5">${fmtKmDe(runKm)}</div>
+          </div>
+          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
+            <div class="text-[10px] text-zinc-400">🚴 Rad</div>
+            <div class="text-xs font-semibold text-sky-300 mt-0.5">${fmtKmDe(cycleKm)}</div>
+          </div>
+        </div>
+      ` : `
+        <p class="text-xs text-zinc-500">Für ${formatDisplayDate(dateStr)} liegen noch keine Health-Connect-Daten vor.</p>
+      `}
+    </section>
+  `;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  setTimeout(() => { syncHealthMetricsFromCloud({ daysBack: 14 }); }, 350);
+});
 
 // === EXCEL-KOMPATIBLER CSV-EXPORT ===
 function exportCsvExcel() {
