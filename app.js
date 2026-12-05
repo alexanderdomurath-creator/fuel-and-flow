@@ -965,6 +965,7 @@ function createDefaultHabitConfig() {
       sport: true,
       routine: true
     },
+    alcoholAuto: true,
     routineItems: {
       creatine: true,
       skincare: true,
@@ -1006,6 +1007,7 @@ function normalizeHabitConfig(raw) {
       sport: rawCats.sport !== false,
       routine: rawCats.routine !== false
     },
+    alcoholAuto: raw.alcoholAuto !== false,
     routineItems: {
       creatine: rawRoutines.creatine !== false,
       skincare: rawRoutines.skincare !== false,
@@ -2246,6 +2248,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
 
 // Warenwirtschaft-Shims: buchen Verbrauch auf den zuletzt geloggten Eintrag (no-op, wenn Modul aus/nicht geladen)
 function invHook(log, items) {
+  try { alcAutoSync(log); } catch (e) {}
   if (typeof matResolveForItems === 'function') matResolveForItems(items); // Materialstamm immer, auch ohne Inventar-Modul
   if (typeof invBookConsumption === 'function' && log && Array.isArray(log.entries) && log.entries.length) {
     invBookConsumption(log.entries[log.entries.length - 1], items);
@@ -2796,6 +2799,15 @@ function openHabitCustomizerModal() {
                 </div>
                 ${renderTogglePill(active, `toggleHabitCategory('${card.id}')`)}
               </div>
+              ${card.id === 'alcohol' && active ? `
+                <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800">
+                  <div class="min-w-0">
+                    <div class="text-[11px] font-medium text-zinc-200">Automatisch erfassen</div>
+                    <div class="text-[10px] text-zinc-500">Wird nur gesetzt, wenn ein alkoholisches Food geloggt wird. Aus = manuell umschaltbar.</div>
+                  </div>
+                  ${renderTogglePill(cfg.alcoholAuto !== false, 'toggleAlcoholAuto()')}
+                </div>
+              ` : ''}
               ${card.id === 'routine' && active ? `
                 <div class="flex flex-wrap gap-1.5 pt-2 border-t border-zinc-800">
                   ${BUILTIN_ROUTINE_DEFS.map(r => {
@@ -3608,7 +3620,52 @@ function calcCleanStreak(habitKey) {
 }
 
 // Zyklisches Umschalten: null (Gelb) -> 'clean' (Grün) -> 'consumed' (Rot) -> null (Gelb)
+// Alkohol-Auto-Erfassung: Ist sie aktiv, wird der Alkohol-Habit nur automatisch gesetzt (alkoholisches Food geloggt), nie manuell.
+const ALCOHOL_FOOD_RX = /(\bbier|\bbeer|pils(?:ner)?\b|\bhelles\b|weizen(?:bier)?\b|wei(?:ß|ss)bier|radler|kölsch|koelsch|altbier|bockbier|\bwein\b|rotwein|wei(?:ß|ss)wein|rosé|\bsekt\b|prosecco|champagner|\bcava\b|spritz|aperol|\bcider\b|\bgin\b|vodka|wodka|\brum\b|whisk(?:e)?y|likör|likoer|schnaps|tequila|cognac|brandy|jägermeister|jaegermeister|\bmet\b|glühwein|gluehwein|cocktail|\bapfelwein\b|\bporter\b|\bstout\b|\bipa\b)/i;
+const ALCOHOL_FREE_RX = /(alkoholfrei|alkoholarm|ohne\s*alkohol|alcohol[\s-]*free|non[\s-]*alcoholic|\b0[,.]0\s*%?)/i;
+
+function isAlcoholicFoodName(name) {
+  const n = String(name || '');
+  return ALCOHOL_FOOD_RX.test(n) && !ALCOHOL_FREE_RX.test(n);
+}
+
+function isAlcoholAutoActive() {
+  const cfg = getHabitConfig();
+  return cfg.categories.alcohol !== false && cfg.alcoholAuto !== false;
+}
+
+// Gleicht den Alkohol-Status eines Tages mit den geloggten Einträgen ab (nur im Auto-Modus).
+function alcAutoSync(log) {
+  if (!log || !isAlcoholAutoActive()) return;
+  if (!log.badHabits) log.badHabits = { cigarettes: null, vape: null, alcohol: null };
+  const has = Array.isArray(log.entries) && log.entries.some(e => e && isAlcoholicFoodName(e.name));
+  const cur = normalizeHabitStatus(log.badHabits.alcohol);
+  if (has) {
+    if (cur !== 'consumed') {
+      log.badHabits.alcohol = 'consumed';
+      log.alcoholAuto = true;
+    }
+  } else if (log.alcoholAuto && cur === 'consumed') {
+    log.badHabits.alcohol = null;
+    delete log.alcoholAuto;
+  } else if (log.alcoholAuto) {
+    delete log.alcoholAuto;
+  }
+}
+
+function toggleAlcoholAuto() {
+  const cfg = getHabitConfig();
+  cfg.alcoholAuto = cfg.alcoholAuto === false;
+  saveState();
+  render();
+  openHabitCustomizerModal();
+}
+
 function cycleBadHabitDay(habitKey, dateStr) {
+  if (habitKey === 'alcohol' && isAlcoholAutoActive()) {
+    showToast('🍷 Alkohol wird automatisch erfasst, sobald du ein alkoholisches Food loggst (Einstellung: Habits anpassen).');
+    return;
+  }
   const log = ensureDayLog(dateStr);
   const cur = normalizeHabitStatus(log.badHabits[habitKey]);
   if (cur === null) log.badHabits[habitKey] = 'clean';
@@ -4072,6 +4129,7 @@ function deleteDayEntry(entryId) {
   const removedEntry = log.entries.find(e => e.id === entryId);
   if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
   log.entries = log.entries.filter(e => e.id !== entryId);
+  alcAutoSync(log);
   markDeletedId(entryId);
   saveState();
   render();
@@ -18085,6 +18143,7 @@ function applyVoiceQuickLogDraft() {
 
   vqlDraft.habitUpdates.filter(h => h.checked).forEach(h => {
     if (h.target === 'badHabit:alcohol') {
+      if (isAlcoholAutoActive()) return; // wird automatisch über geloggte Foods gesetzt
       log.badHabits.alcohol = h.value;
       habitCount++;
     } else if (h.target === 'badHabit:nicotine') {
@@ -19218,6 +19277,9 @@ const ES_EXACT = {
   'Kreatin': 'Creatina',
   'Sertralin': 'Sertralina',
   'Alkohol': 'Alcohol',
+  'Automatisch erfassen': 'Registrar automáticamente',
+  'Wird nur gesetzt, wenn ein alkoholisches Food geloggt wird. Aus = manuell umschaltbar.': 'Solo se marca al registrar un alimento con alcohol. Desactivado = se puede cambiar manualmente.',
+  '🍷 Alkohol wird automatisch erfasst, sobald du ein alkoholisches Food loggst (Einstellung: Habits anpassen).': '🍷 El alcohol se registra automáticamente al anotar un alimento con alcohol (ajuste: Personalizar hábitos).',
   'Nikotin': 'Nicotina',
   'Zigaretten': 'Cigarrillos',
   'Ja': 'Sí',
