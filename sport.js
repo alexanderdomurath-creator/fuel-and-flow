@@ -320,10 +320,11 @@ let sportRunChartMode = 'pace'; // 'pace' | 'monthly' | 'weekly'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
 let sportHistoryCategory = 'ALL';
-let sportSegment = 'training'; // 'training' | 'analyse' | 'bibliothek'
+let sportSegment = 'training'; // 'training' | 'analyse' | 'mobilitaet' | 'bibliothek'
 const SPORT_SEGMENTS = [
   { key: 'training', label: 'Training' },
   { key: 'analyse', label: 'Analyse' },
+  { key: 'mobilitaet', label: 'Mobilität' },
   { key: 'bibliothek', label: 'Bibliothek' }
 ];
 function getSportSegment() {
@@ -3160,7 +3161,9 @@ function renderSportTab() {
     ${renderMuscleAnatomyCard(workouts)}
 
     ${renderSportProgress()}
+    ` : ''}
 
+    ${seg === 'mobilitaet' ? `
     ${renderSportMobilityAnalysisCard()}
     ` : ''}
 

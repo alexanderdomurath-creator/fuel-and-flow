@@ -6260,9 +6260,9 @@ function getFioriAnchorsForCurrentView() {
     if (seg === 'analyse') return [
       { id: 'sec-sport-kpi', label: 'Leistungen' },
       { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
-      { id: 'sec-sport-progress', label: 'Fortschritt' },
-      { id: 'sec-sport-mobility', label: 'Mobilität' }
+      { id: 'sec-sport-progress', label: 'Fortschritt' }
     ];
+    if (seg === 'mobilitaet') return [];
     if (seg === 'bibliothek') return [
       { id: 'sec-sport-exercises', label: 'Übungen' },
       { id: 'sec-sport-history', label: 'Verlauf' },
@@ -16837,10 +16837,16 @@ function renderHealthMobilityCard(dateStr) {
           <h2 class="text-sm font-semibold text-white">Mobilität &amp; Schritte</h2>
           ${updTime ? `<span class="text-[10px] text-zinc-500">· Sync ${updTime}</span>` : ''}
         </div>
-        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
-          class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-zinc-200 transition">
-          ↻ Sync
-        </button>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="switchTab('sport'); if (typeof setSportSegment === 'function') setSportSegment('mobilitaet');"
+            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">
+            📊 Analyse
+          </button>
+          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
+            class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-zinc-200 transition">
+            ↻ Sync
+          </button>
+        </div>
       </div>
       ${hm ? `
         <div class="space-y-1.5">
