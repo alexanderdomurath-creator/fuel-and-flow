@@ -875,7 +875,11 @@ function matProdConfirm() {
 
 // ---------- Artikelverzeichnis (Lager-Tab → „Stamm“) ----------
 let matDirQ = '';
-let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode
+let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode | noprice
+
+function matHasPrice(m) {
+  try { return matCalc(m.id).complete; } catch (e) { return false; }
+}
 
 // Zugehöriger Lagerartikel (Bestand/Ø-Preis sind bis Phase 3 dort maßgeblich)
 function matInvItem(m) {
@@ -895,6 +899,7 @@ function matDirRows() {
       if (matDirFilter === 'recipe' && m.materialType !== 'RECIPE') return false;
       if (matDirFilter === 'nonutr' && matHasMacros(m)) return false;
       if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || m.barcode)) return false;
+      if (matDirFilter === 'noprice' && matHasPrice(m)) return false;
       return !q || invNormalizeText(m.name + ' ' + (m.barcode || '')).includes(q);
     })
     .sort((a, b) => a.m.name.localeCompare(b.m.name, 'de'));
@@ -908,7 +913,22 @@ function matDirRowsHtml() {
     const unit = matUnitLabel(m.baseUnit);
     const isRec = m.materialType === 'RECIPE';
     const stock = it ? Number(it.currentGrams) || 0 : 0;
-    const price = !isRec && it && Number(it.avgPricePer100g) > 0 ? `${invEur(it.avgPricePer100g)}/100 ${unit}` : '';
+    let priceHtml = '';
+    if (!isRec) {
+      if (it && Number(it.avgPricePer100g) > 0) {
+        priceHtml = `<div class="text-[10px] text-zinc-500">${invEur(it.avgPricePer100g)}/100 ${unit}</div>`;
+      } else {
+        let calc = null;
+        try { calc = matCalc(m.id); } catch (e) {}
+        if (calc && calc.complete && calc.cost > 0) {
+          const per100 = (calc.cost / (m.yieldQuantity || 1)) * 100;
+          const isEst = (calc.estimated || []).length > 0;
+          priceHtml = `<div class="text-[10px] ${isEst ? 'text-zinc-400' : 'text-zinc-500'}"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${isEst ? '≈ ' : ''}${invEur(per100)}/100 ${unit}</div>`;
+        } else {
+          priceHtml = '<div class="text-[10px] text-amber-400">ohne Preis</div>';
+        }
+      }
+    }
     let recInfo = '';
     if (isRec) {
       const rec = (state.recipes || []).find(r => r.id === m.recipeId);
@@ -934,7 +954,7 @@ function matDirRowsHtml() {
           </div>
           <div class="text-right shrink-0">
             <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-emerald-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
-            ${price ? `<div class="text-[10px] text-zinc-500">${price}</div>` : ''}
+            ${priceHtml}
           </div>
         </button>
         ${eanBtn}
@@ -956,15 +976,17 @@ function matRenderDirectory() {
   const all = state.materials;
   const withStock = all.filter(m => { const it = matInvItem(m); return it && Number(it.currentGrams) > 0; }).length;
   const noNutr = all.filter(m => !matHasMacros(m)).length;
+  const noPrice = all.filter(m => m.materialType === 'RAW' && !matHasPrice(m)).length;
   const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
   return `
     <div class="space-y-2.5">
-      <div class="text-[11px] text-zinc-400">${all.length} Stammsätze (${all.filter(m => m.materialType === 'RECIPE').length} Rezepte) · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte</div>
+      <div class="text-[11px] text-zinc-400">${all.length} Stammsätze (${all.filter(m => m.materialType === 'RECIPE').length} Rezepte) · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte · ${noPrice} ohne Preis</div>
       <input type="search" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Name oder EAN suchen…"
         class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
       <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
+        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
+      ${typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : ''}
       ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
       ${typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>

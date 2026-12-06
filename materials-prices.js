@@ -11,12 +11,14 @@
 
 let matPriceBusy = false;
 
-// RAW-Materialien, die in einer Stückliste vorkommen und für die weder ein echter noch ein Näherungspreis bekannt ist
-function matPriceMissing() {
+// RAW-Materialien ohne Preis (weder echter Preis noch Näherungspreis).
+// allRaw=false: nur Zutaten aus Stücklisten (für Rezept-Reporting); allRaw=true: alle RAW-Materialien im Stamm.
+function matPriceMissing(allRaw = false) {
   matEnsureState();
-  const comp = new Set((state.bomItems || []).map(b => b.componentMaterialId));
+  const comp = allRaw ? null : new Set((state.bomItems || []).map(b => b.componentMaterialId));
   return state.materials.filter(m => {
-    if (m.materialType !== 'RAW' || !comp.has(m.id)) return false;
+    if (m.materialType !== 'RAW') return false;
+    if (comp && !comp.has(m.id)) return false;
     try { const c = matCalc(m.id); return !c.complete; } catch (e) { return false; }
   });
 }
@@ -27,12 +29,23 @@ function matPriceEstimatedCount() {
   return state.materials.filter(m => m.materialType === 'RAW' && Number(m.estPricePer100) > 0).length;
 }
 
-async function matPriceFillRun() {
+function matPriceButtonHtml() {
+  const n = matPriceMissing(true).length;
+  if (!n) return '';
+  return `<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-[11px] font-semibold transition">${matPriceBusy ? 'Preise werden ermittelt …' : `💶 Fehlende Preise ermitteln (${n} ohne Preis)`}</button>`;
+}
+
+async function matPriceFillRun(allRaw = false) {
   if (matPriceBusy) return;
-  const list = matPriceMissing();
+  const list = matPriceMissing(allRaw);
   if (!list.length) { if (typeof showToast === 'function') showToast('Es fehlen keine Preise.'); return; }
   matPriceBusy = true;
-  if (typeof showToast === 'function') showToast(`Preise für ${list.length} Zutat${list.length === 1 ? '' : 'en'} werden gesucht …`);
+  if (typeof showToast === 'function') {
+    const label = allRaw
+      ? (list.length === 1 ? '1 Artikel' : `${list.length} Artikel`)
+      : (list.length === 1 ? '1 Zutat' : `${list.length} Zutaten`);
+    showToast(`Preise für ${label} werden gesucht …`);
+  }
   if (typeof render === 'function') render();
   const found = new Map(); // materialId → { per100, src }
   let noKey = false, failed = '';
@@ -42,15 +55,19 @@ async function matPriceFillRun() {
       if (!m.barcode || typeof invOpenPricesPer100 !== 'function') continue;
       try { const r = await invOpenPricesPer100(m.barcode, 0); if (r && r.per100 > 0) found.set(m.id, r); } catch (e) { /* offline o. ä.: weiter mit der Schätzung */ }
     }
-    // 2. Typischer Preis per KI, eine gemeinsame Anfrage für den Rest
+    // 2. Typischer Preis per KI (bei vielen Artikeln in 35er-Paketen, damit Output-Limits nicht greifen)
     const rest = list.filter(m => !found.has(m.id));
     if (rest.length && typeof invTypicalPricesBatch === 'function') {
       if (!(localStorage.getItem(typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key') || '').trim()) noKey = true;
       else {
-        try {
-          const est = await invTypicalPricesBatch(rest.map(m => m.name));
-          rest.forEach(m => { const kg = Number(est[m.name]); if (kg > 0 && kg < 500) found.set(m.id, { per100: kg / 10, src: 'Typischer Preis je kg (KI-Schätzung)' }); });
-        } catch (e) { failed = e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen'; }
+        const CHUNK = 35;
+        for (let i = 0; i < rest.length; i += CHUNK) {
+          const slice = rest.slice(i, i + CHUNK);
+          try {
+            const est = await invTypicalPricesBatch(slice.map(m => m.name));
+            slice.forEach(m => { const kg = Number(est[m.name]); if (kg > 0 && kg < 500) found.set(m.id, { per100: kg / 10, src: 'Typischer Preis je kg (KI-Schätzung)' }); });
+          } catch (e) { failed = e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen'; break; }
+        }
       }
     }
     const nowIso = new Date().toISOString();
