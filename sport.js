@@ -2662,11 +2662,16 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
     candidates.set(key, cur);
   };
 
-  if (mode === 'day') {
-    const activeDate = /^\d{4}-\d{2}-\d{2}$/.test(sportPlacesDate)
+  if (mode === 'day' || mode === 'month') {
+    const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
       ? sportPlacesDate
       : visitDates[visitDates.length - 1];
-    (map[activeDate] || []).forEach(collectVisit);
+    if (mode === 'day') {
+      (map[activeDate] || []).forEach(collectVisit);
+    } else {
+      const activeMonth = activeDate.slice(0, 7);
+      visitDates.filter(d => d.startsWith(activeMonth)).forEach(d => (map[d] || []).forEach(collectVisit));
+    }
   } else {
     visitDates.forEach(d => (map[d] || []).forEach(collectVisit));
   }
@@ -2674,14 +2679,14 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
   let queue = Array.from(candidates.values());
   if (mode === 'top') {
     queue = queue.sort((a, b) => b.count - a.count).slice(0, 25);
-  } else if (mode === 'all') {
+  } else if (mode === 'all' || mode === 'month') {
     queue = queue.sort((a, b) => b.count - a.count);
   }
 
   if (!queue.length) {
     sportPlacesSyncNotice = mode === 'day'
       ? 'Alle Orte an diesem Tag sind bereits benannt.'
-      : 'Alle Orte sind bereits benannt.';
+      : (mode === 'month' ? 'Alle Orte in diesem Monat sind bereits benannt.' : 'Alle Orte sind bereits benannt.');
     render();
     return;
   }
@@ -2896,6 +2901,8 @@ function renderSportPlacesPanel(visitDates) {
         ` : `
           <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
             class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Tag erkennen</button>
+          <button type="button" onclick="resolveTimelinePlacesBatch('month')" title="Unbenannte Orte des gewählten Monats per OpenStreetMap erkennen"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Monat erkennen</button>
           <button type="button" onclick="resolveTimelinePlacesBatch('top')" title="Die 25 häufigsten unbenannten Orte per OpenStreetMap erkennen"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Top 25</button>
           <button type="button" onclick="resolveTimelinePlacesBatch('all')" title="Alle unbenannten Orte nacheinander erkennen (speichert laufend zwischen, jederzeit fortsetzbar)"
