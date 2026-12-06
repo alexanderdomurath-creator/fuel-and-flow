@@ -2401,8 +2401,8 @@ function invHook(log, items) {
     invBookConsumption(log.entries[log.entries.length - 1], items);
   }
 }
-function invRecipeItems(rec, mult) {
-  return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult) : [];
+function invRecipeItems(rec, mult, selectedOptions = null) {
+  return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult, selectedOptions) : [];
 }
 
 function saveState() {
@@ -3771,8 +3771,66 @@ async function searchFoodsLive(query, signal = null) {
 }
 
 // ---------- HELPERS ----------
-function calcRecipeTotals(recipe) {
-  return (recipe.items || []).reduce((acc, it) => {
+function recipeHasSlots(recipe) {
+  return !!(recipe && Array.isArray(recipe.items) && recipe.items.some(it => it && it.type === 'slot'));
+}
+
+function getRecipeDefaultOptions(recipe) {
+  const sel = {};
+  if (!recipe || !Array.isArray(recipe.items)) return sel;
+  recipe.items.forEach((it, idx) => {
+    if (!it || it.type !== 'slot') return;
+    const opts = Array.isArray(it.options) ? it.options : [];
+    const def = opts.find(o => o && o.id === it.defaultOptionId) || opts[0];
+    const slotKey = it.id || ('slot_' + idx);
+    if (def && def.id) sel[slotKey] = def.id;
+  });
+  return sel;
+}
+
+function resolveRecipeItems(recipe, selectedOptions = null) {
+  if (!recipe || !Array.isArray(recipe.items)) return [];
+  const sel = selectedOptions && typeof selectedOptions === 'object' ? selectedOptions : {};
+  const out = [];
+  recipe.items.forEach((it, idx) => {
+    if (!it) return;
+    if (it.type === 'slot') {
+      const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
+      if (!opts.length) return;
+      const slotKey = it.id || ('slot_' + idx);
+      const chosenId = sel[slotKey] || it.defaultOptionId;
+      const opt = opts.find(o => o.id === chosenId) || opts.find(o => o.id === it.defaultOptionId) || opts[0];
+      if (!opt) return;
+      const grams = Number(opt.grams ?? opt.amount) || 0;
+      out.push({
+        id: opt.id,
+        name: opt.name,
+        grams,
+        unit: opt.unit || 'g',
+        kcal100: Number(opt.kcal100) || 0,
+        p100: Number(opt.p100) || 0,
+        c100: Number(opt.c100) || 0,
+        f100: Number(opt.f100) || 0,
+        ...(opt.materialId ? { materialId: opt.materialId } : {}),
+        _slotId: slotKey,
+        _slotName: it.slotName || 'Variante',
+        _optionId: opt.id
+      });
+      return;
+    }
+    const grams = Number(it.grams ?? it.amount) || 0;
+    out.push({
+      ...it,
+      type: it.type || 'fixed',
+      grams,
+      unit: it.unit || 'g'
+    });
+  });
+  return out;
+}
+
+function calcRecipeTotals(recipe, selectedOptions = null) {
+  return resolveRecipeItems(recipe, selectedOptions).reduce((acc, it) => {
     const factor = (Number(it.grams) || 0) / 100;
     acc.grams += Number(it.grams) || 0;
     acc.kcal += (it.kcal100 || 0) * factor;
@@ -4333,7 +4391,18 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
   if (!confirmPastDayEdit()) return;
-  const tot = calcRecipeTotals(rec);
+  const hasSlots = recipeHasSlots(rec);
+  const selectedOptions = (opts && opts.selectedOptions)
+    || (hasSlots ? getRecipeDetailSelectedOptions(rec) : null);
+  const tot = calcRecipeTotals(rec, selectedOptions);
+  const resolved = hasSlots ? resolveRecipeItems(rec, selectedOptions) : [];
+  const variantNames = hasSlots
+    ? resolved.filter(it => it._slotId).map(it => it.name).filter(Boolean)
+    : [];
+  const suffixParts = [];
+  if (variantNames.length) suffixParts.push(variantNames.join(', '));
+  if (multiplier !== 1) suffixParts.push(`${multiplier}x`);
+  const entryName = suffixParts.length ? `${rec.name} (${suffixParts.join(' · ')})` : rec.name;
   const logDate = state.selectedDate;
   const log = ensureDayLog(logDate);
   const prevCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(rec) : (Number(rec.eatenCount) || 0);
@@ -4341,13 +4410,13 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   log.entries.push({
     id: newEntryId,
     recipeId: rec.id,
-    name: multiplier === 1 ? rec.name : `${rec.name} (${multiplier}x)`,
+    name: entryName,
     kcal: Math.round(tot.kcal * multiplier),
     p: Math.round(tot.p * multiplier * 10) / 10,
     c: Math.round(tot.c * multiplier * 10) / 10,
     f: Math.round(tot.f * multiplier * 10) / 10
   });
-  invHook(log, invRecipeItems(rec, multiplier));
+  invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
   rec.eatenCount = prevCount + 1;
   saveState();
   closeModal();
@@ -4355,10 +4424,10 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   if (opts && opts.undo && typeof showUndoToast === 'function') {
     // 1-Klick-Quick-Logging (Favoriten): Toast mit „Rückgängig“ (storniert auch den Lagerabgang)
     const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    showUndoToast(`✓ „${rec.name}“ geloggt${multiplier === 1 ? '' : ` (${String(multiplier).replace('.', ',')}×)`}`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
+    showUndoToast(`✓ „${entryName}“ geloggt`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
     return;
   }
-  showToast(`✓ „${rec.name}“ auf der Startseite hinzugefügt (${rec.eatenCount}× gegessen)`);
+  showToast(`✓ „${entryName}“ auf der Startseite hinzugefügt (${rec.eatenCount}× gegessen)`);
 }
 
 function deleteDayEntry(entryId) {
@@ -8359,6 +8428,22 @@ function renderRecipeStarsHtml(rating, clickFnExpr) {
 let viewingRecipeId = null;
 let recipeDetailHistoryPushed = false;
 let recipeDetailScale = 1;
+let recipeDetailSlotSelection = {};
+
+function getRecipeDetailSelectedOptions(rec) {
+  if (!rec || !rec.id) return {};
+  return {
+    ...getRecipeDefaultOptions(rec),
+    ...(recipeDetailSlotSelection[rec.id] || {})
+  };
+}
+
+function setRecipeDetailSlotOption(recipeId, slotKey, optionId) {
+  if (!recipeId || !slotKey || !optionId) return;
+  if (!recipeDetailSlotSelection[recipeId]) recipeDetailSlotSelection[recipeId] = {};
+  recipeDetailSlotSelection[recipeId][slotKey] = optionId;
+  render();
+}
 
 function formatRecipeScaleLabel(mult) {
   const n = Math.max(0.25, Math.round((Number(mult) || 1) * 100) / 100);
@@ -8463,11 +8548,12 @@ function handleAppPopState(event) {
   }
 }
 
-function addSingleRecipeToShoppingList(recipeId, scale = 1) {
+function addSingleRecipeToShoppingList(recipeId, scale = 1, selectedOptions = null) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
   const mult = Math.max(0.25, Number(scale) || 1);
-  const items = (rec.items || []).map(it => ({
+  const resolved = resolveRecipeItems(rec, selectedOptions || getRecipeDetailSelectedOptions(rec));
+  const items = resolved.map(it => ({
     name: it.name,
     grams: Math.max(1, Math.round((Number(it.grams) || 100) * mult))
   }));
@@ -8488,7 +8574,7 @@ function addRecipeToTodayPlanFromDetail(recipeId, scale = 1) {
     showToast(`📅 „${rec.name}“ für heute eingeplant`);
     return;
   }
-  const tot = calcRecipeTotals(rec);
+  const tot = calcRecipeTotals(rec, getRecipeDetailSelectedOptions(rec));
   const mp = ensureMealPlan();
   const dateStr = getTodayStr();
   if (!Array.isArray(mp.days[dateStr])) mp.days[dateStr] = [];
@@ -8732,7 +8818,10 @@ function renderFioriAnchorBar(barId, sections) {
 }
 
 function renderRecipeDetailPage(rec) {
-  const baseTot = calcRecipeTotals(rec);
+  const selectedOptions = getRecipeDetailSelectedOptions(rec);
+  const resolvedItems = resolveRecipeItems(rec, selectedOptions);
+  const slotItems = (rec.items || []).map((it, idx) => ({ it, idx })).filter(x => x.it && x.it.type === 'slot');
+  const baseTot = calcRecipeTotals(rec, selectedOptions);
   const scale = Math.max(0.25, Number(recipeDetailScale) || 1);
   const scaleLabel = formatRecipeScaleLabel(scale);
   const tot = {
@@ -8751,7 +8840,7 @@ function renderRecipeDetailPage(rec) {
   const sections = [
     { id: 'rec-sec-overview', label: 'Übersicht' },
     { id: 'rec-sec-photos', label: `Fotos${photos.length ? ` (${photos.length})` : ''}` },
-    { id: 'rec-sec-ingredients', label: `Zutaten (${(rec.items || []).length})` },
+    { id: 'rec-sec-ingredients', label: `Zutaten (${resolvedItems.length})` },
     ...(hasSteps ? [{ id: 'rec-sec-steps', label: 'Zubereitung' }] : []),
     { id: 'rec-sec-links', label: 'Links' }
   ];
@@ -8845,6 +8934,44 @@ function renderRecipeDetailPage(rec) {
             `).join('')}
           </div>
         </div>
+
+        <!-- Varianten-Slots (falls vorhanden) -->
+        ${slotItems.length > 0 ? `
+          <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
+            <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
+              <span>🎛️</span><span>Variante wählen</span>
+            </div>
+            ${slotItems.map(({ it, idx }) => {
+              const slotKey = it.id || ('slot_' + idx);
+              const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
+              const activeId = selectedOptions[slotKey] || it.defaultOptionId || (opts[0] && opts[0].id);
+              const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+              return `
+                <div class="space-y-1.5">
+                  <div class="text-[11px] text-zinc-400 font-medium">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
+                  <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
+                    ${opts.map(opt => {
+                      const isSel = opt.id === activeId;
+                      const g = Math.max(1, Math.round((Number(opt.grams ?? opt.amount) || 0) * scale));
+                      return `
+                        <button type="button" role="radio" aria-checked="${isSel ? 'true' : 'false'}"
+                          onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
+                          class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
+                            isSel
+                              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 font-semibold'
+                              : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                          }">
+                          <span>${escapeHtmlAttr(opt.name)}</span>
+                          <span class="text-[10px] ${isSel ? 'text-emerald-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
 
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
@@ -8953,13 +9080,13 @@ function renderRecipeDetailPage(rec) {
       <!-- Section 3: Zutaten -->
       <section id="rec-sec-ingredients" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-white">Zutaten (${(rec.items || []).length})</h3>
+          <h3 class="text-sm font-semibold text-white">Zutaten (${resolvedItems.length})</h3>
           <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">
             Mengen anpassen
           </button>
         </div>
         <div class="space-y-1.5">
-          ${(rec.items || []).map(it => {
+          ${resolvedItems.map(it => {
             const baseG = Math.max(0, Number(it.grams) || 0);
             const g = Math.max(1, Math.round(baseG * scale));
             const kcal = Math.round((Number(it.kcal100) || 0) * g / 100);
@@ -8968,10 +9095,13 @@ function renderRecipeDetailPage(rec) {
             return `
               <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/90 transition' : ''}">
                 <div class="min-w-0 flex-1">
-                  <div class="font-medium text-zinc-100 truncate">${escapeHtmlAttr(it.name)}</div>
+                  <div class="font-medium text-zinc-100 truncate flex items-center gap-1.5">
+                    <span class="truncate">${escapeHtmlAttr(it.name)}</span>
+                    ${it._slotName ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">${escapeHtmlAttr(it._slotName)}</span>` : ''}
+                  </div>
                   <div class="text-[10px] text-zinc-400">${kcal} kcal · P ${p}g${scale !== 1 ? ` · Basis ${baseG}g` : ''}</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${g}g</span>
+                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${g}${escapeHtmlAttr(it.unit || 'g')}</span>
                 ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
               </div>
             `;
@@ -9668,7 +9798,7 @@ function renderRecipesTab() {
       <div class="bg-card border border-border rounded-3xl p-4 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-semibold text-white">Rezept-Baukasten</h2>
-          <button onclick="editingRecipe=null; render();" class="text-xs text-zinc-400 hover:text-white">Abbrechen</button>
+          <button onclick="editingRecipe=null; builderSlotTargetIdx=null; render();" class="text-xs text-zinc-400 hover:text-white">Abbrechen</button>
         </div>
 
         ${editingRecipe._isNew && (state.recipes || []).length > 0 ? `
@@ -9742,6 +9872,44 @@ function renderRecipesTab() {
           </div>
         </div>
 
+        <!-- Varianten-Slots (falls vorhanden) -->
+        ${slotItems.length > 0 ? `
+          <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
+            <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
+              <span>🎛️</span><span>Variante wählen</span>
+            </div>
+            ${slotItems.map(({ it, idx }) => {
+              const slotKey = it.id || ('slot_' + idx);
+              const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
+              const activeId = selectedOptions[slotKey] || it.defaultOptionId || (opts[0] && opts[0].id);
+              const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+              return `
+                <div class="space-y-1.5">
+                  <div class="text-[11px] text-zinc-400 font-medium">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
+                  <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
+                    ${opts.map(opt => {
+                      const isSel = opt.id === activeId;
+                      const g = Math.max(1, Math.round((Number(opt.grams ?? opt.amount) || 0) * scale));
+                      return `
+                        <button type="button" role="radio" aria-checked="${isSel ? 'true' : 'false'}"
+                          onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
+                          class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
+                            isSel
+                              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 font-semibold'
+                              : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                          }">
+                          <span>${escapeHtmlAttr(opt.name)}</span>
+                          <span class="text-[10px] ${isSel ? 'text-emerald-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
+                        </button>
+                      `;
+                    }).join('')}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : ''}
+
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
@@ -9780,6 +9948,85 @@ function renderRecipesTab() {
         <div class="space-y-2.5">
           <div class="text-xs font-semibold text-zinc-300">Zutaten (${editingRecipe.items.length})</div>
           ${editingRecipe.items.map((it, idx) => {
+            if (it && it.type === 'slot') {
+              const opts = Array.isArray(it.options) ? it.options : [];
+              const isTarget = builderSlotTargetIdx === idx;
+              return `
+              <div class="bg-zinc-900 border ${isTarget ? 'border-emerald-500/70 ring-1 ring-emerald-500/30' : 'border-emerald-500/30'} rounded-2xl p-3 space-y-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300 shrink-0">🎛️ Slot</span>
+                    <input type="text" value="${escapeHtmlAttr(it.slotName || '')}" placeholder="Slot-Name (z. B. Hülsenfrucht)"
+                      oninput="updateRecipeSlotName(${idx}, this.value)"
+                      class="min-w-0 flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 text-xs font-semibold text-white focus:outline-none" />
+                  </div>
+                  <button type="button" onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Slot entfernen">
+                    ${uiIcon('trash')}
+                  </button>
+                </div>
+                <div class="space-y-2">
+                  ${opts.length === 0 ? `
+                    <div class="text-[11px] text-zinc-500 bg-zinc-950/60 border border-dashed border-zinc-700 rounded-xl px-3 py-2">
+                      Noch keine Optionen. Klicke unten auf „+ Option suchen“, um Zutaten hinzuzufügen.
+                    </div>
+                  ` : opts.map((opt, optIdx) => {
+                    const g = Number(opt.grams ?? opt.amount) || 0;
+                    const step = g <= 25 ? 5 : 10;
+                    const isDef = opt.id === it.defaultOptionId || (!it.defaultOptionId && optIdx === 0);
+                    const qOpt = String(opt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    return `
+                      <div class="bg-zinc-950/80 border ${isDef ? 'border-emerald-500/40' : 'border-zinc-800'} rounded-xl p-2.5 space-y-2">
+                        <div class="flex items-start justify-between gap-2">
+                          <div class="min-w-0 flex-1">
+                            <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(opt.name)}</div>
+                            <div class="text-[10px] text-zinc-400 mt-0.5">${Math.round((opt.kcal100 || 0) * g / 100)} kcal · P ${Math.round((opt.p100 || 0) * g / 100)}g · C ${Math.round((opt.c100 || 0) * g / 100)}g · F ${Math.round((opt.f100 || 0) * g / 100)}g</div>
+                          </div>
+                          <div class="flex items-center gap-1 shrink-0">
+                            <button type="button" onclick="setRecipeSlotDefaultOption(${idx}, '${qOpt}')"
+                              class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
+                                isDef
+                                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
+                              }">
+                              ${isDef ? '✓ Standard' : 'Als Standard'}
+                            </button>
+                            <button type="button" onclick="removeRecipeSlotOption(${idx}, ${optIdx})" class="w-7 h-7 flex items-center justify-center rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Option entfernen">
+                              ${uiIcon('trash', 'w-3.5 h-3.5')}
+                            </button>
+                          </div>
+                        </div>
+                        <div class="flex items-center gap-1.5">
+                          <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, Math.max(1, ${g - step}))"
+                            class="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300">−${step}</button>
+                          <div class="flex-1 flex items-center gap-1 bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-lg px-2.5 py-1">
+                            <input id="rec-slot-opt-grams-${idx}-${optIdx}" type="number" inputmode="decimal" value="${g}" min="1"
+                              onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeSlotOptionGrams(${idx}, ${optIdx});}"
+                              class="w-full bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
+                            <span class="text-[11px] font-medium text-zinc-400 shrink-0">${escapeHtmlAttr(opt.unit || 'g')}</span>
+                          </div>
+                          <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, ${g + step})"
+                            class="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300">+${step}</button>
+                          <button type="button" onclick="confirmRecipeSlotOptionGrams(${idx}, ${optIdx})" title="Menge übernehmen"
+                            class="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-bold shrink-0 transition">✓</button>
+                        </div>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="flex items-center justify-between gap-2 pt-0.5">
+                  <button type="button" onclick="setBuilderSlotTarget(${isTarget ? 'null' : idx})"
+                    class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                      isTarget
+                        ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
+                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+                    }">
+                    ${isTarget ? '✓ Suche aktiv für diesen Slot' : '+ Option suchen'}
+                  </button>
+                  ${opts.length === 1 ? '<span class="text-[10px] text-amber-300">Tipp: 2+ Optionen hinzufügen</span>' : ''}
+                </div>
+              </div>
+              `;
+            }
             const step = Number(it.grams) <= 25 ? 5 : 10;
             return `
             <div class="bg-zinc-900 border border-border rounded-2xl p-3 space-y-2">
@@ -9788,9 +10035,15 @@ function renderRecipesTab() {
                   <div class="text-xs font-semibold text-white leading-snug">${escapeHtmlAttr(it.name)}</div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${Math.round(it.kcal100 * it.grams / 100)} kcal · P ${Math.round(it.p100 * it.grams / 100)}g · C ${Math.round(it.c100 * it.grams / 100)}g · F ${Math.round(it.f100 * it.grams / 100)}g</div>
                 </div>
-                <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
-                  ${uiIcon('trash')}
-                </button>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
+                    class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-emerald-300 transition">
+                    🎛️ Slot
+                  </button>
+                  <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
+                    ${uiIcon('trash')}
+                  </button>
+                </div>
               </div>
               <div class="flex items-center gap-1.5">
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, Math.max(1, ${(Number(it.grams) || 0) - step}))"
@@ -9814,7 +10067,11 @@ function renderRecipesTab() {
         <div class="pt-2 border-t border-border space-y-2.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="text-xs font-semibold text-zinc-300">Zutat hinzufügen</div>
-            <div class="flex items-center gap-1.5">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="addEmptyRecipeSlot()"
+                class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                <span>🎛️</span><span>+ Varianten-Slot</span>
+              </button>
               <button type="button" onclick="openVoiceRecipeModal(true)"
                 class="px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold flex items-center gap-1.5 transition">
                 ${uiIcon('mic')}<span>Einsprechen</span>
@@ -9825,6 +10082,12 @@ function renderRecipesTab() {
               </button>
             </div>
           </div>
+          ${builderSlotTargetIdx !== null && editingRecipe.items[builderSlotTargetIdx]?.type === 'slot' ? `
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+              <span>🎯 Nächster Treffer wird als Option zu <strong>${escapeHtmlAttr(editingRecipe.items[builderSlotTargetIdx].slotName || 'Variante')}</strong> hinzugefügt</span>
+              <button type="button" onclick="setBuilderSlotTarget(null)" class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white shrink-0">Beenden</button>
+            </div>
+          ` : ''}
           <div class="relative flex items-center min-w-0">
             <span class="pointer-events-none absolute left-3.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-4 h-4')}</span>
             <input id="builder-search-input" type="search" name="ff_ingredient_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Zutat eintippen (z. B. rote Zwiebeln, Olivenöl, Tofu…)"
@@ -13544,8 +13807,9 @@ function cleanIngredientTitleWord(raw) {
 
 function suggestRecipeNames(items) {
   if (!Array.isArray(items) || items.length === 0) return [];
+  const flatItems = resolveRecipeItems({ items });
   const minorRx = /\b(öl|olivenöl|rapsöl|kokosöl|oil|aceite|salz|pfeffer|gewürz|zimt|knoblauch|ajo|wasser|zucker|honig|süßstoff|essig|sojasauce|senf|backpulver)\b/i;
-  const cleaned = items
+  const cleaned = flatItems
     .map(it => ({
       label: cleanIngredientTitleWord(it.name),
       grams: Number(it.grams) || 0,
@@ -13685,15 +13949,106 @@ function applyRecipeTemplate(tplId) {
   showToast(`📋 Vorlage „${found.name}“ übernommen`);
 }
 
+let builderSlotTargetIdx = null;
+
 function editRecipeById(id) {
   const found = state.recipes.find(r => r.id === id);
   if (!found) return;
+  builderSlotTargetIdx = null;
   editingRecipe = JSON.parse(JSON.stringify(found));
   if (viewingRecipeId && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
     try {
       window.history.pushState({ ffView: 'recipeEdit', recipeId: found.id }, '', window.location ? window.location.href : undefined);
     } catch (e) {}
   }
+  render();
+}
+
+function setBuilderSlotTarget(idx) {
+  builderSlotTargetIdx = (idx === null || idx === undefined) ? null : Number(idx);
+  render();
+  if (builderSlotTargetIdx !== null) {
+    setTimeout(() => document.getElementById('builder-search-input')?.focus(), 20);
+  }
+}
+
+function addEmptyRecipeSlot() {
+  if (!editingRecipe) return;
+  if (!Array.isArray(editingRecipe.items)) editingRecipe.items = [];
+  const slotId = 'slot_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  editingRecipe.items.push({
+    id: slotId,
+    type: 'slot',
+    slotName: 'Variante',
+    defaultOptionId: '',
+    options: []
+  });
+  builderSlotTargetIdx = editingRecipe.items.length - 1;
+  render();
+  setTimeout(() => document.getElementById('builder-search-input')?.focus(), 20);
+}
+
+function convertRecipeItemToSlot(idx) {
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const it = editingRecipe.items[idx];
+  if (it.type === 'slot') return;
+  const optId = 'opt_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  editingRecipe.items[idx] = {
+    id: it.id || ('slot_' + Date.now()),
+    type: 'slot',
+    slotName: 'Variante',
+    defaultOptionId: optId,
+    options: [{
+      id: optId,
+      name: it.name,
+      grams: Number(it.grams ?? it.amount) || 100,
+      unit: it.unit || 'g',
+      kcal100: Number(it.kcal100) || 0,
+      p100: Number(it.p100) || 0,
+      c100: Number(it.c100) || 0,
+      f100: Number(it.f100) || 0,
+      ...(it.materialId ? { materialId: it.materialId } : {})
+    }]
+  };
+  builderSlotTargetIdx = idx;
+  render();
+  setTimeout(() => document.getElementById('builder-search-input')?.focus(), 20);
+}
+
+function updateRecipeSlotName(idx, val) {
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  editingRecipe.items[idx].slotName = String(val || '');
+}
+
+function setRecipeSlotDefaultOption(idx, optId) {
+  const slot = editingRecipe && editingRecipe.items[idx];
+  if (!slot || slot.type !== 'slot') return;
+  slot.defaultOptionId = optId;
+  render();
+}
+
+function updateRecipeSlotOptionGrams(idx, optIdx, val) {
+  const slot = editingRecipe && editingRecipe.items[idx];
+  if (!slot || !Array.isArray(slot.options) || !slot.options[optIdx]) return;
+  slot.options[optIdx].grams = Math.max(1, Number(val) || 100);
+  render();
+}
+
+function confirmRecipeSlotOptionGrams(idx, optIdx) {
+  const inp = document.getElementById(`rec-slot-opt-grams-${idx}-${optIdx}`);
+  if (!inp) return;
+  updateRecipeSlotOptionGrams(idx, optIdx, inp.value);
+  showToast('✓ Menge übernommen');
+}
+
+function removeRecipeSlotOption(idx, optIdx) {
+  const slot = editingRecipe && editingRecipe.items[idx];
+  if (!slot || !Array.isArray(slot.options)) return;
+  const removed = slot.options.splice(optIdx, 1)[0];
+  if (removed && slot.defaultOptionId === removed.id) {
+    slot.defaultOptionId = slot.options[0] ? slot.options[0].id : '';
+  }
+  maybeAutoUpdateRecipeName();
   render();
 }
 
@@ -13713,6 +14068,8 @@ function confirmRecipeItemGrams(idx) {
 function removeRecipeItem(idx) {
   if (!editingRecipe) return;
   editingRecipe.items.splice(idx, 1);
+  if (builderSlotTargetIdx === idx) builderSlotTargetIdx = null;
+  else if (builderSlotTargetIdx !== null && builderSlotTargetIdx > idx) builderSlotTargetIdx--;
   maybeAutoUpdateRecipeName();
   render();
 }
@@ -13783,8 +14140,29 @@ function addCachedFoodToRecipe(idx) {
   const food = searchResultsCache[idx];
   if (!food || !editingRecipe) return;
   const grams = food.defaultGrams || suggestDefaultGrams(food.name);
+  if (builderSlotTargetIdx !== null && editingRecipe.items[builderSlotTargetIdx] && editingRecipe.items[builderSlotTargetIdx].type === 'slot') {
+    const slot = editingRecipe.items[builderSlotTargetIdx];
+    if (!Array.isArray(slot.options)) slot.options = [];
+    const optId = 'opt_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    slot.options.push({
+      id: optId,
+      name: food.name,
+      grams,
+      unit: 'g',
+      kcal100: food.kcal100,
+      p100: food.p100,
+      c100: food.c100,
+      f100: food.f100
+    });
+    if (!slot.defaultOptionId) slot.defaultOptionId = optId;
+    maybeAutoUpdateRecipeName();
+    render();
+    showToast(`✓ „${food.name}“ zu Slot „${slot.slotName || 'Variante'}“ hinzugefügt`);
+    return;
+  }
   editingRecipe.items.push({
     id: 'it_' + Date.now(),
+    type: 'fixed',
     name: food.name,
     grams,
     kcal100: food.kcal100,
@@ -13810,6 +14188,17 @@ function saveEditedRecipe(asCopy) {
     document.getElementById('builder-search-input')?.focus();
     return;
   }
+  const emptySlot = editingRecipe.items.find(it => it && it.type === 'slot' && (!Array.isArray(it.options) || it.options.length === 0));
+  if (emptySlot) {
+    const errBox = document.getElementById('rec-validation-error');
+    if (errBox) {
+      errBox.textContent = `⚠️ Der Varianten-Slot „${emptySlot.slotName || 'Variante'}“ hat noch keine Optionen.`;
+      errBox.classList.remove('hidden');
+    }
+    showToast('⚠️ Varianten-Slot ohne Optionen');
+    return;
+  }
+  builderSlotTargetIdx = null;
   const cleanRec = { ...editingRecipe };
   delete cleanRec._autoNamed;
   delete cleanRec._isNew;

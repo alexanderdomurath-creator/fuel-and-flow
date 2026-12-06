@@ -888,13 +888,19 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   }
 }
 
-function invItemsForRecipe(rec, mult) {
+function invItemsForRecipe(rec, mult, selectedOptions = null) {
   const m = Number(mult) || 1;
-  // Stückliste (mehrstufig bis RAW aufgelöst); ohne Stückliste wie bisher aus den Rezeptzutaten
-  const recItem = typeof matRecipeItem === 'function' ? matRecipeItem(rec, m) : null;
-  if (recItem) return [recItem]; // wird in invBookConsumption aufgelöst (Vorrat oder Stückliste)
-  return ((rec && rec.items) || []).map(it => ({
-    name: it.name, grams: (Number(it.grams) || 0) * m,
+  const hasSlots = typeof recipeHasSlots === 'function' && recipeHasSlots(rec);
+  // Stückliste (mehrstufig bis RAW aufgelöst); bei Slot-Rezepten direkt die gewählten Optionen auflösen
+  if (!hasSlots && !selectedOptions) {
+    const recItem = typeof matRecipeItem === 'function' ? matRecipeItem(rec, m) : null;
+    if (recItem) return [recItem]; // wird in invBookConsumption aufgelöst (Vorrat oder Stückliste)
+  }
+  const items = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec, selectedOptions) : ((rec && rec.items) || []);
+  return items.map(it => ({
+    name: it.name,
+    grams: (Number(it.grams) || 0) * m,
+    ...(it.materialId ? { materialId: it.materialId } : {}),
     ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
   }));
 }

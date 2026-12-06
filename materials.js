@@ -527,7 +527,8 @@ function matSyncRecipes() {
 
     const used = new Set();
     const expected = [];
-    (rec.items || []).forEach((it, idx) => {
+    const resolved = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec) : (rec.items || []);
+    resolved.forEach((it, idx) => {
       if (!it || !it.name || !(Number(it.grams) > 0)) return;
       const comp = resolveOrCreateMaterial({ name: it.name, per100: Number(it.kcal100) > 0 ? it : null });
       if (!comp) return;
