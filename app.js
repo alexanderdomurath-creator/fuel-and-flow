@@ -17095,23 +17095,32 @@ async function syncTimelineVisitsFromCloud(force = false) {
   } catch (e) {}
   const base = cfg.url.replace(/\/$/, '');
   try {
-    const res = await fetchSyncWithTimeout(
-      `${base}/rest/v1/timeline_visits?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=date,visits&order=date.asc`,
-      { method: 'GET', headers: buildSyncHeaders(cfg) },
-      15000
-    );
-    if (!res.ok) {
-      if (res.status === 404) { try { localStorage.setItem('ff_timeline_visits_missing', '1'); } catch (e) {} }
-      return { ok: false, status: res.status };
+    const pageSize = 1000;
+    let offset = 0;
+    const allRows = [];
+    while (offset <= 20000) {
+      const res = await fetchSyncWithTimeout(
+        `${base}/rest/v1/timeline_visits?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=date,visits&order=date.desc&limit=${pageSize}&offset=${offset}`,
+        { method: 'GET', headers: buildSyncHeaders(cfg) },
+        15000
+      );
+      if (!res.ok) {
+        if (res.status === 404) { try { localStorage.setItem('ff_timeline_visits_missing', '1'); } catch (e) {} }
+        return { ok: false, status: res.status };
+      }
+      const batch = await res.json();
+      if (!Array.isArray(batch) || !batch.length) break;
+      allRows.push(...batch);
+      if (batch.length < pageSize) break;
+      offset += pageSize;
     }
     try { localStorage.removeItem('ff_timeline_visits_missing'); } catch (e) {}
-    const rows = await res.json();
-    if (!Array.isArray(rows) || !rows.length) return { ok: true, count: 0 };
+    if (!allRows.length) return { ok: true, count: 0 };
     if (!state.timelineVisits || typeof state.timelineVisits !== 'object' || Array.isArray(state.timelineVisits)) {
       state.timelineVisits = {};
     }
     let changed = false;
-    rows.forEach(r => {
+    allRows.forEach(r => {
       if (!r || !r.date || !Array.isArray(r.visits) || !r.visits.length) return;
       const prev = Array.isArray(state.timelineVisits[r.date]) ? state.timelineVisits[r.date] : [];
       if (prev.length === 0) {
@@ -17123,7 +17132,7 @@ async function syncTimelineVisitsFromCloud(force = false) {
       try { persistStateLocal(); } catch (e) {}
       if (typeof render === 'function') render();
     }
-    return { ok: true, count: rows.length, changed };
+    return { ok: true, count: allRows.length, changed };
   } catch (e) {
     return { ok: false, message: e?.message || String(e) };
   }

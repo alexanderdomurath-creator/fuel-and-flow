@@ -3162,6 +3162,7 @@ function computeMobilityTimelineInsights(allEntries, visitMap, range) {
   return {
     kmDays: filteredEntries.length,
     visitDays: filteredVisitDates.length,
+    totalVisitDaysAll: allVisitDates.length,
     totalKmRange,
     weekdayStats,
     bestWeekday,
@@ -3230,12 +3231,14 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Einzigartige Orte</div>
           <div class="text-base font-bold text-white mt-0.5">${ins.uniquePlacesCount.toLocaleString('de-DE')}</div>
-          <div class="text-[10px] text-zinc-500">${ins.newPlacesInRange > 0 ? `${ins.newPlacesInRange} neu entdeckt` : `${ins.visitDays} Tage`}</div>
+          <div class="text-[10px] text-zinc-500">${ins.visitDays === 0 && ins.totalVisitDaysAll > 0
+            ? `<button type="button" onclick="setSportMobilityRange('all')" class="text-emerald-300 hover:underline">Gesamt: ${ins.totalVisitDaysAll} Tage →</button>`
+            : (ins.newPlacesInRange > 0 ? `${ins.newPlacesInRange} neu entdeckt` : `${ins.visitDays} Tage`)}</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Aktionsradius</div>
           <div class="text-base font-bold text-sky-300 mt-0.5">${ins.maxDistKm > 0 ? `${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km` : '—'}</div>
-          <div class="text-[10px] text-zinc-500 truncate" title="${sportEsc(ins.maxDistPlace || '')}">${ins.avgAwayDistKm !== null ? `Ø ${fmtKm1(ins.avgAwayDistKm)} km` : 'Zuhause-Ort nötig'}</div>
+          <div class="text-[10px] text-zinc-500 truncate" title="${sportEsc(ins.maxDistPlace || '')}">${ins.avgAwayDistKm !== null ? `Ø ${fmtKm1(ins.avgAwayDistKm)} km` : (ins.visitDays === 0 ? 'Keine Orte im Zeitraum' : 'Zuhause-Ort nötig')}</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Äquator-Quote</div>
