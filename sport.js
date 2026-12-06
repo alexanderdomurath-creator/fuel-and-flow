@@ -2977,12 +2977,18 @@ function renderSportPlacesPanel(visitDates) {
     });
     const topPlaces = Array.from(freqMap.values()).sort((a, b) => b.count - a.count || b.min - a.min).slice(0, 6);
 
+    const [ay, am, ad] = activeDate.split('-').map(Number);
+    const activeWeekday = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][new Date(ay, am - 1, ad).getDay()];
+
     bodyHtml = `
       <div class="flex items-center justify-between gap-2 bg-zinc-950/60 border border-border rounded-2xl p-2">
         <button type="button" onclick="stepSportPlacesDate(-1)" ${!canStepPrev ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">‹</button>
-        <input type="date" value="${activeDate}" onchange="setSportPlacesDate(this.value)"
-          class="bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
+        <div class="flex items-center justify-center gap-1.5">
+          <span class="text-xs font-semibold text-zinc-400">${activeWeekday},</span>
+          <input type="date" value="${activeDate}" onchange="setSportPlacesDate(this.value)"
+            class="bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
+        </div>
         <button type="button" onclick="stepSportPlacesDate(1)" ${!canStepNext ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">›</button>
       </div>
