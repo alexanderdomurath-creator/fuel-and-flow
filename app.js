@@ -21954,7 +21954,7 @@ setInterval(() => {
 // Nutzt den lokalen Gemini-Key (GEMINI_KEY_STORAGE). Der Chatverlauf lebt nur im Arbeitsspeicher
 // und wird weder in fuel_and_flow_v4 noch in die Cloud geschrieben.
 // =====================================================================
-const COACH_MODEL = 'gemini-3.8-flash';
+const COACH_MODEL = 'gemini-2.5-flash';
 const COACH_MAX_TURNS = 24;      // maximal gesendete Verlaufseinträge (spart Tokens)
 const COACH_MAX_TOOL_ROUNDS = 4; // Schutz gegen Endlosschleifen bei Function Calls
 let coachMessages = [];          // [{ role:'user'|'model', parts:[...] }] – nur RAM
@@ -22257,15 +22257,13 @@ async function coachCallGemini(apiKey) {
     tools: coachTools(),
     generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
   };
-  const fallbackList = (typeof GEMINI_MODELS_TO_TRY !== 'undefined' && Array.isArray(GEMINI_MODELS_TO_TRY))
-    ? GEMINI_MODELS_TO_TRY
-    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
-  const models = [...new Set([COACH_MODEL, ...fallbackList])];
+  const models = [COACH_MODEL, 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-3.8-flash']
+    .filter((m, idx, arr) => m && arr.indexOf(m) === idx);
   let lastErr = null;
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 18000);
+    const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 10000);
     try {
       const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
