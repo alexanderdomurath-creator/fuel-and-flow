@@ -2636,6 +2636,42 @@ async function resolvePlaceNameViaNominatim(lat, lng) {
   return '';
 }
 
+function getSportPlacesSearchMatches(map, visitDates, query, limit = 60) {
+  const q = String(query || '').trim().toLowerCase();
+  if (!q) return [];
+  const matches = [];
+  const deMatch = q.match(/^(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?$/);
+  const qDay = deMatch ? Number(deMatch[1]) : 0;
+  const qMonth = deMatch ? Number(deMatch[2]) : 0;
+  const isDeDayMonth = Boolean(deMatch && qDay >= 1 && qDay <= 31 && qMonth >= 1 && qMonth <= 12);
+  const qYear = deMatch && deMatch[3] ? (deMatch[3].length === 2 ? `20${deMatch[3]}` : deMatch[3]) : '';
+  const matchVisitDate = (isoDate) => {
+    if (isoDate.includes(q)) return true;
+    const [y, m, day] = isoDate.split('-');
+    if (!y || !m || !day) return false;
+    if (isDeDayMonth) {
+      if (Number(day) !== qDay || Number(m) !== qMonth) return false;
+      return !qYear || y === qYear;
+    }
+    const dePadded = `${day}.${m}.${y}`;
+    const deCompact = `${Number(day)}.${Number(m)}.${y}`;
+    return dePadded.includes(q) || deCompact.includes(q);
+  };
+  for (let i = visitDates.length - 1; i >= 0 && matches.length < limit; i--) {
+    const d = visitDates[i];
+    const dateMatched = matchVisitDate(d);
+    const list = Array.isArray(map[d]) ? map[d] : [];
+    for (let j = 0; j < list.length && matches.length < limit; j++) {
+      const v = list[j];
+      const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || '');
+      if (dateMatched || label.toLowerCase().includes(q) || String(v.placeId || '').toLowerCase().includes(q)) {
+        matches.push({ date: d, v });
+      }
+    }
+  }
+  return matches;
+}
+
 async function resolveTimelinePlacesBatch(mode = 'day') {
   if (sportPlacesResolving || typeof state === 'undefined') return;
   if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
@@ -2652,21 +2688,32 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
   const visitDates = Object.keys(map).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(map[k]) && map[k].length > 0).sort();
   if (!visitDates.length) return;
 
+  const hasSearch = Boolean(sportPlacesQuery && sportPlacesQuery.trim());
+  const effectiveMode = (mode === 'search' || (mode === 'day' && hasSearch)) ? 'search' : mode;
+
   const candidates = new Map();
+  const missingCoordsKeys = new Set();
   const collectVisit = (v) => {
-    if (!v || typeof v !== 'object' || v.lat == null || v.lng == null) return;
+    if (!v || typeof v !== 'object') return;
     const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
     if (!key || (labels[key] && labels[key].name) || v.name || (v.type && skipTypes.has(v.type))) return;
+    if (v.lat == null || v.lng == null) {
+      missingCoordsKeys.add(key);
+      return;
+    }
+    missingCoordsKeys.delete(key);
     const cur = candidates.get(key) || { key, lat: v.lat, lng: v.lng, count: 0 };
     cur.count += 1;
     candidates.set(key, cur);
   };
 
-  if (mode === 'day' || mode === 'month') {
+  if (effectiveMode === 'search') {
+    getSportPlacesSearchMatches(map, visitDates, sportPlacesQuery, 500).forEach(m => collectVisit(m.v));
+  } else if (effectiveMode === 'day' || effectiveMode === 'month') {
     const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
       ? sportPlacesDate
       : visitDates[visitDates.length - 1];
-    if (mode === 'day') {
+    if (effectiveMode === 'day') {
       (map[activeDate] || []).forEach(collectVisit);
     } else {
       const activeMonth = activeDate.slice(0, 7);
@@ -2676,17 +2723,39 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
     visitDates.forEach(d => (map[d] || []).forEach(collectVisit));
   }
 
+  if (missingCoordsKeys.size > 0) {
+    for (let i = 0; i < visitDates.length && missingCoordsKeys.size > 0; i++) {
+      const list = Array.isArray(map[visitDates[i]]) ? map[visitDates[i]] : [];
+      for (let j = 0; j < list.length; j++) {
+        const v = list[j];
+        if (!v || v.lat == null || v.lng == null) continue;
+        const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
+        if (!key || !missingCoordsKeys.has(key)) continue;
+        missingCoordsKeys.delete(key);
+        const cur = candidates.get(key) || { key, lat: v.lat, lng: v.lng, count: 0 };
+        cur.count += 1;
+        candidates.set(key, cur);
+      }
+    }
+  }
+
   let queue = Array.from(candidates.values());
-  if (mode === 'top') {
+  if (effectiveMode === 'top') {
     queue = queue.sort((a, b) => b.count - a.count).slice(0, 25);
-  } else if (mode === 'all' || mode === 'month') {
+  } else if (effectiveMode === 'all' || effectiveMode === 'month' || effectiveMode === 'search') {
     queue = queue.sort((a, b) => b.count - a.count);
   }
 
   if (!queue.length) {
-    sportPlacesSyncNotice = mode === 'day'
-      ? 'Alle Orte an diesem Tag sind bereits benannt.'
-      : (mode === 'month' ? 'Alle Orte in diesem Monat sind bereits benannt.' : 'Alle Orte sind bereits benannt.');
+    if (missingCoordsKeys.size > 0) {
+      sportPlacesSyncNotice = `${missingCoordsKeys.size} unbenannte${missingCoordsKeys.size === 1 ? 'r Ort hat' : ' Orte haben'} keine Koordinaten (nur manuell per ✏️ benennbar).`;
+    } else {
+      sportPlacesSyncNotice = effectiveMode === 'search'
+        ? 'Alle Orte in den Suchtreffern sind bereits benannt.'
+        : (effectiveMode === 'day'
+          ? 'Alle Orte an diesem Tag sind bereits benannt.'
+          : (effectiveMode === 'month' ? 'Alle Orte in diesem Monat sind bereits benannt.' : 'Alle Orte sind bereits benannt.'));
+    }
     render();
     return;
   }
@@ -2819,36 +2888,7 @@ function renderSportPlacesPanel(visitDates) {
 
   let bodyHtml = '';
   if (q) {
-    const matches = [];
-    const deMatch = q.match(/^(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?$/);
-    const qDay = deMatch ? Number(deMatch[1]) : 0;
-    const qMonth = deMatch ? Number(deMatch[2]) : 0;
-    const isDeDayMonth = Boolean(deMatch && qDay >= 1 && qDay <= 31 && qMonth >= 1 && qMonth <= 12);
-    const qYear = deMatch && deMatch[3] ? (deMatch[3].length === 2 ? `20${deMatch[3]}` : deMatch[3]) : '';
-    const matchVisitDate = (isoDate) => {
-      if (isoDate.includes(q)) return true;
-      const [y, m, day] = isoDate.split('-');
-      if (!y || !m || !day) return false;
-      if (isDeDayMonth) {
-        if (Number(day) !== qDay || Number(m) !== qMonth) return false;
-        return !qYear || y === qYear;
-      }
-      const dePadded = `${day}.${m}.${y}`;
-      const deCompact = `${Number(day)}.${Number(m)}.${y}`;
-      return dePadded.includes(q) || deCompact.includes(q);
-    };
-    for (let i = visitDates.length - 1; i >= 0 && matches.length < 60; i--) {
-      const d = visitDates[i];
-      const dateMatched = matchVisitDate(d);
-      const list = Array.isArray(map[d]) ? map[d] : [];
-      for (let j = 0; j < list.length && matches.length < 60; j++) {
-        const v = list[j];
-        const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || '');
-        if (dateMatched || label.toLowerCase().includes(q) || String(v.placeId || '').toLowerCase().includes(q)) {
-          matches.push({ date: d, v });
-        }
-      }
-    }
+    const matches = getSportPlacesSearchMatches(map, visitDates, sportPlacesQuery, 60);
     bodyHtml = `
       <div class="space-y-1.5">
         <div class="flex items-center justify-between text-[11px] text-zinc-400">
@@ -2917,8 +2957,13 @@ function renderSportPlacesPanel(visitDates) {
           <button type="button" onclick="stopTimelinePlaceResolve()"
             class="px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-[11px] font-medium text-rose-300 transition">⏹ Stopp</button>
         ` : `
-          <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
-            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Tag erkennen</button>
+          ${q ? `
+            <button type="button" onclick="resolveTimelinePlacesBatch('search')" title="Unbenannte Orte aus den aktuellen Suchtreffern per OpenStreetMap erkennen"
+              class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Treffer erkennen</button>
+          ` : `
+            <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
+              class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Tag erkennen</button>
+          `}
           <button type="button" onclick="resolveTimelinePlacesBatch('month')" title="Unbenannte Orte des gewählten Monats per OpenStreetMap erkennen"
             class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Monat erkennen</button>
           <button type="button" onclick="resolveTimelinePlacesBatch('top')" title="Die 25 häufigsten unbenannten Orte per OpenStreetMap erkennen"
