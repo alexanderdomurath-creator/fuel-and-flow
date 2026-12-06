@@ -22257,24 +22257,40 @@ async function coachCallGemini(apiKey) {
     tools: coachTools(),
     generationConfig: { temperature: 0.6, maxOutputTokens: 1024 }
   };
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 30000);
-  try {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${COACH_MODEL}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
-    });
-    if (!res.ok) {
+  const fallbackList = (typeof GEMINI_MODELS_TO_TRY !== 'undefined' && Array.isArray(GEMINI_MODELS_TO_TRY))
+    ? GEMINI_MODELS_TO_TRY
+    : ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-flash-latest', 'gemini-2.5-flash'];
+  const models = [...new Set([COACH_MODEL, ...fallbackList])];
+  let lastErr = null;
+  for (let i = 0; i < models.length; i++) {
+    const model = models[i];
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 18000);
+    try {
+      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
+      });
+      if (res.ok) return await res.json();
       const err = await res.json().catch(() => ({}));
+      const msg = res.status === 429 ? 'Gemini-Limit erreicht. Bitte kurz warten.' : (err.error?.message || `HTTP ${res.status}`);
+      lastErr = new Error(msg);
       if (res.status === 429) geminiFlushQuotaNotice();
-      throw new Error(res.status === 429 ? 'Gemini-Limit erreicht. Bitte kurz warten.' : (err.error?.message || `HTTP ${res.status}`));
+      // Bei Auth-/Key-Fehlern (400/401/403) nicht weiterprobieren, bei 404/429/5xx nächstes Modell testen
+      if (res.status !== 404 && res.status !== 429 && res.status < 500) throw lastErr;
+    } catch (e) {
+      if (e && e.name === 'AbortError') {
+        lastErr = new Error('Zeitüberschreitung bei Gemini.');
+      } else {
+        lastErr = e;
+        if (e && e.message && !/HTTP (404|429|5\d\d)|Gemini-Limit|Zeitüberschreitung|Failed to fetch|NetworkError/i.test(e.message)) {
+          throw e;
+        }
+      }
+    } finally {
+      clearTimeout(timeoutId);
     }
-    return await res.json();
-  } catch (e) {
-    if (e && e.name === 'AbortError') throw new Error('Zeitüberschreitung bei Gemini.');
-    throw e;
-  } finally {
-    clearTimeout(timeoutId);
   }
+  throw lastErr || new Error('Gemini nicht erreichbar.');
 }
 
 // Das Kürzen des Verlaufs darf kein functionResponse ohne vorangehenden functionCall hinterlassen
