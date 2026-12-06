@@ -2532,6 +2532,8 @@ let sportMobilityTab = 'dashboard'; // 'dashboard' | 'places'
 let sportMobilityHideHomeInTop = true;
 let sportPlacesDate = '';
 let sportPlacesQuery = '';
+let sportMobilityBackState = null;
+let sportPlacesHistoryPushed = false;
 
 function setSportMobilityRange(val) {
   sportMobilityRange = ['30d', '90d', 'year', 'all'].includes(val) ? val : 'year';
@@ -2544,8 +2546,69 @@ function setSportMobilityMode(val) {
 }
 
 function setSportMobilityTab(val) {
+  if (val !== 'places' && sportMobilityBackState) {
+    closeSportPlacesToDashboard(false);
+    return;
+  }
   sportMobilityTab = val === 'places' ? 'places' : 'dashboard';
   render();
+}
+
+function openSportPlacesFromDashboard(opts = {}) {
+  const scrollY = (typeof window !== 'undefined')
+    ? (window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0)
+    : 0;
+  sportMobilityBackState = {
+    scrollY,
+    prevQuery: sportPlacesQuery,
+    prevDate: sportPlacesDate
+  };
+  if (typeof persistActiveViewState === 'function') {
+    const nextState = { ffView: 'sportPlaces', tab: 'sport' };
+    if (!sportPlacesHistoryPushed) {
+      persistActiveViewState('push', nextState);
+      sportPlacesHistoryPushed = true;
+    } else {
+      persistActiveViewState('replace', nextState);
+    }
+  }
+  sportMobilityTab = 'places';
+  if (opts.query !== undefined) sportPlacesQuery = String(opts.query || '');
+  if (opts.date !== undefined) sportPlacesDate = String(opts.date || '').trim();
+  render();
+  if (typeof document !== 'undefined') {
+    const sec = document.getElementById('sec-sport-mobility');
+    if (sec && typeof sec.scrollIntoView === 'function') {
+      sec.scrollIntoView({ behavior: 'auto', block: 'start' });
+    }
+  }
+}
+
+function closeSportPlacesToDashboard(fromPopState = false) {
+  const back = sportMobilityBackState;
+  const hadHist = sportPlacesHistoryPushed;
+  sportMobilityBackState = null;
+  sportPlacesHistoryPushed = false;
+  sportMobilityTab = 'dashboard';
+  if (back) {
+    sportPlacesQuery = back.prevQuery || '';
+    sportPlacesDate = back.prevDate || '';
+  }
+  if (typeof persistActiveViewState === 'function') {
+    persistActiveViewState('replace');
+  }
+  render();
+  if (back && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo(0, back.scrollY);
+    requestAnimationFrame(() => window.scrollTo(0, back.scrollY));
+  }
+  if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+    try {
+      if (window.history.state && window.history.state.ffView === 'sportPlaces') {
+        window.history.back();
+      }
+    } catch (e) {}
+  }
 }
 
 function toggleSportMobilityHideHome() {
@@ -3448,7 +3511,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
                 const avgDur = p.count > 0 ? Math.round(p.min / p.count) : 0;
                 const safeLabel = sportEsc(p.label).replace(/'/g, "\\'");
                 return `
-                  <button type="button" onclick="setSportMobilityTab('places'); setSportPlacesQuery('${safeLabel}')"
+                  <button type="button" onclick="openSportPlacesFromDashboard({ query: '${safeLabel}' })"
                     class="w-full text-left bg-zinc-900/60 hover:bg-zinc-900 border border-border/80 rounded-xl px-2.5 py-1.5 transition space-y-1">
                     <div class="flex items-center justify-between gap-2 text-[11px]">
                       <span class="font-medium text-white truncate">${idx + 1}. ${sportEsc(p.label)}</span>
@@ -3471,7 +3534,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
         ${ins.maxVisitsDay ? `
           <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
             <span>🗺️ Aktivster Orte-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxVisitsDay.date) : ins.maxVisitsDay.date}</strong></span>
-            <button type="button" onclick="setSportMobilityTab('places'); setSportPlacesQuery(''); setSportPlacesDate('${ins.maxVisitsDay.date}')"
+            <button type="button" onclick="openSportPlacesFromDashboard({ query: '', date: '${ins.maxVisitsDay.date}' })"
               class="text-emerald-300 font-semibold hover:underline">${ins.maxVisitsDay.count} verschiedene Orte ansehen →</button>
           </div>
         ` : ''}
@@ -3542,9 +3605,15 @@ function renderSportMobilityAnalysisCard() {
     return `
       <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold text-white">📍 Zeitachse &amp; Orte</h2>
-            <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
+          <div class="flex items-center gap-2 min-w-0">
+            ${sportMobilityBackState ? `
+              <button type="button" onclick="closeSportPlacesToDashboard(false)"
+                class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← Zurück</button>
+            ` : ''}
+            <div class="min-w-0">
+              <h2 class="text-sm font-semibold text-white">📍 Zeitachse &amp; Orte</h2>
+              <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
+            </div>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             <button type="button" onclick="setSportMobilityTab('dashboard')"

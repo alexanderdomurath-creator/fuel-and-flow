@@ -2712,9 +2712,13 @@ function switchTab(tab, pushHistory = true) {
       recipeDetailHistoryPushed = false;
     }
   }
-  if (tab !== 'sport' && typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
-    viewingExerciseName = null;
-    if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+  if (tab !== 'sport') {
+    if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
+      viewingExerciseName = null;
+      if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+    }
+    if (typeof sportMobilityBackState !== 'undefined') sportMobilityBackState = null;
+    if (typeof sportPlacesHistoryPushed !== 'undefined') sportPlacesHistoryPushed = false;
   }
   const openShop = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
   if (openShop) {
@@ -2730,6 +2734,10 @@ function switchTab(tab, pushHistory = true) {
 function goBack() {
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
     closeExerciseDetail();
+    return;
+  }
+  if (typeof sportMobilityTab !== 'undefined' && sportMobilityTab === 'places' && typeof sportMobilityBackState !== 'undefined' && sportMobilityBackState && typeof closeSportPlacesToDashboard === 'function') {
+    closeSportPlacesToDashboard(false);
     return;
   }
   if (editingRecipe) {
@@ -8436,6 +8444,10 @@ function handleAppPopState(event) {
   }
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
     closeExerciseDetail(true);
+    return;
+  }
+  if (typeof sportMobilityTab !== 'undefined' && sportMobilityTab === 'places' && ((typeof sportMobilityBackState !== 'undefined' && sportMobilityBackState) || (typeof sportPlacesHistoryPushed !== 'undefined' && sportPlacesHistoryPushed)) && typeof closeSportPlacesToDashboard === 'function') {
+    closeSportPlacesToDashboard(true);
     return;
   }
   if (editingRecipe) {
