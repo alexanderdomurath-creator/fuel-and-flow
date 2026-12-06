@@ -2501,7 +2501,7 @@ function invArchiveRowsHtml() {
         <summary class="cursor-pointer flex items-center justify-between gap-2 list-none">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white truncate">${invEsc(p.store)}</div>
-            <div class="text-[10px] text-zinc-500">${d}.${m}.${y} · ${(p.items || []).length} Positionen · Food ${invEur(p.foodAmount)}</div>
+            <div class="text-[10px] text-zinc-500 flex flex-wrap items-center gap-1.5"><span>${d}.${m}.${y} · ${(p.items || []).length} Positionen · Food ${invEur(p.foodAmount)}</span>${(() => { const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(p) : null; return st ? `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls}">${invEsc(st.label)}</span>` : ''; })()}</div>
           </div>
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>

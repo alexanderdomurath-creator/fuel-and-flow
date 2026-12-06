@@ -18,7 +18,7 @@ const FL_DEFAULT_MAP = {
   FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
   MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], OTHER: ['4690'], GUEST: ['4520', '4690']
 };
-const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, msg: '', msgErr: false };
+const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
 function flCfg() {
   const c = typeof getSyncConfig === 'function' ? getSyncConfig() : { url: '', anonKey: '' };
@@ -177,7 +177,73 @@ async function flLogin() {
   sfRenderExport();
 }
 
-function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
+function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.statusLoaded = false; flState.syncingStatus = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
+
+function flAgeDays(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
+  if (!m) return 0;
+  const dt = Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const now = new Date();
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  return Math.max(0, Math.floor((today - dt) / 86400000));
+}
+
+function flPurchaseStatusInfo(p) {
+  if (!p || !p.finDocId) return null;
+  const st = p.finStatus || '';
+  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', overdue: false };
+  if (st === 'reversed') return { status: 'reversed', label: '↺ Storniert (Stash)', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', overdue: false };
+  if (st === 'open') {
+    const age = flAgeDays(p.date);
+    if (age > 14) return { status: 'open', label: `⚠ ${age}T offen (1900)`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', overdue: true, age };
+    return { status: 'open', label: '⏳ Offen (1900)', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30', overdue: false, age };
+  }
+  return { status: 'unknown', label: '✓ Gebucht', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700', overdue: false };
+}
+
+async function flSyncStatus(silent = false) {
+  if (flState.syncingStatus || !flSession()) return;
+  const booked = (state.purchases || []).filter(p => p && p.finDocId);
+  if (!booked.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons nach Stash gebucht.'); return; }
+  flState.syncingStatus = true;
+  if (!silent) sfRenderExport();
+  try {
+    const rows = await flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount&source=eq.ember_receipt&order=doc_date.desc&limit=1000');
+    const byId = new Map();
+    const byHash = new Map();
+    (rows || []).forEach(r => {
+      if (r.id) byId.set(String(r.id), r);
+      if (r.raw_hash) byHash.set(String(r.raw_hash), r);
+    });
+    const nowIso = new Date().toISOString();
+    let changed = false, cleared = 0, open = 0, reversed = 0, overdue = 0;
+    booked.forEach(p => {
+      const doc = (FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
+      if (!doc) return;
+      if (!FL_UUID.test(String(p.finDocId)) && doc.id) { p.finDocId = String(doc.id); changed = true; }
+      if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
+      p.finStatusAt = nowIso;
+      if (doc.status === 'cleared') cleared++;
+      else if (doc.status === 'reversed') reversed++;
+      else if (doc.status === 'open') { open++; if (flAgeDays(p.date) > 14) overdue++; }
+    });
+    flState.statusLoaded = true;
+    if (changed) saveState();
+    if (!silent) {
+      const parts = [`${cleared} ausgeglichen`, `${open} offen (1900)`];
+      if (reversed) parts.push(`${reversed} storniert`);
+      if (overdue) parts.push(`${overdue} > 14 Tage offen`);
+      flMsg('Stash-Status: ' + parts.join(' · '), overdue > 0);
+    } else if (changed) {
+      sfRenderExport();
+    }
+  } catch (e) {
+    if (!silent) flMsg('Status-Abgleich fehlgeschlagen: ' + (e.message || e), true);
+  } finally {
+    flState.syncingStatus = false;
+    if (!silent) sfRenderExport();
+  }
+}
 
 async function flLoadAccounts(silent = false) {
   flState.loading = true; flState.loadFailed = false;
@@ -185,6 +251,9 @@ async function flLoadAccounts(silent = false) {
     const rows = await flRest('fin_accounts?select=id,name,account_class,is_active&order=id');
     flState.accounts = (rows || []).filter(a => a.is_active !== false);
     flState.msg = '';
+    if (!flState.statusLoaded && (state.purchases || []).some(p => p && p.finDocId)) {
+      setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
+    }
   } catch (e) {
     flState.accounts = null; flState.loadFailed = true;
     if (!silent) return flMsg('Konten laden fehlgeschlagen: ' + (e.message || e), true);
@@ -306,6 +375,7 @@ async function flPostAll() {
       }
       p.finDocId = typeof docId === 'string' ? docId : String(docId);
       p.finPostedAt = new Date().toISOString();
+      if (fresh) p.finStatus = 'open';
       if (fresh) await flPostLines(p.finDocId, p); // Duplikate/Altbestand: Button „Positionen nachtragen“
     } catch (e) {
       fail++; if (!firstErr) firstErr = `${h.date} ${h.merchant || ''}: ${e.message || e}`;
@@ -366,8 +436,30 @@ function flSection(ex) {
       ${msg}</div>`;
   }
   if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
+  const byId = new Map((state.purchases || []).map(p => [p.id, p]));
   const pending = flPending(ex);
-  const done = ex.headers.length - pending.length;
+  const donePurs = ex.headers.map(h => byId.get(h.id)).filter(p => p && p.finDocId);
+  const done = donePurs.length;
+  const stCounts = { cleared: 0, open: 0, reversed: 0, unknown: 0 };
+  const overdueList = [];
+  donePurs.forEach(p => {
+    const info = flPurchaseStatusInfo(p);
+    if (!info) return;
+    stCounts[info.status] = (stCounts[info.status] || 0) + 1;
+    if (info.overdue) overdueList.push({ p, age: info.age });
+  });
+  const statusSummary = done ? [
+    stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
+    stCounts.open ? `<span class="text-sky-300">⏳ ${stCounts.open} offen (1900)</span>` : '',
+    stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
+    stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
+  ].filter(Boolean).join(' · ') : '';
+  const overdueHtml = overdueList.length ? `<div class="rounded-xl bg-zinc-950/70 border border-amber-500/30 p-2 space-y-1">
+    <div class="text-[11px] font-semibold text-amber-300">⚠ ${overdueList.length} Bon${overdueList.length > 1 ? 's' : ''} seit &gt; 14 Tagen offen auf 1900</div>
+    <p class="text-[10px] text-zinc-400">Barzahlung oder Bank-CSV in Stash noch nicht importiert?</p>
+    ${overdueList.slice(0, 5).map(({ p, age }) => `<div class="flex justify-between gap-2 text-[10px] text-zinc-300"><span class="truncate">${invEsc(p.date)} · ${invEsc(p.store || '')} (${age}T)</span><span class="shrink-0 font-semibold">${invEur(p.totalAmount)}</span></div>`).join('')}
+    ${overdueList.length > 5 ? `<div class="text-[10px] text-zinc-500">… und ${overdueList.length - 5} weitere</div>` : ''}
+  </div>` : '';
   let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
   if (flState.accounts) {
     const exp = flState.accounts.filter(flIsExpense);
@@ -381,7 +473,9 @@ function flSection(ex) {
   return `<div class="${box}">
     <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
     ${mapHtml}
-    <div class="flex justify-between text-[11px] text-zinc-400"><span>${pending.length} offen · ${done} bereits gebucht</span></div>
+    <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} offen · ${done} bereits gebucht</span>${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}</div>
+    ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
+    ${overdueHtml}
     ${flQueueHtml()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>

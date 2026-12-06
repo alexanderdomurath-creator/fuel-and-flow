@@ -438,6 +438,7 @@ function sfRenderExport() {
   const byTag = {};
   ex.splits.forEach(s => { byTag[s.accountTag] = invRound((byTag[s.accountTag] || 0) + (Number(s.grossAmount) || 0), 2); });
   const total = ex.headers.reduce((s, h) => s + (Number(h.totalAmount) || 0), 0);
+  const byPurId = new Map((state.purchases || []).map(p => [p.id, p]));
   const btn = 'py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white';
   openModal(`
     <div class="space-y-3">
@@ -454,8 +455,10 @@ function sfRenderExport() {
         <div class="flex justify-between text-xs"><span class="text-zinc-400">${ex.headers.length} Bons · ${ex.splits.length} Splits</span><span class="font-bold text-white">${invEur(total)}</span></div>
         ${Object.keys(byTag).map(t => `<div class="flex justify-between text-[11px]"><span class="text-sky-300">${(SA_TAGS[t] || SA_TAGS.OTHER).label}</span><span class="text-zinc-200">${invEur(byTag[t])}</span></div>`).join('')}
       </div>
-      <div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => `
-        <div class="flex justify-between gap-2 text-[11px] border-b border-zinc-800 py-1"><span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}</span><span class="text-white shrink-0">${invEur(h.totalAmount)}</span></div>`).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>
+      <div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => {
+        const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(byPurId.get(h.id)) : null;
+        return `<div class="flex items-center justify-between gap-2 text-[11px] border-b border-zinc-800 py-1"><span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}</span><span class="flex items-center gap-1.5 shrink-0">${st ? `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls}">${invEsc(st.label)}</span>` : ''}<span class="text-white">${invEur(h.totalAmount)}</span></span></div>`;
+      }).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>
       ${typeof flSection === 'function' ? flSection(ex) : ''}
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
