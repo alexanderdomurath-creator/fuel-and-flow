@@ -16687,19 +16687,26 @@ async function syncTimelineVisitsToCloud(targetDates = null, onProgress = null) 
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
       const missingTable = res.status === 404 || /timeline_visits|PGRST205|42P01/i.test(errText);
+      if (missingTable) { try { localStorage.setItem('ff_timeline_visits_missing', '1'); } catch (e) {} }
       return { ok: false, reason: missingTable ? 'missing_table' : 'http_error', status: res.status, message: errText };
     }
     uploaded += chunk.length;
   }
+  try { localStorage.removeItem('ff_timeline_visits_missing'); } catch (e) {}
   return { ok: true, uploaded };
 }
 
-async function syncTimelineVisitsFromCloud() {
+async function syncTimelineVisitsFromCloud(force = false) {
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
   if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return { ok: false, reason: 'no_cfg' };
   if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
     return { ok: false, reason: 'offline' };
   }
+  try {
+    if (!force && localStorage.getItem('ff_timeline_visits_missing') === '1') {
+      return { ok: false, reason: 'missing_table' };
+    }
+  } catch (e) {}
   const base = cfg.url.replace(/\/$/, '');
   try {
     const res = await fetchSyncWithTimeout(
@@ -16707,7 +16714,11 @@ async function syncTimelineVisitsFromCloud() {
       { method: 'GET', headers: buildSyncHeaders(cfg) },
       15000
     );
-    if (!res.ok) return { ok: false, status: res.status };
+    if (!res.ok) {
+      if (res.status === 404) { try { localStorage.setItem('ff_timeline_visits_missing', '1'); } catch (e) {} }
+      return { ok: false, status: res.status };
+    }
+    try { localStorage.removeItem('ff_timeline_visits_missing'); } catch (e) {}
     const rows = await res.json();
     if (!Array.isArray(rows) || !rows.length) return { ok: true, count: 0 };
     if (!state.timelineVisits || typeof state.timelineVisits !== 'object' || Array.isArray(state.timelineVisits)) {
