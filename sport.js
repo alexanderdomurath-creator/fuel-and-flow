@@ -2597,6 +2597,120 @@ function renameTimelinePlace(placeKey, currentName) {
 }
 
 let sportPlacesSyncNotice = '';
+let sportPlacesResolving = false;
+let sportPlacesResolveAbort = false;
+
+function stopTimelinePlaceResolve() {
+  sportPlacesResolveAbort = true;
+}
+
+async function resolvePlaceNameViaNominatim(lat, lng) {
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1&accept-language=de`;
+  const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const data = await res.json();
+  const addr = (data && data.address && typeof data.address === 'object') ? data.address : {};
+  const city = addr.city || addr.town || addr.village || addr.municipality || addr.suburb || addr.county || '';
+  const road = addr.road || addr.pedestrian || addr.footway || addr.path || '';
+  const house = addr.house_number ? ` ${addr.house_number}` : '';
+  const poi = String(data && data.name ? data.name : '').trim();
+
+  if (poi && poi !== road && !/^\d+[a-zA-Z]?$/.test(poi)) {
+    return city ? `${poi} (${city})` : poi;
+  }
+  if (road) {
+    return city ? `${road}${house}, ${city}` : `${road}${house}`;
+  }
+  if (data && data.display_name) {
+    return String(data.display_name).split(',').slice(0, 2).map(s => s.trim()).filter(Boolean).join(', ');
+  }
+  return '';
+}
+
+async function resolveTimelinePlacesBatch(mode = 'day') {
+  if (sportPlacesResolving || typeof state === 'undefined') return;
+  if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    sportPlacesSyncNotice = 'Offline – Ortserkennung nicht möglich.';
+    render();
+    return;
+  }
+  const map = (state.timelineVisits && typeof state.timelineVisits === 'object') ? state.timelineVisits : {};
+  const labels = (state.placeLabels && typeof state.placeLabels === 'object' && !Array.isArray(state.placeLabels))
+    ? state.placeLabels
+    : (state.placeLabels = {});
+  const skipTypes = new Set(['INFERRED_HOME', 'HOME', 'INFERRED_WORK', 'WORK']);
+
+  const visitDates = Object.keys(map).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(map[k]) && map[k].length > 0).sort();
+  if (!visitDates.length) return;
+
+  const candidates = new Map();
+  const collectVisit = (v) => {
+    if (!v || typeof v !== 'object' || v.lat == null || v.lng == null) return;
+    const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
+    if (!key || (labels[key] && labels[key].name) || v.name || (v.type && skipTypes.has(v.type))) return;
+    const cur = candidates.get(key) || { key, lat: v.lat, lng: v.lng, count: 0 };
+    cur.count += 1;
+    candidates.set(key, cur);
+  };
+
+  if (mode === 'day') {
+    const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
+      ? sportPlacesDate
+      : visitDates[visitDates.length - 1];
+    (map[activeDate] || []).forEach(collectVisit);
+  } else {
+    visitDates.forEach(d => (map[d] || []).forEach(collectVisit));
+  }
+
+  let queue = Array.from(candidates.values());
+  if (mode !== 'day') {
+    queue = queue.sort((a, b) => b.count - a.count).slice(0, 25);
+  }
+
+  if (!queue.length) {
+    sportPlacesSyncNotice = mode === 'day'
+      ? 'Alle Orte an diesem Tag sind bereits benannt.'
+      : 'Alle häufigen Orte sind bereits benannt.';
+    render();
+    return;
+  }
+
+  sportPlacesResolving = true;
+  sportPlacesResolveAbort = false;
+  let resolved = 0;
+  let failed = 0;
+  const nowIso = new Date().toISOString();
+
+  sportPlacesSyncNotice = `✨ Erkenne Orte … 0/${queue.length}`;
+  render();
+
+  for (let i = 0; i < queue.length; i++) {
+    if (sportPlacesResolveAbort) break;
+    const item = queue[i];
+    sportPlacesSyncNotice = `✨ Erkenne Orte … ${i + 1}/${queue.length}`;
+    const el = document.getElementById('sportPlacesSyncNotice');
+    if (el) el.textContent = sportPlacesSyncNotice;
+    try {
+      const name = await resolvePlaceNameViaNominatim(item.lat, item.lng);
+      if (name) {
+        labels[item.key] = { name, updatedAt: nowIso };
+        resolved += 1;
+      }
+    } catch (e) {
+      failed += 1;
+    }
+    if (i < queue.length - 1 && !sportPlacesResolveAbort) {
+      await new Promise(r => setTimeout(r, 1100));
+    }
+  }
+
+  sportPlacesResolving = false;
+  if (resolved > 0 && typeof saveState === 'function') saveState();
+  sportPlacesSyncNotice = sportPlacesResolveAbort
+    ? `Abgebrochen (${resolved} Orte erkannt).`
+    : `✓ ${resolved} Ort${resolved === 1 ? '' : 'e'} erkannt${failed ? ` (${failed} fehlgeschlagen)` : ''}.`;
+  render();
+}
 
 async function syncSportPlacesNow() {
   if (typeof syncTimelineVisitsToCloud !== 'function') return;
@@ -2757,6 +2871,17 @@ function renderSportPlacesPanel(visitDates) {
           class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50" />
         <button type="button" onclick="syncSportPlacesNow()" title="Orte in Supabase (timeline_visits) sichern"
           class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">☁️ Sync</button>
+      </div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        ${sportPlacesResolving ? `
+          <button type="button" onclick="stopTimelinePlaceResolve()"
+            class="px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-[11px] font-medium text-rose-300 transition">⏹ Stopp</button>
+        ` : `
+          <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
+            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Tag erkennen</button>
+          <button type="button" onclick="resolveTimelinePlacesBatch('top')" title="Die 25 häufigsten unbenannten Orte per OpenStreetMap erkennen"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Top 25 erkennen</button>
+        `}
       </div>
       ${sportPlacesSyncNotice === 'MISSING_TABLE' ? `
         <div id="sportPlacesSyncNotice" class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200 space-y-1.5">
