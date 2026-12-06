@@ -3315,7 +3315,7 @@ function getLocalFoodMatches(rawQuery) {
   const norm = typeof invNormalizeText === 'function' ? invNormalizeText : (s => String(s || '').toLowerCase());
   const qn = norm(q);
   Object.values(state.inventory || {}).forEach(it => {
-    if (!it || !it.name) return;
+    if (!it || !it.name || it.nonFood) return;
     const name = String(it.name).trim();
     const key = name.toLowerCase();
     if (!name || seen.has(key)) return;
@@ -3326,6 +3326,10 @@ function getLocalFoodMatches(rawQuery) {
     stockHits.push({
       name,
       source: 'Artikelstamm',
+      invKey: it.foodId || null,
+      inStock: true,
+      currentGrams: Math.max(0, Number(it.currentGrams) || 0),
+      unit: it.unit === 'ml' ? 'ml' : 'g',
       ...(it.ean ? { ean: String(it.ean) } : {}),
       defaultGrams: Math.max(1, Math.round(Number(it.defaultServingSize) || suggestDefaultGrams(name))),
       kcal100: Math.round(Number(n.kcal100) || 0),
@@ -3334,6 +3338,7 @@ function getLocalFoodMatches(rawQuery) {
       f100: Math.round((Number(n.f100) || 0) * 10) / 10
     });
   });
+  stockHits.sort((a, b) => (b.currentGrams > 0 ? 1 : 0) - (a.currentGrams > 0 ? 1 : 0));
 
   (state.snacks || []).forEach(s => consider(s, 'Gespeichert'));
   (state.recipes || []).forEach(r => {
@@ -9786,22 +9791,64 @@ function renderSnackSearchResults(items, isLoadingMore = false) {
       : `<div class="text-xs text-zinc-500 py-2">Keine Treffer gefunden.</div>`;
     return;
   }
-  box.innerHTML = items.map((it, idx) => {
+  const stockList = [];
+  const otherList = [];
+  items.forEach((it, idx) => {
+    const isStock = Boolean(it.inStock || it.source === 'Artikelstamm');
+    if (isStock) stockList.push({ it, idx });
+    else otherList.push({ it, idx });
+  });
+
+  const renderCard = ({ it, idx }, isStock) => {
+    const unit = it.unit === 'ml' ? 'ml' : 'g';
     const defG = it.defaultGrams || suggestDefaultGrams(it.name);
-    const estKcal = Math.round((it.kcal100 * defG) / 100);
+    const estKcal = Math.round(((Number(it.kcal100) || 0) * defG) / 100);
+    const hasQty = isStock && Number(it.currentGrams) > 0;
+    const qtyText = hasQty
+      ? (typeof invFmtGrams === 'function' ? invFmtGrams(it.currentGrams, unit) : `${Math.round(it.currentGrams)}${unit}`)
+      : '';
+    const cardCls = isStock
+      ? 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-500/45 hover:border-emerald-400/75'
+      : 'bg-zinc-900/90 hover:bg-zinc-800/90 border-zinc-700/80 hover:border-sky-500/50';
+    const badgeHtml = isStock
+      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[9px] font-semibold shrink-0">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
+      : `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-semibold shrink-0">${escapeHtmlAttr(it.source || 'Datenbank')}</span>`;
+    const chipCls = isStock
+      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+      : 'bg-zinc-800 text-zinc-200 border-zinc-600';
+
     return `
-      <button type="button" onclick="addCachedFoodToSnacks(${idx})"
-        class="w-full text-left flex items-center justify-between bg-zinc-900/90 hover:bg-zinc-800/90 border border-border hover:border-amber-500/40 rounded-xl px-3 py-2 text-xs gap-2 transition">
-        <div class="min-w-0 flex-1">
-          <div class="font-medium text-zinc-200 truncate">${escapeHtmlAttr(it.name)}</div>
-          <div class="text-[10px] text-zinc-400">${estKcal} kcal / ${defG}g (${it.kcal100} kcal/100g · P ${it.p100}g · ${escapeHtmlAttr(it.source || '')})</div>
+      <button type="button" onclick="openSnackSearchActionModal(${idx})"
+        class="w-full text-left flex items-center justify-between border rounded-xl px-3 py-2 text-xs gap-2 transition ${cardCls}">
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="font-medium text-zinc-100 truncate">${escapeHtmlAttr(it.name)}</span>
+            ${badgeHtml}
+          </div>
+          <div class="text-[10px] text-zinc-400">${estKcal} kcal / ${defG}${unit} (${it.kcal100} kcal/100${unit} · P ${it.p100}g)</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0 font-semibold text-[11px]">
-          + ${defG}g
+        <span class="px-2.5 py-1 rounded-xl border shrink-0 font-semibold text-[11px] ${chipCls}">
+          ${defG}${unit}
         </span>
       </button>
     `;
-  }).join('') + (isLoadingMore ? `<div class="text-[10px] text-zinc-500 text-center py-1">⏳ Lade weitere Online-Treffer…</div>` : '');
+  };
+
+  let html = '';
+  if (stockList.length) {
+    if (otherList.length) {
+      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90 px-1 pt-0.5">Im Bestand (${stockList.length})</div>`;
+    }
+    html += stockList.map(entry => renderCard(entry, true)).join('');
+  }
+  if (otherList.length) {
+    if (stockList.length) {
+      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400/90 px-1 pt-1.5">Datenbank &amp; Weitere (${otherList.length})</div>`;
+    }
+    html += otherList.map(entry => renderCard(entry, false)).join('');
+  }
+
+  box.innerHTML = html + (isLoadingMore ? `<div class="text-[10px] text-zinc-500 text-center py-1">⏳ Lade weitere Online-Treffer…</div>` : '');
 }
 
 async function runSnackSearch(isAuto = false) {
@@ -9840,23 +9887,194 @@ async function runSnackSearch(isAuto = false) {
   renderSnackSearchResults(items, false);
 }
 
-function addCachedFoodToSnacks(idx) {
+let snackSearchActionFood = null;
+
+function openSnackSearchActionModal(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
-  if (!confirmPastDayEdit()) return;
-  const grams = food.defaultGrams || suggestDefaultGrams(food.name);
-  const saved = addSnackItem({
-    name: food.name,
-    grams,
-    kcal100: food.kcal100,
-    p100: food.p100,
-    c100: food.c100,
-    f100: food.f100
+  snackSearchActionFood = { ...food };
+  const unit = food.unit === 'ml' ? 'ml' : 'g';
+  const defG = Math.max(1, Math.round(Number(food.defaultGrams) || suggestDefaultGrams(food.name)));
+  const isStock = Boolean(food.inStock || food.source === 'Artikelstamm');
+  const invOn = typeof invEnabled === 'function' && invEnabled();
+  const todayStr = getTodayStr();
+  const otherDefaultDate = (state.selectedDate && state.selectedDate !== todayStr)
+    ? state.selectedDate
+    : getPreviousDateStr(todayStr);
+
+  const hasQty = isStock && Number(food.currentGrams) > 0;
+  const qtyText = hasQty
+    ? (typeof invFmtGrams === 'function' ? invFmtGrams(food.currentGrams, unit) : `${Math.round(food.currentGrams)}${unit}`)
+    : '';
+  const badgeHtml = isStock
+    ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-semibold">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
+    : `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-semibold">${escapeHtmlAttr(food.source || 'Datenbank')}</span>`;
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0 space-y-1">
+          <div class="flex items-center gap-2 flex-wrap">
+            ${badgeHtml}
+          </div>
+          <h3 class="text-base font-semibold text-white leading-snug">${escapeHtmlAttr(food.name)}</h3>
+          <p class="text-[11px] text-zinc-400">${Math.round(food.kcal100 || 0)} kcal / 100${unit} · P ${food.p100 || 0}g · C ${food.c100 || 0}g · F ${food.f100 || 0}g</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1 shrink-0">✕</button>
+      </div>
+
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <label for="ssa-grams" class="text-xs font-medium text-zinc-300">Menge zum Loggen (${unit})</label>
+          <span id="ssa-macro-preview" class="text-[11px] text-emerald-300 font-medium"></span>
+        </div>
+        <input id="ssa-grams" type="number" min="1" step="1" inputmode="numeric" value="${defG}"
+          oninput="updateSnackActionPreview()"
+          class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+      </div>
+
+      <div class="space-y-2">
+        <button type="button" onclick="confirmSnackActionLog('today')"
+          class="w-full py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition flex items-center justify-center gap-1.5">
+          <span>✓ Für heute loggen (${formatDisplayDate(todayStr)})</span>
+        </button>
+
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-2.5 flex items-center gap-2">
+          <input id="ssa-date" type="date" value="${otherDefaultDate}"
+            class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <button type="button" onclick="confirmSnackActionLog('date')"
+            class="shrink-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 font-semibold text-xs transition">
+            📅 Für Tag loggen
+          </button>
+        </div>
+
+        ${invOn ? `
+          <div class="rounded-2xl bg-emerald-950/25 border border-emerald-500/30 p-3 space-y-2">
+            <div class="text-xs font-semibold text-emerald-300">📦 ${isStock ? 'Bestand aufstocken' : 'In den Bestand aufnehmen'}</div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label for="ssa-stock-grams" class="block text-[10px] text-zinc-400 mb-1">Menge (${unit})</label>
+                <input id="ssa-stock-grams" type="number" min="1" step="1" inputmode="numeric" value="${defG}"
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              </div>
+              <div>
+                <label for="ssa-stock-price" class="block text-[10px] text-zinc-400 mb-1">Preis € (optional)</label>
+                <input id="ssa-stock-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="z. B. 4,99"
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              </div>
+            </div>
+            <button type="button" onclick="confirmSnackActionStock()"
+              class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold text-xs transition">
+              📦 In den Bestand buchen
+            </button>
+          </div>
+        ` : ''}
+      </div>
+    </div>
+  `);
+  updateSnackActionPreview();
+}
+
+function updateSnackActionPreview() {
+  const food = snackSearchActionFood;
+  const el = document.getElementById('ssa-macro-preview');
+  if (!food || !el) return;
+  const g = Math.max(0, Number(document.getElementById('ssa-grams')?.value) || 0);
+  const f = g / 100;
+  const kcal = Math.round((Number(food.kcal100) || 0) * f);
+  const p = Math.round((Number(food.p100) || 0) * f * 10) / 10;
+  const c = Math.round((Number(food.c100) || 0) * f * 10) / 10;
+  const fat = Math.round((Number(food.f100) || 0) * f * 10) / 10;
+  el.textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${fat}g`;
+}
+
+function confirmSnackActionLog(mode) {
+  const food = snackSearchActionFood;
+  if (!food) return;
+  const g = Math.max(1, Math.round(Number(document.getElementById('ssa-grams')?.value) || food.defaultGrams || 100));
+  const targetDate = mode === 'today'
+    ? getTodayStr()
+    : (document.getElementById('ssa-date')?.value || state.selectedDate || getTodayStr());
+  if (!confirmPastDayEdit(targetDate)) return;
+  const unit = food.unit === 'ml' ? 'ml' : 'g';
+  const amtLabel = typeof formatScannedAmountLabel === 'function'
+    ? formatScannedAmountLabel(g, unit)
+    : `${g}${unit}`;
+  const factor = g / 100;
+  const log = ensureDayLog(targetDate);
+  log.entries.push({
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    ...(food.invKey ? { directKey: food.invKey } : {}),
+    name: `${food.name} (${amtLabel})`,
+    kcal: Math.round((Number(food.kcal100) || 0) * factor),
+    p: Math.round((Number(food.p100) || 0) * factor * 10) / 10,
+    c: Math.round((Number(food.c100) || 0) * factor * 10) / 10,
+    f: Math.round((Number(food.f100) || 0) * factor * 10) / 10
   });
+  invHook(log, [{ name: food.name, grams: g }]);
+  saveState();
+  closeModal();
   render();
-  if (saved && typeof showToast === 'function') {
-    showToast(`🍫 „${saved.name}“ gespeichert — per + in die Bilanz loggen`);
+  if (typeof showToast === 'function') {
+    showToast(`✓ „${food.name} (${amtLabel})“ für ${formatDisplayDate(targetDate)} geloggt`);
   }
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: targetDate });
+}
+
+function confirmSnackActionStock() {
+  const food = snackSearchActionFood;
+  if (!food) return;
+  if (typeof invEnabled !== 'function' || !invEnabled() || typeof postMaterialDocument !== 'function') return;
+  invEnsureState();
+  const grams = Math.max(1, Math.round(Number(document.getElementById('ssa-stock-grams')?.value) || Number(document.getElementById('ssa-grams')?.value) || food.defaultGrams || 100));
+  const priceRaw = String(document.getElementById('ssa-stock-price')?.value || '').trim().replace(',', '.');
+  const price = priceRaw === '' ? null : Math.max(0, Number(priceRaw) || 0);
+  const unit = food.unit === 'ml' ? 'ml' : 'g';
+  const match = (food.invKey && state.inventory?.[food.invKey])
+    ? state.inventory[food.invKey]
+    : (typeof invFindMatch === 'function' ? invFindMatch(food.name) : null);
+  const key = match ? match.foodId : invSlug(food.name);
+  const avg = match ? (Number(match.avgPricePer100g) || 0) : 0;
+  const value = price !== null ? price : (grams / 100) * avg;
+  const isNew = !match || !(Number(match.currentGrams) > 0);
+  const res = postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: key,
+    referenceLabel: `Zugang (Erfassen): ${match ? match.name : food.name}`,
+    items: [{ foodId: key, foodName: match ? match.name : food.name, unit: match ? match.unit : unit, quantityGrams: grams, totalValue: value }],
+    save: false
+  });
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`Zugang nicht gebucht: ${res.errors[0]}`);
+    return;
+  }
+  const it = state.inventory[key];
+  if (isNew && price === null) it.valueEst = false;
+  if (typeof invMove === 'function') invMove('in_manual', key, grams, value, '');
+  if (((Number(food.kcal100) || 0) > 0 || (Number(food.p100) || 0) > 0 || (Number(food.c100) || 0) > 0 || (Number(food.f100) || 0) > 0) && (!it.nutr || it.nutr.est || it.nutr.auto)) {
+    it.nutr = {
+      kcal100: Math.round(Number(food.kcal100) || 0),
+      p100: Number(food.p100) || 0,
+      c100: Number(food.c100) || 0,
+      f100: Number(food.f100) || 0,
+      src: food.source || 'Datenbank',
+      auto: false
+    };
+  }
+  if (typeof resolveOrCreateMaterial === 'function') {
+    try { resolveOrCreateMaterial({ name: it.name, barcode: food.ean, unit: it.unit, invKey: key, per100: it.nutr || null }); } catch (e) {}
+  }
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') {
+    const qtyLabel = typeof invFmtGrams === 'function' ? invFmtGrams(grams, it.unit) : `${grams}${it.unit}`;
+    showToast(`📦 ${it.name}: +${qtyLabel} in den Bestand aufgenommen`);
+  }
+}
+
+function addCachedFoodToSnacks(idx) {
+  openSnackSearchActionModal(idx);
 }
 
 function logSnackToDay(snackId) {
