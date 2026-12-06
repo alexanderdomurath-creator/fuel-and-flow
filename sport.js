@@ -2529,6 +2529,9 @@ function renderSportWeeklyGoalCard() {
 
 let sportMobilityRange = 'year'; // '30d' | '90d' | 'year' | 'all'
 let sportMobilityMode = 'all';   // 'all' | 'walk' | 'cycle' | 'run'
+let sportMobilityTab = 'km';     // 'km' | 'places'
+let sportPlacesDate = '';
+let sportPlacesQuery = '';
 
 function setSportMobilityRange(val) {
   sportMobilityRange = ['30d', '90d', 'year', 'all'].includes(val) ? val : 'year';
@@ -2538,6 +2541,193 @@ function setSportMobilityRange(val) {
 function setSportMobilityMode(val) {
   sportMobilityMode = ['all', 'walk', 'cycle', 'run'].includes(val) ? val : 'all';
   render();
+}
+
+function setSportMobilityTab(val) {
+  sportMobilityTab = val === 'places' ? 'places' : 'km';
+  render();
+}
+
+function setSportPlacesDate(val) {
+  sportPlacesDate = String(val || '').trim();
+  render();
+}
+
+function setSportPlacesQuery(val) {
+  sportPlacesQuery = String(val || '');
+  render();
+  const inp = document.getElementById('sportPlacesSearchInput');
+  if (inp) {
+    inp.focus();
+    const len = inp.value.length;
+    try { inp.setSelectionRange(len, len); } catch (e) {}
+  }
+}
+
+function stepSportPlacesDate(dir) {
+  const map = (typeof state !== 'undefined' && state && state.timelineVisits) ? state.timelineVisits : {};
+  const dates = Object.keys(map).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(map[k]) && map[k].length > 0).sort();
+  if (!dates.length) return;
+  const cur = sportPlacesDate && map[sportPlacesDate]?.length ? sportPlacesDate : dates[dates.length - 1];
+  const idx = dates.indexOf(cur);
+  if (idx === -1) {
+    sportPlacesDate = dates[dates.length - 1];
+  } else {
+    const nextIdx = Math.max(0, Math.min(dates.length - 1, idx + dir));
+    sportPlacesDate = dates[nextIdx];
+  }
+  render();
+}
+
+function renameTimelinePlace(placeKey, currentName) {
+  if (!placeKey || typeof state === 'undefined') return;
+  const next = window.prompt('Ortsname festlegen (wird für alle Besuche dieses Orts gespeichert & gesynct):', currentName || '');
+  if (next === null) return;
+  const trimmed = next.trim();
+  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
+    state.placeLabels = {};
+  }
+  if (!trimmed) {
+    delete state.placeLabels[placeKey];
+  } else {
+    state.placeLabels[placeKey] = { name: trimmed, updatedAt: new Date().toISOString() };
+  }
+  if (typeof saveState === 'function') saveState();
+  render();
+}
+
+function fmtVisitDurationDe(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  if (m < 60) return `${m} Min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r > 0 ? `${h} Std ${r} Min` : `${h} Std`;
+}
+
+function renderSportPlacesPanel(visitDates) {
+  const map = (typeof state !== 'undefined' && state && state.timelineVisits) ? state.timelineVisits : {};
+  if (!visitDates.length) {
+    return `
+      <div class="rounded-2xl bg-zinc-950/60 border border-border p-3 space-y-2 text-center">
+        <p class="text-xs text-zinc-400">Noch keine besuchten Orte importiert.</p>
+        <button type="button" onclick="openBackupModal()"
+          class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">
+          Timeline.json importieren
+        </button>
+      </div>
+    `;
+  }
+
+  const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
+    ? sportPlacesDate
+    : visitDates[visitDates.length - 1];
+  const curIdx = visitDates.indexOf(activeDate);
+  const q = sportPlacesQuery.trim().toLowerCase();
+
+  const renderVisitRow = (date, v, showDate = false) => {
+    const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || 'Ort');
+    const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : (v.placeId || '');
+    const timeRange = (v.start || v.end) ? `${v.start || '??:??'}–${v.end || '??:??'}` : 'Tag';
+    const dur = v.durMin > 0 ? fmtVisitDurationDe(v.durMin) : '';
+    const hasCoords = v.lat != null && v.lng != null;
+    const mapsUrl = hasCoords
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${v.lat},${v.lng}`)}`
+      : (v.placeId ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(label)}&query_place_id=${encodeURIComponent(v.placeId)}` : '');
+    const dateFmt = showDate ? (typeof formatDisplayDate === 'function' ? formatDisplayDate(date) : date) : '';
+    return `
+      <div class="flex items-center justify-between gap-2 bg-zinc-900/70 border border-border rounded-xl px-2.5 py-2">
+        <div class="min-w-0 flex-1">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${showDate ? `<button type="button" onclick="setSportPlacesQuery(''); setSportPlacesDate('${date}')" class="text-[10px] font-semibold text-emerald-300 hover:underline">${sportEsc(dateFmt)}</button><span class="text-zinc-600">·</span>` : ''}
+            <span class="text-[11px] font-mono text-zinc-300 tabular-nums">${sportEsc(timeRange)}</span>
+            ${dur ? `<span class="text-[10px] text-zinc-500">(${sportEsc(dur)})</span>` : ''}
+          </div>
+          <div class="text-xs font-medium text-white truncate mt-0.5">${sportEsc(label)}</div>
+        </div>
+        <div class="flex items-center gap-1 shrink-0">
+          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" title="In Google Maps öffnen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 transition">🗺️</a>` : ''}
+          ${key ? `<button type="button" onclick="renameTimelinePlace('${sportEsc(key).replace(/'/g, "\\'")}', '${sportEsc(label).replace(/'/g, "\\'")}')" title="Ort benennen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 transition">✏️</button>` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  let bodyHtml = '';
+  if (q) {
+    const matches = [];
+    for (let i = visitDates.length - 1; i >= 0 && matches.length < 60; i--) {
+      const d = visitDates[i];
+      const list = Array.isArray(map[d]) ? map[d] : [];
+      for (let j = 0; j < list.length && matches.length < 60; j++) {
+        const v = list[j];
+        const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || '');
+        if (d.includes(q) || label.toLowerCase().includes(q) || String(v.placeId || '').toLowerCase().includes(q)) {
+          matches.push({ date: d, v });
+        }
+      }
+    }
+    bodyHtml = `
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between text-[11px] text-zinc-400">
+          <span>Treffer für „${sportEsc(sportPlacesQuery.trim())}“ (${matches.length}${matches.length === 60 ? '+' : ''})</span>
+          <button type="button" onclick="setSportPlacesQuery('')" class="text-emerald-300 hover:underline">Zurücksetzen</button>
+        </div>
+        ${matches.length ? matches.map(m => renderVisitRow(m.date, m.v, true)).join('') : '<p class="text-xs text-zinc-500 py-2">Keine passenden Besuche gefunden.</p>'}
+      </div>
+    `;
+  } else {
+    const dayVisits = Array.isArray(map[activeDate]) ? map[activeDate] : [];
+    const freqMap = new Map();
+    visitDates.forEach(d => {
+      (Array.isArray(map[d]) ? map[d] : []).forEach(v => {
+        const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
+        if (!key) return;
+        const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : key;
+        const cur = freqMap.get(key) || { key, label, count: 0, min: 0 };
+        cur.count += 1;
+        cur.min += Math.max(0, Number(v.durMin) || 0);
+        freqMap.set(key, cur);
+      });
+    });
+    const topPlaces = Array.from(freqMap.values()).sort((a, b) => b.count - a.count || b.min - a.min).slice(0, 6);
+
+    bodyHtml = `
+      <div class="flex items-center justify-between gap-2 bg-zinc-950/60 border border-border rounded-2xl p-2">
+        <button type="button" onclick="stepSportPlacesDate(-1)" ${curIdx <= 0 ? 'disabled' : ''}
+          class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">‹</button>
+        <input type="date" value="${activeDate}" onchange="setSportPlacesDate(this.value)"
+          class="bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
+        <button type="button" onclick="stepSportPlacesDate(1)" ${curIdx >= visitDates.length - 1 ? 'disabled' : ''}
+          class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">›</button>
+      </div>
+      <div class="space-y-1.5">
+        ${dayVisits.map(v => renderVisitRow(activeDate, v, false)).join('')}
+      </div>
+      ${topPlaces.length ? `
+        <div class="pt-1 space-y-1.5">
+          <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Häufigste Orte (antippen zum Filtern)</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${topPlaces.map(p => `
+              <button type="button" onclick="setSportPlacesQuery('${sportEsc(p.label).replace(/'/g, "\\'")}')"
+                class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+                ${sportEsc(p.label)} <span class="text-zinc-500">· ${p.count}×</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+    `;
+  }
+
+  return `
+    <div class="space-y-2.5">
+      <input id="sportPlacesSearchInput" type="search" value="${sportEsc(sportPlacesQuery)}"
+        oninput="setSportPlacesQuery(this.value)"
+        placeholder="Ort oder Datum suchen (z. B. FitX, Arbeit, 2025-11)…"
+        class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50" />
+      ${bodyHtml}
+    </div>
+  `;
 }
 
 function getMobilityIsoWeekKey(dateStr) {
@@ -2569,7 +2759,14 @@ function renderSportMobilityAnalysisCard() {
     })
     .filter(e => e.total > 0 || e.steps > 0);
 
-  if (allEntries.length === 0) {
+  const visitMap = (typeof state !== 'undefined' && state && state.timelineVisits && typeof state.timelineVisits === 'object')
+    ? state.timelineVisits
+    : {};
+  const visitDates = Object.keys(visitMap)
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(visitMap[k]) && visitMap[k].length > 0)
+    .sort();
+
+  if (allEntries.length === 0 && visitDates.length === 0) {
     return `
       <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -2580,6 +2777,30 @@ function renderSportMobilityAnalysisCard() {
           </button>
         </div>
         <p class="text-xs text-zinc-500">Noch keine Mobilitätsdaten vorhanden. Importiere deine Google <code class="text-zinc-300">Timeline.json</code> unter <b>Backup &amp; Sync</b> oder aktiviere den Health-Connect-Sync.</p>
+      </section>
+    `;
+  }
+
+  const activeTab = (sportMobilityTab === 'places' || (allEntries.length === 0 && visitDates.length > 0)) ? 'places' : 'km';
+  if (activeTab === 'places') {
+    const totalVisits = visitDates.reduce((acc, d) => acc + (visitMap[d]?.length || 0), 0);
+    return `
+      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white">📍 Zeitachse &amp; Orte</h2>
+            <p class="text-[11px] text-zinc-400">${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})</p>
+          </div>
+          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+            ${allEntries.length > 0 ? `
+              <button type="button" onclick="setSportMobilityTab('km')"
+                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">👟 Bewegung</button>
+            ` : ''}
+            <button type="button" onclick="setSportMobilityTab('places')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📍 Orte</button>
+          </div>
+        </div>
+        ${renderSportPlacesPanel(visitDates)}
       </section>
     `;
   }
@@ -2721,11 +2942,19 @@ function renderSportMobilityAnalysisCard() {
           <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
           <p class="text-[11px] text-zinc-400">${allEntries.length.toLocaleString('de-DE')} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})</p>
         </div>
-        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-          ${rangeBtns.map(([k, lbl]) => `
-            <button type="button" onclick="setSportMobilityRange('${k}')"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
-          `).join('')}
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+            <button type="button" onclick="setSportMobilityTab('km')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">👟 km</button>
+            <button type="button" onclick="setSportMobilityTab('places')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
+          </div>
+          <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+            ${rangeBtns.map(([k, lbl]) => `
+              <button type="button" onclick="setSportMobilityRange('${k}')"
+                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
+            `).join('')}
+          </div>
         </div>
       </div>
 

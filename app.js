@@ -1166,6 +1166,8 @@ function buildInitialState() {
     habitConfig: createDefaultHabitConfig(),
     weightHistory: [],
     healthMetrics: {},
+    timelineVisits: {},
+    placeLabels: {},
     logs: {}
   };
 }
@@ -1423,6 +1425,8 @@ function normalizeInventoryState(obj) {
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
   obj.healthMetrics = (obj.healthMetrics && typeof obj.healthMetrics === 'object' && !Array.isArray(obj.healthMetrics)) ? obj.healthMetrics : {};
+  obj.timelineVisits = (obj.timelineVisits && typeof obj.timelineVisits === 'object' && !Array.isArray(obj.timelineVisits)) ? obj.timelineVisits : {};
+  obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
   return obj;
 }
 
@@ -1650,6 +1654,32 @@ function mergeCloudStates(localSt, remoteSt) {
     }
   });
   merged.healthMetrics = hmMerged;
+  const tvMerged = { ...(secondary.timelineVisits || {}) };
+  Object.keys(primary.timelineVisits || {}).forEach(d => {
+    const pArr = Array.isArray(primary.timelineVisits[d]) ? primary.timelineVisits[d] : [];
+    const sArr = Array.isArray(tvMerged[d]) ? tvMerged[d] : [];
+    if (!sArr.length) {
+      if (pArr.length) tvMerged[d] = pArr;
+      return;
+    }
+    const byKey = new Map();
+    [...sArr, ...pArr].forEach(v => {
+      if (!v || typeof v !== 'object') return;
+      const k = `${v.start || ''}|${v.end || ''}|${v.placeId || ''}|${v.lat ?? ''},${v.lng ?? ''}`;
+      byKey.set(k, v);
+    });
+    tvMerged[d] = Array.from(byKey.values()).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+  });
+  merged.timelineVisits = tvMerged;
+  const plMerged = { ...(secondary.placeLabels || {}) };
+  Object.keys(primary.placeLabels || {}).forEach(k => {
+    const p = primary.placeLabels[k];
+    const s = plMerged[k];
+    if (!s || parseSyncTs(p?.updatedAt) >= parseSyncTs(s?.updatedAt)) {
+      plMerged[k] = p;
+    }
+  });
+  merged.placeLabels = plMerged;
   merged.recipes = mergeByKey(primary.recipes, secondary.recipes, r => r.id).filter(r => !isDeleted(r.id));
   merged.snacks = mergeByKey(primary.snacks, secondary.snacks, s => s.id).filter(s => !isDeleted(s.id));
   merged.shoppingList = mergeByKey(primary.shoppingList, secondary.shoppingList, it => it.id).filter(it => !isDeleted(it.id));
@@ -15134,9 +15164,13 @@ function openBackupModal() {
             <div>
               <div class="text-xs font-semibold text-white">📍 Google-Zeitachse importieren (Timeline.json)</div>
               <p class="text-[10px] text-zinc-400 mt-0.5 leading-relaxed">
-                Einmaliger Import historischer Tageswerte (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code>.
+                Importiert Tages-km (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code> sowie optional besuchte Orte in den Cloud-Sync.
               </p>
             </div>
+            <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+              <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <span>📍 Besuchte Orte &amp; Standorte mit importieren</span>
+            </label>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
               <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
               <span>🏃 Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span>
@@ -16605,6 +16639,122 @@ function extractTimelineLocalDate(isoStr) {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
 }
 
+function extractTimelineLocalTime(isoStr) {
+  if (typeof isoStr !== 'string' || !isoStr.trim()) return '';
+  const s = isoStr.trim();
+  const m = s.match(/^\d{4}-\d{2}-\d{2}T(\d{2}:\d{2})/);
+  if (m && /[+-]\d{2}:\d{2}$/.test(s)) return m[1];
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    return `${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  }
+  return m ? m[1] : '';
+}
+
+function parseTimelineLatLng(loc) {
+  if (!loc || typeof loc !== 'object') return null;
+  if (typeof loc.latLng === 'string') {
+    const m = loc.latLng.match(/(-?\d+(?:\.\d+)?)\s*°?\s*,\s*(-?\d+(?:\.\d+)?)\s*°?/);
+    if (m) {
+      const lat = Math.round(Number(m[1]) * 1e5) / 1e5;
+      const lng = Math.round(Number(m[2]) * 1e5) / 1e5;
+      if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+    }
+  }
+  if (loc.latitudeE7 != null && loc.longitudeE7 != null) {
+    const lat = Math.round((Number(loc.latitudeE7) / 1e7) * 1e5) / 1e5;
+    const lng = Math.round((Number(loc.longitudeE7) / 1e7) * 1e5) / 1e5;
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+  }
+  if (loc.lat != null && loc.lng != null) {
+    const lat = Math.round(Number(loc.lat) * 1e5) / 1e5;
+    const lng = Math.round(Number(loc.lng) * 1e5) / 1e5;
+    if (Number.isFinite(lat) && Number.isFinite(lng)) return { lat, lng };
+  }
+  return null;
+}
+
+function parseGoogleTimelineVisits(data) {
+  if (!data || !Array.isArray(data.semanticSegments)) {
+    throw new Error('Keine gültige Timeline.json (semanticSegments fehlt).');
+  }
+  const byDate = {};
+  for (let i = 0; i < data.semanticSegments.length; i++) {
+    const seg = data.semanticSegments[i];
+    const visit = seg && seg.visit;
+    if (!visit || typeof visit !== 'object') continue;
+    const cand = (visit.topCandidate && typeof visit.topCandidate === 'object') ? visit.topCandidate : visit;
+    const date = extractTimelineLocalDate(seg.startTime || seg.endTime);
+    if (!date) continue;
+
+    const start = extractTimelineLocalTime(seg.startTime);
+    const end = extractTimelineLocalTime(seg.endTime);
+    let durMin = 0;
+    if (seg.startTime && seg.endTime) {
+      const t1 = Date.parse(seg.startTime);
+      const t2 = Date.parse(seg.endTime);
+      if (Number.isFinite(t1) && Number.isFinite(t2) && t2 > t1) {
+        durMin = Math.round((t2 - t1) / 60000);
+      }
+    }
+    const coords = parseTimelineLatLng(cand.placeLocation || visit.placeLocation);
+    const placeId = String(cand.placeId || cand.placeID || '').trim();
+    const rawName = String(cand.placeName || cand.name || visit.placeName || visit.name || '').trim();
+    const semType = String(cand.semanticType || visit.semanticType || '').trim();
+    if (!placeId && !coords && !rawName && !semType) continue;
+
+    const entry = {
+      start,
+      end,
+      durMin,
+      ...(placeId ? { placeId } : {}),
+      ...(rawName ? { name: rawName } : {}),
+      ...(semType && semType !== 'UNKNOWN' ? { type: semType } : {}),
+      ...(coords ? { lat: coords.lat, lng: coords.lng } : {})
+    };
+    if (!byDate[date]) byDate[date] = [];
+    byDate[date].push(entry);
+  }
+  Object.keys(byDate).forEach(d => {
+    const seen = new Set();
+    byDate[d] = byDate[d]
+      .filter(v => {
+        const k = `${v.start}|${v.end}|${v.placeId || ''}|${v.lat ?? ''},${v.lng ?? ''}`;
+        if (seen.has(k)) return false;
+        seen.add(k);
+        return true;
+      })
+      .sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+  });
+  return byDate;
+}
+
+function getTimelinePlaceKey(v) {
+  if (!v || typeof v !== 'object') return '';
+  if (v.placeId) return String(v.placeId);
+  if (v.lat != null && v.lng != null) return `${v.lat},${v.lng}`;
+  return String(v.name || v.type || '').trim();
+}
+
+function getTimelinePlaceDisplayName(v) {
+  if (!v || typeof v !== 'object') return 'Unbekannter Ort';
+  const key = getTimelinePlaceKey(v);
+  const custom = key && state && state.placeLabels && state.placeLabels[key] && state.placeLabels[key].name;
+  if (custom) return custom;
+  if (v.name) return v.name;
+  const typeMap = {
+    INFERRED_HOME: 'Zuhause',
+    HOME: 'Zuhause',
+    INFERRED_WORK: 'Arbeit',
+    WORK: 'Arbeit',
+    SEARCHED_ADDRESS: 'Gesuchte Adresse'
+  };
+  if (v.type && typeMap[v.type]) return typeMap[v.type];
+  if (v.placeId) return `Ort (${String(v.placeId).slice(-6)})`;
+  if (v.lat != null && v.lng != null) return `${Number(v.lat).toFixed(4)}, ${Number(v.lng).toFixed(4)}`;
+  return 'Unbekannter Ort';
+}
+
 function parseGoogleTimelineSegments(data, includeRunning = false) {
   if (!data || !Array.isArray(data.semanticSegments)) {
     throw new Error('Keine gültige Timeline.json (semanticSegments fehlt).');
@@ -16685,6 +16835,7 @@ async function importGoogleTimelineJson(event) {
   const file = input && input.files && input.files[0];
   if (!file) return;
 
+  const includeVisits = document.getElementById('tlIncludeVisits')?.checked !== false;
   const includeRunning = !!document.getElementById('tlIncludeRunning')?.checked;
   const overwrite = !!document.getElementById('tlOverwriteExisting')?.checked;
   setTimelineImportStatus(`Lese ${file.name} (${(file.size / 1048576).toFixed(1)} MB) …`);
@@ -16699,14 +16850,19 @@ async function importGoogleTimelineJson(event) {
     }
     const byDate = parseGoogleTimelineSegments(parsedJson, includeRunning);
     const dates = Object.keys(byDate);
+    const visitsByDate = includeVisits ? parseGoogleTimelineVisits(parsedJson) : {};
+    const visitDates = Object.keys(visitsByDate);
 
-    if (!dates.length) {
-      setTimelineImportStatus('Keine passenden WALKING/CYCLING-Segmente in der Datei gefunden.', 'warn');
+    if (!dates.length && !visitDates.length) {
+      setTimelineImportStatus('Keine passenden Bewegungs- oder Orts-Segmente in der Datei gefunden.', 'warn');
       return;
     }
 
     if (!state.healthMetrics || typeof state.healthMetrics !== 'object' || Array.isArray(state.healthMetrics)) {
       state.healthMetrics = {};
+    }
+    if (!state.timelineVisits || typeof state.timelineVisits !== 'object' || Array.isArray(state.timelineVisits)) {
+      state.timelineVisits = {};
     }
 
     const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
@@ -16759,17 +16915,52 @@ async function importGoogleTimelineJson(event) {
       }
     });
 
-    if (updatedDays > 0) {
+    let updatedVisitDays = 0;
+    let importedVisitsCount = 0;
+    visitDates.forEach(date => {
+      const impVisits = visitsByDate[date] || [];
+      if (!impVisits.length) return;
+      const prevVisits = Array.isArray(state.timelineVisits[date]) ? state.timelineVisits[date] : [];
+      if (overwrite || prevVisits.length === 0) {
+        state.timelineVisits[date] = impVisits;
+        updatedVisitDays += 1;
+        importedVisitsCount += impVisits.length;
+      } else {
+        const byKey = new Map();
+        prevVisits.forEach(v => {
+          const k = `${v.start || ''}|${v.end || ''}|${v.placeId || ''}|${v.lat ?? ''},${v.lng ?? ''}`;
+          byKey.set(k, v);
+        });
+        let added = 0;
+        impVisits.forEach(v => {
+          const k = `${v.start || ''}|${v.end || ''}|${v.placeId || ''}|${v.lat ?? ''},${v.lng ?? ''}`;
+          if (!byKey.has(k)) {
+            byKey.set(k, v);
+            added += 1;
+          }
+        });
+        if (added > 0) {
+          state.timelineVisits[date] = Array.from(byKey.values()).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+          updatedVisitDays += 1;
+          importedVisitsCount += added;
+        }
+      }
+    });
+
+    if (updatedDays > 0 || updatedVisitDays > 0) {
       saveState();
       render();
     }
 
-    const summaryBase = `${updatedDays} von ${dates.length} Tagen lokal übernommen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})`;
+    const visitSummary = includeVisits && visitDates.length
+      ? ` · ${importedVisitsCount} Ortsbesuche (${updatedVisitDays} Tage) im Cloud-Sync`
+      : '';
+    const summaryBase = `${updatedDays} von ${dates.length} km-Tagen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})${visitSummary}`;
 
     if (!upsertRows.length) {
       setTimelineImportStatus(
-        updatedDays === 0
-          ? `Alle ${dates.length} Tage hatten bereits Werte (nichts überschrieben).`
+        updatedDays === 0 && updatedVisitDays === 0
+          ? `Alle Tage hatten bereits Werte (nichts überschrieben).`
           : `${summaryBase}.`,
         'ok'
       );
