@@ -2573,13 +2573,17 @@ function stepSportPlacesDate(dir) {
   const map = (typeof state !== 'undefined' && state && state.timelineVisits) ? state.timelineVisits : {};
   const dates = Object.keys(map).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(map[k]) && map[k].length > 0).sort();
   if (!dates.length) return;
-  const cur = sportPlacesDate && map[sportPlacesDate]?.length ? sportPlacesDate : dates[dates.length - 1];
+  const cur = /^\d{4}-\d{2}-\d{2}$/.test(sportPlacesDate) ? sportPlacesDate : dates[dates.length - 1];
   const idx = dates.indexOf(cur);
-  if (idx === -1) {
-    sportPlacesDate = dates[dates.length - 1];
-  } else {
+  if (idx !== -1) {
     const nextIdx = Math.max(0, Math.min(dates.length - 1, idx + dir));
     sportPlacesDate = dates[nextIdx];
+  } else if (dir < 0) {
+    const prev = dates.filter(d => d < cur);
+    sportPlacesDate = prev.length ? prev[prev.length - 1] : dates[0];
+  } else {
+    const next = dates.find(d => d > cur);
+    sportPlacesDate = next || dates[dates.length - 1];
   }
   render();
 }
@@ -2659,7 +2663,7 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
   };
 
   if (mode === 'day') {
-    const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
+    const activeDate = /^\d{4}-\d{2}-\d{2}$/.test(sportPlacesDate)
       ? sportPlacesDate
       : visitDates[visitDates.length - 1];
     (map[activeDate] || []).forEach(collectVisit);
@@ -2773,10 +2777,11 @@ function renderSportPlacesPanel(visitDates) {
     `;
   }
 
-  const activeDate = (sportPlacesDate && Array.isArray(map[sportPlacesDate]) && map[sportPlacesDate].length)
+  const activeDate = /^\d{4}-\d{2}-\d{2}$/.test(sportPlacesDate)
     ? sportPlacesDate
     : visitDates[visitDates.length - 1];
-  const curIdx = visitDates.indexOf(activeDate);
+  const canStepPrev = activeDate > visitDates[0];
+  const canStepNext = activeDate < visitDates[visitDates.length - 1];
   const q = sportPlacesQuery.trim().toLowerCase();
 
   const renderVisitRow = (date, v, showDate = false) => {
@@ -2848,15 +2853,15 @@ function renderSportPlacesPanel(visitDates) {
 
     bodyHtml = `
       <div class="flex items-center justify-between gap-2 bg-zinc-950/60 border border-border rounded-2xl p-2">
-        <button type="button" onclick="stepSportPlacesDate(-1)" ${curIdx <= 0 ? 'disabled' : ''}
+        <button type="button" onclick="stepSportPlacesDate(-1)" ${!canStepPrev ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">‹</button>
-        <input type="date" value="${activeDate}" onchange="setSportPlacesDate(this.value)"
+        <input type="date" value="${activeDate}" min="${visitDates[0]}" max="${visitDates[visitDates.length - 1]}" onchange="setSportPlacesDate(this.value)"
           class="bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
-        <button type="button" onclick="stepSportPlacesDate(1)" ${curIdx >= visitDates.length - 1 ? 'disabled' : ''}
+        <button type="button" onclick="stepSportPlacesDate(1)" ${!canStepNext ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">›</button>
       </div>
       <div class="space-y-1.5">
-        ${dayVisits.map(v => renderVisitRow(activeDate, v, false)).join('')}
+        ${dayVisits.length ? dayVisits.map(v => renderVisitRow(activeDate, v, false)).join('') : '<p class="text-xs text-zinc-500 py-2 text-center">Keine Besuche an diesem Tag gespeichert.</p>'}
       </div>
       ${topPlaces.length ? `
         <div class="pt-1 space-y-1.5">
