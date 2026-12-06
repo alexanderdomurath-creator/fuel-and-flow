@@ -16791,14 +16791,41 @@ function fmtKmDe(val) {
   return `${n.toFixed(1).replace('.', ',')} km`;
 }
 
+function getHealthWeekDates(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  const base = (parts.length === 3 && parts.every(Number.isFinite))
+    ? new Date(parts[0], parts[1] - 1, parts[2])
+    : new Date();
+  const dow = (base.getDay() + 6) % 7;
+  const mon = new Date(base.getFullYear(), base.getMonth(), base.getDate() - dow);
+  const labels = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const out = [];
+  for (let i = 0; i < 7; i++) {
+    const dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    out.push({ date: `${y}-${m}-${d}`, label: labels[i] });
+  }
+  return out;
+}
+
 function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
   const hm = getHealthMetricsForDate(dateStr);
   const steps = Math.max(0, Math.round(Number(hm?.steps) || 0));
-  const stepsPct = Math.min(100, Math.round((steps / 10000) * 100));
   const walkKm = Number(hm?.walking_km) || 0;
   const runKm = Number(hm?.running_km) || 0;
   const cycleKm = Number(hm?.cycling_km) || 0;
   const totalKm = walkKm + runKm + cycleKm;
+
+  const weekDays = getHealthWeekDates(dateStr).map(wd => {
+    const dHm = getHealthMetricsForDate(wd.date);
+    const s = Math.max(0, Math.round(Number(dHm?.steps) || 0));
+    return { ...wd, steps: s, isSelected: wd.date === dateStr };
+  });
+  const weekTotal = weekDays.reduce((acc, d) => acc + d.steps, 0);
+  const weekActive = weekDays.filter(d => d.steps > 0).length;
+  const weekMax = Math.max(10000, ...weekDays.map(d => d.steps));
 
   return {
     span: false,
@@ -16807,15 +16834,31 @@ function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
         <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">
           <span>👟</span><span class="truncate">Aktivität</span>
         </span>
-        <button type="button" onclick="event.stopPropagation(); syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
+        <button type="button" onclick="event.stopPropagation(); syncHealthMetricsFromCloud({ daysBack: 7, force: true })"
           title="Health Connect aktualisieren" class="text-zinc-400 hover:text-emerald-400 text-xs px-1 transition">↻</button>
       </div>
-      <div class="flex items-baseline gap-1.5">
-        <span class="text-xl font-bold ${steps >= 10000 ? 'text-emerald-400' : 'text-white'}">${hm ? steps.toLocaleString('de-DE') : '—'}</span>
-        <span class="text-[11px] text-zinc-400">Schritte</span>
+      <div class="flex items-baseline justify-between gap-1">
+        <div class="flex items-baseline gap-1 min-w-0">
+          <span class="text-lg font-bold ${steps >= 10000 ? 'text-emerald-400' : 'text-white'}">${hm ? steps.toLocaleString('de-DE') : '—'}</span>
+          <span class="text-[10px] text-zinc-400 truncate">heute</span>
+        </div>
+        <span class="text-[11px] font-semibold text-teal-300 shrink-0" title="Wochensumme Mo–So">W: ${weekTotal.toLocaleString('de-DE')}</span>
       </div>
-      ${miniBar(stepsPct, steps >= 10000 ? 'bg-emerald-400' : 'bg-teal-400')}
-      <div class="text-[11px] text-zinc-400 truncate">${hm ? `${fmtKmDe(totalKm)} gesamt${runKm > 0 ? ` · 🏃 ${fmtKmDe(runKm)}` : ''}${cycleKm > 0 ? ` · 🚴 ${fmtKmDe(cycleKm)}` : ''}` : 'Noch kein Sync'}</div>
+      <div class="grid grid-cols-7 gap-1 items-end pt-0.5">
+        ${weekDays.map(d => {
+          const pct = d.steps > 0 ? Math.max(15, Math.round((d.steps / weekMax) * 100)) : 8;
+          const barColor = d.steps >= 10000 ? 'bg-emerald-400' : (d.steps > 0 ? 'bg-teal-400' : 'bg-zinc-800');
+          return `
+            <div class="flex flex-col items-center gap-0.5" title="${d.label} (${d.date}): ${d.steps.toLocaleString('de-DE')} Schritte">
+              <div class="w-full h-5 flex items-end justify-center">
+                <div class="w-full rounded-sm ${barColor} ${d.isSelected ? 'ring-1 ring-white/50' : ''}" style="height:${pct}%"></div>
+              </div>
+              <span class="text-[9px] leading-none ${d.isSelected ? 'text-white font-bold' : 'text-zinc-500'}">${d.label}</span>
+            </div>
+          `;
+        }).join('')}
+      </div>
+      <div class="text-[11px] text-zinc-400 truncate">${hm ? `${fmtKmDe(totalKm)}${runKm > 0 ? ` · 🏃 ${fmtKmDe(runKm)}` : ''}${cycleKm > 0 ? ` · 🚴 ${fmtKmDe(cycleKm)}` : ''}` : (weekActive > 0 ? `Ø ${Math.round(weekTotal / weekActive).toLocaleString('de-DE')} / Tag` : 'Noch kein Sync')}</div>
     `)
   };
 }
