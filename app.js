@@ -2564,6 +2564,7 @@ function restoreActiveViewState() {
 
 function switchTab(tab, pushHistory = true) {
   if (tab === 'recipes' || tab === 'search') {
+    if (tab === 'recipes') foodSegment = 'recipes';
     tab = 'food';
   }
   if (pushHistory && currentTab !== tab) {
@@ -6287,12 +6288,7 @@ function getFioriAnchorsForCurrentView() {
     ];
   }
   if (currentTab === 'food') {
-    return [
-      { id: 'sec-food-actions', label: 'Aktionen' },
-      { id: 'sec-food-snacks', label: 'Schnell' },
-      { id: 'sec-food-recipes', label: 'Rezepte' }
-      ,{ id: 'sec-food-history', label: 'Historie' }
-    ];
+    return [];
   }
   if (currentTab === 'habits') {
     return [
@@ -12280,24 +12276,34 @@ function renderFoodHistoryAndReporting() {
   `;
 }
 
+let foodSegment = 'log'; // 'log' | 'recipes'
+const FOOD_SEGMENTS = [
+  { key: 'log', label: 'Loggen' },
+  { key: 'recipes', label: 'Rezepte & Plan' }
+];
+function getFoodSegment() {
+  return FOOD_SEGMENTS.some(x => x.key === foodSegment) ? foodSegment : 'log';
+}
+function setFoodSegment(key) {
+  foodSegment = FOOD_SEGMENTS.some(x => x.key === key) ? key : 'log';
+  try { fioriActiveAnchorId = ''; } catch (e) {}
+  render();
+  window.scrollTo({ top: 0, behavior: 'auto' });
+}
+
 function renderFoodTab() {
   if (editingRecipe || viewingRecipeId) {
     return renderRecipesTab();
   }
+  const seg = getFoodSegment();
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
   const foodCfg = getFoodTabConfig();
-  return `
-    ${typeof renderFavoriteRecipesBar === 'function' ? renderFavoriteRecipesBar() : ''}
-    ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
-    <div id="sec-food-actions" class="flex items-center gap-2">
-      ${foodCfg.showPlan ? `
-        <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
-          ${uiIcon('calendar')}<span class="truncate">Plan</span>
-        </button>
-      ` : ''}
-      <button onclick="openShoppingListModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300">
-        ${uiIcon('cart')}<span class="truncate">Einkauf${openShopCount > 0 ? ` (${openShopCount})` : ''}</span>
-      </button>
+  const segControl = `
+    <div class="flex items-center gap-2">
+      <div class="flex-1 flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border" role="tablist" aria-label="Food-Bereich">
+        ${FOOD_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setFoodSegment('${x.key}')"
+          class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
+      </div>
       <button type="button" onclick="openFoodTabSettingsModal()" title="Food-Ansicht anpassen" aria-label="Food-Ansicht anpassen"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white transition">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -12305,10 +12311,31 @@ function renderFoodTab() {
           <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
         </svg>
       </button>
-    </div>
+    </div>`;
+
+  if (seg === 'recipes') {
+    return `
+      ${segControl}
+      <div id="sec-food-actions" class="flex items-center gap-2">
+        ${foodCfg.showPlan ? `
+          <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
+            ${uiIcon('calendar')}<span class="truncate">Plan</span>
+          </button>
+        ` : ''}
+        <button onclick="openShoppingListModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300">
+          ${uiIcon('cart')}<span class="truncate">Einkauf${openShopCount > 0 ? ` (${openShopCount})` : ''}</span>
+        </button>
+      </div>
+      ${renderRecipesTab()}
+    `;
+  }
+
+  return `
+    ${segControl}
+    ${typeof renderFavoriteRecipesBar === 'function' ? renderFavoriteRecipesBar() : ''}
+    ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
-    ${renderRecipesTab()}
     ${typeof renderFoodHistoryAndReporting === 'function' ? renderFoodHistoryAndReporting() : ''}
   `;
 }
