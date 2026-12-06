@@ -16655,6 +16655,28 @@ function setTimelineImportStatus(msg, tone = 'info') {
   el.textContent = msg;
 }
 
+async function readTimelineFileText(file) {
+  if (!file || !file.size) {
+    throw new Error(`Datei "${file?.name || 'Timeline.json'}" ist leer (0 Bytes). Falls sie aus Google Drive stammt, bitte zuerst lokal herunterladen.`);
+  }
+  let text = '';
+  try {
+    if (typeof file.text === 'function') text = await file.text();
+  } catch (e) { text = ''; }
+  if (!text || !text.trim()) {
+    text = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === 'string' ? reader.result : '');
+      reader.onerror = () => reject(reader.error || new Error('FileReader fehlgeschlagen'));
+      reader.readAsText(file, 'utf-8');
+    });
+  }
+  if (!text || !text.trim()) {
+    throw new Error(`Datei "${file.name}" konnte nicht gelesen werden (Inhalt leer bei ${(file.size / 1048576).toFixed(1)} MB).`);
+  }
+  return text;
+}
+
 async function importGoogleTimelineJson(event) {
   const input = event && event.target;
   const file = input && input.files && input.files[0];
@@ -16662,11 +16684,16 @@ async function importGoogleTimelineJson(event) {
 
   const includeRunning = !!document.getElementById('tlIncludeRunning')?.checked;
   const overwrite = !!document.getElementById('tlOverwriteExisting')?.checked;
-  setTimelineImportStatus('Lese Timeline.json …');
+  setTimelineImportStatus(`Lese ${file.name} (${(file.size / 1048576).toFixed(1)} MB) …`);
 
   try {
-    const text = await file.text();
-    const parsedJson = JSON.parse(text);
+    const text = await readTimelineFileText(file);
+    let parsedJson;
+    try {
+      parsedJson = JSON.parse(text);
+    } catch (parseErr) {
+      throw new Error(`Ungültiges/unvollständiges JSON in "${file.name}" (${(file.size / 1048576).toFixed(1)} MB, ${text.length.toLocaleString('de-DE')} Zeichen): ${parseErr?.message || parseErr}. Falls aus Google Drive/Cloud gewählt, bitte zuerst komplett herunterladen.`);
+    }
     const byDate = parseGoogleTimelineSegments(parsedJson, includeRunning);
     const dates = Object.keys(byDate);
 
