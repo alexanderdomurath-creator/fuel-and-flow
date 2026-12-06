@@ -21940,6 +21940,7 @@ function coachSystemInstruction() {
         'Nutze ausschließlich den folgenden Daten-Snapshot als Faktenbasis und erfinde keine Werte; fehlen Daten, sag das. ' +
         'Du gibst keine medizinische Diagnose. Wenn der Nutzer etwas erfassen, buchen oder abhaken will, rufe das passende Tool auf ' +
         '(log_meal, log_recipe, post_goods_movement, set_routine) und bestätige danach in einem Satz, was ausgeführt wurde. ' +
+        'Für Fragen zu besuchten Orten, Aufenthalten oder der Zeitachse/Timeline an bestimmten Tagen oder nach Ortsnamen nutze get_timeline_visits oder search_timeline_places. ' +
         'Schätze Nährwerte nur, wenn der Nutzer Mengen nennt, und sage dann, dass es eine Schätzung ist. Datumsangaben beziehen sich auf heute, sofern nicht anders genannt.\n\n' +
         'DATEN-SNAPSHOT (JSON):\n' + JSON.stringify(buildAmberContext())
     }]
@@ -21965,6 +21966,16 @@ function coachTools() {
       name: 'set_routine',
       description: 'Hakt eine Routine für heute ab oder setzt sie zurück.',
       parameters: { type: 'OBJECT', properties: { routine_name: str('Name der Routine, z. B. Kreatin, Skincare'), done: { type: 'BOOLEAN', description: 'true = erledigt, false = nicht erledigt' } }, required: ['routine_name', 'done'] }
+    },
+    {
+      name: 'get_timeline_visits',
+      description: 'Liest alle gespeicherten Ortsbesuche aus der importierten Zeitachse (Timeline) für ein bestimmtes Datum.',
+      parameters: { type: 'OBJECT', properties: { date: str('Datum im Format YYYY-MM-DD') }, required: ['date'] }
+    },
+    {
+      name: 'search_timeline_places',
+      description: 'Durchsucht die importierte Zeitachse (Timeline) nach einem Ortsnamen oder Typ (z. B. Zuhause, Arbeit, Gym) und liefert die jüngsten passenden Besuche.',
+      parameters: { type: 'OBJECT', properties: { query: str('Suchbegriff für Ortsname oder -typ'), limit: num('Maximale Trefferzahl, Standard 15') }, required: ['query'] }
     }
   ];
   if (typeof invEnabled === 'function' && invEnabled()) {
@@ -21992,8 +22003,16 @@ function coachFindByName(list, name, getName) {
     || null;
 }
 
+async function coachEnsureTimelineLoaded() {
+  const tv = state && state.timelineVisits;
+  if (tv && typeof tv === 'object' && Object.keys(tv).length > 0) return;
+  if (typeof syncTimelineVisitsFromCloud === 'function') {
+    try { await syncTimelineVisitsFromCloud(); } catch (e) {}
+  }
+}
+
 // Führt ein Tool aus. Rückgabe: { result, summary } – result geht an Gemini zurück, summary erscheint im Chat.
-function coachExecuteTool(name, args) {
+async function coachExecuteTool(name, args) {
   args = args || {};
   const today = getTodayStr();
   if (name === 'log_meal') {
@@ -22067,6 +22086,63 @@ function coachExecuteTool(name, args) {
     const what = type === 'GR_PURCHASE' ? 'Wareneingang' : 'Verbrauch';
     return { result: { ok: true, warnungen: res.warnings || [] }, summary: `✓ ${what} gebucht: ${items.map(i => i.foodName).join(', ')}` };
   }
+  if (name === 'get_timeline_visits') {
+    const date = String(args.date || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      return { result: { ok: false, error: 'Ungültiges Datumsformat. Erwartet wird YYYY-MM-DD.' } };
+    }
+    await coachEnsureTimelineLoaded();
+    const raw = Array.isArray(state.timelineVisits?.[date]) ? state.timelineVisits[date] : [];
+    const besuche = raw.map(v => ({
+      start: v.start || '',
+      end: v.end || '',
+      dauer_min: Number(v.durMin) || 0,
+      ort: typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || v.type || 'Unbekannter Ort'),
+      ...(v.type ? { typ: v.type } : {}),
+      ...(v.lat != null && v.lng != null ? { lat: v.lat, lng: v.lng } : {})
+    }));
+    return {
+      result: {
+        ok: true,
+        date,
+        anzahl: besuche.length,
+        besuche,
+        ...(besuche.length ? {} : { hinweis: 'Für dieses Datum sind keine Zeitachsen-Besuche gespeichert.' })
+      }
+    };
+  }
+  if (name === 'search_timeline_places') {
+    const q = coachNorm(args.query);
+    if (!q) return { result: { ok: false, error: 'Suchbegriff fehlt.' } };
+    const limit = Math.min(30, Math.max(1, Math.round(Number(args.limit) || 15)));
+    await coachEnsureTimelineLoaded();
+    const map = (state.timelineVisits && typeof state.timelineVisits === 'object') ? state.timelineVisits : {};
+    const dates = Object.keys(map).sort().reverse();
+    const matches = [];
+    let total = 0;
+    for (const date of dates) {
+      const list = Array.isArray(map[date]) ? map[date] : [];
+      for (const v of list) {
+        const display = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || v.type || '');
+        const hay = `${coachNorm(display)} ${coachNorm(v.name)} ${coachNorm(v.type)}`;
+        if (hay.includes(q)) {
+          total += 1;
+          if (matches.length < limit) {
+            matches.push({ date, start: v.start || '', end: v.end || '', dauer_min: Number(v.durMin) || 0, ort: display });
+          }
+        }
+      }
+    }
+    return {
+      result: {
+        ok: true,
+        query: String(args.query),
+        treffer_gesamt: total,
+        angezeigte_treffer: matches.length,
+        besuche: matches
+      }
+    };
+  }
   return { result: { ok: false, error: 'Unbekanntes Tool.' } };
 }
 
@@ -22139,13 +22215,13 @@ async function coachSend(text) {
         break;
       }
       if (round === COACH_MAX_TOOL_ROUNDS) throw new Error('Zu viele Aktionen in Folge, abgebrochen.');
-      const responseParts = calls.map(p => {
+      const responseParts = await Promise.all(calls.map(async p => {
         let out;
-        try { out = coachExecuteTool(p.functionCall.name, p.functionCall.args); }
+        try { out = await coachExecuteTool(p.functionCall.name, p.functionCall.args); }
         catch (e) { out = { result: { ok: false, error: String((e && e.message) || e) } }; }
         if (out.summary) coachView.push({ kind: 'action', text: out.summary });
         return { functionResponse: { name: p.functionCall.name, response: out.result } };
-      });
+      }));
       coachMessages.push({ role: 'user', parts: responseParts });
       coachRenderMessages();
     }
