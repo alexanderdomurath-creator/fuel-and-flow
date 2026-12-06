@@ -895,8 +895,12 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
+const APP_VERSION = 'v20261206-238';
+
 (function initPwaMetadata() {
   try {
+    const vBadge = document.getElementById('appVersionBadge');
+    if (vBadge) vBadge.textContent = APP_VERSION;
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
       navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
