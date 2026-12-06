@@ -2820,13 +2820,31 @@ function renderSportPlacesPanel(visitDates) {
   let bodyHtml = '';
   if (q) {
     const matches = [];
+    const deMatch = q.match(/^(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?$/);
+    const qDay = deMatch ? Number(deMatch[1]) : 0;
+    const qMonth = deMatch ? Number(deMatch[2]) : 0;
+    const isDeDayMonth = Boolean(deMatch && qDay >= 1 && qDay <= 31 && qMonth >= 1 && qMonth <= 12);
+    const qYear = deMatch && deMatch[3] ? (deMatch[3].length === 2 ? `20${deMatch[3]}` : deMatch[3]) : '';
+    const matchVisitDate = (isoDate) => {
+      if (isoDate.includes(q)) return true;
+      const [y, m, day] = isoDate.split('-');
+      if (!y || !m || !day) return false;
+      if (isDeDayMonth) {
+        if (Number(day) !== qDay || Number(m) !== qMonth) return false;
+        return !qYear || y === qYear;
+      }
+      const dePadded = `${day}.${m}.${y}`;
+      const deCompact = `${Number(day)}.${Number(m)}.${y}`;
+      return dePadded.includes(q) || deCompact.includes(q);
+    };
     for (let i = visitDates.length - 1; i >= 0 && matches.length < 60; i--) {
       const d = visitDates[i];
+      const dateMatched = matchVisitDate(d);
       const list = Array.isArray(map[d]) ? map[d] : [];
       for (let j = 0; j < list.length && matches.length < 60; j++) {
         const v = list[j];
         const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || '');
-        if (d.includes(q) || label.toLowerCase().includes(q) || String(v.placeId || '').toLowerCase().includes(q)) {
+        if (dateMatched || label.toLowerCase().includes(q) || String(v.placeId || '').toLowerCase().includes(q)) {
           matches.push({ date: d, v });
         }
       }
