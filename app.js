@@ -1093,7 +1093,104 @@ function getAvailableHeatmapTabs() {
   getCustomHabits(true).forEach(h => {
     tabs.push({ id: `custom:${h.id}`, label: `${h.icon} ${h.name}`, kind: 'custom', customHabit: h });
   });
+  if (tabs.length > 0) {
+    tabs.unshift({ id: 'all', label: '📊 Alle', kind: 'all' });
+  }
   return tabs;
+}
+
+function getAllHeatmapHabitItems() {
+  const cfg = getHabitConfig();
+  const items = [];
+  if (cfg.categories.alcohol) {
+    items.push({
+      id: 'alcohol',
+      icon: '🍷',
+      name: 'Alkohol',
+      tabId: 'alcohol',
+      kind: 'avoid',
+      auto: isAlcoholAutoActive(),
+      getState: (log, dateStr) => {
+        const st = getAlcoholHabitValue(log, dateStr);
+        return st === 'clean' ? 'good' : (st === 'consumed' ? 'bad' : 'open');
+      },
+      getLabel: st => (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
+    });
+  }
+  if (cfg.categories.nicotine) {
+    items.push({
+      id: 'cigarettes',
+      icon: '🚬',
+      name: 'Zigaretten',
+      tabId: 'nicotine',
+      kind: 'avoid',
+      getState: log => {
+        const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits.cigarettes) : null;
+        return st === 'clean' ? 'good' : (st === 'consumed' ? 'bad' : 'open');
+      },
+      getLabel: st => (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
+    });
+    items.push({
+      id: 'vape',
+      icon: '💨',
+      name: 'Vape',
+      tabId: 'nicotine',
+      kind: 'avoid',
+      getState: log => {
+        const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits.vape) : null;
+        return st === 'clean' ? 'good' : (st === 'consumed' ? 'bad' : 'open');
+      },
+      getLabel: st => (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
+    });
+  }
+  if (cfg.categories.sport) {
+    items.push({
+      id: 'sport',
+      icon: '⚡',
+      name: 'Sport',
+      tabId: 'sport',
+      kind: 'sport',
+      readOnly: true,
+      getState: (_log, dateStr) => (hasLoggedWorkoutOn(dateStr) ? 'good' : 'open'),
+      getLabel: st => (st === 'good' ? 'Absolviert' : 'Kein Training')
+    });
+  }
+  if (cfg.categories.routine) {
+    getEnabledBuiltinRoutines().forEach(r => {
+      items.push({
+        id: `routine:${r.id}`,
+        routineId: r.id,
+        icon: r.icon,
+        name: r.name,
+        tabId: 'routine',
+        kind: 'positive',
+        getState: (log, dateStr) => {
+          const val = getRoutineValue(log, r.id, dateStr);
+          return val === true ? 'good' : (val === false ? 'bad' : 'open');
+        },
+        getLabel: st => (st === 'good' ? 'Ja' : (st === 'bad' ? 'Nein' : 'Offen'))
+      });
+    });
+  }
+  getCustomHabits(true).forEach(h => {
+    items.push({
+      id: `custom:${h.id}`,
+      customHabit: h,
+      icon: h.icon,
+      name: h.name,
+      tabId: `custom:${h.id}`,
+      kind: h.type === 'avoid' ? 'avoid' : 'positive',
+      getState: (log, dateStr) => {
+        const val = getCustomHabitValue(log, h, dateStr);
+        if (h.type === 'avoid') return val === 'clean' ? 'good' : (val === 'consumed' ? 'bad' : 'open');
+        return val === true ? 'good' : (val === false ? 'bad' : 'open');
+      },
+      getLabel: st => h.type === 'avoid'
+        ? (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
+        : (st === 'good' ? 'Ja' : (st === 'bad' ? 'Nein' : 'Offen'))
+    });
+  });
+  return items;
 }
 
 function buildInitialState() {
@@ -2471,7 +2568,7 @@ let currentTab = 'dashboard';
 let navHistory = ['dashboard'];
 let editingRecipe = null;
 let searchResultsCache = [];
-let selectedHeatmapMetric = 'alcohol'; // 'alcohol' | 'nicotine' | 'sport'
+let selectedHeatmapMetric = 'all'; // 'all' | 'alcohol' | 'nicotine' | 'sport' | 'routine' | 'custom:...'
 let chartRangeDays = 14; // 7 | 14 | 30
 let selectedChartDate = null;
 
@@ -2811,13 +2908,71 @@ function deleteCustomHabit(habitId) {
   });
 }
 
+function toggleCombinedHabitDayItem(itemId, dateStr) {
+  if (itemId === 'alcohol' || itemId === 'cigarettes' || itemId === 'vape') {
+    cycleBadHabitDay(itemId, dateStr);
+  } else if (itemId.startsWith('routine:')) {
+    toggleHeatmapRoutineDay(itemId.slice(8), dateStr);
+  } else if (itemId.startsWith('custom:')) {
+    cycleCustomHabitDay(itemId.slice(7), dateStr);
+  }
+  openCombinedHabitDayModal(dateStr);
+}
+
+function openCombinedHabitDayModal(dateStr) {
+  const items = getAllHeatmapHabitItems();
+  const log = state.logs[dateStr];
+  const goodCount = items.filter(it => it.getState(log, dateStr) === 'good').length;
+  const parts = String(dateStr || '').split('-');
+  const labelDate = parts.length === 3 ? `${parts[2]}.${parts[1]}.${parts[0]}` : dateStr;
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">📊 Habits am ${labelDate}${dateStr === getTodayStr() ? ' (Heute)' : ''}</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${goodCount}/${items.length} erledigt bzw. clean · Tippen zum Umschalten</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-1.5 max-h-[60vh] overflow-y-auto pr-0.5">
+        ${items.map(it => {
+          const st = it.getState(log, dateStr);
+          const lbl = it.getLabel(st);
+          const rowCls = st === 'good'
+            ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200'
+            : (st === 'bad'
+              ? 'bg-rose-500/15 border-rose-500/45 text-rose-200'
+              : 'bg-zinc-900 border-border text-zinc-300');
+          const badgeCls = st === 'good'
+            ? 'bg-emerald-500/25 text-emerald-300'
+            : (st === 'bad'
+              ? 'bg-rose-500/25 text-rose-300'
+              : 'bg-amber-400/15 text-amber-300');
+          const disabled = it.readOnly;
+          return `
+            <button type="button" ${disabled ? 'disabled' : `onclick="toggleCombinedHabitDayItem('${escapeHtmlAttr(it.id)}', '${dateStr}')"`}
+              class="w-full p-2.5 rounded-2xl border flex items-center justify-between gap-2 text-left transition ${rowCls} ${disabled ? 'opacity-80 cursor-default' : 'hover:brightness-110'}">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-base shrink-0">${escapeHtmlAttr(it.icon)}</span>
+                <span class="text-xs font-medium truncate">${escapeHtmlAttr(it.name)}${it.auto ? ' <span class="text-[10px] text-zinc-400">(auto)</span>' : ''}</span>
+              </div>
+              <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${badgeCls}">${lbl}</span>
+            </button>
+          `;
+        }).join('')}
+      </div>
+    </div>
+  `);
+}
+
 function openHabitCustomizerModal() {
   const cfg = getHabitConfig();
   const builtInCards = [
     { id: 'alcohol', icon: '🍷', label: 'Alkohol', desc: 'Verzicht / Konsum (Clean vs. Konsumiert)' },
     { id: 'nicotine', icon: '💨', label: 'Nikotin', desc: 'Zigaretten & Vape gebündelt' },
     { id: 'sport', icon: '⚡', label: 'Sport', desc: 'Trainingstage in der 30-Tage-Heatmap' },
-    { id: 'routine', icon: '✨', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin)' }
+    { id: 'routine', icon: '✨', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin, Duschen)' }
   ];
   const emojiPresets = ['💧', '📚', '🧘', '😴', '🍬', '☕', '📱', '💊', '🚶', '🥗', '🧠', '✨'];
 
@@ -7274,7 +7429,8 @@ function openSectionInfoModal(key) {
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
         <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
         <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Rot:</strong> Ausgelassen / Konsumiert</span></div>
-        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Noch nicht erfasst</span></div>
+        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Teilweise / Noch nicht erfasst</span></div>
+        <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>📊 Alle</strong> zeigen die kleinen Punkte pro Tag jedes einzelne Habit. Tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
         Tippe direkt auf ein beliebiges Datum in den letzten 30 Tagen, um den Status zwischen Grün, Rot und Gelb umzuschalten.
@@ -12791,6 +12947,8 @@ function renderHabitsTab() {
     return null;
   };
 
+  const allHabitItems = getAllHeatmapHabitItems();
+
   const getCountsForMetric = (metricKey) => {
     let clean = 0, consumed = 0, open = 0;
     const isCustom = typeof metricKey === 'string' && metricKey.startsWith('custom:');
@@ -12798,7 +12956,16 @@ function renderHabitsTab() {
 
     days30.forEach(d => {
       const log = state.logs[d.dateStr];
-      if (customHabit) {
+      if (metricKey === 'all') {
+        if (!allHabitItems.length) { open++; return; }
+        const nonSport = allHabitItems.filter(it => it.kind !== 'sport');
+        const states = allHabitItems.map(it => it.getState(log, d.dateStr));
+        const badCount = states.filter(s => s === 'bad').length;
+        const goodNonSport = nonSport.filter(it => it.getState(log, d.dateStr) === 'good').length;
+        if (badCount === 0 && nonSport.length > 0 && goodNonSport === nonSport.length) clean++;
+        else if (badCount > 0) consumed++;
+        else open++;
+      } else if (customHabit) {
         const val = getCustomHabitValue(log, customHabit, d.dateStr);
         if (customHabit.type === 'avoid') {
           if (val === 'clean') clean++;
@@ -12870,7 +13037,39 @@ function renderHabitsTab() {
           let clickHandler = '';
           let readOnlyTile = false;
 
-          if (customHabit) {
+          if (metricKey === 'all') {
+            const states = allHabitItems.map(it => ({ it, st: it.getState(log, d.dateStr) }));
+            const goodCount = states.filter(x => x.st === 'good').length;
+            const badCount = states.filter(x => x.st === 'bad').length;
+            const nonSport = states.filter(x => x.it.kind !== 'sport');
+            const nonSportGood = nonSport.filter(x => x.st === 'good').length;
+            if (badCount === 0 && nonSport.length > 0 && nonSportGood === nonSport.length) {
+              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+            } else if (badCount > goodCount || (badCount > 0 && goodCount === 0)) {
+              tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
+            } else if (goodCount > 0 || badCount > 0) {
+              tileStyle = 'bg-amber-400/15 border-amber-400/45 text-amber-300 hover:bg-amber-400/25';
+            } else {
+              tileStyle = 'bg-zinc-900/90 border-zinc-800 text-zinc-400 hover:bg-zinc-800';
+            }
+            const dotsHtml = states.map(x => {
+              const dotCls = x.st === 'good'
+                ? 'bg-emerald-400'
+                : (x.st === 'bad' ? 'bg-rose-400' : 'bg-zinc-600');
+              return `<span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>`;
+            }).join('');
+            const isToday = d.dateStr === todayIso;
+            return `
+              <button onclick="openCombinedHabitDayModal('${d.dateStr}')"
+                title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}. · ${goodCount}/${allHabitItems.length} erledigt/clean"
+                class="relative py-1.5 px-0.5 rounded-xl border text-center transition ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
+                ${isToday ? '<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
+                <div class="text-[9px] leading-none ${isToday ? 'font-bold text-white' : 'opacity-80'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
+                <div class="text-[10px] font-bold mt-1 leading-none">${goodCount}/${allHabitItems.length}</div>
+                <div class="flex flex-wrap justify-center gap-0.5 mt-1 px-0.5">${dotsHtml}</div>
+              </button>
+            `;
+          } else if (customHabit) {
             const val = getCustomHabitValue(log, customHabit, d.dateStr);
             if (customHabit.type === 'avoid') {
               if (val === 'clean') {
@@ -13077,11 +13276,13 @@ function renderHabitsTab() {
             </button>
             ${selectedHeatmapMetric ? `
               <div class="text-right text-[11px] text-zinc-400">
-                ${selectedHeatmapMetric === 'sport'
-                  ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 aktiv`
-                  : isPositiveMetric
-                    ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
-                    : `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
+                ${selectedHeatmapMetric === 'all'
+                  ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> perfekt · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> teilw./offen · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons./nein`
+                  : selectedHeatmapMetric === 'sport'
+                    ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 aktiv`
+                    : isPositiveMetric
+                      ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
+                      : `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
                 }
               </div>
             ` : ''}
@@ -13110,6 +13311,37 @@ function renderHabitsTab() {
             </button>
           </div>
         `}
+
+        ${selectedHeatmapMetric === 'all' && allHabitItems.length > 0 ? `
+          <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3">
+            <div class="flex items-center justify-between text-xs gap-2">
+              <span class="font-semibold text-zinc-200">📊 Alle Habits (30 Tage)</span>
+              <span class="text-[11px] text-zinc-400">
+                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 perfekt · Tippen für Details
+              </span>
+            </div>
+            ${renderHeatmapGrid('all', false)}
+            <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-zinc-400 border-t border-zinc-900">
+              <div class="flex flex-wrap items-center gap-2.5">
+                <span class="flex items-center gap-1 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Erledigt / Clean</span>
+                <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-400"></span> Nein / Konsumiert</span>
+                <span class="flex items-center gap-1 text-zinc-400"><span class="w-2 h-2 rounded-full bg-zinc-600"></span> Offen</span>
+              </div>
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
+              ${allHabitItems.map(it => {
+                const good30 = days30.filter(d => it.getState(state.logs[d.dateStr], d.dateStr) === 'good').length;
+                return `
+                  <button type="button" onclick="setHeatmapMetric('${escapeHtmlAttr(it.tabId)}')"
+                    class="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-border flex items-center justify-between gap-1.5 text-left transition">
+                    <span class="text-[11px] text-zinc-200 truncate">${escapeHtmlAttr(it.icon)} ${escapeHtmlAttr(it.name)}</span>
+                    <span class="text-[10px] font-semibold text-emerald-400 shrink-0">${good30}/30</span>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         ${selectedHeatmapMetric === 'alcohol' ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-2.5">
