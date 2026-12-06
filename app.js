@@ -16649,7 +16649,8 @@ const TIMELINE_VISITS_SQL = `create table if not exists public.timeline_visits (
 );
 alter table public.timeline_visits enable row level security;
 drop policy if exists "timeline_visits_all" on public.timeline_visits;
-create policy "timeline_visits_all" on public.timeline_visits for all using (true) with check (true);`;
+create policy "timeline_visits_all" on public.timeline_visits for all using (true) with check (true);
+grant select, insert, update, delete on public.timeline_visits to anon, authenticated;`;
 
 async function syncTimelineVisitsToCloud(targetDates = null, onProgress = null) {
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
