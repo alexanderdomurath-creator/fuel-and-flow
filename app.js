@@ -4335,21 +4335,137 @@ function resolveDayEntryEntity(entry) {
   return { kind: 'entry', entry };
 }
 
+function getDayEntryAmountMeta(entry, matchedRecipe = null) {
+  const name = String(entry?.name || '');
+  const isRecipe = Boolean(matchedRecipe || entry?.recipeId);
+  if (isRecipe) {
+    const m = name.match(/\(\s*(\d+(?:[.,]\d+)?)\s*[x×]\s*\)\s*$/i);
+    const amount = m ? (Number(m[1].replace(',', '.')) || 1) : 1;
+    return { mode: 'factor', amount, unit: '×', label: 'Portionen (×)', step: '0.1' };
+  }
+  const directInv = entry?.directKey && state.inventory ? state.inventory[entry.directKey] : null;
+  const nameUnitMatch = name.match(/\(\s*(\d+(?:[.,]\d+)?)\s*(g|ml)\s*\)\s*$/i);
+  const unit = directInv?.unit === 'ml' || (nameUnitMatch && nameUnitMatch[2].toLowerCase() === 'ml') ? 'ml' : 'g';
+  const explicitGrams = Number(entry?.directGrams) || Number(entry?.grams) || 0;
+  if (explicitGrams > 0) {
+    return { mode: 'grams', amount: Math.round(explicitGrams * 10) / 10, unit, label: `Menge (${unit})`, step: '1' };
+  }
+  if (Array.isArray(entry?.invItems) && entry.invItems.length === 1 && Number(entry.invItems[0]?.grams) > 0) {
+    return { mode: 'grams', amount: Math.round(Number(entry.invItems[0].grams) * 10) / 10, unit, label: `Menge (${unit})`, step: '1' };
+  }
+  if (nameUnitMatch) {
+    const parsed = Number(nameUnitMatch[1].replace(',', '.')) || 0;
+    if (parsed > 0) return { mode: 'grams', amount: Math.round(parsed * 10) / 10, unit, label: `Menge (${unit})`, step: '1' };
+  }
+  return { mode: 'factor', amount: 1, unit: '×', label: 'Portionsfaktor (×)', step: '0.1' };
+}
+
+function formatDayEntryNameWithAmount(name, mode, unit, newAmount) {
+  const raw = String(name || '').trim();
+  if (!raw || !(newAmount > 0)) return raw;
+  const amtStr = String(Math.round(newAmount * 100) / 100).replace(/\.0+$/, '');
+  if (mode === 'grams') {
+    const re = /\(\s*\d+(?:[.,]\d+)?\s*(?:g|ml)\s*\)\s*$/i;
+    if (re.test(raw)) return raw.replace(re, `(${amtStr}${unit})`);
+    return `${raw} (${amtStr}${unit})`;
+  }
+  const reFactor = /\s*\(\s*\d+(?:[.,]\d+)?\s*[x×]\s*\)\s*$/i;
+  const base = raw.replace(reFactor, '').trim();
+  return Math.abs(newAmount - 1) < 0.001 ? base : `${base} (${amtStr}x)`;
+}
+
+function scaleDayEntryDetailModal() {
+  const amtEl = document.getElementById('day-ent-amount');
+  if (!amtEl) return;
+  const origAmt = Number(amtEl.dataset.origAmount) || 0;
+  const newAmt = Number(String(amtEl.value || '').replace(',', '.'));
+  if (!(origAmt > 0) || !Number.isFinite(newAmt) || newAmt < 0) return;
+
+  const ratio = newAmt / origAmt;
+  const origKcal = Number(amtEl.dataset.origKcal) || 0;
+  const origP = Number(amtEl.dataset.origP) || 0;
+  const origC = Number(amtEl.dataset.origC) || 0;
+  const origF = Number(amtEl.dataset.origF) || 0;
+
+  const nextKcal = Math.max(0, Math.round(origKcal * ratio));
+  const nextP = Math.max(0, Math.round(origP * ratio * 10) / 10);
+  const nextC = Math.max(0, Math.round(origC * ratio * 10) / 10);
+  const nextF = Math.max(0, Math.round(origF * ratio * 10) / 10);
+
+  const kcalEl = document.getElementById('day-ent-kcal');
+  const pEl = document.getElementById('day-ent-p');
+  const cEl = document.getElementById('day-ent-c');
+  const fEl = document.getElementById('day-ent-f');
+  if (kcalEl) kcalEl.value = String(nextKcal);
+  if (pEl) pEl.value = String(nextP);
+  if (cEl) cEl.value = String(nextC);
+  if (fEl) fEl.value = String(nextF);
+
+  const dispKcal = document.getElementById('day-ent-disp-kcal');
+  const dispP = document.getElementById('day-ent-disp-p');
+  const dispC = document.getElementById('day-ent-disp-c');
+  const dispF = document.getElementById('day-ent-disp-f');
+  if (dispKcal) dispKcal.textContent = String(nextKcal);
+  if (dispP) dispP.textContent = `${nextP}g`;
+  if (dispC) dispC.textContent = `${nextC}g`;
+  if (dispF) dispF.textContent = `${nextF}g`;
+
+  const nameEl = document.getElementById('day-ent-name');
+  if (nameEl && nameEl.dataset.manualEdited !== '1') {
+    nameEl.value = formatDayEntryNameWithAmount(amtEl.dataset.origName || nameEl.value, amtEl.dataset.mode, amtEl.dataset.unit, newAmt);
+  }
+}
+
 function updateDayEntryFromDetailModal(entryId) {
   if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
   const entry = (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
+
+  const amtEl = document.getElementById('day-ent-amount');
+  const origAmt = Number(amtEl?.dataset?.origAmount) || 0;
+  const newAmt = Number(String(amtEl?.value || '').replace(',', '.'));
+  const hasAmtChange = amtEl && origAmt > 0 && Number.isFinite(newAmt) && newAmt > 0 && Math.abs(newAmt - origAmt) > 0.0001;
+  const ratio = hasAmtChange ? (newAmt / origAmt) : 1;
+
   const nameVal = String(document.getElementById('day-ent-name')?.value || '').trim();
   const kcalVal = Math.max(0, Math.round(Number(document.getElementById('day-ent-kcal')?.value) || 0));
   const pVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-p')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
   const cVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-c')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
   const fVal = Math.max(0, Math.round((Number(String(document.getElementById('day-ent-f')?.value || '0').replace(',', '.')) || 0) * 10) / 10);
+
   if (nameVal) entry.name = nameVal;
   entry.kcal = kcalVal;
   entry.p = pVal;
   entry.c = cVal;
   entry.f = fVal;
+
+  if (hasAmtChange) {
+    if (Number(entry.directGrams) > 0) entry.directGrams = Math.round(Number(entry.directGrams) * ratio * 10) / 10;
+    if (Number(entry.grams) > 0) entry.grams = Math.round(Number(entry.grams) * ratio * 10) / 10;
+
+    const baseItems = typeof invEntryBookItems === 'function'
+      ? invEntryBookItems(entry)
+      : (Array.isArray(entry.invItems) ? entry.invItems : []);
+    const scaledItems = baseItems
+      .map(it => ({ ...it, grams: Math.round((Number(it.grams) || 0) * ratio * 10) / 10 }))
+      .filter(it => it.grams > 0);
+
+    if (typeof invEnabled === 'function' && invEnabled() && (entry.docId || entry.dcDocId || (Array.isArray(entry.inv) && entry.inv.length) || entry.directKey)) {
+      const mode = typeof invEntryModeOf === 'function' ? invEntryModeOf(entry) : 'HOME';
+      if (typeof invRevertEntry === 'function') invRevertEntry(entry);
+      delete entry.outside;
+      delete entry.payer;
+      if (scaledItems.length && typeof invBookConsumption === 'function') {
+        invBookConsumption(entry, scaledItems, mode === 'HOME', mode);
+      } else {
+        entry.invItems = scaledItems;
+      }
+    } else if (scaledItems.length) {
+      entry.invItems = scaledItems;
+    }
+  }
+
   if (typeof alcAutoSync === 'function') alcAutoSync(log);
   saveState();
   closeModal();
@@ -4383,7 +4499,8 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
   const kcalShare = Math.round(((Number(entry.kcal) || 0) / Math.max(1, dynTarget)) * 100);
   const pShare = Math.round(((Number(entry.p) || 0) / Math.max(1, state.proteinGoal || 150)) * 100);
   const safeId = escapeHtmlAttr(entry.id);
-  const gramsInfo = Number(entry.grams) > 0 ? ` · ${Math.round(Number(entry.grams) * 10) / 10} g` : '';
+  const amtMeta = getDayEntryAmountMeta(entry, matchedRecipe);
+  const gramsInfo = amtMeta.mode === 'grams' ? ` · ${amtMeta.amount} ${amtMeta.unit}` : (Number(entry.grams) > 0 ? ` · ${Math.round(Number(entry.grams) * 10) / 10} g` : '');
 
   openModal(`
     <form onsubmit="event.preventDefault(); updateDayEntryFromDetailModal('${safeId}');" class="space-y-4">
@@ -4404,34 +4521,51 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
       <div class="grid grid-cols-4 gap-1.5 text-center">
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Kalorien</div>
-          <div class="text-sm font-bold text-white mt-0.5">${Math.round(entry.kcal || 0)}</div>
+          <div id="day-ent-disp-kcal" class="text-sm font-bold text-white mt-0.5">${Math.round(entry.kcal || 0)}</div>
           <div class="text-[9px] text-emerald-400">${kcalShare} % Bed.</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Protein</div>
-          <div class="text-sm font-bold text-sky-400 mt-0.5">${entry.p || 0}g</div>
+          <div id="day-ent-disp-p" class="text-sm font-bold text-sky-400 mt-0.5">${entry.p || 0}g</div>
           <div class="text-[9px] text-zinc-500">${pShare} % Ziel</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Carbs</div>
-          <div class="text-sm font-bold text-amber-400 mt-0.5">${entry.c || 0}g</div>
+          <div id="day-ent-disp-c" class="text-sm font-bold text-amber-400 mt-0.5">${entry.c || 0}g</div>
           <div class="text-[9px] text-zinc-500">KH</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Fett</div>
-          <div class="text-sm font-bold text-rose-400 mt-0.5">${entry.f || 0}g</div>
+          <div id="day-ent-disp-f" class="text-sm font-bold text-rose-400 mt-0.5">${entry.f || 0}g</div>
           <div class="text-[9px] text-zinc-500">Fett</div>
         </div>
       </div>
 
       <!-- Werte bearbeiten -->
       <details open class="rounded-2xl bg-zinc-900/55 border border-border px-3 py-2.5">
-        <summary class="text-xs font-medium text-zinc-300 cursor-pointer select-none">Werte oder Namen bearbeiten</summary>
+        <summary class="text-xs font-medium text-zinc-300 cursor-pointer select-none">Menge, Werte oder Namen bearbeiten</summary>
         <div class="space-y-2.5 pt-2.5">
-          <div>
-            <label for="day-ent-name" class="text-[10px] text-zinc-500">Name</label>
-            <input id="day-ent-name" type="text" value="${escapeHtmlAttr(entry.name)}"
-              class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <div class="grid grid-cols-3 gap-2">
+            <div>
+              <label for="day-ent-amount" class="text-[10px] text-emerald-400 font-medium">${amtMeta.label}</label>
+              <input id="day-ent-amount" type="number" min="0.1" step="${amtMeta.step}" inputmode="decimal" value="${amtMeta.amount}"
+                data-orig-amount="${amtMeta.amount}"
+                data-orig-kcal="${Math.round(entry.kcal || 0)}"
+                data-orig-p="${Number(entry.p) || 0}"
+                data-orig-c="${Number(entry.c) || 0}"
+                data-orig-f="${Number(entry.f) || 0}"
+                data-orig-name="${escapeHtmlAttr(entry.name)}"
+                data-mode="${amtMeta.mode}"
+                data-unit="${amtMeta.unit}"
+                oninput="scaleDayEntryDetailModal()"
+                class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-emerald-500/40 text-xs font-semibold text-white text-center focus:outline-none focus:border-emerald-400" />
+            </div>
+            <div class="col-span-2">
+              <label for="day-ent-name" class="text-[10px] text-zinc-500">Name</label>
+              <input id="day-ent-name" type="text" value="${escapeHtmlAttr(entry.name)}"
+                oninput="this.dataset.manualEdited='1'"
+                class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            </div>
           </div>
           <div class="grid grid-cols-4 gap-1.5">
             <div>
@@ -6325,7 +6459,6 @@ function getFioriAnchorsForCurrentView() {
       { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
       { id: 'sec-sport-progress', label: 'Fortschritt' }
     ];
-    if (seg === 'mobilitaet') return [];
     if (seg === 'bibliothek') return [
       { id: 'sec-sport-exercises', label: 'Übungen' },
       { id: 'sec-sport-history', label: 'Verlauf' },
@@ -7382,12 +7515,14 @@ function renderDashboard() {
   const prevW = sortedW.length > 1 ? sortedW[sortedW.length - 2] : latestW;
   const deltaW = Math.round((latestW.weight - prevW.weight) * 10) / 10;
 
-  if (!['overview', 'bilanz', 'koerper'].includes(dashboardSection)) {
+  if (!['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(dashboardSection)) {
     dashboardSection = 'overview';
   }
 
   // Detailansichten bekommen einen Rückweg zur Kachel-Übersicht
-  const detailTitle = dashboardSection === 'koerper' ? 'Gewicht & Körperwerte' : 'Tagesbilanz';
+  const detailTitle = dashboardSection === 'koerper'
+    ? 'Gewicht & Körperwerte'
+    : (dashboardSection === 'mobilitaet' ? 'Mobilität & Zeitachse' : 'Tagesbilanz');
   const dashSwitcherHtml = `
     <div class="flex items-center gap-2">
       <button type="button" onclick="openDashboardHome()" aria-label="Zurück zur Übersicht"
@@ -7709,6 +7844,9 @@ function renderDashboard() {
 
   if (dashboardSection === 'koerper') {
     return `${dashSwitcherHtml}${koerperSectionHtml}${typeof sfRenderRecordsCard === 'function' ? sfRenderRecordsCard() : ''}`;
+  }
+  if (dashboardSection === 'mobilitaet') {
+    return `${dashSwitcherHtml}${typeof renderSportMobilityAnalysisCard === 'function' ? renderSportMobilityAnalysisCard() : ''}`;
   }
   if (dashboardSection === 'bilanz') {
     return `${dashSwitcherHtml}${dateSelectorHtml}${bilanzSectionHtml}`;
@@ -17423,7 +17561,7 @@ function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
 
   return {
     span: false,
-    html: tile("openDashboardSection('bilanz','sec-dash-mobility')", false, 'Aktivität & Schritte öffnen', `
+    html: tile("openDashboardSection('mobilitaet')", false, 'Mobilität & Zeitachse öffnen', `
       <div class="flex items-center justify-between gap-1">
         <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">
           <span>👟</span><span class="truncate">Aktivität</span>
@@ -17481,9 +17619,9 @@ function renderHealthMobilityCard(dateStr) {
           ${updTime ? `<span class="text-[10px] text-zinc-500">· Sync ${updTime}</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="switchTab('sport'); if (typeof setSportSegment === 'function') setSportSegment('mobilitaet');"
+          <button type="button" onclick="openDashboardSection('mobilitaet');"
             class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">
-            📊 Analyse
+            📊 Dashboard
           </button>
           <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
             class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-zinc-200 transition">
