@@ -6360,9 +6360,15 @@ function setFioriAnchorVisualState(activeId) {
         ? 'border-emerald-400 text-emerald-400'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'
     }`;
-    if (isActive && typeof btn.scrollIntoView === 'function') {
+    if (isActive && btn.parentElement && btn.parentElement.scrollWidth > btn.parentElement.clientWidth) {
       try {
-        btn.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+        const scroller = btn.parentElement;
+        const targetLeft = Math.max(0, btn.offsetLeft - (scroller.clientWidth - btn.offsetWidth) / 2);
+        if (typeof scroller.scrollTo === 'function') {
+          scroller.scrollTo({ left: targetLeft, behavior: 'smooth' });
+        } else {
+          scroller.scrollLeft = targetLeft;
+        }
       } catch (e) {}
     }
   });
