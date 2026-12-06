@@ -324,7 +324,6 @@ let sportSegment = 'training'; // 'training' | 'analyse' | 'mobilitaet' | 'bibli
 const SPORT_SEGMENTS = [
   { key: 'training', label: 'Training' },
   { key: 'analyse', label: 'Analyse' },
-  { key: 'mobilitaet', label: 'Mobilität' },
   { key: 'bibliothek', label: 'Bibliothek' }
 ];
 function getSportSegment() {
@@ -2529,7 +2528,7 @@ function renderSportWeeklyGoalCard() {
 
 let sportMobilityRange = 'year'; // '30d' | '90d' | 'year' | 'all'
 let sportMobilityMode = 'all';   // 'all' | 'walk' | 'cycle' | 'run'
-let sportMobilityTab = 'km';     // 'km' | 'places' | 'insights'
+let sportMobilityTab = 'dashboard'; // 'dashboard' | 'places'
 let sportMobilityHideHomeInTop = true;
 let sportPlacesDate = '';
 let sportPlacesQuery = '';
@@ -2545,7 +2544,7 @@ function setSportMobilityMode(val) {
 }
 
 function setSportMobilityTab(val) {
-  sportMobilityTab = ['km', 'places', 'insights'].includes(val) ? val : 'km';
+  sportMobilityTab = val === 'places' ? 'places' : 'dashboard';
   render();
 }
 
@@ -3458,49 +3457,7 @@ function renderSportMobilityAnalysisCard() {
     `;
   }
 
-  const activeTab = sportMobilityTab === 'insights'
-    ? 'insights'
-    : ((sportMobilityTab === 'places' || (allEntries.length === 0 && visitDates.length > 0)) ? 'places' : 'km');
-
-  if (activeTab === 'insights') {
-    const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
-    const curYear = todayStr.slice(0, 4);
-    const rangeBtns = [
-      ['30d', '30T'],
-      ['90d', '90T'],
-      ['year', curYear],
-      ['all', 'Gesamt']
-    ];
-    return `
-      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div>
-            <h2 class="text-sm font-semibold text-white">📊 Timeline-Analysen</h2>
-            <p class="text-[11px] text-zinc-400">Muster, Aktionsradius, Top-Orte &amp; Tagesrhythmus</p>
-          </div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-              ${allEntries.length > 0 ? `
-                <button type="button" onclick="setSportMobilityTab('km')"
-                  class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">👟 km</button>
-              ` : ''}
-              <button type="button" onclick="setSportMobilityTab('places')"
-                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
-              <button type="button" onclick="setSportMobilityTab('insights')"
-                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📊 Analysen</button>
-            </div>
-            <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-              ${rangeBtns.map(([k, lbl]) => `
-                <button type="button" onclick="setSportMobilityRange('${k}')"
-                  class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
-              `).join('')}
-            </div>
-          </div>
-        </div>
-        ${renderSportMobilityInsightsPanel(allEntries, visitMap, curYear)}
-      </section>
-    `;
-  }
+  const activeTab = sportMobilityTab === 'places' ? 'places' : 'dashboard';
 
   if (activeTab === 'places') {
     const totalVisits = visitDates.reduce((acc, d) => acc + (visitMap[d]?.length || 0), 0);
@@ -3512,14 +3469,10 @@ function renderSportMobilityAnalysisCard() {
             <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-            ${allEntries.length > 0 ? `
-              <button type="button" onclick="setSportMobilityTab('km')"
-                class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">👟 Bewegung</button>
-            ` : ''}
+            <button type="button" onclick="setSportMobilityTab('dashboard')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Dashboard</button>
             <button type="button" onclick="setSportMobilityTab('places')"
               class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📍 Orte</button>
-            <button type="button" onclick="setSportMobilityTab('insights')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Analysen</button>
           </div>
         </div>
         ${renderSportPlacesPanel(visitDates)}
@@ -3657,21 +3610,23 @@ function renderSportMobilityAnalysisCard() {
   const pctCycle = sumTotal > 0 ? Math.round((sumCycle / sumTotal) * 100) : 0;
   const pctRun = sumTotal > 0 ? Math.round((sumRun / sumTotal) * 100) : 0;
 
+  const subtitleText = allEntries.length > 0
+    ? `${allEntries.length.toLocaleString('de-DE')} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})`
+    : `${visitDates.length.toLocaleString('de-DE')} Orts-Tage (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})`;
+
   return `
     <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
-          <p class="text-[11px] text-zinc-400">${allEntries.length.toLocaleString('de-DE')} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})</p>
+          <p class="text-[11px] text-zinc-400">${subtitleText}</p>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
-            <button type="button" onclick="setSportMobilityTab('km')"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">👟 km</button>
+            <button type="button" onclick="setSportMobilityTab('dashboard')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📊 Dashboard</button>
             <button type="button" onclick="setSportMobilityTab('places')"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
-            <button type="button" onclick="setSportMobilityTab('insights')"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Analysen</button>
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             ${rangeBtns.map(([k, lbl]) => `
@@ -3682,14 +3637,17 @@ function renderSportMobilityAnalysisCard() {
         </div>
       </div>
 
-      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-        ${modeBtns.map(([k, lbl]) => `
-          <button type="button" onclick="setSportMobilityMode('${k}')"
-            class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${sportMobilityMode === k ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${lbl}</button>
-        `).join('')}
-      </div>
+      ${allEntries.length > 0 ? `
+        <div class="flex gap-1.5 overflow-x-auto pb-0.5">
+          ${modeBtns.map(([k, lbl]) => `
+            <button type="button" onclick="setSportMobilityMode('${k}')"
+              class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${sportMobilityMode === k ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${lbl}</button>
+          `).join('')}
+        </div>
+      ` : ''}
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+      ${allEntries.length > 0 ? `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Gesamt</div>
           <div class="text-base font-bold text-white mt-0.5">${Math.round(activeKm).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
@@ -3769,6 +3727,11 @@ function renderSportMobilityAnalysisCard() {
           <span class="text-emerald-300 font-semibold">${bestDayVal.toFixed(1).replace('.', ',')} km</span>
         </div>
       ` : ''}
+      ` : ''}
+
+      <div class="${allEntries.length > 0 ? 'pt-2 border-t border-border/70' : ''}">
+        ${renderSportMobilityInsightsPanel(allEntries, visitMap, curYear)}
+      </div>
     </section>
   `;
 }
@@ -4114,10 +4077,6 @@ function renderSportTab() {
     ${renderMuscleAnatomyCard(workouts)}
 
     ${renderSportProgress()}
-    ` : ''}
-
-    ${seg === 'mobilitaet' ? `
-    ${renderSportMobilityAnalysisCard()}
     ` : ''}
 
     ${seg === 'bibliothek' ? `
