@@ -9872,44 +9872,6 @@ function renderRecipesTab() {
           </div>
         </div>
 
-        <!-- Varianten-Slots (falls vorhanden) -->
-        ${slotItems.length > 0 ? `
-          <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
-            <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-              <span>🎛️</span><span>Variante wählen</span>
-            </div>
-            ${slotItems.map(({ it, idx }) => {
-              const slotKey = it.id || ('slot_' + idx);
-              const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
-              const activeId = selectedOptions[slotKey] || it.defaultOptionId || (opts[0] && opts[0].id);
-              const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-              return `
-                <div class="space-y-1.5">
-                  <div class="text-[11px] text-zinc-400 font-medium">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
-                  <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
-                    ${opts.map(opt => {
-                      const isSel = opt.id === activeId;
-                      const g = Math.max(1, Math.round((Number(opt.grams ?? opt.amount) || 0) * scale));
-                      return `
-                        <button type="button" role="radio" aria-checked="${isSel ? 'true' : 'false'}"
-                          onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
-                          class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
-                            isSel
-                              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 font-semibold'
-                              : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
-                          }">
-                          <span>${escapeHtmlAttr(opt.name)}</span>
-                          <span class="text-[10px] ${isSel ? 'text-emerald-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : ''}
-
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
