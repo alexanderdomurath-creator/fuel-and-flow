@@ -2596,6 +2596,35 @@ function renameTimelinePlace(placeKey, currentName) {
   render();
 }
 
+let sportPlacesSyncNotice = '';
+
+async function syncSportPlacesNow() {
+  if (typeof syncTimelineVisitsToCloud !== 'function') return;
+  sportPlacesSyncNotice = 'Sichere Orte in Cloud …';
+  render();
+  const res = await syncTimelineVisitsToCloud(null, (done, total) => {
+    sportPlacesSyncNotice = `Sichere Orte … ${done}/${total} Tage`;
+    const el = document.getElementById('sportPlacesSyncNotice');
+    if (el) el.textContent = sportPlacesSyncNotice;
+  });
+  if (res.ok) {
+    if (typeof syncTimelineVisitsFromCloud === 'function') await syncTimelineVisitsFromCloud();
+    sportPlacesSyncNotice = `✓ ${res.uploaded || 0} Tage in timeline_visits gesichert.`;
+  } else if (res.reason === 'missing_table') {
+    sportPlacesSyncNotice = 'MISSING_TABLE';
+  } else {
+    sportPlacesSyncNotice = `Fehler: ${res.status || res.reason || res.message || 'Unbekannt'}`;
+  }
+  render();
+}
+
+function copyTimelineVisitsSql() {
+  if (typeof TIMELINE_VISITS_SQL === 'undefined' || !navigator.clipboard) return;
+  navigator.clipboard.writeText(TIMELINE_VISITS_SQL).then(() => {
+    if (typeof showToast === 'function') showToast('SQL kopiert – im Supabase-SQL-Editor einfügen');
+  }).catch(() => {});
+}
+
 function fmtVisitDurationDe(min) {
   const m = Math.max(0, Math.round(Number(min) || 0));
   if (m < 60) return `${m} Min`;
@@ -2721,10 +2750,23 @@ function renderSportPlacesPanel(visitDates) {
 
   return `
     <div class="space-y-2.5">
-      <input id="sportPlacesSearchInput" type="search" value="${sportEsc(sportPlacesQuery)}"
-        oninput="setSportPlacesQuery(this.value)"
-        placeholder="Ort oder Datum suchen (z. B. FitX, Arbeit, 2025-11)…"
-        class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50" />
+      <div class="flex items-center gap-1.5">
+        <input id="sportPlacesSearchInput" type="search" value="${sportEsc(sportPlacesQuery)}"
+          oninput="setSportPlacesQuery(this.value)"
+          placeholder="Ort oder Datum suchen (z. B. FitX, Arbeit, 2025-11)…"
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/50" />
+        <button type="button" onclick="syncSportPlacesNow()" title="Orte in Supabase (timeline_visits) sichern"
+          class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">☁️ Sync</button>
+      </div>
+      ${sportPlacesSyncNotice === 'MISSING_TABLE' ? `
+        <div id="sportPlacesSyncNotice" class="rounded-xl bg-amber-500/10 border border-amber-500/30 p-2.5 text-[11px] text-amber-200 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <span>Tabelle <code class="text-amber-100">timeline_visits</code> fehlt in Supabase.</span>
+            <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-100 font-semibold">SQL kopieren</button>
+          </div>
+          <pre class="text-[10px] text-zinc-300 bg-zinc-950/80 rounded-lg p-2 overflow-x-auto select-all">${typeof TIMELINE_VISITS_SQL !== 'undefined' ? sportEsc(TIMELINE_VISITS_SQL) : ''}</pre>
+        </div>
+      ` : (sportPlacesSyncNotice ? `<div id="sportPlacesSyncNotice" class="text-[11px] text-zinc-400 px-1">${sportEsc(sportPlacesSyncNotice)}</div>` : '')}
       ${bodyHtml}
     </div>
   `;

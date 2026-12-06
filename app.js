@@ -2106,9 +2106,10 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
   const updatedAt = nextMonotonicIsoTs();
   state._updatedAt = updatedAt;
   try { persistStateLocal(); } catch (e) {}
+  const { timelineVisits: _omitTimelineVisits, ...cloudStatePayload } = state;
   const bodyStr = JSON.stringify({
     sync_key: cfg.syncKey,
-    payload: state,
+    payload: cloudStatePayload,
     updated_at: updatedAt
   });
   // Chrome bricht fetch mit keepalive:true bei >64KB Body hart ab!
@@ -16639,6 +16640,98 @@ function extractTimelineLocalDate(isoStr) {
   return /^\d{4}-\d{2}-\d{2}/.test(s) ? s.slice(0, 10) : null;
 }
 
+const TIMELINE_VISITS_SQL = `create table if not exists public.timeline_visits (
+  sync_key text not null,
+  date text not null,
+  visits jsonb not null default '[]'::jsonb,
+  updated_at timestamptz not null default now(),
+  primary key (sync_key, date)
+);
+alter table public.timeline_visits enable row level security;
+drop policy if exists "timeline_visits_all" on public.timeline_visits;
+create policy "timeline_visits_all" on public.timeline_visits for all using (true) with check (true);`;
+
+async function syncTimelineVisitsToCloud(targetDates = null, onProgress = null) {
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return { ok: false, reason: 'no_cfg' };
+  if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return { ok: false, reason: 'offline' };
+  }
+  const map = (state && state.timelineVisits && typeof state.timelineVisits === 'object') ? state.timelineVisits : {};
+  const dates = (Array.isArray(targetDates) && targetDates.length ? targetDates : Object.keys(map))
+    .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d) && Array.isArray(map[d]) && map[d].length > 0);
+  if (!dates.length) return { ok: true, uploaded: 0 };
+
+  const base = cfg.url.replace(/\/$/, '');
+  const nowIso = new Date().toISOString();
+  const rows = dates.map(date => ({
+    sync_key: cfg.syncKey,
+    date,
+    visits: map[date],
+    updated_at: nowIso
+  }));
+
+  const CHUNK = 100;
+  let uploaded = 0;
+  for (let i = 0; i < rows.length; i += CHUNK) {
+    const chunk = rows.slice(i, i + CHUNK);
+    if (typeof onProgress === 'function') onProgress(uploaded, rows.length);
+    const res = await fetchSyncWithTimeout(`${base}/rest/v1/timeline_visits?on_conflict=sync_key,date`, {
+      method: 'POST',
+      headers: buildSyncHeaders(cfg, {
+        'Content-Type': 'application/json',
+        'Prefer': 'resolution=merge-duplicates,return=minimal'
+      }),
+      body: JSON.stringify(chunk)
+    }, 20000);
+    if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const missingTable = res.status === 404 || /timeline_visits|PGRST205|42P01/i.test(errText);
+      return { ok: false, reason: missingTable ? 'missing_table' : 'http_error', status: res.status, message: errText };
+    }
+    uploaded += chunk.length;
+  }
+  return { ok: true, uploaded };
+}
+
+async function syncTimelineVisitsFromCloud() {
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return { ok: false, reason: 'no_cfg' };
+  if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) {
+    return { ok: false, reason: 'offline' };
+  }
+  const base = cfg.url.replace(/\/$/, '');
+  try {
+    const res = await fetchSyncWithTimeout(
+      `${base}/rest/v1/timeline_visits?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=date,visits&order=date.asc`,
+      { method: 'GET', headers: buildSyncHeaders(cfg) },
+      15000
+    );
+    if (!res.ok) return { ok: false, status: res.status };
+    const rows = await res.json();
+    if (!Array.isArray(rows) || !rows.length) return { ok: true, count: 0 };
+    if (!state.timelineVisits || typeof state.timelineVisits !== 'object' || Array.isArray(state.timelineVisits)) {
+      state.timelineVisits = {};
+    }
+    let changed = false;
+    rows.forEach(r => {
+      if (!r || !r.date || !Array.isArray(r.visits) || !r.visits.length) return;
+      const prev = Array.isArray(state.timelineVisits[r.date]) ? state.timelineVisits[r.date] : [];
+      if (prev.length === 0) {
+        state.timelineVisits[r.date] = r.visits;
+        changed = true;
+      }
+    });
+    if (changed) {
+      try { persistStateLocal(); } catch (e) {}
+      if (typeof render === 'function') render();
+    }
+    return { ok: true, count: rows.length, changed };
+  } catch (e) {
+    return { ok: false, message: e?.message || String(e) };
+  }
+}
+
 function extractTimelineLocalTime(isoStr) {
   if (typeof isoStr !== 'string' || !isoStr.trim()) return '';
   const s = isoStr.trim();
@@ -16953,15 +17046,29 @@ async function importGoogleTimelineJson(event) {
     }
 
     const visitSummary = includeVisits && visitDates.length
-      ? ` · ${importedVisitsCount} Ortsbesuche (${updatedVisitDays} Tage) im Cloud-Sync`
+      ? ` · ${importedVisitsCount} Ortsbesuche (${updatedVisitDays} Tage)`
       : '';
     const summaryBase = `${updatedDays} von ${dates.length} km-Tagen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})${visitSummary}`;
+
+    let visitSyncMsg = '';
+    if (includeVisits && visitDates.length && cfg && cfg.syncKey && !(typeof isAppOffline === 'function' ? isAppOffline() : false)) {
+      const vRes = await syncTimelineVisitsToCloud(visitDates, (done, total) => {
+        setTimelineImportStatus(`Sichere Ortsbesuche in timeline_visits … ${done}/${total} Tage`);
+      });
+      if (vRes.ok) {
+        visitSyncMsg = ` & ${vRes.uploaded} Orte-Tage in timeline_visits gesichert`;
+      } else if (vRes.reason === 'missing_table') {
+        visitSyncMsg = ` (Orte lokal gespeichert; für Cloud-Sync einmalig Tabelle timeline_visits im Supabase-SQL-Editor anlegen)`;
+      } else {
+        visitSyncMsg = ` (Orte-Cloud-Sync fehlgeschlagen: ${vRes.status || vRes.reason})`;
+      }
+    }
 
     if (!upsertRows.length) {
       setTimelineImportStatus(
         updatedDays === 0 && updatedVisitDays === 0
-          ? `Alle Tage hatten bereits Werte (nichts überschrieben).`
-          : `${summaryBase}.`,
+          ? `Alle Tage hatten bereits Werte (nichts überschrieben).${visitSyncMsg}`
+          : `${summaryBase}${visitSyncMsg}.`,
         'ok'
       );
       return;
@@ -16998,7 +17105,7 @@ async function importGoogleTimelineJson(event) {
       uploaded += chunk.length;
     }
 
-    setTimelineImportStatus(`✓ ${summaryBase} und in daily_health_metrics gesichert.`, 'ok');
+    setTimelineImportStatus(`✓ ${summaryBase} und in daily_health_metrics gesichert${visitSyncMsg}.`, 'ok');
   } catch (err) {
     setTimelineImportStatus(`Import-Fehler: ${err?.message || err}`, 'error');
   } finally {
@@ -17157,7 +17264,10 @@ function renderHealthMobilityCard(dateStr) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  setTimeout(() => { syncHealthMetricsFromCloud({ daysBack: 14 }); }, 350);
+  setTimeout(() => {
+    syncHealthMetricsFromCloud({ daysBack: 14 });
+    syncTimelineVisitsFromCloud();
+  }, 350);
 });
 
 // === EXCEL-KOMPATIBLER CSV-EXPORT ===
