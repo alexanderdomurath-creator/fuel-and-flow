@@ -2855,7 +2855,7 @@ function renderSportPlacesPanel(visitDates) {
       <div class="flex items-center justify-between gap-2 bg-zinc-950/60 border border-border rounded-2xl p-2">
         <button type="button" onclick="stepSportPlacesDate(-1)" ${!canStepPrev ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">‹</button>
-        <input type="date" value="${activeDate}" min="${visitDates[0]}" max="${visitDates[visitDates.length - 1]}" onchange="setSportPlacesDate(this.value)"
+        <input type="date" value="${activeDate}" onchange="setSportPlacesDate(this.value)"
           class="bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
         <button type="button" onclick="stepSportPlacesDate(1)" ${!canStepNext ? 'disabled' : ''}
           class="px-2.5 py-1 rounded-xl bg-zinc-900 border border-zinc-800 text-xs text-zinc-300 disabled:opacity-35 hover:text-white">›</button>
