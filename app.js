@@ -4350,6 +4350,7 @@ function updateDayEntryFromDetailModal(entryId) {
   entry.p = pVal;
   entry.c = cVal;
   entry.f = fVal;
+  if (typeof alcAutoSync === 'function') alcAutoSync(log);
   saveState();
   closeModal();
   render();
@@ -4358,20 +4359,41 @@ function updateDayEntryFromDetailModal(entryId) {
 
 function openDayEntryDetailModal(entry, matchedSnack = null) {
   if (!entry) return;
+  const directKey = dayEntryDirectKey(entry);
+  const resolved = resolveDayEntryEntity(entry);
+  const matchedRecipe = resolved.kind === 'recipe' ? resolved.recipe : null;
+  if (!matchedSnack && resolved.kind === 'snack') matchedSnack = resolved.snack;
+
+  const badgeClass = directKey
+    ? 'bg-sky-500/15 border border-sky-500/35 text-sky-300'
+    : matchedRecipe
+      ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300'
+      : matchedSnack
+        ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
+        : 'bg-zinc-800 border border-zinc-700 text-zinc-300';
+  const badgeLabel = directKey
+    ? 'Lager-Artikel'
+    : matchedRecipe
+      ? 'Rezept'
+      : matchedSnack
+        ? 'Schneller Snack'
+        : 'Mahlzeit-Eintrag';
+
   const dynTarget = getDynamicCalorieTarget(state.selectedDate).total || 2200;
   const kcalShare = Math.round(((Number(entry.kcal) || 0) / Math.max(1, dynTarget)) * 100);
   const pShare = Math.round(((Number(entry.p) || 0) / Math.max(1, state.proteinGoal || 150)) * 100);
   const safeId = escapeHtmlAttr(entry.id);
+  const gramsInfo = Number(entry.grams) > 0 ? ` · ${Math.round(Number(entry.grams) * 10) / 10} g` : '';
 
   openModal(`
     <form onsubmit="event.preventDefault(); updateDayEntryFromDetailModal('${safeId}');" class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5">
-            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${matchedSnack ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300' : 'bg-zinc-800 border border-zinc-700 text-zinc-300'}">
-              ${matchedSnack ? 'Schneller Snack' : 'Mahlzeit-Eintrag'}
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold ${badgeClass}">
+              ${badgeLabel}
             </span>
-            <span class="text-[11px] text-zinc-500">${formatDisplayDate(state.selectedDate)}</span>
+            <span class="text-[11px] text-zinc-500">${formatDisplayDate(state.selectedDate)}${gramsInfo}</span>
           </div>
           <h3 class="text-base font-semibold text-white mt-1 break-words">${escapeHtmlAttr(entry.name)}</h3>
         </div>
@@ -4403,7 +4425,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
       </div>
 
       <!-- Werte bearbeiten -->
-      <details class="rounded-2xl bg-zinc-900/55 border border-border px-3 py-2.5">
+      <details open class="rounded-2xl bg-zinc-900/55 border border-border px-3 py-2.5">
         <summary class="text-xs font-medium text-zinc-300 cursor-pointer select-none">Werte oder Namen bearbeiten</summary>
         <div class="space-y-2.5 pt-2.5">
           <div>
@@ -4445,7 +4467,17 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           class="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">
           + Noch einmal loggen
         </button>
-        ${matchedSnack ? `
+        ${directKey ? `
+          <button type="button" onclick="closeModal(); openRecipeIngredientItem('${escapeHtmlAttr(directKey)}');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zum Artikel ›
+          </button>
+        ` : matchedRecipe ? `
+          <button type="button" onclick="closeModal(); openRecipeDetail('${escapeHtmlAttr(matchedRecipe.id)}', 'dashboard');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zum Rezept ›
+          </button>
+        ` : matchedSnack ? `
           <button type="button" onclick="closeModal(); switchTab('food');"
             class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
             Zu Schnellerfassung ›
@@ -4477,17 +4509,7 @@ function openDayEntryEntity(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const entry = (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
-  const directKey = dayEntryDirectKey(entry);
-  if (directKey) {
-    openRecipeIngredientItem(directKey);
-    return;
-  }
-  const resolved = resolveDayEntryEntity(entry);
-  if (resolved.kind === 'recipe' && resolved.recipe) {
-    openRecipeDetail(resolved.recipe.id, 'dashboard');
-    return;
-  }
-  openDayEntryDetailModal(entry, resolved.kind === 'snack' ? resolved.snack : null);
+  openDayEntryDetailModal(entry);
 }
 
 // ---------- RESTBUDGET-MATCHER (OFFLINE) ----------
@@ -7597,12 +7619,9 @@ function renderDashboard() {
       ${log.entries.length > 0 ? `
         <div class="space-y-1.5 pt-1 border-t border-border">
           ${log.entries.map(e => {
-            const entRes = resolveDayEntryEntity(e);
-            const isRec = entRes.kind === 'recipe';
-            const isDirectItem = !!dayEntryDirectKey(e);
             return `
             <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 border border-transparent hover:border-border transition">
-              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="${isDirectItem ? 'Artikel-Stammsatz öffnen' : isRec ? 'Rezept-Detailseite öffnen' : 'Mahlzeit-Details anzeigen'}"
+              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
                 class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
                 <div class="min-w-0 truncate">
                   <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
