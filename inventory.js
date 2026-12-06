@@ -1224,18 +1224,17 @@ function invRenderEntryOutsideBtn(entry, safeId) {
 function invRenderFoodActions() {
   if (!invEnabled()) return '';
   return `
-    <div id="sec-food-inventory" class="space-y-1">
-      <div class="flex items-center gap-2">
-        <button type="button" onclick="openReceiptScanModal()"
-          class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-          ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
-        </button>
-        <button type="button" onclick="openInventoryModal('stock')"
-          class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-          ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
-        </button>
-      </div>
-      <button type="button" onclick="invOpenGuideModal()" class="w-full text-left text-[11px] text-sky-300 hover:text-sky-200 px-1 py-0.5 transition">Anleitung: Zuhause, Außer Haus, Firma zahlt und Bons zuordnen</button>
+    <div id="sec-food-inventory" class="flex items-center gap-2">
+      <button type="button" onclick="openReceiptScanModal()"
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+        ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
+      </button>
+      <button type="button" onclick="openInventoryModal('stock')"
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
+        ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
+      </button>
+      <button type="button" onclick="invOpenGuideModal()" title="Anleitung: Verzehr & Belege" aria-label="Anleitung: Verzehr und Belege"
+        class="w-9 h-9 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-sky-300 hover:text-sky-200 text-xs font-bold transition">?</button>
     </div>
   `;
 }

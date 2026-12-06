@@ -9482,55 +9482,85 @@ function renderRecipesTab() {
           ${renderInfoBtn("openSectionInfoModal('recipes')", 'Info zu Meine Rezepte')}
         </div>
         <div class="flex items-center gap-1.5">
-          <button onclick="openVoiceRecipeModal(false)" class="px-3 py-2 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 font-semibold text-xs flex items-center gap-1.5 transition">
-            ${uiIcon('mic')}<span>Diktieren</span>
+          ${getFoodTabConfig().showPlan ? `
+            <button type="button" onclick="openMealPlanModal()" title="Ernährungsplan" aria-label="Ernährungsplan öffnen"
+              class="px-2.5 py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs flex items-center gap-1 transition">
+              ${uiIcon('calendar')}<span>Plan</span>
+            </button>
+          ` : ''}
+          <button type="button" onclick="openVoiceRecipeModal(false)" title="Rezept diktieren" aria-label="Rezept diktieren"
+            class="w-9 h-9 flex items-center justify-center rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 transition">
+            ${uiIcon('mic')}
           </button>
-          <button onclick="startNewRecipe()" class="px-3.5 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
-            + Neues Rezept
+          <button type="button" onclick="startNewRecipe()" class="px-3 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
+            + Rezept
           </button>
         </div>
       </div>
 
       ${typeof recipeStockToolbarHtml === 'function' ? recipeStockToolbarHtml() : ''}
 
-      ${(state.recipes || []).length > 0 ? `
-        <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="flex flex-wrap gap-1.5">
-            <button type="button" onclick="setRecipeTagFilter('all')"
-              class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
-                selectedRecipeTagFilter === 'all'
-                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                  : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
-              }">Alle (${state.recipes.length})</button>
-            ${allUsedTags.map(tag => {
-              const safe = tag.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-              const active = selectedRecipeTagFilter.toLowerCase() === tag.toLowerCase();
-              return `
-                <button type="button" onclick="setRecipeTagFilter('${safe}')"
-                  class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
-                    active
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
-                      : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
-                  }">#${escapeHtmlAttr(tag)}</button>
-              `;
-            }).join('')}
+      ${(state.recipes || []).length > 0 ? (() => {
+        const hasFilter = selectedRecipeTagFilter !== 'all' || selectedRecipeSort !== 'default';
+        const sortLabel = selectedRecipeSort === 'rating' ? '★ Top' : (selectedRecipeSort === 'eaten' ? 'Häufig' : 'Standard');
+        return `
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <button type="button" onclick="recipeFilterOpen = !recipeFilterOpen; render();"
+                class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1.5 ${
+                  hasFilter || recipeFilterOpen
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
+                }">
+                ${uiIcon('sliders', 'w-3.5 h-3.5')}
+                <span>Filter &amp; Sortierung</span>
+                ${hasFilter ? `<span class="text-[10px] text-emerald-200">(${selectedRecipeTagFilter !== 'all' ? '#' + escapeHtmlAttr(selectedRecipeTagFilter) : sortLabel})</span>` : ''}
+                <span class="text-[10px]">${recipeFilterOpen ? '▴' : '▾'}</span>
+              </button>
+              <span class="text-[11px] text-zinc-500">${shownRecipes.length} von ${state.recipes.length}</span>
+            </div>
+            ${recipeFilterOpen ? `
+              <div class="bg-card border border-border rounded-2xl p-3 space-y-2.5">
+                <div class="flex flex-wrap gap-1.5">
+                  <button type="button" onclick="setRecipeTagFilter('all')"
+                    class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
+                      selectedRecipeTagFilter === 'all'
+                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
+                    }">Alle (${state.recipes.length})</button>
+                  ${allUsedTags.map(tag => {
+                    const safe = tag.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+                    const active = selectedRecipeTagFilter.toLowerCase() === tag.toLowerCase();
+                    return `
+                      <button type="button" onclick="setRecipeTagFilter('${safe}')"
+                        class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
+                          active
+                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                            : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
+                        }">#${escapeHtmlAttr(tag)}</button>
+                    `;
+                  }).join('')}
+                </div>
+                <div class="flex items-center gap-1 pt-1 border-t border-border/60">
+                  <span class="text-[10px] text-zinc-500 mr-1">Sortierung:</span>
+                  ${[
+                    { id: 'default', label: 'Standard' },
+                    { id: 'rating', label: '★ Top' },
+                    { id: 'eaten', label: 'Häufig' }
+                  ].map(s => `
+                    <button type="button" onclick="setRecipeSort('${s.id}')"
+                      class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
+                        selectedRecipeSort === s.id
+                          ? 'bg-zinc-800 border-zinc-600 text-white'
+                          : 'bg-zinc-950 border-border text-zinc-500 hover:text-zinc-300'
+                      }">${s.label}</button>
+                  `).join('')}
+                </div>
+              </div>
+            ` : ''}
           </div>
-          <div class="flex items-center gap-1 shrink-0">
-            ${[
-              { id: 'default', label: 'Standard' },
-              { id: 'rating', label: '★ Top' },
-              { id: 'eaten', label: 'Häufig' }
-            ].map(s => `
-              <button type="button" onclick="setRecipeSort('${s.id}')"
-                class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
-                  selectedRecipeSort === s.id
-                    ? 'bg-zinc-800 border-zinc-600 text-white'
-                    : 'bg-zinc-950 border-border text-zinc-500 hover:text-zinc-300'
-                }">${s.label}</button>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
+        `;
+      })() : ''}
 
       ${shownRecipes.map(rec => {
         const tot = calcRecipeTotals(rec);
@@ -12159,13 +12189,26 @@ function renderFoodHistoryAndReporting() {
 
   const drillDay = selectedFoodHistoryDate ? days.find(d => d.dateStr === selectedFoodHistoryDate) : null;
 
+  if (!foodHistoryOpen) {
+    return `
+      <button id="sec-food-history" type="button" onclick="foodHistoryOpen = true; render();"
+        class="w-full bg-card hover:bg-cardHover border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-2 text-left transition">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white">Historie &amp; Auswertung (${foodReportDays} Tage)</div>
+          <div class="text-[11px] text-zinc-400 truncate">${loggedDays.length} Tage · Ø ${avgKcal} kcal · P ${avgP}g · C ${avgC}g · F ${avgF}g</div>
+        </div>
+        <span class="text-zinc-400 text-sm shrink-0">▾</span>
+      </button>
+    `;
+  }
+
   return `
     <div id="sec-food-history" class="bg-card border border-border rounded-3xl p-4 space-y-4">
       <div class="flex items-center justify-between gap-2">
-        <div>
-          <h2 class="text-base font-semibold text-white">Food-Historie & Reporting</h2>
+        <button type="button" onclick="foodHistoryOpen = false; render();" class="text-left min-w-0">
+          <h2 class="text-base font-semibold text-white flex items-center gap-1.5"><span>Food-Historie &amp; Reporting</span><span class="text-xs text-zinc-400">▴</span></h2>
           <p class="text-[11px] text-zinc-400">${loggedDays.length} von ${foodReportDays} Tagen getrackt · Balken antippen für Details</p>
-        </div>
+        </button>
         <div class="flex gap-1 bg-zinc-900 p-1 rounded-xl border border-border">
           ${[7, 14, 30, 90].map(r => `
             <button type="button" onclick="setFoodReportRange(${r})"
@@ -12277,6 +12320,8 @@ function renderFoodHistoryAndReporting() {
 }
 
 let foodSegment = 'log'; // 'log' | 'recipes'
+let foodHistoryOpen = false;
+let recipeFilterOpen = false;
 const FOOD_SEGMENTS = [
   { key: 'log', label: 'Loggen' },
   { key: 'recipes', label: 'Rezepte & Plan' }
@@ -12297,13 +12342,17 @@ function renderFoodTab() {
   }
   const seg = getFoodSegment();
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
-  const foodCfg = getFoodTabConfig();
   const segControl = `
-    <div class="flex items-center gap-2">
-      <div class="flex-1 flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border" role="tablist" aria-label="Food-Bereich">
+    <div class="flex items-center gap-1.5">
+      <div class="flex-1 flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border min-w-0" role="tablist" aria-label="Food-Bereich">
         ${FOOD_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setFoodSegment('${x.key}')"
-          class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
+          class="flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold truncate transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
       </div>
+      <button type="button" onclick="openShoppingListModal()" title="Einkaufsliste öffnen" aria-label="Einkaufsliste öffnen"
+        class="relative h-10 px-3 shrink-0 flex items-center justify-center gap-1.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold transition">
+        ${uiIcon('cart', 'w-4 h-4')}
+        ${openShopCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-sky-400 text-zinc-950 text-[10px] font-bold leading-none">${openShopCount}</span>` : ''}
+      </button>
       <button type="button" onclick="openFoodTabSettingsModal()" title="Food-Ansicht anpassen" aria-label="Food-Ansicht anpassen"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white transition">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -12316,16 +12365,6 @@ function renderFoodTab() {
   if (seg === 'recipes') {
     return `
       ${segControl}
-      <div id="sec-food-actions" class="flex items-center gap-2">
-        ${foodCfg.showPlan ? `
-          <button onclick="openMealPlanModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/30 text-emerald-300">
-            ${uiIcon('calendar')}<span class="truncate">Plan</span>
-          </button>
-        ` : ''}
-        <button onclick="openShoppingListModal()" class="flex-1 min-w-0 px-2.5 py-2.5 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/30 text-sky-300">
-          ${uiIcon('cart')}<span class="truncate">Einkauf${openShopCount > 0 ? ` (${openShopCount})` : ''}</span>
-        </button>
-      </div>
       ${renderRecipesTab()}
     `;
   }
