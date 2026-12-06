@@ -1580,6 +1580,7 @@ function serializeStateForLocal(st = state) {
 
 // Wirft bei vollem Speicher (wie localStorage.setItem), damit bestehende try/catch-Pfade weiter greifen.
 function persistStateLocal() {
+  if (typeof syncGeminiKeyFromState === 'function') syncGeminiKeyFromState();
   localStorage.setItem(STORAGE_KEY, serializeStateForLocal(state));
   schedulePhotoFlush();
 }
@@ -15520,6 +15521,47 @@ function openBackupModal() {
         </div>
       </div>
 
+      ${(() => {
+        const gKey = (() => { try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } })();
+        const syncGeminiOn = state?.settings?.syncGeminiKey !== false;
+        let finLoggedIn = false;
+        try {
+          const finSess = JSON.parse(localStorage.getItem('fuel_flow_fin_session') || 'null');
+          finLoggedIn = Boolean(finSess && (finSess.access_token || finSess.refresh_token));
+        } catch (e) {}
+        return `
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-white">🔑 Zentrale Zugangsdaten &amp; KI</span>
+          <span id="centralGeminiStatus" class="text-[11px] ${gKey ? 'text-emerald-400' : 'text-amber-300'}">
+            ${gKey ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt'}
+          </span>
+        </div>
+        <div class="flex gap-1.5">
+          <input id="centralGeminiKeyInput" type="password" value="${escapeHtml(gKey)}" placeholder="Gemini API-Key (AIza...)"
+            onkeydown="if(event.key==='Enter') saveCentralGeminiKey()"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-xs text-white" />
+          <button type="button" title="Key anzeigen / verbergen"
+            onclick="const i=document.getElementById('centralGeminiKeyInput'); i.type = i.type==='password' ? 'text' : 'password'"
+            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
+          <button type="button" title="Anleitung öffnen" onclick="openGeminiKeyHelpModal()"
+            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">?</button>
+        </div>
+        <button type="button" onclick="saveCentralGeminiKey()" class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 font-semibold text-xs">
+          Gemini-Key speichern
+        </button>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
+          <input id="centralSyncGeminiKey" type="checkbox" ${syncGeminiOn ? 'checked' : ''} onchange="toggleSyncGeminiKey(this.checked)"
+            class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+          <span>Gemini-Key über Sync-Key auf anderen Geräten mitsyncen</span>
+        </label>
+        <div class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80 flex items-center justify-between">
+          <span>Finance-Link (Stash):</span>
+          <span class="${finLoggedIn ? 'text-emerald-400' : 'text-zinc-500'}">${finLoggedIn ? '✓ Angemeldet' : 'Nicht angemeldet (im Finanz-Export)'}</span>
+        </div>
+      </div>`;
+      })()}
+
       ${status.isDue ? badgeHtml : ''}
 
       <details class="rounded-2xl bg-zinc-900/60 border border-zinc-800">
@@ -17812,6 +17854,72 @@ function closeGeminiKeyHelpModal() {
   if (el) el.remove();
 }
 
+function syncGeminiKeyFromState() {
+  if (!state || typeof state !== 'object') return;
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (state.settings.syncGeminiKey === false) {
+    if (state.settings.geminiApiKey) state.settings.geminiApiKey = '';
+    return;
+  }
+  let localKey = '';
+  try { localKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) {}
+  const stateKey = String(state.settings.geminiApiKey || '').trim();
+  if (!localKey && stateKey) {
+    try { localStorage.setItem(GEMINI_KEY_STORAGE, stateKey); } catch (e) {}
+  } else if (localKey && !stateKey) {
+    state.settings.geminiApiKey = localKey;
+  }
+}
+
+function setCentralGeminiApiKey(val) {
+  val = String(val || '').trim();
+  try { localStorage.setItem(GEMINI_KEY_STORAGE, val); } catch (e) {}
+  ['aiApiKeyInput', 'vqlGeminiKeyInput', 'voiceGeminiKeyInput', 'recipeAiKeyInput', 'centralGeminiKeyInput'].forEach(id => {
+    const f = document.getElementById(id);
+    if (f) f.value = val;
+  });
+  if (state && typeof state === 'object') {
+    if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+    if (state.settings.syncGeminiKey !== false) {
+      state.settings.geminiApiKey = val;
+      if (typeof saveState === 'function') saveState();
+    }
+  }
+  const st = document.getElementById('centralGeminiStatus');
+  if (st) {
+    st.textContent = val ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt';
+    st.className = `text-[11px] ${val ? 'text-emerald-400' : 'text-amber-300'}`;
+  }
+}
+
+function saveCentralGeminiKey() {
+  const inp = document.getElementById('centralGeminiKeyInput');
+  const val = String(inp?.value || '').trim();
+  if (!val) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst deinen Gemini API-Key einfügen.');
+    return;
+  }
+  setCentralGeminiApiKey(val);
+  if (typeof showToast === 'function') showToast('✓ Gemini API-Key gespeichert — gilt für alle KI-Funktionen');
+}
+
+function toggleSyncGeminiKey(enabled) {
+  if (!state || typeof state !== 'object') return;
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  state.settings.syncGeminiKey = Boolean(enabled);
+  if (enabled) {
+    let localKey = '';
+    try { localKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) {}
+    if (localKey) state.settings.geminiApiKey = localKey;
+  } else {
+    state.settings.geminiApiKey = '';
+  }
+  if (typeof saveState === 'function') saveState();
+  if (typeof showToast === 'function') {
+    showToast(enabled ? '☁️ Gemini-Key wird mit dem Sync-Key abgeglichen' : '🔒 Gemini-Key bleibt nur lokal auf diesem Gerät');
+  }
+}
+
 function saveGeminiKeyFromHelpModal(event) {
   if (event) event.preventDefault();
   const inp = document.getElementById('geminiHelpKeyInput');
@@ -17820,12 +17928,7 @@ function saveGeminiKeyFromHelpModal(event) {
     if (typeof showToast === 'function') showToast('Bitte zuerst deinen Gemini API-Key einfügen.');
     return;
   }
-  try { localStorage.setItem(GEMINI_KEY_STORAGE, val); } catch (e) {}
-  // Synchronisiere eventuell geöffnete Key-Felder in darunterliegenden KI-Modals
-  ['aiApiKeyInput', 'vqlGeminiKeyInput', 'voiceGeminiKeyInput', 'recipeAiKeyInput'].forEach(id => {
-    const f = document.getElementById(id);
-    if (f) f.value = val;
-  });
+  setCentralGeminiApiKey(val);
   const detailsIds = ['aiKeyDetails', 'vqlKeyDetails', 'voiceKeyDetails'];
   detailsIds.forEach(id => {
     const d = document.getElementById(id);
