@@ -6288,6 +6288,13 @@ function getFioriAnchorsForCurrentView() {
     ];
   }
   if (currentTab === 'food') {
+    if (getFoodSegment() === 'log') {
+      return [
+        { id: 'sec-food-quick', label: 'Schnell-Log' },
+        { id: 'sec-food-snacks', label: 'Erfassen' },
+        { id: 'sec-food-history', label: 'Historie & Top 5' }
+      ];
+    }
     return [];
   }
   if (currentTab === 'habits') {
@@ -9869,12 +9876,11 @@ function deleteSnackById(snackId) {
 }
 
 function renderSnacksSection() {
-  const snacks = ensureSnacksArray();
   return `
     <section id="sec-food-snacks" class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
-          <h2 class="text-base font-semibold text-white">Schnellerfassung</h2>
+          <h2 class="text-sm font-semibold text-white">Erfassen</h2>
           ${renderInfoBtn("openSectionInfoModal('snacks')", 'Info zu Schnellerfassung')}
         </div>
       </div>
@@ -9896,92 +9902,17 @@ function renderSnacksSection() {
         </button>
       </div>
 
-      <div class="space-y-2.5">
+      <div class="space-y-2">
         <div class="relative flex items-center min-w-0">
           <span class="pointer-events-none absolute left-3.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-4 h-4')}</span>
-          <input id="snack-search-input" type="search" name="ff_snack_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Snack eintippen (z. B. Snickers, Proteinriegel, Apfel…)"
+          <input id="snack-search-input" type="search" name="ff_snack_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Lebensmittel oder Snack suchen…"
             oninput="renderFoodSuggestions('snack', this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault(); runSnackSearch();}"
-            class="w-full min-w-0 pl-10 pr-3.5 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
+            class="w-full min-w-0 pl-10 pr-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
         </div>
         <div id="snack-search-suggestions" class="flex flex-wrap gap-1.5"></div>
         <div id="snack-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
       </div>
-
-      ${snacks.length > 0 ? `
-        <div class="space-y-2 pt-2 border-t border-border">
-          ${snacks.map(s => {
-            const g = Math.max(1, Number(s.grams) || 50);
-            const factor = g / 100;
-            const kcal = Math.round(s.kcal100 * factor);
-            const p = Math.round(s.p100 * factor * 10) / 10;
-            const c = Math.round(s.c100 * factor * 10) / 10;
-            const f = Math.round(s.f100 * factor * 10) / 10;
-            const step = s.unit === 'ml' ? (g <= 100 ? 25 : 50) : (g <= 25 ? 5 : 10);
-            const snackAmtLabel = typeof formatScannedAmountLabel === 'function'
-              ? formatScannedAmountLabel(g, s.unit === 'ml' ? 'ml' : 'g')
-              : `${g}g`;
-            const isEditing = editingSnackId === s.id;
-            return `
-              <div class="bg-zinc-900/90 border border-border rounded-2xl p-3 space-y-2">
-                <div class="flex items-center justify-between gap-2">
-                  <div class="min-w-0 flex-1">
-                    <div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(s.name)}</div>
-                    <div class="text-[11px] text-zinc-400 mt-0.5">
-                      <span class="text-amber-300 font-medium">${snackAmtLabel}</span> · ${kcal} kcal · P ${p}g · C ${c}g · F ${f}g
-                    </div>
-                  </div>
-                  <div class="flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="logSnackToDay('${s.id}')" title="Konsumiert → in Tagesbilanz loggen" aria-label="Snack in Tagesbilanz loggen"
-                      class="w-8 h-8 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 transition">
-                      <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M12 5v14M5 12h14"/>
-                      </svg>
-                    </button>
-                    <button type="button" onclick="toggleEditSnackGrams('${s.id}')" title="Portionsgröße ändern" aria-label="Portionsgröße ändern"
-                      class="w-8 h-8 flex items-center justify-center rounded-xl border transition ${
-                        isEditing
-                          ? 'bg-amber-500/20 border-amber-500/45 text-amber-300'
-                          : 'bg-zinc-950 hover:bg-zinc-800 border-border text-zinc-400 hover:text-white'
-                      }">
-                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
-                        <path d="m15 5 4 4"/>
-                      </svg>
-                    </button>
-                    <button type="button" onclick="deleteSnackById('${s.id}')" title="Snack löschen" aria-label="Snack löschen"
-                      class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-950 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition">
-                      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                        <path d="M3 6h18"/>
-                        <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                        <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                      </svg>
-                    </button>
-                  </div>
-                </div>
-                ${isEditing ? `
-                  <div class="flex items-center gap-1.5 pt-1 border-t border-zinc-800">
-                    <button type="button" onclick="updateSnackGrams('${s.id}', Math.max(1, ${g - step}))"
-                      class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">−${step}</button>
-                    <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-zinc-700 focus-within:border-amber-400 rounded-xl px-2.5 py-1">
-                      <input id="snack-grams-${s.id}" type="number" inputmode="decimal" value="${g}" min="1"
-                        onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmSnackGrams('${s.id}');}"
-                        class="w-full bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
-                      <span class="text-[11px] text-zinc-400 shrink-0">${s.unit === 'ml' ? 'ml' : 'g'}</span>
-                    </div>
-                    <button type="button" onclick="updateSnackGrams('${s.id}', ${g + step})"
-                      class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">+${step}</button>
-                    <button type="button" onclick="confirmSnackGrams('${s.id}')" title="Übernehmen"
-                      class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
-                  </div>
-                ` : ''}
-              </div>
-            `;
-          }).join('')}
-        </div>
-      ` : `
-        <p class="text-[11px] text-zinc-500 pt-1">Noch keine Snacks gespeichert – suche oben nach einem Snack oder scanne einen Barcode.</p>
-      `}
     </section>
   `;
 }
@@ -12051,6 +11982,9 @@ function renderQuickRelogBar() {
   const yesterdayStr = getOffsetDateStr(targetDate, -1);
   const yesterdayCount = (state.logs?.[yesterdayStr]?.entries || []).length;
 
+  const favs = (state.recipes || []).filter(r => r && r.isFavorite)
+    .sort((a, b) => (getRecipeEatenCount(b) - getRecipeEatenCount(a)) || String(a.name).localeCompare(String(b.name), 'de'));
+
   const recentMap = new Map();
   for (let i = 1; i <= 7; i++) {
     const dStr = getOffsetDateStr(targetDate, -i);
@@ -12068,24 +12002,42 @@ function renderQuickRelogBar() {
   }
 
   const chips = Array.from(recentMap.values());
-  if (!yesterdayCount && !chips.length) return '';
+  if (!yesterdayCount && !chips.length && !favs.length) return '';
 
   return `
-    <div class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
+    <section id="sec-food-quick" class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
-          <span class="text-xs font-semibold text-white">Schnell-Re-Logging</span>
-          <span class="text-[11px] text-zinc-500">letzte 7 Tage</span>
+        <div class="flex items-center gap-1.5 min-w-0">
+          <h2 class="text-sm font-semibold text-white">Schnell-Log</h2>
+          <span class="text-[11px] text-zinc-500 truncate">${favs.length ? 'Favoriten &amp; ' : ''}letzte 7 Tage</span>
         </div>
         ${yesterdayCount > 0 ? `
           <button type="button" onclick="copyAllFoodFromDate('${yesterdayStr}')"
-            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition">
-            + Gestern komplett (${yesterdayCount})
+            class="shrink-0 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition">
+            + Gestern (${yesterdayCount})
           </button>
         ` : ''}
       </div>
+      ${favs.length > 0 ? `
+        <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+          ${favs.map(r => {
+            const tot = calcRecipeTotals(r);
+            return `
+              <div class="shrink-0 inline-flex items-stretch rounded-2xl bg-zinc-900 border border-amber-500/25 overflow-hidden max-w-[14rem]">
+                <button type="button" onclick="logRecipeToDay('${r.id}', 1, { undo: true })" class="min-w-0 pl-2.5 pr-1.5 py-1.5 text-left hover:bg-zinc-800 transition flex items-center gap-1.5" title="1 Portion loggen">
+                  <span class="text-amber-300 shrink-0">${typeof recipeStarSvg === 'function' ? recipeStarSvg(true, 'w-3 h-3') : '★'}</span>
+                  <span class="text-xs font-medium text-white truncate">${escapeHtmlAttr(r.name)}</span>
+                  <span class="text-[10px] text-zinc-500 shrink-0">${Math.round(tot.kcal)}</span>
+                </button>
+                <button type="button" onclick="openFavQuickSelect('${r.id}')" class="px-1.5 border-l border-border text-zinc-400 hover:text-white hover:bg-zinc-800 transition inline-flex items-center" aria-label="Portionsgröße wählen" title="Portionsgröße wählen">
+                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+                </button>
+              </div>`;
+          }).join('')}
+        </div>
+      ` : ''}
       ${chips.length > 0 ? `
-        <div class="flex gap-1.5 overflow-x-auto pb-1 no-scrollbar">
+        <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
           ${chips.map(({ dateStr, entry }) => {
             const m = getEntryMacros(entry);
             const safeName = String(entry.name).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
@@ -12100,7 +12052,7 @@ function renderQuickRelogBar() {
           }).join('')}
         </div>
       ` : ''}
-    </div>
+    </section>
   `;
 }
 
@@ -12189,26 +12141,13 @@ function renderFoodHistoryAndReporting() {
 
   const drillDay = selectedFoodHistoryDate ? days.find(d => d.dateStr === selectedFoodHistoryDate) : null;
 
-  if (!foodHistoryOpen) {
-    return `
-      <button id="sec-food-history" type="button" onclick="foodHistoryOpen = true; render();"
-        class="w-full bg-card hover:bg-cardHover border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-2 text-left transition">
-        <div class="min-w-0">
-          <div class="text-xs font-semibold text-white">Historie &amp; Auswertung (${foodReportDays} Tage)</div>
-          <div class="text-[11px] text-zinc-400 truncate">${loggedDays.length} Tage · Ø ${avgKcal} kcal · P ${avgP}g · C ${avgC}g · F ${avgF}g</div>
-        </div>
-        <span class="text-zinc-400 text-sm shrink-0">▾</span>
-      </button>
-    `;
-  }
-
   return `
-    <div id="sec-food-history" class="bg-card border border-border rounded-3xl p-4 space-y-4">
+    <section id="sec-food-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="foodHistoryOpen = false; render();" class="text-left min-w-0">
-          <h2 class="text-base font-semibold text-white flex items-center gap-1.5"><span>Food-Historie &amp; Reporting</span><span class="text-xs text-zinc-400">▴</span></h2>
-          <p class="text-[11px] text-zinc-400">${loggedDays.length} von ${foodReportDays} Tagen getrackt · Balken antippen für Details</p>
-        </button>
+        <div class="min-w-0">
+          <h2 class="text-sm font-semibold text-white">Food-Historie &amp; Top 5</h2>
+          <p class="text-[11px] text-zinc-400">${loggedDays.length}/${foodReportDays} Tage · Mo–Fr Ø ${avgWd} · Sa–So Ø ${avgWe} kcal</p>
+        </div>
         <div class="flex gap-1 bg-zinc-900 p-1 rounded-xl border border-border">
           ${[7, 14, 30, 90].map(r => `
             <button type="button" onclick="setFoodReportRange(${r})"
@@ -12238,8 +12177,8 @@ function renderFoodHistoryAndReporting() {
         </div>
       </div>
 
-      <div class="bg-zinc-950/70 border border-border rounded-2xl p-3 space-y-2">
-        <svg viewBox="0 0 ${chartW} ${chartH}" class="w-full h-28 overflow-visible">
+      <div class="bg-zinc-950/70 border border-border rounded-2xl p-2.5 space-y-1.5">
+        <svg viewBox="0 0 ${chartW} ${chartH}" class="w-full h-24 overflow-visible">
           ${barsSvg}
         </svg>
         <div class="flex items-center justify-between text-[10px] text-zinc-500">
@@ -12290,37 +12229,25 @@ function renderFoodHistoryAndReporting() {
         </div>
       ` : ''}
 
-      <div class="grid grid-cols-2 gap-2 text-xs">
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5 flex items-center justify-between">
-          <span class="text-zinc-400">Mo–Fr Ø</span>
-          <span class="font-semibold text-white">${avgWd} kcal</span>
-        </div>
-        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5 flex items-center justify-between">
-          <span class="text-zinc-400">Sa–So Ø</span>
-          <span class="font-semibold text-white">${avgWe} kcal</span>
-        </div>
-      </div>
-
       ${topFoods.length > 0 ? `
-        <div class="space-y-1.5">
-          <div class="text-xs font-semibold text-zinc-300">Top-5 Lebensmittel (${foodReportDays} Tage)</div>
+        <div class="space-y-1">
+          <div class="text-[11px] font-semibold text-zinc-400">Top 5 (${foodReportDays}T)</div>
           ${topFoods.map((tf, idx) => {
             const safeName = tf.name.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
             return `
-              <div class="flex items-center justify-between text-xs bg-zinc-900/60 border border-border/60 rounded-xl px-3 py-1.5">
+              <div class="flex items-center justify-between text-xs bg-zinc-900/60 border border-border/60 rounded-xl px-2.5 py-1">
                 <span class="text-zinc-200 truncate pr-2"><span class="text-emerald-400 font-semibold mr-1.5">#${idx + 1}</span>${safeName}</span>
-                <span class="text-zinc-400 shrink-0">${tf.count}× · Ø ${Math.round(tf.totalKcal / tf.count)} kcal</span>
+                <span class="text-zinc-400 shrink-0 text-[11px]">${tf.count}× · Ø ${Math.round(tf.totalKcal / tf.count)} kcal</span>
               </div>
             `;
           }).join('')}
         </div>
       ` : ''}
-    </div>
+    </section>
   `;
 }
 
 let foodSegment = 'log'; // 'log' | 'recipes'
-let foodHistoryOpen = false;
 let recipeFilterOpen = false;
 const FOOD_SEGMENTS = [
   { key: 'log', label: 'Loggen' },
@@ -12371,7 +12298,6 @@ function renderFoodTab() {
 
   return `
     ${segControl}
-    ${typeof renderFavoriteRecipesBar === 'function' ? renderFavoriteRecipesBar() : ''}
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
