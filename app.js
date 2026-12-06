@@ -2860,7 +2860,7 @@ function openHabitCustomizerModal() {
                 <div class="flex items-center justify-between gap-2 pt-2 border-t border-zinc-800">
                   <div class="min-w-0">
                     <div class="text-[11px] font-medium text-zinc-200">Automatisch erfassen</div>
-                    <div class="text-[10px] text-zinc-500">Wird nur gesetzt, wenn ein alkoholisches Food geloggt wird. Aus = manuell umschaltbar.</div>
+                    <div class="text-[10px] text-zinc-500">Wird bei alkoholischem Food auf konsumiert gesetzt; vergangene Tage ohne Alkohol zählen als nicht konsumiert. Aus = manuell umschaltbar.</div>
                   </div>
                   ${renderTogglePill(cfg.alcoholAuto !== false, 'toggleAlcoholAuto()')}
                 </div>
@@ -3670,7 +3670,9 @@ function calcCleanStreak(habitKey) {
     const log = state.logs[ds];
     const status = habitKey === 'nicotine'
       ? getCombinedNicotineStatus(log)
-      : (log && log.badHabits ? normalizeHabitStatus(log.badHabits[habitKey]) : null);
+      : (habitKey === 'alcohol'
+        ? getAlcoholHabitValue(log, ds)
+        : (log && log.badHabits ? normalizeHabitStatus(log.badHabits[habitKey]) : null));
     if (status === 'clean') {
       streak++;
     } else if (i === 0 && status === null) {
@@ -3695,6 +3697,16 @@ function isAlcoholicFoodName(name) {
 function isAlcoholAutoActive() {
   const cfg = getHabitConfig();
   return cfg.categories.alcohol !== false && cfg.alcoholAuto !== false;
+}
+
+function getAlcoholHabitValue(log, dateStr) {
+  const v = log && log.badHabits ? normalizeHabitStatus(log.badHabits.alcohol) : null;
+  if (v !== null) return v;
+  if (!isAlcoholAutoActive()) return null;
+  if (log && Array.isArray(log.entries) && log.entries.some(e => e && isAlcoholicFoodName(e.name))) {
+    return 'consumed';
+  }
+  return isMissedDay(dateStr) ? 'clean' : null;
 }
 
 // Gleicht den Alkohol-Status eines Tages mit den geloggten Einträgen ab (nur im Auto-Modus).
@@ -3828,7 +3840,7 @@ function computeHabitInsights() {
     if (wEntry) weightsIn30.push(wEntry);
 
     const nicStatus = nicotineEnabled && log ? getCombinedNicotineStatus(log) : null;
-    const alc = alcoholEnabled && log && log.badHabits ? normalizeHabitStatus(log.badHabits.alcohol) : null;
+    const alc = alcoholEnabled ? getAlcoholHabitValue(log, d.dateStr) : null;
 
     if (nicStatus !== null) {
       if (hasSport) {
@@ -5225,8 +5237,8 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
       }
     });
 
-    if (habitCfg.categories.alcohol !== false && log) {
-      const alc = normalizeHabitStatus(log.badHabits?.alcohol);
+    if (habitCfg.categories.alcohol !== false) {
+      const alc = getAlcoholHabitValue(log, dateStr);
       if (alc === 'clean') alcoholCleanDays++;
       else if (alc === 'consumed') alcoholConsumedDays++;
     }
@@ -7591,7 +7603,7 @@ function renderDashboard() {
   }
 
   if (habitCfg.categories.alcohol !== false) {
-    const alcStatus = normalizeHabitStatus(log.badHabits?.alcohol);
+    const alcStatus = getAlcoholHabitValue(log, state.selectedDate);
     const alcCls = alcStatus === 'clean'
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
       : (alcStatus === 'consumed'
@@ -7995,7 +8007,7 @@ function getHabitPreviewStats(log, dateStr) {
     });
   }
   if (cfg.categories.alcohol !== false) {
-    const s = normalizeHabitStatus(log.badHabits?.alcohol);
+    const s = getAlcoholHabitValue(log, dateStr);
     dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
   }
   if (cfg.categories.nicotine !== false) {
@@ -12815,6 +12827,11 @@ function renderHabitsTab() {
         if (st === 'clean') clean++;
         else if (st === 'consumed') consumed++;
         else open++;
+      } else if (metricKey === 'alcohol') {
+        const st = getAlcoholHabitValue(log, d.dateStr);
+        if (st === 'clean') clean++;
+        else if (st === 'consumed') consumed++;
+        else open++;
       } else {
         const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits[metricKey]) : null;
         if (st === 'clean') clean++;
@@ -12914,6 +12931,16 @@ function renderHabitsTab() {
               statusIcon = '✓';
             }
             clickHandler = `cycleCombinedNicotineDay('${d.dateStr}')`;
+          } else if (metricKey === 'alcohol') {
+            const st = getAlcoholHabitValue(log, d.dateStr);
+            if (st === 'clean') {
+              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              statusIcon = '✕';
+            } else if (st === 'consumed') {
+              tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
+              statusIcon = '✓';
+            }
+            clickHandler = `cycleBadHabitDay('${metricKey}', '${d.dateStr}')`;
           } else {
             const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits[metricKey]) : null;
             if (st === 'clean') {
