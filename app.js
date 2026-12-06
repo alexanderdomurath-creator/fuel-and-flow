@@ -6308,8 +6308,12 @@ function getFioriAnchorsForCurrentView() {
   return [];
 }
 
+function getFioriAnchorBarEl() {
+  return document.getElementById('fiori-anchor-inline') || document.getElementById('fiori-anchor-bar');
+}
+
 function setFioriAnchorVisualState(activeId) {
-  const bar = document.getElementById('fiori-anchor-bar');
+  const bar = getFioriAnchorBarEl();
   if (!bar) return;
   fioriActiveAnchorId = activeId || '';
   const btns = bar.querySelectorAll ? bar.querySelectorAll('[data-anchor-id]') : [];
@@ -6347,7 +6351,7 @@ function scrollToFioriAnchor(sectionId) {
 
 function syncFioriAnchorOnScroll() {
   if (Date.now() < fioriScrollLockUntil) return;
-  const bar = document.getElementById('fiori-anchor-bar');
+  const bar = getFioriAnchorBarEl();
   if (!bar || bar.classList.contains('hidden')) return;
   const anchors = getFioriAnchorsForCurrentView();
   if (anchors.length < 2) return;
@@ -6383,7 +6387,13 @@ function bindFioriAnchorScrollSpy() {
 
 function updateFioriAnchorBar() {
   bindFioriAnchorScrollSpy();
-  const bar = document.getElementById('fiori-anchor-bar');
+  const topBar = document.getElementById('fiori-anchor-bar');
+  const inlineBar = document.getElementById('fiori-anchor-inline');
+  const bar = inlineBar || topBar;
+  if (inlineBar && topBar) {
+    topBar.classList.add('hidden');
+    topBar.innerHTML = '';
+  }
   if (!bar) return;
   const container = document.getElementById('app-content');
   const rawHtml = container ? String(container.innerHTML || '') : '';
@@ -12298,6 +12308,7 @@ function renderFoodTab() {
 
   return `
     ${segControl}
+    <nav id="fiori-anchor-inline" aria-label="Abschnittsnavigation" class="hidden border-b border-border"></nav>
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
