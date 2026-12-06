@@ -2529,7 +2529,8 @@ function renderSportWeeklyGoalCard() {
 
 let sportMobilityRange = 'year'; // '30d' | '90d' | 'year' | 'all'
 let sportMobilityMode = 'all';   // 'all' | 'walk' | 'cycle' | 'run'
-let sportMobilityTab = 'km';     // 'km' | 'places'
+let sportMobilityTab = 'km';     // 'km' | 'places' | 'insights'
+let sportMobilityHideHomeInTop = true;
 let sportPlacesDate = '';
 let sportPlacesQuery = '';
 
@@ -2544,7 +2545,12 @@ function setSportMobilityMode(val) {
 }
 
 function setSportMobilityTab(val) {
-  sportMobilityTab = val === 'places' ? 'places' : 'km';
+  sportMobilityTab = ['km', 'places', 'insights'].includes(val) ? val : 'km';
+  render();
+}
+
+function toggleSportMobilityHideHome() {
+  sportMobilityHideHomeInTop = !sportMobilityHideHomeInTop;
   render();
 }
 
@@ -2906,6 +2912,501 @@ function renderSportPlacesPanel(visitDates) {
   `;
 }
 
+function mobilityHaversineKm(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+function classifyMobilityVisitRole(v, label) {
+  const t = String((v && v.type) || '').toUpperCase();
+  if (t === 'INFERRED_HOME' || t === 'HOME') return 'home';
+  if (t === 'INFERRED_WORK' || t === 'WORK') return 'work';
+  const low = String(label || '').trim().toLowerCase();
+  if (/^(zuhause|home|daheim)$/.test(low)) return 'home';
+  if (/^(arbeit|work|büro|office)$/.test(low)) return 'work';
+  return 'other';
+}
+
+function parseMobilityTimeToMin(hhmm) {
+  const m = String(hhmm || '').match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const min = Number(m[2]);
+  if (!Number.isFinite(h) || !Number.isFinite(min) || h < 0 || h > 23 || min < 0 || min > 59) return null;
+  return h * 60 + min;
+}
+
+function fmtMobilityMinAsTime(totalMin) {
+  if (!Number.isFinite(totalMin)) return '—';
+  const m = ((Math.round(totalMin) % 1440) + 1440) % 1440;
+  return `${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`;
+}
+
+function computeMobilityTimelineInsights(allEntries, visitMap, range) {
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const curYear = todayStr.slice(0, 4);
+  const min30 = typeof getPastDateStr === 'function' ? getPastDateStr(29) : '';
+  const min90 = typeof getPastDateStr === 'function' ? getPastDateStr(89) : '';
+
+  const inRange = (dateStr) => {
+    if (range === '30d') return dateStr >= min30 && dateStr <= todayStr;
+    if (range === '90d') return dateStr >= min90 && dateStr <= todayStr;
+    if (range === 'year') return dateStr.startsWith(curYear);
+    return true;
+  };
+
+  const filteredEntries = (allEntries || []).filter(e => inRange(e.date));
+  const entryByDate = Object.fromEntries(filteredEntries.map(e => [e.date, e]));
+
+  const allVisitDates = Object.keys(visitMap || {})
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(visitMap[k]) && visitMap[k].length > 0)
+    .sort();
+  const filteredVisitDates = allVisitDates.filter(inRange);
+
+  // Home-Koordinaten aus allen Besuchen ableiten (häufigster HOME-Punkt)
+  const homeCoordCounts = new Map();
+  const firstSeenPlace = new Map();
+  allVisitDates.forEach(d => {
+    (visitMap[d] || []).forEach(v => {
+      const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
+      if (key && !firstSeenPlace.has(key)) firstSeenPlace.set(key, d);
+      const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || '');
+      if (classifyMobilityVisitRole(v, label) === 'home' && v.lat != null && v.lng != null) {
+        const ck = `${Number(v.lat).toFixed(4)},${Number(v.lng).toFixed(4)}`;
+        const cur = homeCoordCounts.get(ck) || { lat: Number(v.lat), lng: Number(v.lng), count: 0 };
+        cur.count += 1;
+        homeCoordCounts.set(ck, cur);
+      }
+    });
+  });
+  let homeCoords = null;
+  let maxHomeCount = 0;
+  homeCoordCounts.forEach(c => {
+    if (c.count > maxHomeCount) {
+      maxHomeCount = c.count;
+      homeCoords = { lat: c.lat, lng: c.lng };
+    }
+  });
+
+  // Wochentage Mo(0)..So(6)
+  const weekdayNames = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const weekdays = weekdayNames.map(name => ({
+    name, walk: 0, cycle: 0, run: 0, totalKm: 0, kmDays: 0, awayMin: 0, visitDays: 0
+  }));
+
+  const getWeekdayIdx = (dateStr) => {
+    const p = dateStr.split('-').map(Number);
+    const d = new Date(Date.UTC(p[0], p[1] - 1, p[2]));
+    return (d.getUTCDay() + 6) % 7;
+  };
+
+  filteredEntries.forEach(e => {
+    const wi = getWeekdayIdx(e.date);
+    weekdays[wi].walk += e.walk;
+    weekdays[wi].cycle += e.cycle;
+    weekdays[wi].run += e.run;
+    weekdays[wi].totalKm += e.total;
+    weekdays[wi].kmDays += 1;
+  });
+
+  // Besuchs-Aggregationen
+  let homeMin = 0, workMin = 0, otherMin = 0;
+  let homeOnlyDays = 0, awayDays = 0;
+  let homeOnlyKmSum = 0, homeOnlyKmDays = 0;
+  let awayKmSum = 0, awayKmDays = 0;
+  let newPlacesInRange = 0;
+  const seenInRange = new Set();
+  const placeAgg = new Map();
+  const slots = { morning: 0, midday: 0, afternoon: 0, evening: 0 };
+  let firstDepartSum = 0, firstDepartCnt = 0;
+  let lastReturnSum = 0, lastReturnCnt = 0;
+  let maxDistKm = 0, maxDistPlace = '', maxDistDate = '';
+  let awayDistSum = 0, awayDistCount = 0;
+  const radiusBuckets = { local: 0, regional: 0, trip: 0, travel: 0 };
+  let maxVisitsDay = null;
+
+  filteredVisitDates.forEach(d => {
+    const visits = visitMap[d] || [];
+    const wi = getWeekdayIdx(d);
+    let dayAwayMin = 0;
+    let hasAway = false;
+    let firstAwayMin = null;
+    let lastAwayEndMin = null;
+    const distinctAwayKeys = new Set();
+
+    visits.forEach(v => {
+      const key = typeof getTimelinePlaceKey === 'function' ? getTimelinePlaceKey(v) : '';
+      const label = typeof getTimelinePlaceDisplayName === 'function' ? getTimelinePlaceDisplayName(v) : (v.name || 'Ort');
+      const role = classifyMobilityVisitRole(v, label);
+      const dur = Math.max(0, Number(v.durMin) || 0);
+
+      if (role === 'home') homeMin += dur;
+      else if (role === 'work') { workMin += dur; dayAwayMin += dur; hasAway = true; }
+      else { otherMin += dur; dayAwayMin += dur; hasAway = true; }
+
+      let distKm = null;
+      if (homeCoords && v.lat != null && v.lng != null) {
+        distKm = mobilityHaversineKm(homeCoords.lat, homeCoords.lng, Number(v.lat), Number(v.lng));
+      }
+
+      if (role !== 'home') {
+        if (key) distinctAwayKeys.add(key);
+        const startM = parseMobilityTimeToMin(v.start);
+        const endM = parseMobilityTimeToMin(v.end);
+        if (startM !== null) {
+          if (firstAwayMin === null || startM < firstAwayMin) firstAwayMin = startM;
+          const h = Math.floor(startM / 60);
+          if (h >= 6 && h < 11) slots.morning += 1;
+          else if (h >= 11 && h < 15) slots.midday += 1;
+          else if (h >= 15 && h < 19) slots.afternoon += 1;
+          else slots.evening += 1;
+        }
+        if (endM !== null && (lastAwayEndMin === null || endM > lastAwayEndMin)) {
+          lastAwayEndMin = endM;
+        }
+        if (distKm !== null && Number.isFinite(distKm)) {
+          awayDistSum += distKm;
+          awayDistCount += 1;
+          if (distKm > maxDistKm) {
+            maxDistKm = distKm;
+            maxDistPlace = label;
+            maxDistDate = d;
+          }
+          if (distKm < 5) radiusBuckets.local += 1;
+          else if (distKm < 25) radiusBuckets.regional += 1;
+          else if (distKm < 100) radiusBuckets.trip += 1;
+          else radiusBuckets.travel += 1;
+        }
+      }
+
+      if (key) {
+        if (!seenInRange.has(key)) {
+          seenInRange.add(key);
+          const fs = firstSeenPlace.get(key);
+          if (fs && inRange(fs)) newPlacesInRange += 1;
+        }
+        const cur = placeAgg.get(key) || { key, label, role, count: 0, min: 0, distKm, lastDate: d };
+        cur.count += 1;
+        cur.min += dur;
+        if (d > cur.lastDate) cur.lastDate = d;
+        if (cur.distKm === null && distKm !== null) cur.distKm = distKm;
+        placeAgg.set(key, cur);
+      }
+    });
+
+    weekdays[wi].awayMin += dayAwayMin;
+    weekdays[wi].visitDays += 1;
+
+    if (firstAwayMin !== null) { firstDepartSum += firstAwayMin; firstDepartCnt += 1; }
+    if (lastAwayEndMin !== null) { lastReturnSum += lastAwayEndMin; lastReturnCnt += 1; }
+
+    const kmEntry = entryByDate[d];
+    if (hasAway) {
+      awayDays += 1;
+      if (kmEntry) { awayKmSum += kmEntry.total; awayKmDays += 1; }
+    } else {
+      homeOnlyDays += 1;
+      if (kmEntry) { homeOnlyKmSum += kmEntry.total; homeOnlyKmDays += 1; }
+    }
+
+    if (distinctAwayKeys.size > 0 && (!maxVisitsDay || distinctAwayKeys.size > maxVisitsDay.count)) {
+      maxVisitsDay = { date: d, count: distinctAwayKeys.size };
+    }
+  });
+
+  // Bewegungs-Streaks (>= 3 km/Tag)
+  let bestStreak = 0, curRun = 0, prevDateMs = null;
+  let currentStreak = 0;
+  const activeDates = filteredEntries.filter(e => e.total >= 3).map(e => e.date).sort();
+  activeDates.forEach(d => {
+    const p = d.split('-').map(Number);
+    const ms = Date.UTC(p[0], p[1] - 1, p[2]);
+    if (prevDateMs !== null && ms - prevDateMs === 86400000) {
+      curRun += 1;
+    } else {
+      curRun = 1;
+    }
+    if (curRun > bestStreak) bestStreak = curRun;
+    prevDateMs = ms;
+  });
+  if (activeDates.length) {
+    const lastD = activeDates[activeDates.length - 1];
+    const pLast = lastD.split('-').map(Number);
+    const pToday = todayStr.split('-').map(Number);
+    const diffToday = (Date.UTC(pToday[0], pToday[1] - 1, pToday[2]) - Date.UTC(pLast[0], pLast[1] - 1, pLast[2])) / 86400000;
+    if (diffToday <= 1) currentStreak = curRun;
+  }
+
+  const weekdayStats = weekdays.map(w => ({
+    ...w,
+    avgKm: w.kmDays > 0 ? w.totalKm / w.kmDays : 0,
+    avgWalk: w.kmDays > 0 ? w.walk / w.kmDays : 0,
+    avgCycle: w.kmDays > 0 ? w.cycle / w.kmDays : 0,
+    avgRun: w.kmDays > 0 ? w.run / w.kmDays : 0,
+    avgAwayMin: w.visitDays > 0 ? w.awayMin / w.visitDays : 0
+  }));
+
+  const bestWeekday = weekdayStats.reduce((best, cur) => (!best || cur.avgKm > best.avgKm ? cur : best), null);
+  const topPlacesAll = Array.from(placeAgg.values()).sort((a, b) => b.min - a.min || b.count - a.count);
+  const totalKmRange = filteredEntries.reduce((s, e) => s + e.total, 0);
+
+  return {
+    kmDays: filteredEntries.length,
+    visitDays: filteredVisitDates.length,
+    totalKmRange,
+    weekdayStats,
+    bestWeekday,
+    homeMin,
+    workMin,
+    otherMin,
+    homeOnlyDays,
+    awayDays,
+    avgKmAwayDay: awayKmDays > 0 ? awayKmSum / awayKmDays : null,
+    avgKmHomeDay: homeOnlyKmDays > 0 ? homeOnlyKmSum / homeOnlyKmDays : null,
+    bestStreak,
+    currentStreak,
+    topPlacesAll,
+    uniquePlacesCount: seenInRange.size,
+    newPlacesInRange,
+    hasHomeCoords: !!homeCoords,
+    maxDistKm,
+    maxDistPlace,
+    maxDistDate,
+    avgAwayDistKm: awayDistCount > 0 ? awayDistSum / awayDistCount : null,
+    radiusBuckets,
+    awayDistCount,
+    slots,
+    avgFirstDepart: firstDepartCnt > 0 ? fmtMobilityMinAsTime(firstDepartSum / firstDepartCnt) : null,
+    avgLastReturn: lastReturnCnt > 0 ? fmtMobilityMinAsTime(lastReturnSum / lastReturnCnt) : null,
+    maxVisitsDay
+  };
+}
+
+function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
+  const ins = computeMobilityTimelineInsights(allEntries, visitMap, sportMobilityRange);
+  const fmtKm1 = (n) => Number(n || 0).toFixed(1).replace('.', ',');
+  const maxAvgKm = Math.max(0.5, ...ins.weekdayStats.map(w => w.avgKm));
+
+  const totalRoleMin = ins.homeMin + ins.workMin + ins.otherMin;
+  const pctHome = totalRoleMin > 0 ? Math.round((ins.homeMin / totalRoleMin) * 100) : 0;
+  const pctWork = totalRoleMin > 0 ? Math.round((ins.workMin / totalRoleMin) * 100) : 0;
+  const pctOther = Math.max(0, 100 - pctHome - pctWork);
+
+  const topPlaces = (sportMobilityHideHomeInTop
+    ? ins.topPlacesAll.filter(p => p.role !== 'home')
+    : ins.topPlacesAll
+  ).slice(0, 8);
+  const maxPlaceMin = Math.max(1, ...topPlaces.map(p => p.min));
+
+  const totalSlotVisits = ins.slots.morning + ins.slots.midday + ins.slots.afternoon + ins.slots.evening;
+  const slotList = [
+    { key: 'morning', label: 'Morgens (06–11)', val: ins.slots.morning, cls: 'bg-amber-400' },
+    { key: 'midday', label: 'Mittags (11–15)', val: ins.slots.midday, cls: 'bg-emerald-400' },
+    { key: 'afternoon', label: 'Nachmittags (15–19)', val: ins.slots.afternoon, cls: 'bg-sky-400' },
+    { key: 'evening', label: 'Abends/Nachts', val: ins.slots.evening, cls: 'bg-violet-400' }
+  ];
+
+  const equatorPct = ((ins.totalKmRange / 40075) * 100);
+  const equatorStr = equatorPct >= 1 ? `${equatorPct.toFixed(1).replace('.', ',')}%` : `${equatorPct.toFixed(2).replace('.', ',')}%`;
+
+  return `
+    <div class="space-y-3">
+      <!-- KPI-Überblick -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Bewegungs-Serie</div>
+          <div class="text-base font-bold text-emerald-300 mt-0.5">${ins.bestStreak} <span class="text-[11px] font-normal text-zinc-400">Tage</span></div>
+          <div class="text-[10px] text-zinc-500">${ins.currentStreak > 0 ? `Aktuell: ${ins.currentStreak} T` : 'Ab 3 km/Tag'}</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Einzigartige Orte</div>
+          <div class="text-base font-bold text-white mt-0.5">${ins.uniquePlacesCount.toLocaleString('de-DE')}</div>
+          <div class="text-[10px] text-zinc-500">${ins.newPlacesInRange > 0 ? `${ins.newPlacesInRange} neu entdeckt` : `${ins.visitDays} Tage`}</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Aktionsradius</div>
+          <div class="text-base font-bold text-sky-300 mt-0.5">${ins.maxDistKm > 0 ? `${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km` : '—'}</div>
+          <div class="text-[10px] text-zinc-500 truncate" title="${sportEsc(ins.maxDistPlace || '')}">${ins.avgAwayDistKm !== null ? `Ø ${fmtKm1(ins.avgAwayDistKm)} km` : 'Zuhause-Ort nötig'}</div>
+        </div>
+        <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
+          <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Äquator-Quote</div>
+          <div class="text-base font-bold text-teal-300 mt-0.5">${equatorStr}</div>
+          <div class="text-[10px] text-zinc-500">${Math.round(ins.totalKmRange).toLocaleString('de-DE')} / 40.075 km</div>
+        </div>
+      </div>
+
+      ${ins.kmDays > 0 ? `
+        <!-- Wochentags-Muster -->
+        <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-zinc-200 font-semibold">📅 Wochentags-Muster (Ø km/Tag)</span>
+            ${ins.bestWeekday && ins.bestWeekday.avgKm > 0 ? `<span class="text-emerald-300 font-medium">Peak: ${ins.bestWeekday.name} (${fmtKm1(ins.bestWeekday.avgKm)} km)</span>` : ''}
+          </div>
+          <div class="flex items-end gap-1.5 h-24 pt-2">
+            ${ins.weekdayStats.map(w => {
+              const pctH = w.avgKm > 0 ? Math.max(6, Math.round((w.avgKm / maxAvgKm) * 100)) : 0;
+              const wPct = w.avgKm > 0 ? Math.round((w.avgWalk / w.avgKm) * 100) : 0;
+              const cPct = w.avgKm > 0 ? Math.round((w.avgCycle / w.avgKm) * 100) : 0;
+              const rPct = Math.max(0, 100 - wPct - cPct);
+              const tip = `${w.name}: Ø ${fmtKm1(w.avgKm)} km (Gehen ${fmtKm1(w.avgWalk)}, Rad ${fmtKm1(w.avgCycle)}${w.avgRun > 0 ? `, Laufen ${fmtKm1(w.avgRun)}` : ''})${w.visitDays > 0 ? ` · Ø ${fmtVisitDurationDe(w.avgAwayMin)} unterwegs` : ''}`;
+              return `
+                <div class="flex-1 min-w-0 h-full flex flex-col items-center justify-end" title="${sportEsc(tip)}">
+                  <span class="text-[9px] text-zinc-400 mb-0.5 tabular-nums">${w.avgKm > 0 ? fmtKm1(w.avgKm) : '0'}</span>
+                  <div class="w-full max-w-[30px] rounded-t-md overflow-hidden bg-zinc-900/40 flex flex-col-reverse" style="height:${pctH}%">
+                    ${w.avgWalk > 0 ? `<div class="w-full bg-teal-400" style="height:${wPct}%"></div>` : ''}
+                    ${w.avgCycle > 0 ? `<div class="w-full bg-sky-400" style="height:${cPct}%"></div>` : ''}
+                    ${w.avgRun > 0 ? `<div class="w-full bg-emerald-400" style="height:${rPct}%"></div>` : ''}
+                  </div>
+                </div>
+              `;
+            }).join('')}
+          </div>
+          <div class="flex gap-1.5">
+            ${ins.weekdayStats.map(w => `
+              <div class="flex-1 min-w-0 text-center">
+                <div class="text-[10px] font-semibold text-zinc-300">${w.name}</div>
+                ${w.visitDays > 0 ? `<div class="text-[9px] text-zinc-500">${Math.round(w.avgAwayMin / 60)}h ausw.</div>` : ''}
+              </div>
+            `).join('')}
+          </div>
+        </div>
+      ` : ''}
+
+      ${ins.visitDays > 0 ? `
+        <!-- Zuhause vs. Unterwegs & Tagesrhythmus -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-zinc-200 font-semibold">🏠 Zuhause vs. Unterwegs</span>
+              <span class="text-zinc-400">${ins.awayDays} ausw. / ${ins.homeOnlyDays} Home-Tage</span>
+            </div>
+            ${totalRoleMin > 0 ? `
+              <div class="h-2.5 rounded-full overflow-hidden bg-zinc-900 flex">
+                ${pctHome > 0 ? `<div class="bg-zinc-500" style="width:${pctHome}%" title="Zuhause ${pctHome}%"></div>` : ''}
+                ${pctWork > 0 ? `<div class="bg-sky-400" style="width:${pctWork}%" title="Arbeit ${pctWork}%"></div>` : ''}
+                ${pctOther > 0 ? `<div class="bg-emerald-400" style="width:${pctOther}%" title="Unterwegs ${pctOther}%"></div>` : ''}
+              </div>
+              <div class="flex flex-wrap gap-x-3 gap-y-1 text-[10px] text-zinc-400">
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-zinc-500"></span>Zuhause ${pctHome}%</span>
+                ${pctWork > 0 ? `<span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-sky-400"></span>Arbeit ${pctWork}%</span>` : ''}
+                <span class="inline-flex items-center gap-1"><span class="w-2 h-2 rounded-sm bg-emerald-400"></span>Andere Orte ${pctOther}%</span>
+              </div>
+            ` : ''}
+            ${ins.avgKmAwayDay !== null || ins.avgKmHomeDay !== null ? `
+              <div class="pt-1 border-t border-border/60 flex items-center justify-between text-[10px] text-zinc-400">
+                <span>Ø km Auswärts-Tag: <strong class="text-emerald-300">${ins.avgKmAwayDay !== null ? fmtKm1(ins.avgKmAwayDay) : '—'} km</strong></span>
+                <span>Home-Tag: <strong class="text-zinc-200">${ins.avgKmHomeDay !== null ? fmtKm1(ins.avgKmHomeDay) : '—'} km</strong></span>
+              </div>
+            ` : ''}
+          </div>
+
+          <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between text-[11px]">
+              <span class="text-zinc-200 font-semibold">🕒 Tageszeit-Rhythmus</span>
+              ${ins.avgFirstDepart && ins.avgLastReturn ? `<span class="text-zinc-400 font-mono text-[10px]">Ø ${ins.avgFirstDepart}–${ins.avgLastReturn}</span>` : ''}
+            </div>
+            ${totalSlotVisits > 0 ? `
+              <div class="space-y-1.5">
+                ${slotList.map(s => {
+                  const pct = Math.round((s.val / totalSlotVisits) * 100);
+                  return `
+                    <div class="flex items-center gap-2 text-[10px]">
+                      <span class="w-28 text-zinc-400 shrink-0">${s.label}</span>
+                      <div class="flex-1 h-1.5 rounded-full bg-zinc-900 overflow-hidden">
+                        <div class="h-full ${s.cls}" style="width:${pct}%"></div>
+                      </div>
+                      <span class="w-8 text-right text-zinc-300 tabular-nums">${pct}%</span>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : '<p class="text-[11px] text-zinc-500">Keine Auswärts-Zeiten vorhanden.</p>'}
+          </div>
+        </div>
+
+        ${ins.awayDistCount > 0 ? `
+          <!-- Geografischer Aktionsradius -->
+          <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+              <span class="text-zinc-200 font-semibold">🧭 Entfernungs-Profil ab Zuhause</span>
+              ${ins.maxDistPlace ? `<span class="text-sky-300">Weitester Punkt: <strong>${sportEsc(ins.maxDistPlace)}</strong> (${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km${ins.maxDistDate ? ` · ${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxDistDate) : ins.maxDistDate}` : ''})</span>` : ''}
+            </div>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
+              ${[
+                ['Lokal (< 5 km)', ins.radiusBuckets.local, 'text-teal-300'],
+                ['Region (5–25 km)', ins.radiusBuckets.regional, 'text-emerald-300'],
+                ['Ausflug (25–100 km)', ins.radiusBuckets.trip, 'text-sky-300'],
+                ['Reise (> 100 km)', ins.radiusBuckets.travel, 'text-amber-300']
+              ].map(([lbl, cnt, cls]) => {
+                const pct = Math.round((cnt / ins.awayDistCount) * 100);
+                return `
+                  <div class="bg-zinc-900/70 border border-border rounded-xl px-2.5 py-1.5">
+                    <div class="text-zinc-400">${lbl}</div>
+                    <div class="text-xs font-bold ${cls} mt-0.5">${pct}% <span class="font-normal text-zinc-500">(${cnt}×)</span></div>
+                  </div>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${topPlaces.length > 0 ? `
+          <!-- Top-Orte nach Aufenthaltszeit -->
+          <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-[11px] text-zinc-200 font-semibold">🏆 Top-Orte nach Aufenthaltszeit</span>
+              <button type="button" onclick="toggleSportMobilityHideHome()"
+                class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300 transition">
+                ${sportMobilityHideHomeInTop ? 'Zuhause einblenden' : 'Zuhause ausblenden'}
+              </button>
+            </div>
+            <div class="space-y-1.5">
+              ${topPlaces.map((p, idx) => {
+                const pct = Math.max(4, Math.round((p.min / maxPlaceMin) * 100));
+                const avgDur = p.count > 0 ? Math.round(p.min / p.count) : 0;
+                const safeLabel = sportEsc(p.label).replace(/'/g, "\\'");
+                return `
+                  <button type="button" onclick="setSportMobilityTab('places'); setSportPlacesQuery('${safeLabel}')"
+                    class="w-full text-left bg-zinc-900/60 hover:bg-zinc-900 border border-border/80 rounded-xl px-2.5 py-1.5 transition space-y-1">
+                    <div class="flex items-center justify-between gap-2 text-[11px]">
+                      <span class="font-medium text-white truncate">${idx + 1}. ${sportEsc(p.label)}</span>
+                      <span class="shrink-0 text-zinc-300 font-semibold tabular-nums">${fmtVisitDurationDe(p.min)}</span>
+                    </div>
+                    <div class="h-1.5 rounded-full bg-zinc-950 overflow-hidden">
+                      <div class="h-full bg-emerald-400/80" style="width:${pct}%"></div>
+                    </div>
+                    <div class="flex items-center justify-between text-[10px] text-zinc-500">
+                      <span>${p.count}× besucht · Ø ${fmtVisitDurationDe(avgDur)}</span>
+                      <span>${p.distKm !== null ? `${fmtKm1(p.distKm)} km ab Zuhause` : ''}</span>
+                    </div>
+                  </button>
+                `;
+              }).join('')}
+            </div>
+          </div>
+        ` : ''}
+
+        ${ins.maxVisitsDay ? `
+          <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
+            <span>🗺️ Aktivster Orte-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxVisitsDay.date) : ins.maxVisitsDay.date}</strong></span>
+            <button type="button" onclick="setSportMobilityTab('places'); setSportPlacesQuery(''); setSportPlacesDate('${ins.maxVisitsDay.date}')"
+              class="text-emerald-300 font-semibold hover:underline">${ins.maxVisitsDay.count} verschiedene Orte ansehen →</button>
+          </div>
+        ` : ''}
+      ` : `
+        <div class="rounded-2xl bg-zinc-950/60 border border-border p-3 text-xs text-zinc-400">
+          Für tiefere Orts-, Radius- und Rhythmus-Analysen importiere deine <code class="text-zinc-300">Timeline.json</code> inkl. besuchter Orte.
+        </div>
+      `}
+    </div>
+  `;
+}
+
 function getMobilityIsoWeekKey(dateStr) {
   const parts = String(dateStr || '').split('-').map(Number);
   if (parts.length !== 3 || parts.some(n => !Number.isFinite(n))) return dateStr;
@@ -2957,7 +3458,50 @@ function renderSportMobilityAnalysisCard() {
     `;
   }
 
-  const activeTab = (sportMobilityTab === 'places' || (allEntries.length === 0 && visitDates.length > 0)) ? 'places' : 'km';
+  const activeTab = sportMobilityTab === 'insights'
+    ? 'insights'
+    : ((sportMobilityTab === 'places' || (allEntries.length === 0 && visitDates.length > 0)) ? 'places' : 'km');
+
+  if (activeTab === 'insights') {
+    const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+    const curYear = todayStr.slice(0, 4);
+    const rangeBtns = [
+      ['30d', '30T'],
+      ['90d', '90T'],
+      ['year', curYear],
+      ['all', 'Gesamt']
+    ];
+    return `
+      <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="text-sm font-semibold text-white">📊 Timeline-Analysen</h2>
+            <p class="text-[11px] text-zinc-400">Muster, Aktionsradius, Top-Orte &amp; Tagesrhythmus</p>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+              ${allEntries.length > 0 ? `
+                <button type="button" onclick="setSportMobilityTab('km')"
+                  class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">👟 km</button>
+              ` : ''}
+              <button type="button" onclick="setSportMobilityTab('places')"
+                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
+              <button type="button" onclick="setSportMobilityTab('insights')"
+                class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📊 Analysen</button>
+            </div>
+            <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
+              ${rangeBtns.map(([k, lbl]) => `
+                <button type="button" onclick="setSportMobilityRange('${k}')"
+                  class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${sportMobilityRange === k ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+        ${renderSportMobilityInsightsPanel(allEntries, visitMap, curYear)}
+      </section>
+    `;
+  }
+
   if (activeTab === 'places') {
     const totalVisits = visitDates.reduce((acc, d) => acc + (visitMap[d]?.length || 0), 0);
     return `
@@ -2974,6 +3518,8 @@ function renderSportMobilityAnalysisCard() {
             ` : ''}
             <button type="button" onclick="setSportMobilityTab('places')"
               class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">📍 Orte</button>
+            <button type="button" onclick="setSportMobilityTab('insights')"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Analysen</button>
           </div>
         </div>
         ${renderSportPlacesPanel(visitDates)}
@@ -3124,6 +3670,8 @@ function renderSportMobilityAnalysisCard() {
               class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">👟 km</button>
             <button type="button" onclick="setSportMobilityTab('places')"
               class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
+            <button type="button" onclick="setSportMobilityTab('insights')"
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Analysen</button>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             ${rangeBtns.map(([k, lbl]) => `
