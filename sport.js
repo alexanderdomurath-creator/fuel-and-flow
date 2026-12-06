@@ -2663,14 +2663,16 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
   }
 
   let queue = Array.from(candidates.values());
-  if (mode !== 'day') {
+  if (mode === 'top') {
     queue = queue.sort((a, b) => b.count - a.count).slice(0, 25);
+  } else if (mode === 'all') {
+    queue = queue.sort((a, b) => b.count - a.count);
   }
 
   if (!queue.length) {
     sportPlacesSyncNotice = mode === 'day'
       ? 'Alle Orte an diesem Tag sind bereits benannt.'
-      : 'Alle häufigen Orte sind bereits benannt.';
+      : 'Alle Orte sind bereits benannt.';
     render();
     return;
   }
@@ -2687,7 +2689,9 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
   for (let i = 0; i < queue.length; i++) {
     if (sportPlacesResolveAbort) break;
     const item = queue[i];
-    sportPlacesSyncNotice = `✨ Erkenne Orte … ${i + 1}/${queue.length}`;
+    const remSec = Math.round((queue.length - i) * 1.1);
+    const etaStr = remSec >= 60 ? `~${Math.ceil(remSec / 60)} Min` : `~${remSec} s`;
+    sportPlacesSyncNotice = `✨ Erkenne Orte … ${i + 1}/${queue.length} (${etaStr} · ${resolved} erkannt)`;
     const el = document.getElementById('sportPlacesSyncNotice');
     if (el) el.textContent = sportPlacesSyncNotice;
     try {
@@ -2695,6 +2699,9 @@ async function resolveTimelinePlacesBatch(mode = 'day') {
       if (name) {
         labels[item.key] = { name, updatedAt: nowIso };
         resolved += 1;
+        if (resolved % 10 === 0 && typeof saveState === 'function') {
+          saveState();
+        }
       }
     } catch (e) {
       failed += 1;
@@ -2880,7 +2887,9 @@ function renderSportPlacesPanel(visitDates) {
           <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
             class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-medium text-emerald-300 transition">✨ Tag erkennen</button>
           <button type="button" onclick="resolveTimelinePlacesBatch('top')" title="Die 25 häufigsten unbenannten Orte per OpenStreetMap erkennen"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Top 25 erkennen</button>
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Top 25</button>
+          <button type="button" onclick="resolveTimelinePlacesBatch('all')" title="Alle unbenannten Orte nacheinander erkennen (speichert laufend zwischen, jederzeit fortsetzbar)"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Alle erkennen</button>
         `}
       </div>
       ${sportPlacesSyncNotice === 'MISSING_TABLE' ? `
