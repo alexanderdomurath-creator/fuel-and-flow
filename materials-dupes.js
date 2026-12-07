@@ -711,9 +711,9 @@ function mdHarmRender(msg = '') {
           </div>
           <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
-        ${msg ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs text-amber-300">${invEsc(msg)}</div>` : ''}
-        <div class="text-xs font-semibold text-emerald-300">✨ ${groups.length} Harmonisierungsvorschlag${groups.length === 1 ? '' : 'e'} gefunden</div>
-        <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${cards}</div>
+        ${msg ? `<div class="rounded-xl ${msg.startsWith('✓') ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border-amber-500/35 text-amber-300'} border px-3 py-2 text-xs">${invEsc(msg)}</div>` : ''}
+        <div class="text-xs font-semibold ${groups.length ? 'text-emerald-300' : 'text-zinc-400'}">${groups.length ? `✨ ${groups.length} Harmonisierungsvorschlag${groups.length === 1 ? '' : 'e'} gefunden` : 'Keine weiteren Harmonisierungsvorschläge gefunden.'}</div>
+        ${groups.length ? `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${cards}</div>` : ''}
         <button type="button" onclick="mdHarmSetMode('manual')"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">
           Freie Auswahl (alle Artikel anzeigen)
@@ -827,11 +827,21 @@ async function mdHarmExecute() {
   const keep = matById(mdHarmState.keepId);
   const res = await mdHarmonize(mdHarmState.keepId, mdHarmState.dropIds);
   if (typeof res === 'string') { mdHarmRender(res); return; }
+  const toastMsg = `✓ ${res.mergedCount} Artikel in „${keep ? keep.name : ''}“ harmonisiert${res.totalMoved ? ` · ${Math.round(res.totalMoved)} g umgebucht` : ''}`;
+  if (!mdHarmState.fromItem) {
+    mdHarmState.mode = 'groups';
+    mdHarmState.groupIds = [];
+    mdHarmState.dropIds = [];
+    mdHarmState.filter = '';
+    mdHarmState.showAllKeep = true;
+    mdHarmState.showAllDrops = true;
+    mdHarmRender(toastMsg);
+    if (typeof showToast === 'function') showToast(toastMsg);
+    return;
+  }
   if (typeof invViewKey !== 'undefined' && invViewKey && keep && keep.invKey && state.inventory && state.inventory[keep.invKey]) {
     invViewKey = keep.invKey;
   }
   mdClose();
-  if (typeof showToast === 'function') {
-    showToast(`✓ ${res.mergedCount} Artikel in „${keep ? keep.name : ''}“ harmonisiert${res.totalMoved ? ` · ${Math.round(res.totalMoved)} g umgebucht` : ''}`);
-  }
+  if (typeof showToast === 'function') showToast(toastMsg);
 }
