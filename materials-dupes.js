@@ -461,14 +461,8 @@ function mdHarmApplyAiMatches(src, aiMatches) {
   mdHarmState.aiDone = true;
   mdHarmState.aiAbortCtrl = null;
   if (aiMatches.length && !mdHarmState.userTouched) {
-    const best = aiMatches[0];
-    if (best.keepCandidate || mdKeepScore(best.m) >= mdKeepScore(src)) {
-      mdHarmState.keepId = best.m.id;
-      mdHarmState.dropIds = [src.id];
-    } else {
-      mdHarmState.keepId = src.id;
-      mdHarmState.dropIds = [best.m.id];
-    }
+    mdHarmState.keepId = aiMatches[0].m.id;
+    mdHarmState.dropIds = [src.id];
     mdHarmState.showAllKeep = false;
     mdHarmState.showAllDrops = false;
   }
@@ -768,12 +762,12 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       mode: 'manual',
       sourceId: preselectedDropId,
       keepId: defaultKeep,
-      dropIds: defaultKeep && preselectedDropId !== defaultKeep ? [preselectedDropId] : [],
+      dropIds: defaultKeep === preselectedDropId ? [] : [preselectedDropId],
       groupIds: [],
       filter: '',
       fromItem: true,
       showAllKeep: !similar.length,
-      showAllDrops: !similar.length,
+      showAllDrops: false,
       aiLoading: false,
       aiError: '',
       aiDone: false,
@@ -908,7 +902,7 @@ function mdHarmDropRowsHtml() {
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
   const simIds = (!mdHarmState.showAllDrops && !q)
     ? (mdHarmState.fromItem && mdHarmState.sourceId
-        ? new Set([mdHarmState.sourceId, ...mdHarmCombinedSimilar(mdHarmState.sourceId).map(x => x.m.id)])
+        ? new Set([mdHarmState.sourceId])
         : (mdHarmState.groupIds.length ? new Set(mdHarmState.groupIds) : null))
     : null;
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
@@ -1007,7 +1001,7 @@ function mdHarmRender(msg = '') {
     ? mdHarmState.groupIds.map(id => matById(id)).filter(Boolean)
     : [];
   const keepList = groupKeepList.length ? groupKeepList : similar.slice(0, 8).map(x => x.m);
-  const hasScopedDrops = Boolean(similar.length || mdHarmState.groupIds.length);
+  const hasScopedDrops = Boolean((mdHarmState.fromItem && mdHarmState.sourceId) || mdHarmState.groupIds.length);
   const aiStatusHtml = mdHarmState.fromItem && mdHarmState.sourceId ? (
     mdHarmState.aiLoading
       ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>KI sucht passende Ziel- oder Quell-Artikel …</span></div>`
