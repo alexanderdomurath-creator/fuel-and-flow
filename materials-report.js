@@ -129,10 +129,11 @@ function matRepRecipeCosts() {
     let co2 = 0;
     if (typeof co2EstimateGrams === 'function' && typeof matFlatten === 'function') {
       try {
-        matFlatten(m.id).forEach(flat => {
-          const rm = flat.material;
-          const inv = rm && rm.invKey ? state.inventory[rm.invKey] : null;
-          const est = co2EstimateGrams((rm && rm.name) || '', (inv && inv.category) || '', (rm && rm.baseUnit) || 'g', flat.qty);
+        matFlatten(m.id, 1).forEach(flat => {
+          const rm = typeof matById === 'function' ? matById(flat.materialId) : null;
+          const inv = rm && typeof matInvItem === 'function' ? matInvItem(rm) : (rm && rm.invKey ? state.inventory[rm.invKey] : null);
+          const us = typeof matUnitSize === 'function' ? matUnitSize(rm, inv) : (Number(inv && inv.unitSize) || 0);
+          const est = co2EstimateGrams((rm && rm.name) || '', (inv && inv.category) || '', flat.unit || (rm && rm.baseUnit) || 'g', flat.quantity, undefined, us);
           if (est) co2 += est.kg;
         });
       } catch (e) {}
@@ -163,7 +164,7 @@ function matRepPurchaseVsUse(sinceStr) {
   const acc = new Map();
   const get = l => {
     const key = l.foodId || l.foodName || '?';
-    if (!acc.has(key)) acc.set(key, { key, name: l.foodName || key, unit: l.unit === 'ml' ? 'ml' : 'g', buy: 0, buyVal: 0, use: 0, useVal: 0, adj: 0, adjVal: 0 });
+    if (!acc.has(key)) acc.set(key, { key, name: l.foodName || key, unit: typeof invNormUnit === 'function' ? invNormUnit(l.unit) : (l.unit === 'ml' ? 'ml' : 'g'), buy: 0, buyVal: 0, use: 0, useVal: 0, adj: 0, adjVal: 0 });
     return acc.get(key);
   };
   const skip = l => String(l.foodId || '').startsWith(typeof MAT_RECIPE_STOCK_PREFIX === 'string' ? MAT_RECIPE_STOCK_PREFIX : 'rec-');
@@ -193,7 +194,7 @@ function matRepConsumptionCo2(sinceStr) {
   matRepConsumptionDocs(sinceStr).forEach(d => {
     (d.items || []).forEach(l => {
       const inv = l.foodId ? state.inventory[l.foodId] : null;
-      const est = co2EstimateGrams(l.foodName || '', (inv && inv.category) || '', l.unit || 'g', l.quantityGrams, d.postingDate);
+      const est = co2EstimateGrams(l.foodName || '', (inv && inv.category) || '', l.unit || 'g', l.quantityGrams, d.postingDate, inv && inv.unitSize);
       if (!est || est.kg <= 0) return;
       if (!est.fromDb) allFromDb = false;
       totalKg += est.kg;

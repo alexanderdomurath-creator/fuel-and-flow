@@ -1918,6 +1918,7 @@ function invBuildDraft(data) {
     const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
     if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
+    if (!pack && match && Number(match.unitSize) > 0) pack = Number(match.unitSize);
     let consumptionType = invConsType(raw);
     // zuletzt gewählte Verbrauchsart für diesen Bon-Text hat Vorrang vor der KI-Einschätzung (nicht bei Nicht-Lebensmittel)
     if (alias && (alias.consType === 'STOCK' || alias.consType === 'DIRECT_FOOD') && consumptionType !== 'NON_FOOD') consumptionType = alias.consType;

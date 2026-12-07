@@ -35,11 +35,25 @@ function co2ReportFactorVal(actId, dateStr) {
   return { val: CO2_REPORT_FALLBACK[actId] || 0, unit: CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg', fromDb: false };
 }
 
-function co2EstimateGrams(name, category, unit, grams, dateStr) {
+function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
   const actId = co2ClassifyItem({ name, category, unit, consumptionType: 'STOCK' });
   if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return null;
-  const g = Math.abs(Number(grams) || 0);
+  let g = Math.abs(Number(grams) || 0);
   if (g <= 0) return null;
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(unit) : (unit === 'Stk' || unit === 'PIECE');
+  if (isDisc) {
+    let us = Number(unitSize) || 0;
+    if (!(us > 0) && name && typeof invFindMatch === 'function') {
+      try { const m = invFindMatch(name); if (m && Number(m.unitSize) > 0) us = Number(m.unitSize); } catch (e) {}
+    }
+    if (!(us > 0) && name && typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function') {
+      const sl = matSlug(name);
+      const rm = state.materials.find(x => x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
+      if (rm && Number(rm.unitSize) > 0) us = Number(rm.unitSize);
+    }
+    if (!(us > 0)) return null;
+    g = g * us;
+  }
   const { val, unit: fUnit, fromDb } = co2ReportFactorVal(actId, dateStr);
   const qty = (fUnit === 'kg' || fUnit === 'l' || fUnit === 'liter') ? g / 1000 : g;
   return { activityType: actId, kg: qty * val, fromDb };
@@ -179,7 +193,12 @@ function co2ClassifyItem(it, store = '') {
 
 function co2ItemRawQty(it, actId) {
   const q = Number(it.quantity) || 0;
-  const pack = Number(it.packSizeGrams) || 0;
+  let pack = Number(it.packSizeGrams) || 0;
+  if (!(pack > 0) && (typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(it.unit) : it.unit === 'Stk')) {
+    const inv = (it.invKey && typeof state !== 'undefined' && state.inventory?.[it.invKey])
+      || (it.name && typeof invFindMatch === 'function' ? invFindMatch(it.name) : null);
+    if (inv && Number(inv.unitSize) > 0) pack = Number(inv.unitSize);
+  }
   if (actId === 'car_petrol' || actId === 'car_diesel') {
     if (it.unit === 'l') return q * (pack > 0 ? pack : 1);
     if (it.unit === 'ml') return (q * pack) / 1000;

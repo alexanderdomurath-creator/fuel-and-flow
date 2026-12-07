@@ -10708,8 +10708,20 @@ function openSnackSearchActionModal(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
   snackSearchActionFood = { ...food };
-  const unit = food.unit === 'ml' ? 'ml' : 'g';
-  const defG = Math.max(1, Math.round(Number(food.defaultGrams) || suggestDefaultGrams(food.name)));
+  const invMatch = (food.invKey && typeof state !== 'undefined' && state.inventory?.[food.invKey])
+    ? state.inventory[food.invKey]
+    : (typeof invFindMatch === 'function' ? invFindMatch(food.name) : null);
+  const baseUnit = typeof invNormUnit === 'function'
+    ? invNormUnit((invMatch && invMatch.unit) || food.unit || 'g')
+    : ((invMatch && invMatch.unit) || (food.unit === 'ml' ? 'ml' : 'g'));
+  const unitSize = Number(food.unitSize) || Number(invMatch && invMatch.unitSize) || 0;
+  const isDiscreteDefault = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(baseUnit) : baseUnit === 'Stk';
+  const unit = isDiscreteDefault ? baseUnit : (baseUnit === 'ml' ? 'ml' : 'g');
+  snackSearchActionFood._unitSize = unitSize;
+  snackSearchActionFood._baseUnit = unit;
+  const defG = isDiscreteDefault
+    ? 1
+    : Math.max(1, Math.round(Number(food.defaultGrams) || suggestDefaultGrams(food.name)));
   const isStock = Boolean(food.inStock || food.source === 'Artikelstamm');
   const invOn = typeof invEnabled === 'function' && invEnabled();
   const todayStr = getTodayStr();
@@ -10724,6 +10736,7 @@ function openSnackSearchActionModal(idx) {
   const badgeHtml = isStock
     ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-semibold">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
     : `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-semibold">${escapeHtmlAttr(food.source || 'Datenbank')}</span>`;
+  const unitOptions = isDiscreteDefault ? [unit, 'g'] : [unit, 'Stk'];
 
   openModal(`
     <div class="space-y-4">
@@ -10740,12 +10753,29 @@ function openSnackSearchActionModal(idx) {
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <label for="ssa-grams" class="text-xs font-medium text-zinc-300">Menge zum Loggen (${unit})</label>
+          <label for="ssa-grams" class="text-xs font-medium text-zinc-300">Menge zum Loggen</label>
           <span id="ssa-macro-preview" class="text-[11px] text-emerald-300 font-medium"></span>
         </div>
-        <input id="ssa-grams" type="number" min="1" step="1" inputmode="numeric" value="${defG}"
-          oninput="updateSnackActionPreview()"
-          class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+        <div class="flex items-center gap-2">
+          <input id="ssa-grams" type="number" min="0.1" step="any" inputmode="decimal" value="${defG}"
+            oninput="updateSnackActionPreview()"
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          <select id="ssa-unit" onchange="onSnackActionUnitChange()" aria-label="Einheit"
+            class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-semibold text-zinc-100 focus:outline-none focus:border-emerald-500">
+            ${unitOptions.map(u => `<option value="${escapeHtmlAttr(u)}" ${u === unit ? 'selected' : ''}>${escapeHtmlAttr(u)}</option>`).join('')}
+          </select>
+        </div>
+        <div id="ssa-stk-opts" class="${isDiscreteDefault ? '' : 'hidden '}space-y-2 pt-0.5">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${[0.5, 1, 1.5, 2].map(n => `<button type="button" onclick="setSnackActionQty(${n})" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${String(n).replace('.', ',')} Stk</button>`).join('')}
+          </div>
+          <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+            <label for="ssa-unit-size">Gewicht pro Stk (g, für Kalorien):</label>
+            <input id="ssa-unit-size" type="number" min="1" step="any" inputmode="decimal" value="${unitSize > 0 ? unitSize : ''}" placeholder="z. B. 150"
+              oninput="updateSnackActionPreview()"
+              class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-emerald-500" />
+          </div>
+        </div>
       </div>
 
       <div class="space-y-2">
@@ -10790,12 +10820,44 @@ function openSnackSearchActionModal(idx) {
   updateSnackActionPreview();
 }
 
+function setSnackActionQty(n) {
+  const inp = document.getElementById('ssa-grams');
+  if (inp) inp.value = String(n);
+  updateSnackActionPreview();
+}
+
+function onSnackActionUnitChange() {
+  const u = document.getElementById('ssa-unit')?.value || 'g';
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(u) : u === 'Stk';
+  const box = document.getElementById('ssa-stk-opts');
+  if (box) box.classList.toggle('hidden', !isDisc);
+  const inp = document.getElementById('ssa-grams');
+  const us = Number(String(document.getElementById('ssa-unit-size')?.value || '').replace(',', '.')) || (snackSearchActionFood?._unitSize || 0);
+  if (inp) {
+    const cur = Number(String(inp.value || '').replace(',', '.')) || 0;
+    if (isDisc && cur >= 20) {
+      inp.value = us > 0 ? String(Math.max(0.25, Math.round((cur / us) * 4) / 4)) : '1';
+    } else if (!isDisc && cur > 0 && cur <= 10 && us > 0) {
+      inp.value = String(Math.max(1, Math.round(cur * us)));
+    }
+  }
+  updateSnackActionPreview();
+}
+
 function updateSnackActionPreview() {
   const food = snackSearchActionFood;
   const el = document.getElementById('ssa-macro-preview');
   if (!food || !el) return;
-  const g = Math.max(0, Number(document.getElementById('ssa-grams')?.value) || 0);
-  const f = g / 100;
+  const qty = Math.max(0, Number(String(document.getElementById('ssa-grams')?.value || '').replace(',', '.')) || 0);
+  const u = document.getElementById('ssa-unit')?.value || food._baseUnit || 'g';
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(u) : u === 'Stk';
+  const us = Number(String(document.getElementById('ssa-unit-size')?.value || '').replace(',', '.')) || (food._unitSize || 0);
+  if (isDisc && us <= 0) {
+    el.innerHTML = `<span class="text-amber-300">Stückgewicht angeben</span>`;
+    return;
+  }
+  const effG = isDisc ? qty * us : qty;
+  const f = effG / 100;
   const kcal = Math.round((Number(food.kcal100) || 0) * f);
   const p = Math.round((Number(food.p100) || 0) * f * 10) / 10;
   const c = Math.round((Number(food.c100) || 0) * f * 10) / 10;
@@ -10806,16 +10868,23 @@ function updateSnackActionPreview() {
 function confirmSnackActionLog(mode) {
   const food = snackSearchActionFood;
   if (!food) return;
-  const g = Math.max(1, Math.round(Number(document.getElementById('ssa-grams')?.value) || food.defaultGrams || 100));
+  const u = document.getElementById('ssa-unit')?.value || food._baseUnit || 'g';
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(u) : u === 'Stk';
+  const rawQty = Number(String(document.getElementById('ssa-grams')?.value || '').replace(',', '.'));
+  const qty = Number.isFinite(rawQty) && rawQty > 0
+    ? (isDisc ? Math.round(rawQty * 100) / 100 : Math.max(1, Math.round(rawQty)))
+    : (isDisc ? 1 : (food.defaultGrams || 100));
+  const us = Number(String(document.getElementById('ssa-unit-size')?.value || '').replace(',', '.')) || (food._unitSize || 0);
+  const effG = isDisc ? (us > 0 ? qty * us : 0) : qty;
   const targetDate = mode === 'today'
     ? getTodayStr()
     : (document.getElementById('ssa-date')?.value || state.selectedDate || getTodayStr());
   if (!confirmPastDayEdit(targetDate)) return;
-  const unit = food.unit === 'ml' ? 'ml' : 'g';
-  const amtLabel = typeof formatScannedAmountLabel === 'function'
-    ? formatScannedAmountLabel(g, unit)
-    : `${g}${unit}`;
-  const factor = g / 100;
+  const unit = isDisc ? u : (u === 'ml' ? 'ml' : 'g');
+  const amtLabel = isDisc
+    ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${unit}`
+    : (typeof formatScannedAmountLabel === 'function' ? formatScannedAmountLabel(qty, unit) : `${qty}${unit}`);
+  const factor = effG / 100;
   const log = ensureDayLog(targetDate);
   log.entries.push({
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -10826,7 +10895,7 @@ function confirmSnackActionLog(mode) {
     c: Math.round((Number(food.c100) || 0) * factor * 10) / 10,
     f: Math.round((Number(food.f100) || 0) * factor * 10) / 10
   });
-  invHook(log, [{ name: food.name, grams: g }]);
+  invHook(log, [{ name: food.name, grams: qty, unit, ...(us > 0 ? { unitSize: us } : {}) }]);
   saveState();
   closeModal();
   render();
