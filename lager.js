@@ -477,19 +477,38 @@ function invItemAvatar(it, cls) {
   </span>`;
 }
 
+function invOpenMonthPurchases() {
+  invEnsureState();
+  const month = invMonthKey(getTodayStr());
+  const hasMonth = state.purchases.some(p => !invIsEatOutPurchase(p) && invMonthKey(p.date) === month);
+  invArchiveQ = '';
+  invArchiveOpenId = '';
+  invArchiveMonth = hasMonth ? month : '';
+  invSetTab('archive');
+  setTimeout(() => {
+    const el = document.getElementById('invArchiveList');
+    if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+  }, 40);
+}
+
 function invTabKpiHtml() {
   const k = invComputeKpis();
   const waste = invWasteMonthValue();
-  const kpi = (label, val, sub = '') => `
-    <div class="rounded-2xl bg-card border border-border p-3.5 min-w-0">
-      <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
-      <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
-      ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
-    </div>`;
+  const kpi = (label, val, sub = '', onclick = '') => onclick
+    ? `<button type="button" onclick="${onclick}" class="text-left w-full rounded-2xl bg-card hover:bg-cardHover border border-border p-3.5 min-w-0 transition cursor-pointer">
+        <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
+        <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
+        ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
+      </button>`
+    : `<div class="rounded-2xl bg-card border border-border p-3.5 min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
+        <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
+        ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
+      </div>`;
   return `
     <div class="grid grid-cols-2 gap-2.5">
       ${kpi('Lagerwert', invEur(k.stockValue))}
-      ${kpi('Einkäufe (Monat)', invEur(k.spent))}
+      ${kpi('Einkäufe (Monat)', invEur(k.spent), '', 'invOpenMonthPurchases()')}
       ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
       ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
       ${waste > 0 ? kpi('Verderb (Monat)', invEur(waste), 'ausgebucht / vernichtet') : ''}
