@@ -498,17 +498,18 @@ function invDocRowsHtml() {
     ].filter(Boolean).join(' · ');
     const rec = invDocRecipe(d);
     const canReverse = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
-    const footerActions = (rec || canReverse) ? `
-          <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
-            ${rec ? `<button type="button" onclick="openRecipeDetail('${invEsc(rec.id)}','inventory')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">Zum Rezept: ${invEsc(rec.name)}</button>` : '<span></span>'}
-            ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
-          </div>` : '';
+    const recBtn = rec
+      ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); openRecipeDetail('${invEsc(rec.id)}','inventory')" title="Rezeptstammsatz öffnen: ${invEsc(rec.name)}" class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300 transition">Rezept ↗</button>`
+      : '';
     return `
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
             <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
-            <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
+              ${recBtn}
+            </div>
             <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
           </div>
           <div class="text-xs font-bold shrink-0 ${sum < 0 || d.movementType === 'DIRECT_CONSUMPTION' ? 'text-amber-300' : 'text-emerald-300'}">${invSignedEur(sum)}</div>
@@ -516,7 +517,7 @@ function invDocRowsHtml() {
         <div class="mt-2">
           ${lines}
           ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
-          ${footerActions}
+          ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
         </div>
       </details>`;
   }).join('');
