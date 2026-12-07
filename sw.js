@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261207-272';
+const SHELL_CACHE = 'fuel-flow-shell-v20261207-273';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -14,6 +14,7 @@ const SHELL_ASSETS = [
   './materials-sync.js',
   './materials-report.js',
   './materials-prices.js',
+  './materials-ean.js',
   './materials-dupes.js',
   './materials-check.js',
   './sport-assets.js',

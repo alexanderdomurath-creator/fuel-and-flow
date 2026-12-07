@@ -998,6 +998,7 @@ function matRenderDirectory() {
       </div>
       ${typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : ''}
       ${typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : ''}
+      ${typeof matEanBatchButtonHtml === 'function' ? matEanBatchButtonHtml() : ''}
       ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
       ${typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
