@@ -430,12 +430,13 @@ function normalizeHeaderPins(raw) {
 // ---------- ANPASSBARE TABS & HEUTE-KACHELN (state.navConfig, geräteübergreifend per Sync) ----------
 // order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
 // tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
-const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'habits', 'inventory'];
+const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'];
 const NAV_TILE_IDS = ['calories', 'water', 'body'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
-  food: { label: 'Food', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
-  sport: { label: 'Sport', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
+  food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
+  sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
+  more: { label: 'Mehr', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
   habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
   inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
 };
@@ -7038,6 +7039,7 @@ function render() {
   else if (currentTab === 'sport') container.innerHTML = typeof renderSportTab === 'function' ? renderSportTab() : '';
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
   else if (currentTab === 'inventory') container.innerHTML = typeof renderInventoryTab === 'function' ? renderInventoryTab() : '';
+  else if (currentTab === 'more') container.innerHTML = renderMoreTab();
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
   }
@@ -8009,9 +8011,6 @@ function renderDashboard() {
           <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
             class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
             ${uiIcon('sliders', 'w-3.5 h-3.5')}
-          </button>
-          <button onclick="openQuickLogModal()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-            + Mahlzeit
           </button>
         </div>
       </div>
@@ -17648,15 +17647,131 @@ function getVisibleTabs() {
   return cfg.order.filter(id => isTabModuleActive(id) && !cfg.hidden.includes(id));
 }
 
+let moreSection = 'overview';
+
+function openMoreHome() {
+  moreSection = 'overview';
+  switchTab('more');
+}
+
+function openMoreSection(sec) {
+  moreSection = sec || 'overview';
+  switchTab('more');
+}
+
+function renderMoreTab() {
+  if (moreSection === 'assets' && typeof saRenderAssetsTab === 'function') {
+    return `
+      <div class="space-y-3.5">
+        <button type="button" onclick="openMoreHome()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Zurück zu Mehr</span>
+        </button>
+        ${saRenderAssetsTab()}
+      </div>`;
+  }
+
+  const card = (onclick, icon, title, sub, badge = '') => `
+    <button type="button" onclick="${onclick}" class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-4 flex items-center justify-between gap-3 transition">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-10 h-10 rounded-xl bg-zinc-900 border border-border flex items-center justify-center shrink-0 text-amber-400">${icon}</div>
+        <div class="min-w-0">
+          <div class="text-sm font-semibold text-white truncate">${title}</div>
+          <div class="text-xs text-zinc-400 truncate mt-0.5">${sub}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        ${badge}
+        <span class="text-zinc-500 text-lg" aria-hidden="true">›</span>
+      </div>
+    </button>`;
+
+  const items = [];
+
+  if (isModuleEnabled('sportEquipment')) {
+    const assets = (state.sportAssets || []).filter(a => a && a.status !== 'retired');
+    items.push(card(
+      "openMoreSection('assets')",
+      '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+      'Geräte &amp; Instandhaltung',
+      assets.length ? `${assets.length} aktive ${assets.length === 1 ? 'Ausrüstung' : 'Geräte'} · Laufleistung &amp; Wartung` : 'Fahrrad, Schuhe &amp; Wartungsintervalle verwalten'
+    ));
+  }
+
+  if (isModuleEnabled('habits')) {
+    const hs = typeof getHabitPreviewStats === 'function' ? getHabitPreviewStats((state.logs && state.logs[state.selectedDate]) || {}, state.selectedDate) : { tracked: 0, total: 0 };
+    items.push(card(
+      "switchTab('habits')",
+      `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.habits.icon}</svg>`,
+      'Habits &amp; Wochenmatrix',
+      hs.total > 0 ? `Heute ${hs.tracked} von ${hs.total} erledigt` : 'Gewohnheiten &amp; Streaks verwalten'
+    ));
+  }
+
+  if (isModuleEnabled('inventory') || isModuleEnabled('receipts')) {
+    const stockCount = Object.keys(state.inventory || {}).length;
+    const purCount = (state.purchases || []).length;
+    const onclick = isModuleEnabled('inventory') ? "switchTab('inventory')" : "openReceiptScanModal()";
+    items.push(card(
+      onclick,
+      uiIcon('box', 'w-5 h-5'),
+      isModuleEnabled('inventory') ? 'Lager &amp; Einkaufsarchiv' : 'Kassenbons &amp; Einkäufe',
+      isModuleEnabled('inventory') ? `${stockCount} Artikel im Stamm · ${purCount} Bons` : `${purCount} gespeicherte Kassenbons`
+    ));
+  }
+
+  if (isModuleEnabled('sportDiagnostics') || isModuleEnabled('bioQm')) {
+    const recCount = (state.sportRecords || []).length;
+    items.push(card(
+      "openDashboardSection('koerper')",
+      uiIcon('activity', 'w-5 h-5'),
+      'Diagnostik &amp; Körperwerte',
+      `${recCount} ${recCount === 1 ? 'Beleg' : 'Belege'} · Laborwerte &amp; Körperverlauf`
+    ));
+  }
+
+  if (isModuleEnabled('finance') || isModuleEnabled('co2')) {
+    const openFin = (state.purchases || []).filter(p => p && !p.finDocId && !p.finSkipped).length;
+    const badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
+    items.push(card(
+      'sfOpenExportModal()',
+      uiIcon('receipt', 'w-5 h-5'),
+      'Stash-Sync &amp; Export',
+      'Kassenbons an Stash übergeben &amp; CSV/JSON exportieren',
+      badge
+    ));
+  }
+
+  return `
+    <div class="space-y-4">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h2 class="text-lg font-semibold text-white">Mehr</h2>
+          <p class="text-xs text-zinc-400">Geräte, Gewohnheiten &amp; Erweiterungen</p>
+        </div>
+        <button type="button" onclick="openNavSettingsModal('modules')" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition">Module anpassen</button>
+      </div>
+      <div class="space-y-2.5">${items.join('') || '<p class="text-xs text-zinc-500 text-center py-6">Alle Erweiterungen sind aktuell ausgeblendet.</p>'}</div>
+    </div>`;
+}
+
+function getBottomBarTabs() {
+  const primaries = ['dashboard', 'food', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
+  if (primaries.length === 4) return primaries;
+  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'food', 'sport', 'habits'].filter(id => isTabModuleActive(id));
+  if (primaries.length % 2 === 1) return primaries.filter(id => id !== 'more').slice(0, 2);
+  return primaries;
+}
+
 function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
-  const tabs = getVisibleTabs();
-  const mid = Math.ceil(tabs.length / 2);
+  const tabs = getBottomBarTabs();
+  const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
-    const active = id === currentTab;
-    const handler = id === 'dashboard' ? 'openDashboardHome()' : `switchTab('${id}')`;
+    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'inventory');
+    const active = id === currentTab || isMoreSub;
+    const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
     return `<button type="button" onclick="${handler}" data-tab="${id}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
       active ? 'text-amber-400' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
@@ -19916,6 +20031,9 @@ function openCaptureHub() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="space-y-2">
+        ${isModuleEnabled('food') ? opt('plus', 'Mahlzeit / Lebensmittel loggen', 'Suchen, Rezepte oder manuell eintragen', "captureHubGo('quicklog')") : ''}
+        ${isModuleEnabled('body') ? opt('scale', 'Gewicht eintragen', 'Aktuelles Gewicht &amp; Körperwerte erfassen', "captureHubGo('weight')") : ''}
+        ${isModuleEnabled('sport') ? opt('dumbbell', 'Workout starten', 'Training erfassen oder Plan fortsetzen', "captureHubGo('workout')") : ''}
         ${inv && isModuleEnabled('receipts') ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
         ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
         ${inv && isModuleEnabled('receipts') ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
@@ -19934,7 +20052,10 @@ function captureHubGo(kind) {
     return;
   }
   closeModal();
-  if (kind === 'direct') openBarcodeModal(typeof invEnabled === 'function' && invEnabled() ? 'direct' : 'auto');
+  if (kind === 'quicklog') openQuickLogModal();
+  else if (kind === 'weight') openWeightModal();
+  else if (kind === 'workout') switchTab('sport');
+  else if (kind === 'direct') openBarcodeModal(typeof invEnabled === 'function' && invEnabled() ? 'direct' : 'auto');
   else if (kind === 'meal') openAiMealModal();
   else if (kind === 'voice') openVoiceQuickLogModal();
   else if (kind === 'coach') openCoachModal();
