@@ -1006,6 +1006,19 @@ async function invNutrSearch(key, auto) {
     if (r.image && !it.img) it.img = r.image;
     saveState();
   }
+  if (!invNutrResults.length && !it.nonFood && (!it.nutr || !auto) && typeof invAiNutritionBatch === 'function') {
+    const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+    if ((localStorage.getItem(lsKey) || '').trim()) {
+      if (box) box.innerHTML = '<span class="text-[11px] text-zinc-500">KI-Schätzung …</span>';
+      try {
+        const est = await invAiNutritionBatch([it.name]);
+        if (est[it.name] && invSetEstNutr(it, est[it.name], 'KI-Schätzung (Gemini)', 0.45)) {
+          saveState();
+          if (invViewKey === key && currentTab === 'inventory') { render(); return; }
+        }
+      } catch (e) {}
+    }
+  }
   if (invViewKey === key && currentTab === 'inventory') {
     render();
     if (!invNutrResults.length) { const b = document.getElementById('invNutrBox'); if (b) b.innerHTML = '<span class="text-[11px] text-zinc-500">Keine Treffer – Werte bitte manuell eintragen.</span>'; }

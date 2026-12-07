@@ -253,25 +253,117 @@ function invGuessNutrLocal(it) {
   return false;
 }
 
-// Online-Näherung (Open Food Facts / USDA) für Artikel ohne Nährwerte, nacheinander und höchstens alle 7 Tage je Artikel.
+// Online-Näherung (Open Food Facts / USDA, danach KI-Fallback) für Artikel ohne Nährwerte, höchstens alle 7 Tage je Artikel.
+const INV_NUTR_AI_LS = 'fuel_and_flow_inv_nutr_ai';
 let invNutrLiveRunning = false;
+let invNutrAiRunning = false;
+
+async function invAiNutritionBatch(names) {
+  const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  const apiKey = (localStorage.getItem(lsKey) || '').trim();
+  if (!apiKey || !Array.isArray(names) || !names.length || typeof invCallGemini !== 'function') return {};
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(INV_NUTR_AI_LS) || '{}') || {}; } catch (e) {}
+  const out = {};
+  const todo = [];
+  names.forEach(n => {
+    const k = invNormalizeText(n);
+    if (k && cache[k] && Number(cache[k].kcal100) > 0) out[n] = cache[k];
+    else if (n && !todo.includes(n)) todo.push(n);
+  });
+  if (todo.length) {
+    const schema = {
+      type: 'object',
+      properties: {
+        items: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string' },
+              kcal100: { type: 'number' },
+              p100: { type: 'number' },
+              c100: { type: 'number' },
+              f100: { type: 'number' }
+            },
+            required: ['name', 'kcal100', 'p100', 'c100', 'f100']
+          }
+        }
+      },
+      required: ['items']
+    };
+    const CHUNK = 30;
+    for (let i = 0; i < todo.length; i += CHUNK) {
+      const slice = todo.slice(i, i + CHUNK);
+      const prompt = (typeof invIsEs === 'function' && invIsEs())
+        ? `Valores nutricionales medios por cada 100 g o 100 ml para cada uno de estos alimentos. Para cada nombre exactamente como se ha entregado, devuelve kcal100, p100 (proteína g), c100 (carbohidratos g) y f100 (grasa g):\n${JSON.stringify(slice)}`
+        : `Durchschnittliche Nährwerte pro 100 g bzw. 100 ml für jedes dieser Lebensmittel. Gib für jeden Namen exakt so, wie übergeben, kcal100, p100 (Protein g), c100 (Kohlenhydrate g) und f100 (Fett g) zurück:\n${JSON.stringify(slice)}`;
+      const res = await invCallGemini(apiKey, [{ text: prompt }], schema, null);
+      (res && res.items || []).forEach(r => {
+        const orig = slice.find(n => n === r.name) || slice.find(n => invNormalizeText(n) === invNormalizeText(r.name));
+        if (!orig) return;
+        const p100 = Math.max(0, Math.min(100, invNum(r.p100, 0)));
+        const c100 = Math.max(0, Math.min(100, invNum(r.c100, 0)));
+        const f100 = Math.max(0, Math.min(100, invNum(r.f100, 0)));
+        let kcal100 = Math.max(0, Math.min(950, invNum(r.kcal100, 0)));
+        if (!(kcal100 > 0) && (p100 > 0 || c100 > 0 || f100 > 0)) kcal100 = Math.round(p100 * 4 + c100 * 4 + f100 * 9);
+        if (kcal100 > 0) {
+          const val = { kcal100: Math.round(kcal100), p100: invRound(p100, 1), c100: invRound(c100, 1), f100: invRound(f100, 1) };
+          out[orig] = val;
+          cache[invNormalizeText(orig)] = val;
+        }
+      });
+    }
+    try { localStorage.setItem(INV_NUTR_AI_LS, JSON.stringify(cache)); } catch (e) {}
+  }
+  return out;
+}
+
+async function invAiNutrFill(keys, max = 30) {
+  if (invNutrAiRunning || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+  const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  if (!(localStorage.getItem(lsKey) || '').trim()) return 0;
+  invNutrAiRunning = true;
+  let n = 0;
+  try {
+    const todo = (keys || []).map(k => state.inventory && state.inventory[k])
+      .filter(it => it && !it.nutr && !it.nonFood && (Date.now() - (Number(it.nutrAiTried) || 0)) > 7 * 86400000)
+      .slice(0, max);
+    if (!todo.length) return 0;
+    todo.forEach(it => { it.nutrAiTried = Date.now(); });
+    try {
+      const est = await invAiNutritionBatch(todo.map(it => it.name));
+      todo.forEach(it => {
+        if (!it.nutr && est[it.name] && invSetEstNutr(it, est[it.name], 'KI-Schätzung (Gemini)', 0.45)) n++;
+      });
+    } catch (e) {}
+    if (n || todo.length) saveState();
+    if (n && typeof currentTab !== 'undefined' && currentTab === 'inventory' && typeof render === 'function') render();
+  } finally { invNutrAiRunning = false; }
+  return n;
+}
+
 async function invNutrLiveFill(keys, max = 8) {
-  if (invNutrLiveRunning || typeof searchFoodsLive !== 'function' || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+  if (invNutrLiveRunning || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
   invNutrLiveRunning = true;
   let n = 0;
   try {
-    const todo = (keys || []).map(k => state.inventory && state.inventory[k]).filter(it => it && !it.nutr && !it.nonFood && (Date.now() - (Number(it.nutrTried) || 0)) > 7 * 86400000).slice(0, max);
-    for (const it of todo) {
-      it.nutrTried = Date.now();
-      try {
-        const clean = String(it.name).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\b\d{8,14}\b/g, '').trim() || it.name;
-        const res = (await searchFoodsLive(clean)) || [];
-        let best = null, bs = 0;
-        res.forEach(r => { if (!(Number(r.kcal100) > 0)) return; const sc = invScoreNames(clean, r.name); if (sc > bs) { bs = sc; best = r; } });
-        if (best && bs >= 0.34 && !it.nutr && invSetEstNutr(it, best, `${best.source || 'Datenbank'} (Schätzung): ${best.name}`, Math.min(0.55, bs))) n++;
-      } catch (e) {}
+    if (typeof searchFoodsLive === 'function') {
+      const todo = (keys || []).map(k => state.inventory && state.inventory[k]).filter(it => it && !it.nutr && !it.nonFood && (Date.now() - (Number(it.nutrTried) || 0)) > 7 * 86400000).slice(0, max);
+      for (const it of todo) {
+        it.nutrTried = Date.now();
+        try {
+          const clean = String(it.name).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\b\d{8,14}\b/g, '').trim() || it.name;
+          const res = (await searchFoodsLive(clean)) || [];
+          let best = null, bs = 0;
+          res.forEach(r => { if (!(Number(r.kcal100) > 0)) return; const sc = invScoreNames(clean, r.name); if (sc > bs) { bs = sc; best = r; } });
+          if (best && bs >= 0.34 && !it.nutr && invSetEstNutr(it, best, `${best.source || 'Datenbank'} (Schätzung): ${best.name}`, Math.min(0.55, bs))) n++;
+        } catch (e) {}
+      }
+      if (n || todo.length) saveState();
     }
-    if (n || todo.length) saveState();
+    const stillMissing = (keys || []).filter(k => state.inventory && state.inventory[k] && !state.inventory[k].nutr && !state.inventory[k].nonFood);
+    if (stillMissing.length) n += await invAiNutrFill(stillMissing);
   } finally { invNutrLiveRunning = false; }
   return n;
 }
@@ -2239,6 +2331,7 @@ function invSaveDraft(force = false) {
   saveState();
   closeModal();
   render();
+  if (booked > 0 || directItems.length > 0) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
   if (typeof co2SyncPurchases === 'function' && typeof flSession === 'function' && flSession() && typeof co2PurchaseHasRelevantItems === 'function' && co2PurchaseHasRelevantItems(purchaseRecord)) {
     co2SyncPurchases([purchaseRecord], { silent: true }).then(r => {
       if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
@@ -3361,6 +3454,7 @@ function invSsSave() {
   }
   saveState();
   render();
+  if (!nonFood && !it.nutr) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
   showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);
   invOpenStockAddForm();
 }

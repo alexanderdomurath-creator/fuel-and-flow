@@ -16942,7 +16942,11 @@ function scannerManualOpen(ean, pf, reason) {
         <input id="sbmPack" type="text" inputmode="decimal" value="${esc(pf.pack > 0 ? pf.pack : '')}" placeholder="100" class="${inp}"></label>
     </div>
     <div id="sbmNutr" class="${pf.nonFood ? 'hidden' : ''}">
-      <div class="text-[10px] text-zinc-500 mb-0.5">Nährwerte je 100 g/ml (von der Packung)</div>
+      <div class="flex items-center justify-between gap-2 mb-0.5">
+        <span class="text-[10px] text-zinc-500">Nährwerte je 100 g/ml (von der Packung)</span>
+        ${typeof invAiNutritionBatch === 'function' ? `<button type="button" id="sbmAiBtn" onclick="scannerManualAiFill(false)" class="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300">✨ KI schätzen</button>` : ''}
+      </div>
+      <div id="sbmAiStatus" class="hidden text-[10px] text-emerald-300 mb-1"></div>
       <div class="grid grid-cols-4 gap-1.5">
         ${[['sbmKcal', 'kcal', f.kcal100], ['sbmP', 'Protein', f.p100], ['sbmC', 'KH', f.c100], ['sbmF', 'Fett', f.f100]].map(([id, lb, v]) => `
         <label class="text-[10px] text-zinc-500">${lb}<input id="${id}" type="text" inputmode="decimal" value="${nv(v)}" placeholder="–" class="${inp}"></label>`).join('')}
@@ -16950,6 +16954,48 @@ function scannerManualOpen(ean, pf, reason) {
     </div>
     <button type="button" onclick="scannerManualApply()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Übernehmen</button>`;
   card.classList.remove('hidden');
+  if (!pf.nonFood && pf.name && !(Number(f.kcal100) > 0) && hasSavedGeminiKey() && typeof invAiNutritionBatch === 'function') {
+    scannerManualAiFill(true);
+  }
+}
+
+async function scannerManualAiFill(auto) {
+  const ean = scannerManualEan;
+  const name = String(document.getElementById('sbmName')?.value || '').trim();
+  const nonFood = document.getElementById('sbmKind')?.value === 'nonfood';
+  if (nonFood) return;
+  if (!name) { if (!auto && typeof showToast === 'function') showToast('Bitte zuerst einen Produktnamen eingeben.'); return; }
+  if (!hasSavedGeminiKey() || typeof invAiNutritionBatch !== 'function') {
+    if (!auto && typeof showToast === 'function') showToast('Gemini API-Key fehlt.');
+    return;
+  }
+  const st = document.getElementById('sbmAiStatus');
+  const btn = document.getElementById('sbmAiBtn');
+  if (st) { st.textContent = '✨ Nährwerte werden per KI ergänzt …'; st.classList.remove('hidden'); }
+  if (btn) btn.disabled = true;
+  try {
+    const res = await invAiNutritionBatch([name]);
+    if (scannerManualEan !== ean) return;
+    const r = res && res[name];
+    if (!r || !(Number(r.kcal100) > 0)) {
+      if (st) { st.textContent = auto ? '' : 'Keine KI-Nährwerte gefunden – bitte manuell eintragen.'; if (auto) st.classList.add('hidden'); }
+      return;
+    }
+    const ids = [['sbmKcal', r.kcal100], ['sbmP', r.p100], ['sbmC', r.c100], ['sbmF', r.f100]];
+    if (auto && ids.some(([id]) => String(document.getElementById(id)?.value || '').trim())) {
+      if (st) st.classList.add('hidden');
+      return;
+    }
+    ids.forEach(([id, v]) => {
+      const el = document.getElementById(id);
+      if (el) el.value = String(v).replace('.', ',');
+    });
+    if (st) { st.textContent = '✨ Nährwerte per KI geschätzt – bitte kurz prüfen'; st.classList.remove('hidden'); }
+  } catch (e) {
+    if (st) { st.textContent = auto ? '' : 'KI-Schätzung fehlgeschlagen.'; if (auto) st.classList.add('hidden'); }
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 function scannerManualKind() {

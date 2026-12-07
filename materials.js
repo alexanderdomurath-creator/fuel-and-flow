@@ -674,6 +674,15 @@ function matSyncStock() {
     if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }
     // echter Preis vorhanden (Bon, Zugang, Bewertung) → Näherungspreis entfällt
     if (price > 0 && m.estPricePer100 !== undefined) { delete m.estPricePer100; delete m.estPriceSrc; delete m.estPriceAt; m.updatedAt = nowIso; }
+    // Nährwerte zwischen Lagerartikel und Materialstamm abgleichen (exakte Werte überschreiben KI-Schätzung)
+    if (it && it.nutr && Number(it.nutr.kcal100) > 0 && (!matHasMacros(m) || (!it.nutr.est && m.macrosEst))) {
+      m.macrosPerYield = matMacros(it.nutr);
+      if (it.nutr.est) m.macrosEst = true; else delete m.macrosEst;
+      m.updatedAt = nowIso;
+    } else if (it && !it.nutr && !it.nonFood && matHasMacros(m) && typeof invSetEstNutr === 'function') {
+      const x = m.macrosPerYield || {};
+      invSetEstNutr(it, { kcal100: x.kcal, p100: x.protein, c100: x.carbs, f100: x.fat }, 'Materialstamm', 0.45);
+    }
   });
 }
 
@@ -988,6 +997,7 @@ function matRenderDirectory() {
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
       ${typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : ''}
+      ${typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : ''}
       ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
       ${typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
@@ -1175,4 +1185,80 @@ function matDownloadBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded().finally(() => { try { matBackfillBarcodes(); matSyncRecipesAndSave(); } catch (e) { console.warn(e); } }); });
+// ---------- Nährwerte per KI ergänzen (RAW-Stammsätze ohne Makros) ----------
+let matNutrBusy = false;
+
+function matNutrMissing() {
+  matEnsureState();
+  return state.materials.filter(m => {
+    if (m.materialType !== 'RAW' || m.nonFood || matHasMacros(m)) return false;
+    const it = matInvItem(m);
+    return !(it && it.nonFood);
+  });
+}
+
+function matNutrButtonHtml() {
+  const n = matNutrMissing().length;
+  if (!n) return '';
+  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `✨ Fehlende Nährwerte per KI ergänzen (${n})`}</button>`;
+}
+
+async function matNutrFillRun(silent = false) {
+  if (matNutrBusy || typeof invAiNutritionBatch !== 'function') return 0;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  const hasKey = Boolean((localStorage.getItem(lsKey) || '').trim());
+  const all = matNutrMissing();
+  const todo = silent
+    ? all.filter(m => (Date.now() - (Number(m.nutrAiTried) || 0)) > 7 * 86400000).slice(0, 30)
+    : all;
+  if (!todo.length) {
+    if (!silent && typeof showToast === 'function') showToast('Alle Lebensmittel-Stammsätze haben bereits Nährwerte.');
+    return 0;
+  }
+  if (!hasKey) {
+    if (!silent && typeof showToast === 'function') showToast('Gemini API-Key fehlt.');
+    return 0;
+  }
+  matNutrBusy = true;
+  if (!silent && typeof render === 'function') render();
+  let count = 0;
+  try {
+    const nowMs = Date.now();
+    const nowIso = new Date().toISOString();
+    todo.forEach(m => { m.nutrAiTried = nowMs; });
+    const est = await invAiNutritionBatch(todo.map(m => m.name));
+    todo.forEach(m => {
+      const r = est[m.name];
+      if (!r || !(Number(r.kcal100) > 0) || matHasMacros(m)) return;
+      m.macrosPerYield = matMacros(r);
+      m.macrosEst = true;
+      m.updatedAt = nowIso;
+      const it = matInvItem(m);
+      if (it && !it.nutr && !it.nonFood && typeof invSetEstNutr === 'function') {
+        invSetEstNutr(it, r, 'KI-Schätzung (Gemini)', 0.45);
+      }
+      count++;
+    });
+    if (count || todo.length) {
+      if (typeof matSyncRecipes === 'function') matSyncRecipes();
+      if (typeof saveState === 'function') saveState();
+    }
+  } catch (e) {
+    if (!silent && typeof showToast === 'function') showToast(e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen');
+  } finally {
+    matNutrBusy = false;
+  }
+  if (typeof render === 'function') render();
+  if (!silent && typeof showToast === 'function') {
+    showToast(count ? `✨ Nährwerte für ${count} Stammsatz${count === 1 ? '' : 'ätze'} per KI ergänzt` : 'Keine Nährwerte per KI ermittelt');
+  }
+  return count;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  matMigrateIfNeeded().finally(() => {
+    try { matBackfillBarcodes(); matSyncRecipesAndSave(); } catch (e) { console.warn(e); }
+    setTimeout(() => { try { matNutrFillRun(true); } catch (e) {} }, 3500);
+  });
+});
