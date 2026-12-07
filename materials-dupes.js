@@ -354,12 +354,22 @@ function mdSaveBrands() {
 }
 
 // ---------- Manuelle Artikel-Harmonisierung (Vorschläge + Freiauswahl) ----------
-let mdHarmState = { mode: 'groups', sourceId: '', keepId: '', dropIds: [], filter: '', fromItem: false, showAllKeep: false, showAllDrops: false };
+let mdHarmState = { mode: 'groups', sourceId: '', keepId: '', dropIds: [], groupIds: [], filter: '', fromItem: false, showAllKeep: false, showAllDrops: false };
+
+// Wörter, die allein (als einziges gemeinsames Wort) zu viele falsche Treffer erzeugen (z. B. Kaffeebohnen vs. Kidneybohnen)
+const MD_HARM_GENERIC = new Set([
+  'bohn', 'bohne', 'bohnen', 'milch', 'ol', 'mehl', 'zucker', 'salz', 'sauce', 'soss', 'sosse',
+  'pulver', 'crem', 'creme', 'flak', 'flakes', 'chip', 'chips', 'wasser', 'saft', 'tee',
+  'nuss', 'kern', 'kase', 'brot', 'kuchen', 'paste', 'mark', 'extrakt', 'aroma', 'mischung',
+  'ganz', 'ganze', 'gemahlen', 'fein', 'grob', 'mild', 'scharf', 'suss', 'dunkel', 'dunkelrot',
+  'hell', 'weiss', 'rot', 'grun', 'gelb', 'braun', 'schwarz', 'gold', 'fairtrade', 'crema',
+  'klassik', 'premium', 'delikatess', 'spezial', 'sort', 'dose', 'glas', 'beutel', 'flasche'
+]);
 
 function mdHarmTokens(m, brands) {
   const p = mdProfile(m.name, brands);
   const list = p.core.length ? p.core : invNormalizeText(m.name).split(/\s+/).filter(t => t.length >= 3 && !MD_NEUTRAL.has(t));
-  return list.filter(t => t.length >= 4);
+  return [...new Set(list.filter(t => t.length >= 4))];
 }
 
 function mdHarmTokensMatch(a, b) {
@@ -369,6 +379,25 @@ function mdHarmTokensMatch(a, b) {
 function mdHarmUnitConflict(a, b) {
   const ai = matInvItem(a), bi = matInvItem(b);
   return !!(ai && bi && ai !== bi && Number(ai.currentGrams) > 0 && Number(bi.currentGrams) > 0 && (ai.unit === 'ml') !== (bi.unit === 'ml'));
+}
+
+// Ähnlichkeits-Score zweier Token-Listen (0 = kein sinnvolles Paar)
+function mdHarmPairScore(toksA, toksB) {
+  if (!toksA.length || !toksB.length) return 0;
+  const shared = toksA.filter(t1 => toksB.some(t2 => mdHarmTokensMatch(t1, t2)));
+  if (!shared.length) return 0;
+  const union = new Set([...toksA, ...toksB]).size || 1;
+  const jaccard = shared.length / union;
+  const minOverlap = shared.length / Math.min(toksA.length, toksB.length);
+  if (shared.length === 1) {
+    const only = shared[0];
+    const bothSingle = toksA.length === 1 && toksB.length === 1;
+    if (MD_HARM_GENERIC.has(only) && !bothSingle) return 0;
+    if (minOverlap < 0.5 || jaccard < 0.34) return 0;
+  } else {
+    if (jaccard < 0.34 && minOverlap < 0.6) return 0;
+  }
+  return shared.length * 2 + jaccard * 5 + minOverlap * 2;
 }
 
 // Ähnliche Rohwaren zu einem bestimmten Artikel (für die Ziel-Auswahl beim Start vom Artikel)
@@ -385,14 +414,16 @@ function mdFindSimilar(sourceId) {
     const toks = mdHarmTokens(m, brands);
     const shared = toks.filter(t => srcToks.some(st => mdHarmTokensMatch(st, t)));
     if (!shared.length) return;
+    const pairScore = mdHarmPairScore(srcToks, toks);
+    if (pairScore <= 0 && shared.length < 2) return;
     const union = new Set([...srcToks, ...toks]).size || 1;
-    const score = (shared.length / union) * 10 + mdKeepScore(m) * 0.25;
+    const score = (pairScore || (shared.length / union) * 6) + mdKeepScore(m) * 0.25;
     out.push({ m, shared, score });
   });
   return out.sort((a, b) => b.score - a.score || String(a.m.name || '').localeCompare(String(b.m.name || ''), 'de'));
 }
 
-// Gruppen begrifflich ähnlicher Rohwaren (für globale Harmonisierungsvorschläge)
+// Gruppen begrifflich ähnlicher Rohwaren (für globale Harmonisierungsvorschläge, ohne transitive Ketten)
 function mdFindHarmonizeGroups() {
   if (typeof matEnsureState === 'function') matEnsureState();
   const brands = mdBrandList();
@@ -400,29 +431,45 @@ function mdFindHarmonizeGroups() {
     .filter(m => m && m.materialType === 'RAW' && m.name)
     .map(m => ({ m, toks: mdHarmTokens(m, brands) }))
     .filter(r => r.toks.length);
-  const parent = rows.map((_, i) => i);
-  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
-  const unite = (i, j) => { const ri = find(i), rj = find(j); if (ri !== rj) parent[rj] = ri; };
+
+  const pairs = [];
   for (let i = 0; i < rows.length; i++) {
     for (let j = i + 1; j < rows.length; j++) {
       if (mdHarmUnitConflict(rows[i].m, rows[j].m)) continue;
-      if (rows[i].toks.some(t1 => rows[j].toks.some(t2 => mdHarmTokensMatch(t1, t2)))) unite(i, j);
+      const score = mdHarmPairScore(rows[i].toks, rows[j].toks);
+      if (score > 0) pairs.push({ i, j, score });
     }
   }
-  const comps = new Map();
-  rows.forEach((r, i) => {
-    const root = find(i);
-    if (!comps.has(root)) comps.set(root, []);
-    comps.get(root).push(r);
-  });
+  pairs.sort((a, b) => b.score - a.score);
+
+  const assigned = new Set();
   const groups = [];
-  comps.forEach(list => {
-    if (list.length < 2) return;
-    const freq = new Map();
-    list.forEach(r => r.toks.forEach(t => freq.set(t, (freq.get(t) || 0) + 1)));
-    const topTerm = [...freq.entries()].sort((a, b) => b[1] - a[1] || b[0].length - a[0].length)[0][0];
-    const members = list.map(r => r.m).sort((a, b) => mdKeepScore(b) - mdKeepScore(a) || String(a.name || '').localeCompare(String(b.name || ''), 'de'));
-    groups.push({ term: topTerm, members, keep: members[0], drops: members.slice(1) });
+  const adj = new Map();
+  pairs.forEach(p => {
+    if (!adj.has(p.i)) adj.set(p.i, []);
+    if (!adj.has(p.j)) adj.set(p.j, []);
+    adj.get(p.i).push(p.j);
+    adj.get(p.j).push(p.i);
+  });
+
+  pairs.forEach(({ i, j }) => {
+    if (assigned.has(i) || assigned.has(j)) return;
+    // Anker = Artikel mit besserem Keep-Score (oder mehr Verbindungen)
+    const anchor = mdKeepScore(rows[j].m) > mdKeepScore(rows[i].m) ? j : i;
+    const cluster = [anchor];
+    assigned.add(anchor);
+    const neighbors = (adj.get(anchor) || []).filter(n => !assigned.has(n));
+    neighbors.forEach(n => {
+      // Nur aufnehmen, wenn n direkt mit der Mehrheit des Clusters kompatibel ist
+      const compatCount = cluster.filter(c => !mdHarmUnitConflict(rows[c].m, rows[n].m) && mdHarmPairScore(rows[c].toks, rows[n].toks) > 0).length;
+      if (compatCount >= Math.ceil(cluster.length / 2)) {
+        cluster.push(n);
+        assigned.add(n);
+      }
+    });
+    if (cluster.length < 2) { assigned.delete(anchor); return; }
+    const members = cluster.map(idx => rows[idx].m).sort((a, b) => mdKeepScore(b) - mdKeepScore(a) || String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+    groups.push({ members, keep: members[0], drops: members.slice(1) });
   });
   return groups.sort((a, b) => b.members.length - a.members.length || String(a.keep.name || '').localeCompare(String(b.keep.name || ''), 'de'));
 }
@@ -439,6 +486,7 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       sourceId: preselectedDropId,
       keepId: defaultKeep,
       dropIds: defaultKeep && preselectedDropId !== defaultKeep ? [preselectedDropId] : [],
+      groupIds: [],
       filter: '',
       fromItem: true,
       showAllKeep: !similar.length,
@@ -452,6 +500,7 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       sourceId: '',
       keepId: defaultKeep,
       dropIds: [],
+      groupIds: [],
       filter: '',
       fromItem: false,
       showAllKeep: true,
@@ -462,17 +511,26 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
 }
 
 function mdHarmPickGroup(keepId, dropCsv) {
+  const drops = String(dropCsv || '').split(',').filter(Boolean).filter(id => id !== keepId);
   mdHarmState.mode = 'manual';
   mdHarmState.keepId = keepId || '';
-  mdHarmState.dropIds = String(dropCsv || '').split(',').filter(Boolean).filter(id => id !== mdHarmState.keepId);
+  mdHarmState.dropIds = drops;
+  mdHarmState.groupIds = [keepId, ...drops].filter(Boolean);
   mdHarmState.filter = '';
-  mdHarmState.showAllKeep = true;
+  mdHarmState.showAllKeep = false;
+  mdHarmState.showAllDrops = false;
   mdHarmRender();
 }
 
 function mdHarmSetMode(mode) {
   mdHarmState.mode = mode === 'groups' ? 'groups' : 'manual';
-  mdHarmState.showAllKeep = true;
+  if (mdHarmState.mode === 'manual') {
+    mdHarmState.groupIds = [];
+    mdHarmState.dropIds = [];
+    mdHarmState.filter = '';
+    mdHarmState.showAllKeep = true;
+    mdHarmState.showAllDrops = true;
+  }
   mdHarmRender();
 }
 
@@ -509,13 +567,19 @@ function mdHarmDropRowsHtml() {
   const keep = matById(mdHarmState.keepId);
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : '';
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
-  const simIds = (mdHarmState.fromItem && mdHarmState.sourceId && !mdHarmState.showAllDrops && !q)
-    ? new Set([mdHarmState.sourceId, ...mdFindSimilar(mdHarmState.sourceId).map(x => x.m.id)])
+  const simIds = (!mdHarmState.showAllDrops && !q)
+    ? (mdHarmState.fromItem && mdHarmState.sourceId
+        ? new Set([mdHarmState.sourceId, ...mdFindSimilar(mdHarmState.sourceId).map(x => x.m.id)])
+        : (mdHarmState.groupIds.length ? new Set(mdHarmState.groupIds) : null))
     : null;
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
     .filter(m => !simIds || simIds.has(m.id))
     .filter(m => !q || (typeof invNormalizeText === 'function' ? invNormalizeText(m.name) : m.name.toLowerCase()).includes(q))
-    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+    .sort((a, b) => {
+      const ca = mdHarmState.dropIds.includes(a.id) ? 0 : 1;
+      const cb = mdHarmState.dropIds.includes(b.id) ? 0 : 1;
+      return ca - cb || String(a.name || '').localeCompare(String(b.name || ''), 'de');
+    });
   if (!raws.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden Quell-Artikel gefunden.</p>';
   return raws.map(m => {
     const it = matInvItem(m);
@@ -590,6 +654,11 @@ function mdHarmRender(msg = '') {
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : 'g';
   const primaryDropId = mdHarmState.fromItem ? (mdHarmState.sourceId || mdHarmState.dropIds[0] || '') : '';
   const similar = primaryDropId ? mdFindSimilar(primaryDropId) : [];
+  const groupKeepList = (!mdHarmState.fromItem && mdHarmState.groupIds.length)
+    ? mdHarmState.groupIds.map(id => matById(id)).filter(Boolean)
+    : [];
+  const keepList = groupKeepList.length ? groupKeepList : similar.slice(0, 8).map(x => x.m);
+  const hasScopedDrops = Boolean(similar.length || mdHarmState.groupIds.length);
 
   // Live-Vorschau für konsolidierten Bestand & neuen Ø-Preis
   let sumG = ki ? Math.max(0, Number(ki.currentGrams) || 0) : 0;
@@ -604,14 +673,14 @@ function mdHarmRender(msg = '') {
   });
   const newAvg100 = sumG > 0 ? (sumV / sumG) * 100 : (ki ? Number(ki.avgPricePer100g) || 0 : 0);
 
-  const keepSuggestionsHtml = (similar.length && !mdHarmState.showAllKeep) ? `
+  const keepSuggestionsHtml = (keepList.length && !mdHarmState.showAllKeep) ? `
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-emerald-300">✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)</span>
+        <span class="text-xs font-semibold text-emerald-300">${groupKeepList.length ? '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)' : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)'}</span>
         <button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-sky-300 underline">Freie Auswahl</button>
       </div>
       <div class="space-y-1.5 max-h-[26vh] overflow-y-auto pr-0.5">
-        ${similar.slice(0, 8).map(({ m }) => {
+        ${keepList.map(m => {
           const it = matInvItem(m);
           const st = it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit)) : 'kein Bestand';
           const sel = m.id === mdHarmState.keepId;
@@ -629,7 +698,7 @@ function mdHarmRender(msg = '') {
     <label class="block space-y-1">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-zinc-300">1. Ziel-Artikel (Master behalten)</span>
-        ${similar.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-emerald-300 underline">✨ Nur Vorschläge</button>` : ''}
+        ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-emerald-300 underline">✨ Nur Vorschläge</button>` : ''}
       </div>
       ${mdHarmState.fromItem && !similar.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Artikel gefunden – freie Auswahl:</div>' : ''}
       ${!mdHarmState.fromItem && !groups.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Begriffsgruppen gefunden – freie Auswahl:</div>' : ''}
@@ -656,9 +725,9 @@ function mdHarmRender(msg = '') {
       ${keepSuggestionsHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-zinc-300">${similar.length && !mdHarmState.showAllDrops ? '✨ 2. Passende Quell-Artikel' : '2. Quell-Artikel wählen (werden zusammengeführt)'}</span>
+          <span class="text-xs font-semibold text-zinc-300">${hasScopedDrops && !mdHarmState.showAllDrops ? '✨ 2. Passende Quell-Artikel' : '2. Quell-Artikel wählen (werden zusammengeführt)'}</span>
           <div class="flex items-center gap-2.5">
-            ${similar.length ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? 'Nur passende Paare' : 'Alle Artikel'}</button>` : ''}
+            ${hasScopedDrops ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? 'Nur Gruppe / Vorschläge' : 'Alle Artikel'}</button>` : ''}
             <span class="text-xs text-emerald-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
           </div>
         </div>
