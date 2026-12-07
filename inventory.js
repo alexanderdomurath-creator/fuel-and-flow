@@ -1569,6 +1569,7 @@ async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '')
 }
 
 const invNoThinkingModels = new Set();
+let invLastFastModel = '';
 
 async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
   // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
@@ -1579,14 +1580,18 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
       responseMimeType: 'application/json',
       responseJsonSchema: schema,
       temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.1,
+      ...(typeof opts.maxOutputTokens === 'number' ? { maxOutputTokens: opts.maxOutputTokens } : {}),
       ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
     }
   });
   let lastError = 'Unbekannter Fehler';
-  // Günstiges Lite-Modell zuerst (gleiche Kette wie Sprach-Quick-Log), dann stärkere Modelle als Fallback
-  const models = typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
+  // Günstiges Lite-Modell zuerst (gleiche Kette wie Sprach-Quick-Log), letztes funktionierendes Modell priorisieren
+  const baseModels = typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
     ? GEMINI_FAST_MODELS_TO_TRY
     : (typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash']);
+  const models = invLastFastModel && baseModels.includes(invLastFastModel)
+    ? [invLastFastModel, ...baseModels.filter(m => m !== invLastFastModel)]
+    : baseModels;
   for (const model of models) {
    for (const noThinking of [true, false]) {
     if (noThinking && invNoThinkingModels.has(model)) continue; // Modell lehnt thinkingBudget 0 ab (gemerkt)
@@ -1613,6 +1618,7 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
       if (signal) signal.removeEventListener('abort', onAbort);
     }
     if (res.ok) {
+      invLastFastModel = model;
       const json = await res.json();
       return JSON.parse(extractGeminiJsonText(json));
     }

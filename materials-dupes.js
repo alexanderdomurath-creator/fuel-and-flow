@@ -453,7 +453,29 @@ function mdHarmCombinedSimilar(sourceId) {
   return [...byId.values()];
 }
 
-async function mdHarmAiSuggest(sourceId) {
+const mdHarmAiCache = new Map();
+
+function mdHarmApplyAiMatches(src, aiMatches) {
+  mdHarmState.aiSimilar = aiMatches;
+  mdHarmState.aiLoading = false;
+  mdHarmState.aiDone = true;
+  mdHarmState.aiAbortCtrl = null;
+  if (aiMatches.length && !mdHarmState.userTouched) {
+    const best = aiMatches[0];
+    if (best.keepCandidate || mdKeepScore(best.m) >= mdKeepScore(src)) {
+      mdHarmState.keepId = best.m.id;
+      mdHarmState.dropIds = [src.id];
+    } else {
+      mdHarmState.keepId = src.id;
+      mdHarmState.dropIds = [best.m.id];
+    }
+    mdHarmState.showAllKeep = false;
+    mdHarmState.showAllDrops = false;
+  }
+  mdHarmRender();
+}
+
+async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
   const src = matById(sourceId);
   if (!src || src.materialType !== 'RAW' || !mdHarmState || mdHarmState.sourceId !== sourceId) return;
   const apiKey = mdHarmApiKey();
@@ -469,6 +491,28 @@ async function mdHarmAiSuggest(sourceId) {
     mdHarmRender();
     return;
   }
+
+  const ignored = mdIgnored();
+  const srcNonFood = Boolean(src.nonFood);
+  const candidates = (state.materials || [])
+    .filter(m => m && m.materialType === 'RAW' && m.name && m.id !== sourceId)
+    .filter(m => Boolean(m.nonFood) === srcNonFood && !ignored.has(mdPairKey(sourceId, m.id)) && !mdHarmUnitConflict(src, m) && !mdHarmMacroConflict(src, m));
+
+  if (!candidates.length) {
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiDone = true;
+    mdHarmState.aiSimilar = [];
+    mdHarmRender();
+    return;
+  }
+
+  const cacheKey = `${sourceId}|${src.name}|${candidates.length}`;
+  if (!forceRefresh && mdHarmAiCache.has(cacheKey)) {
+    const cached = mdHarmAiCache.get(cacheKey).filter(x => matById(x.m.id));
+    mdHarmApplyAiMatches(src, cached);
+    return;
+  }
+
   if (mdHarmState.aiAbortCtrl) {
     try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
   }
@@ -479,48 +523,16 @@ async function mdHarmAiSuggest(sourceId) {
   mdHarmState.aiDone = false;
   mdHarmRender();
 
-  const ignored = mdIgnored();
-  const candidates = (state.materials || [])
-    .filter(m => m && m.materialType === 'RAW' && m.name && m.id !== sourceId)
-    .filter(m => !ignored.has(mdPairKey(sourceId, m.id)) && !mdHarmUnitConflict(src, m));
-
-  if (!candidates.length) {
-    mdHarmState.aiLoading = false;
-    mdHarmState.aiDone = true;
-    mdHarmState.aiSimilar = [];
-    mdHarmRender();
-    return;
-  }
-
-  const fmtItem = (m) => {
-    const u = matUnitLabel(m.baseUnit) === 'ml' ? 'ml' : 'g';
-    const k = Number(m.macrosPerYield && m.macrosPerYield.kcal) || 0;
-    const y = Number(m.yieldQuantity) || 100;
-    const kcalStr = k > 0 ? `, ${Math.round((k / y) * 100)} kcal/100${u}` : '';
-    return `${m.name} (${u}${kcalStr}${m.nonFood ? ', Non-Food' : ''})`;
-  };
-
-  const candLines = candidates.map((m, i) => `${i}: ${fmtItem(m)}`).join('\n');
+  const candLines = candidates.map((m, i) => `${i}:${m.name}`).join('\n');
   const prompt = [
-    'Du hilfst beim Harmonisieren von Artikelstammsätzen in einer deutschen Ernährungs- und Lager-App.',
-    'Finde aus der Kandidatenliste bis zu 8 Artikel, die mutmaßlich dasselbe Produkt oder ein direkt passendes Gegenstück zum Ausgangsartikel sind.',
-    'Berücksichtige ausdrücklich: Englisch/Deutsch-Übersetzungen (z. B. "Apple raw" ↔ "Apfel"), Synonyme, Singular/Plural, Abkürzungen, Schreibvarianten sowie Marke vs. generischer Artikel.',
-    'Wähle KEINE völlig anderen Produkte (z. B. "Apfel" ≠ "Apfelsaft", "Milch" ≠ "Kokosmilch", "Hähnchen" ≠ "Rind").',
-    '',
-    `Ausgangsartikel: ${fmtItem(src)}`,
-    '',
+    `Finde bis zu 5 Kandidaten, die dasselbe Produkt wie "${src.name}" sind (inkl. EN↔DE, Synonyme, Singular/Plural, Marke vs. Basisartikel; keine verschiedenen Produkte wie Apfel vs. Apfelsaft).`,
     'Kandidaten:',
     candLines,
-    '',
-    'Regeln für das JSON-Ergebnis:',
-    '- "matches": sortiert nach bester Übereinstimmung zuerst (leer, wenn nichts passt).',
-    '- "index": exakte Zahl aus der Kandidatenliste.',
-    '- "reason": sehr kurze deutsche Begründung (max. 5 Wörter, z. B. "Englisch/Deutsch-Übersetzung", "Gleiches Produkt", "Marke vs. Basisartikel").',
-    '- "keepCandidate": true, wenn der Kandidat als Master/Ziel behalten werden sollte (z. B. saubererer deutscher Standardname statt englischem/kryptischem Namen); false, wenn der Ausgangsartikel der bessere Master ist.'
+    'JSON: matches=[{index: Zahl, reason: "max 4 Wörter DE", keepCandidate: true wenn Kandidat besserer Mastername sonst false}].'
   ].join('\n');
 
   try {
-    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, { temperature: 0.1 });
+    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, { temperature: 0, maxOutputTokens: 256 });
     if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
     const seen = new Set();
     const aiMatches = [];
@@ -534,23 +546,8 @@ async function mdHarmAiSuggest(sourceId) {
         keepCandidate: Boolean(x.keepCandidate)
       });
     });
-    mdHarmState.aiSimilar = aiMatches;
-    mdHarmState.aiLoading = false;
-    mdHarmState.aiDone = true;
-    mdHarmState.aiAbortCtrl = null;
-    if (aiMatches.length && !mdHarmState.userTouched) {
-      const best = aiMatches[0];
-      if (best.keepCandidate || mdKeepScore(best.m) >= mdKeepScore(src)) {
-        mdHarmState.keepId = best.m.id;
-        mdHarmState.dropIds = [src.id];
-      } else {
-        mdHarmState.keepId = src.id;
-        mdHarmState.dropIds = [best.m.id];
-      }
-      mdHarmState.showAllKeep = false;
-      mdHarmState.showAllDrops = false;
-    }
-    mdHarmRender();
+    mdHarmAiCache.set(cacheKey, aiMatches);
+    mdHarmApplyAiMatches(src, aiMatches);
   } catch (err) {
     if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
     if (err && err.message === '__cancelled__') return;
@@ -1018,7 +1015,7 @@ function mdHarmRender(msg = '') {
         ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2"><span>${invEsc(mdHarmState.aiError)}</span><button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 underline font-semibold">Erneut</button></div>`
         : `<div class="flex items-center justify-between gap-2 text-[11px]">
             <span class="text-zinc-400">${mdHarmState.aiDone ? (mdHarmState.aiSimilar.length ? `✨ KI hat ${mdHarmState.aiSimilar.length} passenden Artikel gefunden` : 'KI hat keine weiteren passenden Artikel gefunden.') : 'Sprach- oder Synonym-Treffer nicht dabei?'}</span>
-            <button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
+            <button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
           </div>`
   ) : '';
 
