@@ -4059,10 +4059,55 @@ function resolveRecipeItems(recipe, selectedOptions = null) {
   return out;
 }
 
+function recipeItemUnit(it) {
+  const u = it && it.unit ? String(it.unit).trim() : 'g';
+  return typeof invNormUnit === 'function' ? invNormUnit(u) : (u === 'ml' ? 'ml' : (u === 'Stk' ? 'Stk' : 'g'));
+}
+
+function recipeItemUnitSize(it) {
+  if (!it) return 0;
+  if (Number(it.unitSize) > 0) return Number(it.unitSize);
+  if (typeof matById === 'function' && it.materialId) {
+    const m = matById(it.materialId);
+    if (m && Number(m.unitSize) > 0) return Number(m.unitSize);
+  }
+  const clean = String(it.name || '').trim();
+  if (clean && typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function') {
+    const sl = matSlug(clean);
+    const m = state.materials.find(x => x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
+    if (m && Number(m.unitSize) > 0) return Number(m.unitSize);
+  }
+  if (clean && typeof invFindMatch === 'function') {
+    try { const inv = invFindMatch(clean); if (inv && Number(inv.unitSize) > 0) return Number(inv.unitSize); } catch (e) {}
+  }
+  return 0;
+}
+
+function recipeItemEffectiveGrams(it) {
+  const qty = Number(it && (it.grams ?? it.amount)) || 0;
+  const u = recipeItemUnit(it);
+  if (u === 'g' || u === 'ml') return qty;
+  const us = recipeItemUnitSize(it);
+  return us > 0 ? qty * us : 0;
+}
+
+function formatRecipeQty(val, unit) {
+  const n = Number(val) || 0;
+  if (unit && unit !== 'g' && unit !== 'ml') {
+    const r = Math.round(n * 100) / 100;
+    return r.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+  }
+  if (n > 0 && n < 10 && Math.abs(n - Math.round(n)) > 0.05) {
+    return (Math.round(n * 10) / 10).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+  }
+  return String(Math.max(1, Math.round(n)));
+}
+
 function calcRecipeTotals(recipe, selectedOptions = null) {
   return resolveRecipeItems(recipe, selectedOptions).reduce((acc, it) => {
-    const factor = (Number(it.grams) || 0) / 100;
-    acc.grams += Number(it.grams) || 0;
+    const effG = recipeItemEffectiveGrams(it);
+    const factor = effG / 100;
+    acc.grams += effG;
     acc.kcal += (it.kcal100 || 0) * factor;
     acc.p += (it.p100 || 0) * factor;
     acc.c += (it.c100 || 0) * factor;
@@ -9273,11 +9318,15 @@ function renderRecipeDetailPage(rec) {
         </div>
         <div class="space-y-1.5">
           ${resolvedItems.map(it => {
-            const baseG = Math.max(0, Number(it.grams) || 0);
-            const g = Math.max(1, Math.round(baseG * scale));
-            const kcal = Math.round((Number(it.kcal100) || 0) * g / 100);
-            const p = Math.round((Number(it.p100) || 0) * g / 100 * 10) / 10;
+            const itUnit = recipeItemUnit(it);
+            const isMass = itUnit === 'g' || itUnit === 'ml';
+            const baseQty = Math.max(0, Number(it.grams) || 0);
+            const qty = baseQty * scale;
+            const effG = recipeItemEffectiveGrams(it) * scale;
+            const kcal = Math.round((Number(it.kcal100) || 0) * effG / 100);
+            const p = Math.round((Number(it.p100) || 0) * effG / 100 * 10) / 10;
             const invKey = recipeIngredientInvKey(it.name);
+            const missingUs = !isMass && recipeItemUnitSize(it) <= 0;
             return `
               <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/90 transition' : ''}">
                 <div class="min-w-0 flex-1">
@@ -9285,9 +9334,9 @@ function renderRecipeDetailPage(rec) {
                     <span class="truncate">${escapeHtmlAttr(it.name)}</span>
                     ${it._slotName ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">${escapeHtmlAttr(it._slotName)}</span>` : ''}
                   </div>
-                  <div class="text-[10px] text-zinc-400">${kcal} kcal · P ${p}g${scale !== 1 ? ` · Basis ${baseG}g` : ''}</div>
+                  <div class="text-[10px] text-zinc-400">${missingUs ? '<span class="text-amber-300">Stückgewicht fehlt</span>' : `${kcal} kcal · P ${p}g`}${scale !== 1 ? ` · Basis ${formatRecipeQty(baseQty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}` : ''}</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${g}${escapeHtmlAttr(it.unit || 'g')}</span>
+                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
                 ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
               </div>
             `;
@@ -10175,13 +10224,20 @@ function renderRecipesTab() {
               </div>
               `;
             }
-            const step = Number(it.grams) <= 25 ? 5 : 10;
+            const itUnit = recipeItemUnit(it);
+            const isDiscrete = itUnit !== 'g' && itUnit !== 'ml';
+            const step = isDiscrete ? 0.5 : (Number(it.grams) <= 25 ? 5 : 10);
+            const minQty = isDiscrete ? 0.25 : 1;
+            const effG = recipeItemEffectiveGrams(it);
+            const us = recipeItemUnitSize(it);
+            const minusVal = Math.max(minQty, Math.round(((Number(it.grams) || 0) - step) * 100) / 100);
+            const plusVal = Math.round(((Number(it.grams) || 0) + step) * 100) / 100;
             return `
             <div class="bg-zinc-900 border border-border rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
                   <div class="text-xs font-semibold text-white leading-snug">${escapeHtmlAttr(it.name)}</div>
-                  <div class="text-[11px] text-zinc-400 mt-0.5">${Math.round(it.kcal100 * it.grams / 100)} kcal · P ${Math.round(it.p100 * it.grams / 100)}g · C ${Math.round(it.c100 * it.grams / 100)}g · F ${Math.round(it.f100 * it.grams / 100)}g</div>
+                  <div class="text-[11px] text-zinc-400 mt-0.5">${isDiscrete && us <= 0 ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>' : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g`}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   <button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
@@ -10194,19 +10250,29 @@ function renderRecipesTab() {
                 </div>
               </div>
               <div class="flex items-center gap-1.5">
-                <button type="button" onclick="updateRecipeItemGrams(${idx}, Math.max(1, ${(Number(it.grams) || 0) - step}))"
-                  class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">−${step}</button>
-                <div class="flex-1 flex items-center gap-1.5 bg-zinc-950 border border-zinc-700 focus-within:border-emerald-500 rounded-xl px-3 py-1.5">
-                  <input id="rec-ing-grams-${idx}" type="number" inputmode="decimal" value="${it.grams}" min="1"
+                <button type="button" onclick="updateRecipeItemGrams(${idx}, ${minusVal})"
+                  class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">−${String(step).replace('.', ',')}</button>
+                <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-zinc-700 focus-within:border-emerald-500 rounded-xl px-2 py-1.5">
+                  <input id="rec-ing-grams-${idx}" type="number" step="any" inputmode="decimal" value="${it.grams}" min="0.1"
                     onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeItemGrams(${idx});}"
                     class="w-full bg-transparent text-sm font-semibold text-white text-center focus:outline-none" />
-                  <span class="text-xs font-medium text-zinc-400 shrink-0">g</span>
+                  <select onchange="updateRecipeItemUnit(${idx}, this.value)" aria-label="Einheit"
+                    class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-emerald-500 shrink-0">
+                    ${['g', 'ml', 'Stk'].map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                  </select>
                 </div>
-                <button type="button" onclick="updateRecipeItemGrams(${idx}, ${(Number(it.grams) || 0) + step})"
-                  class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">+${step}</button>
-                <button type="button" onclick="confirmRecipeItemGrams(${idx})" title="Gramm-Angabe übernehmen" aria-label="Übernehmen"
+                <button type="button" onclick="updateRecipeItemGrams(${idx}, ${plusVal})"
+                  class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">+${String(step).replace('.', ',')}</button>
+                <button type="button" onclick="confirmRecipeItemGrams(${idx})" title="Menge übernehmen" aria-label="Übernehmen"
                   class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
               </div>
+              ${isDiscrete ? `
+              <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5">
+                <span>Gewicht pro Stk (g, für Kalorien):</span>
+                <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
+                  onchange="updateRecipeItemUnitSize(${idx}, this.value)"
+                  class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-emerald-500" />
+              </div>` : ''}
             </div>
           `;
           }).join('')}
@@ -14385,8 +14451,39 @@ function removeRecipeSlotOption(idx, optIdx) {
 }
 
 function updateRecipeItemGrams(idx, val) {
-  if (!editingRecipe) return;
-  editingRecipe.items[idx].grams = Math.max(1, Number(val) || 100);
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const num = Number(String(val ?? '').replace(',', '.'));
+  const it = editingRecipe.items[idx];
+  const isDiscrete = recipeItemUnit(it) !== 'g' && recipeItemUnit(it) !== 'ml';
+  it.grams = Number.isFinite(num) && num > 0 ? Math.round(num * 100) / 100 : (isDiscrete ? 1 : 100);
+  render();
+}
+
+function updateRecipeItemUnit(idx, newUnit) {
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const it = editingRecipe.items[idx];
+  const oldUnit = recipeItemUnit(it);
+  const nextUnit = typeof invNormUnit === 'function' ? invNormUnit(newUnit) : (newUnit || 'g');
+  if (oldUnit === nextUnit) return;
+  const us = recipeItemUnitSize(it);
+  if (oldUnit !== 'Stk' && nextUnit === 'Stk') {
+    if (us > 0 && Number(it.grams) > 0) {
+      it.grams = Math.max(0.25, Math.round((Number(it.grams) / us) * 4) / 4);
+    } else if (Number(it.grams) >= 20) {
+      it.grams = 1;
+    }
+  } else if (oldUnit === 'Stk' && nextUnit !== 'Stk' && us > 0 && Number(it.grams) > 0) {
+    it.grams = Math.max(1, Math.round(Number(it.grams) * us));
+  }
+  it.unit = nextUnit;
+  render();
+}
+
+function updateRecipeItemUnitSize(idx, val) {
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const num = Number(String(val ?? '').replace(',', '.'));
+  if (Number.isFinite(num) && num > 0) editingRecipe.items[idx].unitSize = Math.round(num * 10) / 10;
+  else delete editingRecipe.items[idx].unitSize;
   render();
 }
 

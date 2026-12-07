@@ -54,8 +54,12 @@ function rcCalcRecipe(rec) {
         const c = matById(b.componentMaterialId);
         if (!c) return null;
         const r = matCalc(c.id);
-        const f = (Number(b.quantity) || 0) / (c.yieldQuantity || 1);
-        return { name: c.name, qty: Number(b.quantity) || 0, unit: b.unit || c.baseUnit || 'g', cost: r.cost * f, estimated: (r.estimated || []).length > 0, missing: !r.complete };
+        const invItem = typeof matInvItem === 'function' ? matInvItem(c) : null;
+        const us = typeof matUnitSize === 'function' ? matUnitSize(c, invItem) : 0;
+        const bUnit = b.unit || c.baseUnit || 'g';
+        const conv = typeof matConvertQty === 'function' ? matConvertQty(b.quantity, bUnit, c.baseUnit, us) : (Number(b.quantity) || 0);
+        const f = conv !== null ? conv / (c.yieldQuantity || 1) : 0;
+        return { name: c.name, qty: Number(b.quantity) || 0, unit: bUnit, cost: r.cost * f, estimated: (r.estimated || []).length > 0, missing: !r.complete || conv === null };
       }).filter(Boolean).sort((a, b) => b.cost - a.cost);
       out = { cost: total.cost, complete: !!total.complete, missing: total.missing || [], estimated: total.estimated || [], lines, protein: total.macros ? Number(total.macros.protein) || 0 : 0, kcal: total.macros ? Number(total.macros.kcal) || 0 : 0 };
     }

@@ -797,7 +797,7 @@ function invAddStock(key, name, unit, grams, price) {
   if (addGrams <= 0) return it;
   const newGrams = oldGrams + addGrams;
   const newValue = oldValue + addValue;
-  it.currentGrams = invRound(newGrams, 1);
+  it.currentGrams = invRound(newGrams, invIsDiscreteUnit(it.unit) ? 2 : 1);
   it.totalValue = invRound(newValue, 4);
   if (oldGrams > 0 && oldValue <= 0 && addValue > 0) {
     // Unbewerteter Altbestand darf den echten Kaufpreis je 100 g nicht künstlich drücken
@@ -814,7 +814,7 @@ function invAddStock(key, name, unit, grams, price) {
 function invRemoveStock(key, grams, value) {
   const it = state.inventory && state.inventory[key];
   if (!it) return;
-  it.currentGrams = Math.max(0, invRound((Number(it.currentGrams) || 0) - (Number(grams) || 0), 1));
+  it.currentGrams = Math.max(0, invRound((Number(it.currentGrams) || 0) - (Number(grams) || 0), invIsDiscreteUnit(it.unit) ? 2 : 1));
   it.totalValue = Math.max(0, invRound((Number(it.totalValue) || 0) - (Number(value) || 0), 4));
   if (it.currentGrams <= 0) it.totalValue = 0;
   it.lastUpdated = new Date().toISOString();
@@ -944,6 +944,8 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   // damit Kopieren, Nachbuchen und Auswärts-Umschalten später exakt mit denselben Mengen arbeiten können.
   const src = items.map(s => ({
     name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0,
+    ...(s && s.unit ? { unit: invNormUnit(s.unit) } : {}),
+    ...(Number(s && s.unitSize) > 0 ? { unitSize: Number(s.unitSize) } : {}),
     ...(s && s.materialId ? { materialId: s.materialId } : {}),
     ...(Number(s && s.kcal100) > 0 ? { kcal100: Number(s.kcal100), p100: Number(s.p100) || 0, c100: Number(s.c100) || 0, f100: Number(s.f100) || 0 } : {})
   })).filter(s => s.name && s.grams > 0);
@@ -974,7 +976,12 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     }
     if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return; }
     if (!(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // ohne Bestand: nichts abzubuchen
-    docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -grams });
+    const srcUnit = src.unit || 'g';
+    const itUnit = it.unit || 'g';
+    const us = Number(it.unitSize) || Number(src.unitSize) || (src.materialId && typeof matById === 'function' && typeof matUnitSize === 'function' ? matUnitSize(matById(src.materialId), it) : 0);
+    const convQty = typeof matConvertQty === 'function' ? matConvertQty(grams, srcUnit, itUnit, us) : grams;
+    if (convQty === null || !(convQty > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; }
+    docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -convQty });
   });
   // Teils ohne Lagerbestand: diese Zutaten laufen als Positionen ohne Bestandswirkung im SELBEN WA-Beleg mit
   // (Bewegungsart Direktverzehr) statt in einem zweiten 0-€-Beleg. Ohne jeden Lagertreffer bleibt es beim eigenständigen Direktverzehr-Beleg.
@@ -997,7 +1004,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
       const deduct = line ? -line.quantityGrams : 0;
       const deductedVal = line ? invRound(Math.abs(line.totalValue), 4) : invRound((deduct / 100) * avg, 4);
       if (grams - deduct > 0.06) depleted.push(it.name);
-      bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: deductedVal, sv: line ? -line.totalValue : 0 });
+      bookings.push({ k: it.foodId, g: invRound(deduct, invIsDiscreteUnit(it.unit) ? 2 : 1), v: deductedVal, sv: line ? -line.totalValue : 0 });
     }
   });
   const doc = postRes.doc;
@@ -1030,6 +1037,8 @@ function invItemsForRecipe(rec, mult, selectedOptions = null) {
   return items.map(it => ({
     name: it.name,
     grams: (Number(it.grams) || 0) * m,
+    ...(it.unit ? { unit: invNormUnit(it.unit) } : {}),
+    ...(Number(it.unitSize) > 0 ? { unitSize: Number(it.unitSize) } : {}),
     ...(it.materialId ? { materialId: it.materialId } : {}),
     ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
   }));
