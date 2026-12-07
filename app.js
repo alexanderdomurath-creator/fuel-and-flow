@@ -1960,6 +1960,12 @@ function mergeCloudStates(localSt, remoteSt) {
   // Warenwirtschaft: Einkäufe nach ID, Lagerartikel nach jüngstem lastUpdated, Aliase vereinigen
   merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
   merged.settings.modules = { ...((secondary.settings || {}).modules || {}), ...((primary.settings || {}).modules || {}) };
+  if (primary.settings?.modules?._onboarded === true || secondary.settings?.modules?._onboarded === true) {
+    merged.settings.modules._onboarded = true;
+  }
+  if (primary.profileOnboarded === true || secondary.profileOnboarded === true) {
+    merged.profileOnboarded = true;
+  }
   // Sport-Assets: je ID jüngstes updatedAt gewinnt; Belege unveränderlich (isReversed gewinnt); currentUnits wird aus dem Belegstrom neu berechnet
   const astMap = new Map();
   [...(secondary.sportAssets || []), ...(primary.sportAssets || [])].forEach(a => {
@@ -16403,8 +16409,17 @@ function saveOnboarding() {
 }
 
 function maybeShowOnboarding() {
-  if (state.profileOnboarded === false) openOnboardingModal();
-  else maybeShowSyncInfo();
+  if (state.profileOnboarded === false) {
+    if (typeof hasExistingUserData === 'function' && hasExistingUserData()) {
+      state.profileOnboarded = true;
+      saveState();
+      maybeShowSyncInfo();
+      return;
+    }
+    openOnboardingModal();
+  } else {
+    maybeShowSyncInfo();
+  }
 }
 
 // ---------- INFO-PANE: DATEN SICHERN / PERSÖNLICHER SYNC-KEY ----------
@@ -19051,7 +19066,7 @@ function finishOnboardingPreset(presetId) {
   if (typeof showToast === 'function') showToast('✓ Start-Setup übernommen');
 }
 
-function openOnboardingModal() {
+function openModuleOnboardingModal() {
   const card = (id, badge, title, desc) => `
     <button type="button" onclick="finishOnboardingPreset('${id}')"
       class="w-full text-left p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border border-border transition space-y-1">
@@ -19062,7 +19077,7 @@ function openOnboardingModal() {
       <p class="text-xs text-zinc-400 leading-snug">${desc}</p>
     </button>`;
   openModal(`
-    <div class="space-y-4">
+    <div class="space-y-4" data-onboarding-modal="modules">
       <div class="text-center space-y-1 pt-1">
         <div class="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/20">
           <svg class="w-6 h-6 text-zinc-950" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
@@ -19087,8 +19102,16 @@ function maybeRunFirstStartOnboarding() {
     return;
   }
   setTimeout(() => {
+    if (!state || !state.settings || !state.settings.modules) return;
+    if (state.settings.modules._onboarded === true) return;
+    if (hasExistingUserData()) {
+      state.settings.modules._onboarded = true;
+      saveState();
+      return;
+    }
+    if (typeof isSyncInFlight !== 'undefined' && isSyncInFlight) return;
     if (!document.getElementById('modal-backdrop') || document.getElementById('modal-backdrop').classList.contains('hidden')) {
-      openOnboardingModal();
+      openModuleOnboardingModal();
     }
   }, 450);
 }
