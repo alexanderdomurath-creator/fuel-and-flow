@@ -43,7 +43,13 @@ let saFocusId = '';
 let saDirectModal = false;
 
 // ---------- Grundlagen ----------
+function saEquipmentEnabled() {
+  if (typeof isModuleEnabled === 'function') return isModuleEnabled('sportEquipment');
+  return !!(state && state.settings && state.settings.modules && state.settings.modules.sportReceipts === true);
+}
+
 function saEnabled() {
+  if (typeof isModuleEnabled === 'function') return isModuleEnabled('sportEquipment') || isModuleEnabled('sportDiagnostics');
   return !!(state && state.settings && state.settings.modules && state.settings.modules.sportReceipts === true);
 }
 
@@ -56,10 +62,15 @@ function saEnsureState() {
 
 function saToggleEnabled() {
   saEnsureState();
-  state.settings.modules.sportReceipts = !saEnabled();
+  if (typeof setModuleEnabled === 'function') {
+    const next = !saEquipmentEnabled();
+    setModuleEnabled('sportEquipment', next);
+  } else {
+    state.settings.modules.sportReceipts = !saEnabled();
+    saveState();
+    render();
+  }
   saView = { mode: 'list', id: null };
-  saveState();
-  render();
 }
 
 // ---------- Sport-Tab: Modul-Schalter & Equipment-Abschnitt ----------

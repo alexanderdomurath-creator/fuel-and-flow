@@ -30,6 +30,7 @@ let invArchiveOpenId = '';
 
 // ---------- Grundlagen ----------
 function invEnabled() {
+  if (typeof isModuleEnabled === 'function') return isModuleEnabled('inventory');
   return !!(state && state.settings && state.settings.inventoryEnabled === true);
 }
 
@@ -45,11 +46,15 @@ function invEnsureState() {
 
 function invToggleEnabled() {
   invEnsureState();
-  state.settings.inventoryEnabled = !invEnabled();
-  if (!invEnabled() && typeof currentTab !== 'undefined' && currentTab === 'inventory') { currentTab = 'dashboard'; }
-  if (invEnabled() && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
-  saveState();
-  render();
+  if (typeof setModuleEnabled === 'function') {
+    setModuleEnabled('inventory', !invEnabled());
+  } else {
+    state.settings.inventoryEnabled = !invEnabled();
+    if (!invEnabled() && typeof currentTab !== 'undefined' && currentTab === 'inventory') { currentTab = 'dashboard'; }
+    if (invEnabled() && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
+    saveState();
+    render();
+  }
   if (typeof openFoodTabSettingsModal === 'function') openFoodTabSettingsModal();
 }
 

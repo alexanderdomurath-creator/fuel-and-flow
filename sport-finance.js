@@ -143,7 +143,7 @@ function sfOpenFile(recId, photoId) {
 
 // ---------- Karte im Körperdaten-Bereich ----------
 function sfRenderRecordsCard() {
-  if (!saEnabled()) return '';
+  if (typeof isModuleEnabled === 'function' ? !isModuleEnabled('sportDiagnostics') : !saEnabled()) return '';
   sfEnsure();
   const list = [...state.sportRecords].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const rows = list.slice(0, 4).map(r => `
@@ -428,7 +428,8 @@ async function sfPush(ex, cfg) {
 }
 
 function sfOpenExportModal() {
-  if (!saEnabled()) return;
+  const finOn = typeof isModuleEnabled === 'function' ? (isModuleEnabled('finance') || isModuleEnabled('co2')) : false;
+  if (!finOn && !saEnabled()) return;
   sfRenderExport();
 }
 

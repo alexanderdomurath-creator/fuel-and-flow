@@ -151,12 +151,14 @@ function rcSparkline(series) {
 
 // ---------- Darstellung ----------
 function rcListChip(rec) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('recipeCosting')) return '';
   const c = rcCalcRecipe(rec);
   if (!c || !(c.cost > 0)) return '';
   return ` · ${c.complete && !c.estimated.length ? '' : '≈ '}${invEur(c.cost)}/Portion`;
 }
 
 function rcRenderCard(rec, scale) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('recipeCosting')) return '';
   const c = rcCalcRecipe(rec);
   if (!c) return '';
   const cfg = rcCfg();

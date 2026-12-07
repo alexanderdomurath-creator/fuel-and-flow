@@ -750,10 +750,14 @@ function invQuickFilterStock() {
 }
 
 function renderInventoryTab() {
-  if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Food-Tab → Zahnrad).</p>';
+  if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
   invEnsureState();
   if (invViewKey && state.inventory[invViewKey]) return invRenderItemPage();
   invViewKey = null;
+  const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
+  const hasReporting = typeof isModuleEnabled !== 'function' || isModuleEnabled('reporting');
+  const hasAssets = typeof saEquipmentEnabled === 'function' ? saEquipmentEnabled() : (typeof saEnabled === 'function' && saEnabled());
+  if ((invTab === 'archive' && !hasReceipts) || (invTab === 'stats' && !hasReporting) || (invTab === 'assets' && !hasAssets)) invTab = 'stock';
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
       class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
@@ -767,6 +771,11 @@ function renderInventoryTab() {
   else body = invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
+  const actionBtns = [
+    ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon']] : []),
+    ["openBarcodeModal('stock')", 'barcode', 'Barcode'],
+    ['invOpenStockAddForm()', 'plus', 'Zugang']
+  ];
   return `
     <div class="space-y-3.5">
       <div class="flex items-center justify-between gap-2">
@@ -788,12 +797,12 @@ function renderInventoryTab() {
         <div id="invQuickResults" class="space-y-1.5">${invQuickResultsHtml()}</div>
       </div>
       ${invTabKpiHtml()}
-      <div class="grid grid-cols-3 gap-2.5">
-        ${[['openReceiptScanModal()', 'receipt', 'Bon'], ["openBarcodeModal('stock')", 'barcode', 'Barcode'], ['invOpenStockAddForm()', 'plus', 'Zugang']].map(([fn, ic, lb]) => `
+      <div class="grid ${actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
+        ${actionBtns.map(([fn, ic, lb]) => `
         <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}${lb}</button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1 overflow-x-auto">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${typeof saRenderAssetsTab === 'function' ? tabBtn('assets', 'Assets') : ''}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}
+        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${hasAssets && typeof saRenderAssetsTab === 'function' ? tabBtn('assets', 'Assets') : ''}${hasReceipts ? tabBtn('archive', 'Einkäufe') : ''}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
       </div>
       <div id="invBody">${body}</div>
     </div>`;

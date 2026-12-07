@@ -440,6 +440,115 @@ const NAV_TAB_DEFS = {
   inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
 };
 
+// ---------- MODUL-SYSTEM (einzeln ein-/ausschaltbare Funktionsbereiche) ----------
+const APP_MODULE_GROUPS = [
+  { id: 'core', title: 'Kern-Tracker', subtitle: 'Alltag & Gesundheit' },
+  { id: 'household', title: 'Haushalt, Vorrat & Einkauf', subtitle: 'Küche, Lager & Kassenbons' },
+  { id: 'sport_ext', title: 'Sport-Erweiterungen', subtitle: 'Equipment & Diagnostik' },
+  { id: 'power', title: 'Finanzen, Nachhaltigkeit & KI', subtitle: 'Exporte, Ökobilanz & Smart-Tools' }
+];
+
+const APP_MODULES = [
+  { id: 'food', group: 'core', label: 'Ernährung & Rezepte', desc: 'Kalorien, Makros, Schnell-Log, Rezepte & Ernährungsplan', defaultOn: true, requires: [], tabId: 'food' },
+  { id: 'sport', group: 'core', label: 'Sport & Training', desc: 'Workouts, Übungen, Trainingspläne & Pausen-Timer', defaultOn: true, requires: [], tabId: 'sport' },
+  { id: 'habits', group: 'core', label: 'Habits & Routinen', desc: 'Tägliche Gewohnheiten, Streaks & Erinnerungen', defaultOn: true, requires: [], tabId: 'habits' },
+  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Trend-Kachel auf Heute', defaultOn: true, requires: [], tileId: 'body' },
+  { id: 'inventory', group: 'household', label: 'Warenwirtschaft & Lager', desc: 'Bestände, Barcode-Zugang, Einkaufslisten-Abgleich & Non-Food', defaultOn: false, requires: ['food'], tabId: 'inventory' },
+  { id: 'receipts', group: 'household', label: 'Kassenbon-Scanner & Archiv', desc: 'Bon-OCR per Foto, Einkaufshistorie & Gäste-Aufteilung', defaultOn: false, requires: [] },
+  { id: 'recipeCosting', group: 'household', label: 'Rezept-Kalkulation & Vorkochen', desc: 'Stücklisten-Preise, Kochzeit-Bewertung & Portionen vorkochen', defaultOn: false, requires: ['food', 'inventory'] },
+  { id: 'reporting', group: 'household', label: 'Lager-Reporting & Analysen', desc: 'Bestandsreichweite, Einkauf-vs.-Verbrauch & Verderb', defaultOn: false, requires: ['inventory'] },
+  { id: 'sportEquipment', group: 'sport_ext', label: 'Equipment & Supplements', desc: 'Schuh-/Rad-Verschleiß je Workout & Auto-Supplement-Verbrauch', defaultOn: false, requires: ['sport'] },
+  { id: 'sportDiagnostics', group: 'sport_ext', label: 'Diagnostik & Sport-Belege', desc: 'Arzt-/Leistungsdiagnostik-PDFs & Sportausgaben', defaultOn: false, requires: ['sport', 'body'] },
+  { id: 'bioQm', group: 'sport_ext', label: 'Bio-QM & Laborwerte', desc: 'Blutwerte, Biomarker & Verlaufs-Bewertung', defaultOn: false, requires: ['body'] },
+  { id: 'finance', group: 'power', label: 'Finanz-Export & Stash-Sync', desc: 'CSV-/JSON-/SQL-Export & direkte Buchung nach Stash', defaultOn: false, requires: [] },
+  { id: 'co2', group: 'power', label: 'CO₂-Bilanz (Carbon Ledger)', desc: 'Emissions-Schätzung je Bon/Rezept & Stash-Sync', defaultOn: false, requires: [] },
+  { id: 'ai', group: 'power', label: 'KI-Assistent & Smart-Eingabe', desc: 'Amber Coach, Foto-/Sprach-Analyse & KI-Preisschätzung', defaultOn: true, requires: [] }
+];
+
+const APP_MODULE_MAP = Object.fromEntries(APP_MODULES.map(m => [m.id, m]));
+
+function isModuleEnabled(id) {
+  const mods = typeof state !== 'undefined' && state && state.settings && state.settings.modules;
+  if (mods && typeof mods[id] === 'boolean') return mods[id];
+  const def = APP_MODULE_MAP[id];
+  return def ? def.defaultOn === true : false;
+}
+
+function syncLegacyModuleFlags(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  const mods = settings.modules || {};
+  settings.inventoryEnabled = mods.inventory === true;
+  mods.sportReceipts = mods.sportEquipment === true || mods.sportDiagnostics === true;
+}
+
+function setModuleEnabled(id, enabled) {
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!state.settings.modules || typeof state.settings.modules !== 'object') state.settings.modules = {};
+  state.settings.modules._v2 = true;
+  const mods = state.settings.modules;
+  const autoChanged = [];
+
+  const enableWithDeps = (modId) => {
+    const def = APP_MODULE_MAP[modId];
+    if (!def) return;
+    (def.requires || []).forEach(reqId => {
+      if (mods[reqId] !== true) {
+        enableWithDeps(reqId);
+        const reqDef = APP_MODULE_MAP[reqId];
+        if (reqDef && !autoChanged.includes(reqDef.label)) autoChanged.push(reqDef.label);
+      }
+    });
+    mods[modId] = true;
+  };
+
+  const disableWithDependents = (modId) => {
+    mods[modId] = false;
+    APP_MODULES.forEach(m => {
+      if ((m.requires || []).includes(modId) && mods[m.id] === true) {
+        disableWithDependents(m.id);
+        if (!autoChanged.includes(m.label)) autoChanged.push(m.label);
+      }
+    });
+  };
+
+  if (enabled) enableWithDeps(id);
+  else disableWithDependents(id);
+
+  syncLegacyModuleFlags(state.settings);
+  if (mods.inventory && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
+  const def = APP_MODULE_MAP[id];
+  if (!enabled && def && def.tabId && typeof currentTab !== 'undefined' && currentTab === def.tabId) {
+    dashboardSection = 'overview';
+    currentTab = 'dashboard';
+  }
+  saveState();
+  render();
+  return autoChanged;
+}
+
+function applyModulePreset(presetId) {
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!state.settings.modules || typeof state.settings.modules !== 'object') state.settings.modules = {};
+  const mods = state.settings.modules;
+  mods._v2 = true;
+  const presets = {
+    basis: ['food', 'sport', 'habits', 'body', 'ai'],
+    kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'],
+    all: APP_MODULES.map(m => m.id)
+  };
+  const activeSet = new Set(presets[presetId] || presets.basis);
+  APP_MODULES.forEach(m => { mods[m.id] = activeSet.has(m.id); });
+  syncLegacyModuleFlags(state.settings);
+  if (mods.inventory && typeof snackBackfillMasterItems === 'function') snackBackfillMasterItems();
+  const curMod = APP_MODULES.find(m => m.tabId === currentTab);
+  if (curMod && !mods[curMod.id]) {
+    dashboardSection = 'overview';
+    currentTab = 'dashboard';
+  }
+  saveState();
+  render();
+}
+
 function normalizeNavConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
   const order = Array.isArray(raw.order)
@@ -1465,11 +1574,37 @@ function normalizeInventoryState(obj) {
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)
-  const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? obj.settings.modules : {};
-  obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true, bioQm: mods.bioQm === true };
   obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
+  const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? { ...obj.settings.modules } : {};
+  if (mods._v2 !== true) {
+    const hasFin = obj.purchases.some(p => p && p.finDocId) || !!(obj.settings.financeLink && Array.isArray(obj.settings.financeLink.pendingReversals) && obj.settings.financeLink.pendingReversals.length);
+    const hasCo2 = !!(obj.settings.co2Ledger && (obj.settings.co2Ledger.enabled || (Array.isArray(obj.settings.co2Ledger.pendingDeletes) && obj.settings.co2Ledger.pendingDeletes.length)));
+    const invOn = obj.settings.inventoryEnabled === true;
+    const srOn = mods.sportReceipts === true;
+    mods.food = mods.food !== false;
+    mods.sport = mods.sport !== false;
+    mods.habits = mods.habits !== false;
+    mods.body = mods.body !== false;
+    mods.ai = mods.ai !== false;
+    mods.inventory = invOn;
+    mods.receipts = invOn || obj.purchases.length > 0;
+    mods.recipeCosting = invOn;
+    mods.reporting = invOn;
+    mods.sportEquipment = srOn || obj.sportAssets.length > 0;
+    mods.sportDiagnostics = srOn || obj.sportRecords.length > 0;
+    mods.bioQm = mods.bioQm === true;
+    mods.finance = srOn || hasFin;
+    mods.co2 = hasCo2;
+    mods._v2 = true;
+  } else if (typeof APP_MODULES !== 'undefined') {
+    APP_MODULES.forEach(m => {
+      if (typeof mods[m.id] !== 'boolean') mods[m.id] = m.defaultOn === true;
+    });
+  }
+  obj.settings.modules = mods;
+  syncLegacyModuleFlags(obj.settings);
   obj.healthMetrics = (obj.healthMetrics && typeof obj.healthMetrics === 'object' && !Array.isArray(obj.healthMetrics)) ? obj.healthMetrics : {};
   obj.timelineVisits = (obj.timelineVisits && typeof obj.timelineVisits === 'object' && !Array.isArray(obj.timelineVisits)) ? obj.timelineVisits : {};
   obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
@@ -12839,6 +12974,11 @@ function openFoodTabSettingsModal() {
         📅 Ernährungsplan jetzt direkt öffnen
       </button>
 
+      <button type="button" onclick="closeModal(); openNavSettingsModal('modules');"
+        class="w-full py-2 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-medium transition">
+        ⚙️ Alle Module &amp; Ansicht verwalten →
+      </button>
+
       <button type="button" onclick="closeModal()"
         class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
         Fertig
@@ -17524,18 +17664,28 @@ function saveNavConfig(cfg) {
   saveState();
 }
 
+let navSettingsModalTab = 'modules';
+
+function isTabModuleActive(id) {
+  if (id === 'dashboard') return true;
+  if (id === 'food' || id === 'sport' || id === 'habits' || id === 'inventory') return isModuleEnabled(id);
+  return true;
+}
+
 function isTabEnabled(id) {
-  return !getNavConfig().hidden.includes(id);
+  return isTabModuleActive(id) && !getNavConfig().hidden.includes(id);
 }
 
 function isTileEnabled(id) {
+  if (id === 'calories' && !isModuleEnabled('food')) return false;
+  if (id === 'body' && !isModuleEnabled('body')) return false;
   return getNavConfig().tiles[id] !== false;
 }
 
 // Sichtbare Tabs in der gewählten Reihenfolge
 function getVisibleTabs() {
   const cfg = getNavConfig();
-  return cfg.order.filter(id => !cfg.hidden.includes(id) && (id !== 'inventory' || (typeof invEnabled === 'function' && invEnabled())));
+  return cfg.order.filter(id => isTabModuleActive(id) && !cfg.hidden.includes(id));
 }
 
 function renderBottomNav() {
@@ -17614,47 +17764,134 @@ function resetNavConfig() {
   openNavSettingsModal();
 }
 
-function openNavSettingsModal() {
+function setNavSettingsTab(tab) {
+  navSettingsModalTab = tab === 'layout' ? 'layout' : 'modules';
+  openNavSettingsModal(navSettingsModalTab);
+}
+
+function toggleAppModuleUi(id) {
+  const next = !isModuleEnabled(id);
+  const autoChanged = setModuleEnabled(id, next);
+  if (autoChanged && autoChanged.length && typeof showToast === 'function') {
+    showToast(next ? `Mitaktiviert: ${autoChanged.join(', ')}` : `Ebenfalls deaktiviert: ${autoChanged.join(', ')}`);
+  }
+  openNavSettingsModal('modules');
+}
+
+function applyModulePresetUi(presetId) {
+  applyModulePreset(presetId);
+  if (typeof showToast === 'function') {
+    const names = { basis: 'Basis-Modus', kitchen: 'Alltag & Küche', all: 'Komplett-Modus' };
+    showToast(`✓ Preset „${names[presetId] || presetId}“ aktiv`);
+  }
+  openNavSettingsModal('modules');
+}
+
+function getActiveModulePreset() {
+  const activeIds = APP_MODULES.filter(m => isModuleEnabled(m.id)).map(m => m.id).sort().join(',');
+  const presets = {
+    basis: ['food', 'sport', 'habits', 'body', 'ai'].sort().join(','),
+    kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'].sort().join(','),
+    all: APP_MODULES.map(m => m.id).sort().join(',')
+  };
+  return Object.keys(presets).find(k => presets[k] === activeIds) || null;
+}
+
+function openNavSettingsModal(tabOverride) {
   closeHeaderMenu();
-  const cfg = getNavConfig();
-  const tileDefs = [
-    { id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' },
-    { id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }
-  ];
-  const tabRows = cfg.order.filter(id => id !== 'inventory' || (typeof invEnabled === 'function' && invEnabled())).map((id, idx) => {
-    const def = NAV_TAB_DEFS[id];
-    const fixed = id === 'dashboard';
-    const on = !cfg.hidden.includes(id);
-    const arrowCls = 'w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs disabled:opacity-30 disabled:hover:bg-zinc-800 transition';
-    return `
-      <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border">
-        <svg class="w-5 h-5 shrink-0 ${on ? 'text-emerald-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
-        <span class="min-w-0 flex-1">
-          <span class="block text-sm ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
-          ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : ''}
-        </span>
-        <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
-        <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === cfg.order.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
-        <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-emerald-500" />
-      </div>`;
-  }).join('');
-  const tileRows = tileDefs.map(t => `
-      <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-900/75 border border-border cursor-pointer">
-        <span class="min-w-0">
-          <span class="block text-sm text-zinc-100">${t.label}</span>
-          <span class="block text-[10px] text-zinc-500">${t.hint}</span>
-        </span>
-        <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
-      </label>`).join('');
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Tabs &amp; Heute anpassen</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Blende Tabs aus und lege ihre Reihenfolge fest. Der Heute-Tab zeigt nur Kacheln für aktive Tabs und Tracker.</p>
+  if (tabOverride === 'modules' || tabOverride === 'layout') navSettingsModalTab = tabOverride;
+  const activeTab = navSettingsModalTab;
+
+  const tabSwitcher = `
+    <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
+      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Module</button>
+      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Tabs &amp; Heute</button>
+    </div>`;
+
+  let bodyHtml = '';
+  if (activeTab === 'modules') {
+    const curPreset = getActiveModulePreset();
+    const presetBtn = (id, label) => `
+      <button type="button" onclick="applyModulePresetUi('${id}')"
+        class="px-2.5 py-2 rounded-xl text-xs font-semibold border transition ${
+          curPreset === id
+            ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+            : 'bg-zinc-900/75 hover:bg-zinc-800 border-border text-zinc-300'
+        }">${label}</button>`;
+    const presetsHtml = `
+      <div class="space-y-1.5">
+        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Presets</div>
+        <div class="grid grid-cols-3 gap-1.5">
+          ${presetBtn('basis', 'Basis')}
+          ${presetBtn('kitchen', '+ Vorrat &amp; Küche')}
+          ${presetBtn('all', 'Komplett')}
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
+      </div>`;
+
+    const groupsHtml = APP_MODULE_GROUPS.map(g => {
+      const items = APP_MODULES.filter(m => m.group === g.id);
+      const rows = items.map(m => {
+        const on = isModuleEnabled(m.id);
+        const reqLabels = (m.requires || []).map(r => (APP_MODULE_MAP[r] && APP_MODULE_MAP[r].label) || r);
+        return `
+          <button type="button" onclick="toggleAppModuleUi('${m.id}')"
+            class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${
+              on ? 'bg-emerald-500/10 border-emerald-500/40 text-white' : 'bg-zinc-900/75 border-border text-zinc-300 hover:bg-zinc-800/80'
+            }">
+            <div class="min-w-0 flex-1">
+              <div class="text-xs font-semibold ${on ? 'text-white' : 'text-zinc-200'}">${m.label}</div>
+              <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${m.desc}</div>
+              ${reqLabels.length ? `<div class="text-[10px] text-zinc-500 mt-1">Benötigt: ${reqLabels.join(', ')}</div>` : ''}
+            </div>
+            <span class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${on ? 'bg-emerald-500' : 'bg-zinc-700'}">
+              <span class="inline-block h-4 w-4 transform rounded-full bg-white transition ${on ? 'translate-x-6' : 'translate-x-1'}"></span>
+            </span>
+          </button>`;
+      }).join('');
+      return `
+        <div class="space-y-1.5">
+          <div class="flex items-baseline justify-between">
+            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${g.title}</span>
+            <span class="text-[10px] text-zinc-500">${g.subtitle}</span>
+          </div>
+          <div class="space-y-1.5">${rows}</div>
+        </div>`;
+    }).join('');
+
+    bodyHtml = `${presetsHtml}${groupsHtml}`;
+  } else {
+    const cfg = getNavConfig();
+    const activeOrder = cfg.order.filter(id => isTabModuleActive(id));
+    const tileDefs = [
+      ...(isModuleEnabled('food') ? [{ id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' }] : []),
+      ...(isModuleEnabled('body') ? [{ id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }] : [])
+    ];
+    const tabRows = activeOrder.map((id, idx) => {
+      const def = NAV_TAB_DEFS[id];
+      const fixed = id === 'dashboard';
+      const on = !cfg.hidden.includes(id);
+      const arrowCls = 'w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs disabled:opacity-30 disabled:hover:bg-zinc-800 transition';
+      return `
+        <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border">
+          <svg class="w-5 h-5 shrink-0 ${on ? 'text-emerald-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
+            ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : ''}
+          </span>
+          <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
+          <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === activeOrder.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
+          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-emerald-500" />
+        </div>`;
+    }).join('');
+    const tileRows = tileDefs.length ? tileDefs.map(t => `
+        <label class="flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-900/75 border border-border cursor-pointer">
+          <span class="min-w-0">
+            <span class="block text-sm text-zinc-100">${t.label}</span>
+            <span class="block text-[10px] text-zinc-500">${t.hint}</span>
+          </span>
+          <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
+        </label>`).join('') : '<p class="text-xs text-zinc-500 px-1">Keine Tracker-Kacheln für die aktuell aktiven Module.</p>';
+    bodyHtml = `
       <div class="space-y-1.5">
         <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tabs</div>
         ${tabRows}
@@ -17663,9 +17900,24 @@ function openNavSettingsModal() {
         <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tracker auf Heute</div>
         ${tileRows}
       </div>
-      <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
-        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+      <div class="flex justify-start">
+        <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">Tab-Layout zurücksetzen</button>
+      </div>`;
+  }
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Module &amp; Ansicht</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Schalte Funktionsbereiche ein oder aus. Deine Daten bleiben beim Ausblenden erhalten.</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${tabSwitcher}
+      <div class="space-y-4">${bodyHtml}</div>
+      <div class="flex justify-end pt-1">
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
       </div>
     </div>
   `);
@@ -19690,14 +19942,14 @@ function openCaptureHub() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="space-y-2">
-        ${inv ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
+        ${inv && isModuleEnabled('receipts') ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
         ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
-        ${inv ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
+        ${inv && isModuleEnabled('receipts') ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
         ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
         ${inv ? opt('receipt', 'Beleg nachbuchen / ändern', 'Ausnahme: Beleg für ältere Einträge nachholen oder umstellen', 'invNbOpen()') : ''}
-        ${opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')")}
-        ${opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')")}
-        ${opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')")}
+        ${isModuleEnabled('ai') ? opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')") : ''}
+        ${isModuleEnabled('ai') ? opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')") : ''}
+        ${isModuleEnabled('ai') ? opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')") : ''}
       </div>
     </div>`);
 }

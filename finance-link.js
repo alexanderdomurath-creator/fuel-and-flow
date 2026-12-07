@@ -477,6 +477,9 @@ async function flSyncAssets(fromInline = false) {
 }
 
 function flSection(ex) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) {
+    return typeof co2Section === 'function' ? co2Section(ex) : '';
+  }
   const s = flSession();
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';

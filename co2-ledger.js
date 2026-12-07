@@ -443,6 +443,7 @@ async function co2ProcessDeletes() {
 
 // ---------- UI-Abschnitt im Finanz-Export-Dialog ----------
 function co2Section(ex) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('co2')) return '';
   if (typeof flSession !== 'function' || !flSession()) return '';
   if (!co2State.factors && !co2State.loading && !co2State.loadFailed) {
     co2State.loading = true;
