@@ -895,7 +895,7 @@ function invRenderItemPage() {
   const low = (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
   const est = invIsEstimated(it);
   const key = invEsc(it.foodId);
-  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId) : null;
+  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, u) : null;
 
   // Verbrauch letzte 30 Tage & Reichweite
   const since = invDaysAgoStr(30);
@@ -1078,7 +1078,6 @@ function invRenderItemPage() {
         <div class="grid grid-cols-2 gap-2">
           ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
           <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
-          ${typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="const m = typeof matForInvKey === 'function' ? matForInvKey('${key}') : null; mdOpenHarmonize(m ? m.id : '')" class="col-span-2 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">🔗 Mit anderem Artikel harmonisieren</button>` : ''}
         </div>
         <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
     </div>`;

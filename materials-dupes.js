@@ -354,7 +354,7 @@ function mdSaveBrands() {
 }
 
 // ---------- Manuelle Artikel-Harmonisierung (Vorschläge + Freiauswahl) ----------
-let mdHarmState = { mode: 'groups', keepId: '', dropIds: [], filter: '', fromItem: false, showAllKeep: false };
+let mdHarmState = { mode: 'groups', sourceId: '', keepId: '', dropIds: [], filter: '', fromItem: false, showAllKeep: false, showAllDrops: false };
 
 function mdHarmTokens(m, brands) {
   const p = mdProfile(m.name, brands);
@@ -436,22 +436,26 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
     const defaultKeep = preselectedKeepId || (similar[0] && similar[0].m.id) || (raws.find(m => m.id !== preselectedDropId) || {}).id || '';
     mdHarmState = {
       mode: 'manual',
+      sourceId: preselectedDropId,
       keepId: defaultKeep,
       dropIds: defaultKeep && preselectedDropId !== defaultKeep ? [preselectedDropId] : [],
       filter: '',
       fromItem: true,
-      showAllKeep: !similar.length
+      showAllKeep: !similar.length,
+      showAllDrops: !similar.length
     };
   } else {
     const groups = mdFindHarmonizeGroups();
     const defaultKeep = preselectedKeepId || (raws[0] && raws[0].id) || '';
     mdHarmState = {
       mode: groups.length ? 'groups' : 'manual',
+      sourceId: '',
       keepId: defaultKeep,
       dropIds: [],
       filter: '',
       fromItem: false,
-      showAllKeep: true
+      showAllKeep: true,
+      showAllDrops: true
     };
   }
   mdHarmRender();
@@ -474,6 +478,11 @@ function mdHarmSetMode(mode) {
 
 function mdHarmToggleAllKeep() {
   mdHarmState.showAllKeep = !mdHarmState.showAllKeep;
+  mdHarmRender();
+}
+
+function mdHarmToggleAllDrops() {
+  mdHarmState.showAllDrops = !mdHarmState.showAllDrops;
   mdHarmRender();
 }
 
@@ -500,7 +509,11 @@ function mdHarmDropRowsHtml() {
   const keep = matById(mdHarmState.keepId);
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : '';
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
+  const simIds = (mdHarmState.fromItem && mdHarmState.sourceId && !mdHarmState.showAllDrops && !q)
+    ? new Set([mdHarmState.sourceId, ...mdFindSimilar(mdHarmState.sourceId).map(x => x.m.id)])
+    : null;
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
+    .filter(m => !simIds || simIds.has(m.id))
     .filter(m => !q || (typeof invNormalizeText === 'function' ? invNormalizeText(m.name) : m.name.toLowerCase()).includes(q))
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
   if (!raws.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden Quell-Artikel gefunden.</p>';
@@ -575,7 +588,7 @@ function mdHarmRender(msg = '') {
   const keep = matById(mdHarmState.keepId);
   const ki = keep ? matInvItem(keep) : null;
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : 'g';
-  const primaryDropId = mdHarmState.fromItem ? (mdHarmState.dropIds[0] || '') : '';
+  const primaryDropId = mdHarmState.fromItem ? (mdHarmState.sourceId || mdHarmState.dropIds[0] || '') : '';
   const similar = primaryDropId ? mdFindSimilar(primaryDropId) : [];
 
   // Live-Vorschau für konsolidierten Bestand & neuen Ø-Preis
@@ -643,8 +656,11 @@ function mdHarmRender(msg = '') {
       ${keepSuggestionsHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-zinc-300">2. Quell-Artikel wählen (werden zusammengeführt)</span>
-          <span class="text-xs text-emerald-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
+          <span class="text-xs font-semibold text-zinc-300">${similar.length && !mdHarmState.showAllDrops ? '✨ 2. Passende Quell-Artikel' : '2. Quell-Artikel wählen (werden zusammengeführt)'}</span>
+          <div class="flex items-center gap-2.5">
+            ${similar.length ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? 'Nur passende Paare' : 'Alle Artikel'}</button>` : ''}
+            <span class="text-xs text-emerald-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
+          </div>
         </div>
         <input type="text" value="${invEsc(mdHarmState.filter)}" oninput="mdHarmFilter(this.value)" placeholder="Quell-Artikel filtern …"
           class="w-full rounded-2xl bg-zinc-900 border border-border px-3.5 py-2 text-sm text-white placeholder-zinc-500" />
