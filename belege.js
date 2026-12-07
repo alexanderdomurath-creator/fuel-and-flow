@@ -381,6 +381,73 @@ function invDocOpenLine(foodId, materialId) {
   else if (t.kind === 'mat') matEanOpen(t.id);
 }
 
+// Ermittelt das zugehörige Rezept (falls vorhanden) zu einem Materialbeleg:
+// 1. Direkte Rezept-Referenz (z. B. Vorkochen / PRODUCTION), 2. Positionen (rec-<id> / RECIPE-Material),
+// 3. Verknüpfter Daily-Log-Eintrag (Verbrauch nach Stückliste / Direktverzehr), 4. Originalbeleg bei Storno.
+function invDocRecipe(d, seen = null) {
+  if (!d || typeof openRecipeDetail !== 'function') return null;
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  if (!recipes.length) return null;
+  const findRec = id => (id ? recipes.find(r => r && r.id === id) || null : null);
+
+  if (d.referenceId) {
+    const direct = findRec(d.referenceId);
+    if (direct) return direct;
+  }
+
+  const items = Array.isArray(d.items) ? d.items : [];
+  for (let i = 0; i < items.length; i++) {
+    const l = items[i];
+    if (!l) continue;
+    const fid = String(l.foodId || '');
+    if (fid.startsWith('rec-')) {
+      const r = findRec(fid.slice(4));
+      if (r) return r;
+    }
+    const invRecId = fid && state.inventory && state.inventory[fid] && state.inventory[fid].recipeId;
+    if (invRecId) {
+      const r = findRec(invRecId);
+      if (r) return r;
+    }
+    const m = l.materialId && typeof matById === 'function' ? matById(l.materialId) : null;
+    if (m && m.recipeId) {
+      const r = findRec(m.recipeId);
+      if (r) return r;
+    }
+  }
+
+  if (d.movementType === 'GI_CONSUMPTION' || d.movementType === 'DIRECT_CONSUMPTION') {
+    const logs = state.logs || {};
+    const findInEntries = list => {
+      if (!Array.isArray(list)) return null;
+      const e = list.find(x => x && x.recipeId && (x.id === d.referenceId || x.docId === d.docId || x.dcDocId === d.docId));
+      return e ? findRec(e.recipeId) : null;
+    };
+    const day = d.postingDate && logs[d.postingDate];
+    const fromDay = findInEntries(day && day.entries);
+    if (fromDay) return fromDay;
+    if (d.referenceId || d.docId) {
+      const dates = Object.keys(logs);
+      for (let i = 0; i < dates.length; i++) {
+        if (dates[i] === d.postingDate) continue;
+        const r = findInEntries(logs[dates[i]] && logs[dates[i]].entries);
+        if (r) return r;
+      }
+    }
+  }
+
+  if (d.movementType === 'REVERSAL' && d.reversedDocId) {
+    const visited = seen || new Set();
+    if (!visited.has(d.docId)) {
+      visited.add(d.docId);
+      const orig = invDocFind(d.reversedDocId);
+      if (orig) return invDocRecipe(orig, visited);
+    }
+  }
+
+  return null;
+}
+
 function invDocIsCompany(d) {
   if (!d) return false;
   if (d.valuation === 'COMPANY') return true;
@@ -429,7 +496,13 @@ function invDocRowsHtml() {
       d.movementType === 'REVERSAL' && d.reversedDocId ? `Storno zu ${link(d.reversedDocId, d.reversedDocId)}` : '',
       d.isReversed ? `Storniert${reversedBy ? ' durch ' + link(reversedBy.docId, reversedBy.docId) : ''}` : ''
     ].filter(Boolean).join(' · ');
+    const rec = invDocRecipe(d);
     const canReverse = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
+    const footerActions = (rec || canReverse) ? `
+          <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+            ${rec ? `<button type="button" onclick="openRecipeDetail('${invEsc(rec.id)}','inventory')" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">Zum Rezept: ${invEsc(rec.name)}</button>` : '<span></span>'}
+            ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
+          </div>` : '';
     return `
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
@@ -443,7 +516,7 @@ function invDocRowsHtml() {
         <div class="mt-2">
           ${lines}
           ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
-          ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
+          ${footerActions}
         </div>
       </details>`;
   }).join('');
