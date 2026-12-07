@@ -12291,7 +12291,7 @@ function renderDashboardShoppingCard() {
   const renderRow = (it) => {
     const qtyStr = formatShoppingQty(it);
     const done = !!it.checked;
-    const icon = getShoppingItemIcon(it.name, `w-4 h-4 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
+    const icon = getShoppingItemIcon(it.name, `w-6 h-6 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
     return `
       <div class="flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
         done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-emerald-500/35'
@@ -12537,7 +12537,7 @@ function openShoppingListModal() {
           ${openItems.length > 0 ? (() => {
             const renderOpenTile = (it) => {
               const qtyStr = formatShoppingQty(it);
-              const icon = getShoppingItemIcon(it.name, 'w-5 h-5 text-zinc-300');
+              const icon = getShoppingItemIcon(it.name, 'w-9 h-9 text-zinc-300');
               return `
                 <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-emerald-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
                   <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
@@ -12598,7 +12598,7 @@ function openShoppingListModal() {
                 <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
                   ${doneItems.map(it => {
                     const qtyStr = formatShoppingQty(it);
-                    const icon = getShoppingItemIcon(it.name, 'w-5 h-5 text-zinc-500');
+                    const icon = getShoppingItemIcon(it.name, 'w-8 h-8 text-zinc-500');
                     return `
                       <div class="relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition select-none">
                         <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 flex items-center justify-center">${uiIcon('check', 'w-3 h-3')}</span>
@@ -12621,7 +12621,7 @@ function openShoppingListModal() {
           ` : ''}
         ` : `
           <div class="rounded-3xl bg-card border border-dashed border-zinc-700 p-8 text-center space-y-3 mt-6">
-            <div class="flex justify-center">${uiIcon('cart', 'w-8 h-8 text-zinc-500')}</div>
+            <div class="flex justify-center">${uiIcon('cart', 'w-12 h-12 text-zinc-500')}</div>
             <p class="text-sm font-medium text-zinc-200">Deine Einkaufsliste ist noch leer</p>
             <p class="text-xs text-zinc-400">Füge unten einen Artikel hinzu oder fülle sie direkt aus deinem Wochenplan bzw. deinen Rezepten.</p>
             <div class="flex justify-center gap-2 pt-1">
@@ -12649,7 +12649,7 @@ function openShoppingListModal() {
                 const unit = rc.unit === 'Stk.' ? 'Stk.' : 'g';
                 const amt = Math.max(1, Math.round(Number(rc.grams) || 1));
                 const qtyLabel = unit === 'Stk.' ? `${amt} Stk.` : `${amt}g`;
-                const icon = getShoppingItemIcon(rc.name, 'w-5 h-5 text-zinc-400');
+                const icon = getShoppingItemIcon(rc.name, 'w-8 h-8 text-zinc-400');
                 return `
                   <button type="button" onclick="readdRecentShoppingItem('${safeName}', ${amt}, '${unit}')"
                     class="relative aspect-square rounded-2xl bg-zinc-900/90 hover:bg-emerald-500/15 border border-border hover:border-emerald-500/45 p-2.5 flex flex-col items-center justify-between text-center transition">
