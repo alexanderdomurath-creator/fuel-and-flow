@@ -42,11 +42,28 @@ function hhDefaultActions() {
       lowStockThreshold: 5,
       selectedVariant: 'machine',
       variants: [
-        { id: 'machine', label: 'Spülmaschine', short: 'Maschine', co2Kg: 0.55, kwh: 1.0, qtyOverride: null },
-        { id: 'hand', label: 'Handspülen', short: 'Hand', co2Kg: 0.25, kwh: 0.4, qtyOverride: 5 }
+        { id: 'machine', label: 'Spülmaschine', short: 'Normal', co2Kg: 0.55, kwh: 1.0 },
+        { id: 'eco', label: 'Spülmaschine Eco', short: 'Eco', co2Kg: 0.45, kwh: 0.8 }
       ],
       bom: [
-        { id: 'main', role: 'main', label: 'Tabs / Spülmittel', foodId: '', qty: 1 }
+        { id: 'main', role: 'main', label: 'Spülmaschinentabs', foodId: '', qty: 1 }
+      ]
+    },
+    {
+      id: 'hh_handwash',
+      name: 'Handspülgang',
+      icon: '🧽',
+      kind: 'handwash',
+      costCenter: '1000',
+      expenseAccount: '4200',
+      stockAccount: '1410',
+      lowStockThreshold: 50,
+      selectedVariant: 'hand',
+      variants: [
+        { id: 'hand', label: 'Handspülgang', short: 'Hand', co2Kg: 0.25, kwh: 0.4 }
+      ],
+      bom: [
+        { id: 'main', role: 'main', label: 'Spülmittel', foodId: '', qty: 5 }
       ]
     }
   ];
@@ -367,7 +384,7 @@ async function hhPostCo2Log(log) {
         booking_date: log.date,
         sector: String(costObj.default_sector || 'HOUSEHOLD'),
         cost_object_id: costObj.id,
-        activity_type: `household_${log.actionId === 'hh_laundry' ? 'laundry' : 'dishes'}_${log.variantId}`,
+        activity_type: `household_${log.actionId === 'hh_laundry' ? 'laundry' : (log.actionId === 'hh_handwash' ? 'handwash' : 'dishes')}_${log.variantId}`,
         quantity: 1,
         unit: 'Vorgang',
         co2e_kg: invRound(Number(log.co2Kg), 3),
@@ -501,6 +518,7 @@ function hhRenderQuickBar() {
   hhEnsureState();
   const laundry = hhAction('hh_laundry');
   const dishes = hhAction('hh_dishes');
+  const handwash = hhAction('hh_handwash');
   const activeLogs = (state.householdLogs || []).filter(l => l && !l.isReversed);
   const lastLog = activeLogs[0] || null;
   const pendingCount = activeLogs.filter(l => (!l.finDocId && l.finStatus === 'pending') || (!l.co2SyncedAt && Number(l.co2Kg) > 0)).length;
@@ -527,7 +545,29 @@ function hhRenderQuickBar() {
   const lStock = stockBadge(laundry, lVar);
   const dVar = hhResolveVariant(dishes);
   const dStock = stockBadge(dishes, dVar);
-  const lowItems = [lStock, dStock].filter(s => s.low && s.item).map(s => s.item);
+  const hVar = hhResolveVariant(handwash);
+  const hStock = stockBadge(handwash, hVar);
+  const lowItems = [lStock, dStock, hStock].filter(s => s.low && s.item).map(s => s.item);
+
+  const renderActionCard = (action, v, st, fallbackUnit, extraCls = '') => `
+        <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${extraCls}">
+          <div class="flex items-center justify-between gap-1.5">
+            <span class="text-xs font-semibold text-white truncate">${action.icon} ${invEsc(v.label)}</span>
+            ${st.html}
+          </div>
+          <div class="flex items-center gap-1.5">
+            ${action.variants.length > 1 ? `
+            <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
+              ${action.variants.map(x => `
+                <button type="button" onclick="hhSelectVariant('${action.id}', '${x.id}')" title="${invEsc(x.label)} (${Number(x.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)"
+                  class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${action.selectedVariant === x.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(x.short)}</button>`).join('')}
+            </div>` : ''}
+            <button type="button" onclick="hhTriggerAction('${action.id}', '${invEsc(v.id)}')"
+              class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 text-xs font-semibold transition truncate">
+              Buchen (−${hhSlotQty(action.bom[0], v)} ${st.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(st.item.unit) : st.item.unit) : fallbackUnit})
+            </button>
+          </div>
+        </div>`;
 
   return `
     <section id="sec-dash-household" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">
@@ -544,43 +584,9 @@ function hhRenderQuickBar() {
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
-        <!-- Wäsche waschen -->
-        <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-xs font-semibold text-white truncate">${laundry.icon} ${invEsc(laundry.name)} · ${invEsc(lVar.label)}</span>
-            ${lStock.html}
-          </div>
-          <div class="flex items-center gap-1.5">
-            <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
-              ${laundry.variants.map(v => `
-                <button type="button" onclick="hhSelectVariant('hh_laundry', '${v.id}')" title="${invEsc(v.label)} (${Number(v.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)"
-                  class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${laundry.selectedVariant === v.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(v.short)}</button>`).join('')}
-            </div>
-            <button type="button" onclick="hhTriggerAction('hh_laundry', '${invEsc(lVar.id)}')"
-              class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 text-xs font-semibold transition truncate">
-              Buchen (−${hhSlotQty(laundry.bom[0], lVar)} ${lStock.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(lStock.item.unit) : lStock.item.unit) : 'WL'})
-            </button>
-          </div>
-        </div>
-
-        <!-- Spülmaschine / Handspülen -->
-        <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2">
-          <div class="flex items-center justify-between gap-1.5">
-            <span class="text-xs font-semibold text-white truncate">${dishes.icon} ${invEsc(dVar.label)}</span>
-            ${dStock.html}
-          </div>
-          <div class="flex items-center gap-1.5">
-            <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
-              ${dishes.variants.map(v => `
-                <button type="button" onclick="hhSelectVariant('hh_dishes', '${v.id}')"
-                  class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${dishes.selectedVariant === v.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(v.short)}</button>`).join('')}
-            </div>
-            <button type="button" onclick="hhTriggerAction('hh_dishes', '${invEsc(dVar.id)}')"
-              class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 text-xs font-semibold transition truncate">
-              Buchen (−${hhSlotQty(dishes.bom[0], dVar)} ${dStock.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(dStock.item.unit) : dStock.item.unit) : 'Stk'})
-            </button>
-          </div>
-        </div>
+        ${renderActionCard(laundry, lVar, lStock, 'WL', 'sm:col-span-2')}
+        ${renderActionCard(dishes, dVar, dStock, 'Tabs')}
+        ${renderActionCard(handwash, hVar, hStock, 'ml')}
       </div>
 
       ${lowItems.length ? `
