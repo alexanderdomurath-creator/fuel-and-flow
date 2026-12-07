@@ -41,7 +41,12 @@ const UI_ICONS = {
   snow: '<path d="M12 2v20"/><path d="m4 7 16 10"/><path d="m4 17 16-10"/>',
   jar: '<rect x="6" y="7" width="12" height="14" rx="2"/><path d="M8 3h8v4H8Z"/>',
   cookie: '<circle cx="12" cy="12" r="9"/><path d="M9 9h.01"/><path d="M15 11h.01"/><path d="M10 15h.01"/><path d="M14 16h.01"/>',
-  cup: '<path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/>'
+  cup: '<path d="M5 8h12v6a5 5 0 0 1-5 5h-2a5 5 0 0 1-5-5Z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
+  eyeOff: '<path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c6.4 0 10 8 10 8a18.5 18.5 0 0 1-2.2 3.2"/><path d="M6.6 6.6A18.5 18.5 0 0 0 2 12s3.6 8 10 8a10.9 10.9 0 0 0 5.4-1.4"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="m3 3 18 18"/>',
+  copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
+  book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>'
 };
 
 function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
@@ -11782,12 +11787,12 @@ function openMealPlanModal(dateOverride = null) {
 let editingShoppingItemId = null;
 
 const SHOPPING_DEPARTMENTS = [
-  { id: 'produce',   icon: '🥬', label: 'Obst & Gemüse' },
-  { id: 'bakery',    icon: '🍞', label: 'Backwaren' },
-  { id: 'chilled',   icon: '🧀', label: 'Kühlregal & Proteine' },
-  { id: 'pantry',    icon: '🥫', label: 'Vorrat & Snacks' },
-  { id: 'drinks',    icon: '🥤', label: 'Getränke' },
-  { id: 'household', icon: '🧴', label: 'Haushalt & Sonstiges' }
+  { id: 'produce',   icon: 'leaf',    label: 'Obst & Gemüse' },
+  { id: 'bakery',    icon: 'bread',   label: 'Backwaren' },
+  { id: 'chilled',   icon: 'milk',    label: 'Kühlregal & Proteine' },
+  { id: 'pantry',    icon: 'jar',     label: 'Vorrat & Snacks' },
+  { id: 'drinks',    icon: 'cup',     label: 'Getränke' },
+  { id: 'household', icon: 'droplet', label: 'Haushalt & Sonstiges' }
 ];
 
 let shoppingGroupByDepartment = true;
@@ -11820,81 +11825,23 @@ function getShoppingDepartment(rawName) {
   return 'pantry';
 }
 
-function getShoppingItemIcon(rawName) {
+function getShoppingItemIconName(rawName) {
   const n = String(rawName || '').toLowerCase();
-  // Obst
-  if (/avocado/.test(n)) return '🥑';
-  if (/banan/.test(n)) return '🍌';
-  if (/apfel|äpfel/.test(n)) return '🍎';
-  if (/birne/.test(n)) return '🍐';
-  if (/orange|mandarine|clementine|grapefruit/.test(n)) return '🍊';
-  if (/zitrone|limette/.test(n)) return '🍋';
-  if (/erdbeer/.test(n)) return '🍓';
-  if (/kirsch/.test(n)) return '🍒';
-  if (/pfirsich|nektarine|aprikose/.test(n)) return '🍑';
-  if (/melone|wassermelone/.test(n)) return '🍉';
-  if (/beere|heidelbeer|blaubeer|himbeer|brombeer|johannisbeer/.test(n)) return '🫐';
-  if (/traube|weintraube/.test(n)) return '🍇';
-  if (/mango/.test(n)) return '🥭';
-  if (/ananas/.test(n)) return '🍍';
-  if (/kiwi/.test(n)) return '🥝';
-  if (/kokos/.test(n)) return '🥥';
-  // Gemüse & Kräuter
-  if (/brokkoli|blumenkohl/.test(n)) return '🥦';
-  if (/tomate|passata|pesto/.test(n)) return '🍅';
-  if (/paprika|chili|peperoni/.test(n)) return '🫑';
-  if (/gurke|zucchini|aubergine/.test(n)) return '🥒';
-  if (/salat|spinat|rucola|feldsalat|kohl|mangold|kräuter|basilikum|petersilie|koriander|schnittlauch/.test(n)) return '🥬';
-  if (/möhre|karotte|rübe/.test(n)) return '🥕';
-  if (/zwiebel|lauch|porree|schalotte/.test(n)) return '🧅';
-  if (/knoblauch/.test(n)) return '🧄';
-  if (/ingwer/.test(n)) return '🫚';
-  if (/kartoffel|süßkartoffel|pommes/.test(n)) return '🥔';
-  if (/mais/.test(n)) return '🌽';
-  if (/pilz|champignon|pfifferling/.test(n)) return '🍄';
-  if (/bohne|linse|erbse|kichererbse|edamame|hummus/.test(n)) return '🫘';
-  if (/olive/.test(n)) return '🫒';
-  // Kühlregal, Eier, Milchprodukte & Proteine
-  if (/(^|\b)(eier|ei|eigelb|eiweiß)(\b|$)/.test(n)) return '🥚';
-  if (/milch|hafermilch|sojamilch|mandelmilch|kokosmilch|sahne|schmand|buttermilch|kefir/.test(n)) return '🥛';
-  if (/skyr|quark|magerquark|joghurt|pudding|dessert/.test(n)) return '🥣';
-  if (/käse|feta|mozzarella|gouda|parmesan|frischkäse|hüttenkäse|halloumi|cheddar|ricotta|burrata/.test(n)) return '🧀';
-  if (/butter|margarine/.test(n)) return '🧈';
-  if (/hähnchen|pute|huhn|geflügel|enten/.test(n)) return '🍗';
-  if (/rind|hack|steak|fleisch|schwein|wurst|schinken|salami|speck|bacon/.test(n)) return '🥩';
-  if (/lachs|fisch|thunfisch|forelle|kabeljau|hering|makrele|matjes/.test(n)) return '🐟';
-  if (/garnele|shrimp|scampi|muschel|tintenfisch/.test(n)) return '🦐';
-  if (/tofu|tempeh|seitan/.test(n)) return '🧊';
-  // Backwaren, Getreide & Vorrat
-  if (/brot|vollkornbrot|toast|baguette|ciabatta/.test(n)) return '🍞';
-  if (/brötchen|croissant|brezel|laugen/.test(n)) return '🥐';
-  if (/wrap|tortilla|fladen|pita/.test(n)) return '🌯';
-  if (/reis|basmati|risotto|quinoa|couscous|bulgur/.test(n)) return '🍚';
-  if (/nudel|pasta|spaghetti|penne|fusilli|gnocchi|lasagne/.test(n)) return '🍝';
-  if (/hafer|müsli|porridge|cornflakes|granola|mehl/.test(n)) return '🌾';
-  if (/nuss|nüsse|mandel|walnuss|cashew|erdnuss|pistazie|haselnuss|kern|samen|chia|leinsamen|sesam/.test(n)) return '🥜';
-  if (/honig|sirup|marmelade|konfitüre|nutella|aufstrich/.test(n)) return '🍯';
-  if (/öl|olivenöl|rapsöl|essig|balsamico|sojasauce|senf|ketchup|mayo/.test(n)) return '🫙';
-  if (/salz|pfeffer|gewürz|curry|zimt|kurkuma|paprikapulver|brühe/.test(n)) return '🧂';
-  if (/pizza|tiefkühl/.test(n)) return '🍕';
-  if (/suppe|eintopf/.test(n)) return '🍲';
-  // Snacks & Süßes
-  if (/schoko|riegel|proteinriegel|snickers|twix|mars|knoppers|hanuta|duplo|keks|cookie/.test(n)) return '🍫';
-  if (/chips|salzstangen|cracker|popcorn|knabber/.test(n)) return '🥨';
-  if (/eis|eiscreme|sorbet/.test(n)) return '🍨';
-  if (/kuchen|torte|muffin|donut/.test(n)) return '🍰';
-  // Getränke
-  if (/kaffee|espresso|cappuccino/.test(n)) return '☕';
-  if (/tee|matcha/.test(n)) return '🍵';
-  if (/bier|pils|weizen/.test(n)) return '🍺';
-  if (/wein|prosecco|sekt/.test(n)) return '🍷';
-  if (/wasser|saft|cola|limo|eistee|energy|proteinshake|whey|shake|drink/.test(n)) return '🥤';
-  // Haushalt & Drogerie
-  if (/toilettenpapier|klopapier|küchenrolle|taschentuch|serviette/.test(n)) return '🧻';
-  if (/seife|shampoo|duschgel|zahnpasta|creme|lotion|deo/.test(n)) return '🧴';
-  if (/spülmittel|waschmittel|reiniger|putz|schwamm|tabs/.test(n)) return '🫧';
-  if (/müllbeutel|backpapier|alufolie|frischhalte/.test(n)) return '🗑️';
-  return '🛒';
+  if (/tiefkühl|tk\b|eis\b|eiscreme|sorbet|pizza|pommes/.test(n)) return 'snow';
+  if (/lachs|fisch|thunfisch|forelle|kabeljau|hering|makrele|matjes|garnele|shrimp|scampi|muschel|tintenfisch/.test(n)) return 'fish';
+  if (/hähnchen|pute|huhn|geflügel|enten|rind|hack|steak|fleisch|schwein|wurst|schinken|salami|speck|bacon|tofu|tempeh|seitan/.test(n)) return 'meat';
+  if (/(^|\b)(eier|ei|eigelb|eiweiß)(\b|$)|milch|hafermilch|sojamilch|mandelmilch|kokosmilch|sahne|schmand|buttermilch|kefir|skyr|quark|magerquark|joghurt|pudding|käse|feta|mozzarella|gouda|parmesan|frischkäse|hüttenkäse|halloumi|cheddar|ricotta|burrata|butter|margarine/.test(n)) return 'milk';
+  if (/brot|vollkornbrot|toast|baguette|ciabatta|brötchen|croissant|brezel|laugen|wrap|tortilla|fladen|pita|reis|basmati|risotto|quinoa|couscous|bulgur|nudel|pasta|spaghetti|penne|fusilli|gnocchi|lasagne|hafer|müsli|porridge|cornflakes|granola|mehl/.test(n)) return 'bread';
+  if (/kaffee|espresso|cappuccino|tee|matcha|bier|pils|weizen|wein|prosecco|sekt|wasser|saft|cola|limo|eistee|energy|proteinshake|whey|shake|drink/.test(n)) return 'cup';
+  if (/schoko|riegel|proteinriegel|snickers|twix|mars|knoppers|hanuta|duplo|keks|cookie|chips|salzstangen|cracker|popcorn|knabber|kuchen|torte|muffin|donut|nuss|nüsse|mandel|walnuss|cashew|erdnuss|pistazie|haselnuss|kern|samen|chia|leinsamen|sesam/.test(n)) return 'cookie';
+  if (/avocado|banan|apfel|äpfel|birne|orange|mandarine|clementine|grapefruit|zitrone|limette|erdbeer|kirsch|pfirsich|nektarine|aprikose|melone|wassermelone|beere|heidelbeer|blaubeer|himbeer|brombeer|johannisbeer|traube|weintraube|mango|ananas|kiwi|kokos|brokkoli|blumenkohl|tomate|paprika|chili|peperoni|gurke|zucchini|aubergine|salat|spinat|rucola|feldsalat|kohl|mangold|kräuter|basilikum|petersilie|koriander|schnittlauch|möhre|karotte|rübe|zwiebel|lauch|porree|schalotte|knoblauch|ingwer|kartoffel|süßkartoffel|mais|pilz|champignon|pfifferling|olive/.test(n)) return 'leaf';
+  if (/öl|olivenöl|rapsöl|essig|balsamico|sojasauce|senf|ketchup|mayo|passata|pesto|honig|sirup|marmelade|konfitüre|nutella|aufstrich|salz|pfeffer|gewürz|curry|zimt|kurkuma|paprikapulver|brühe|bohne|linse|erbse|kichererbse|edamame|hummus|suppe|eintopf/.test(n)) return 'jar';
+  if (/toilettenpapier|klopapier|küchenrolle|taschentuch|serviette|seife|shampoo|duschgel|zahnpasta|creme|lotion|deo|spülmittel|waschmittel|reiniger|putz|schwamm|tabs|müllbeutel|backpapier|alufolie|frischhalte/.test(n)) return 'droplet';
+  return 'box';
+}
+
+function getShoppingItemIcon(rawName, cls = 'w-4 h-4 text-zinc-400 shrink-0') {
+  return uiIcon(getShoppingItemIconName(rawName), cls);
 }
 
 function suggestShoppingQuantity(rawName) {
@@ -12322,83 +12269,49 @@ function dashDeleteShoppingItem(id) {
   render();
 }
 
-function dashBookShoppingToInventory() {
-  if (typeof invEnabled !== 'function' || !invEnabled() || typeof postMaterialDocument !== 'function') return;
-  const list = ensureShoppingList();
-  const checked = list.filter(it => it && it.checked);
-  if (!checked.length) {
-    showToast('Bitte zuerst gekaufte Artikel auf der Liste abhaken.');
-    return;
-  }
-  const docItems = [];
-  checked.forEach(it => {
-    const match = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
-    const key = match ? match.foodId : invSlug(it.name);
-    const unit = match ? match.unit : (getShoppingItemUnit(it) === 'ml' ? 'ml' : 'g');
-    let grams = Number(it.grams) || 1;
-    if (getShoppingItemUnit(it) === 'Stk.') {
-      grams = (match && typeof invHasUnits === 'function' && invHasUnits(match)) ? grams * match.unitSize : grams * 100;
-    }
-    const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
-    const value = avg > 0 ? invRound((grams / 100) * avg, 4) : 0;
-    docItems.push({ foodId: key, foodName: match ? match.name : it.name, unit, quantityGrams: grams, totalValue: value });
-  });
-  const res = postMaterialDocument({
-    movementType: 'INV_ADJUSTMENT',
-    referenceId: 'shop_' + Date.now(),
-    referenceLabel: 'Einkaufsliste → Lager',
-    items: docItems,
-    save: false
-  });
-  if (!res.ok) {
-    showToast(`Lagerbuchung fehlgeschlagen: ${(res.errors || [])[0] || ''}`);
-    return;
-  }
-  docItems.forEach(di => {
-    if (typeof invMove === 'function') invMove('in_manual', di.foodId, di.quantityGrams, di.totalValue, 'Einkaufsliste');
-    if (typeof resolveOrCreateMaterial === 'function') {
-      try { resolveOrCreateMaterial({ name: di.foodName, unit: di.unit, invKey: di.foodId }); } catch (e) {}
-    }
-  });
-  checked.forEach(it => {
-    recordShoppingHistoryItem(it, false);
-    markDeletedId(it.id);
-  });
-  state.shoppingList = list.filter(it => !it.checked);
+function isShoppingHideDone() {
+  return Boolean(state && state.settings && state.settings.shoppingHideDone);
+}
+
+function toggleShoppingHideDone() {
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  state.settings.shoppingHideDone = !state.settings.shoppingHideDone;
   saveState();
   render();
-  showToast(`📦 ${docItems.length} Artikel ins Lager gebucht`);
+  if (document.getElementById('shoppingFullscreenOverlay')) {
+    openShoppingListModal();
+  }
 }
 
 function renderDashboardShoppingCard() {
   const list = ensureShoppingList();
   const openItems = list.filter(it => it && !it.checked);
   const doneItems = list.filter(it => it && it.checked);
-  const invOn = typeof invEnabled === 'function' && invEnabled();
+  const hideDone = isShoppingHideDone();
   const renderRow = (it) => {
     const qtyStr = formatShoppingQty(it);
-    const icon = getShoppingItemIcon(it.name);
     const done = !!it.checked;
+    const icon = getShoppingItemIcon(it.name, `w-4 h-4 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
     return `
       <div class="flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
         done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-emerald-500/35'
       }">
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" aria-label="${done ? 'Wieder öffnen' : 'Abhaken'}"
-          class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center text-xs font-bold transition ${
+          class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center transition ${
             done ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-emerald-400'
-          }">✓</button>
+          }">${uiIcon('check', 'w-3.5 h-3.5')}</button>
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" class="min-w-0 flex-1 flex items-center gap-2 text-left py-0.5">
-          <span class="text-base leading-none shrink-0">${icon}</span>
+          ${icon}
           <span class="text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
         </button>
         ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-emerald-400'} shrink-0">${qtyStr}</span>` : ''}
         <button type="button" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
-          class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center text-xs transition">✕</button>
+          class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition">${uiIcon('x', 'w-3.5 h-3.5')}</button>
       </div>`;
   };
   const shownOpen = openItems.slice(0, 6);
-  const shownDone = doneItems.slice(0, 4);
-  const hiddenCount = Math.max(0, (openItems.length - shownOpen.length) + (doneItems.length - shownDone.length));
+  const shownDone = hideDone ? [] : doneItems.slice(0, 4);
+  const hiddenCount = Math.max(0, (openItems.length - shownOpen.length) + (hideDone ? 0 : (doneItems.length - shownDone.length)));
 
   return `
     <section id="sec-dash-shopping" class="bg-card border border-border rounded-3xl p-4 space-y-3">
@@ -12419,15 +12332,23 @@ function renderDashboardShoppingCard() {
       ${list.length ? `
         <div class="space-y-1.5">
           ${shownOpen.map(renderRow).join('')}
+          ${doneItems.length > 0 ? `
+            <div class="flex items-center justify-between gap-2 ${shownOpen.length > 0 ? 'pt-1.5' : ''}">
+              <span class="text-[11px] font-medium text-zinc-500">${doneItems.length} erledigt${hideDone ? ' (ausgeblendet)' : ''}</span>
+              <button type="button" onclick="toggleShoppingHideDone()" aria-pressed="${hideDone ? 'true' : 'false'}"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
+                  hideDone
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
+                }">
+                ${uiIcon(hideDone ? 'eye' : 'eyeOff', 'w-3.5 h-3.5')}
+                <span>${hideDone ? 'Erledigte einblenden' : 'Erledigte ausblenden'}</span>
+              </button>
+            </div>
+          ` : ''}
           ${shownDone.map(renderRow).join('')}
           ${hiddenCount > 0 ? `<button type="button" onclick="openShoppingListModal()" class="w-full py-1.5 text-xs text-zinc-400 hover:text-white transition">+ ${hiddenCount} weitere Artikel anzeigen</button>` : ''}
         </div>
-        ${invOn && doneItems.length > 0 ? `
-          <button type="button" onclick="dashBookShoppingToInventory()"
-            class="w-full py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition">
-            📦 ${doneItems.length} erledigte Artikel ins Lager buchen
-          </button>
-        ` : ''}
       ` : `
         <p class="text-xs text-zinc-500 text-center py-1">Einkaufsliste ist leer – füge oben direkt Artikel hinzu.</p>
       `}
@@ -12517,6 +12438,7 @@ function openShoppingListModal() {
   const list = ensureShoppingList();
   const openItems = list.filter(it => !it.checked);
   const doneItems = list.filter(it => it.checked);
+  const hideDone = isShoppingHideDone();
   const recentItems = getRecentShoppingSuggestions(12);
   const selectedRecipeTotal = Object.values(shoppingRecipeCounts).reduce((s, n) => s + (Number(n) || 0), 0);
 
@@ -12542,17 +12464,17 @@ function openShoppingListModal() {
     <header class="shrink-0 bg-bg/95 backdrop-blur-md border-b border-border px-4 py-3">
       <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">🛒 Einkaufsliste</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('cart', 'w-4 h-4 text-emerald-400')}<span>Einkaufsliste</span></h3>
           <p class="text-[11px] text-zinc-400">${openItems.length} offen · ${doneItems.length} erledigt</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="toggleShoppingGroupByDepartment()" title="Nach Supermarkt-Abteilungen gruppieren"
-            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
+            class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition ${
               shoppingGroupByDepartment
                 ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-400'
             }">
-            🏪 Abteilungen
+            ${uiIcon('layers', 'w-3.5 h-3.5')}<span>Abteilungen</span>
           </button>
           <button type="button" onclick="toggleShoppingImportDrawer()"
             class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
@@ -12563,8 +12485,8 @@ function openShoppingListModal() {
             ${shoppingImportDrawerOpen ? '▲ Füllen' : '+ Plan / Rezepte'}
           </button>
           <button type="button" onclick="closeShoppingListModal()" title="Schließen" aria-label="Einkaufsliste schließen"
-            class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-semibold">
-            ✕
+            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
+            ${uiIcon('x', 'w-4 h-4')}
           </button>
         </div>
       </div>
@@ -12578,8 +12500,8 @@ function openShoppingListModal() {
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-white">Automatisch füllen</span>
               <button type="button" onclick="buildShoppingListFromPlan(7)"
-                class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold transition">
-                📅 Aus Wochenplan (7T)
+                class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan (7T)</span>
               </button>
             </div>
             ${(state.recipes || []).length > 0 ? `
@@ -12615,14 +12537,14 @@ function openShoppingListModal() {
           ${openItems.length > 0 ? (() => {
             const renderOpenTile = (it) => {
               const qtyStr = formatShoppingQty(it);
-              const icon = getShoppingItemIcon(it.name);
+              const icon = getShoppingItemIcon(it.name, 'w-5 h-5 text-zinc-300');
               return `
                 <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-emerald-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
                   <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
-                    class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 text-[11px] transition z-10">✕</button>
+                    class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
                   <button type="button" onclick="toggleShoppingItem('${it.id}')"
-                    class="w-full flex-1 flex flex-col items-center justify-center gap-1 pt-2 px-0.5 min-h-0">
-                    <span class="text-2xl leading-none">${icon}</span>
+                    class="w-full flex-1 flex flex-col items-center justify-center gap-1.5 pt-2 px-0.5 min-h-0">
+                    ${icon}
                     <span class="text-xs font-semibold text-white leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
                   </button>
                   <button type="button" onclick="openEditShoppingItemQtyPrompt('${it.id}')" title="Menge / Einheit anpassen"
@@ -12645,7 +12567,7 @@ function openShoppingListModal() {
                   return `
                     <div class="space-y-2" data-shop-dept="${dept.id}">
                       <div class="flex items-center justify-between px-0.5">
-                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">${dept.icon} ${dept.label}</span>
+                        <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400 inline-flex items-center gap-1.5">${uiIcon(dept.icon, 'w-3.5 h-3.5 text-zinc-400')}<span>${dept.label}</span></span>
                         <span class="text-[10px] text-zinc-500">${deptItems.length}</span>
                       </div>
                       <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
@@ -12660,43 +12582,56 @@ function openShoppingListModal() {
 
           ${doneItems.length > 0 ? `
             <div class="${openItems.length > 0 ? 'pt-3 mt-2 border-t border-border/70' : ''} space-y-2">
-              <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500 px-0.5">Erledigt (${doneItems.length})</div>
-              <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
-                ${doneItems.map(it => {
-                  const qtyStr = formatShoppingQty(it);
-                  const icon = getShoppingItemIcon(it.name);
-                  return `
-                    <div class="relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition select-none">
-                      <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 text-[10px] font-bold flex items-center justify-center">✓</span>
-                      <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
-                        class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-600 hover:text-rose-400 hover:bg-rose-500/15 text-[11px] transition z-10">✕</button>
-                      <button type="button" onclick="toggleShoppingItem('${it.id}')"
-                        class="w-full flex-1 flex flex-col items-center justify-center gap-1 pt-2 px-0.5 min-h-0">
-                        <span class="text-xl leading-none grayscale">${icon}</span>
-                        <span class="text-xs font-medium text-zinc-400 line-through leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
-                      </button>
-                      <span class="w-full mt-1 py-0.5 px-1.5 rounded-lg bg-zinc-900/60 text-[10px] text-zinc-500 truncate">
-                        ${qtyStr || '✓'}
-                      </span>
-                    </div>
-                  `;
-                }).join('')}
+              <div class="flex items-center justify-between gap-2 px-0.5">
+                <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-500">Erledigt (${doneItems.length})${hideDone ? ' · ausgeblendet' : ''}</span>
+                <button type="button" onclick="toggleShoppingHideDone()" aria-pressed="${hideDone ? 'true' : 'false'}"
+                  class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
+                    hideDone
+                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
+                  }">
+                  ${uiIcon(hideDone ? 'eye' : 'eyeOff', 'w-3.5 h-3.5')}
+                  <span>${hideDone ? 'Einblenden' : 'Ausblenden'}</span>
+                </button>
               </div>
+              ${!hideDone ? `
+                <div class="grid grid-cols-3 sm:grid-cols-4 gap-2.5">
+                  ${doneItems.map(it => {
+                    const qtyStr = formatShoppingQty(it);
+                    const icon = getShoppingItemIcon(it.name, 'w-5 h-5 text-zinc-500');
+                    return `
+                      <div class="relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition select-none">
+                        <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 flex items-center justify-center">${uiIcon('check', 'w-3 h-3')}</span>
+                        <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
+                          class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-600 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
+                        <button type="button" onclick="toggleShoppingItem('${it.id}')"
+                          class="w-full flex-1 flex flex-col items-center justify-center gap-1.5 pt-2 px-0.5 min-h-0">
+                          ${icon}
+                          <span class="text-xs font-medium text-zinc-400 line-through leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
+                        </button>
+                        <span class="w-full mt-1 py-0.5 px-1.5 rounded-lg bg-zinc-900/60 text-[10px] text-zinc-500 truncate">
+                          ${qtyStr || '✓'}
+                        </span>
+                      </div>
+                    `;
+                  }).join('')}
+                </div>
+              ` : ''}
             </div>
           ` : ''}
         ` : `
           <div class="rounded-3xl bg-card border border-dashed border-zinc-700 p-8 text-center space-y-3 mt-6">
-            <div class="text-3xl">🛒</div>
+            <div class="flex justify-center">${uiIcon('cart', 'w-8 h-8 text-zinc-500')}</div>
             <p class="text-sm font-medium text-zinc-200">Deine Einkaufsliste ist noch leer</p>
             <p class="text-xs text-zinc-400">Füge unten einen Artikel hinzu oder fülle sie direkt aus deinem Wochenplan bzw. deinen Rezepten.</p>
             <div class="flex justify-center gap-2 pt-1">
               <button type="button" onclick="buildShoppingListFromPlan(7)"
-                class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
-                📅 Aus Wochenplan
+                class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+                ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan</span>
               </button>
               <button type="button" onclick="toggleShoppingImportDrawer()"
-                class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs transition">
-                📖 Rezepte wählen
+                class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+                ${uiIcon('book', 'w-3.5 h-3.5')}<span>Rezepte wählen</span>
               </button>
             </div>
           </div>
@@ -12714,13 +12649,13 @@ function openShoppingListModal() {
                 const unit = rc.unit === 'Stk.' ? 'Stk.' : 'g';
                 const amt = Math.max(1, Math.round(Number(rc.grams) || 1));
                 const qtyLabel = unit === 'Stk.' ? `${amt} Stk.` : `${amt}g`;
-                const icon = getShoppingItemIcon(rc.name);
+                const icon = getShoppingItemIcon(rc.name, 'w-5 h-5 text-zinc-400');
                 return `
                   <button type="button" onclick="readdRecentShoppingItem('${safeName}', ${amt}, '${unit}')"
                     class="relative aspect-square rounded-2xl bg-zinc-900/90 hover:bg-emerald-500/15 border border-border hover:border-emerald-500/45 p-2.5 flex flex-col items-center justify-between text-center transition">
                     <span class="absolute top-1.5 right-2 text-emerald-400 font-bold text-xs">+</span>
-                    <div class="flex-1 flex flex-col items-center justify-center gap-1 pt-1 min-h-0 w-full">
-                      <span class="text-xl leading-none">${icon}</span>
+                    <div class="flex-1 flex flex-col items-center justify-center gap-1.5 pt-1 min-h-0 w-full">
+                      ${icon}
                       <span class="text-xs font-medium text-zinc-200 leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(rc.name)}</span>
                     </div>
                     <span class="w-full mt-1 py-0.5 px-1.5 rounded-lg bg-zinc-950/80 border border-zinc-800 text-[10px] font-medium text-zinc-400 truncate">${qtyLabel}</span>
@@ -12747,23 +12682,19 @@ function openShoppingListModal() {
         </form>
         <div class="flex gap-2 flex-wrap">
           <button type="button" onclick="copyShoppingListToClipboard()"
-            class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
-            📋 Kopieren
+            class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('copy', 'w-3.5 h-3.5')}<span>Kopieren</span>
           </button>
           ${doneItems.length > 0 ? `
             <button type="button" onclick="clearCheckedShoppingItems()"
               class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition">
-              Erledigte (${doneItems.length})
+              Erledigte entfernen (${doneItems.length})
             </button>
           ` : ''}
           ${list.length > 0 ? `
             <button type="button" onclick="clearAllShoppingItems()"
               class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/35 text-zinc-400 hover:text-rose-300 font-semibold text-xs inline-flex items-center gap-1.5 transition">
-              <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 6h18"/>
-                <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-              </svg>
+              ${uiIcon('trash', 'w-3.5 h-3.5')}
               <span>Alle löschen</span>
             </button>
           ` : ''}
