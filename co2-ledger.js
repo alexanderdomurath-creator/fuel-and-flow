@@ -151,7 +151,8 @@ function co2OrderMatchesMonth(o, bookingDate) {
   const mm = ym.slice(5, 7);
   const mNum = Number(mm);
 
-  // 1. Explizite Datums-/Periodenfelder am Objekt
+  // 1. Explizite Datums-/Periodenfelder am Objekt (inkl. Stash period_year / period_month)
+  if (Number(o.period_year) === Number(yyyy) && Number(o.period_month) === mNum) return true;
   const pField = String(o.month || o.period || '').trim();
   if (pField && pField.slice(0, 7) === ym) return true;
   const start = String(o.valid_from || o.start_date || o.date_from || '').slice(0, 10);
