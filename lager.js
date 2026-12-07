@@ -883,6 +883,7 @@ function invRenderItemPage() {
   const low = (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
   const est = invIsEstimated(it);
   const key = invEsc(it.foodId);
+  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId) : null;
 
   // Verbrauch letzte 30 Tage & Reichweite
   const since = invDaysAgoStr(30);
@@ -976,7 +977,7 @@ function invRenderItemPage() {
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
+          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
         </div>
       </div>
       <div class="flex flex-wrap gap-2 text-xs">
@@ -1058,6 +1059,15 @@ function invRenderItemPage() {
             ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
+        ${typeof matEanOpen === 'function' ? `
+        <div class="flex items-center justify-between gap-2 pt-0.5">
+          <div class="min-w-0">
+            <div class="text-[10px] text-zinc-500">EAN / Barcode</div>
+            <div class="text-xs ${mat && mat.barcode ? 'text-white font-mono' : 'text-zinc-500'} truncate">${mat && mat.barcode ? invEsc(mat.barcode) : 'keine EAN hinterlegt'}</div>
+          </div>
+          <button type="button" onclick="invOpenItemEan('${key}')"
+            class="shrink-0 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${mat && mat.barcode ? 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200' : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/40 text-amber-300'}">${mat && mat.barcode ? '✎ Bearb.' : '+ EAN'}</button>
+        </div>` : ''}
         <div class="grid grid-cols-2 gap-2">
           ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
           <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
@@ -1065,6 +1075,13 @@ function invRenderItemPage() {
         </div>
         <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
     </div>`;
+}
+
+function invOpenItemEan(key) {
+  const it = (state.inventory || {})[key];
+  if (!it || typeof matForInvKey !== 'function' || typeof matEanOpen !== 'function') return;
+  const m = matForInvKey(key, it.name, it.unit === 'ml' ? 'ml' : 'g');
+  if (m) matEanOpen(m.id);
 }
 
 function invNutrChipsHtml() {
