@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Ember — Kalorien, Rezepte & Habits</title>
   <meta name="google" content="notranslate" />
-  <meta name="theme-color" content="#0B0C0E" />
+  <meta name="theme-color" content="#0C0A09" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,10 +20,10 @@
       theme: {
         extend: {
           colors: {
-            bg: '#0B0C0E',
-            card: '#141619',
-            cardHover: '#1B1E23',
-            border: 'rgba(255, 255, 255, 0.07)'
+            bg: '#0C0A09',
+            card: '#161311',
+            cardHover: '#1F1B18',
+            border: 'rgba(255, 244, 224, 0.08)'
           }
         }
       }
@@ -31,15 +31,15 @@
   </script>
   <style>
     body {
-      background-color: #0B0C0E;
+      background-color: #0C0A09;
       color: #f4f4f5;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
       font-variant-numeric: tabular-nums;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0B0C0E; }
-    ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: #0C0A09; }
+    ::-webkit-scrollbar-thumb { background: #2d251e; border-radius: 9999px; }
 
     /* Bright Mode (Warm Alabaster) */
     html.light body { background-color: #F6F4EF; color: #18181B; }
@@ -58,7 +58,7 @@
     html.light .bg-zinc-800, html.light .bg-zinc-800\/90, html.light .bg-zinc-800\/80, html.light .hover\:bg-zinc-800:hover { background-color: #E2DDD3 !important; }
     html.light .hover\:bg-zinc-700:hover { background-color: #D5CFC3 !important; }
     html.light .text-white, html.light .text-zinc-100 { color: #18181B !important; }
-    html.light .bg-rose-500.text-white, html.light .bg-violet-500.text-white, html.light .bg-emerald-500.text-white { color: #ffffff !important; }
+    html.light .bg-rose-500.text-white, html.light .bg-violet-500.text-white, html.light .bg-amber-500.text-white, html.light .bg-orange-500.text-white, html.light .bg-emerald-500.text-white { color: #ffffff !important; }
     html.light .text-zinc-200 { color: #27272A !important; }
     html.light .text-zinc-300 { color: #3F3F46 !important; }
     html.light .text-zinc-400 { color: #615E57 !important; }
@@ -66,6 +66,8 @@
     html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857 !important; }
     html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: #0369A1 !important; }
     html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: #B45309 !important; }
+    html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: #C2410C !important; }
+    html.light .text-yellow-200, html.light .text-yellow-300, html.light .text-yellow-400 { color: #A16207 !important; }
     html.light .text-violet-200, html.light .text-violet-300 { color: #6D28D9 !important; }
     html.light .text-rose-300, html.light .text-rose-400 { color: #BE123C !important; }
     html.light input, html.light select, html.light textarea { color: #18181B; }
@@ -106,13 +108,13 @@
     input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
     input[type="date"], input[type="time"], input[type="datetime-local"] { color-scheme: dark; }
     html.light input[type="date"], html.light input[type="time"], html.light input[type="datetime-local"] { color-scheme: light; }
-    input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: #10b981; }
+    input[type="checkbox"], input[type="radio"], input[type="range"] { accent-color: #f59e0b; }
     input::placeholder, textarea::placeholder { color: #71717a; }
     .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
   </style>
 </head>
-<body class="min-h-screen pb-24 selection:bg-emerald-500/30">
+<body class="min-h-screen pb-24 selection:bg-amber-500/30">
 
   <!-- Sticky Top Chrome: Header + SAP Fiori Anchor Bar -->
   <div id="app-top-chrome" class="sticky top-0 z-30">
@@ -146,7 +148,7 @@
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
           </svg>
-          <span id="reminderBellDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
+          <span id="reminderBellDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
         </button>
         <div class="relative">
           <button id="headerProfileBtn" onclick="toggleHeaderMenu(event)" aria-haspopup="true" aria-expanded="false" title="Profil &amp; Einstellungen" aria-label="Profil und Einstellungen öffnen" class="w-8 h-8 shrink-0 overflow-hidden flex items-center justify-center rounded-full bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
@@ -178,7 +180,7 @@
             </button>
             <button id="langToggleBtn" data-hmenu="lang" type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppLanguage()" title="Sprache wechseln / Cambiar idioma" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Sprache / Idioma</span>
-              <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-emerald-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
+              <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-amber-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
             </button>
             <div class="h-px bg-border my-1"></div>
             <div class="px-3 py-1.5 flex items-center justify-between text-[11px] text-zinc-500">
@@ -191,21 +193,21 @@
     </div>
   </header>
   <!-- Pausen-Fortschrittsbalken (läuft in jedem Tab, solange eine Pause aktiv ist) -->
-  <div id="restBar" class="hidden bg-emerald-950/95 backdrop-blur-md border-b border-emerald-500/40" role="timer" aria-live="off">
+  <div id="restBar" class="hidden bg-amber-950/95 backdrop-blur-md border-b border-amber-500/40" role="timer" aria-live="off">
     <div class="max-w-3xl mx-auto px-4 pt-2 pb-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-baseline gap-2 min-w-0">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-emerald-300">Pause</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Pause</span>
           <span id="restBarTime" class="text-2xl font-extrabold tabular-nums text-white leading-none">0:00</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-500/30 text-xs font-bold text-emerald-100 transition" aria-label="30 Sekunden weniger">−30s</button>
-          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-emerald-900/70 hover:bg-emerald-800 border border-emerald-500/30 text-xs font-bold text-emerald-100 transition" aria-label="30 Sekunden mehr">+30s</button>
-          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-emerald-500/30 text-xs font-bold text-emerald-100 transition" aria-label="Pause überspringen">Skip</button>
+          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden weniger">−30s</button>
+          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden mehr">+30s</button>
+          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="Pause überspringen">Skip</button>
         </div>
       </div>
-      <div class="mt-2 h-2.5 rounded-full bg-emerald-900/80 overflow-hidden">
-        <div id="restBarFill" class="h-full rounded-full bg-emerald-400" style="width:100%"></div>
+      <div class="mt-2 h-2.5 rounded-full bg-amber-900/80 overflow-hidden">
+        <div id="restBarFill" class="h-full rounded-full bg-amber-400" style="width:100%"></div>
       </div>
     </div>
   </div>
@@ -224,7 +226,7 @@
 
   <!-- Back-to-Top Button -->
   <button id="backToTopBtn" type="button" onclick="scrollToTop()" title="Nach oben" aria-label="Nach oben scrollen" aria-hidden="true" tabindex="-1"
-    class="fixed bottom-20 right-4 sm:right-6 z-40 w-11 h-11 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-emerald-400 shadow-lg flex items-center justify-center transition-all duration-200 opacity-0 translate-y-2 pointer-events-none">
+    class="fixed bottom-20 right-4 sm:right-6 z-40 w-11 h-11 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-amber-400 shadow-lg flex items-center justify-center transition-all duration-200 opacity-0 translate-y-2 pointer-events-none">
     <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
       <path d="m18 15-6-6-6 6"/>
     </svg>
@@ -237,36 +239,36 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="ui-select.js?v=20261202-152"></script>
-  <script src="app.js?v=20261207-327"></script>
-  <script src="sport.js?v=20261207-289"></script>
-  <script src="inventory.js?v=20261207-330"></script>
-  <script src="lager.js?v=20261207-330"></script>
-  <script src="nonfood.js?v=20261207-290"></script>
-  <script src="belege.js?v=20261207-327"></script>
-  <script src="materials.js?v=20261207-322"></script>
-  <script src="materials-sync.js?v=20261204-187"></script>
-  <script src="materials-report.js?v=20261207-326"></script>
-  <script src="materials-prices.js?v=20261206-257"></script>
-  <script src="materials-ean.js?v=20261207-272"></script>
-  <script src="materials-dupes.js?v=20261207-322"></script>
-  <script src="materials-check.js?v=20261204-190"></script>
-  <script src="materials-to-recipe.js?v=20261207-314"></script>
-  <script src="assets.js?v=20261207-284"></script>
-  <script src="finance-export.js?v=20261207-323"></script>
-  <script src="recipe-extras.js?v=20261202-152"></script>
-  <script src="recipe-costing.js?v=20261207-318"></script>
-  <script src="finance-link.js?v=20261207-329"></script>
-  <script src="co2-ledger.js?v=20261207-322"></script>
-  <script src="household.js?v=20261207-293"></script>
-  <script src="bio-qm.js?v=20261207-283"></script>
+  <script src="ui-select.js?v=20261207-331"></script>
+  <script src="app.js?v=20261207-331"></script>
+  <script src="sport.js?v=20261207-331"></script>
+  <script src="inventory.js?v=20261207-331"></script>
+  <script src="lager.js?v=20261207-331"></script>
+  <script src="nonfood.js?v=20261207-331"></script>
+  <script src="belege.js?v=20261207-331"></script>
+  <script src="materials.js?v=20261207-331"></script>
+  <script src="materials-sync.js?v=20261207-331"></script>
+  <script src="materials-report.js?v=20261207-331"></script>
+  <script src="materials-prices.js?v=20261207-331"></script>
+  <script src="materials-ean.js?v=20261207-331"></script>
+  <script src="materials-dupes.js?v=20261207-331"></script>
+  <script src="materials-check.js?v=20261207-331"></script>
+  <script src="materials-to-recipe.js?v=20261207-331"></script>
+  <script src="assets.js?v=20261207-331"></script>
+  <script src="finance-export.js?v=20261207-331"></script>
+  <script src="recipe-extras.js?v=20261207-331"></script>
+  <script src="recipe-costing.js?v=20261207-331"></script>
+  <script src="finance-link.js?v=20261207-331"></script>
+  <script src="co2-ledger.js?v=20261207-332"></script>
+  <script src="household.js?v=20261207-331"></script>
+  <script src="bio-qm.js?v=20261207-331"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div class="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-card border-t sm:border border-border p-4 sm:p-5 space-y-3.5 max-h-[94vh] overflow-y-auto shadow-2xl">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <div class="w-8 h-8 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-400 flex items-center justify-center">
+          <div class="w-8 h-8 rounded-xl bg-amber-500/15 border border-amber-500/35 text-amber-400 flex items-center justify-center">
             <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M3 7V5a2 2 0 0 1 2-2h2"/>
               <path d="M17 3h2a2 2 0 0 1 2 2v2"/>
@@ -301,12 +303,12 @@
 
         <!-- Großzügiges Erfassungsfeld mit 4 Eck-Markern & Scan-Linie -->
         <div class="pointer-events-none absolute inset-x-5 inset-y-8 rounded-2xl shadow-[0_0_0_9999px_rgba(0,0,0,0.42)]">
-          <span class="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-emerald-400 rounded-tl-xl"></span>
-          <span class="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-emerald-400 rounded-tr-xl"></span>
-          <span class="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-emerald-400 rounded-bl-xl"></span>
-          <span class="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-emerald-400 rounded-br-xl"></span>
+          <span class="absolute top-0 left-0 w-7 h-7 border-t-[3px] border-l-[3px] border-amber-400 rounded-tl-xl"></span>
+          <span class="absolute top-0 right-0 w-7 h-7 border-t-[3px] border-r-[3px] border-amber-400 rounded-tr-xl"></span>
+          <span class="absolute bottom-0 left-0 w-7 h-7 border-b-[3px] border-l-[3px] border-amber-400 rounded-bl-xl"></span>
+          <span class="absolute bottom-0 right-0 w-7 h-7 border-b-[3px] border-r-[3px] border-amber-400 rounded-br-xl"></span>
           <div class="absolute inset-x-3 top-3 bottom-3 overflow-hidden">
-            <div class="barcode-scan-line h-0.5 w-full bg-gradient-to-r from-transparent via-emerald-400 to-transparent shadow-[0_0_10px_rgba(52,211,153,0.9)]"></div>
+            <div class="barcode-scan-line h-0.5 w-full bg-gradient-to-r from-transparent via-amber-400 to-transparent shadow-[0_0_10px_rgba(251,191,36,0.9)]"></div>
           </div>
         </div>
 
@@ -318,7 +320,7 @@
       <!-- Manueller EAN-Fallback -->
       <form onsubmit="handleManualBarcodeSubmit(event)" class="flex gap-2">
         <input id="manualBarcodeInput" type="search" name="ff_ean_lookup" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" inputmode="numeric" placeholder="EAN-Code manuell eingeben…"
-               class="flex-1 bg-zinc-900 border border-border rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+               class="flex-1 bg-zinc-900 border border-border rounded-xl px-3.5 py-2.5 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
         <button type="submit" class="px-3.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
           Suchen
         </button>
@@ -339,7 +341,7 @@
             <button id="scanUnitBtnMl" type="button" onclick="setScannedUnit('ml')"
               class="px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400">ml / L</button>
             <button id="scanUnitBtnG" type="button" onclick="setScannedUnit('g')"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950">g</button>
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-amber-500 text-zinc-950">g</button>
           </div>
         </div>
 
@@ -350,12 +352,12 @@
         <div class="space-y-2">
           <div class="flex items-center justify-between">
             <label id="scannedAmountLabel" class="text-xs font-medium text-zinc-300 block">Menge in Gramm</label>
-            <span id="scannedAmountFormatted" class="text-xs font-semibold text-emerald-400"></span>
+            <span id="scannedAmountFormatted" class="text-xs font-semibold text-amber-400"></span>
           </div>
           <div class="flex items-center gap-2">
             <button id="scanStepDownBtn" type="button" onclick="stepScannedGrams(-1)"
               class="px-3.5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">−10</button>
-            <div class="flex-1 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-xl px-3.5 py-2.5">
+            <div class="flex-1 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 focus-within:border-amber-500 rounded-xl px-3.5 py-2.5">
               <input id="scannedGramsInput" type="number" inputmode="decimal" min="1" max="5000" value="100"
                 oninput="updateScannedPreview()"
                 onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmScannedPrimary();}"
@@ -365,23 +367,23 @@
             <button id="scanStepUpBtn" type="button" onclick="stepScannedGrams(1)"
               class="px-3.5 py-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">+10</button>
             <button type="button" onclick="confirmScannedPrimary()" title="Menge bestätigen" aria-label="Bestätigen"
-              class="px-4 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-bold shrink-0 transition">✓</button>
+              class="px-4 py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-sm font-bold shrink-0 transition">✓</button>
           </div>
-          <div id="scannedLiveMacros" class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 text-center text-xs font-semibold text-emerald-400"></div>
+          <div id="scannedLiveMacros" class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 text-center text-xs font-semibold text-amber-400"></div>
         </div>
 
         <!-- Übernehmen-Buttons -->
         <div class="flex gap-2 pt-1">
-          <button id="btnAddScannedToRecipe" onclick="confirmScannedFood('recipe')" class="hidden flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          <button id="btnAddScannedToRecipe" onclick="confirmScannedFood('recipe')" class="hidden flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
             ✓ Ins Rezept übernehmen
           </button>
-          <button id="btnAddScannedToSnack" onclick="confirmScannedFood('snack')" class="hidden flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          <button id="btnAddScannedToSnack" onclick="confirmScannedFood('snack')" class="hidden flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
             + Als Snack speichern
           </button>
-          <button id="btnAddScannedToDirect" onclick="confirmScannedFood('direct')" class="hidden flex-1 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+          <button id="btnAddScannedToDirect" onclick="confirmScannedFood('direct')" class="hidden flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
             Gegessen · loggen (Bon folgt)
           </button>
-          <button id="btnAddScannedToStock" onclick="confirmScannedFood('stock')" class="hidden flex-1 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+          <button id="btnAddScannedToStock" onclick="confirmScannedFood('stock')" class="hidden flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold text-xs transition">
             📦 Zum Lagerbestand
           </button>
           <button id="btnAddScannedToLog" onclick="confirmScannedFood('log')" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">
