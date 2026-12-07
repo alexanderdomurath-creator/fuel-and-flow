@@ -2713,6 +2713,7 @@ function getCurrentRouteHash() {
 function persistActiveViewState(historyMode = 'replace', historyStateObj = null) {
   const payload = {
     tab: currentTab || 'dashboard',
+    savedAtDate: getTodayStr(),
     selectedDate: (typeof state !== 'undefined' && state && /^\d{4}-\d{2}-\d{2}$/.test(state.selectedDate || '')) ? state.selectedDate : getTodayStr(),
     dashboardSection: (typeof dashboardSection === 'string' && ['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(dashboardSection)) ? dashboardSection : 'overview',
     foodSegment: (typeof foodSegment === 'string' && ['log', 'recipes', 'stock'].includes(foodSegment)) ? foodSegment : 'log',
@@ -2723,10 +2724,12 @@ function persistActiveViewState(historyMode = 'replace', historyStateObj = null)
     invRepView: (typeof invRepView !== 'undefined' && invRepView) ? invRepView : (typeof window !== 'undefined' && window.__pendingInvRepView ? window.__pendingInvRepView : null),
     sportMobilityTab: (typeof sportMobilityTab !== 'undefined' && sportMobilityTab) ? sportMobilityTab : (typeof window !== 'undefined' && window.__pendingSportMobilityTab ? window.__pendingSportMobilityTab : null)
   };
+  const json = JSON.stringify(payload);
   try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.setItem(VIEW_STATE_KEY, JSON.stringify(payload));
-    }
+    if (typeof localStorage !== 'undefined') localStorage.setItem(VIEW_STATE_KEY, json);
+  } catch (e) {}
+  try {
+    if (typeof sessionStorage !== 'undefined') sessionStorage.setItem(VIEW_STATE_KEY, json);
   } catch (e) {}
   if (typeof window !== 'undefined' && window.history) {
     const hash = getCurrentRouteHash();
@@ -2743,6 +2746,22 @@ function persistActiveViewState(historyMode = 'replace', historyStateObj = null)
   }
 }
 
+function readSavedViewState() {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(VIEW_STATE_KEY);
+      if (raw) return JSON.parse(raw);
+    }
+  } catch (e) {}
+  try {
+    if (typeof sessionStorage !== 'undefined') {
+      const raw = sessionStorage.getItem(VIEW_STATE_KEY);
+      if (raw) return JSON.parse(raw);
+    }
+  } catch (e) {}
+  return null;
+}
+
 function restoreActiveViewState() {
   let targetTab = null;
   let targetRecipeId = null;
@@ -2751,23 +2770,22 @@ function restoreActiveViewState() {
   let targetInvTab = null;
   let targetInvRepView = null;
   let targetSportMobilityTab = null;
-  try {
-    const sv = typeof sessionStorage !== 'undefined' ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null') : null;
-    if (sv && typeof sv === 'object') {
-      if (typeof sv.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sv.selectedDate) && typeof state !== 'undefined' && state) {
-        state.selectedDate = sv.selectedDate;
-      }
-      if (['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(sv.dashboardSection)) {
-        dashboardSection = sv.dashboardSection;
-      }
-      if (['log', 'recipes', 'stock'].includes(sv.foodSegment)) {
-        foodSegment = sv.foodSegment;
-      }
-      if (['stock', 'archive', 'waste', 'docs', 'stats', 'materials'].includes(sv.invTab)) targetInvTab = sv.invTab;
-      if (['use', 'stock', 'flow', 'recipes'].includes(sv.invRepView)) targetInvRepView = sv.invRepView;
-      if (['dashboard', 'places'].includes(sv.sportMobilityTab)) targetSportMobilityTab = sv.sportMobilityTab;
+  const sv = readSavedViewState();
+  if (sv && typeof sv === 'object') {
+    const sameDay = !sv.savedAtDate || sv.savedAtDate === getTodayStr();
+    if (sameDay && typeof sv.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sv.selectedDate) && typeof state !== 'undefined' && state) {
+      state.selectedDate = sv.selectedDate;
     }
-  } catch (e) {}
+    if (['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(sv.dashboardSection)) {
+      dashboardSection = sv.dashboardSection;
+    }
+    if (['log', 'recipes', 'stock'].includes(sv.foodSegment)) {
+      foodSegment = sv.foodSegment;
+    }
+    if (['stock', 'archive', 'waste', 'docs', 'stats', 'materials'].includes(sv.invTab)) targetInvTab = sv.invTab;
+    if (['use', 'stock', 'flow', 'recipes'].includes(sv.invRepView)) targetInvRepView = sv.invRepView;
+    if (['dashboard', 'places'].includes(sv.sportMobilityTab)) targetSportMobilityTab = sv.sportMobilityTab;
+  }
 
   const rawHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string')
     ? window.location.hash.trim()
@@ -2781,20 +2799,13 @@ function restoreActiveViewState() {
   } else if (rawHash.startsWith('#inventory/item/')) {
     targetTab = 'inventory';
     try { targetInvItem = decodeURIComponent(rawHash.slice('#inventory/item/'.length)); } catch (e) { targetInvItem = rawHash.slice('#inventory/item/'.length); }
-  } else if (['#dashboard', '#food', '#sport', '#habits', '#inventory'].includes(rawHash)) {
+  } else if (['#dashboard', '#food', '#sport', '#habits', '#inventory', '#more'].includes(rawHash)) {
     targetTab = rawHash.slice(1);
-  } else {
-    try {
-      const saved = typeof sessionStorage !== 'undefined'
-        ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null')
-        : null;
-      if (saved && typeof saved === 'object') {
-        if (['dashboard', 'food', 'sport', 'habits', 'inventory'].includes(saved.tab)) targetTab = saved.tab;
-        if (saved.recipeId) targetRecipeId = String(saved.recipeId);
-        if (saved.exerciseName) targetExerciseName = String(saved.exerciseName);
-        if (saved.invItemKey && saved.tab === 'inventory') targetInvItem = String(saved.invItemKey);
-      }
-    } catch (e) {}
+  } else if (sv && typeof sv === 'object') {
+    if (['dashboard', 'food', 'sport', 'habits', 'inventory', 'more'].includes(sv.tab)) targetTab = sv.tab;
+    if (sv.recipeId) targetRecipeId = String(sv.recipeId);
+    if (sv.exerciseName) targetExerciseName = String(sv.exerciseName);
+    if (sv.invItemKey && sv.tab === 'inventory') targetInvItem = String(sv.invItemKey);
   }
 
   // lager.js/sport.js werden erst nach app.js geladen: Unteransichten dort wiederherstellen
