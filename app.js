@@ -1961,6 +1961,11 @@ function mergeCloudStates(localSt, remoteSt) {
   // Warenwirtschaft: Einkäufe nach ID, Lagerartikel nach jüngstem lastUpdated, Aliase vereinigen
   merged.settings = { ...(secondary.settings || {}), ...(primary.settings || {}) };
   merged.settings.modules = { ...((secondary.settings || {}).modules || {}), ...((primary.settings || {}).modules || {}) };
+  const maxBackupTs = Math.max(
+    Number(secondary.settings?.lastJsonBackupAt) || 0,
+    Number(primary.settings?.lastJsonBackupAt) || 0
+  );
+  if (maxBackupTs > 0) merged.settings.lastJsonBackupAt = maxBackupTs;
   if (primary.settings?.modules?._onboarded === true || secondary.settings?.modules?._onboarded === true) {
     merged.settings.modules._onboarded = true;
   }
@@ -7305,6 +7310,9 @@ function render() {
   updateFioriAnchorBar();
   if (typeof updateReminderBellBadge === 'function') {
     updateReminderBellBadge();
+  }
+  if (typeof updateBackupReminderBadge === 'function') {
+    updateBackupReminderBadge();
   }
   updateBackToTopButton();
 }
@@ -16866,6 +16874,19 @@ function openBackupModal() {
             <div id="storageUsageLine" class="text-zinc-500"></div>
           </div>
           ${status.isDue ? '' : badgeHtml}
+          <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-950/80 border border-zinc-800/80 px-2.5 py-2">
+            <label for="backupReminderDaysSelect" class="text-[11px] text-zinc-300">Backup-Erinnerung (gelber Punkt)</label>
+            <select id="backupReminderDaysSelect" onchange="setBackupReminderDays(this.value)"
+              class="px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-[11px] text-white focus:border-amber-500 focus:outline-none">
+              ${[
+                { v: 14, l: 'Alle 14 Tage' },
+                { v: 30, l: 'Alle 30 Tage' },
+                { v: 60, l: 'Alle 60 Tage' },
+                { v: 90, l: 'Alle 90 Tage' },
+                { v: 0, l: 'Aus' }
+              ].map(o => `<option value="${o.v}" ${getBackupReminderDays() === o.v ? 'selected' : ''}>${o.l}</option>`).join('')}
+            </select>
+          </div>
           <button onclick="exportCsvExcel()" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">
             Als Excel-Tabelle exportieren (.csv)
           </button>
@@ -16951,12 +16972,16 @@ async function saveSyncSettings() {
 }
 
 function exportJsonBackup() {
+  const now = Date.now();
+  state.settings = state.settings || {};
+  state.settings.lastJsonBackupAt = now;
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = `fuel_and_flow_backup_${getTodayStr()}.json`;
   a.click();
-  localStorage.setItem('fuel_and_flow_last_backup', String(Date.now()));
+  try { localStorage.setItem(LAST_BACKUP_KEY, String(now)); } catch (e) {}
+  saveState();
   updateBackupReminderBadge();
 }
 
@@ -17896,19 +17921,44 @@ function confirmScannedFood(target) {
 }
 
 // === PERSISTENT STORAGE & BACKUP-ERINNERUNG ===
-const BACKUP_REMINDER_DAYS = 14;
+const BACKUP_REMINDER_DAYS = 30;
 const LAST_BACKUP_KEY = 'fuel_and_flow_last_backup';
 
+function getBackupReminderDays() {
+  const raw = state?.settings?.backupReminderDays;
+  if (raw === 0 || raw === '0') return 0;
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? Math.round(n) : BACKUP_REMINDER_DAYS;
+}
+
+function setBackupReminderDays(val) {
+  state.settings = state.settings || {};
+  const n = Number(val);
+  state.settings.backupReminderDays = n === 0 ? 0 : (Number.isFinite(n) && n > 0 ? Math.round(n) : BACKUP_REMINDER_DAYS);
+  saveState();
+  updateBackupReminderBadge();
+  if (document.getElementById('backupReminderDaysSelect')) openBackupModal();
+}
+
 function getBackupReminderStatus() {
-  const raw = localStorage.getItem(LAST_BACKUP_KEY);
-  if (!raw) {
+  const reminderDays = getBackupReminderDays();
+  if (reminderDays === 0) {
+    return {
+      isDue: false,
+      message: 'Backup-Erinnerung ist deaktiviert.'
+    };
+  }
+  const localTs = Number(localStorage.getItem(LAST_BACKUP_KEY) || 0) || 0;
+  const stateTs = Number(state?.settings?.lastJsonBackupAt || 0) || 0;
+  const lastTs = Math.max(localTs, stateTs);
+  if (!lastTs) {
     return {
       isDue: true,
       message: 'Noch kein JSON-Backup erstellt – sichere deine Daten regelmäßig.'
     };
   }
-  const daysAgo = Math.floor((Date.now() - Number(raw)) / (1000 * 60 * 60 * 24));
-  if (daysAgo >= BACKUP_REMINDER_DAYS) {
+  const daysAgo = Math.floor((Date.now() - lastTs) / (1000 * 60 * 60 * 24));
+  if (daysAgo >= reminderDays) {
     return {
       isDue: true,
       message: `Letztes Backup vor ${daysAgo} Tagen – Zeit für eine neue Sicherung.`
@@ -17917,7 +17967,7 @@ function getBackupReminderStatus() {
   const label = daysAgo === 0 ? 'heute' : daysAgo === 1 ? 'gestern' : `vor ${daysAgo} Tagen`;
   return {
     isDue: false,
-    message: `Letztes Backup: ${label} (alle ${BACKUP_REMINDER_DAYS} Tage empfohlen).`
+    message: `Letztes Backup: ${label} (alle ${reminderDays} Tage empfohlen).`
   };
 }
 
