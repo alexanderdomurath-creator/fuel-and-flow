@@ -640,9 +640,9 @@ function matForInvKey(key, name, unit) {
   const raw = state.materials.filter(x => x.materialType === 'RAW');
   const nameSlug = name ? matSlug(name) : '';
   let m = (nameSlug && raw.find(x => x.invKey === key && matSlug(x.name) === nameSlug))
+    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug))
     || raw.find(x => x.invKey === key)
     || raw.find(x => x.key === key)
-    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug))
     || raw.find(x => matSlug(x.name) === key);
   if (!m && name) m = resolveOrCreateMaterial({ name, unit, invKey: key });
   if (m && !m.invKey && key) { m.invKey = key; m.updatedAt = new Date().toISOString(); }

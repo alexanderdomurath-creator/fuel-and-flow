@@ -532,7 +532,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
   ].join('\n');
 
   try {
-    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, { temperature: 0, maxOutputTokens: 1024 });
+    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, { temperature: 0, maxOutputTokens: 1024, timeoutMs: 12000 });
     if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
     const seen = new Set();
     const aiMatches = [];

@@ -1600,7 +1600,8 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
     let timedOut = false;
     const onAbort = () => controller.abort();
     if (signal) signal.addEventListener('abort', onAbort);
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, INV_RECEIPT_TIMEOUT_MS);
+    const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : INV_RECEIPT_TIMEOUT_MS;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
     let res;
     try {
       res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
