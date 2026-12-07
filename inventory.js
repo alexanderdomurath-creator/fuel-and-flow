@@ -1481,6 +1481,7 @@ Regeln:
   - unit: "g" für feste Ware, "ml" für Flüssigkeiten (Lebensmittel), "l" für Kraftstoff auf Tankquittungen (Benzin, Super E5/E10, Diesel).
   - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100; bei Tankquittungen die getankten Liter als Zahl, z. B. 42.5 mit quantity 1). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
   - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
+  - accountTag: bei Pfand-Auslage (z. B. +0,25 €) und Leergut-/Pfand-Rückgabe (negativer Betrag) immer "DEPOSIT" setzen (consumptionType dann "NON_FOOD"). Sonst weglassen, falls nicht weiter spezifiziert.
   - estKcal, estProtein, estCarbs, estFat: nur bei DIRECT_FOOD geschätzte Nährwerte für die GESAMTE Position (kcal; Protein, Kohlenhydrate, Fett in g). Sonst weglassen.
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
@@ -1503,6 +1504,7 @@ Reglas:
   - unit: "g" para productos sólidos, "ml" para líquidos (alimentos), "l" para combustible en tickets de gasolinera (gasolina, diésel).
   - packSizeGrams: contenido de UNA unidad en g, ml o l (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100; en combustible, los litros repostados como número, p. ej. 42.5 con quantity 1). Si se desconoce, estima un valor típico; solo si es imposible, 0.
   - totalPrice: precio total de la línea en euros tras descuento (con "2 x 0,99" = 1,98). Las devoluciones de envases y los descuentos son negativos.
+  - accountTag: en envases retornables / fianza (+0,25 €) y devoluciones de envases (importe negativo) pon siempre "DEPOSIT" (con consumptionType "NON_FOOD"). En el resto, omitir salvo indicación.
   - estKcal, estProtein, estCarbs, estFat: solo en DIRECT_FOOD, valores nutricionales estimados de TODA la línea (kcal; proteína, hidratos de carbono y grasa en g). En los demás casos, omitir.
   - category: una de estas cadenas EXACTAS (en alemán, no las traduzcas): "Obst & Gemüse" (fruta y verdura), "Milchprodukte" (lácteos), "Fleisch & Fisch" (carne y pescado), "Backwaren" (panadería), "Getränke" (bebidas), "Tiefkühl" (congelados), "Vorrat" (despensa), "Süßes & Snacks" (dulces y snacks), "Sonstiges" (otros).
 No inventes líneas. Omite las líneas de totales, pago e IVA.`;
@@ -1787,6 +1789,7 @@ async function invDisputeReevaluate(i) {
       disputeOpen: false
     });
     if (typeof saSyncTag === 'function') saSyncTag(it);
+    if (value !== 'NON_FOOD' && it.accountTag === 'DEPOSIT' && !(typeof saEnabled === 'function' && saEnabled())) delete it.accountTag;
     if (typeof showToast === 'function') showToast('✓ Position neu ausgewertet');
   } catch (err) {
     if (typeof showToast === 'function') showToast('Neu-Auswertung fehlgeschlagen: ' + (err && err.message ? err.message : 'Fehler'));
@@ -1966,7 +1969,9 @@ function invRenderReview() {
           </div>
           <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
-        ${typeof saRenderTagChips === 'function' ? saRenderTagChips(i, it) : ''}
+        ${typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
+          ? saRenderTagChips(i, it)
+          : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (13xx)</button></div>`}
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
@@ -2083,6 +2088,21 @@ function invUpdateDraftSum() {
   el.innerHTML = `Lager: <b class="text-emerald-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
 }
 
+function invDraftToggleDeposit(i) {
+  const it = invDraft && invDraft.items[i];
+  if (!it) return;
+  if (it.accountTag === 'DEPOSIT') {
+    delete it.accountTag;
+  } else {
+    it.accountTag = 'DEPOSIT';
+    it.consumptionType = 'NON_FOOD';
+    it.logToDaily = false;
+    it.linkEntryId = '';
+    it.guestPct = 0;
+  }
+  invRenderReview();
+}
+
 function invDraftSet(i, field, value) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
@@ -2093,6 +2113,7 @@ function invDraftSet(i, field, value) {
     if (value !== 'DIRECT_FOOD') { it.linkEntryId = ''; it.linkAuto = undefined; it.guestPct = 0; }
     it.logToDaily = value === 'DIRECT_FOOD' ? (wasDirect ? !!it.logToDaily : true) : false;
     if (typeof saSyncTag === 'function') saSyncTag(it);
+    if (value !== 'NON_FOOD' && it.accountTag === 'DEPOSIT' && !(typeof saEnabled === 'function' && saEnabled())) delete it.accountTag;
     if (!it.activityTypeManual && typeof co2ClassifyItem === 'function') {
       delete it.activityType;
       it.activityType = co2ClassifyItem(it, invDraft.store);
