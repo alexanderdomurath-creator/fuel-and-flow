@@ -767,7 +767,7 @@ function renderInventoryTab() {
   else if (invTab === 'docs') body = invRenderDocs();
   else if (invTab === 'materials' && typeof matRenderDirectory === 'function') body = matRenderDirectory();
   else if (invTab === 'assets' && typeof saRenderAssetsTab === 'function') body = saRenderAssetsTab();
-  else body = (typeof hhRenderQuickBar === 'function' ? `<div class="mb-3">${hhRenderQuickBar()}</div>` : '') + invRenderStock();
+  else body = invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   const actionBtns = [

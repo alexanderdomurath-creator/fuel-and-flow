@@ -21,6 +21,7 @@ const INV_MATCH_THRESHOLD = 0.6;
 let invTab = 'stock'; // 'stock' | 'archive' | 'stats'
 let invStockFilter = '';
 let invStockLowOnly = false;
+let invStockNoPriceOnly = false;
 let invDraft = null;
 let invScanRunId = 0;
 let invLastReceiptImg = null;
@@ -2525,6 +2526,8 @@ function invRenderStock() {
         </div>
         <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
           class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
+        <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
+          class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
       </div>
       <div class="flex gap-2.5">
         ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
@@ -2553,12 +2556,21 @@ function invRenderDashboardTile() {
   return { value: invEur(k.stockValue), perDay: invEur(k.perDay), low };
 }
 
+function invItemHasNoPrice(it) {
+  if (!it) return true;
+  const g = Number(it.currentGrams) || 0;
+  const val = Number(it.totalValue) || 0;
+  const avg = Number(it.avgPricePer100g) || 0;
+  return g > 0 ? (!(val > 0) || !(avg > 0)) : !(avg > 0);
+}
+
 function invStockRowsHtml() {
   invEnsureState();
   const q = invNormalizeText(invStockFilter);
   const list = Object.values(state.inventory)
     .filter(it => !q || invNormalizeText(it.name).includes(q))
     .filter(it => !invStockLowOnly || ((Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
+    .filter(it => !invStockNoPriceOnly || invItemHasNoPrice(it))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
   if (!list.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {

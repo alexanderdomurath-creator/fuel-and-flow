@@ -894,6 +894,16 @@ let matDirQ = '';
 let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode | noprice
 
 function matHasPrice(m) {
+  if (!m) return false;
+  if (m.materialType !== 'RECIPE') {
+    const it = matInvItem(m);
+    if (it) {
+      return typeof invItemHasNoPrice === 'function'
+        ? !invItemHasNoPrice(it)
+        : (Number(it.avgPricePer100g) > 0 && (!(Number(it.currentGrams) > 0) || Number(it.totalValue) > 0));
+    }
+    return Number(m.movingAvgPrice) > 0;
+  }
   try { return matCalc(m.id).complete; } catch (e) { return false; }
 }
 
