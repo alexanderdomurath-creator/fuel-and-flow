@@ -101,12 +101,19 @@ function invSetMaster(key, field, value) {
   if (!it) return;
   if (field === 'trackDiscreteUnits') {
     if (value) it.trackDiscreteUnits = true; else delete it.trackDiscreteUnits;
+  } else if (field === 'itemType') {
+    if (value === 'CONSUMABLE') it.itemType = 'CONSUMABLE'; else delete it.itemType;
   } else if (field === 'servingLabel' || field === 'unitLabel') {
     const t = String(value || '').trim().slice(0, 30);
     if (t) it[field] = t; else delete it[field];
   } else {
     const n = Math.max(0, invNum(value, 0));
     if (n > 0) it[field] = n; else delete it[field];
+  }
+  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
+  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight')) {
+    if (it[field] !== undefined) mat[field] = it[field]; else delete mat[field];
+    mat.updatedAt = new Date().toISOString();
   }
   it.lastUpdated = new Date().toISOString();
   saveState();
@@ -696,10 +703,13 @@ function invQuickResultsHtml() {
         class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/35' : 'border-border'} px-3.5 py-2.5 text-left transition">
         <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-4 h-4')}</span>
         <span class="min-w-0 flex-1">
-          <span class="block text-sm font-semibold text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[11px] text-zinc-400 truncate">${invEsc(cat.label)}${avg100 > 0 ? ` · Ø ${invEur(avg100 * 10)}/${kgUnit}` : ''}</span>
+          <span class="block text-sm font-semibold text-white break-words leading-snug">${invEsc(it.name)}</span>
+          ${avg100 > 0 ? `<span class="block text-[11px] text-zinc-400">Ø ${invEur(avg100 * 10)}/${kgUnit}</span>` : ''}
         </span>
-        <span class="text-xs font-semibold ${stockCls} shrink-0">${stockTxt}</span>
+        <span class="shrink-0 flex flex-col items-end gap-0.5 text-right">
+          <span class="text-xs font-semibold ${stockCls}">${stockTxt}</span>
+          <span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-[10px] text-zinc-400">${invEsc(cat.label)}</span>
+        </span>
         <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
       </button>`;
   }).join('');
@@ -827,8 +837,12 @@ const INV_MOVE_LABELS = {
   direct: ['Direktverzehr', 'text-orange-300']
 };
 
-function invOpenItem(key) {
+let invItemBackStack = [];
+
+function invOpenItem(key, returnView = null) {
   if (!state.inventory || !state.inventory[key]) return;
+  if (returnView) invItemBackStack.push(returnView);
+  else if (typeof currentTab !== 'undefined' && currentTab !== 'inventory') invItemBackStack = [];
   invViewKey = key;
   invMovesShowAll = false;
   invNutrResults = [];
@@ -847,8 +861,17 @@ function invOpenItem(key) {
 
 function invCloseItem(fromPop = false) {
   const had = invItemHistPushed;
+  const ret = invItemBackStack.pop() || null;
   invViewKey = null;
   invItemHistPushed = false;
+  if (ret && ret.recipeId) {
+    if (typeof currentTab !== 'undefined') currentTab = ret.tab || 'food';
+    if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = ret.recipeId;
+    if (typeof recipeDetailReturnTab !== 'undefined') recipeDetailReturnTab = ret.recipeReturnTab || null;
+    if (typeof persistActiveViewState === 'function') persistActiveViewState('replace', { ffView: 'recipeDetail', recipeId: ret.recipeId });
+    render();
+    return;
+  }
   if (!fromPop && had) { try { window.history.back(); } catch (e) {} }
   if (typeof persistActiveViewState === 'function') persistActiveViewState(had ? 'none' : 'replace');
   render();
@@ -982,8 +1005,8 @@ function invRenderItemPage() {
   return `
     <div class="space-y-3.5">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="invCloseItem()" aria-label="Zurück zum Lager"
-          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← Lager</button>
+        <button type="button" onclick="invCloseItem()" aria-label="Zurück"
+          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">${invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].recipeId ? '← Rezept' : '← Lager'}</button>
         <div class="flex items-center gap-1.5 shrink-0">
           ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">↳ Als Rezept</button>` : ''}
           ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 shrink-0">⇄ Harmonisieren</button>` : ''}
@@ -1059,6 +1082,19 @@ function invRenderItemPage() {
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
           </label>
         </div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="text-[10px] text-zinc-500">Gebinde brutto (${u})
+            <input type="text" inputmode="decimal" value="${it.defaultPackSize || ''}" placeholder="z. B. 400" onchange="invSetMaster('${key}', 'defaultPackSize', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+          <label class="text-[10px] text-zinc-500">Abtropfgewicht netto (${u})
+            <input type="text" inputmode="decimal" value="${it.drainedWeight || ''}" placeholder="z. B. 255" onchange="invSetMaster('${key}', 'drainedWeight', this.value)"
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          </label>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-400">
+          <input type="checkbox" class="accent-emerald-500" ${it.itemType === 'CONSUMABLE' ? 'checked' : ''} onchange="invSetMaster('${key}', 'itemType', this.checked ? 'CONSUMABLE' : 'FOOD')"> Hilfsstoff / Verbrauchsmaterial im Rezept (0 kcal, wird beim Kochen abgebucht)
+        </label>
         <label class="flex items-center gap-2 text-[11px] text-zinc-400">
           <input type="checkbox" class="accent-emerald-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)"> Stückzahl mitführen (z. B. Flaschen, Dosen)
         </label>

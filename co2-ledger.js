@@ -518,6 +518,10 @@ function co2Section(ex) {
         class="flex-1 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold disabled:opacity-40">
         ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
       </button>
+      <button type="button" onclick="co2OpenTimelineModal()"
+        class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0" title="Google Timeline JSON importieren">
+        📍 Timeline
+      </button>
       <button type="button" onclick="co2OpenJournalModal()"
         class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0">
         📒 Journal
@@ -914,4 +918,156 @@ function co2RenderJournal(keepSearchFocus = false) {
       }
     }
   }
+}
+
+// =====================================================================
+// Google Timeline JSON Import & Deduplizierung (UBA-Faktoren g CO2e/Pkm)
+// =====================================================================
+const CO2_TIMELINE_MODES = {
+  IN_PASSENGER_VEHICLE: { label: 'PKW',                 actId: 'car_trip',        kgPerKm: 0.162 },
+  FLYING:               { label: 'Flug',                actId: 'flight',          kgPerKm: 0.214 },
+  IN_TRAIN:             { label: 'Bahn / Fernverkehr',  actId: 'train_long',      kgPerKm: 0.046 },
+  IN_BUS:               { label: 'ÖPNV (Bus)',          actId: 'public_transit',  kgPerKm: 0.080 },
+  IN_SUBWAY:            { label: 'ÖPNV (U-Bahn)',       actId: 'public_transit',  kgPerKm: 0.080 },
+  IN_TRAM:              { label: 'ÖPNV (Tram)',         actId: 'public_transit',  kgPerKm: 0.080 },
+  IN_FERRY:             { label: 'Fähre',               actId: 'public_transit',  kgPerKm: 0.080 },
+  CYCLING:              { label: 'Fahrrad',             actId: 'active_mobility', kgPerKm: 0 },
+  WALKING:              { label: 'Zu Fuß',              actId: 'active_mobility', kgPerKm: 0 },
+  RUNNING:              { label: 'Laufen',              actId: 'active_mobility', kgPerKm: 0 }
+};
+
+function co2ParseGoogleTimeline(json, purchases = [], remoteRows = []) {
+  const segs = Array.isArray(json && json.semanticSegments) ? json.semanticSegments : [];
+  const fuelDates = new Set();
+  (purchases || []).forEach(p => {
+    if (!p || !p.date) return;
+    const hasFuel = (p.items || []).some(it => {
+      const act = it.co2Activity || co2ClassifyItem(it, p.store || '');
+      return act === 'car_petrol' || act === 'car_diesel';
+    });
+    if (hasFuel) fuelDates.add(String(p.date).slice(0, 10));
+  });
+  const remoteMobilityDates = new Set();
+  (remoteRows || []).forEach(r => {
+    if (!r || !r.booking_date) return;
+    const act = String(r.activity_type || '');
+    if (act.includes('car') || act.includes('flight') || act.includes('train') || act.includes('transit') || r.cost_object_id) {
+      if (act !== 'food_beef' && act !== 'food_dairy' && act !== 'food_veg' && act !== 'food_drinks') {
+        remoteMobilityDates.add(String(r.booking_date).slice(0, 10));
+      }
+    }
+  });
+
+  const segments = [];
+  const summary = { count: 0, totalKm: 0, openCount: 0, openKm: 0, openCo2Kg: 0, coveredCount: 0, coveredCo2Kg: 0, zeroKm: 0 };
+  const r2 = n => Math.round(n * 100) / 100;
+  const r3 = n => Math.round(n * 1000) / 1000;
+
+  segs.forEach((seg, idx) => {
+    const act = seg && seg.activity;
+    if (!act || !act.topCandidate) return;
+    const modeKey = String(act.topCandidate.type || '').toUpperCase();
+    const mode = CO2_TIMELINE_MODES[modeKey];
+    if (!mode) return;
+    const meters = Number(act.distanceMeters) || 0;
+    if (meters <= 0) return;
+    const km = r2(meters / 1000);
+    const dateStr = String(seg.startTime || '').slice(0, 10);
+    const co2Kg = r3(km * mode.kgPerKm);
+    let dedupStatus = 'open';
+    let dedupReason = '';
+    if (mode.kgPerKm === 0) {
+      dedupStatus = 'zero';
+      dedupReason = 'Klimaneutral (0 g CO₂e)';
+    } else if (dateStr && modeKey === 'IN_PASSENGER_VEHICLE' && fuelDates.has(dateStr)) {
+      dedupStatus = 'covered';
+      dedupReason = `Tankbeleg am ${dateStr}`;
+    } else if (dateStr && remoteMobilityDates.has(dateStr)) {
+      dedupStatus = 'covered';
+      dedupReason = `Stash-Mobilitätsbeleg am ${dateStr}`;
+    }
+    const id = `${dateStr || 'nd'}_${modeKey}_${Math.round(meters)}_${idx}`;
+    segments.push({ id, date: dateStr, startTime: seg.startTime || '', modeKey, label: mode.label, actId: mode.actId, km, co2Kg, dedupStatus, dedupReason });
+    summary.count++;
+    summary.totalKm = r2(summary.totalKm + km);
+    if (dedupStatus === 'zero') {
+      summary.zeroKm = r2(summary.zeroKm + km);
+    } else if (dedupStatus === 'covered') {
+      summary.coveredCount++;
+      summary.coveredCo2Kg = r3(summary.coveredCo2Kg + co2Kg);
+    } else {
+      summary.openCount++;
+      summary.openKm = r2(summary.openKm + km);
+      summary.openCo2Kg = r3(summary.openCo2Kg + co2Kg);
+    }
+  });
+  return { segments, summary };
+}
+
+let co2TimelineParsed = null;
+
+function co2OpenTimelineModal() {
+  const saved = Array.isArray(co2Cfg().timelineTrips) ? co2Cfg().timelineTrips : [];
+  const p = co2TimelineParsed;
+  const previewHtml = p ? `
+    <div class="rounded-xl bg-zinc-900 border border-border p-2.5 space-y-1.5 text-xs">
+      <div class="flex justify-between"><span class="text-zinc-400">Erkannte Segmente:</span><b class="text-white">${p.summary.count} (${p.summary.totalKm} km)</b></div>
+      <div class="flex justify-between"><span class="text-emerald-300">Ungebuchte Fahrten (CO₂-wirksam):</span><b class="text-emerald-300">${p.summary.openCount} · ${co2FmtKg(p.summary.openCo2Kg)}</b></div>
+      <div class="flex justify-between"><span class="text-sky-300">Durch Beleg abgedeckt (verrechnet):</span><b class="text-sky-300">${p.summary.coveredCount} · ${co2FmtKg(p.summary.coveredCo2Kg)}</b></div>
+      <div class="flex justify-between"><span class="text-zinc-400">Rad / Zu Fuß (0 g):</span><span class="text-zinc-300">${p.summary.zeroKm} km</span></div>
+      ${p.summary.openCount > 0 ? `<button type="button" onclick="co2CommitTimelineImport()" class="w-full mt-1 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">${p.summary.openCount} offene Fahrten übernehmen</button>` : ''}
+    </div>` : '';
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">📍 Google Timeline Import</h3>
+          <p class="text-[11px] text-zinc-400">Importiert <code>Timeline.json</code> (semanticSegments) mit UBA-Emissionsfaktoren und automatischem Belegabgleich.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <label class="flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-xs font-semibold text-zinc-200 cursor-pointer transition">
+        📂 Timeline.json auswählen
+        <input type="file" accept=".json,application/json" class="hidden" onchange="co2HandleTimelineFile(event)" />
+      </label>
+      ${previewHtml}
+      <div class="text-[11px] text-zinc-400">Bereits gespeicherte Timeline-Fahrten: <b class="text-white">${saved.length}</b></div>
+    </div>
+  `);
+}
+
+function co2HandleTimelineFile(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    try {
+      const json = JSON.parse(String(reader.result || '{}'));
+      co2TimelineParsed = co2ParseGoogleTimeline(json, state.purchases || [], co2State.remoteRows || []);
+      co2OpenTimelineModal();
+    } catch (e) {
+      showToast('Timeline-JSON konnte nicht gelesen werden.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function co2CommitTimelineImport() {
+  if (!co2TimelineParsed) return;
+  const cfg = co2Cfg();
+  if (!Array.isArray(cfg.timelineTrips)) cfg.timelineTrips = [];
+  const existing = new Set(cfg.timelineTrips.map(t => `${t.startTime}|${t.modeKey}|${t.km}`));
+  let added = 0;
+  co2TimelineParsed.segments.filter(s => s.dedupStatus === 'open').forEach(s => {
+    const sig = `${s.startTime}|${s.modeKey}|${s.km}`;
+    if (existing.has(sig)) return;
+    existing.add(sig);
+    cfg.timelineTrips.push(s);
+    added++;
+  });
+  co2TimelineParsed = null;
+  saveState();
+  closeModal();
+  showToast(`✓ ${added} Timeline-Fahrt(en) übernommen`);
 }

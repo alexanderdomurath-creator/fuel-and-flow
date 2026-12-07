@@ -210,17 +210,49 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     if (!res.ok) return (res.errors || [])[0] || 'Umbuchung des Bestands fehlgeschlagen – nichts geändert.';
     moved = grams;
   }
-  if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen; sonst bleibt er mit Verlauf (ohne Bestand) liegen
+  if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen
   const keepInvKey = keep.invKey || (ki && ki.foodId) || '';
-  if (di && keepInvKey && di.foodId !== keepInvKey && state.receiptAliases) {
-    Object.keys(state.receiptAliases).forEach(ak => {
-      if (state.receiptAliases[ak] && state.receiptAliases[ak].foodId === di.foodId) {
-        state.receiptAliases[ak].foodId = keepInvKey;
+  if (di && keepInvKey && di.foodId !== keepInvKey) {
+    if (state.receiptAliases) {
+      Object.keys(state.receiptAliases).forEach(ak => {
+        if (state.receiptAliases[ak] && state.receiptAliases[ak].foodId === di.foodId) {
+          state.receiptAliases[ak].foodId = keepInvKey;
+        }
+      });
+      const dropAliasKey = typeof invNormalizeText === 'function' ? invNormalizeText(drop.name) : '';
+      if (dropAliasKey && !state.receiptAliases[dropAliasKey]) {
+        state.receiptAliases[dropAliasKey] = { foodId: keepInvKey, packSizeGrams: 0, consType: 'STOCK' };
       }
+    }
+    // BUG-01: Alle historischen Bewegungsdaten (Belege, Moves, Verderb, Bons, Daily-Log-Verbräuche) auf keepInvKey umhängen
+    (state.materialDocuments || []).forEach(d => {
+      if (!d || d.referenceId === 'merge_' + dropId) return;
+      (d.items || []).forEach(l => {
+        if (l && l.foodId === di.foodId) {
+          l.foodId = keepInvKey;
+          l.foodName = keep.name;
+        }
+      });
     });
-    const dropAliasKey = typeof invNormalizeText === 'function' ? invNormalizeText(drop.name) : '';
-    if (dropAliasKey && !state.receiptAliases[dropAliasKey]) {
-      state.receiptAliases[dropAliasKey] = { foodId: keepInvKey, packSizeGrams: 0, consType: 'STOCK' };
+    (state.invMoves || []).forEach(m => { if (m && m.key === di.foodId) m.key = keepInvKey; });
+    (state.invWaste || []).forEach(w => { if (w && w.key === di.foodId) w.key = keepInvKey; });
+    (state.purchases || []).forEach(p => {
+      (p && p.items || []).forEach(it => {
+        if (!it) return;
+        if (it.invKey === di.foodId) it.invKey = keepInvKey;
+        if (it.directKey === di.foodId) it.directKey = keepInvKey;
+      });
+    });
+    Object.keys(state.logs || {}).forEach(dk => {
+      const entries = (state.logs[dk] && state.logs[dk].entries) || [];
+      entries.forEach(e => {
+        (Array.isArray(e && e.inv) ? e.inv : []).forEach(b => {
+          if (b && b.k === di.foodId) b.k = keepInvKey;
+        });
+      });
+    });
+    if (state.inventory && !(Number(di.currentGrams) > 0)) {
+      delete state.inventory[di.foodId];
     }
   }
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
@@ -236,6 +268,17 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
   state.bomItems.forEach(b => {
     if (b.componentMaterialId === dropId) b.componentMaterialId = keepId;
     if (b.parentMaterialId === dropId) b.parentMaterialId = keepId;
+  });
+  const dropSlug = matSlug(drop.name);
+  (state.recipes || []).forEach(rec => {
+    (rec && rec.items || []).forEach(it => {
+      if (!it) return;
+      if (it.materialId === dropId || (di && it.foodId === di.foodId) || (!it.materialId && matSlug(it.name) === dropSlug)) {
+        it.materialId = keepId;
+        it.name = keep.name;
+        if (it.foodId && keepInvKey) it.foodId = keepInvKey;
+      }
+    });
   });
   [state.logs, state.materialDocuments, state.purchases, state.recipes].forEach(root => mdRepoint(root, dropId, keepId));
   // Einkaufsliste aktualisieren: Verweise auf den alten Namen umbenennen bzw. zusammenfassen

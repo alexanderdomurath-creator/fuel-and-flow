@@ -4103,8 +4103,21 @@ function formatRecipeQty(val, unit) {
   return String(Math.max(1, Math.round(n)));
 }
 
+function isConsumableRecipeItem(it) {
+  if (!it) return false;
+  if (it.itemType === 'CONSUMABLE') return true;
+  if (it.materialId && typeof matById === 'function') {
+    const m = matById(it.materialId);
+    if (m && m.itemType === 'CONSUMABLE') return true;
+  }
+  const key = typeof recipeIngredientInvKey === 'function' ? recipeIngredientInvKey(it.name) : null;
+  if (key && state.inventory && state.inventory[key] && state.inventory[key].itemType === 'CONSUMABLE') return true;
+  return false;
+}
+
 function calcRecipeTotals(recipe, selectedOptions = null) {
   return resolveRecipeItems(recipe, selectedOptions).reduce((acc, it) => {
+    if (isConsumableRecipeItem(it)) return acc;
     const effG = recipeItemEffectiveGrams(it);
     const factor = effG / 100;
     acc.grams += effG;
@@ -9224,6 +9237,7 @@ function renderRecipeDetailPage(rec) {
         </div>
 
         ${typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : ''}
+        ${typeof invRecipeDocsCardHtml === 'function' ? invRecipeDocsCardHtml(rec) : ''}
 
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale})"
@@ -9311,13 +9325,13 @@ function renderRecipeDetailPage(rec) {
       <!-- Section 3: Zutaten -->
       <section id="rec-sec-ingredients" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-white">Zutaten (${resolvedItems.length})</h3>
+          <h3 class="text-sm font-semibold text-white">Zutaten (${resolvedItems.filter(it => !isConsumableRecipeItem(it)).length})</h3>
           <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">
             Mengen anpassen
           </button>
         </div>
         <div class="space-y-1.5">
-          ${resolvedItems.map(it => {
+          ${resolvedItems.filter(it => !isConsumableRecipeItem(it)).map(it => {
             const itUnit = recipeItemUnit(it);
             const isMass = itUnit === 'g' || itUnit === 'ml';
             const baseQty = Math.max(0, Number(it.grams) || 0);
@@ -9326,6 +9340,8 @@ function renderRecipeDetailPage(rec) {
             const kcal = Math.round((Number(it.kcal100) || 0) * effG / 100);
             const p = Math.round((Number(it.p100) || 0) * effG / 100 * 10) / 10;
             const invKey = recipeIngredientInvKey(it.name);
+            const invObj = invKey && state.inventory ? state.inventory[invKey] : null;
+            const drainedHint = invObj && Number(invObj.drainedWeight) > 0 ? ` · 1 Gebinde = ${invObj.drainedWeight} ${invObj.unit || 'g'} Abtropf` : '';
             const missingUs = !isMass && recipeItemUnitSize(it) <= 0;
             return `
               <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/90 transition' : ''}">
@@ -9334,7 +9350,7 @@ function renderRecipeDetailPage(rec) {
                     <span class="truncate">${escapeHtmlAttr(it.name)}</span>
                     ${it._slotName ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">${escapeHtmlAttr(it._slotName)}</span>` : ''}
                   </div>
-                  <div class="text-[10px] text-zinc-400">${missingUs ? '<span class="text-amber-300">Stückgewicht fehlt</span>' : `${kcal} kcal · P ${p}g`}${scale !== 1 ? ` · Basis ${formatRecipeQty(baseQty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}` : ''}</div>
+                  <div class="text-[10px] text-zinc-400">${missingUs ? '<span class="text-amber-300">Stückgewicht fehlt</span>' : `${kcal} kcal · P ${p}g`}${scale !== 1 ? ` · Basis ${formatRecipeQty(baseQty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}` : ''}${drainedHint}</div>
                 </div>
                 <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
                 ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
@@ -9342,6 +9358,29 @@ function renderRecipeDetailPage(rec) {
             `;
           }).join('')}
         </div>
+        ${(() => {
+          const consumables = resolvedItems.filter(it => isConsumableRecipeItem(it));
+          if (!consumables.length) return '';
+          return `
+            <div class="pt-2 border-t border-zinc-800 space-y-1.5">
+              <div class="text-[11px] font-semibold text-zinc-400">Hilfsstoffe / Verbrauchsmaterial (${consumables.length})</div>
+              ${consumables.map(it => {
+                const itUnit = recipeItemUnit(it);
+                const isMass = itUnit === 'g' || itUnit === 'ml';
+                const qty = Math.max(0, Number(it.grams) || 0) * scale;
+                const invKey = recipeIngredientInvKey(it.name);
+                return `
+                  <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/80 transition' : ''}">
+                    <div class="min-w-0 flex-1 flex items-center gap-1.5">
+                      <span class="truncate text-zinc-200">${escapeHtmlAttr(it.name)}</span>
+                      <span class="px-1.5 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] text-teal-300 shrink-0">Hilfsstoff</span>
+                    </div>
+                    <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-teal-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
+                    ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
+                  </div>`;
+              }).join('')}
+            </div>`;
+        })()}
       </section>
 
       <!-- Section 4: Zubereitung -->
@@ -9382,9 +9421,10 @@ function recipeIngredientInvKey(name) {
 
 function openRecipeIngredientItem(key) {
   if (!key || !state.inventory || !state.inventory[key] || typeof invOpenItem !== 'function') return;
+  const ret = viewingRecipeId ? { tab: currentTab || 'food', recipeId: viewingRecipeId, recipeReturnTab: recipeDetailReturnTab || null } : null;
   if (typeof closeModal === 'function') closeModal();
   if (currentTab !== 'inventory') switchTab('inventory');
-  invOpenItem(key);
+  invOpenItem(key, ret);
 }
 
 // ---------- KI-REZEPT-ASSISTENT (SPRACHSTEUERUNG & ZUTATENERWEITERUNG) ----------
@@ -23408,7 +23448,7 @@ function syncStaticShellLanguage() {
   }
   document.querySelectorAll('.js-lang-code').forEach(el => { el.textContent = appLang.toUpperCase(); });
   if (document.querySelectorAll) {
-    document.querySelectorAll('header, nav, #barcodeModal, #fabVoiceBtn, #syncWarnBanner').forEach(el => {
+    document.querySelectorAll('header, nav, #barcodeModal, #syncWarnBanner').forEach(el => {
       if (el) applyI18nToSubtree(el, true);
     });
   } else {

@@ -77,16 +77,28 @@ function invEsc(s) {
   return escapeHtmlAttr(s);
 }
 
-const INV_DISCRETE_UNITS = ['Stk', 'WL', 'Tabs', 'Gänge'];
+const INV_DISCRETE_UNITS = ['Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'];
 
 function invNormUnit(u) {
   const s = String(u || '').trim().toLowerCase();
   if (s === 'ml' || s === 'l' || s === 'liter') return 'ml';
+  if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet') return 'Blatt';
   if (s === 'wl') return 'WL';
   if (s === 'tabs' || s === 'tab') return 'Tabs';
   if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
   if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'stück' || s === 'stueck') return 'Stk';
   return 'g';
+}
+
+// Effektive Gebindemenge bei Wareneingang: Abtropfgewicht (drainedWeight) überschreibt Brutto-Gebindegröße
+function invEffectivePackGrams(invItem, rawPackGrams) {
+  const raw = Math.max(0, Number(rawPackGrams) || 0);
+  if (!invItem || !(Number(invItem.drainedWeight) > 0)) return raw;
+  const defPack = Number(invItem.defaultPackSize) || 0;
+  if (defPack <= 0 || Math.abs(raw - defPack) <= Math.max(5, defPack * 0.05)) {
+    return Number(invItem.drainedWeight);
+  }
+  return raw;
 }
 
 function invIsDiscreteUnit(u) {
@@ -2292,11 +2304,12 @@ function invSaveDraft(force = false) {
     if (asFood && grams > 0) {
       const key = it.invKey || invSlug(it.name);
       const prev = state.inventory[key];
+      const stockGrams = prev ? (Number(it.quantity) || 0) * invEffectivePackGrams(prev, Number(it.packSizeGrams) || 0) : grams;
       if (prev && prev.currentGrams > 0 && Number(it.totalPrice) > 0 && invIsEstimated(prev, purchasedKeys)) {
-        invRevalue(prev, (Number(it.totalPrice) / grams) * 100, `Bon ${d.store} ${d.date}`);
+        invRevalue(prev, (Number(it.totalPrice) / stockGrams) * 100, `Bon ${d.store} ${d.date}`);
         revalued++;
       }
-      docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: grams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
+      docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: stockGrams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
       purchasedKeys.add(key);
       docCats[key] = it.category;
       if (it.accountTag) docTags[key] = it.accountTag;
@@ -2535,8 +2548,10 @@ function invRenderStock() {
       <div class="flex items-center gap-2.5">
         <div class="relative flex-1 min-w-0">
           <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
-          <input type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen" oninput="invStockFilter = this.value; invRefreshStockList()"
-            class="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
+          <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
+            class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
+          <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="Suche leeren"
+            class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
         <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
           class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
@@ -2685,8 +2700,12 @@ function invRenderArchive() {
   return `
     <div class="space-y-2">
       <div class="flex gap-2">
-        <input type="text" value="${invEsc(invArchiveQ)}" placeholder="Markt oder Artikel suchen …" oninput="invArchiveQ = this.value; invArchiveRefresh()"
-          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <div class="relative flex-1 min-w-0">
+          <input id="invArchiveSearchInput" type="text" value="${invEsc(invArchiveQ)}" placeholder="Markt oder Artikel suchen …" oninput="invArchiveQ = this.value; document.getElementById('invArchiveClearBtn')?.classList.toggle('hidden', !this.value.trim()); invArchiveRefresh()"
+            class="w-full pl-3 pr-8 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          <button id="invArchiveClearBtn" type="button" onclick="invArchiveQ=''; const i=document.getElementById('invArchiveSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invArchiveRefresh()" aria-label="Suche leeren"
+            class="${String(invArchiveQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
+        </div>
         <select onchange="invArchiveMonth = this.value; invArchiveRefresh()" class="px-2 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white">
           <option value="">Alle Monate</option>
           ${months.map(m => `<option value="${m}" ${m === invArchiveMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
@@ -2708,14 +2727,21 @@ function invArchiveRowsHtml() {
   if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${base.length ? 'Keine Einkäufe für diesen Filter.' : 'Noch keine Einkäufe archiviert.'}</p>`;
   return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
     const [y, m, d] = String(p.date).split('-');
-    const rows = (p.items || []).map(it => `
-      <div class="flex items-start justify-between gap-2 py-1 border-t border-zinc-800 text-[11px] ${it.isFood || it.consumptionType === 'DIRECT_FOOD' ? 'text-zinc-200' : 'text-zinc-500'}">
+    const rows = (p.items || []).map(it => {
+      const targetKey = (it.invKey && state.inventory[it.invKey]) ? it.invKey
+        : (it.directKey && state.inventory[it.directKey]) ? it.directKey
+        : (it.materialId && typeof matById === 'function' && (matById(it.materialId) || {}).invKey && state.inventory[matById(it.materialId).invKey]) ? matById(it.materialId).invKey : '';
+      const cls = `w-full text-left flex items-start justify-between gap-2 py-1.5 px-1.5 -mx-1.5 rounded-lg border-t border-zinc-800 text-[11px] ${it.isFood || it.consumptionType === 'DIRECT_FOOD' ? 'text-zinc-200' : 'text-zinc-500'} ${targetKey ? 'hover:bg-zinc-800/70 transition cursor-pointer' : ''}`;
+      const inner = `
         <div class="min-w-0">
-          <div class="truncate">${invEsc(it.name || it.rawName)}</div>
+          <div class="truncate">${invEsc(it.name || it.rawName)}${targetKey ? ' <span class="text-sky-400">↗</span>' : ''}</div>
           <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ' · <span class="text-orange-300">Direktverzehr</span>' : it.isFood ? '' : ' · kein Lebensmittel'}${it.accountTag && typeof SA_TAGS !== 'undefined' && SA_TAGS[it.accountTag] ? ' · <span class="text-sky-300">' + SA_TAGS[it.accountTag].label + '</span>' : ''}</div>
         </div>
-        <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>
-      </div>`).join('');
+        <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>`;
+      return targetKey
+        ? `<button type="button" onclick="if (typeof closeModal === 'function') closeModal(); if (typeof switchTab === 'function' && currentTab !== 'inventory') switchTab('inventory'); invOpenItem('${invEsc(targetKey)}')" class="${cls}">${inner}</button>`
+        : `<div class="${cls}">${inner}</div>`;
+    }).join('');
     return `
       <details class="rounded-2xl bg-zinc-900/90 border ${p.id === invArchiveOpenId ? 'border-sky-400/60' : 'border-border'} p-2.5" ${p.id === invArchiveOpenId ? 'open' : ''}>
         <summary class="cursor-pointer flex items-center justify-between gap-2 list-none">
@@ -2799,9 +2825,13 @@ let invSsResults = [];
 let invSsTimer = null;
 let invSsAbort = null;
 
+let invLastBookedDoc = null;
+
 function invOpenStockAddForm(prefill) {
   if (!invEnabled()) return;
   const pf = prefill || {};
+  const lastDoc = invLastBookedDoc;
+  invLastBookedDoc = null;
   invSsEan = String(pf.ean || '');
   invSsNutrSrc = pf.kcal100 ? String(pf.nutrSrc || 'Suchtreffer') : '';
   invSsNutrAuto = false;
@@ -2817,6 +2847,25 @@ function invOpenStockAddForm(prefill) {
           <p class="text-[11px] text-zinc-400">Bestehende Vorräte erfassen. Zählt nicht als Einkauf, nur als Lagerzugang.</p>
         </div>
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${lastDoc ? `
+      <div class="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span class="text-emerald-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)})</span>
+        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-[11px] hover:bg-emerald-400 transition">Beleg ↗</button>
+      </div>` : ''}
+      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-2.5 space-y-1.5 ${pf.nonFood ? 'hidden' : ''}" id="invSsNutrTopScan">
+        <div class="text-[11px] font-semibold text-emerald-300">Nährwerttabelle scannen (Gemini Vision)</div>
+        <div class="grid grid-cols-2 gap-1.5">
+          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
+            ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
+            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsScanNutrition(event)">
+          </label>
+          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
+            ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
+            <input type="file" accept="image/*" class="hidden" onchange="invSsScanNutrition(event)">
+          </label>
+        </div>
+        <div id="invSsNutrStatus" class="text-[10px] text-zinc-400"></div>
       </div>
       <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5">
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Unbekannter Inhalt (z. B. Glas ohne Etikett)? KI-Vorschlag per Foto</summary>
@@ -2857,7 +2906,7 @@ function invOpenStockAddForm(prefill) {
         <label class="text-[10px] text-zinc-500">Einheit
           <select id="invSsUnit" onchange="invSsPreview()"
             class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
-            ${['g', 'kg', 'ml', 'l', 'Stk', 'WL', 'Tabs', 'Gänge'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
+            ${['g', 'kg', 'ml', 'l', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
           </select>
         </label>
         <label class="text-[10px] text-zinc-500">Wert (€, optional)
@@ -2871,17 +2920,6 @@ function invOpenStockAddForm(prefill) {
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <details id="invSsNutrBox" class="rounded-2xl bg-zinc-900/60 border border-border p-2.5 ${pf.nonFood ? 'hidden' : ''}" ${pf.kcal100 ? 'open' : ''}>
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
-        <div class="mt-2 grid grid-cols-2 gap-1.5">
-          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
-            ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
-            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsScanNutrition(event)">
-          </label>
-          <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
-            ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
-            <input type="file" accept="image/*" class="hidden" onchange="invSsScanNutrition(event)">
-          </label>
-        </div>
-        <div id="invSsNutrStatus" class="mt-1.5 text-[10px] text-zinc-500"></div>
         <div class="mt-2 grid grid-cols-4 gap-1.5">
           ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', 'Protein', pf.p100], ['invSsC', 'KH', pf.c100], ['invSsF', 'Fett', pf.f100]].map(([id, lb, v]) => `
           <label class="text-[10px] text-zinc-500">${lb}
@@ -3455,6 +3493,7 @@ function invSsStepUnits(dir) {
 
 function invSsNonFoodChanged() {
   const nf = document.getElementById('invSsNonFoodChk')?.checked === true;
+  document.getElementById('invSsNutrTopScan')?.classList.toggle('hidden', nf);
   document.getElementById('invSsNutrBox')?.classList.toggle('hidden', nf);
   if (nf) { const box = document.getElementById('invSsResults'); if (box) box.innerHTML = ''; }
 }
@@ -3548,10 +3587,11 @@ function invSsSave() {
       if (mat && nonFood && !mat.nonFood) { mat.nonFood = true; mat.updatedAt = new Date().toISOString(); }
     } catch (e) {}
   }
+  invLastBookedDoc = res.doc && res.doc.docId ? { docId: res.doc.docId, name: it.name, grams: r.grams, unit: it.unit } : null;
   saveState();
   render();
   if (!nonFood && !it.nutr) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
-  showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht`);
+  showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht${res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : ''}`);
   invOpenStockAddForm();
 }
 

@@ -518,9 +518,10 @@ function matCalc(id, trail = []) {
     const conv = matConvertQty(b.quantity, bUnit, c.baseUnit, us);
     const r = matCalc(c.id, trail.concat(id));
     const costFactor = conv !== null ? conv / (c.yieldQuantity || 1) : 0;
-    const macroFactor = c.materialType === 'RECIPE'
+    const isConsumable = c.itemType === 'CONSUMABLE' || (invItem && invItem.itemType === 'CONSUMABLE');
+    const macroFactor = isConsumable ? 0 : (c.materialType === 'RECIPE'
       ? costFactor
-      : (!matIsDiscrete(bUnit) ? (Number(b.quantity) || 0) / 100 : (us > 0 ? ((Number(b.quantity) || 0) * us) / 100 : 0));
+      : (!matIsDiscrete(bUnit) ? (Number(b.quantity) || 0) / 100 : (us > 0 ? ((Number(b.quantity) || 0) * us) / 100 : 0)));
     Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * macroFactor; });
     sum.cost += r.cost * costFactor;
     (r.estimated || []).forEach(n => { if (!sum.estimated.includes(n)) sum.estimated.push(n); });
