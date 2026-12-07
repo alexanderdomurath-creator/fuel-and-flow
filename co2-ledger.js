@@ -135,6 +135,72 @@ function co2CostObjectLabel(o) {
   return code || name || String(o.id || '');
 }
 
+const CO2_MONTH_NAMES_DE = [
+  ['januar', 'jan'], ['februar', 'feb'], ['märz', 'maerz', 'mär', 'mrz'], ['april', 'apr'],
+  ['mai'], ['juni', 'jun'], ['juli', 'jul'], ['august', 'aug'],
+  ['september', 'sept', 'sep'], ['oktober', 'okt'], ['november', 'nov'], ['dezember', 'dez']
+];
+
+function co2OrderMatchesMonth(o, bookingDate) {
+  if (!o || !co2IsInternalOrder(o)) return false;
+  const d = String(bookingDate || '').slice(0, 10);
+  if (!/^\d{4}-\d{2}/.test(d)) return false;
+  const ym = d.slice(0, 7);
+  const yyyy = ym.slice(0, 4);
+  const yy = yyyy.slice(2, 4);
+  const mm = ym.slice(5, 7);
+  const mNum = Number(mm);
+
+  // 1. Explizite Datums-/Periodenfelder am Objekt
+  const pField = String(o.month || o.period || '').trim();
+  if (pField && pField.slice(0, 7) === ym) return true;
+  const start = String(o.valid_from || o.start_date || o.date_from || '').slice(0, 10);
+  const end = String(o.valid_to || o.end_date || o.date_to || '').slice(0, 10);
+  if (start || end) {
+    const sYm = start ? start.slice(0, 7) : '0000-00';
+    const eYm = end ? end.slice(0, 7) : '9999-99';
+    return ym >= sYm && ym <= eYm;
+  }
+
+  // 2. Monat/Jahr aus Code oder Bezeichnung erkennen (z. B. IA_2026_12_..., 12/2026, Dezember 2026)
+  const txt = `${o.code || ''} ${o.id || ''} ${o.name || ''}`.toLowerCase();
+  if (new RegExp(`(?:^|[^0-9])(${yyyy}[-_./]?${mm}|${mm}[-_./]${yyyy}|${mm}[-_./]${yy})(?:$|[^0-9])`).test(txt)) {
+    return true;
+  }
+  const yearMatch = txt.match(/\b(20\d{2})\b/);
+  if (yearMatch && yearMatch[1] !== yyyy) return false;
+  const words = CO2_MONTH_NAMES_DE[mNum - 1] || [];
+  return words.some(w => new RegExp(`(^|[^a-zäöüß])${w}([^a-zäöüß]|$)`, 'i').test(txt));
+}
+
+function co2MatchingOrders(bookingDate) {
+  const list = (co2State.costObjects || []).filter(o => o && o.is_active !== false);
+  return list.filter(o => co2OrderMatchesMonth(o, bookingDate));
+}
+
+function co2CostObjectOptionsHtml(selectedId, bookingDate = '') {
+  const activeObjs = (co2State.costObjects || []).filter(o => o && o.is_active !== false);
+  const matchedIa = bookingDate ? activeObjs.filter(o => co2OrderMatchesMonth(o, bookingDate)) : [];
+  const matchedIds = new Set(matchedIa.map(o => String(o.id)));
+  const costCenters = activeObjs.filter(o => !co2IsInternalOrder(o));
+  const otherIa = activeObjs.filter(o => co2IsInternalOrder(o) && !matchedIds.has(String(o.id)));
+
+  const renderOpt = o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(selectedId) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}</option>`;
+  const parts = [];
+  if (matchedIa.length) {
+    const ym = String(bookingDate).slice(0, 7);
+    const ymLbl = ym.length === 7 ? `${ym.slice(5)}/${ym.slice(0, 4)}` : ym;
+    parts.push(`<optgroup label="★ Passende Innenaufträge (${invEsc(ymLbl)})">${matchedIa.map(renderOpt).join('')}</optgroup>`);
+  }
+  if (costCenters.length) {
+    parts.push(`<optgroup label="Kostenstellen">${costCenters.map(renderOpt).join('')}</optgroup>`);
+  }
+  if (otherIa.length) {
+    parts.push(`<optgroup label="${matchedIa.length ? 'Weitere Innenaufträge' : 'Innenaufträge'}">${otherIa.map(renderOpt).join('')}</optgroup>`);
+  }
+  return parts.join('');
+}
+
 // Standard-Kostenträger: getrennt nach Bereich (Ernährung vs. Tank/Mobilität)
 function co2DefaultCostObject(isFuel = false) {
   const list = (co2State.costObjects || []).filter(o => o && o.is_active !== false);
@@ -550,7 +616,7 @@ function co2Section(ex) {
   const curFuelObj = co2DefaultCostObject(true);
   const curFuelId = co2Cfg().fuelCostObjectId ? String(co2Cfg().fuelCostObjectId) : (curFuelObj ? String(curFuelObj.id) : '');
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60';
-  const optHtml = selId => activeObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(selId) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}${co2IsInternalOrder(o) ? ' (IA)' : ''}</option>`).join('');
+  const optHtml = (selId, bDate = '') => co2CostObjectOptionsHtml(selId, bDate);
 
   let metaHtml = '';
   if (co2State.loadFailed) {
@@ -651,7 +717,7 @@ function co2RenderSplitModal(keepFocus = false) {
   const curObj = co2DefaultCostObject(false);
   const curId = curObj ? String(curObj.id) : '';
   const curFuelObj = co2DefaultCostObject(true);
-  const optHtml = selId => activeObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(selId) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}${co2IsInternalOrder(o) ? ' (IA)' : ''}</option>`).join('');
+  const optHtml = (selId, bDate = '') => co2CostObjectOptionsHtml(selId, bDate);
   const totalKg = invRound(pending.reduce((s, p) => s + (co2JournalPreviewPurchase(p).totalKg || 0), 0), 2);
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60';
 
@@ -700,19 +766,30 @@ function co2RenderSplitModal(keepFocus = false) {
             const hasMultiAct = prev.lines.length > 1;
             const actExpanded = co2State.splitActOpenId === p.id;
             const hasActOverrides = p.co2CostObjects && Object.keys(p.co2CostObjects).length > 0;
+            const bDate = String(p.date || '').slice(0, 10);
+            const matchedOrders = co2MatchingOrders(bDate);
+            const ymLbl = bDate.length >= 7 ? `${bDate.slice(5, 7)}/${bDate.slice(0, 4)}` : '';
+            const suggestHtml = matchedOrders.length ? `<div class="flex flex-wrap items-center gap-1 text-[10px]">
+              <span class="text-amber-300/90">Vorschlag${ymLbl ? ` (${invEsc(ymLbl)})` : ''}:</span>
+              ${matchedOrders.map(o => {
+                const isSel = String(p.co2CostObjectId || '') === String(o.id);
+                return `<button type="button" onclick="co2SetPurchaseCostObject('${invEsc(p.id)}', '${invEsc(o.id)}', 'split')" class="px-2 py-0.5 rounded-lg border transition ${isSel ? 'bg-amber-500/25 border-amber-400 text-amber-200 font-semibold' : 'bg-zinc-950 border-amber-500/35 text-amber-300 hover:bg-amber-500/15'}">★ ${invEsc(co2CostObjectLabel(o))}</button>`;
+              }).join('')}
+            </div>` : '';
             return `<div class="rounded-2xl bg-zinc-900/80 border border-border p-3 space-y-2 text-xs">
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <span class="font-semibold text-white">${invEsc(p.store || (prev.hasFuel ? 'Tankstelle' : 'Kassenbon'))}</span>
-                  <span class="text-[11px] text-zinc-400 ml-1.5">${invEsc(String(p.date || '').slice(0, 10))}</span>
+                  <span class="text-[11px] text-zinc-400 ml-1.5">${invEsc(bDate)}</span>
                 </div>
                 <span class="font-bold text-amber-300 shrink-0">${co2FmtKg(prev.totalKg)}</span>
               </div>
               ${actChips ? `<div class="flex flex-wrap gap-1 text-[10px] text-zinc-400">${actChips}</div>` : ''}
+              ${suggestHtml}
               <div class="flex items-center gap-2">
                 <select onchange="co2SetPurchaseCostObject('${invEsc(p.id)}', this.value, 'split')" class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60">
                   <option value="" ${!p.co2CostObjectId ? 'selected' : ''}>Standard (${invEsc(defLbl)})</option>
-                  ${optHtml(p.co2CostObjectId || '')}
+                  ${optHtml(p.co2CostObjectId || '', bDate)}
                 </select>
                 ${hasMultiAct ? `<button type="button" onclick="co2State.splitActOpenId = (co2State.splitActOpenId === '${invEsc(p.id)}' ? '' : '${invEsc(p.id)}'); co2RenderSplitModal()" class="px-2.5 py-1.5 rounded-xl border ${hasActOverrides || actExpanded ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-border text-zinc-300 hover:text-white'} text-[11px] font-semibold shrink-0" title="Innerhalb des Belegs nach Aktivität aufteilen">Split</button>` : ''}
                 <button type="button" onclick="co2SyncSingle('${invEsc(p.id)}', 'split')" ${busy || co2State.busy ? 'disabled' : ''} class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[11px] font-semibold shrink-0 disabled:opacity-40" title="Nur diesen Beleg senden">${busy ? '…' : '↑ Senden'}</button>
@@ -727,7 +804,7 @@ function co2RenderSplitModal(keepFocus = false) {
                     <span class="text-zinc-300 truncate">${invEsc(act ? act.label : l.actId)} (${co2FmtKg(l.co2e)})</span>
                     <select onchange="co2SetPurchaseActCostObject('${invEsc(p.id)}', '${invEsc(l.actId)}', this.value, 'split')" class="w-48 bg-zinc-950 border border-border rounded-xl px-2 py-1 text-[11px] text-white">
                       <option value="" ${!actVal ? 'selected' : ''}>Wie Beleg (${invEsc(purDefLbl)})</option>
-                      ${optHtml(actVal)}
+                      ${optHtml(actVal, bDate)}
                     </select>
                   </div>`;
                 }).join('')}
@@ -1136,7 +1213,7 @@ function co2RenderJournal(keepSearchFocus = false) {
           const kstSelect = e.kind === 'purchase' && !e.synced && activeObjs.length
             ? `<select onchange="co2SetPurchaseCostObject('${invEsc(e.id)}', this.value, 'journal')" class="max-w-[170px] bg-zinc-950 border border-border rounded-lg px-2 py-0.5 text-[10px] text-white focus:outline-none focus:border-amber-400/60">
                 <option value="" ${!e.co2CostObjectId ? 'selected' : ''}>Standard (${invEsc(defLbl)})</option>
-                ${activeObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(e.co2CostObjectId) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}${co2IsInternalOrder(o) ? ' (IA)' : ''}</option>`).join('')}
+                ${co2CostObjectOptionsHtml(e.co2CostObjectId || '', e.date)}
               </select>`
             : '';
           const actionHtml = e.kind === 'purchase'
