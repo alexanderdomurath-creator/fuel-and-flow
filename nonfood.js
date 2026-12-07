@@ -81,7 +81,7 @@ function nfIsNonFoodDoc(d) {
 // ---------- Artikelseite ----------
 function nfItemCardHtml(it, card) {
   const key = invEsc(it.foodId);
-  const u = it.unit === 'ml' ? 'ml' : 'g';
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   const chk = `<label class="flex items-start gap-2 text-[11px] text-zinc-300">
       <input type="checkbox" ${it.nonFood ? 'checked' : ''} onchange="nfSetNonFood('${key}', this.checked)" class="accent-emerald-500 mt-0.5">
       <span>Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting</span></label>`;
@@ -92,8 +92,17 @@ function nfItemCardHtml(it, card) {
   const amount = Number(hu.amount) || 0;
   const uses = cur && amount > 0 ? Math.floor((Number(it.currentGrams) || 0) / amount) : null;
   const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500';
+  const unitOpts = ['g', 'ml', 'Stk', 'WL', 'Tabs', 'Gänge'];
   return card('Non-Food & Auto-Verbrauch', `
     ${chk}
+    <div class="grid grid-cols-2 gap-1.5">
+      <label class="text-[10px] text-zinc-500">Basiseinheit
+        <select onchange="nfSetUnit('${key}', this.value)" class="${inp}">
+          ${unitOpts.map(x => `<option value="${x}" ${x === u ? 'selected' : ''}>${x}</option>`).join('')}
+        </select></label>
+      <label class="text-[10px] text-zinc-500">Bestandskonto (14xx, optional)
+        <input type="text" value="${invEsc(it.inventoryAccount || '')}" placeholder="z. B. 1410" maxlength="10" onchange="nfSetInventoryAccount('${key}', this.value)" class="${inp}"></label>
+    </div>
     <div class="grid grid-cols-2 gap-1.5">
       <label class="text-[10px] text-zinc-500">Habit (Auslöser)
         <select onchange="nfSetHabitUse('${key}', 'habitId', this.value)" class="${inp}">
@@ -123,6 +132,33 @@ function nfSetNonFood(key, on) {
   it.lastUpdated = now;
   const m = (state.materials || []).find(x => x && x.invKey === key);
   if (m) { if (on) m.nonFood = true; else delete m.nonFood; m.updatedAt = now; }
+  saveState();
+  render();
+}
+
+function nfSetUnit(key, unit) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(unit) : unit;
+  it.unit = u;
+  it.lastUpdated = new Date().toISOString();
+  const m = (state.materials || []).find(x => x && x.invKey === key);
+  if (m) { m.baseUnit = u; m.updatedAt = it.lastUpdated; }
+  saveState();
+  render();
+}
+
+function nfSetInventoryAccount(key, acc) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const clean = String(acc || '').trim();
+  if (clean === '1400' || clean === '4300' || clean === '1300') {
+    if (typeof showToast === 'function') showToast(`Sammelkonto ${clean} darf nicht direkt bebucht werden – bitte Unterkonto (z. B. 1410) wählen.`);
+    render();
+    return;
+  }
+  if (clean) it.inventoryAccount = clean; else delete it.inventoryAccount;
+  it.lastUpdated = new Date().toISOString();
   saveState();
   render();
 }

@@ -240,7 +240,7 @@ function matCreate(fields) {
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
     materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
-    baseUnit: ['g', 'ml', 'PIECE', 'PORTION'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
+    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
     yieldQuantity: Number(fields.yieldQuantity) > 0 ? Number(fields.yieldQuantity) : 100,
     macrosPerYield: fields.macrosPerYield || { kcal: 0, protein: 0, carbs: 0, fat: 0 },
     movingAvgPrice: Number(fields.movingAvgPrice) || 0,
@@ -281,7 +281,7 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
     const key = matSlug(createName);
     m = matCreate({
       id: matUuid('material:' + key), key, name: createName, materialType: 'RAW',
-      baseUnit: unit === 'ml' ? 'ml' : 'g', yieldQuantity: 100,
+      baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'), yieldQuantity: 100,
       macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
     });
     return m;
@@ -437,8 +437,14 @@ async function matMigrateIfNeeded() {
 // =====================================================================
 
 
-function matUnitLabel(u) { return u === 'ml' ? 'ml' : (u === 'PORTION' ? 'Portion' : (u === 'PIECE' ? 'Stk.' : 'g')); }
-function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : u; } // g und ml gelten als gleichwertig (wie im Rest der App)
+function matUnitLabel(u) {
+  if (u === 'ml') return 'ml';
+  if (u === 'PORTION') return 'Portion';
+  if (u === 'PIECE' || u === 'Stk') return 'Stk.';
+  if (u === 'WL' || u === 'Tabs' || u === 'Gänge') return u;
+  return 'g';
+}
+function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : (u === 'Stk' ? 'PIECE' : u); } // g und ml gelten als gleichwertig (wie im Rest der App)
 
 function matBomOf(parentId) {
   matEnsureState();

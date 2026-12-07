@@ -76,8 +76,28 @@ function invEsc(s) {
   return escapeHtmlAttr(s);
 }
 
+const INV_DISCRETE_UNITS = ['Stk', 'WL', 'Tabs', 'Gänge'];
+
+function invNormUnit(u) {
+  const s = String(u || '').trim().toLowerCase();
+  if (s === 'ml' || s === 'l' || s === 'liter') return 'ml';
+  if (s === 'wl') return 'WL';
+  if (s === 'tabs' || s === 'tab') return 'Tabs';
+  if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
+  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'stück' || s === 'stueck') return 'Stk';
+  return 'g';
+}
+
+function invIsDiscreteUnit(u) {
+  return INV_DISCRETE_UNITS.includes(invNormUnit(u));
+}
+
 function invFmtGrams(g, unit) {
-  const u = unit === 'ml' ? 'ml' : 'g';
+  const u = invNormUnit(unit);
+  if (invIsDiscreteUnit(u)) {
+    const n = invRound(Number(g) || 0, 1);
+    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${u}`;
+  }
   const n = Math.round(Number(g) || 0);
   if (Math.abs(n) >= 1000) return `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u === 'ml' ? 'l' : 'kg'}`;
   return `${n} ${u}`;
@@ -192,7 +212,7 @@ function invGetOrCreateItem(key, name, unit) {
     state.inventory[key] = {
       foodId: key,
       name: String(name || key).trim(),
-      unit: unit === 'ml' ? 'ml' : 'g',
+      unit: invNormUnit(unit),
       currentGrams: 0,
       avgPricePer100g: 0,
       totalValue: 0,
@@ -2762,7 +2782,7 @@ function invOpenStockAddForm(prefill) {
   invSsAiCands = [];
   invSsPackGrams = Number(pf.packGrams) || 0;
   invSsPriceAuto = false;
-  const unit = pf.unit === 'ml' ? 'ml' : 'g';
+  const unit = invNormUnit(pf.unit);
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -2811,7 +2831,7 @@ function invOpenStockAddForm(prefill) {
         <label class="text-[10px] text-zinc-500">Einheit
           <select id="invSsUnit" onchange="invSsPreview()"
             class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
-            ${['g', 'kg', 'ml', 'l'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
+            ${['g', 'kg', 'ml', 'l', 'Stk', 'WL', 'Tabs', 'Gänge'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
           </select>
         </label>
         <label class="text-[10px] text-zinc-500">Wert (€, optional)
@@ -3016,7 +3036,7 @@ async function invOpenBackfill() {
   openModal('<div class="py-8 text-center text-xs text-zinc-400">Preise werden ermittelt …</div>');
   const rows = items.map(it => {
     const own = invOwnPricePer100(it.name);
-    return { key: it.foodId, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g', grams: Number(it.currentGrams) || 0, per100: own ? own.per100 : 0, src: own ? own.src : '' };
+    return { key: it.foodId, name: it.name, unit: invNormUnit(it.unit), grams: Number(it.currentGrams) || 0, per100: own ? own.per100 : 0, src: own ? own.src : '' };
   });
   const missing = rows.filter(r => !r.per100).map(r => r.name);
   let err = '';
@@ -3358,7 +3378,7 @@ function invSsRead() {
   return {
     name,
     grams: amount * factor,
-    unit: (unit === 'ml' || unit === 'l') ? 'ml' : 'g',
+    unit: invNormUnit(unit),
     price: priceRaw === '' ? null : Math.max(0, invNum(priceRaw, 0))
   };
 }

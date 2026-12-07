@@ -767,7 +767,7 @@ function renderInventoryTab() {
   else if (invTab === 'docs') body = invRenderDocs();
   else if (invTab === 'materials' && typeof matRenderDirectory === 'function') body = matRenderDirectory();
   else if (invTab === 'assets' && typeof saRenderAssetsTab === 'function') body = saRenderAssetsTab();
-  else body = invRenderStock();
+  else body = (typeof hhRenderQuickBar === 'function' ? `<div class="mb-3">${hhRenderQuickBar()}</div>` : '') + invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   const actionBtns = [
@@ -887,8 +887,9 @@ function invDaysAgoStr(n) {
 function invRenderItemPage() {
   const it = state.inventory[invViewKey];
   if (!it) { invViewKey = null; return renderInventoryTab(); }
-  const u = it.unit === 'ml' ? 'ml' : 'g';
-  const kgUnit = u === 'ml' ? 'l' : 'kg';
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(u);
+  const kgUnit = isDisc ? u : (u === 'ml' ? 'l' : 'kg');
   const moves = invMovementsFor(it.foodId);
   const noStock = !(Number(it.currentGrams) > 0);
   const low = (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
@@ -999,7 +1000,7 @@ function invRenderItemPage() {
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
-        ${kpi('Lagerwert', invEur(it.totalValue), `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
+        ${kpi('Lagerwert', invEur(it.totalValue), isDisc ? `Ø ${invEur((it.avgPricePer100g || 0) / 100)} / ${u}` : `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
         ${kpi('Verbrauch (30 Tage)', g30 > 0 ? invFmtGrams(g30, u) : '–', g30 > 0 ? invEur(v30) : 'keine Buchungen')}
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
       </div>
@@ -1091,7 +1092,7 @@ function invRenderItemPage() {
 function invOpenItemEan(key) {
   const it = (state.inventory || {})[key];
   if (!it || typeof matForInvKey !== 'function' || typeof matEanOpen !== 'function') return;
-  const m = matForInvKey(key, it.name, it.unit === 'ml' ? 'ml' : 'g');
+  const m = matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
   if (m) matEanOpen(m.id);
 }
 
@@ -1162,9 +1163,11 @@ async function invNutrSearch(key, auto) {
 function invItemToShoppingList(key) {
   const it = state.inventory[key];
   if (!it) return;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(u);
   const min = Number(it.minThresholdGrams) || 0;
-  const grams = Math.max(1, Math.round(min > 0 ? min * 2 - Math.max(0, it.currentGrams) : 500));
-  if (typeof mergeIngredientsIntoShoppingList === 'function') mergeIngredientsIntoShoppingList([{ name: it.name, grams }], 'Lager: Nachkauf');
+  const grams = Math.max(1, Math.round(min > 0 ? min * 2 - Math.max(0, it.currentGrams) : (isDisc ? 1 : 500)));
+  if (typeof mergeIngredientsIntoShoppingList === 'function') mergeIngredientsIntoShoppingList([{ name: it.name, grams, ...(isDisc ? { unit: u === 'Stk' ? 'Stk.' : u } : {}) }], 'Lager: Nachkauf');
   showToast(`${it.name} auf die Einkaufsliste gesetzt`);
 }
 
