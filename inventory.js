@@ -1971,7 +1971,7 @@ function invRenderReview() {
         </div>
         ${typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
           ? saRenderTagChips(i, it)
-          : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (13xx)</button></div>`}
+          : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`}
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"

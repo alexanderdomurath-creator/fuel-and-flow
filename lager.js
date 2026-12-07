@@ -527,7 +527,7 @@ function invOpenDepositOffsetModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Pfand-Bestand (1300)</h3>
+          <h3 class="text-base font-semibold text-white">Pfand-Bestand (1320)</h3>
           <p class="text-[11px] text-zinc-400">Aktueller Leergut-Bestand zu Hause in Euro. Die Differenz zu den erfassten Bons (${invEur(st.total)}) wird als Anfangsbestand/Korrektur gespeichert.</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -567,7 +567,7 @@ function invDepositCardHtml() {
   return `
     <div class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 flex items-center justify-between gap-3">
       <div class="min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-cyan-300 font-medium">Pfand-Bestand (1300)</div>
+        <div class="text-[11px] uppercase tracking-wide text-cyan-300 font-medium">Pfand-Bestand (1320)</div>
         <div class="text-lg font-bold text-white truncate mt-0.5">${invEur(st.balance)}</div>
         <div class="text-xs text-zinc-400 mt-0.5">${sub}</div>
       </div>
