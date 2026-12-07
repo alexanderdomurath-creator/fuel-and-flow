@@ -1085,6 +1085,7 @@ function getHabitConfig() {
 }
 
 function isHabitCategoryEnabled(catId) {
+  if (catId === 'nicotine' && isNicotineHidden()) return false;
   const cfg = getHabitConfig();
   return Boolean(cfg.categories[catId]);
 }
@@ -1140,7 +1141,7 @@ function getAvailableHeatmapTabs() {
   const cfg = getHabitConfig();
   const tabs = [];
   if (cfg.categories.alcohol) tabs.push({ id: 'alcohol', label: '🍷 Alkohol', kind: 'builtin' });
-  if (cfg.categories.nicotine) tabs.push({ id: 'nicotine', label: '💨 Nikotin', kind: 'builtin' });
+  if (cfg.categories.nicotine && !isNicotineHidden()) tabs.push({ id: 'nicotine', label: '💨 Nikotin', kind: 'builtin' });
   if (cfg.categories.sport) tabs.push({ id: 'sport', label: '⚡ Sport', kind: 'builtin' });
   if (cfg.categories.routine && getEnabledBuiltinRoutines().length > 0) {
     tabs.push({ id: 'routine', label: '✨ Routine', kind: 'builtin' });
@@ -1172,7 +1173,7 @@ function getAllHeatmapHabitItems() {
       getLabel: st => (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
     });
   }
-  if (cfg.categories.nicotine) {
+  if (cfg.categories.nicotine && !isNicotineHidden()) {
     items.push({
       id: 'cigarettes',
       icon: '🚬',
@@ -3162,7 +3163,7 @@ function openHabitCustomizerModal() {
     { id: 'nicotine', icon: '💨', label: 'Nikotin', desc: 'Zigaretten & Vape gebündelt' },
     { id: 'sport', icon: '⚡', label: 'Sport', desc: 'Trainingstage in der Wochen-Heatmap' },
     { id: 'routine', icon: '✨', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin, Duschen)' }
-  ];
+  ].filter(c => c.id !== 'nicotine' || !isNicotineHidden());
   const emojiPresets = ['💧', '📚', '🧘', '😴', '🍬', '☕', '📱', '💊', '🚶', '🥗', '🧠', '✨'];
 
   const renderTogglePill = (active, onClickJs) => `
@@ -4176,7 +4177,7 @@ function computeHabitInsights() {
   const enabledRoutines = getEnabledBuiltinRoutines();
   const enabledCustomHabits = getCustomHabits(true);
   const alcoholEnabled = habitCfg.categories.alcohol !== false;
-  const nicotineEnabled = habitCfg.categories.nicotine !== false;
+  const nicotineEnabled = habitCfg.categories.nicotine !== false && !isNicotineHidden();
 
   // Workouts & Gewichtsmessungen nach Datum indizieren
   const workoutDates = new Set();
@@ -7203,12 +7204,17 @@ function normalizeUserProfile(raw) {
   const goal = ['lose', 'maintain', 'gain'].includes(src.goal) ? src.goal : '';
   const tw = Number(String(src.targetWeightKg ?? '').replace(',', '.'));
   const targetWeightKg = (isFinite(tw) && tw >= 30 && tw <= 300) ? Math.round(tw * 10) / 10 : null;
-  return { sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg };
+  const hideNicotine = src.hideNicotine === true;
+  return { sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg, hideNicotine };
 }
 
 function getUserProfile() {
   state.userProfile = normalizeUserProfile(state.userProfile);
   return state.userProfile;
+}
+
+function isNicotineHidden() {
+  return Boolean(state?.userProfile?.hideNicotine);
 }
 
 function getActivityFactorLabel(factor) {
@@ -7634,7 +7640,7 @@ function openSectionInfoModal(key) {
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
         <div><span class="text-emerald-400 font-bold">✓ / Grün:</span> Routine erledigt</div>
         <div><span class="text-rose-400 font-bold">✕ / Rot:</span> Routine nicht erledigt</div>
-        <div><span class="text-emerald-400 font-bold">✕ / Grün</span> <span class="text-zinc-400">bei Verzicht-Habits (Alkohol, Nikotin …):</span> nicht konsumiert</div>
+        <div><span class="text-emerald-400 font-bold">✕ / Grün</span> <span class="text-zinc-400">bei Verzicht-Habits (${isNicotineHidden() ? 'z. B. Alkohol' : 'Alkohol, Nikotin …'}):</span> nicht konsumiert</div>
         <div><span class="text-rose-400 font-bold">✓ / Rot</span> <span class="text-zinc-400">bei Verzicht-Habits:</span> konsumiert</div>
         <div><span class="text-zinc-400 font-bold">· / Grau:</span> Für diesen Tag noch offen</div>
       </div>
@@ -8026,7 +8032,7 @@ function renderDashboard() {
     `);
   }
 
-  if (habitCfg.categories.nicotine !== false) {
+  if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
     const nicStatus = getCombinedNicotineStatus(log);
     const nicCls = nicStatus === 'clean'
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
@@ -8373,7 +8379,7 @@ function getHabitPreviewStats(log, dateStr) {
     const s = getAlcoholHabitValue(log, dateStr);
     dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
   }
-  if (cfg.categories.nicotine !== false) {
+  if (cfg.categories.nicotine !== false && !isNicotineHidden()) {
     const s = getCombinedNicotineStatus(log);
     dots.push(s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : null));
   }
@@ -13736,7 +13742,7 @@ function renderHabitsTab() {
       </div>
     `);
   }
-  if (habitCfg.categories.nicotine !== false) {
+  if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
         <div class="text-[11px] text-zinc-400">💨 Nikotin (Gesamt)</div>
@@ -13907,7 +13913,7 @@ function renderHabitsTab() {
           </div>
         ` : ''}
 
-        ${selectedHeatmapMetric === 'nicotine' ? `
+        ${selectedHeatmapMetric === 'nicotine' && !isNicotineHidden() ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3.5">
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">💨 Nikotin (Woche)</span>
@@ -16087,6 +16093,17 @@ function openProfileModal() {
         ${jobPresetButtonsHtml('pf-act', prof.activityFactor, 'setProfileActivity')}
       </div>
 
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5">
+        <label class="flex items-start justify-between gap-3 cursor-pointer">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white">Zigaretten &amp; Vapes komplett verbergen</div>
+            <div class="text-[10px] text-zinc-400 mt-0.5">Blendet alle Habits, Auswertungen, Hinweise und Exporte zu Zigaretten, Vapes und Nikotin vollständig aus. Vorhandene Logs bleiben erhalten.</div>
+          </div>
+          <input id="pf-hide-nicotine" type="checkbox" ${prof.hideNicotine ? 'checked' : ''}
+            class="mt-0.5 w-4 h-4 shrink-0 rounded accent-emerald-500 cursor-pointer" />
+        </label>
+      </div>
+
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
       <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
     </form>
@@ -16194,8 +16211,10 @@ function saveProfileModal() {
     activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.'),
     jobTitle: document.getElementById('pf-job')?.value,
     goal: profileGoalDraft,
-    targetWeightKg: document.getElementById('pf-target-weight')?.value
+    targetWeightKg: document.getElementById('pf-target-weight')?.value,
+    hideNicotine: Boolean(document.getElementById('pf-hide-nicotine')?.checked)
   });
+  ensureValidSelectedHeatmapMetric();
   if (profileGoalDraft !== profileGoalInitial) state.calorieOffset = PROFILE_GOAL_OFFSETS[profileGoalDraft];
   const rounded = Math.round(weight * 10) / 10;
   if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
@@ -19038,6 +19057,7 @@ function exportCsvExcel() {
     return String(v);
   };
 
+  const includeNicotine = !isNicotineHidden();
   const headers = [
     'Datum',
     'Kalorien (kcal)',
@@ -19047,8 +19067,7 @@ function exportCsvExcel() {
     'Gewicht (kg)',
     'Bio-Alter',
     'Alkohol',
-    'Zigaretten',
-    'Vape',
+    ...(includeNicotine ? ['Zigaretten', 'Vape'] : []),
     'Habits / Check-ins',
     'Mahlzeiten (Anzahl)',
     'Mahlzeiten (Details)'
@@ -19100,8 +19119,7 @@ function exportCsvExcel() {
       fmtNum(weight),
       fmtNum(bioAge),
       escCsv(alcohol),
-      escCsv(cigarettes),
-      escCsv(vape),
+      ...(includeNicotine ? [escCsv(cigarettes), escCsv(vape)] : []),
       escCsv(habitsText),
       entries.length ? String(entries.length) : '0',
       escCsv(mealDetails)
@@ -20304,7 +20322,7 @@ function openVoiceQuickLogModal() {
 
       <div class="space-y-2 pt-1 border-t border-border">
         <label class="text-[11px] text-zinc-400 block">Oder kurz als Text eingeben:</label>
-        <textarea id="vqlTextInput" rows="2" placeholder="z. B. 1 Snickers gegessen, Skincare erledigt, kein Nikotin"
+        <textarea id="vqlTextInput" rows="2" placeholder="${isNicotineHidden() ? 'z. B. 1 Snickers gegessen, Skincare erledigt, 2L Wasser' : 'z. B. 1 Snickers gegessen, Skincare erledigt, kein Nikotin'}"
           class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"></textarea>
         <button id="vqlTextSubmitBtn" type="button" onclick="submitVoiceQuickLogToGemini(null, null)"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs transition">
@@ -20538,7 +20556,7 @@ function buildVoiceQuickLogHabitCatalog() {
   if (cfg.categories.alcohol !== false) {
     lines.push('- target "badHabit:alcohol" | Name: Alkohol | erlaubte Werte: "clean" (kein Alkohol) oder "consumed" (Alkohol getrunken)');
   }
-  if (cfg.categories.nicotine !== false) {
+  if (cfg.categories.nicotine !== false && !isNicotineHidden()) {
     lines.push('- target "badHabit:nicotine" | Name: Nikotin gesamt | erlaubte Werte: "clean" oder "consumed"');
     lines.push('- target "badHabit:cigarettes" | Name: Zigaretten | erlaubte Werte: "clean" oder "consumed"');
     lines.push('- target "badHabit:vape" | Name: Vape | erlaubte Werte: "clean" oder "consumed"');
@@ -20568,7 +20586,8 @@ function parseVoiceQuickLogResult(data) {
     .filter(m => m.name);
 
   const validHabitTargets = new Set([
-    'badHabit:alcohol', 'badHabit:nicotine', 'badHabit:cigarettes', 'badHabit:vape',
+    'badHabit:alcohol',
+    ...(!isNicotineHidden() ? ['badHabit:nicotine', 'badHabit:cigarettes', 'badHabit:vape'] : []),
     'routine:creatine', 'routine:skincare', 'routine:sertraline', 'routine:shower'
   ]);
   getCustomHabits(false).forEach(h => validHabitTargets.add(`custom:${h.id}`));
@@ -20898,13 +20917,16 @@ function applyVoiceQuickLogDraft() {
       log.badHabits.alcohol = h.value;
       habitCount++;
     } else if (h.target === 'badHabit:nicotine') {
+      if (isNicotineHidden()) return;
       log.badHabits.cigarettes = h.value;
       log.badHabits.vape = h.value;
       habitCount++;
     } else if (h.target === 'badHabit:cigarettes') {
+      if (isNicotineHidden()) return;
       log.badHabits.cigarettes = h.value;
       habitCount++;
     } else if (h.target === 'badHabit:vape') {
+      if (isNicotineHidden()) return;
       log.badHabits.vape = h.value;
       habitCount++;
     } else if (h.target.startsWith('routine:')) {
@@ -23313,7 +23335,11 @@ function buildAmberContext() {
   ctx.routinen_heute = routines;
   const bh = {};
   ['alcohol', 'cigarettes', 'vape'].forEach(k => {
-    try { if (k !== 'alcohol' || isHabitCategoryEnabled('alcohol')) bh[k] = habitLabel(normalizeHabitStatus(log?.badHabits?.[k])); } catch (e) {}
+    try {
+      if (k === 'alcohol' && !isHabitCategoryEnabled('alcohol')) return;
+      if ((k === 'cigarettes' || k === 'vape') && isNicotineHidden()) return;
+      bh[k] = habitLabel(normalizeHabitStatus(log?.badHabits?.[k]));
+    } catch (e) {}
   });
   ctx.bad_habits_heute = bh;
 
