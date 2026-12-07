@@ -1074,6 +1074,10 @@ function matEanOpen(id) {
   const m = matById(id);
   if (!m) return;
   matEanStop();
+  const it = matInvItem(m);
+  const hasStock = !!(it && Number(it.currentGrams) > 0);
+  const usedInBom = (state.bomItems || []).some(b => b.componentMaterialId === m.id);
+  const canDelete = m.materialType === 'RAW' && !hasStock && !usedInBom;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -1100,6 +1104,12 @@ function matEanOpen(id) {
         ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">Entfernen</button>` : ''}
         <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">Speichern</button>
       </div>
+      ${m.materialType === 'RAW' ? `
+      <div class="pt-2 border-t border-zinc-800">
+        ${canDelete
+          ? `<button type="button" onclick="matDeleteRaw('${invEsc(m.id)}')" class="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">🗑️ Stammsatz löschen</button>`
+          : `<p class="text-[10px] text-zinc-500 text-center">${hasStock ? 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.' : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.'}</p>`}
+      </div>` : ''}
     </div>`);
 }
 
@@ -1171,6 +1181,28 @@ function matEanRemove(id) {
   saveState();
   closeModal();
   render();
+}
+
+async function matDeleteRaw(id) {
+  const m = matById(id);
+  if (!m || m.materialType !== 'RAW') return;
+  const it = matInvItem(m);
+  if (it && Number(it.currentGrams) > 0) {
+    if (typeof showToast === 'function') showToast('⚠️ Stammsatz hat noch Lagerbestand');
+    return;
+  }
+  if ((state.bomItems || []).some(b => b.componentMaterialId === m.id)) {
+    if (typeof showToast === 'function') showToast('⚠️ Wird noch als Zutat in einem Rezept verwendet');
+    return;
+  }
+  matEanStop();
+  try { await matBackupState('pre-delete'); } catch (e) {}
+  state.materials = (state.materials || []).filter(x => x.id !== m.id);
+  if (typeof markDeletedId === 'function') markDeletedId(m.id);
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`🗑️ Stammsatz „${m.name}“ entfernt`);
 }
 
 // Einstieg aus den Einstellungen
