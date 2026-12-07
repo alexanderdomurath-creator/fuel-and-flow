@@ -358,6 +358,34 @@ function invValuationBadge(d) {
   return '';
 }
 
+function invDocLineTarget(l) {
+  const foodId = String((l && l.foodId) || '');
+  if (foodId && state.inventory && state.inventory[foodId]) return { kind: 'inv', key: foodId };
+  const m = (l && l.materialId && typeof matById === 'function' && matById(l.materialId))
+    || (foodId && Array.isArray(state.materials) && state.materials.find(x => x.invKey === foodId || x.key === foodId || (typeof matSlug === 'function' && matSlug(x.name) === foodId)))
+    || null;
+  if (m) {
+    if (m.materialType === 'RECIPE' && m.recipeId && typeof openRecipeDetail === 'function') return { kind: 'recipe', id: m.recipeId };
+    const it = typeof matInvItem === 'function' ? matInvItem(m) : null;
+    if (it && it.foodId) return { kind: 'inv', key: it.foodId };
+    if (typeof matEanOpen === 'function') return { kind: 'mat', id: m.id };
+  }
+  return null;
+}
+
+function invDocOpenLine(foodId, materialId) {
+  const t = invDocLineTarget({ foodId, materialId });
+  if (!t) { if (typeof showToast === 'function') showToast('Kein Stammsatz zu diesem Artikel vorhanden.'); return; }
+  if (t.kind === 'inv') invOpenItem(t.key);
+  else if (t.kind === 'recipe') openRecipeDetail(t.id, 'inventory');
+  else if (t.kind === 'mat') matEanOpen(t.id);
+}
+
+function invDocLineIsUnvalued(d, l) {
+  if (!l || l.free || (d && d.valuation === 'COMPANY')) return false;
+  return Math.abs(Number(l.totalValue) || 0) < 0.005 && !(Number(l.unitPricePer100g) > 0);
+}
+
 function invDocRowsHtml() {
   const all = invDocs();
   if (!all.length) return '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Materialbelege. Sie entstehen automatisch bei Bon-Buchung, Verbrauch im Daily Log, Inventur und Verderb.</p>';
@@ -367,17 +395,26 @@ function invDocRowsHtml() {
   const rows = shown.map(d => {
     const sum = invDocSum(d);
     const reversedBy = d.isReversed ? all.find(x => x.movementType === 'REVERSAL' && x.reversedDocId === d.docId) : null;
-    const lines = (d.items || []).map(l => `
-      <div class="grid grid-cols-[1fr_auto] gap-x-2 py-1.5 border-t border-zinc-800 text-[11px]">
+    const lines = (d.items || []).map(l => {
+      const target = invDocLineTarget(l);
+      const unvalued = invDocLineIsUnvalued(d, l);
+      const rowCls = `w-full text-left grid grid-cols-[1fr_auto] gap-x-2 py-1.5 px-1.5 -mx-1.5 rounded-lg border-t border-zinc-800 text-[11px] ${unvalued ? 'bg-amber-500/10 border-l-2 border-l-amber-400 ' : ''}${target ? 'hover:bg-zinc-800/60 transition cursor-pointer' : ''}`;
+      const inner = `
         <div class="min-w-0">
-          <div class="text-zinc-200 truncate">${l.line}. ${invEsc(l.foodName)}</div>
-          <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="${unvalued ? 'text-amber-100 font-medium' : 'text-zinc-200'} truncate">${l.line}. ${invEsc(l.foodName)}</span>
+            ${unvalued ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-semibold text-amber-300 shrink-0">unbewertet</span>' : ''}
+          </div>
+          <div class="text-[10px] ${unvalued ? 'text-amber-300/80' : 'text-zinc-500'}">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
           <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? (l.noStock && d.movementType !== 'DIRECT_CONSUMPTION' ? invFmtGrams(Math.abs(l.quantityGrams), l.unit) : invSignedGrams(l.quantityGrams, l.unit)) : '–'}</div>
-          <div class="text-[10px] text-zinc-500">${invSignedEur(l.totalValue)}</div>
-        </div>
-      </div>`).join('');
+          <div class="text-[10px] ${unvalued ? 'text-amber-300 font-semibold' : 'text-zinc-500'}">${invSignedEur(l.totalValue)}</div>
+        </div>`;
+      return target
+        ? `<button type="button" onclick="invDocOpenLine('${invEsc(l.foodId || '')}','${invEsc(l.materialId || '')}')" class="${rowCls}">${inner}</button>`
+        : `<div class="${rowCls}">${inner}</div>`;
+    }).join('');
     const link = (id, text) => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-sky-300 underline">${invEsc(text)}</button>`;
     const notes = [
       d.usage === 'DIRECT_CONSUMPTION' && (d.items || []).some(l => l.noStock) ? 'Positionen „ohne Bestandsänderung“ stammen aus Zutaten ohne Lagerbestand (0 €)' : '',
