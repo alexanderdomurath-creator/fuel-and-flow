@@ -356,24 +356,29 @@ function mdSaveBrands() {
 // ---------- Manuelle Artikel-Harmonisierung (Vorschläge + Freiauswahl) ----------
 let mdHarmState = { mode: 'groups', sourceId: '', keepId: '', dropIds: [], groupIds: [], filter: '', fromItem: false, showAllKeep: false, showAllDrops: false };
 
-// Wörter, die allein (als einziges gemeinsames Wort) zu viele falsche Treffer erzeugen (z. B. Kaffeebohnen vs. Kidneybohnen)
-const MD_HARM_GENERIC = new Set([
-  'bohn', 'bohne', 'bohnen', 'milch', 'ol', 'mehl', 'zucker', 'salz', 'sauce', 'soss', 'sosse',
-  'pulver', 'crem', 'creme', 'flak', 'flakes', 'chip', 'chips', 'wasser', 'saft', 'tee',
-  'nuss', 'kern', 'kase', 'brot', 'kuchen', 'paste', 'mark', 'extrakt', 'aroma', 'mischung',
-  'ganz', 'ganze', 'gemahlen', 'fein', 'grob', 'mild', 'scharf', 'suss', 'dunkel', 'dunkelrot',
-  'hell', 'weiss', 'rot', 'grun', 'gelb', 'braun', 'schwarz', 'gold', 'fairtrade', 'crema',
-  'klassik', 'premium', 'delikatess', 'spezial', 'sort', 'dose', 'glas', 'beutel', 'flasche'
-]);
-
 function mdHarmTokens(m, brands) {
   const p = mdProfile(m.name, brands);
   const list = p.core.length ? p.core : invNormalizeText(m.name).split(/\s+/).filter(t => t.length >= 3 && !MD_NEUTRAL.has(t));
   return [...new Set(list.filter(t => t.length >= 4))];
 }
 
+// Zeichen-Trigramm-Ähnlichkeit (Dice) für neue Wörter ohne feste Synonym-Liste
+function mdTrigramDice(a, b) {
+  if (a === b) return 1;
+  if (a.length < 6 || b.length < 6) return 0;
+  const tris = s => {
+    const set = new Set();
+    for (let i = 0; i <= s.length - 3; i++) set.add(s.slice(i, i + 3));
+    return set;
+  };
+  const A = tris(a), B = tris(b);
+  let inter = 0;
+  A.forEach(t => { if (B.has(t)) inter++; });
+  return (2 * inter) / (A.size + B.size);
+}
+
 function mdHarmTokensMatch(a, b) {
-  return a === b || (a.length >= 6 && b.length >= 6 && mdLev1(a, b));
+  return a === b || (a.length >= 6 && b.length >= 6 && (mdLev1(a, b) || mdTrigramDice(a, b) >= 0.72));
 }
 
 function mdHarmUnitConflict(a, b) {
@@ -381,23 +386,88 @@ function mdHarmUnitConflict(a, b) {
   return !!(ai && bi && ai !== bi && Number(ai.currentGrams) > 0 && Number(bi.currentGrams) > 0 && (ai.unit === 'ml') !== (bi.unit === 'ml'));
 }
 
-// Ähnlichkeits-Score zweier Token-Listen (0 = kein sinnvolles Paar)
-function mdHarmPairScore(toksA, toksB) {
+// Komposita automatisch anhand des eigenen Stamm-Vokabulars zerlegen (z. B. „Kidneybohnen“ → „kidney“ + „bohn“)
+function mdHarmExpandCompounds(rows) {
+  const vocab = new Set();
+  rows.forEach(r => r.toks.forEach(t => { if (t.length >= 4) vocab.add(t); }));
+  const parts = [...vocab];
+  rows.forEach(r => {
+    const expanded = [];
+    r.toks.forEach(t => {
+      if (t.length < 8) { expanded.push(t); return; }
+      let split = null;
+      for (let i = 0; i < parts.length && !split; i++) {
+        const p1 = parts[i];
+        if (p1 === t || p1.length < 4 || p1.length > t.length - 4 || !t.startsWith(p1)) continue;
+        const rest = t.slice(p1.length);
+        for (const fuge of ['', 's', 'n', 'en']) {
+          if (fuge && !rest.startsWith(fuge)) continue;
+          const tail = rest.slice(fuge.length);
+          if (tail.length >= 4 && vocab.has(tail)) { split = [p1, tail]; break; }
+        }
+      }
+      if (split) expanded.push(...split);
+      else expanded.push(t);
+    });
+    r.toks = [...new Set(expanded)];
+  });
+}
+
+// Dynamische Wortspezifität (IDF) aus dem gesamten Stamm: häufige Wörter wie „Bohnen“, „Milch“, „Creme“
+// erhalten automatisch ein niedriges Gewicht, seltene/spezifische Wörter (z. B. „Kidney“, „Matcha“) ein hohes.
+function mdHarmBuildStats(rows) {
+  const df = new Map();
+  rows.forEach(r => {
+    new Set(r.toks).forEach(t => df.set(t, (df.get(t) || 0) + 1));
+  });
+  const docCount = Math.max(1, rows.length);
+  const idf = t => {
+    const f = df.get(t) || 1;
+    return Math.log((docCount + 1) / (f + 0.5)) + 0.5;
+  };
+  return { df, docCount, idf };
+}
+
+// Nährwert-Plausibilität: verhindert Matches zwischen völlig verschiedenen Produktwelten (wenn Makros gepflegt sind)
+function mdHarmMacroConflict(mA, mB) {
+  const kA = Number(mA && mA.macrosPerYield && mA.macrosPerYield.kcal) || 0;
+  const kB = Number(mB && mB.macrosPerYield && mB.macrosPerYield.kcal) || 0;
+  if (kA <= 0 || kB <= 0) return false;
+  const yA = Number(mA.yieldQuantity) || 100;
+  const yB = Number(mB.yieldQuantity) || 100;
+  const cA = (kA / yA) * 100, cB = (kB / yB) * 100;
+  if (Math.min(cA, cB) < 20) return Math.abs(cA - cB) > 180;
+  return Math.max(cA, cB) / Math.min(cA, cB) > 3.8;
+}
+
+// Gewichteter Ähnlichkeits-Score zweier Token-Listen (0 = kein sinnvolles Paar)
+function mdHarmPairScore(toksA, toksB, stats) {
   if (!toksA.length || !toksB.length) return 0;
-  const shared = toksA.filter(t1 => toksB.some(t2 => mdHarmTokensMatch(t1, t2)));
-  if (!shared.length) return 0;
-  const union = new Set([...toksA, ...toksB]).size || 1;
-  const jaccard = shared.length / union;
-  const minOverlap = shared.length / Math.min(toksA.length, toksB.length);
-  if (shared.length === 1) {
-    const only = shared[0];
+  const usedB = new Set();
+  const matches = [];
+  toksA.forEach(tA => {
+    const idx = toksB.findIndex((tB, i) => !usedB.has(i) && mdHarmTokensMatch(tA, tB));
+    if (idx >= 0) {
+      usedB.add(idx);
+      matches.push([tA, toksB[idx]]);
+    }
+  });
+  if (!matches.length) return 0;
+  const sumA = toksA.reduce((s, t) => s + stats.idf(t), 0) || 1;
+  const sumB = toksB.reduce((s, t) => s + stats.idf(t), 0) || 1;
+  const sharedIdf = matches.reduce((s, [a, b]) => s + Math.min(stats.idf(a), stats.idf(b)), 0);
+  const wJaccard = sharedIdf / Math.max(0.01, sumA + sumB - sharedIdf);
+  const wMinOverlap = sharedIdf / Math.min(sumA, sumB);
+  if (matches.length === 1) {
+    const [a, b] = matches[0];
     const bothSingle = toksA.length === 1 && toksB.length === 1;
-    if (MD_HARM_GENERIC.has(only) && !bothSingle) return 0;
-    if (minOverlap < 0.5 || jaccard < 0.34) return 0;
+    const maxDf = Math.max(stats.df.get(a) || 1, stats.df.get(b) || 1);
+    const tooCommon = !bothSingle && maxDf >= Math.max(3, Math.ceil(stats.docCount * 0.04));
+    if (tooCommon || wMinOverlap < 0.5 || wJaccard < 0.42) return 0;
   } else {
-    if (jaccard < 0.34 && minOverlap < 0.6) return 0;
+    if (wJaccard < 0.34 && wMinOverlap < 0.62) return 0;
   }
-  return shared.length * 2 + jaccard * 5 + minOverlap * 2;
+  return sharedIdf * 1.5 + wJaccard * 5 + wMinOverlap * 2;
 }
 
 // Ähnliche Rohwaren zu einem bestimmten Artikel (für die Ziel-Auswahl beim Start vom Artikel)
@@ -406,17 +476,22 @@ function mdFindSimilar(sourceId) {
   const src = matById(sourceId);
   if (!src || src.materialType !== 'RAW') return [];
   const brands = mdBrandList();
-  const srcToks = mdHarmTokens(src, brands);
-  if (!srcToks.length) return [];
+  const rows = (state.materials || [])
+    .filter(m => m && m.materialType === 'RAW' && m.name)
+    .map(m => ({ m, toks: mdHarmTokens(m, brands) }));
+  mdHarmExpandCompounds(rows);
+  const stats = mdHarmBuildStats(rows);
+  const srcRow = rows.find(r => r.m.id === sourceId);
+  if (!srcRow || !srcRow.toks.length) return [];
   const out = [];
-  (state.materials || []).forEach(m => {
-    if (!m || m.materialType !== 'RAW' || m.id === sourceId || mdHarmUnitConflict(src, m)) return;
-    const toks = mdHarmTokens(m, brands);
-    const shared = toks.filter(t => srcToks.some(st => mdHarmTokensMatch(st, t)));
+  rows.forEach(r => {
+    const m = r.m;
+    if (m.id === sourceId || mdHarmUnitConflict(src, m) || mdHarmMacroConflict(src, m)) return;
+    const shared = r.toks.filter(t => srcRow.toks.some(st => mdHarmTokensMatch(st, t)));
     if (!shared.length) return;
-    const pairScore = mdHarmPairScore(srcToks, toks);
+    const pairScore = mdHarmPairScore(srcRow.toks, r.toks, stats);
     if (pairScore <= 0 && shared.length < 2) return;
-    const union = new Set([...srcToks, ...toks]).size || 1;
+    const union = new Set([...srcRow.toks, ...r.toks]).size || 1;
     const score = (pairScore || (shared.length / union) * 6) + mdKeepScore(m) * 0.25;
     out.push({ m, shared, score });
   });
@@ -431,12 +506,14 @@ function mdFindHarmonizeGroups() {
     .filter(m => m && m.materialType === 'RAW' && m.name)
     .map(m => ({ m, toks: mdHarmTokens(m, brands) }))
     .filter(r => r.toks.length);
+  mdHarmExpandCompounds(rows);
+  const stats = mdHarmBuildStats(rows);
 
   const pairs = [];
   for (let i = 0; i < rows.length; i++) {
     for (let j = i + 1; j < rows.length; j++) {
-      if (mdHarmUnitConflict(rows[i].m, rows[j].m)) continue;
-      const score = mdHarmPairScore(rows[i].toks, rows[j].toks);
+      if (mdHarmUnitConflict(rows[i].m, rows[j].m) || mdHarmMacroConflict(rows[i].m, rows[j].m)) continue;
+      const score = mdHarmPairScore(rows[i].toks, rows[j].toks, stats);
       if (score > 0) pairs.push({ i, j, score });
     }
   }
@@ -454,14 +531,12 @@ function mdFindHarmonizeGroups() {
 
   pairs.forEach(({ i, j }) => {
     if (assigned.has(i) || assigned.has(j)) return;
-    // Anker = Artikel mit besserem Keep-Score (oder mehr Verbindungen)
     const anchor = mdKeepScore(rows[j].m) > mdKeepScore(rows[i].m) ? j : i;
     const cluster = [anchor];
     assigned.add(anchor);
     const neighbors = (adj.get(anchor) || []).filter(n => !assigned.has(n));
     neighbors.forEach(n => {
-      // Nur aufnehmen, wenn n direkt mit der Mehrheit des Clusters kompatibel ist
-      const compatCount = cluster.filter(c => !mdHarmUnitConflict(rows[c].m, rows[n].m) && mdHarmPairScore(rows[c].toks, rows[n].toks) > 0).length;
+      const compatCount = cluster.filter(c => !mdHarmUnitConflict(rows[c].m, rows[n].m) && !mdHarmMacroConflict(rows[c].m, rows[n].m) && mdHarmPairScore(rows[c].toks, rows[n].toks, stats) > 0).length;
       if (compatCount >= Math.ceil(cluster.length / 2)) {
         cluster.push(n);
         assigned.add(n);
