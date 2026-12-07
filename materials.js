@@ -638,7 +638,12 @@ function matCompareRecipes() {
 function matForInvKey(key, name, unit) {
   matEnsureState();
   const raw = state.materials.filter(x => x.materialType === 'RAW');
-  let m = raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key);
+  const nameSlug = name ? matSlug(name) : '';
+  let m = (nameSlug && raw.find(x => x.invKey === key && matSlug(x.name) === nameSlug))
+    || raw.find(x => x.invKey === key)
+    || raw.find(x => x.key === key)
+    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug))
+    || raw.find(x => matSlug(x.name) === key);
   if (!m && name) m = resolveOrCreateMaterial({ name, unit, invKey: key });
   if (m && !m.invKey && key) { m.invKey = key; m.updatedAt = new Date().toISOString(); }
   return m || null;

@@ -1594,7 +1594,7 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
     : baseModels;
   for (const model of models) {
    for (const noThinking of [true, false]) {
-    if (noThinking && invNoThinkingModels.has(model)) continue; // Modell lehnt thinkingBudget 0 ab (gemerkt)
+    if (noThinking && (!model.includes('2.5') || invNoThinkingModels.has(model))) continue; // thinkingBudget 0 nur für 2.5-Modelle
     const body = buildBody(noThinking);
     const controller = new AbortController();
     let timedOut = false;
