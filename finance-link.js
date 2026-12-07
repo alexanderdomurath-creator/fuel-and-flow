@@ -428,6 +428,42 @@ function flQueueHtml() {
   </div>`;
 }
 
+function flDepreciableAssets() {
+  return (state.sportAssets || []).filter(a => a && a.assetAccount && Number(a.usefulLifeMonths) > 0 && Number(a.purchasePrice) > 0);
+}
+
+async function flSyncAssets() {
+  if (flState.busy) return;
+  const list = flDepreciableAssets();
+  if (!list.length) return flMsg('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
+  flState.busy = true; flMsg('Synchronisiere Anlagen …'); sfRenderExport();
+  try {
+    const rows = list.map(a => ({
+      id: String(a.id),
+      name: String(a.name || 'Asset'),
+      category: String(a.category || 'Other'),
+      asset_account: String(a.assetAccount),
+      depreciation_account: '4800',
+      purchase_date: String(a.purchaseDate || getTodayStr()),
+      purchase_price: Math.round((Number(a.purchasePrice) || 0) * 100) / 100,
+      residual_value: Math.round(Math.max(0, Number(a.residualValue) || 0) * 100) / 100,
+      useful_life_months: Math.round(Number(a.usefulLifeMonths)),
+      status: a.status === 'RETIRED' ? 'RETIRED' : 'ACTIVE',
+      updated_at: a.updatedAt || new Date().toISOString()
+    }));
+    await flRest('fin_assets?on_conflict=user_id,id', {
+      method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal'
+    });
+    flMsg(`✓ ${rows.length} Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`);
+    if (typeof showToast === 'function') showToast(`✓ ${rows.length} Anlage(n) nach Stash übertragen`);
+  } catch (e) {
+    flMsg('Anlagen-Sync fehlgeschlagen: ' + (e.message || e), true);
+  } finally {
+    flState.busy = false;
+    sfRenderExport();
+  }
+}
+
 function flSection(ex) {
   const s = flSession();
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
@@ -477,6 +513,12 @@ function flSection(ex) {
         <select onchange="flSetMap('${t}', this.value)" class="${inp} !w-auto flex-1 min-w-0 !py-1.5"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select></label>`;
     }).join('');
   }
+  const assets = flDepreciableAssets();
+  const afaSum = assets.filter(a => a.status !== 'RETIRED').reduce((s, a) => s + (typeof saMonthlyDepreciation === 'function' ? saMonthlyDepreciation(a) : 0), 0);
+  const assetsHtml = assets.length ? `<div class="rounded-xl bg-zinc-950/70 border border-border p-2.5 flex items-center justify-between gap-2">
+    <div class="min-w-0 text-[11px]"><div class="font-semibold text-white">Anlagen (FI-AA): ${assets.length} Asset${assets.length === 1 ? '' : 's'}</div><div class="text-[10px] text-zinc-400">Monatliche AfA: ${invEur(afaSum)}</div></div>
+    <button type="button" onclick="flSyncAssets()" ${flState.busy ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold shrink-0 disabled:opacity-40">Nach Stash syncen</button>
+  </div>` : '';
   return `<div class="${box}">
     <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
     ${mapHtml}
@@ -486,6 +528,7 @@ function flSection(ex) {
     ${flQueueHtml()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
+    ${assetsHtml}
     ${msg}</div>
     ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;
 }
