@@ -1464,9 +1464,9 @@ function normalizeInventoryState(obj) {
   obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id) : [];
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
-  // Sport-Belege & Equipment (Addon sport-assets.js)
+  // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)
   const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? obj.settings.modules : {};
-  obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true };
+  obj.settings.modules = { ...mods, sportReceipts: mods.sportReceipts === true, bioQm: mods.bioQm === true };
   obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
@@ -8056,7 +8056,7 @@ function renderDashboard() {
   `;
 
   if (dashboardSection === 'koerper') {
-    return `${dashSwitcherHtml}${koerperSectionHtml}${typeof sfRenderRecordsCard === 'function' ? sfRenderRecordsCard() : ''}`;
+    return `${dashSwitcherHtml}${koerperSectionHtml}${typeof bioQmRenderCard === 'function' ? bioQmRenderCard() : ''}${typeof sfRenderRecordsCard === 'function' ? sfRenderRecordsCard() : ''}`;
   }
   if (dashboardSection === 'mobilitaet') {
     return `${dashSwitcherHtml}${typeof renderSportMobilityAnalysisCard === 'function' ? renderSportMobilityAnalysisCard() : ''}`;
