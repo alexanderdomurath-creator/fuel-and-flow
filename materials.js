@@ -967,6 +967,9 @@ function matDirRowsHtml() {
     const eanBtn = m.materialType === 'RAW'
       ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? '✎ Bearb.' : '+ EAN'}</button>`
       : '';
+    const toRecBtn = m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function'
+      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">🍳</button>`
+      : '';
     const mergeBtn = m.materialType === 'RAW' && typeof mdOpenHarmonize === 'function'
       ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">🔗</button>`
       : '';
@@ -986,6 +989,7 @@ function matDirRowsHtml() {
             ${priceHtml}
           </div>
         </button>
+        ${toRecBtn}
         ${mergeBtn}
         ${eanBtn}
       </div>`;

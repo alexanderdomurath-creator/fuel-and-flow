@@ -984,7 +984,10 @@ function invRenderItemPage() {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück zum Lager"
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← Lager</button>
-        ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 shrink-0">🔗 Harmonisieren</button>` : ''}
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">🍳 Als Rezept</button>` : ''}
+          ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 shrink-0">🔗 Harmonisieren</button>` : ''}
+        </div>
       </div>
       <div class="flex items-center gap-3.5">
         ${invItemAvatar(it, 'w-16 h-16')}
