@@ -13199,17 +13199,23 @@ function renderFoodHistoryAndReporting() {
   `;
 }
 
-let foodSegment = 'log'; // 'log' | 'recipes'
+let foodSegment = 'log'; // 'log' | 'recipes' | 'stock'
 let recipeFilterOpen = false;
-const FOOD_SEGMENTS = [
-  { key: 'log', label: 'Loggen' },
-  { key: 'recipes', label: 'Rezepte & Plan' }
-];
+function getActiveFoodSegments() {
+  const segs = [
+    { key: 'log', label: 'Tagebuch' },
+    { key: 'recipes', label: 'Rezepte' }
+  ];
+  if (isModuleEnabled('inventory')) segs.push({ key: 'stock', label: 'Vorrat' });
+  return segs;
+}
 function getFoodSegment() {
-  return FOOD_SEGMENTS.some(x => x.key === foodSegment) ? foodSegment : 'log';
+  const segs = getActiveFoodSegments();
+  return segs.some(x => x.key === foodSegment) ? foodSegment : 'log';
 }
 function setFoodSegment(key) {
-  foodSegment = FOOD_SEGMENTS.some(x => x.key === key) ? key : 'log';
+  const segs = getActiveFoodSegments();
+  foodSegment = segs.some(x => x.key === key) ? key : 'log';
   try { fioriActiveAnchorId = ''; } catch (e) {}
   render();
   window.scrollTo({ top: 0, behavior: 'auto' });
@@ -13219,20 +13225,21 @@ function renderFoodTab() {
   if (editingRecipe || viewingRecipeId) {
     return renderRecipesTab();
   }
+  const segs = getActiveFoodSegments();
   const seg = getFoodSegment();
   const openShopCount = ensureShoppingList().filter(it => !it.checked).length;
   const segControl = `
     <div class="flex items-center gap-1.5">
-      <div class="flex-1 flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border min-w-0" role="tablist" aria-label="Food-Bereich">
-        ${FOOD_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setFoodSegment('${x.key}')"
-          class="flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold truncate transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
+      <div class="flex-1 flex gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border min-w-0" role="tablist" aria-label="Küche-Bereich">
+        ${segs.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setFoodSegment('${x.key}')"
+          class="flex-1 py-1.5 px-2 rounded-xl text-xs font-semibold truncate transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${x.label}</button>`).join('')}
       </div>
       <button type="button" onclick="openShoppingListModal()" title="Einkaufsliste öffnen" aria-label="Einkaufsliste öffnen"
-        class="relative h-10 px-3 shrink-0 flex items-center justify-center gap-1.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold transition">
+        class="relative h-10 px-3 shrink-0 flex items-center justify-center gap-1.5 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold transition">
         ${uiIcon('cart', 'w-4 h-4')}
-        ${openShopCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-sky-400 text-zinc-950 text-[10px] font-bold leading-none">${openShopCount}</span>` : ''}
+        ${openShopCount > 0 ? `<span class="px-1.5 py-0.5 rounded-full bg-amber-400 text-zinc-950 text-[10px] font-bold leading-none">${openShopCount}</span>` : ''}
       </button>
-      <button type="button" onclick="openFoodTabSettingsModal()" title="Food-Ansicht anpassen" aria-label="Food-Ansicht anpassen"
+      <button type="button" onclick="openFoodTabSettingsModal()" title="Küche-Ansicht anpassen" aria-label="Küche-Ansicht anpassen"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white transition">
         <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="3"/>
@@ -13247,12 +13254,16 @@ function renderFoodTab() {
       ${renderRecipesTab()}
     `;
   }
+  if (seg === 'stock' && typeof renderInventoryTab === 'function') {
+    return `
+      ${segControl}
+      ${renderInventoryTab()}
+    `;
+  }
 
   return `
     ${segControl}
-    <nav id="fiori-anchor-inline" aria-label="Abschnittsnavigation" class="hidden border-b border-border"></nav>
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
-    ${typeof invRenderFoodActions === 'function' ? invRenderFoodActions() : ''}
     ${renderSnacksSection()}
     ${typeof renderFoodHistoryAndReporting === 'function' ? renderFoodHistoryAndReporting() : ''}
   `;

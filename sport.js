@@ -4063,9 +4063,9 @@ function renderSportTab() {
   const shown = filtered.slice(0, sportHistoryLimit);
   const seg = getSportSegment();
   const segControl = `
-    <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900 border border-border" role="tablist" aria-label="Sport-Bereich">
+    <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border" role="tablist" aria-label="Sport-Bereich">
       ${SPORT_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setSportSegment('${x.key}')"
-        class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">${x.label}</button>`).join('')}
+        class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${x.label}</button>`).join('')}
     </div>`;
   const recent = workouts.slice(0, 5);
   const historyShortHtml = `
