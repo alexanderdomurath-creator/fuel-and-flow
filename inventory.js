@@ -2642,7 +2642,7 @@ function invRenderArchive() {
         </select>
       </div>
       <div id="invArchiveList">${invArchiveRowsHtml()}</div>
-      ${typeof saEnabled === 'function' && saEnabled() && typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-sky-200">📤 Finanz-Export (Bons &amp; Konto-Splits)</button>` : ''}
+      ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-sky-200">📤 Finanz-Export (Bons &amp; Konto-Splits)</button>` : ''}
     </div>`;
 }
 
