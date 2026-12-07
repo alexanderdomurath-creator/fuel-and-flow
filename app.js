@@ -6987,51 +6987,11 @@ function bindFioriAnchorScrollSpy() {
 }
 
 function updateFioriAnchorBar() {
-  bindFioriAnchorScrollSpy();
   const topBar = document.getElementById('fiori-anchor-bar');
   const inlineBar = document.getElementById('fiori-anchor-inline');
-  const bar = inlineBar || topBar;
-  if (inlineBar && topBar) {
-    topBar.classList.add('hidden');
-    topBar.innerHTML = '';
-  }
-  if (!bar) return;
-  const container = document.getElementById('app-content');
-  const rawHtml = container ? String(container.innerHTML || '') : '';
-  const candidates = getFioriAnchorsForCurrentView();
-  const visible = candidates.filter(a => Boolean(document.getElementById(a.id) || rawHtml.includes(`id="${a.id}"`)));
-
-  if (visible.length < 2) {
-    bar.classList.add('hidden');
-    bar.innerHTML = '';
-    fioriActiveAnchorId = '';
-    return;
-  }
-
-  const activeId = visible.some(a => a.id === fioriActiveAnchorId) ? fioriActiveAnchorId : visible[0].id;
-  fioriActiveAnchorId = activeId;
-  bar.classList.remove('hidden');
-  bar.innerHTML = `
-    <div class="max-w-3xl mx-auto px-3 flex items-center gap-0.5 overflow-x-auto no-scrollbar" role="tablist">
-      ${visible.map(a => {
-        const isActive = a.id === activeId;
-        return `
-          <button type="button" role="tab" data-anchor-id="${a.id}" aria-current="${isActive ? 'true' : 'false'}"
-            onclick="scrollToFioriAnchor('${a.id}')"
-            class="relative shrink-0 px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition ${
-              isActive
-                ? 'border-emerald-400 text-emerald-400'
-                : 'border-transparent text-zinc-400 hover:text-zinc-200'
-            }">
-            ${escapeHtmlAttr(a.label)}
-          </button>
-        `;
-      }).join('')}
-    </div>
-  `;
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
-    applyI18nToSubtree(bar, false);
-  }
+  if (topBar) { topBar.classList.add('hidden'); topBar.innerHTML = ''; }
+  if (inlineBar) { inlineBar.classList.add('hidden'); inlineBar.innerHTML = ''; }
+  fioriActiveAnchorId = '';
 }
 
 // ---------- RENDERING ----------
@@ -17692,18 +17652,32 @@ function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
   const tabs = getVisibleTabs();
-  grid.style.gridTemplateColumns = `repeat(${Math.max(1, tabs.length)}, minmax(0, 1fr))`;
-  grid.innerHTML = tabs.map(id => {
+  const mid = Math.ceil(tabs.length / 2);
+  const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
     const active = id === currentTab;
     const handler = id === 'dashboard' ? 'openDashboardHome()' : `switchTab('${id}')`;
-    return `<button type="button" onclick="${handler}" data-tab="${id}" class="nav-btn flex flex-col items-center py-1.5 rounded-xl text-xs font-medium transition ${
-      active ? 'bg-emerald-500/15 text-emerald-400' : 'text-zinc-400 hover:text-zinc-200'
+    return `<button type="button" onclick="${handler}" data-tab="${id}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
+      active ? 'text-amber-400' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
-      <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+      <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${active ? '2.15' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
       <span>${def.label}</span>
     </button>`;
-  }).join('');
+  };
+  const plusBtnHtml = `
+    <div class="flex items-center justify-center">
+      <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
+        class="w-11 h-11 -mt-2 rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 hover:brightness-110 active:scale-95 text-zinc-950 shadow-lg shadow-orange-500/25 flex items-center justify-center transition">
+        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+      </button>
+    </div>`;
+  const items = [
+    ...tabs.slice(0, mid).map(tabBtnHtml),
+    plusBtnHtml,
+    ...tabs.slice(mid).map(tabBtnHtml)
+  ];
+  grid.style.gridTemplateColumns = `repeat(${items.length}, minmax(0, 1fr))`;
+  grid.innerHTML = items.join('');
 }
 
 // Heute-Tab (auch per Logo/Nav-Klick): immer zurück zur Kachel-Übersicht

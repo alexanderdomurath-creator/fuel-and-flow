@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Ember — Kalorien, Rezepte & Habits</title>
   <meta name="google" content="notranslate" />
-  <meta name="theme-color" content="#09090b" />
+  <meta name="theme-color" content="#0B0C0E" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,10 +20,10 @@
       theme: {
         extend: {
           colors: {
-            bg: '#09090b',
-            card: '#121216',
-            cardHover: '#18181d',
-            border: '#24242b'
+            bg: '#0B0C0E',
+            card: '#141619',
+            cardHover: '#1B1E23',
+            border: 'rgba(255, 255, 255, 0.07)'
           }
         }
       }
@@ -31,13 +31,14 @@
   </script>
   <style>
     body {
-      background-color: #09090b;
+      background-color: #0B0C0E;
       color: #f4f4f5;
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
+      font-variant-numeric: tabular-nums;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #09090b; }
+    ::-webkit-scrollbar-track { background: #0B0C0E; }
     ::-webkit-scrollbar-thumb { background: #27272a; border-radius: 9999px; }
 
     /* Bright Mode (Helles Design) */
@@ -121,35 +122,30 @@
       <button type="button" onclick="openSyncInfoModal()" class="shrink-0 underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
     </div>
   </div>
-  <header class="relative z-10 bg-bg/90 backdrop-blur-md border-b border-border px-4 py-2.5">
+  <header class="relative z-10 bg-bg/85 backdrop-blur-xl border-b border-border px-4 py-2.5">
     <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
       <div class="flex items-center gap-2.5 min-w-0">
-        <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/90 hover:bg-zinc-700 text-zinc-200 border border-zinc-700/70 transition">
+        <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6"/>
           </svg>
         </button>
         <button type="button" onclick="openDashboardHome()" id="header-brand" title="Ember — Startseite" aria-label="Ember Startseite" class="flex items-center gap-2.5 min-w-0 group">
-          <div id="header-icon-box" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/25">
+          <div id="header-icon-box" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/20">
             <svg class="w-5 h-5 text-zinc-950" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
           </div>
-          <span class="text-sm font-semibold tracking-tight text-white group-hover:text-orange-300 leading-none truncate transition">Ember</span>
+          <span class="text-base font-bold tracking-tight text-white group-hover:text-orange-300 leading-none truncate transition">Ember</span>
         </button>
       </div>
 
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex items-center gap-2 shrink-0">
         <div id="headerPinned" class="flex items-center gap-1.5"></div>
-        <button id="headerCustomizeBtn" type="button" onclick="openHeaderCustomizeModal()" title="Header anpassen" aria-label="Header anpassen" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>
-          </svg>
-        </button>
-        <button id="reminderBellBtn" onclick="openReminderSettingsModal('inbox')" class="relative w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition" title="Erinnerungen & Hinweise" aria-label="Erinnerungen öffnen">
+        <button id="reminderBellBtn" onclick="openReminderSettingsModal('inbox')" class="relative w-8 h-8 flex items-center justify-center rounded-full bg-card hover:bg-cardHover text-zinc-300 hover:text-white transition" title="Erinnerungen &amp; Hinweise" aria-label="Erinnerungen öffnen">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
           </svg>
-          <span id="reminderBellDot" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
+          <span id="reminderBellDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-emerald-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
         </button>
         <div class="relative">
           <button id="headerProfileBtn" onclick="toggleHeaderMenu(event)" aria-haspopup="true" aria-expanded="false" title="Profil &amp; Einstellungen" aria-label="Profil und Einstellungen öffnen" class="w-8 h-8 shrink-0 overflow-hidden flex items-center justify-center rounded-full bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
@@ -170,6 +166,9 @@
             </button>
             <button type="button" role="menuitem" onclick="closeHeaderMenu(); openNavSettingsModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Module &amp; Ansicht</span>
+            </button>
+            <button type="button" role="menuitem" onclick="closeHeaderMenu(); openHeaderCustomizeModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
+              <span>Header-Schnellzugriffe</span>
             </button>
             <div class="h-px bg-border my-1"></div>
             <button type="button" data-hmenu="theme" role="menuitem" onclick="closeHeaderMenu(); toggleAppTheme()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
@@ -226,7 +225,7 @@
   </button>
 
   <!-- Bottom Navigation -->
-  <nav class="fixed bottom-0 inset-x-0 z-30 bg-bg/95 backdrop-blur-md border-t border-border px-2 py-2">
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-bg/85 backdrop-blur-xl border-t border-border px-2 pt-1.5 pb-2">
     <!-- Tabs werden per render() aus state.navConfig aufgebaut (Reihenfolge & Sichtbarkeit anpassbar) -->
     <div id="bottomNavGrid" class="max-w-3xl mx-auto grid gap-1"></div>
   </nav>
@@ -239,7 +238,7 @@
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="ui-select.js?v=20261202-152"></script>
-  <script src="app.js?v=20261207-284"></script>
+  <script src="app.js?v=20261207-285"></script>
   <script src="sport.js?v=20261207-264"></script>
   <script src="inventory.js?v=20261207-284"></script>
   <script src="lager.js?v=20261207-284"></script>
