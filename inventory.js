@@ -2568,6 +2568,7 @@ function invRenderStock() {
         ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
       </div>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
+      <div id="invStockCount" class="text-xs text-zinc-400 text-center pt-1">${invStockCountHtml()}</div>
     </div>`;
 }
 
@@ -2598,15 +2599,27 @@ function invItemHasNoPrice(it) {
   return g > 0 ? (!(val > 0) || !(avg > 0)) : !(avg > 0);
 }
 
-function invStockRowsHtml() {
+function invFilteredStockItems() {
   invEnsureState();
   const q = invNormalizeText(invStockFilter);
-  const list = Object.values(state.inventory)
+  return Object.values(state.inventory)
     .filter(it => !q || invNormalizeText(it.name).includes(q))
     .filter(it => !invStockInStockOnly || Number(it.currentGrams) > 0)
     .filter(it => !invStockLowOnly || ((Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
     .filter(it => !invStockNoPriceOnly || invItemHasNoPrice(it))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
+}
+
+function invStockCountHtml() {
+  const list = invFilteredStockItems();
+  const total = Object.keys(state.inventory || {}).length;
+  return list.length === total
+    ? `${total} Artikel`
+    : `${list.length} von ${total} Artikeln`;
+}
+
+function invStockRowsHtml() {
+  const list = invFilteredStockItems();
   if (!list.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
@@ -2642,6 +2655,8 @@ function invStockRowsHtml() {
 function invRefreshStockList() {
   const el = document.getElementById('invStockList');
   if (el) el.innerHTML = invStockRowsHtml();
+  const cnt = document.getElementById('invStockCount');
+  if (cnt) cnt.innerHTML = invStockCountHtml();
 }
 
 function invSetStock(key, value) {
