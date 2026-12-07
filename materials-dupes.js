@@ -173,11 +173,11 @@ function mdRepoint(node, from, to, depth = 0) {
 }
 
 // Prüft, ob drop in keep aufgehen darf. Rückgabe: Fehlertext oder null.
-// Bestand auf beiden Seiten ist erlaubt (wird umgebucht); nur verschiedene Einheiten (g/ml) oder EANs blockieren.
-function mdMergeBlocker(keep, drop) {
+// Bestand auf beiden Seiten ist erlaubt (wird umgebucht); nur verschiedene Einheiten (g/ml) oder (im Auto-Modus) verschiedene EANs blockieren.
+function mdMergeBlocker(keep, drop, { allowDifferentEan = false } = {}) {
   if (!keep || !drop || keep.id === drop.id) return 'Ungültige Auswahl.';
   if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return 'Nur Rohwaren lassen sich zusammenführen.';
-  if (keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
+  if (!allowDifferentEan && keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
   const di = matInvItem(drop), ki = matInvItem(keep);
   if (di && ki && di !== ki && Number(di.currentGrams) > 0 && (di.unit === 'ml') !== (ki.unit === 'ml')) {
     return `„${drop.name}“ wird in ${di.unit === 'ml' ? 'ml' : 'g'}, „${keep.name}“ in ${ki.unit === 'ml' ? 'ml' : 'g'} geführt – der Bestand lässt sich nicht umbuchen.`;
@@ -185,22 +185,23 @@ function mdMergeBlocker(keep, drop) {
   return null;
 }
 
-// drop geht in keep auf: Name wird Alias, Verweise (Stückliste, Belege, Log) zeigen auf keep. Backup zuvor (IndexedDB).
-async function mdMerge(keepId, dropId) {
+// drop geht in keep auf: Name wird Alias, Verweise (Stückliste, Belege, Log, Einkaufsliste, Bon-Aliase) zeigen auf keep. Backup zuvor (IndexedDB).
+async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup = false, skipSave = false } = {}) {
   const keep = matById(keepId), drop = matById(dropId);
-  const err = mdMergeBlocker(keep, drop);
+  const err = mdMergeBlocker(keep, drop, { allowDifferentEan });
   if (err) return err;
-  try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+  if (!skipBackup) {
+    try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+  }
   const di = matInvItem(drop), ki = matInvItem(keep);
   let moved = 0;
   if (di && ki && di !== ki && Number(di.currentGrams) > 0) {
     // Beide haben Bestand: Umbuchung als Inventurbeleg (Abgang am alten, Zugang am behaltenen Artikel zum übertragenen Wert → neuer Ø-Preis).
-    // Der alte Lagerartikel bleibt ohne Bestand liegen, damit Einkäufe, Verbrauch und Belege auf ihn verweisen können.
     const grams = Number(di.currentGrams) || 0;
     const value = Math.max(0, Number(di.totalValue) || 0);
     const res = postMaterialDocument({
       movementType: 'INV_ADJUSTMENT', postingDate: getTodayStr(), referenceId: 'merge_' + dropId,
-      referenceLabel: `Umbuchung (Zusammenführung): „${drop.name}“ → „${keep.name}“`, save: false,
+      referenceLabel: `Umbuchung (Harmonisierung): „${drop.name}“ → „${keep.name}“`, save: false,
       items: [
         { foodId: di.foodId, foodName: di.name, unit: di.unit, quantityGrams: -grams },
         { foodId: ki.foodId, foodName: ki.name, unit: ki.unit, quantityGrams: grams, totalValue: value }
@@ -210,6 +211,18 @@ async function mdMerge(keepId, dropId) {
     moved = grams;
   }
   if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen; sonst bleibt er mit Verlauf (ohne Bestand) liegen
+  const keepInvKey = keep.invKey || (ki && ki.foodId) || '';
+  if (di && keepInvKey && di.foodId !== keepInvKey && state.receiptAliases) {
+    Object.keys(state.receiptAliases).forEach(ak => {
+      if (state.receiptAliases[ak] && state.receiptAliases[ak].foodId === di.foodId) {
+        state.receiptAliases[ak].foodId = keepInvKey;
+      }
+    });
+    const dropAliasKey = typeof invNormalizeText === 'function' ? invNormalizeText(drop.name) : '';
+    if (dropAliasKey && !state.receiptAliases[dropAliasKey]) {
+      state.receiptAliases[dropAliasKey] = { foodId: keepInvKey, packSizeGrams: 0, consType: 'STOCK' };
+    }
+  }
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
   if (!matHasMacros(keep) && matHasMacros(drop)) keep.macrosPerYield = drop.macrosPerYield;
   if (!(Number(keep.estPricePer100) > 0) && Number(drop.estPricePer100) > 0) {
@@ -223,15 +236,43 @@ async function mdMerge(keepId, dropId) {
     if (b.parentMaterialId === dropId) b.parentMaterialId = keepId;
   });
   [state.logs, state.materialDocuments, state.purchases, state.recipes].forEach(root => mdRepoint(root, dropId, keepId));
+  // Einkaufsliste aktualisieren: Verweise auf den alten Namen umbenennen bzw. zusammenfassen
+  if (Array.isArray(state.shoppingList)) {
+    const dropLow = String(drop.name || '').trim().toLowerCase();
+    state.shoppingList.forEach(s => {
+      if (s && String(s.name || '').trim().toLowerCase() === dropLow) s.name = keep.name;
+    });
+  }
   state.materials = state.materials.filter(m => m.id !== dropId);
   markDeletedId(dropId);
-  saveState();
+  if (!skipSave) saveState();
   return { moved };
+}
+
+// Mehrere Quell-Artikel auf einmal in einen Ziel-Artikel (Master) harmonisieren
+async function mdHarmonize(keepId, dropIds) {
+  const list = [...new Set((dropIds || []).filter(id => id && id !== keepId))];
+  if (!keepId || !list.length) return 'Bitte Ziel-Artikel und mindestens einen Quell-Artikel auswählen.';
+  try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+  let totalMoved = 0;
+  let mergedCount = 0;
+  for (const dropId of list) {
+    const res = await mdMerge(keepId, dropId, { allowDifferentEan: true, skipBackup: true, skipSave: true });
+    if (typeof res === 'string') return res;
+    totalMoved += Number(res.moved) || 0;
+    mergedCount++;
+  }
+  saveState();
+  return { mergedCount, totalMoved };
 }
 
 // ---------- Oberfläche ----------
 function mdButtonHtml() {
-  return `<button type="button" onclick="mdOpen()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">🔍 Dubletten prüfen</button>`;
+  return `
+    <div class="grid grid-cols-2 gap-2">
+      <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">🔍 Dubletten prüfen</button>
+      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold">🔗 Artikel harmonisieren</button>
+    </div>`;
 }
 
 function mdSideHtml(m) {
@@ -306,4 +347,144 @@ function mdSaveBrands() {
   state.settings.matBrands = v.split(',').map(s => s.trim()).filter(Boolean);
   saveState();
   mdOpen();
+}
+
+// ---------- Manuelle Artikel-Harmonisierung (1..N Quell-Artikel → Master-Artikel) ----------
+let mdHarmState = { keepId: '', dropIds: [], filter: '' };
+
+function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
+  if (typeof matEnsureState === 'function') matEnsureState();
+  const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW')
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+  const defaultKeep = preselectedKeepId || (raws.find(m => m.id !== preselectedDropId) || {}).id || '';
+  mdHarmState = {
+    keepId: defaultKeep,
+    dropIds: preselectedDropId && preselectedDropId !== defaultKeep ? [preselectedDropId] : [],
+    filter: ''
+  };
+  mdHarmRender();
+}
+
+function mdHarmSetKeep(id) {
+  mdHarmState.keepId = id || '';
+  mdHarmState.dropIds = mdHarmState.dropIds.filter(x => x !== mdHarmState.keepId);
+  mdHarmRender();
+}
+
+function mdHarmToggleDrop(id) {
+  if (!id || id === mdHarmState.keepId) return;
+  if (mdHarmState.dropIds.includes(id)) mdHarmState.dropIds = mdHarmState.dropIds.filter(x => x !== id);
+  else mdHarmState.dropIds = [...mdHarmState.dropIds, id];
+  mdHarmRender();
+}
+
+function mdHarmFilter(val) {
+  mdHarmState.filter = String(val || '');
+  const listEl = document.getElementById('mdHarmDropList');
+  if (listEl) listEl.innerHTML = mdHarmDropRowsHtml();
+}
+
+function mdHarmDropRowsHtml() {
+  const keep = matById(mdHarmState.keepId);
+  const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : '';
+  const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
+  const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
+    .filter(m => !q || (typeof invNormalizeText === 'function' ? invNormalizeText(m.name) : m.name.toLowerCase()).includes(q))
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+  if (!raws.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden Quell-Artikel gefunden.</p>';
+  return raws.map(m => {
+    const it = matInvItem(m);
+    const stock = it ? Number(it.currentGrams) || 0 : 0;
+    const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
+    const u = matUnitLabel(m.baseUnit) === 'ml' ? 'ml' : 'g';
+    const unitMismatch = keep && stock > 0 && u !== keepUnit;
+    const eanDiff = keep && keep.barcode && m.barcode && keep.barcode !== m.barcode;
+    const checked = mdHarmState.dropIds.includes(m.id);
+    return `
+      <label class="flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 cursor-pointer transition ${
+        unitMismatch ? 'opacity-45 cursor-not-allowed bg-zinc-900/50 border-border' : (checked ? 'bg-emerald-500/15 border-emerald-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700')
+      }">
+        <input type="checkbox" ${checked ? 'checked' : ''} ${unitMismatch ? 'disabled' : ''} onchange="mdHarmToggleDrop('${invEsc(m.id)}')"
+          class="w-4 h-4 shrink-0 accent-emerald-500" />
+        <div class="min-w-0 flex-1">
+          <div class="text-sm font-medium text-white truncate">${invEsc(m.name)}</div>
+          <div class="text-xs text-zinc-400">
+            ${stock > 0 ? invFmtGrams(stock, u) : 'kein Bestand'}${avg > 0 ? ` · Ø ${invEur(avg * 10)}/${u === 'ml' ? 'l' : 'kg'}` : ''}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
+            ${unitMismatch ? ' · <span class="text-rose-400">andere Einheit</span>' : (eanDiff ? ' · <span class="text-amber-300">andere EAN</span>' : '')}
+          </div>
+        </div>
+      </label>`;
+  }).join('');
+}
+
+function mdHarmRender(msg = '') {
+  const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW')
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
+  const keep = matById(mdHarmState.keepId);
+  const ki = keep ? matInvItem(keep) : null;
+  const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : 'g';
+
+  // Live-Vorschau für konsolidierten Bestand & neuen Ø-Preis
+  let sumG = ki ? Math.max(0, Number(ki.currentGrams) || 0) : 0;
+  let sumV = ki ? Math.max(0, Number(ki.totalValue) || 0) : 0;
+  mdHarmState.dropIds.forEach(did => {
+    const dm = matById(did);
+    const di = dm ? matInvItem(dm) : null;
+    if (di && di !== ki) {
+      sumG += Math.max(0, Number(di.currentGrams) || 0);
+      sumV += Math.max(0, Number(di.totalValue) || 0);
+    }
+  });
+  const newAvg100 = sumG > 0 ? (sumV / sumG) * 100 : (ki ? Number(ki.avgPricePer100g) || 0 : 0);
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">🔗 Artikel harmonisieren</h3>
+          <p class="text-xs text-zinc-400 mt-0.5">Führe doppelte oder ähnlich benannte Artikel auf einen Master-Artikel zusammen. Bestände, MAP, Belege, Rezepte, Bon-Aliase &amp; Einkaufsliste werden umgebucht.</p>
+        </div>
+        <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${msg ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs text-amber-300">${invEsc(msg)}</div>` : ''}
+      <label class="block space-y-1">
+        <span class="text-xs font-semibold text-zinc-300">1. Ziel-Artikel (Master behalten)</span>
+        <select onchange="mdHarmSetKeep(this.value)" class="w-full rounded-2xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white">
+          ${raws.map(m => {
+            const it = matInvItem(m);
+            const st = it && it.currentGrams > 0 ? ` (${invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit))})` : '';
+            return `<option value="${invEsc(m.id)}" ${m.id === mdHarmState.keepId ? 'selected' : ''}>${invEsc(m.name)}${st}</option>`;
+          }).join('')}
+        </select>
+      </label>
+      <div class="space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-zinc-300">2. Quell-Artikel wählen (werden zusammengeführt)</span>
+          <span class="text-xs text-emerald-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
+        </div>
+        <input type="text" value="${invEsc(mdHarmState.filter)}" oninput="mdHarmFilter(this.value)" placeholder="Quell-Artikel filtern …"
+          class="w-full rounded-2xl bg-zinc-900 border border-border px-3.5 py-2 text-sm text-white placeholder-zinc-500" />
+        <div id="mdHarmDropList" class="space-y-1.5 max-h-[34vh] overflow-y-auto pr-0.5">${mdHarmDropRowsHtml()}</div>
+      </div>
+      ${keep && mdHarmState.dropIds.length > 0 ? `
+        <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/35 p-3 space-y-1 text-xs">
+          <div class="font-semibold text-emerald-300">Ergebnis in „${invEsc(keep.name)}“:</div>
+          <div class="text-zinc-200">Bestand: <b>${invFmtGrams(sumG, keepUnit)}</b> · Wert: <b>${invEur(sumV)}</b> · Neuer MAP: <b>Ø ${invEur(newAvg100 * 10)}/${keepUnit === 'ml' ? 'l' : 'kg'}</b></div>
+        </div>
+      ` : ''}
+      <button type="button" onclick="mdHarmExecute()" ${!keep || !mdHarmState.dropIds.length ? 'disabled' : ''}
+        class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm transition">
+        🔗 ${mdHarmState.dropIds.length} Artikel in Master zusammenführen
+      </button>
+    </div>`);
+}
+
+async function mdHarmExecute() {
+  const keep = matById(mdHarmState.keepId);
+  const res = await mdHarmonize(mdHarmState.keepId, mdHarmState.dropIds);
+  if (typeof res === 'string') { mdHarmRender(res); return; }
+  mdClose();
+  if (typeof showToast === 'function') {
+    showToast(`✓ ${res.mergedCount} Artikel in „${keep ? keep.name : ''}“ harmonisiert${res.totalMoved ? ` · ${Math.round(res.totalMoved)} g umgebucht` : ''}`);
+  }
 }

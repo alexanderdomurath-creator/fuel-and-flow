@@ -669,7 +669,7 @@ function invAutoLinkDirect() {
   });
 }
 
-// Zugang: neuerPreisPro100g =(alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
+// Zugang: neuerPreisPro100g = (alterBestandswert + zugangsWert) / (alterBestandGrams + zugangsGrams) * 100
 function invAddStock(key, name, unit, grams, price) {
   const it = invGetOrCreateItem(key, name, unit);
   const oldGrams = Math.max(0, Number(it.currentGrams) || 0);
@@ -681,7 +681,14 @@ function invAddStock(key, name, unit, grams, price) {
   const newValue = oldValue + addValue;
   it.currentGrams = invRound(newGrams, 1);
   it.totalValue = invRound(newValue, 4);
-  it.avgPricePer100g = invRound((newValue / newGrams) * 100, 4);
+  if (oldGrams > 0 && oldValue <= 0 && addValue > 0) {
+    // Unbewerteter Altbestand darf den echten Kaufpreis je 100 g nicht künstlich drücken
+    it.avgPricePer100g = invRound((addValue / addGrams) * 100, 4);
+  } else if (addValue <= 0 && oldValue > 0 && Number(it.avgPricePer100g) > 0) {
+    // Unbewerteter Zugang auf bewertetem Bestand behält den bisherigen Ø-Preis bei
+  } else {
+    it.avgPricePer100g = newGrams > 0 ? invRound((newValue / newGrams) * 100, 4) : 0;
+  }
   it.lastUpdated = new Date().toISOString();
   return it;
 }
@@ -866,8 +873,9 @@ function invBookConsumption(entry, items, force = false, mode = null) {
       const grams = Math.abs(src.quantityGrams);
       const avg = line ? Number(line.unitPricePer100g) || 0 : Number(it.avgPricePer100g) || 0;
       const deduct = line ? -line.quantityGrams : 0;
+      const deductedVal = line ? invRound(Math.abs(line.totalValue), 4) : invRound((deduct / 100) * avg, 4);
       if (grams - deduct > 0.06) depleted.push(it.name);
-      bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: invRound((grams / 100) * avg, 4), sv: line ? -line.totalValue : 0 });
+      bookings.push({ k: it.foodId, g: invRound(deduct, 1), v: deductedVal, sv: line ? -line.totalValue : 0 });
     }
   });
   const doc = postRes.doc;
@@ -995,8 +1003,7 @@ function invEntryItemsFromBookings(entry) {
   return (entry.inv || []).map(b => {
     const it = state.inventory && state.inventory[b.k];
     if (!it) return null;
-    const avg = Number(it.avgPricePer100g) || 0;
-    return { name: it.name, grams: avg > 0 ? (Number(b.v) / avg) * 100 : Number(b.g) || 0 };
+    return { name: it.name, grams: Number(b.g) || 0 };
   }).filter(Boolean);
 }
 
@@ -1776,7 +1783,14 @@ function invBuildDraft(data) {
       consumptionType = saTagToConsumption(accountTag, consumptionType);
       if (raw.taxRate !== undefined && raw.taxRate !== null && Number.isFinite(Number(raw.taxRate))) taxRate = Number(raw.taxRate);
     }
-    const unit = raw.unit === 'l' ? 'l' : (raw.unit === 'ml' ? 'ml' : (match && match.unit === 'ml' ? 'ml' : 'g'));
+    const rawUnit = String(raw.unit || '').trim().toLowerCase();
+    if (consumptionType !== 'NON_FOOD') {
+      if (rawUnit === 'kg' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
+      if (rawUnit === 'l' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
+    }
+    const unit = (rawUnit === 'l' && consumptionType === 'NON_FOOD')
+      ? 'l'
+      : ((rawUnit === 'ml' || rawUnit === 'l' || (match && match.unit === 'ml')) ? 'ml' : 'g');
     const draftItem = {
       rawName,
       name: match ? match.name : name,
@@ -2338,24 +2352,24 @@ function openInventoryModal(tab) {
 // --- Bestand ---
 function invRenderStock() {
   const unv = invUnvaluedItems().length;
-  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
+  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-4 h-4 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
-    <div class="space-y-2.5">
+    <div class="space-y-3">
       ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
-      <div class="flex items-center gap-2">
+      <div class="flex items-center gap-2.5">
         <div class="relative flex-1 min-w-0">
-          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen" oninput="invStockFilter = this.value; invRefreshStockList()"
-            class="w-full pl-9 pr-3 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+            class="w-full pl-10 pr-3.5 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
         </div>
         <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
-          class="shrink-0 px-3 py-2 rounded-xl border text-[11px] font-medium transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">niedrig</button>
+          class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
       </div>
-      <div class="flex gap-2">
+      <div class="flex gap-2.5">
         ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
         ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
       </div>
-      <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
+      <div id="invStockList" class="space-y-2 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
     </div>`;
 }
 
@@ -2385,23 +2399,34 @@ function invStockRowsHtml() {
     .filter(it => !q || invNormalizeText(it.name).includes(q))
     .filter(it => !invStockLowOnly || ((Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
+  if (!list.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
     const noStock = !(Number(it.currentGrams) > 0);
     const low = (min > 0 ? it.currentGrams <= min : it.currentGrams <= 0);
     const key = invEsc(it.foodId);
+    const u = it.unit === 'ml' ? 'ml' : 'g';
+    const kgUnit = u === 'ml' ? 'l' : 'kg';
+    const avg100 = Number(it.avgPricePer100g) || 0;
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
-    const val = Number(it.totalValue) > 0 ? invEur(it.totalValue) : '<span class="text-zinc-600">unbewertet</span>';
+    const stockBadge = noStock
+      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs font-medium">Leer</span>`
+      : `<span class="px-2 py-0.5 rounded-lg ${low ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'} border text-xs font-semibold">${invFmtStock(it)}</span>`;
+    const valBadge = Number(it.totalValue) > 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${invEur(it.totalValue)}</span>`
+      : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-500 text-xs">unbewertet</span>`;
+    const mapBadge = avg100 > 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-medium">Ø ${invEur(avg100 * 10)}/${kgUnit}</span>`
+      : '';
     return `
-      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/30' : 'border-border'} px-3 py-2.5 text-left transition">
-        <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-400'}">${invItemIcon(it.name, 'w-[18px] h-[18px]')}</span>
-        <span class="min-w-0 flex-1">
-          <span class="block text-xs font-medium text-white truncate">${invEsc(it.name)}</span>
-          <span class="block text-[10px] text-zinc-500">${noStock ? 'Kein Lagerbestand' : `${invFmtStock(it)} · ${val}`}</span>
-          ${min > 0 ? `<span class="block mt-1 h-0.5 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
+      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3.5 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/35' : 'border-border'} px-4 py-3.5 text-left transition">
+        <span class="w-11 h-11 shrink-0 rounded-2xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-5 h-5')}</span>
+        <span class="min-w-0 flex-1 space-y-1.5">
+          <span class="block text-sm font-semibold text-white truncate leading-snug">${invEsc(it.name)}</span>
+          <span class="flex flex-wrap items-center gap-1.5">${stockBadge}${valBadge}${mapBadge}</span>
+          ${min > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
-        <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+        <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-5 h-5')}</span>
       </button>`;
   }).join('');
 }

@@ -145,29 +145,35 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         it.totalValue = invRound((Number(it.totalValue) || 0) + absV, 4);
         moved = q; value = absV;
       } else {
-        const before = Number(it.currentGrams) || 0;
-        invRemoveStock(key, Math.abs(q), absV);
-        moved = -Math.min(Math.abs(q), before); value = -absV;
+        const before = Math.max(0, Number(it.currentGrams) || 0);
+        const beforeVal = Math.max(0, Number(it.totalValue) || 0);
+        const remQ = Math.min(Math.abs(q), before);
+        const remV = remQ >= before - 0.05 ? beforeVal : Math.min(absV, beforeVal);
+        invRemoveStock(key, remQ, remV);
+        moved = -remQ; value = -remV;
       }
       if (it.currentGrams > 0) it.avgPricePer100g = invRound((it.totalValue / it.currentGrams) * 100, 4);
       it.lastUpdated = nowIso;
-      unitPrice = Number(src.unitPricePer100g) || 0;
+      unitPrice = Math.abs(moved) > 0 ? invRound((Math.abs(value) / Math.abs(moved)) * 100, 4) : (Number(src.unitPricePer100g) || 0);
     } else if (q > 0) {
       if (movementType === 'GI_CONSUMPTION') { if (onLine) onLine(src, null); return; }
       const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
       const v = src.valueFromConsumed ? invRound(consumedValue, 4) : ((movementType === 'GR_PURCHASE' || explicit) ? Math.max(0, Number(src.totalValue) || 0) : invRound((q / 100) * avg, 4));
       it = invAddStock(key, src.foodName, src.unit, q, v);
       moved = q; value = v;
-      unitPrice = invRound((v / q) * 100, 4);
+      unitPrice = q > 0 ? invRound((v / q) * 100, 4) : 0;
     } else {
       // Abgang (Verbrauch, Inventur-Minus)
       if (!it) { if (onLine) onLine(src, null); return; }
+      const curGrams = Math.max(0, Number(it.currentGrams) || 0);
+      const curVal = Math.max(0, Number(it.totalValue) || 0);
       const avg = Number(it.avgPricePer100g) || 0;
-      const deduct = Math.min(Math.abs(q), Math.max(0, Number(it.currentGrams) || 0));
+      const deduct = Math.min(Math.abs(q), curGrams);
       if (deduct <= 0) { if (onLine) onLine(src, null); return; }
-      const v = invRound((deduct / 100) * avg, 4);
+      // Bei Vollabgang exakt den Restwert abbuchen (verhindert Rundungsdrift zwischen Beleg und Lagerwert)
+      const v = deduct >= curGrams - 0.05 ? invRound(curVal, 4) : invRound((deduct / 100) * avg, 4);
       invRemoveStock(key, deduct, v);
-      moved = -deduct; value = -v; unitPrice = avg;
+      moved = -deduct; value = -v; unitPrice = deduct > 0 ? invRound((v / deduct) * 100, 4) : avg;
       consumedValue += v;
     }
 

@@ -481,13 +481,13 @@ function invTabKpiHtml() {
   const k = invComputeKpis();
   const waste = invWasteMonthValue();
   const kpi = (label, val, sub = '') => `
-    <div class="rounded-2xl bg-card border border-border p-2.5 min-w-0">
-      <div class="text-[10px] uppercase tracking-wide text-zinc-500">${label}</div>
-      <div class="text-sm font-bold text-white truncate">${val}</div>
-      ${sub ? `<div class="text-[10px] text-zinc-500">${sub}</div>` : ''}
+    <div class="rounded-2xl bg-card border border-border p-3.5 min-w-0">
+      <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
+      <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
+      ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
     </div>`;
   return `
-    <div class="grid grid-cols-2 gap-2">
+    <div class="grid grid-cols-2 gap-2.5">
       ${kpi('Lagerwert', invEur(k.stockValue))}
       ${kpi('Einkäufe (Monat)', invEur(k.spent))}
       ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
@@ -509,17 +509,17 @@ function invRenderWasteList() {
   if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.</p>';
   const total = list.reduce((s, w) => s + (Number(w.value) || 0), 0);
   return `
-    <div class="space-y-1.5">
-      <div class="text-[11px] text-zinc-400">Gesamtverlust: <b class="text-rose-300">${invEur(total)}</b> · Monat: <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
+    <div class="space-y-2">
+      <div class="text-xs text-zinc-400">Gesamtverlust: <b class="text-rose-300">${invEur(total)}</b> · Monat: <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
       ${list.map(w => {
         const [y, m, d] = String(w.date).split('-');
         return `
-        <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center justify-between gap-2">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate">${invEsc(w.name)}</div>
-            <div class="text-[10px] text-zinc-500">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}</div>
+            <div class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</div>
+            <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}</div>
           </div>
-          <div class="text-xs font-bold text-rose-300 shrink-0">−${invEur(w.value)}</div>
+          <div class="text-sm font-bold text-rose-300 shrink-0">−${invEur(w.value)}</div>
         </div>`;
       }).join('')}
     </div>`;
@@ -532,7 +532,7 @@ function renderInventoryTab() {
   invViewKey = null;
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
-      class="flex-1 whitespace-nowrap px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+      class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   let body;
   if (invTab === 'archive') body = invRenderArchive();
   else if (invTab === 'stats') body = invRenderReport();
@@ -543,17 +543,17 @@ function renderInventoryTab() {
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   return `
-    <div class="space-y-3">
+    <div class="space-y-3.5">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-4 h-4 text-zinc-400')}Lager</h2>
-        <span class="text-[10px] text-zinc-500">gleitender Durchschnittspreis</span>
+        <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
+        <span class="text-xs text-zinc-400">gleitender Durchschnittspreis</span>
       </div>
       ${invTabKpiHtml()}
-      <div class="grid grid-cols-3 gap-2">
+      <div class="grid grid-cols-3 gap-2.5">
         ${[['openReceiptScanModal()', 'receipt', 'Bon'], ["openBarcodeModal('stock')", 'barcode', 'Barcode'], ['invOpenStockAddForm()', 'plus', 'Zugang']].map(([fn, ic, lb]) => `
-        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-semibold transition">${uiIcon(ic, 'w-3.5 h-3.5 shrink-0')}${lb}</button>`).join('')}
+        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}${lb}</button>`).join('')}
       </div>
-      <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1 overflow-x-auto">
+      <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1 overflow-x-auto">
         ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${tabBtn('archive', 'Einkäufe')}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${tabBtn('stats', 'Reporting')}
       </div>
       <div id="invBody">${body}</div>
@@ -719,39 +719,39 @@ function invRenderItemPage() {
   }).join('');
 
   const kpi = (label, val, sub = '') => `
-    <div class="rounded-2xl bg-card border border-border p-2.5 min-w-0">
-      <div class="text-[10px] uppercase tracking-wide text-zinc-500">${label}</div>
-      <div class="text-sm font-bold text-white truncate">${val}</div>
-      ${sub ? `<div class="text-[10px] text-zinc-500">${sub}</div>` : ''}
+    <div class="rounded-2xl bg-card border border-border p-3.5 min-w-0">
+      <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
+      <div class="text-base font-bold text-white truncate mt-0.5">${val}</div>
+      ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
     </div>`;
   const card = (title, inner) => `
-    <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
-      <div class="text-xs font-semibold text-white">${title}</div>
+    <section class="rounded-2xl bg-card border border-border p-4 space-y-2.5">
+      <div class="text-sm font-semibold text-white">${title}</div>
       ${inner}
     </section>`;
 
   return `
-    <div class="space-y-3">
+    <div class="space-y-3.5">
       <div class="flex items-center gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück zum Lager"
-          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 shrink-0">← Lager</button>
+          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← Lager</button>
       </div>
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-3.5">
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
-          <h2 class="text-base font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-[11px] text-zinc-500 mt-0.5">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
+          <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
+          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}</div>
         </div>
       </div>
-      <div class="flex flex-wrap gap-1.5 text-[10px]">
-        ${noStock ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-400">Kein Lagerbestand</span>' : ''}
-        ${low ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300">niedriger Bestand</span>' : ''}
-        ${est ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
-        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
+      <div class="flex flex-wrap gap-2 text-xs">
+        ${noStock ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">Kein Lagerbestand</span>' : ''}
+        ${low ? '<span class="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 font-medium">niedriger Bestand</span>' : ''}
+        ${est ? '<span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
+        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
       </div>
-      <div class="grid grid-cols-2 gap-2">
+      <div class="grid grid-cols-2 gap-2.5">
         ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
-        ${kpi('Lagerwert', invEur(it.totalValue), `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit}`)}
+        ${kpi('Lagerwert', invEur(it.totalValue), `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
         ${kpi('Verbrauch (30 Tage)', g30 > 0 ? invFmtGrams(g30, u) : '–', g30 > 0 ? invEur(v30) : 'keine Buchungen')}
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
       </div>
@@ -822,11 +822,12 @@ function invRenderItemPage() {
             ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
-        <div class="grid grid-cols-2 gap-1.5">
-          ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('alert', 'w-3.5 h-3.5')}Verderb buchen</button>` : ''}
-          <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-[11px] font-medium">${uiIcon('cart', 'w-3.5 h-3.5')}Auf Einkaufsliste</button>
+        <div class="grid grid-cols-2 gap-2">
+          ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
+          <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
+          ${typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="const m = typeof matForInvKey === 'function' ? matForInvKey('${key}') : null; mdOpenHarmonize(m ? m.id : '')" class="col-span-2 inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-emerald-300 text-xs font-semibold">🔗 Mit anderem Artikel harmonisieren</button>` : ''}
         </div>
-        <button type="button" onclick="invDeleteItem('${key}')" class="text-[10px] text-zinc-600 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
+        <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
     </div>`;
 }
 

@@ -318,7 +318,7 @@ function matFromInventoryItem(it) {
   });
   if (m) {
     m.stockQuantity = Number(it.currentGrams) || 0;       // Momentaufnahme, bis Phase 3 nicht maßgeblich
-    m.movingAvgPrice = Number(it.avgPricePer100g) || 0;
+    m.movingAvgPrice = Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : 0;
   }
   return m;
 }

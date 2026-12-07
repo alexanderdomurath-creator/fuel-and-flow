@@ -2465,58 +2465,58 @@ function renderSportWeeklyGoalCard() {
     : 'Streak startet bei Ziel';
 
   return `
-    <section id="sec-sport-goal" class="bg-card border ${s.goalReached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
-      <div class="flex items-center gap-3.5">
+    <section id="sec-sport-goal" class="bg-card border ${s.goalReached ? 'border-emerald-500/40' : 'border-border'} rounded-3xl p-4 sm:p-5 space-y-3.5">
+      <div class="flex items-center gap-4">
         <!-- Ruhiger Wochen-Ring -->
         <button type="button" onclick="openSportWeeklyGoalModal()" title="Wochenziel anpassen"
-          class="relative w-16 h-16 shrink-0 flex items-center justify-center group">
-          <svg class="w-16 h-16 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
+          class="relative w-20 h-20 shrink-0 flex items-center justify-center group">
+          <svg class="w-20 h-20 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
             <circle cx="30" cy="30" r="${radius}" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800" />
             <circle cx="30" cy="30" r="${radius}" fill="none" stroke="${ringStroke}" stroke-width="5" stroke-linecap="round"
               stroke-dasharray="${circ.toFixed(1)}" stroke-dashoffset="${dashOffset.toFixed(1)}" />
           </svg>
           <div class="absolute inset-0 flex flex-col items-center justify-center leading-none">
-            <span class="text-sm font-bold ${s.goalReached ? 'text-emerald-400' : 'text-white'} tabular-nums">${s.doneThisWeek}/${s.goal}</span>
+            <span class="text-base font-bold ${s.goalReached ? 'text-emerald-400' : 'text-white'} tabular-nums">${s.doneThisWeek}/${s.goal}</span>
           </div>
         </button>
 
-        <div class="min-w-0 flex-1 space-y-1">
+        <div class="min-w-0 flex-1 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Wochenziel</span>
+            <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Wochenziel</span>
             <button type="button" onclick="openSportWeeklyGoalModal()"
-              class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 hover:text-white transition">
+              class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 hover:text-white transition">
               ${s.goal}× / Wo ›
             </button>
           </div>
-          <div class="text-sm font-semibold ${s.goalReached ? 'text-emerald-400' : 'text-white'} truncate">
+          <div class="text-base font-semibold ${s.goalReached ? 'text-emerald-400' : 'text-white'} truncate">
             ${headline}
           </div>
           <div class="flex items-center gap-2 flex-wrap pt-0.5">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border ${
+            <span class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-semibold border ${
               s.currentStreak > 0
                 ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
                 : 'bg-zinc-900 border-border text-zinc-400'
             }">
-              ${typeof uiIcon === 'function' ? uiIcon('flame', 'w-3 h-3 shrink-0') : ''}
+              ${typeof uiIcon === 'function' ? uiIcon('flame', 'w-3.5 h-3.5 shrink-0') : ''}
               <span>${streakLabel}</span>
             </span>
-            ${s.bestStreak > 0 ? `<span class="text-[10px] text-zinc-500">Rekord: ${s.bestStreak} ${s.bestStreak === 1 ? 'Wo.' : 'Wo.'}</span>` : ''}
+            ${s.bestStreak > 0 ? `<span class="text-xs text-zinc-500">Rekord: ${s.bestStreak} Wo.</span>` : ''}
           </div>
         </div>
       </div>
 
       <!-- Mo–So Wochenleiste -->
-      <div class="grid grid-cols-7 gap-1">
+      <div class="grid grid-cols-7 gap-1.5">
         ${s.weekDays.map(d => `
-          <div class="flex flex-col items-center gap-1 py-1.5 rounded-xl border ${
+          <div class="flex flex-col items-center gap-1.5 py-2.5 rounded-2xl border ${
             d.trained
-              ? 'bg-emerald-500/15 border-emerald-500/35'
-              : (d.isToday ? 'bg-zinc-900 border-zinc-600' : 'bg-zinc-900/45 border-transparent')
+              ? 'bg-emerald-500/20 border-emerald-500/45'
+              : (d.isToday ? 'bg-zinc-900 border-zinc-500' : 'bg-zinc-900/45 border-transparent')
           }">
-            <span class="text-[10px] font-medium ${
+            <span class="text-xs font-semibold ${
               d.trained ? 'text-emerald-300' : (d.isToday ? 'text-white' : 'text-zinc-500')
             }">${d.shortDay}</span>
-            <span class="w-1.5 h-1.5 rounded-full ${
+            <span class="w-2.5 h-2.5 rounded-full ${
               d.trained ? 'bg-emerald-400' : (d.isFuture ? 'bg-zinc-800' : 'bg-zinc-700')
             }"></span>
           </div>

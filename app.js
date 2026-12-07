@@ -117,28 +117,7 @@ function getActiveSmartReminders(nowDate = new Date()) {
   const log = state.logs && state.logs[today] ? state.logs[today] : null;
   const items = [];
 
-  // 1. Wasser-Status (immer live sichtbar solange Tagesziel noch offen ist)
-  if (cfg.waterEnabled && !dismissed.includes('water')) {
-    const waterMl = getDayWaterMl(today);
-    const goalMl = getWaterGoalMl();
-    if (waterMl < goalMl) {
-      const remMl = goalMl - waterMl;
-      items.push({
-        id: 'water',
-        tone: 'sky',
-        title: 'Wasserziel noch offen',
-        body: `${formatLitersDe(waterMl)} L von ${formatLitersDe(goalMl)} L getrunken – noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen.`,
-        actionsHtml: `
-          <button type="button" onclick="addWaterMl(250, '${today}'); openReminderSettingsModal('inbox');"
-            class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-300 text-[11px] font-semibold transition">+250 ml</button>
-          <button type="button" onclick="addWaterMl(500, '${today}'); openReminderSettingsModal('inbox');"
-            class="px-2.5 py-1.5 rounded-xl bg-sky-500/25 hover:bg-sky-500/35 border border-sky-500/45 text-sky-200 text-[11px] font-semibold transition">+500 ml</button>
-        `
-      });
-    }
-  }
-
-  // 2. Offene tägliche Routinen
+  // 1. Offene tägliche Routinen
   if (cfg.routineEnabled && !dismissed.includes('routine')) {
     const enabledRoutines = getEnabledBuiltinRoutines();
     const openRoutines = enabledRoutines.filter(r => normalizeRoutineStatus(log?.routines?.[r.id]) === null);
@@ -556,25 +535,7 @@ function evaluateSmartReminders(nowDate = new Date()) {
   const log = state.logs && state.logs[today] ? state.logs[today] : null;
   const triggered = [];
 
-  // 1. Adaptiver Wasser-Reminder (nur wenn Ziel noch nicht erreicht, tagsüber 09:00-21:00)
-  if (cfg.waterEnabled && nowMin >= 9 * 60 && nowMin <= 21 * 60) {
-    const waterMl = getDayWaterMl(today);
-    const goalMl = getWaterGoalMl();
-    const lastWaterMs = Number(fired.waterMs) || 0;
-    const intervalMs = cfg.waterIntervalHours * 3600 * 1000;
-    if (waterMl < goalMl && (nowDate.getTime() - lastWaterMs) >= intervalMs) {
-      const remMl = goalMl - waterMl;
-      triggered.push({
-        key: 'waterMs',
-        val: nowDate.getTime(),
-        title: 'Trinkpause',
-        body: `Aktuell ${formatLitersDe(waterMl)} L / ${formatLitersDe(goalMl)} L – noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen.`,
-        tag: 'ff-water'
-      });
-    }
-  }
-
-  // 2. Morgen-Routine-Reminder (nur wenn aktivierte Routinen noch offen sind)
+  // 1. Morgen-Routine-Reminder (nur wenn aktivierte Routinen noch offen sind)
   if (cfg.routineEnabled) {
     const rMin = parseHhMmToMinutes(cfg.routineTime);
     if (rMin !== null && nowMin >= rMin && fired.routineDate !== today) {
@@ -752,27 +713,6 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
       </button>
 
       <div class="space-y-2">
-        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-white">Wasser-Erinnerung</div>
-            <div class="text-[11px] text-zinc-400">Solange Tagesziel noch offen ist</div>
-          </div>
-          <div class="flex items-center gap-1.5 shrink-0">
-            ${[1, 2, 3].map(h => `
-              <button type="button" onclick="updateReminderSettingField('waterIntervalHours', ${h})"
-                class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                  cfg.waterEnabled && cfg.waterIntervalHours === h
-                    ? 'bg-sky-500/20 border-sky-500/50 text-sky-300'
-                    : 'bg-zinc-950 border-border text-zinc-400'
-                }">${h}h</button>
-            `).join('')}
-            <button type="button" onclick="updateReminderSettingField('waterEnabled', ${!cfg.waterEnabled})"
-              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.waterEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
-              ${cfg.waterEnabled ? 'An' : 'Aus'}
-            </button>
-          </div>
-        </div>
-
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white">Morgen-Routinen</div>
@@ -5568,8 +5508,7 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
     highlights.push(`Protein im Schnitt bei ${avgP}g (Ziel ${proteinGoal}g)`);
   }
 
-  if (waterHitDays >= 5) highlights.push(`Wasserziel an ${waterHitDays}/7 Tagen geknackt`);
-  else if (loggedFoodDays === 0 && workoutDays === 0) highlights.push('Noch wenige Einträge in diesem Zeitraum — starte einfach mit deiner nächsten Mahlzeit oder Einheit');
+  if (loggedFoodDays === 0 && workoutDays === 0) highlights.push('Noch wenige Einträge in diesem Zeitraum — starte einfach mit deiner nächsten Mahlzeit oder Einheit');
 
   const takeaway = highlights.slice(0, 2).join(' · ') + (highlights.length ? '.' : 'Alle 7-Tage-Werte im Überblick.');
 
@@ -5625,13 +5564,13 @@ function renderWeeklyRecapCard() {
     ? 'text-zinc-500'
     : (r.avgKcalDiff <= 80 ? 'text-emerald-400' : 'text-amber-400');
 
-  const fourthTileLabel = r.weightDelta !== null ? 'Gewicht' : (r.hasRoutines ? 'Wasser & Habits' : 'Wasser');
+  const fourthTileLabel = r.weightDelta !== null ? 'Gewicht' : 'Routinen';
   const fourthTileMain = r.weightDelta !== null
     ? `${r.weightDelta > 0 ? '+' : ''}${r.weightDelta.toFixed(1).replace('.', ',')} kg`
-    : (r.waterLoggedDays > 0 ? `${formatLitersDe(r.avgWaterMl)} L` : '—');
+    : (r.hasRoutines ? `${r.routinePct} %` : '—');
   const fourthTileSub = r.weightDelta !== null
-    ? `${r.waterLoggedDays > 0 ? formatLitersDe(r.avgWaterMl) + ' L Ø' : `${r.weightEnd.toFixed(1).replace('.', ',')} kg`}`
-    : (r.hasRoutines ? `${r.routinePct} % Routinen` : `${r.waterHitDays}/7 Ziel`);
+    ? `${r.weightEnd.toFixed(1).replace('.', ',')} kg`
+    : (r.hasRoutines ? '7-Tage-Quote' : 'keine Daten');
 
   return `
     <section id="sec-dash-recap" class="bg-card border border-border rounded-3xl p-4 space-y-3">
@@ -5684,7 +5623,6 @@ function renderWeeklyRecapCard() {
               <div class="flex items-center gap-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
                 <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}" title="Training"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.waterHit ? 'bg-cyan-300' : (d.waterMl > 0 ? 'bg-cyan-400/35' : 'bg-zinc-700')}" title="Wasser"></span>
               </div>
             </button>
           `;
@@ -5746,7 +5684,6 @@ function openWeeklyRecapModal(weekOffset = 0) {
               <div class="flex items-center gap-1 mt-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}"></span>
                 <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.waterHit ? 'bg-cyan-300' : (d.waterMl > 0 ? 'bg-cyan-400/35' : 'bg-zinc-700')}"></span>
               </div>
             </button>
           `).join('')}
@@ -5754,7 +5691,6 @@ function openWeeklyRecapModal(weekOffset = 0) {
         <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-500">
           <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>Protein</span>
           <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Training</span>
-          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-cyan-300"></span>Wasser</span>
         </div>
       </div>
 
@@ -5813,13 +5749,8 @@ function openWeeklyRecapModal(weekOffset = 0) {
         ${topMusclesHtml}
       </div>
 
-      <!-- Wasser, Gewicht & Routinen -->
-      <div class="grid grid-cols-3 gap-2">
-        <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
-          <div class="text-[10px] text-zinc-400">Ø Wasser</div>
-          <div class="text-sm font-bold text-sky-400 mt-0.5">${r.waterLoggedDays > 0 ? `${formatLitersDe(r.avgWaterMl)} L` : '—'}</div>
-          <div class="text-[10px] text-zinc-500">${r.waterHitDays}/7 Ziel</div>
-        </div>
+      <!-- Gewicht & Routinen -->
+      <div class="grid grid-cols-2 gap-2">
         <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
           <div class="text-[10px] text-zinc-400">Gewicht</div>
           <div class="text-sm font-bold ${r.weightDelta === null ? 'text-zinc-400' : (r.weightDelta <= 0 ? 'text-emerald-400' : 'text-amber-400')} mt-0.5">
@@ -6720,7 +6651,6 @@ function getFioriAnchorsForCurrentView() {
     if (dashboardSection !== 'bilanz') return [];
     return [
       { id: 'sec-dash-bilanz', label: 'Bilanz' },
-      { id: 'sec-dash-water', label: 'Wasser' },
       { id: 'sec-dash-history', label: 'Verlauf' },
       { id: 'sec-dash-habits', label: 'Schnell-Check' },
       { id: 'sec-dash-recap', label: 'Rückblick' },
@@ -7387,58 +7317,7 @@ function openSectionInfoModal(key) {
   let subtitle = '';
   let bodyHtml = '';
 
-  if (key === 'water') {
-    const log = ensureDayLog(state.selectedDate);
-    const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
-    const goalMl = getWaterGoalMl();
-    const pct = Math.min(100, Math.round((waterMl / goalMl) * 100));
-    const reached = waterMl >= goalMl;
-    const remMl = Math.max(0, goalMl - waterMl);
-    const totalGlasses = Math.min(12, Math.max(6, Math.round(goalMl / 250)));
-    const filledGlasses = Math.floor(waterMl / 250);
-    title = '💧 Wasser-Details';
-    subtitle = `${formatDisplayDate(state.selectedDate)} · ${formatLitersDe(waterMl)} L von ${formatLitersDe(goalMl)} L (${pct} %)`;
-    bodyHtml = `
-      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2.5">
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-zinc-400">Aktuell getrunken</span>
-          <span class="font-bold ${reached ? 'text-emerald-400' : 'text-sky-400'}">${waterMl} ml (${formatLitersDe(waterMl)} L)</span>
-        </div>
-        <div class="flex items-center justify-between text-xs">
-          <span class="text-zinc-400">Tagesziel</span>
-          <span class="font-semibold text-white">${goalMl} ml (${formatLitersDe(goalMl)} L)</span>
-        </div>
-        <div class="flex items-center justify-between text-xs border-t border-zinc-800 pt-2">
-          <span class="text-zinc-400">Status</span>
-          <span class="font-semibold ${reached ? 'text-emerald-400' : 'text-zinc-200'}">
-            ${reached ? '✓ Tagesziel erreicht!' : `Noch ${remMl >= 1000 ? `${formatLitersDe(remMl)} L` : `${remMl} ml`} offen`}
-          </span>
-        </div>
-      </div>
-      <div class="space-y-1.5">
-        <div class="text-[11px] font-semibold text-zinc-300">Gläser-Übersicht (je 250 ml · antippen zum Setzen)</div>
-        <div class="grid gap-1.5" style="grid-template-columns: repeat(${Math.min(6, totalGlasses)}, minmax(0, 1fr));">
-          ${Array.from({ length: totalGlasses }, (_, i) => {
-            const idx = i + 1;
-            const isFilled = idx <= filledGlasses;
-            return `
-              <button type="button" onclick="toggleWaterGlass(${idx}); openSectionInfoModal('water');" title="${idx * 250} ml"
-                class="h-8 rounded-xl border flex items-center justify-center text-xs transition ${
-                  isFilled
-                    ? (reached ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-sky-500/25 border-sky-400/55 text-sky-200')
-                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-600'
-                }">
-                <span class="${isFilled ? 'opacity-100' : 'opacity-35'}">💧</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-      <button type="button" onclick="openWaterGoalModal()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-xs font-semibold transition">
-        🎯 Tagesziel anpassen (${formatLitersDe(goalMl)} L)
-      </button>
-    `;
-  } else if (key === 'calHistory') {
+  if (key === 'calHistory') {
     title = 'Kalorien- & Makro-Verlauf';
     subtitle = 'Legende & Bedienung des Diagramms';
     bodyHtml = `
@@ -7809,12 +7688,12 @@ function renderDashboard() {
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
       : (val === false
         ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
-        : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
+        : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
     const sym = val === true ? '✓' : (val === false ? '✕' : '·');
     return `
       <button onclick="toggleRoutine('${key}')"
-        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${cls}">
-        <span>${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
+        class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
+        <span class="text-base leading-none">${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `;
   };
@@ -7841,12 +7720,12 @@ function renderDashboard() {
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
       : (alcStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
-        : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
+        : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
     const alcSym = alcStatus === 'clean' ? '✕' : (alcStatus === 'consumed' ? '✓' : '·');
     quickBtns.push(`
       <button onclick="cycleBadHabitDay('alcohol', '${state.selectedDate}')"
-        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${alcCls}">
-        <span>🍷</span><span>Alkohol</span><span class="font-bold ml-0.5">${alcSym}</span>
+        class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${alcCls}">
+        <span class="text-base leading-none">🍷</span><span>Alkohol</span><span class="font-bold ml-0.5">${alcSym}</span>
       </button>
     `);
   }
@@ -7857,12 +7736,12 @@ function renderDashboard() {
       ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
       : (nicStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
-        : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800');
+        : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
     const nicSym = nicStatus === 'clean' ? '✕' : (nicStatus === 'consumed' ? '✓' : '·');
     quickBtns.push(`
       <button onclick="cycleCombinedNicotineDay('${state.selectedDate}')"
-        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${nicCls}">
-        <span>💨</span><span>Nikotin</span><span class="font-bold ml-0.5">${nicSym}</span>
+        class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${nicCls}">
+        <span class="text-base leading-none">💨</span><span>Nikotin</span><span class="font-bold ml-0.5">${nicSym}</span>
       </button>
     `);
   }
@@ -7870,7 +7749,7 @@ function renderDashboard() {
   getCustomHabits(true).forEach(h => {
     if (h.showInQuickCheck === false) return;
     const val = getCustomHabitValue(log, h, state.selectedDate);
-    let cls = 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200 hover:bg-zinc-800';
+    let cls = 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800';
     let sym = '·';
     if (h.type === 'avoid') {
       if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✕'; }
@@ -7881,25 +7760,25 @@ function renderDashboard() {
     }
     quickBtns.push(`
       <button onclick="cycleCustomHabitDay('${h.id}', '${state.selectedDate}')"
-        class="min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${cls}">
-        <span>${escapeHtmlAttr(h.icon)}</span><span>${escapeHtmlAttr(h.name)}</span><span class="font-bold ml-0.5">${sym}</span>
+        class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
+        <span class="text-base leading-none">${escapeHtmlAttr(h.icon)}</span><span>${escapeHtmlAttr(h.name)}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `);
   });
 
   const quickHabitsHtml = (isTabEnabled('habits') && quickBtns.length > 0) ? `
-    <section id="sec-dash-habits" class="bg-card border border-border rounded-2xl px-3.5 py-3 space-y-2.5">
+    <section id="sec-dash-habits" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-3">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
           <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Check</span>
           ${renderInfoBtn("openSectionInfoModal('quickHabits')", 'Info zum Schnell-Check')}
         </div>
-        <div class="flex items-center gap-2.5">
-          <button onclick="openHabitCustomizerModal()" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium">Anpassen</button>
-          <button onclick="switchTab('habits')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">Details →</button>
+        <div class="flex items-center gap-3">
+          <button onclick="openHabitCustomizerModal()" class="text-xs text-zinc-400 hover:text-zinc-200 font-medium">Anpassen</button>
+          <button onclick="switchTab('habits')" class="text-xs text-emerald-400 hover:text-emerald-300 font-medium">Details →</button>
         </div>
       </div>
-      <div class="flex flex-wrap gap-1.5">
+      <div class="flex flex-wrap gap-2">
         ${quickBtns.join('')}
       </div>
     </section>
@@ -8024,8 +7903,6 @@ function renderDashboard() {
       ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
     </section>
 
-    ${isTileEnabled('water') ? renderWaterWidgetHtml(log) : ''}
-
     ${typeof renderHealthMobilityCard === 'function' ? renderHealthMobilityCard(state.selectedDate) : ''}
 
     ${renderCalorieMacroHistoryCard()}
@@ -8099,55 +7976,42 @@ function renderDashboard() {
   }
 
   // ---- Kachel-Übersicht: nur aktive Module/Tracker ----
-  const waterMl = Math.max(0, Math.round(Number(log.waterMl) || 0));
-  const waterGoalMl = getWaterGoalMl();
-  const waterPct = Math.min(100, Math.round((waterMl / Math.max(1, waterGoalMl)) * 100));
-  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-3.5 space-y-2 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60';
+  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-4 space-y-2.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60';
   const tileHead = (icon, label) => `
     <div class="flex items-center justify-between gap-1.5">
-      <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
-      <span class="text-zinc-500 text-sm shrink-0" aria-hidden="true">›</span>
+      <span class="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
+      <span class="text-zinc-500 text-base shrink-0" aria-hidden="true">›</span>
     </div>`;
-  const miniBar = (pct, cls) => `<div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full ${cls}" style="width:${pct}%"></div></div>`;
+  const miniBar = (pct, cls) => `<div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full ${cls}" style="width:${pct}%"></div></div>`;
   const tile = (onclick, span, label, inner) =>
     `<div role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" aria-label="${escapeHtmlAttr(label)}" class="${tileBase}${span ? ' col-span-2' : ''}">${inner}</div>`;
 
   const tiles = [];
   if (isTileEnabled('calories')) {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
-      ${tileHead(uiIcon('flame', 'w-3.5 h-3.5 text-emerald-400 shrink-0'), 'Tagesbilanz')}
+      ${tileHead(uiIcon('flame', 'w-4 h-4 text-emerald-400 shrink-0'), 'Tagesbilanz')}
       <div class="flex items-baseline gap-2">
         <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
         <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
-        <span class="ml-auto text-[11px] font-semibold ${isOverKcal ? 'text-rose-400' : 'text-emerald-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
+        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-emerald-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
       </div>
       ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-amber-500 to-rose-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400')}
-      <div class="flex items-center gap-3 text-[11px]">
+      <div class="flex items-center gap-3 text-xs">
         <span class="text-sky-400">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
         <span class="text-amber-400">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
         <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
       </div>`) });
   }
-  if (isTileEnabled('water')) {
-    tiles.push({ span: false, html: tile("openDashboardSection('bilanz','sec-dash-water')", false, 'Wasser-Details öffnen', `
-      ${tileHead(uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400 shrink-0'), 'Wasser')}
-      <div class="flex items-baseline gap-1.5">
-        <span class="text-xl font-bold ${waterMl >= waterGoalMl ? 'text-emerald-400' : 'text-sky-400'}">${formatLitersDe(waterMl)}</span>
-        <span class="text-[11px] text-zinc-400">/ ${formatLitersDe(waterGoalMl)} L</span>
-      </div>
-      ${miniBar(waterPct, waterMl >= waterGoalMl ? 'bg-emerald-400' : 'bg-sky-400')}
-      <button type="button" onclick="event.stopPropagation(); addWaterMl(250)" class="w-full py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold transition">+250 ml</button>`) });
-  }
   if (isTileEnabled('body')) {
     const hasW = sortedW.length > 0;
     tiles.push({ span: false, html: tile("openDashboardSection('koerper')", false, 'Gewicht & Körperwerte öffnen', `
-      ${tileHead(uiIcon('scale', 'w-3.5 h-3.5 text-violet-300 shrink-0'), 'Gewicht')}
+      ${tileHead(uiIcon('scale', 'w-4 h-4 text-violet-300 shrink-0'), 'Gewicht')}
       ${hasW ? `
-        <div class="text-xl font-bold text-white">${latestW.weight.toFixed(1)} <span class="text-[11px] font-medium text-zinc-400">kg</span></div>
-        <div class="text-[11px] ${deltaW <= 0 ? 'text-emerald-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
+        <div class="text-2xl font-bold text-white">${latestW.weight.toFixed(1)} <span class="text-xs font-medium text-zinc-400">kg</span></div>
+        <div class="text-xs ${deltaW <= 0 ? 'text-emerald-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
       ` : `
-        <div class="text-xl font-bold text-zinc-500">—</div>
-        <div class="text-[11px] text-zinc-500">Noch kein Eintrag</div>
+        <div class="text-2xl font-bold text-zinc-500">—</div>
+        <div class="text-xs text-zinc-500">Noch kein Eintrag</div>
       `}`) });
   }
   if (isTileEnabled('activity') && typeof renderHealthMobilityTile === 'function') {
@@ -8160,45 +8024,59 @@ function renderDashboard() {
       const recipeCount = (state.recipes || []).length;
       const openShop = (state.shoppingList || []).filter(it => it && !it.checked).length;
       tiles.push({ span: false, html: tile("switchTab('food')", false, 'Food öffnen', `
-        ${tileHead(`<svg class="w-3.5 h-3.5 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.food.icon}</svg>`, 'Food')}
-        <div class="text-xl font-bold text-white">${recipeCount} <span class="text-[11px] font-medium text-zinc-400">Rezepte</span></div>
-        <div class="text-[11px] text-zinc-400">${openShop > 0 ? `${openShop} auf der Einkaufsliste` : 'Einkaufsliste leer'}</div>`) });
+        ${tileHead(`<svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.food.icon}</svg>`, 'Food')}
+        <div class="text-2xl font-bold text-white">${recipeCount} <span class="text-xs font-medium text-zinc-400">Rezepte</span></div>
+        <div class="text-xs text-zinc-400">${openShop > 0 ? `${openShop} auf der Einkaufsliste` : 'Einkaufsliste leer'}</div>`) });
       const invTile = typeof invRenderDashboardTile === 'function' ? invRenderDashboardTile() : null;
       if (invTile) {
         tiles.push({ span: false, html: tile("openInventoryModal('stock')", false, 'Lager öffnen', `
-          ${tileHead(uiIcon('box', 'w-3.5 h-3.5 text-zinc-300 shrink-0'), 'Lager')}
-          <div class="text-xl font-bold text-white">${invTile.value}</div>
-          <div class="text-[11px] ${invTile.low > 0 ? 'text-amber-400' : 'text-zinc-400'}">${invTile.low > 0 ? `${invTile.low} Artikel niedrig` : `Ø ${invTile.perDay} / Tag`}</div>`) });
+          ${tileHead(uiIcon('box', 'w-4 h-4 text-zinc-300 shrink-0'), 'Lager')}
+          <div class="text-2xl font-bold text-white">${invTile.value}</div>
+          <div class="text-xs ${invTile.low > 0 ? 'text-amber-400' : 'text-zinc-400'}">${invTile.low > 0 ? `${invTile.low} Artikel niedrig` : `Ø ${invTile.perDay} / Tag`}</div>`) });
       }
     } else if (id === 'sport') {
       let inner;
       if (typeof computeSportWeeklyGoalStats === 'function') {
         const ws = computeSportWeeklyGoalStats(getTodayStr());
         const lastW = [...getWorkouts()].sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
+        const statusBadge = ws.goalReached
+          ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold">✓ Ziel erreicht</span>`
+          : `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[11px] font-semibold">${ws.remaining} offen</span>`;
         inner = `
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-xl font-bold ${ws.goalReached ? 'text-emerald-400' : 'text-white'}">${ws.doneThisWeek}<span class="text-sm text-zinc-500"> / ${ws.goal}</span></span>
-            <span class="text-[11px] text-zinc-400">diese Woche</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-baseline gap-1.5">
+              <span class="text-2xl font-bold ${ws.goalReached ? 'text-emerald-400' : 'text-white'}">${ws.doneThisWeek}<span class="text-base text-zinc-500"> / ${ws.goal}</span></span>
+              <span class="text-xs text-zinc-400">Einheiten diese Woche</span>
+            </div>
+            ${statusBadge}
           </div>
-          <div class="flex items-center gap-1">${ws.weekDays.map(d => `<span class="flex-1 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : (d.isToday ? 'bg-zinc-500' : 'bg-zinc-800')}"></span>`).join('')}</div>
-          <div class="text-[11px] text-zinc-400 truncate">${lastW ? `Zuletzt: ${escapeHtmlAttr(lastW.title || 'Training')}` : 'Noch kein Training'}</div>`;
+          <div class="grid grid-cols-7 gap-1.5 pt-0.5">${ws.weekDays.map(d => `
+            <div class="flex flex-col items-center gap-1 py-1.5 rounded-xl border ${d.trained ? 'bg-emerald-500/20 border-emerald-500/45' : (d.isToday ? 'bg-zinc-900 border-zinc-600' : 'bg-zinc-900/50 border-transparent')}">
+              <span class="text-[11px] font-semibold ${d.trained ? 'text-emerald-300' : (d.isToday ? 'text-white' : 'text-zinc-500')}">${d.shortDay}</span>
+              <span class="w-2.5 h-2.5 rounded-full ${d.trained ? 'bg-emerald-400' : (d.isToday ? 'bg-zinc-500' : 'bg-zinc-700')}"></span>
+            </div>`).join('')}</div>
+          <div class="text-xs text-zinc-400 truncate">${lastW ? `Zuletzt: ${escapeHtmlAttr(lastW.title || 'Training')}` : 'Noch kein Training'}</div>`;
       } else {
-        inner = '<div class="text-[11px] text-zinc-500">Lädt…</div>';
+        inner = '<div class="text-xs text-zinc-500">Lädt…</div>';
       }
-      tiles.push({ span: false, html: tile("switchTab('sport')", false, 'Sport öffnen', `
-        ${tileHead(uiIcon('dumbbell', 'w-3.5 h-3.5 text-emerald-400 shrink-0'), 'Sport')}
+      tiles.push({ span: true, html: tile("switchTab('sport')", true, 'Sport öffnen', `
+        ${tileHead(uiIcon('dumbbell', 'w-4 h-4 text-emerald-400 shrink-0'), 'Sport & Wochenziel')}
         ${inner}`) });
     } else if (id === 'habits') {
       const hs = getHabitPreviewStats(log, state.selectedDate);
-      tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
-        ${tileHead(`<svg class="w-3.5 h-3.5 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`, 'Habits')}
+      const allDone = hs.total > 0 && hs.tracked >= hs.total;
+      tiles.push({ span: true, html: tile("switchTab('habits')", true, 'Habits öffnen', `
+        ${tileHead(`<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`, 'Habits')}
         ${hs.total > 0 ? `
-          <div class="flex items-baseline gap-1.5">
-            <span class="text-xl font-bold text-white">${hs.tracked}<span class="text-sm text-zinc-500"> / ${hs.total}</span></span>
-            <span class="text-[11px] text-zinc-400">erfasst</span>
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-baseline gap-1.5">
+              <span class="text-2xl font-bold ${allDone ? 'text-emerald-400' : 'text-white'}">${hs.tracked}<span class="text-base text-zinc-500"> / ${hs.total}</span></span>
+              <span class="text-xs text-zinc-400">heute erfasst</span>
+            </div>
+            <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${allDone ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400'}">${allDone ? '✓ Erledigt' : `${hs.total - hs.tracked} offen`}</span>
           </div>
-          <div class="flex items-center gap-1 flex-wrap">${hs.dots.map(s => `<span class="w-2.5 h-2.5 rounded-full ${s === 'ok' ? 'bg-emerald-400' : (s === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`).join('')}</div>
-        ` : '<div class="text-[11px] text-zinc-500">Keine Habits aktiv</div>'}`) });
+          <div class="flex items-center gap-1.5 flex-wrap">${hs.dots.map(s => `<span class="w-3.5 h-3.5 rounded-full ${s === 'ok' ? 'bg-emerald-400' : (s === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`).join('')}</div>
+        ` : '<div class="text-xs text-zinc-500">Keine Habits aktiv</div>'}`) });
     }
   });
 
@@ -8224,6 +8102,7 @@ function renderDashboard() {
   return `${dateSelectorHtml}
     ${emptyHtml}
     <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
+    ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
     ${quickHabitsHtml}
     ${customizeBtnHtml}`;
 }
@@ -12324,6 +12203,151 @@ function deleteShoppingItem(id) {
   saveState();
   render();
   openShoppingListModal();
+}
+
+function dashAddShoppingItem(event) {
+  if (event) event.preventDefault();
+  const inp = document.getElementById('dash-shop-input');
+  const raw = (inp?.value || '').trim();
+  if (!raw) return;
+  const parsed = parseShoppingInputWithQty(raw);
+  const name = parsed.query || raw;
+  const sug = suggestShoppingQuantity(name);
+  const amount = parsed.explicitAmount > 0 ? parsed.explicitAmount : sug.amount;
+  const unit = parsed.explicitUnit || sug.unit;
+  mergeIngredientsIntoShoppingList([{ name, grams: amount, unit }], 'Startseite');
+  if (inp) inp.value = '';
+  render();
+  showToast(`🛒 ${name} auf die Einkaufsliste gesetzt`);
+}
+
+function dashToggleShoppingItem(id) {
+  const item = ensureShoppingList().find(it => it.id === id);
+  if (!item) return;
+  item.checked = !item.checked;
+  if (item.checked) recordShoppingHistoryItem(item, true);
+  saveState();
+  render();
+}
+
+function dashDeleteShoppingItem(id) {
+  state.shoppingList = ensureShoppingList().filter(it => it.id !== id);
+  markDeletedId(id);
+  saveState();
+  render();
+}
+
+function dashBookShoppingToInventory() {
+  if (typeof invEnabled !== 'function' || !invEnabled() || typeof postMaterialDocument !== 'function') return;
+  const list = ensureShoppingList();
+  const checked = list.filter(it => it && it.checked);
+  if (!checked.length) {
+    showToast('Bitte zuerst gekaufte Artikel auf der Liste abhaken.');
+    return;
+  }
+  const docItems = [];
+  checked.forEach(it => {
+    const match = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+    const key = match ? match.foodId : invSlug(it.name);
+    const unit = match ? match.unit : (getShoppingItemUnit(it) === 'ml' ? 'ml' : 'g');
+    let grams = Number(it.grams) || 1;
+    if (getShoppingItemUnit(it) === 'Stk.') {
+      grams = (match && typeof invHasUnits === 'function' && invHasUnits(match)) ? grams * match.unitSize : grams * 100;
+    }
+    const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
+    const value = avg > 0 ? invRound((grams / 100) * avg, 4) : 0;
+    docItems.push({ foodId: key, foodName: match ? match.name : it.name, unit, quantityGrams: grams, totalValue: value });
+  });
+  const res = postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: 'shop_' + Date.now(),
+    referenceLabel: 'Einkaufsliste → Lager',
+    items: docItems,
+    save: false
+  });
+  if (!res.ok) {
+    showToast(`Lagerbuchung fehlgeschlagen: ${(res.errors || [])[0] || ''}`);
+    return;
+  }
+  docItems.forEach(di => {
+    if (typeof invMove === 'function') invMove('in_manual', di.foodId, di.quantityGrams, di.totalValue, 'Einkaufsliste');
+    if (typeof resolveOrCreateMaterial === 'function') {
+      try { resolveOrCreateMaterial({ name: di.foodName, unit: di.unit, invKey: di.foodId }); } catch (e) {}
+    }
+  });
+  checked.forEach(it => {
+    recordShoppingHistoryItem(it, false);
+    markDeletedId(it.id);
+  });
+  state.shoppingList = list.filter(it => !it.checked);
+  saveState();
+  render();
+  showToast(`📦 ${docItems.length} Artikel ins Lager gebucht`);
+}
+
+function renderDashboardShoppingCard() {
+  const list = ensureShoppingList();
+  const openItems = list.filter(it => it && !it.checked);
+  const doneItems = list.filter(it => it && it.checked);
+  const invOn = typeof invEnabled === 'function' && invEnabled();
+  const renderRow = (it) => {
+    const qtyStr = formatShoppingQty(it);
+    const icon = getShoppingItemIcon(it.name);
+    const done = !!it.checked;
+    return `
+      <div class="flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
+        done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-emerald-500/35'
+      }">
+        <button type="button" onclick="dashToggleShoppingItem('${it.id}')" aria-label="${done ? 'Wieder öffnen' : 'Abhaken'}"
+          class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center text-xs font-bold transition ${
+            done ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-emerald-400'
+          }">✓</button>
+        <button type="button" onclick="dashToggleShoppingItem('${it.id}')" class="min-w-0 flex-1 flex items-center gap-2 text-left py-0.5">
+          <span class="text-base leading-none shrink-0">${icon}</span>
+          <span class="text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
+        </button>
+        ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-emerald-400'} shrink-0">${qtyStr}</span>` : ''}
+        <button type="button" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
+          class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center text-xs transition">✕</button>
+      </div>`;
+  };
+  const shownOpen = openItems.slice(0, 6);
+  const shownDone = doneItems.slice(0, 4);
+  const hiddenCount = Math.max(0, (openItems.length - shownOpen.length) + (doneItems.length - shownDone.length));
+
+  return `
+    <section id="sec-dash-shopping" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold inline-flex items-center gap-1.5">
+            ${uiIcon('cart', 'w-4 h-4 text-emerald-400 shrink-0')}<span>Einkaufswagen</span>
+          </span>
+          <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium text-zinc-300">${openItems.length} offen${doneItems.length ? ` · ${doneItems.length} erledigt` : ''}</span>
+        </div>
+        <button type="button" onclick="openShoppingListModal()" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 shrink-0 transition">Alle öffnen ›</button>
+      </div>
+      <form onsubmit="dashAddShoppingItem(event)" class="flex gap-2">
+        <input id="dash-shop-input" type="text" placeholder="Artikel hinzufügen (z. B. 500g Haferflocken) …"
+          class="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white placeholder:text-zinc-500" />
+        <button type="submit" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm shrink-0 transition">+</button>
+      </form>
+      ${list.length ? `
+        <div class="space-y-1.5">
+          ${shownOpen.map(renderRow).join('')}
+          ${shownDone.map(renderRow).join('')}
+          ${hiddenCount > 0 ? `<button type="button" onclick="openShoppingListModal()" class="w-full py-1.5 text-xs text-zinc-400 hover:text-white transition">+ ${hiddenCount} weitere Artikel anzeigen</button>` : ''}
+        </div>
+        ${invOn && doneItems.length > 0 ? `
+          <button type="button" onclick="dashBookShoppingToInventory()"
+            class="w-full py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-semibold transition">
+            📦 ${doneItems.length} erledigte Artikel ins Lager buchen
+          </button>
+        ` : ''}
+      ` : `
+        <p class="text-xs text-zinc-500 text-center py-1">Einkaufsliste ist leer – füge oben direkt Artikel hinzu.</p>
+      `}
+    </section>
+  `;
 }
 
 function clearCheckedShoppingItems() {
@@ -17488,7 +17512,6 @@ function openNavSettingsModal() {
   const cfg = getNavConfig();
   const tileDefs = [
     { id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' },
-    { id: 'water', label: 'Wasser', hint: 'Trinkmenge mit +250-ml-Schnellbutton' },
     { id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }
   ];
   const tabRows = cfg.order.filter(id => id !== 'inventory' || (typeof invEnabled === 'function' && invEnabled())).map((id, idx) => {
