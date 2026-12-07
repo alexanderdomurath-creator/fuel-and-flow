@@ -2546,6 +2546,7 @@ function invRenderStock() {
   return `
     <div class="space-y-2.5">
       ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
+      <div id="invStockCount" class="text-xs text-zinc-400 px-1">${invStockCountHtml()}</div>
       <div class="flex flex-wrap items-center gap-2">
         <div class="relative flex-1 min-w-[10rem]">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
@@ -2568,7 +2569,6 @@ function invRenderStock() {
         ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
       </div>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
-      <div id="invStockCount" class="text-xs text-zinc-400 text-center pt-1">${invStockCountHtml()}</div>
     </div>`;
 }
 
