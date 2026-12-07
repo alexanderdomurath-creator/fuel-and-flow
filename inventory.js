@@ -1717,6 +1717,17 @@ function invPurchaseGuest(p) {
   return invRound(Number(p && p.splitTotals && p.splitTotals.guestAmount) || 0, 2);
 }
 
+// Reiner Außer-Haus-/Restaurant-Beleg (nur Direktverzehr, kein Lagerzugang)
+function invIsEatOutPurchase(p) {
+  if (!p) return false;
+  const items = p.items || [];
+  if (items.some(it => it.consumptionType === 'STOCK')) return false;
+  if (items.some(it => it.accountTag === 'SPORT_GEAR' || it.accountTag === 'SPORT_EVENT' || it.accountTag === 'MEDICAL_DIAGNOSTIC')) return false;
+  const sp = invPurchaseSplit(p);
+  if ((Number(sp.stockFood) || 0) > 0) return false;
+  return items.some(it => it.consumptionType === 'DIRECT_FOOD') || (Number(sp.directFood) || 0) > 0;
+}
+
 function invDisputeToggle(i) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
@@ -2337,9 +2348,15 @@ function invSaveDraft(force = false) {
       if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
     }).catch(() => {});
   }
-  showToast(`✓ Einkauf gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${guestItems ? ` · ${guestItems} für Dritte (${invEur(split.guestAmount || 0)})` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
-  invTab = 'archive';
-  setTimeout(() => openInventoryModal('archive'), 350);
+  const isEatOut = invIsEatOutPurchase(purchaseRecord);
+  showToast(`✓ ${isEatOut ? 'Direktverzehr' : 'Einkauf'} gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${guestItems ? ` · ${guestItems} für Dritte (${invEur(split.guestAmount || 0)})` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
+  if (isEatOut) {
+    if (dcDoc && typeof invDocGoto === 'function') setTimeout(() => invDocGoto(dcDoc.docId), 350);
+    else { invTab = 'docs'; setTimeout(() => openInventoryModal('docs'), 350); }
+  } else {
+    invTab = 'archive';
+    setTimeout(() => openInventoryModal('archive'), 350);
+  }
 }
 
 function invDeletePurchase(id) {
@@ -2396,7 +2413,9 @@ function invComputeKpis() {
   invEnsureState();
   const month = invMonthKey(getTodayStr());
   const stockValue = Object.values(state.inventory).reduce((s, it) => s + Math.max(0, Number(it.totalValue) || 0), 0);
-  const spent = state.purchases.filter(p => invMonthKey(p.date) === month).reduce((s, p) => s + (Number(p.foodAmount) || 0), 0);
+  const spent = state.purchases
+    .filter(p => invMonthKey(p.date) === month && !invIsEatOutPurchase(p))
+    .reduce((s, p) => s + (Number(invPurchaseSplit(p).stockFood) || 0), 0);
   let consumed = 0;
   let kcalBooked = 0;
   const days = new Set();
@@ -2586,7 +2605,8 @@ function invArchiveRefresh() {
 
 function invRenderArchive() {
   invEnsureState();
-  const months = [...new Set(state.purchases.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
+  const base = state.purchases.filter(p => !invIsEatOutPurchase(p) || p.id === invArchiveOpenId);
+  const months = [...new Set(base.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
   return `
     <div class="space-y-2">
       <div class="flex gap-2">
@@ -2605,11 +2625,12 @@ function invRenderArchive() {
 function invArchiveRowsHtml() {
   invEnsureState();
   const q = invNormalizeText(invArchiveQ);
-  const list = [...state.purchases]
+  const base = state.purchases.filter(p => !invIsEatOutPurchase(p) || p.id === invArchiveOpenId);
+  const list = [...base]
     .filter(p => !invArchiveMonth || invMonthKey(p.date) === invArchiveMonth)
     .filter(p => !q || invNormalizeText(p.store).includes(q) || (p.items || []).some(it => invNormalizeText(it.name || it.rawName).includes(q)))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${state.purchases.length ? 'Keine Einkäufe für diesen Filter.' : 'Noch keine Einkäufe archiviert.'}</p>`;
+  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${base.length ? 'Keine Einkäufe für diesen Filter.' : 'Noch keine Einkäufe archiviert.'}</p>`;
   return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
     const [y, m, d] = String(p.date).split('-');
     const rows = (p.items || []).map(it => `
@@ -2657,7 +2678,7 @@ function invRenderStats() {
   months.forEach(m => { spent[m] = 0; used[m] = 0; });
   const direct = {};
   months.forEach(m => { direct[m] = invDirectMonthDocs(m).reduce((s, dc) => s + invDocSumAbs(dc), 0); used[m] += direct[m]; });
-  state.purchases.forEach(p => { const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(p.foodAmount) || 0; });
+  state.purchases.forEach(p => { if (invIsEatOutPurchase(p)) return; const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(invPurchaseSplit(p).stockFood) || 0; });
   const drivers = {};
   const curMonth = months[months.length - 1];
   Object.keys(state.logs || {}).forEach(dk => {
