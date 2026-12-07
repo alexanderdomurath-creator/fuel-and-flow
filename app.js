@@ -2451,7 +2451,9 @@ async function pullStateFromCloud(forceOverwrite = false) {
     if (!isEditingNow) {
       if (!hasPendingLocalPush && remoteMs > 0 && remoteMs > localMs && !remoteLooksWiped) {
         // Saubere 1:1-Übernahme inkl. Löschungen & Änderungen vom anderen Gerät
+        const keepDate = state.selectedDate || getTodayStr();
         state = remotePayload;
+        state.selectedDate = keepDate;
         state._updatedAt = remoteTs;
         persistStateLocal();
         setLastSyncedRemoteTs(remoteTs);
@@ -2826,6 +2828,7 @@ function restoreActiveViewState() {
     currentTab = 'sport';
     if (typeof window !== 'undefined') window.__pendingViewingExerciseName = targetExerciseName;
   }
+  persistActiveViewState('replace');
 }
 
 function switchTab(tab, pushHistory = true) {
@@ -7164,7 +7167,7 @@ function updateHeaderAvatar() {
 }
 
 function render() {
-  if (currentTab === 'inventory' && !(typeof invEnabled === 'function' && invEnabled())) currentTab = 'dashboard';
+  if (currentTab === 'inventory' && typeof invEnabled === 'function' && !invEnabled()) currentTab = 'dashboard';
   try { syncHeaderPinsIfChanged(); } catch (e) {}
   updateHeaderAvatar();
   updateSyncWarnBanner();
