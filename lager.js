@@ -525,6 +525,122 @@ function invRenderWasteList() {
     </div>`;
 }
 
+let invQuickQuery = '';
+
+function invQuickMatches(query) {
+  invEnsureState();
+  const q = invNormalizeText(query);
+  if (!q) return [];
+  const toks = q.split(' ').filter(Boolean);
+  const matByKey = {};
+  if (Array.isArray(state.materials)) {
+    state.materials.forEach(m => {
+      if (!m || m.materialType !== 'RAW') return;
+      if (m.invKey) matByKey[m.invKey] = m;
+      if (m.key && !matByKey[m.key]) matByKey[m.key] = m;
+    });
+  }
+  const scored = [];
+  Object.values(state.inventory || {}).forEach(it => {
+    const cat = invCategoryById(invItemCategory(it));
+    const m = matByKey[it.foodId];
+    const hay = invNormalizeText([
+      it.name,
+      cat.label,
+      it.foodId,
+      m && m.barcode,
+      m && Array.isArray(m.aliases) ? m.aliases.join(' ') : ''
+    ].filter(Boolean).join(' '));
+    if (!toks.every(t => hay.includes(t))) return;
+    const normName = invNormalizeText(it.name);
+    const tier = normName.startsWith(q) ? 0 : (normName.includes(q) ? 1 : 2);
+    const inStock = Number(it.currentGrams) > 0 ? 0 : 1;
+    scored.push({ it, cat, tier, inStock });
+  });
+  scored.sort((a, b) => a.tier - b.tier || a.inStock - b.inStock || String(a.it.name).localeCompare(String(b.it.name), 'de'));
+  return scored;
+}
+
+function invQuickResultsHtml() {
+  const raw = String(invQuickQuery || '').trim();
+  if (!raw) return '';
+  const matches = invQuickMatches(raw);
+  if (!matches.length) {
+    return `
+      <div class="rounded-2xl bg-card border border-border px-3.5 py-3 text-xs text-zinc-400 flex items-center justify-between gap-2">
+        <span>Kein Artikel für „${invEsc(raw)}“ gefunden.</span>
+        <button type="button" onclick="invQuickClear()" class="text-zinc-300 hover:text-white underline shrink-0">Zurücksetzen</button>
+      </div>`;
+  }
+  const shown = matches.slice(0, 8);
+  const rows = shown.map(({ it, cat }) => {
+    const key = invEsc(it.foodId);
+    const noStock = !(Number(it.currentGrams) > 0);
+    const min = Number(it.minThresholdGrams) || 0;
+    const low = !noStock && min > 0 && it.currentGrams <= min;
+    const u = it.unit === 'ml' ? 'ml' : 'g';
+    const kgUnit = u === 'ml' ? 'l' : 'kg';
+    const avg100 = Number(it.avgPricePer100g) || 0;
+    const stockTxt = noStock ? 'Leer' : invFmtStock(it);
+    const stockCls = noStock ? 'text-zinc-500' : (low ? 'text-amber-300' : 'text-emerald-300');
+    return `
+      <button type="button" onclick="invQuickJump('${key}')"
+        class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/35' : 'border-border'} px-3.5 py-2.5 text-left transition">
+        <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-4 h-4')}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-sm font-semibold text-white truncate">${invEsc(it.name)}</span>
+          <span class="block text-[11px] text-zinc-400 truncate">${invEsc(cat.label)}${avg100 > 0 ? ` · Ø ${invEur(avg100 * 10)}/${kgUnit}` : ''}</span>
+        </span>
+        <span class="text-xs font-semibold ${stockCls} shrink-0">${stockTxt}</span>
+        <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+      </button>`;
+  }).join('');
+  const more = matches.length > shown.length
+    ? `<button type="button" onclick="invQuickFilterStock()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-emerald-300 transition">Alle ${matches.length} Treffer im Bestand anzeigen</button>`
+    : '';
+  return `${rows}${more}`;
+}
+
+function invQuickSearchInput(val) {
+  invQuickQuery = String(val || '');
+  const box = document.getElementById('invQuickResults');
+  if (box) box.innerHTML = invQuickResultsHtml();
+  const btn = document.getElementById('invQuickClearBtn');
+  if (btn) btn.classList.toggle('hidden', !invQuickQuery.trim());
+}
+
+function invQuickClear() {
+  invQuickQuery = '';
+  const inp = document.getElementById('invQuickSearchInput');
+  if (inp) { inp.value = ''; inp.focus(); }
+  const box = document.getElementById('invQuickResults');
+  if (box) box.innerHTML = '';
+  const btn = document.getElementById('invQuickClearBtn');
+  if (btn) btn.classList.add('hidden');
+}
+
+function invQuickJump(key) {
+  invQuickQuery = '';
+  invOpenItem(key);
+}
+
+function invQuickJumpFirst() {
+  const matches = invQuickMatches(invQuickQuery);
+  if (matches.length) invQuickJump(matches[0].it.foodId);
+}
+
+function invQuickFilterStock() {
+  invStockFilter = invQuickQuery.trim();
+  invQuickQuery = '';
+  invTab = 'stock';
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  render();
+  setTimeout(() => {
+    const el = document.getElementById('invStockList');
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, 30);
+}
+
 function renderInventoryTab() {
   if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Food-Tab → Zahnrad).</p>';
   invEnsureState();
@@ -547,6 +663,20 @@ function renderInventoryTab() {
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
         <span class="text-xs text-zinc-400">gleitender Durchschnittspreis</span>
+      </div>
+      <div class="space-y-2">
+        <div class="relative">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+          <input id="invQuickSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(invQuickQuery)}"
+            placeholder="Artikel schnell finden &amp; öffnen (Name, Kategorie, EAN) …"
+            aria-label="Artikel im Lager suchen"
+            oninput="invQuickSearchInput(this.value)"
+            onkeydown="if(event.key==='Enter'){event.preventDefault();invQuickJumpFirst();}else if(event.key==='Escape'){invQuickClear();}"
+            class="w-full pl-10 pr-10 py-3 rounded-2xl bg-card border border-emerald-500/35 focus:border-emerald-400 focus:outline-none text-sm text-white placeholder:text-zinc-400 shadow-sm transition" />
+          <button id="invQuickClearBtn" type="button" onclick="invQuickClear()" aria-label="Suche leeren"
+            class="${invQuickQuery.trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+        </div>
+        <div id="invQuickResults" class="space-y-1.5">${invQuickResultsHtml()}</div>
       </div>
       ${invTabKpiHtml()}
       <div class="grid grid-cols-3 gap-2.5">
