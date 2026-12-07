@@ -381,8 +381,16 @@ function invDocOpenLine(foodId, materialId) {
   else if (t.kind === 'mat') matEanOpen(t.id);
 }
 
+function invDocIsCompany(d) {
+  if (!d) return false;
+  if (d.valuation === 'COMPANY') return true;
+  if (d.valuation === 'UNVALUED') return false;
+  const items = d.items || [];
+  return d.movementType === 'DIRECT_CONSUMPTION' && items.length > 0 && items.every(l => l.free);
+}
+
 function invDocLineIsUnvalued(d, l) {
-  if (!l || l.free || (d && d.valuation === 'COMPANY')) return false;
+  if (!l || invDocIsCompany(d)) return false;
   return Math.abs(Number(l.totalValue) || 0) < 0.005 && !(Number(l.unitPricePer100g) > 0);
 }
 
