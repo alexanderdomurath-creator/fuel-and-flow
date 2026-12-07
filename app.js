@@ -4596,6 +4596,36 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   showToast(`✓ „${entryName}“ auf der Startseite hinzugefügt (${rec.eatenCount}× gegessen)`);
 }
 
+const MEAL_GROUPS = [
+  { id: 'breakfast', label: 'Frühstück' },
+  { id: 'lunch', label: 'Mittagessen' },
+  { id: 'dinner', label: 'Abendessen' },
+  { id: 'snack', label: 'Snacks' }
+];
+
+function getEntryMealGroup(entry) {
+  if (entry && MEAL_GROUPS.some(g => g.id === entry.meal)) return entry.meal;
+  const m = entry && typeof entry.id === 'string' && entry.id.match(/^ent_(\d{10,})/);
+  if (m) {
+    const h = new Date(Number(m[1])).getHours();
+    if (h >= 5 && h < 11) return 'breakfast';
+    if (h >= 11 && h < 15) return 'lunch';
+    if (h >= 17 && h < 22) return 'dinner';
+  }
+  return 'snack';
+}
+
+function setDayEntryMeal(entryId, meal) {
+  if (!MEAL_GROUPS.some(g => g.id === meal)) return;
+  const log = ensureDayLog(state.selectedDate);
+  const entry = log.entries.find(e => e.id === entryId);
+  if (!entry) return;
+  entry.meal = meal;
+  saveState();
+  render();
+  openDayEntryEntity(entryId);
+}
+
 function deleteDayEntry(entryId) {
   if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
@@ -5005,6 +5035,14 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           </button>
         </div>
       </details>
+
+      <!-- Mahlzeit zuordnen -->
+      <div class="grid grid-cols-4 gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border">
+        ${MEAL_GROUPS.map(g => {
+          const active = getEntryMealGroup(entry) === g.id;
+          return `<button type="button" onclick="setDayEntryMeal('${safeId}', '${g.id}')" class="py-1.5 rounded-xl text-[11px] font-semibold transition ${active ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${g.label.replace('essen', '')}</button>`;
+        }).join('')}
+      </div>
 
       <!-- Schnellaktionen -->
       <div class="grid grid-cols-2 gap-2">
@@ -7847,25 +7885,25 @@ function renderDashboard() {
 
   const isViewingToday = state.selectedDate === getTodayStr();
   const dateSelectorHtml = `
-    <div class="flex items-center justify-between bg-card border border-border rounded-2xl px-1.5 py-1.5">
-      <button onclick="changeSelectedDate(-1)" aria-label="Vorheriger Tag" class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-base text-zinc-200">←</button>
-      <div class="text-center flex items-center gap-2">
-        <div>
-          <div class="text-sm font-semibold text-white">${formatDisplayDate(state.selectedDate)}</div>
-          <div class="text-[11px] text-zinc-400">${(() => {
+    <div class="flex items-center justify-center gap-2 py-0.5">
+      <div class="inline-flex items-center gap-1 rounded-full bg-card border border-border px-1.5 py-1">
+        <button onclick="changeSelectedDate(-1)" aria-label="Vorheriger Tag" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full hover:bg-cardHover text-sm text-zinc-400 hover:text-white transition">‹</button>
+        <div class="px-2.5 text-center flex items-center gap-2">
+          <span class="text-xs font-semibold text-white">${formatDisplayDate(state.selectedDate)}</span>
+          <span class="text-[11px] text-zinc-400">${(() => {
             const [y, m, d] = state.selectedDate.split('-').map(Number);
             const wd = (appLang === 'es' ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'])[new Date(y, m - 1, d).getDay()];
-            return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
-          })()}</div>
+            return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.`;
+          })()}</span>
         </div>
-        ${!isViewingToday ? `
-          <button type="button" onclick="jumpToDashboardDate(getTodayStr())"
-            class="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold transition">
-            Heute
-          </button>
-        ` : ''}
+        <button onclick="changeSelectedDate(1)" aria-label="Nächster Tag" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full hover:bg-cardHover text-sm text-zinc-400 hover:text-white transition">›</button>
       </div>
-      <button onclick="changeSelectedDate(1)" aria-label="Nächster Tag" class="w-11 h-11 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-base text-zinc-200">→</button>
+      ${!isViewingToday ? `
+        <button type="button" onclick="jumpToDashboardDate(getTodayStr())"
+          class="px-2.5 py-1.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold transition">
+          Heute
+        </button>
+      ` : ''}
     </div>
   `;
 
@@ -8061,27 +8099,31 @@ function renderDashboard() {
       </div>
 
       ${log.entries.length > 0 ? `
-        <div class="space-y-1.5 pt-1 border-t border-border">
-          ${log.entries.map(e => {
+        <div class="space-y-3 pt-2 border-t border-border">
+          ${MEAL_GROUPS.map(g => {
+            const list = log.entries.filter(e => getEntryMealGroup(e) === g.id);
+            if (!list.length) return '';
+            const sumKcal = Math.round(list.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
+            const sumP = Math.round(list.reduce((s, e) => s + (Number(e.p) || 0), 0));
             return `
-            <div class="flex items-center justify-between text-xs py-1.5 px-2 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 border border-transparent hover:border-border transition">
-              <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
-                class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
-                <div class="min-w-0 truncate">
-                  <span class="font-medium text-zinc-200 group-hover:text-emerald-300 transition">${escapeHtmlAttr(e.name)}</span>
-                  <span class="text-zinc-500 ml-2">${e.kcal} kcal · P ${e.p}g</span>
+              <div class="space-y-1">
+                <div class="flex items-center justify-between px-1 text-[11px]">
+                  <span class="font-semibold text-zinc-300">${g.label}</span>
+                  <span class="text-zinc-500">${sumKcal} kcal · ${sumP}g P</span>
                 </div>
-                <span class="text-zinc-500 group-hover:text-emerald-400 text-xs shrink-0 transition">›</span>
-              </button>
-              <div class="flex items-center gap-1 shrink-0">
-                ${typeof invRenderRowOutsideBtn === 'function' ? invRenderRowOutsideBtn(e) : ''}
-                <button type="button" onclick="duplicateDayEntry('${e.id}')" title="Noch einmal loggen" aria-label="Noch einmal loggen"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-400 text-xs font-bold transition">+</button>
-                <button type="button" onclick="deleteDayEntry('${e.id}')" title="Eintrag löschen" aria-label="Eintrag löschen"
-                  class="w-7 h-7 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 transition">✕</button>
-              </div>
-            </div>
-          `;
+                <div class="space-y-1">
+                  ${list.map(e => `
+                    <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 transition">
+                      <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
+                        class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
+                        <span class="font-medium text-zinc-200 group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(e.name)}</span>
+                        <span class="text-zinc-500 shrink-0 text-[11px]">${e.kcal} kcal · ${e.p}g P <span class="ml-1 text-zinc-600 group-hover:text-amber-400">›</span></span>
+                      </button>
+                      ${typeof invRenderRowOutsideBtn === 'function' ? `<div class="shrink-0">${invRenderRowOutsideBtn(e)}</div>` : ''}
+                    </div>
+                  `).join('')}
+                </div>
+              </div>`;
           }).join('')}
         </div>
       ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
@@ -17757,6 +17799,14 @@ function getBottomBarTabs() {
 function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
+  const navEl = grid.closest('nav');
+  const isLiveFocus = currentTab === 'sport' && typeof sportLiveOpen !== 'undefined' && sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft;
+  if (navEl) navEl.classList.toggle('hidden', !!isLiveFocus);
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('pb-24', !isLiveFocus);
+    document.body.classList.toggle('pb-6', !!isLiveFocus);
+  }
+  if (isLiveFocus) return;
   const tabs = getBottomBarTabs();
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {

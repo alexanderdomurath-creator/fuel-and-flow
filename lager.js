@@ -756,8 +756,7 @@ function renderInventoryTab() {
   invViewKey = null;
   const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
   const hasReporting = typeof isModuleEnabled !== 'function' || isModuleEnabled('reporting');
-  const hasAssets = typeof saEquipmentEnabled === 'function' ? saEquipmentEnabled() : (typeof saEnabled === 'function' && saEnabled());
-  if ((invTab === 'archive' && !hasReceipts) || (invTab === 'stats' && !hasReporting) || (invTab === 'assets' && !hasAssets)) invTab = 'stock';
+  if (invTab === 'assets' || (invTab === 'archive' && !hasReceipts) || (invTab === 'stats' && !hasReporting)) invTab = 'stock';
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
       class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
@@ -802,7 +801,7 @@ function renderInventoryTab() {
         <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}${lb}</button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1 overflow-x-auto">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${hasAssets && typeof saRenderAssetsTab === 'function' ? tabBtn('assets', 'Assets') : ''}${hasReceipts ? tabBtn('archive', 'Einkäufe') : ''}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
+        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${hasReceipts ? tabBtn('archive', 'Einkäufe') : ''}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
       </div>
       <div id="invBody">${body}</div>
     </div>`;
