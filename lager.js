@@ -170,6 +170,7 @@ function invSyncCategories() {
 }
 let invOverviewMetric = 'value'; // 'value' (Lagerwert in €) | 'qty' (Menge in g/ml)
 let invOverviewCat = '';         // aktuell aufgeklappte Kategorie
+let invOverviewOpen = false;     // Kategorie-Übersicht eingeklappt für schnellen Zugriff auf Bestandsliste
 
 function invCategoryById(id) {
   invSyncCategories();
@@ -407,16 +408,42 @@ function invCategoryGroups() {
 function invRenderOverview() {
   const byValue = invOverviewMetric === 'value';
   const groups = invCategoryGroups();
+  const grand = groups.reduce((s, g) => s + g.total, 0);
+  const nItems = groups.reduce((s, g) => s + g.items.length, 0);
+  if (!invOverviewOpen) {
+    const bar = groups.length && grand > 0
+      ? `<div class="mt-2 flex h-1.5 rounded-full overflow-hidden bg-zinc-800 gap-px">${groups.map(g => {
+          const c = invCategoryById(g.id);
+          const pct = Math.max(1.5, (g.total / grand) * 100);
+          return `<span style="width:${pct.toFixed(2)}%;background:${c.color}" title="${invEsc(c.label)}"></span>`;
+        }).join('')}</div>`
+      : '';
+    return `
+      <div class="rounded-2xl bg-card border border-border px-3.5 py-2.5">
+        <button type="button" onclick="invOverviewOpen=true; render()" aria-expanded="false"
+          class="w-full flex items-center justify-between gap-2 text-left">
+          <span class="flex items-center gap-2 min-w-0">
+            <span class="text-xs font-semibold text-white">Bestand nach Kategorie</span>
+            <span class="text-[11px] text-zinc-400 truncate">${groups.length ? `${groups.length} Kategorien · ${nItems} Artikel` : 'noch leer'}</span>
+          </span>
+          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 shrink-0">Details ${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
+        </button>
+        ${bar}
+      </div>`;
+  }
   const metricBtn = (id, label) => `<button type="button" onclick="invOverviewMetric='${id}'; render()" class="px-2.5 py-1 rounded-lg text-[10px] font-semibold transition ${invOverviewMetric === id ? 'bg-zinc-700 text-white' : 'text-zinc-500 hover:text-white'}">${label}</button>`;
   const head = `
     <div class="flex items-center justify-between gap-2">
-      <h3 class="text-xs font-semibold text-white">Bestand nach Kategorie</h3>
+      <button type="button" onclick="invOverviewOpen=false; render()" aria-expanded="true"
+        class="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-emerald-300 transition">
+        <span>Bestand nach Kategorie</span>
+        <span class="rotate-90 text-zinc-400">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
+      </button>
       <div class="flex items-center gap-1.5">
         <button type="button" onclick="invOpenCategoryModal()" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-400 hover:text-white transition">Kategorien</button>
         <div class="flex gap-0.5 bg-zinc-900 border border-border rounded-xl p-0.5">${metricBtn('value', 'Wert')}${metricBtn('qty', 'Menge')}</div>
       </div>
     </div>`;
-  const grand = groups.reduce((s, g) => s + g.total, 0);
   if (!groups.length) {
     return `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${head}<p class="text-[11px] text-zinc-500 text-center py-3">${byValue && Object.values(state.inventory).some(it => it.currentGrams > 0) ? 'Keine bewerteten Artikel – wechsle auf „Menge“.' : 'Noch keine Bestände vorhanden.'}</p></div>`;
   }
@@ -429,7 +456,6 @@ function invRenderOverview() {
     off += pct;
     return el;
   }).join('');
-  const nItems = groups.reduce((s, g) => s + g.items.length, 0);
   const donut = `
     <div class="relative w-28 h-28 shrink-0">
       <svg viewBox="0 0 42 42" class="w-28 h-28 -rotate-90" role="img" aria-label="Bestand nach Kategorie"><circle cx="21" cy="21" r="15.9155" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800"/>${arcs}</svg>
@@ -566,46 +592,46 @@ function invSaveDepositOffset() {
 
 function invDepositCardHtml() {
   const st = invDepositStats();
+  const waste = invWasteMonthValue();
   const empty = !st.count && Math.abs(st.offset) < 0.005;
   const sub = empty
-    ? 'Noch kein Pfand-Bon · Anfangsbestand setzen'
+    ? 'Anfangsbestand setzen'
     : ([
-        st.monthOut > 0 ? `+${invEur(st.monthOut)} Pfand` : '',
-        st.monthIn > 0 ? `−${invEur(st.monthIn)} zurück` : ''
-      ].filter(Boolean).join(' · ') || `${st.count} Bon${st.count === 1 ? '' : 's'} erfasst`);
+        st.monthOut > 0 ? `+${invEur(st.monthOut)}` : '',
+        st.monthIn > 0 ? `−${invEur(st.monthIn)}` : ''
+      ].filter(Boolean).join(' / ') || `${st.count} Bon${st.count === 1 ? '' : 's'}`);
   return `
-    <div class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 flex items-center justify-between gap-3">
-      <div class="min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-cyan-300 font-medium">Pfand-Bestand (1320)</div>
-        <div class="text-lg font-bold text-white truncate mt-0.5">${invEur(st.balance)}</div>
-        <div class="text-xs text-zinc-400 mt-0.5">${sub}</div>
+    <div class="flex flex-wrap items-center justify-between gap-2 rounded-2xl bg-card border border-cyan-500/25 px-3 py-2">
+      <div class="flex items-center gap-2 min-w-0 flex-wrap">
+        <span class="text-[10px] uppercase tracking-wide text-cyan-300 font-semibold">Pfand 1320</span>
+        <span class="text-sm font-bold text-white">${invEur(st.balance)}</span>
+        <span class="text-[11px] text-zinc-400 truncate">${sub}</span>
+        ${waste > 0 ? `<button type="button" onclick="invSetTab('waste')" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-rose-500/10 border border-rose-500/25 text-[11px] font-medium text-rose-300 hover:bg-rose-500/20 transition">Verderb −${invEur(waste)}</button>` : ''}
       </div>
-      <button type="button" onclick="invOpenDepositOffsetModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300 hover:text-white shrink-0 transition">${empty ? 'Setzen' : 'Anpassen'}</button>
+      <button type="button" onclick="invOpenDepositOffsetModal()" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300 hover:text-white shrink-0 transition">${empty ? 'Setzen' : 'Anpassen'}</button>
     </div>`;
 }
 
 function invTabKpiHtml() {
   const k = invComputeKpis();
-  const waste = invWasteMonthValue();
   const kpi = (label, val, sub = '', onclick = '') => onclick
-    ? `<button type="button" onclick="${onclick}" class="text-left w-full rounded-2xl bg-card hover:bg-cardHover border border-border p-3.5 min-w-0 transition cursor-pointer">
-        <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
-        <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
-        ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
+    ? `<button type="button" onclick="${onclick}" class="text-left w-full rounded-2xl bg-card hover:bg-cardHover border border-border px-3 py-2.5 min-w-0 transition cursor-pointer">
+        <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-medium truncate">${label}</div>
+        <div class="text-base font-bold text-white truncate mt-0.5">${val}</div>
+        ${sub ? `<div class="text-[11px] text-zinc-400 truncate">${sub}</div>` : ''}
       </button>`
-    : `<div class="rounded-2xl bg-card border border-border p-3.5 min-w-0">
-        <div class="text-[11px] uppercase tracking-wide text-zinc-400 font-medium">${label}</div>
-        <div class="text-lg font-bold text-white truncate mt-0.5">${val}</div>
-        ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
+    : `<div class="rounded-2xl bg-card border border-border px-3 py-2.5 min-w-0">
+        <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-medium truncate">${label}</div>
+        <div class="text-base font-bold text-white truncate mt-0.5">${val}</div>
+        ${sub ? `<div class="text-[11px] text-zinc-400 truncate">${sub}</div>` : ''}
       </div>`;
   return `
-    <div class="space-y-2.5">
-      <div class="grid grid-cols-2 gap-2.5">
+    <div class="space-y-2">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         ${kpi('Lagerwert', invEur(k.stockValue))}
         ${kpi('Einkäufe (Monat)', invEur(k.spent), '', 'invOpenMonthPurchases()')}
-        ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
-        ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
-        ${waste > 0 ? kpi('Verderb (Monat)', invEur(waste), 'ausgebucht / vernichtet') : ''}
+        ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unt. ${invEur(k.consumedDirect)}` : '')}
+        ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} / 1000 kcal` : '')}
       </div>
       ${invDepositCardHtml()}
     </div>`;
@@ -769,7 +795,7 @@ function renderInventoryTab() {
   if (invTab === 'assets' || (invTab === 'archive' && !hasReceipts) || (invTab === 'stats' && !hasReporting)) invTab = 'stock';
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
-      class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+      class="flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   let body;
   if (invTab === 'archive') body = invRenderArchive();
   else if (invTab === 'stats') body = invRenderReport();
@@ -787,12 +813,12 @@ function renderInventoryTab() {
     ['invOpenStockOutForm()', 'minus', 'Abgang']
   ];
   return `
-    <div class="space-y-3.5">
+    <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
-        <span class="text-xs text-zinc-400">gleitender Durchschnittspreis</span>
+        <span class="text-xs text-zinc-400">gleitender Ø-Preis</span>
       </div>
-      <div class="space-y-2">
+      <div class="space-y-1.5">
         <div class="relative">
           <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-emerald-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input id="invQuickSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(invQuickQuery)}"
@@ -800,16 +826,16 @@ function renderInventoryTab() {
             aria-label="Artikel im Lager suchen"
             oninput="invQuickSearchInput(this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault();invQuickJumpFirst();}else if(event.key==='Escape'){invQuickClear();}"
-            class="w-full pl-10 pr-10 py-3 rounded-2xl bg-card border border-emerald-500/35 focus:border-emerald-400 focus:outline-none text-sm text-white placeholder:text-zinc-400 shadow-sm transition" />
+            class="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-card border border-emerald-500/35 focus:border-emerald-400 focus:outline-none text-sm text-white placeholder:text-zinc-400 shadow-sm transition" />
           <button id="invQuickClearBtn" type="button" onclick="invQuickClear()" aria-label="Suche leeren"
             class="${invQuickQuery.trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
         <div id="invQuickResults" class="space-y-1.5">${invQuickResultsHtml()}</div>
       </div>
       ${invTabKpiHtml()}
-      <div class="grid ${actionBtns.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
+      <div class="grid ${actionBtns.length >= 4 ? 'grid-cols-4' : actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5">
         ${actionBtns.map(([fn, ic, lb]) => `
-        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}${lb}</button>`).join('')}
+        <button type="button" onclick="${fn}" class="inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-1 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] sm:text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}<span>${lb}</span></button>`).join('')}
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1 overflow-x-auto">
         ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${hasReceipts ? tabBtn('archive', 'Einkäufe') : ''}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}

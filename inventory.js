@@ -2541,28 +2541,28 @@ function openInventoryModal(tab) {
 // --- Bestand ---
 function invRenderStock() {
   const unv = invUnvaluedItems().length;
-  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-2 py-2.5 px-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-4 h-4 shrink-0')}<span class="truncate">${label}</span></button>`;
+  const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
-    <div class="space-y-3">
+    <div class="space-y-2.5">
       ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
-      <div class="flex items-center gap-2.5">
+      <div class="flex items-center gap-2">
         <div class="relative flex-1 min-w-0">
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
-          <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="Bestand durchsuchen" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
-            class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+          <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="Liste filtern…" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
+            class="w-full pl-9 pr-8 py-2 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
           <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="Suche leeren"
             class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
         <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
-          class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
+          class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
         <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
-          class="shrink-0 px-3.5 py-2.5 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
+          class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
       </div>
-      <div class="flex gap-2.5">
+      <div class="flex gap-2">
         ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
         ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
       </div>
-      <div id="invStockList" class="space-y-2 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
+      <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
     </div>`;
 }
 
@@ -2621,9 +2621,9 @@ function invStockRowsHtml() {
       ? `<span class="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-medium">Ø ${invEur(avg100 * 10)}/${kgUnit}</span>`
       : '';
     return `
-      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3.5 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/35' : 'border-border'} px-4 py-3.5 text-left transition">
-        <span class="w-11 h-11 shrink-0 rounded-2xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-5 h-5')}</span>
-        <span class="min-w-0 flex-1 space-y-1.5">
+      <button type="button" onclick="invOpenItem('${key}')" class="w-full flex items-center gap-3 rounded-2xl bg-card hover:bg-cardHover border ${low ? 'border-amber-500/35' : 'border-border'} px-3.5 py-2.5 text-left transition">
+        <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(it.name, 'w-4 h-4')}</span>
+        <span class="min-w-0 flex-1 space-y-1">
           <span class="block text-sm font-semibold text-white truncate leading-snug">${invEsc(it.name)}</span>
           <span class="flex flex-wrap items-center gap-1.5">${stockBadge}${valBadge}${mapBadge}</span>
           ${min > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
