@@ -16,7 +16,7 @@ const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
   FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
-  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], DEPOSIT: ['1310', '1320'], OTHER: ['4690'], GUEST: ['4520', '4690']
+  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], DEPOSIT: ['1305', '1350'], OTHER: ['4690'], GUEST: ['4520', '4690']
 };
 const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
@@ -270,8 +270,8 @@ function flIsExpense(a) {
 
 function flAccountsForTag(tag) {
   const all = flState.accounts || [];
-  // 1300 ist Sammelkonto (Forderungen & Pfandguthaben) -> nur Unterkonten 1310..1399 anbieten, nie 1300 direkt
-  if (tag === 'DEPOSIT') return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[1-9]/.test(String(a.id)) || flIsExpense(a)));
+  // 1300 ist Sammelkonto -> nur Unterkonten (z. B. 1305/1350 Pfandguthaben) + Aufwandskonten anbieten, nie 1300 direkt
+  if (tag === 'DEPOSIT') return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
   return all.filter(flIsExpense);
 }
 
