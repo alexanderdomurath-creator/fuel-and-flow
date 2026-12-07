@@ -1568,12 +1568,12 @@ async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '')
   return invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType, data: base64 } }], INV_RECEIPT_SCHEMA, signal);
 }
 
-const invNoThinkingModels = new Set();
-let invLastFastModel = '';
+const invNoThinkingModels = new Set(JSON.parse(localStorage.getItem('fuel_flow_no_think_models') || '[]'));
+let invLastFastModel = localStorage.getItem('fuel_flow_fast_model') || '';
 
 async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
   // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
-  // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt.
+  // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt und dauerhaft gemerkt.
   const buildBody = (noThinking) => JSON.stringify({
     contents: [{ parts }],
     generationConfig: {
@@ -1619,6 +1619,7 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
     }
     if (res.ok) {
       invLastFastModel = model;
+      try { localStorage.setItem('fuel_flow_fast_model', model); } catch (e) {}
       const json = await res.json();
       return JSON.parse(extractGeminiJsonText(json));
     }
@@ -1626,7 +1627,11 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
     lastError = (errData.error && errData.error.message) || `HTTP ${res.status}`;
     // Modell unterstützt thinkingBudget 0 nicht → gleicher Aufruf ohne Option
     // Jedes 400 mit Denk-Budget 0: einmal ohne thinkingConfig wiederholen (Meldung nennt "thinking" nicht immer)
-    if (noThinking && res.status === 400) { invNoThinkingModels.add(model); continue; }
+    if (noThinking && res.status === 400) {
+      invNoThinkingModels.add(model);
+      try { localStorage.setItem('fuel_flow_no_think_models', JSON.stringify([...invNoThinkingModels])); } catch (e) {}
+      continue;
+    }
     if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
     break;
    }
