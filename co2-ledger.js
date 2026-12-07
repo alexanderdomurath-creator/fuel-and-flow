@@ -75,6 +75,7 @@ const co2State = {
   splitActOpenId: '',
   splitScopedIds: null,
   splitQ: '',
+  pullingStash: false,
   remoteRows: null,
   remoteLoading: false,
   remoteErr: ''
@@ -682,6 +683,106 @@ function co2OpenSplitModal(scopedIds = null) {
   co2State.splitScopedIds = Array.isArray(scopedIds) && scopedIds.length ? scopedIds : null;
   co2State.splitQ = '';
   co2RenderSplitModal();
+  if (typeof flSession === 'function' && flSession()) {
+    co2PullCostObjectsFromStash(false).catch(() => {});
+  }
+}
+
+async function co2PullCostObjectsFromStash(interactive = true) {
+  if (co2State.pullingStash || typeof flSession !== 'function' || !flSession()) return 0;
+  const allPurchases = state.purchases || [];
+  const scopedSet = Array.isArray(co2State.splitScopedIds) && co2State.splitScopedIds.length ? new Set(co2State.splitScopedIds) : null;
+  const scoped = scopedSet ? allPurchases.filter(p => scopedSet.has(p.id)) : allPurchases;
+  const pending = co2PendingPurchases(scoped);
+  if (!pending.length) return 0;
+
+  const activeIds = new Set((co2State.costObjects || []).filter(o => o && o.is_active !== false).map(o => String(o.id)));
+  if (!activeIds.size) return 0;
+
+  co2State.pullingStash = true;
+  if (interactive && document.getElementById('co2SplitModal')) co2RenderSplitModal();
+  try {
+    const docs = await flRest('fin_documents?select=id,raw_hash,status,merchant_id&source=eq.ember_receipt&order=doc_date.desc&limit=1000');
+    const byId = new Map();
+    const byHash = new Map();
+    (docs || []).forEach(d => {
+      if (d && d.id) byId.set(String(d.id), d);
+      if (d && d.raw_hash) byHash.set(String(d.raw_hash), d);
+    });
+
+    const purToDoc = new Map();
+    const docIds = [];
+    pending.forEach(p => {
+      const doc = (p.finDocId && byId.get(String(p.finDocId))) || byHash.get('ember:' + p.id);
+      if (doc && doc.id) {
+        purToDoc.set(p.id, doc);
+        docIds.push(String(doc.id));
+        if (!p.finDocId) p.finDocId = String(doc.id);
+        if (doc.status && p.finStatus !== doc.status) p.finStatus = doc.status;
+      }
+    });
+
+    const uniqDocIds = [...new Set(docIds)];
+    if (!uniqDocIds.length) {
+      if (interactive && typeof showToast === 'function') showToast('Keine passenden Finanzbelege in Stash gefunden');
+      return 0;
+    }
+
+    const itemsByDoc = new Map();
+    for (let i = 0; i < uniqDocIds.length; i += 60) {
+      const chunk = uniqDocIds.slice(i, i + 60);
+      const rows = await flRest(`fin_document_items?select=document_id,account_id,amount,cost_object_id&document_id=in.(${chunk.join(',')})&cost_object_id=not.is.null`).catch(() => []);
+      (rows || []).forEach(r => {
+        if (!r || !r.document_id || !r.cost_object_id) return;
+        const arr = itemsByDoc.get(String(r.document_id)) || [];
+        arr.push(r);
+        itemsByDoc.set(String(r.document_id), arr);
+      });
+    }
+
+    const merchMap = new Map();
+    const merchIds = [...new Set([...purToDoc.values()].map(d => d.merchant_id).filter(Boolean).map(String))];
+    if (merchIds.length) {
+      const mRows = await flRest(`fin_merchants?select=id,default_cost_object_id&default_cost_object_id=not.is.null&id=in.(${merchIds.join(',')})`).catch(() => []);
+      (mRows || []).forEach(m => {
+        if (m && m.id && m.default_cost_object_id) merchMap.set(String(m.id), String(m.default_cost_object_id));
+      });
+    }
+
+    let updated = 0;
+    pending.forEach(p => {
+      const doc = purToDoc.get(p.id);
+      if (!doc) return;
+      const lines = (itemsByDoc.get(String(doc.id)) || []).slice();
+      lines.sort((a, b) => {
+        const aIsClearing = String(a.account_id || '') === '1900' ? 1 : 0;
+        const bIsClearing = String(b.account_id || '') === '1900' ? 1 : 0;
+        if (aIsClearing !== bIsClearing) return aIsClearing - bIsClearing;
+        return Math.abs(Number(b.amount) || 0) - Math.abs(Number(a.amount) || 0);
+      });
+      let coId = lines[0] ? String(lines[0].cost_object_id) : '';
+      if (!coId && doc.merchant_id) coId = merchMap.get(String(doc.merchant_id)) || '';
+      if (!coId || !activeIds.has(coId)) return;
+      if (!interactive && p.co2CostObjectId) return;
+      if (String(p.co2CostObjectId || '') !== coId) {
+        p.co2CostObjectId = coId;
+        updated++;
+      }
+    });
+
+    if (updated > 0) saveState();
+    if (interactive && typeof showToast === 'function') {
+      showToast(updated ? `✓ ${updated} Kontierung(en) aus Stash-Belegen übernommen` : 'Alle verknüpften Stash-Kontierungen sind bereits aktuell');
+    }
+    return updated;
+  } catch (e) {
+    if (interactive && typeof showToast === 'function') showToast('Stash-Abgleich fehlgeschlagen: ' + (e.message || e));
+    return 0;
+  } finally {
+    co2State.pullingStash = false;
+    if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
+    if (typeof sfRenderExport === 'function') sfRenderExport();
+  }
 }
 
 function co2CloseSplitModal() {
@@ -750,6 +851,12 @@ function co2RenderSplitModal(keepFocus = false) {
                 ${optHtml(co2Cfg().fuelCostObjectId || '')}
               </select>
             </label>
+          </div>
+          <div class="flex items-center justify-between gap-2 pt-0.5">
+            <span class="text-[10px] text-zinc-400">Kontierung aus Stash-Finanzbelegen (<code>fin_document_items</code>) abgleichen</span>
+            <button type="button" onclick="co2PullCostObjectsFromStash(true)" ${co2State.pullingStash || !pending.length ? 'disabled' : ''} class="px-2.5 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold shrink-0 disabled:opacity-40">
+              ${co2State.pullingStash ? 'Lade Stash …' : '🔄 Aus Stash-Belegen laden'}
+            </button>
           </div>
           ${pending.length > 5 ? `<input id="co2SplitSearch" type="search" value="${invEsc(co2State.splitQ)}" oninput="co2State.splitQ=this.value; co2RenderSplitModal(true)" placeholder="Belege filtern (Händler, Datum, Aktivität)…" class="${inp}" />` : ''}
         </div>
