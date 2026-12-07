@@ -13825,9 +13825,11 @@ function renderHabitsTab() {
                       : (st === 'bad'
                         ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
                         : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-200');
-                    const sym = st === 'good' ? '✓' : (st === 'bad' ? '✕' : '·');
+                    const sym = it.kind === 'avoid'
+                      ? (st === 'good' ? '✕' : (st === 'bad' ? '✓' : '·'))
+                      : (st === 'good' ? '✓' : (st === 'bad' ? '✕' : '·'));
                     return `<button type="button" ${it.readOnly ? 'disabled' : `onclick="toggleHabitMatrixCell('${escapeHtmlAttr(it.id)}', '${d.dateStr}')"`}
-                      title="${escapeHtmlAttr(it.name)} · ${d.dayNum}.${d.monthNum}."
+                      title="${escapeHtmlAttr(it.name)} · ${d.dayNum}.${d.monthNum}. · ${escapeHtmlAttr(it.getLabel(st))}"
                       class="w-7 h-7 rounded-full border text-[11px] font-bold flex items-center justify-center transition ${cls} ${isToday ? 'ring-1 ring-amber-400' : ''} ${it.readOnly ? 'cursor-default' : ''}">${sym}</button>`;
                   }).join('')}
                 </div>
