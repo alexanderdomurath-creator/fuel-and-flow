@@ -559,11 +559,13 @@ function invSaveDepositOffset() {
 
 function invDepositCardHtml() {
   const st = invDepositStats();
-  if (!st.count && Math.abs(st.offset) < 0.005) return '';
-  const sub = [
-    st.monthOut > 0 ? `+${invEur(st.monthOut)} Pfand` : '',
-    st.monthIn > 0 ? `−${invEur(st.monthIn)} zurück` : ''
-  ].filter(Boolean).join(' · ') || `${st.count} Bon${st.count === 1 ? '' : 's'} erfasst`;
+  const empty = !st.count && Math.abs(st.offset) < 0.005;
+  const sub = empty
+    ? 'Noch kein Pfand-Bon · Anfangsbestand setzen'
+    : ([
+        st.monthOut > 0 ? `+${invEur(st.monthOut)} Pfand` : '',
+        st.monthIn > 0 ? `−${invEur(st.monthIn)} zurück` : ''
+      ].filter(Boolean).join(' · ') || `${st.count} Bon${st.count === 1 ? '' : 's'} erfasst`);
   return `
     <div class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 flex items-center justify-between gap-3">
       <div class="min-w-0">
@@ -571,7 +573,7 @@ function invDepositCardHtml() {
         <div class="text-lg font-bold text-white truncate mt-0.5">${invEur(st.balance)}</div>
         <div class="text-xs text-zinc-400 mt-0.5">${sub}</div>
       </div>
-      <button type="button" onclick="invOpenDepositOffsetModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300 hover:text-white shrink-0 transition">Anpassen</button>
+      <button type="button" onclick="invOpenDepositOffsetModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300 hover:text-white shrink-0 transition">${empty ? 'Setzen' : 'Anpassen'}</button>
     </div>`;
 }
 
