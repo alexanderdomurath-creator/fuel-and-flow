@@ -72,8 +72,9 @@ const co2State = {
   journalMonth: '',
   journalQ: '',
   journalBusyId: '',
-  splitOpen: false,
   splitActOpenId: '',
+  splitScopedIds: null,
+  splitQ: '',
   remoteRows: null,
   remoteLoading: false,
   remoteErr: ''
@@ -94,7 +95,7 @@ function co2FactorValue(row) {
 }
 
 function co2FactorActivity(row) {
-  return String((row && (row.activity_type || row.code || row.id)) || '').trim();
+  return String((row && (row.activity_type || row.category || row.code || row.id)) || '').trim();
 }
 
 // Gültigen Emissionsfaktor für activity_type und Datum aus Supabase-Stammdaten ermitteln
@@ -109,7 +110,13 @@ function co2FindFactor(activityType, bookingDate) {
     return co2FactorValue(r) > 0;
   });
   if (!cands.length) return null;
-  cands.sort((a, b) => String(b.valid_from || '').localeCompare(String(a.valid_from || '')));
+  const isFuel = !!CO2_ACTIVITIES[activityType]?.isFuel;
+  const unitRank = r => {
+    const u = String((r && r.unit) || '').toLowerCase();
+    if (isFuel) return (u === 'l' || u === 'liter') ? 2 : (u === 'ml' ? 1 : 0);
+    return u === 'kg' ? 2 : (u === 'g' ? 1 : 0);
+  };
+  cands.sort((a, b) => unitRank(b) - unitRank(a) || String(b.valid_from || '').localeCompare(String(a.valid_from || '')));
   return cands[0];
 }
 
@@ -173,6 +180,7 @@ function co2SetCostObject(id) {
   if (id) cfg.costObjectId = id; else delete cfg.costObjectId;
   saveState();
   if (typeof sfRenderExport === 'function') sfRenderExport();
+  if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
 }
 
 function co2SetFuelCostObject(id) {
@@ -180,6 +188,7 @@ function co2SetFuelCostObject(id) {
   if (id) cfg.fuelCostObjectId = id; else delete cfg.fuelCostObjectId;
   saveState();
   if (typeof sfRenderExport === 'function') sfRenderExport();
+  if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
 }
 
 function co2SetPurchaseCostObject(purId, costObjectId, rerender = 'export') {
@@ -189,6 +198,7 @@ function co2SetPurchaseCostObject(purId, costObjectId, rerender = 'export') {
   else delete p.co2CostObjectId;
   saveState();
   if (rerender === 'journal') co2RenderJournal();
+  else if (rerender === 'split') co2RenderSplitModal();
   else if (typeof sfRenderExport === 'function') sfRenderExport();
 }
 
@@ -201,6 +211,7 @@ function co2SetPurchaseActCostObject(purId, actId, costObjectId, rerender = 'exp
   if (!Object.keys(p.co2CostObjects).length) delete p.co2CostObjects;
   saveState();
   if (rerender === 'journal') co2RenderJournal();
+  else if (rerender === 'split') co2RenderSplitModal();
   else if (typeof sfRenderExport === 'function') sfRenderExport();
 }
 
@@ -458,6 +469,7 @@ async function co2SyncAllPending() {
   co2State.msg = `Sende CO₂-Buchungen (0/${pending.length}) …`;
   co2State.msgErr = false;
   if (typeof sfRenderExport === 'function') sfRenderExport();
+  if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
   try {
     const res = await co2SyncPurchases(pending);
     const parts = [];
@@ -472,6 +484,7 @@ async function co2SyncAllPending() {
   } finally {
     co2State.busy = false;
     if (typeof sfRenderExport === 'function') sfRenderExport();
+    if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
   }
 }
 
@@ -540,7 +553,6 @@ function co2Section(ex) {
   const optHtml = selId => activeObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(selId) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}${co2IsInternalOrder(o) ? ' (IA)' : ''}</option>`).join('');
 
   let metaHtml = '';
-  let splitHtml = '';
   if (co2State.loadFailed) {
     metaHtml = '<button type="button" onclick="co2State.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">CO₂-Stammdaten erneut laden</button>';
   } else if (!co2State.costObjects) {
@@ -548,6 +560,7 @@ function co2Section(ex) {
   } else {
     const fCount = CO2_ACTIVITY_IDS.filter(id => co2FindFactor(id)).length;
     const customCount = pending.filter(p => p.co2CostObjectId || (p.co2CostObjects && Object.keys(p.co2CostObjects).length)).length;
+    const scopedArg = exIds.size ? `['${[...exIds].map(id => invEsc(id)).join("','")}']` : 'null';
     metaHtml = `
       <div class="grid grid-cols-2 gap-2">
         <label class="space-y-0.5 text-[10px]">
@@ -566,58 +579,10 @@ function co2Section(ex) {
       </div>
       <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
         <span>${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv</span>
-        ${pending.length ? `<button type="button" onclick="co2State.splitOpen = !co2State.splitOpen; sfRenderExport()" class="text-amber-300 hover:text-amber-200 font-semibold">
-          ${co2State.splitOpen ? '▾ Kontierung ausblenden' : `▸ Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} angepasst` : ''}`}
+        ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 font-semibold">
+          ⚖ Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} ✓` : ''}
         </button>` : ''}
       </div>`;
-
-    if (co2State.splitOpen && pending.length) {
-      splitHtml = `<div class="rounded-xl bg-zinc-950/70 border border-border p-2 space-y-1.5 max-h-60 overflow-y-auto">
-        ${pending.map(p => {
-          const prev = co2JournalPreviewPurchase(p);
-          const defObj = co2DefaultCostObject(prev.hasFuel);
-          const defLbl = defObj ? (defObj.code || defObj.name || defObj.id) : 'Standard';
-          const busy = co2State.journalBusyId === p.id;
-          const actChips = prev.lines.map(l => `${CO2_ACTIVITIES[l.actId]?.short || l.actId} ${co2FmtKg(l.co2e)}`).join(' · ');
-          const hasMultiAct = prev.lines.length > 1;
-          const actExpanded = co2State.splitActOpenId === p.id;
-          const hasActOverrides = p.co2CostObjects && Object.keys(p.co2CostObjects).length > 0;
-          return `<div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2 space-y-1.5 text-[11px]">
-            <div class="flex items-center justify-between gap-2">
-              <div class="min-w-0 truncate">
-                <span class="font-semibold text-white">${invEsc(p.store || (prev.hasFuel ? 'Tankstelle' : 'Kassenbon'))}</span>
-                <span class="text-zinc-500 ml-1">${invEsc(String(p.date || '').slice(0, 10))}</span>
-              </div>
-              <span class="font-bold text-amber-300 shrink-0">${co2FmtKg(prev.totalKg)}</span>
-            </div>
-            ${actChips ? `<div class="text-[10px] text-zinc-400 truncate">${invEsc(actChips)}</div>` : ''}
-            <div class="flex items-center gap-1.5">
-              <select onchange="co2SetPurchaseCostObject('${invEsc(p.id)}', this.value, 'export')" class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-lg px-2 py-1 text-[11px] text-white focus:outline-none focus:border-amber-400/60">
-                <option value="" ${!p.co2CostObjectId ? 'selected' : ''}>Standard (${invEsc(defLbl)})</option>
-                ${optHtml(p.co2CostObjectId || '')}
-              </select>
-              ${hasMultiAct ? `<button type="button" onclick="co2State.splitActOpenId = (co2State.splitActOpenId === '${invEsc(p.id)}' ? '' : '${invEsc(p.id)}'); sfRenderExport()" class="px-2 py-1 rounded-lg border ${hasActOverrides || actExpanded ? 'border-amber-500/40 text-amber-300 bg-amber-500/10' : 'border-border text-zinc-400 hover:text-white'} text-[10px] shrink-0" title="Innerhalb des Belegs nach Aktivität aufteilen">Split</button>` : ''}
-              <button type="button" onclick="co2SyncSingle('${invEsc(p.id)}', 'export')" ${busy || co2State.busy ? 'disabled' : ''} class="px-2 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[10px] font-semibold shrink-0 disabled:opacity-40" title="Nur diesen Beleg senden">${busy ? '…' : '↑'}</button>
-            </div>
-            ${hasMultiAct && actExpanded ? `<div class="pt-1 border-t border-zinc-800 space-y-1">
-              ${prev.lines.map(l => {
-                const act = CO2_ACTIVITIES[l.actId];
-                const actVal = (p.co2CostObjects && p.co2CostObjects[l.actId]) || '';
-                const purDef = p.co2CostObjectId ? activeObjs.find(o => String(o.id) === String(p.co2CostObjectId)) : co2DefaultCostObject(act?.isFuel);
-                const purDefLbl = purDef ? (purDef.code || purDef.name) : defLbl;
-                return `<div class="flex items-center justify-between gap-2 text-[10px]">
-                  <span class="text-zinc-400 truncate">${invEsc(act ? act.short : l.actId)} (${co2FmtKg(l.co2e)})</span>
-                  <select onchange="co2SetPurchaseActCostObject('${invEsc(p.id)}', '${invEsc(l.actId)}', this.value, 'export')" class="w-40 bg-zinc-950 border border-border rounded-lg px-1.5 py-0.5 text-[10px] text-white">
-                    <option value="" ${!actVal ? 'selected' : ''}>Wie Beleg (${invEsc(purDefLbl)})</option>
-                    ${optHtml(actVal)}
-                  </select>
-                </div>`;
-              }).join('')}
-            </div>` : ''}
-          </div>`;
-        }).join('')}
-      </div>`;
-    }
   }
 
   const msg = co2State.msg ? `<div class="text-[11px] ${co2State.msgErr ? 'text-amber-300' : 'text-amber-300'}">${invEsc(co2State.msg)}</div>` : '';
@@ -628,7 +593,6 @@ function co2Section(ex) {
       <span class="text-[10px] text-zinc-400">${pending.length} offen · ${syncedCount} gebucht</span>
     </div>
     ${metaHtml}
-    ${splitHtml}
     <div class="flex gap-2">
       <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !pending.length ? 'disabled' : ''}
         class="flex-1 py-2 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-semibold disabled:opacity-40">
