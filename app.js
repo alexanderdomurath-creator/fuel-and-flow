@@ -4626,6 +4626,63 @@ function setDayEntryMeal(entryId, meal) {
   openDayEntryEntity(entryId);
 }
 
+function renderGroupedMealEntries(log) {
+  if (!log || !Array.isArray(log.entries) || log.entries.length === 0) {
+    return `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`;
+  }
+  return `
+    <div class="space-y-3 pt-2 border-t border-border">
+      ${MEAL_GROUPS.map(g => {
+        const list = log.entries.filter(e => getEntryMealGroup(e) === g.id);
+        if (!list.length) return '';
+        const sumKcal = Math.round(list.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
+        const sumP = Math.round(list.reduce((s, e) => s + (Number(e.p) || 0), 0));
+        return `
+          <div class="space-y-1">
+            <div class="flex items-center justify-between px-1 text-[11px]">
+              <span class="font-semibold text-zinc-300">${g.label}</span>
+              <span class="text-zinc-500">${sumKcal} kcal · ${sumP}g P</span>
+            </div>
+            <div class="space-y-1">
+              ${list.map(e => `
+                <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 transition">
+                  <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
+                    class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
+                    <span class="font-medium text-zinc-200 group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(e.name)}</span>
+                    <span class="text-zinc-500 shrink-0 text-[11px]">${e.kcal} kcal · ${e.p}g P <span class="ml-1 text-zinc-600 group-hover:text-amber-400">›</span></span>
+                  </button>
+                  ${typeof invRenderRowOutsideBtn === 'function' ? `<div class="shrink-0">${invRenderRowOutsideBtn(e)}</div>` : ''}
+                </div>
+              `).join('')}
+            </div>
+          </div>`;
+      }).join('')}
+    </div>`;
+}
+
+function renderFoodTodaySummaryCard() {
+  const dateStr = state.selectedDate || getTodayStr();
+  const log = ensureDayLog(dateStr);
+  const totals = calcDayTotals(log);
+  const goal = typeof getEffectiveCalorieGoalForDate === 'function' ? getEffectiveCalorieGoalForDate(dateStr) : (state.calorieGoal || 2200);
+  const eaten = Math.round(totals.kcal);
+  const diff = goal - eaten;
+  const badge = diff >= 0
+    ? `<span class="text-xs font-semibold text-emerald-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
+    : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString('de-DE')} kcal drüber</span>`;
+  return `
+    <section id="sec-food-today" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
+      <div class="flex items-baseline justify-between gap-2">
+        <div class="flex items-baseline gap-2 min-w-0">
+          <h2 class="text-sm font-semibold text-white">${formatDisplayDate(dateStr)}</h2>
+          <span class="text-xs text-zinc-400">${eaten.toLocaleString('de-DE')} / ${goal.toLocaleString('de-DE')} kcal</span>
+        </div>
+        ${badge}
+      </div>
+      ${renderGroupedMealEntries(log)}
+    </section>`;
+}
+
 function deleteDayEntry(entryId) {
   if (!confirmPastDayEdit()) return;
   const log = ensureDayLog(state.selectedDate);
@@ -8098,35 +8155,7 @@ function renderDashboard() {
         </div>
       </div>
 
-      ${log.entries.length > 0 ? `
-        <div class="space-y-3 pt-2 border-t border-border">
-          ${MEAL_GROUPS.map(g => {
-            const list = log.entries.filter(e => getEntryMealGroup(e) === g.id);
-            if (!list.length) return '';
-            const sumKcal = Math.round(list.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-            const sumP = Math.round(list.reduce((s, e) => s + (Number(e.p) || 0), 0));
-            return `
-              <div class="space-y-1">
-                <div class="flex items-center justify-between px-1 text-[11px]">
-                  <span class="font-semibold text-zinc-300">${g.label}</span>
-                  <span class="text-zinc-500">${sumKcal} kcal · ${sumP}g P</span>
-                </div>
-                <div class="space-y-1">
-                  ${list.map(e => `
-                    <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 transition">
-                      <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
-                        class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
-                        <span class="font-medium text-zinc-200 group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(e.name)}</span>
-                        <span class="text-zinc-500 shrink-0 text-[11px]">${e.kcal} kcal · ${e.p}g P <span class="ml-1 text-zinc-600 group-hover:text-amber-400">›</span></span>
-                      </button>
-                      ${typeof invRenderRowOutsideBtn === 'function' ? `<div class="shrink-0">${invRenderRowOutsideBtn(e)}</div>` : ''}
-                    </div>
-                  `).join('')}
-                </div>
-              </div>`;
-          }).join('')}
-        </div>
-      ` : `<p class="text-xs text-zinc-500">Noch keine Mahlzeiten für ${formatDisplayDate(state.selectedDate)} eingetragen.</p>`}
+      ${renderGroupedMealEntries(log)}
     </section>
 
     ${typeof renderHealthMobilityCard === 'function' ? renderHealthMobilityCard(state.selectedDate) : ''}
@@ -12962,7 +12991,7 @@ function openFoodTabSettingsModal() {
       </button>
 
       <button type="button" onclick="closeModal()"
-        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        class="w-full py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs transition">
         Fertig
       </button>
     </div>
@@ -13305,6 +13334,7 @@ function renderFoodTab() {
 
   return `
     ${segControl}
+    ${typeof renderFoodTodaySummaryCard === 'function' ? renderFoodTodaySummaryCard() : ''}
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${renderSnacksSection()}
     ${typeof renderFoodHistoryAndReporting === 'function' ? renderFoodHistoryAndReporting() : ''}
@@ -13333,6 +13363,18 @@ function renderSearchTab() {
       </div>
     </div>
   `;
+}
+
+function toggleHabitMatrixCell(itemId, dateStr) {
+  if (!itemId || !dateStr) return;
+  if (itemId === 'sport') return;
+  if (itemId.startsWith('routine:')) {
+    toggleHeatmapRoutineDay(itemId.slice(8), dateStr);
+  } else if (itemId.startsWith('custom:')) {
+    cycleCustomHabitDay(itemId.slice(7), dateStr);
+  } else {
+    cycleBadHabitDay(itemId, dateStr);
+  }
 }
 
 function renderHabitsTab() {
@@ -13742,6 +13784,42 @@ function renderHabitsTab() {
                 : 'bg-zinc-900 text-zinc-600 cursor-not-allowed'
             }">Nächste ›</button>
         </div>
+
+        ${allHabitItems.length > 0 ? `
+          <div class="rounded-2xl bg-zinc-900/50 border border-border p-3 space-y-2 overflow-x-auto">
+            <div class="grid grid-cols-[minmax(96px,1fr)_repeat(7,28px)] items-center gap-1 text-[10px] font-semibold text-zinc-500">
+              <span class="truncate">Gewohnheit</span>
+              ${weekHeaderLabels.map((wd, idx) => `<span class="text-center ${idx >= 5 ? 'text-zinc-400' : ''}">${wd}</span>`).join('')}
+            </div>
+            <div class="space-y-1.5">
+              ${allHabitItems.map(it => `
+                <div class="grid grid-cols-[minmax(96px,1fr)_repeat(7,28px)] items-center gap-1">
+                  <div class="flex items-center gap-1.5 min-w-0 pr-1">
+                    <span class="text-xs leading-none shrink-0">${it.icon}</span>
+                    <span class="text-xs text-zinc-200 truncate">${escapeHtmlAttr(it.name)}</span>
+                  </div>
+                  ${weekDays.map(d => {
+                    if (d.isFuture) {
+                      return '<span class="w-7 h-7 rounded-full bg-zinc-900/40 opacity-30 flex items-center justify-center text-[10px] text-zinc-600">·</span>';
+                    }
+                    const log = state.logs[d.dateStr];
+                    const st = it.getState(log, d.dateStr);
+                    const isToday = d.dateStr === todayIso;
+                    const cls = st === 'good'
+                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      : (st === 'bad'
+                        ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
+                        : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-200');
+                    const sym = st === 'good' ? '✓' : (st === 'bad' ? '✕' : '·');
+                    return `<button type="button" ${it.readOnly ? 'disabled' : `onclick="toggleHabitMatrixCell('${escapeHtmlAttr(it.id)}', '${d.dateStr}')"`}
+                      title="${escapeHtmlAttr(it.name)} · ${d.dayNum}.${d.monthNum}."
+                      class="w-7 h-7 rounded-full border text-[11px] font-bold flex items-center justify-center transition ${cls} ${isToday ? 'ring-1 ring-amber-400' : ''} ${it.readOnly ? 'cursor-default' : ''}">${sym}</button>`;
+                  }).join('')}
+                </div>
+              `).join('')}
+            </div>
+          </div>
+        ` : ''}
 
         ${metricTabs.length > 0 ? `
           <div class="${metricTabs.length <= 4 ? `grid grid-cols-${Math.max(1, metricTabs.length)} gap-1.5` : 'flex flex-wrap gap-1.5'}">
@@ -18048,7 +18126,7 @@ function openNavSettingsModal(tabOverride) {
       ${tabSwitcher}
       <div class="space-y-4">${bodyHtml}</div>
       <div class="flex justify-end pt-1">
-        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold text-xs transition">Fertig</button>
       </div>
     </div>
   `);
@@ -18847,10 +18925,71 @@ function renderHealthMobilityCard(dateStr) {
   `;
 }
 
+function hasExistingUserData() {
+  if (!state || typeof state !== 'object') return false;
+  if (Array.isArray(state.recipes) && state.recipes.length > 0) return true;
+  if (Array.isArray(state.workouts) && state.workouts.length > 0) return true;
+  if (Array.isArray(state.purchases) && state.purchases.length > 0) return true;
+  if (Array.isArray(state.weightHistory) && state.weightHistory.length > 0) return true;
+  return Object.values(state.logs || {}).some(l => l && ((Array.isArray(l.entries) && l.entries.length > 0) || Object.keys(l.routines || {}).length > 0));
+}
+
+function finishOnboardingPreset(presetId) {
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (!state.settings.modules || typeof state.settings.modules !== 'object') state.settings.modules = {};
+  state.settings.modules._onboarded = true;
+  applyModulePreset(presetId);
+  closeModal();
+  if (typeof showToast === 'function') showToast('✓ Start-Setup übernommen');
+}
+
+function openOnboardingModal() {
+  const card = (id, badge, title, desc) => `
+    <button type="button" onclick="finishOnboardingPreset('${id}')"
+      class="w-full text-left p-4 rounded-2xl bg-zinc-900/80 hover:bg-zinc-800 border border-border transition space-y-1">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-sm font-semibold text-white">${title}</span>
+        ${badge ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[10px] font-semibold">${badge}</span>` : ''}
+      </div>
+      <p class="text-xs text-zinc-400 leading-snug">${desc}</p>
+    </button>`;
+  openModal(`
+    <div class="space-y-4">
+      <div class="text-center space-y-1 pt-1">
+        <div class="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/20">
+          <svg class="w-6 h-6 text-zinc-950" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
+        </div>
+        <h3 class="text-lg font-bold text-white">Willkommen bei Ember</h3>
+        <p class="text-xs text-zinc-400">Wähle dein Start-Setup – du kannst später jederzeit jedes Modul unter <b>Mehr → Module anpassen</b> ändern.</p>
+      </div>
+      <div class="space-y-2.5">
+        ${card('basis', 'Empfohlen', 'Basis', 'Ernährung, Training, Habits, Körperdaten & KI-Unterstützung – maximal aufgeräumt.')}
+        ${card('kitchen', '', '+ Vorrat & Küche', 'Zusätzlich Warenwirtschaft, Kassenbon-Scanner, Einkaufsarchiv & Rezept-Kalkulation.')}
+        ${card('all', '', 'Komplett (Power-User)', 'Alle Module inkl. Geräte & Instandhaltung, Diagnostik, Stash-Sync & CO₂-Bilanz.')}
+      </div>
+    </div>`);
+}
+
+function maybeRunFirstStartOnboarding() {
+  if (!state || !state.settings || !state.settings.modules) return;
+  if (state.settings.modules._onboarded === true) return;
+  if (hasExistingUserData()) {
+    state.settings.modules._onboarded = true;
+    saveState();
+    return;
+  }
+  setTimeout(() => {
+    if (!document.getElementById('modal-backdrop') || document.getElementById('modal-backdrop').classList.contains('hidden')) {
+      openOnboardingModal();
+    }
+  }, 450);
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   setTimeout(() => {
     syncHealthMetricsFromCloud({ daysBack: 14 });
     syncTimelineVisitsFromCloud();
+    maybeRunFirstStartOnboarding();
   }, 350);
 });
 
