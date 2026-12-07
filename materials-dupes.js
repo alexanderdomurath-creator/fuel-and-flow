@@ -461,10 +461,16 @@ function mdHarmApplyAiMatches(src, aiMatches) {
   mdHarmState.aiDone = true;
   mdHarmState.aiAbortCtrl = null;
   if (aiMatches.length && !mdHarmState.userTouched) {
-    mdHarmState.keepId = aiMatches[0].m.id;
-    mdHarmState.dropIds = [src.id];
-    mdHarmState.showAllKeep = false;
-    mdHarmState.showAllDrops = false;
+    if (mdHarmState.sourceAsKeep) {
+      mdHarmState.keepId = src.id;
+      mdHarmState.dropIds = [aiMatches[0].m.id];
+      mdHarmState.showAllDrops = false;
+    } else {
+      mdHarmState.keepId = aiMatches[0].m.id;
+      mdHarmState.dropIds = [src.id];
+      mdHarmState.showAllKeep = false;
+      mdHarmState.showAllDrops = false;
+    }
   }
   mdHarmRender();
 }
@@ -766,6 +772,7 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       groupIds: [],
       filter: '',
       fromItem: true,
+      sourceAsKeep: false,
       showAllKeep: !similar.length,
       showAllDrops: false,
       aiLoading: false,
@@ -791,6 +798,7 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       groupIds: [],
       filter: '',
       fromItem: false,
+      sourceAsKeep: false,
       showAllKeep: true,
       showAllDrops: true,
       aiLoading: false,
@@ -824,6 +832,30 @@ function mdHarmSetMode(mode) {
     mdHarmState.filter = '';
     mdHarmState.showAllKeep = true;
     mdHarmState.showAllDrops = true;
+  }
+  mdHarmRender();
+}
+
+function mdHarmFlipDirection() {
+  if (!mdHarmState || !mdHarmState.fromItem || !mdHarmState.sourceId) return;
+  const srcId = mdHarmState.sourceId;
+  const similar = mdHarmCombinedSimilar(srcId);
+  mdHarmState.userTouched = true;
+  mdHarmState.sourceAsKeep = !mdHarmState.sourceAsKeep;
+  if (mdHarmState.sourceAsKeep) {
+    const prevKeep = mdHarmState.keepId && mdHarmState.keepId !== srcId ? mdHarmState.keepId : '';
+    const firstSim = similar[0] ? similar[0].m.id : '';
+    const dropTarget = prevKeep || firstSim;
+    mdHarmState.keepId = srcId;
+    mdHarmState.dropIds = dropTarget ? [dropTarget] : [];
+    mdHarmState.showAllDrops = !similar.length;
+  } else {
+    const prevDrop = mdHarmState.dropIds.find(id => id && id !== srcId) || '';
+    const firstSim = similar[0] ? similar[0].m.id : '';
+    mdHarmState.keepId = prevDrop || firstSim || '';
+    mdHarmState.dropIds = [srcId];
+    mdHarmState.showAllKeep = !similar.length;
+    mdHarmState.showAllDrops = false;
   }
   mdHarmRender();
 }
@@ -902,7 +934,9 @@ function mdHarmDropRowsHtml() {
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
   const simIds = (!mdHarmState.showAllDrops && !q)
     ? (mdHarmState.fromItem && mdHarmState.sourceId
-        ? new Set([mdHarmState.sourceId])
+        ? (mdHarmState.sourceAsKeep
+            ? new Set(mdHarmCombinedSimilar(mdHarmState.sourceId).map(x => x.m.id))
+            : new Set([mdHarmState.sourceId]))
         : (mdHarmState.groupIds.length ? new Set(mdHarmState.groupIds) : null))
     : null;
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
@@ -1026,7 +1060,31 @@ function mdHarmRender(msg = '') {
   });
   const newAvg100 = sumG > 0 ? (sumV / sumG) * 100 : (ki ? Number(ki.avgPricePer100g) || 0 : 0);
 
-  const keepSuggestionsHtml = (keepList.length && !mdHarmState.showAllKeep) ? `
+  const srcItem = mdHarmState.fromItem && mdHarmState.sourceId ? matById(mdHarmState.sourceId) : null;
+  const directionBarHtml = srcItem ? `
+    <div class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 flex items-center justify-between gap-2 text-xs">
+      <div class="min-w-0 truncate text-zinc-300">
+        ${mdHarmState.sourceAsKeep
+          ? `Ziel (Master): <b class="text-amber-300">${invEsc(srcItem.name)}</b>`
+          : `Quelle: <b class="text-amber-300">${invEsc(srcItem.name)}</b> → Ziel suchen`}
+      </div>
+      <button type="button" onclick="mdHarmFlipDirection()"
+        class="shrink-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] font-semibold text-zinc-200">
+        ⇅ ${mdHarmState.sourceAsKeep ? 'Als Quelle nutzen' : 'Als Ziel nutzen'}
+      </button>
+    </div>` : '';
+
+  const keepSuggestionsHtml = (mdHarmState.fromItem && mdHarmState.sourceAsKeep && srcItem) ? `
+    <div class="space-y-1">
+      <span class="text-xs font-semibold text-amber-300">1. Ziel-Artikel (Ausgangsartikel wird Master)</span>
+      <div class="rounded-2xl border bg-amber-500/15 border-amber-500/45 px-3 py-2 flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white truncate">${invEsc(srcItem.name)}</div>
+          <div class="text-[10px] text-zinc-400">${(() => { const it = matInvItem(srcItem); return it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(srcItem.baseUnit)) : 'kein Bestand'; })()}${srcItem.barcode ? ` · EAN ${invEsc(srcItem.barcode)}` : ''}</div>
+        </div>
+        <span class="text-xs font-semibold shrink-0 text-amber-300">✓ Ziel</span>
+      </div>
+    </div>` : (keepList.length && !mdHarmState.showAllKeep) ? `
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-amber-300">${groupKeepList.length ? '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)' : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)'}</span>
@@ -1078,6 +1136,7 @@ function mdHarmRender(msg = '') {
       ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-amber-300 underline">← Zurück zu den Vorschlägen (${groups.length})</button>` : ''}
       ${msg ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs text-amber-300">${invEsc(msg)}</div>` : ''}
       ${aiStatusHtml}
+      ${directionBarHtml}
       ${keepSuggestionsHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
