@@ -381,10 +381,17 @@ function mtrRenderModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🍳 Stammsatz in Rezept umwandeln</h3>
+          <h3 class="text-base font-semibold text-white">Stammsatz in Rezept umwandeln</h3>
           <p class="text-[11px] text-zinc-400">Quelle: <b class="text-zinc-200">${esc(mtrState.sourceName)}</b></p>
         </div>
         <button type="button" onclick="mtrClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="mtrSave(true)" ${mtrState.loading ? 'disabled' : ''}
+          class="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-200 text-xs font-semibold">✎ Im Editor öffnen</button>
+        <button type="button" onclick="mtrSave(false)" ${mtrState.loading ? 'disabled' : ''}
+          class="py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">✓ Rezept anlegen</button>
       </div>
 
       <div class="space-y-1.5">
@@ -397,7 +404,7 @@ function mtrRenderModal() {
             class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
           <button type="button" onclick="mtrRunAi()" ${mtrState.loading ? 'disabled' : ''}
             class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold">
-            ${mtrState.loading ? '⏳ Lädt …' : '✨ KI-Vorschlag'}
+            ${mtrState.loading ? 'Lädt …' : '↻ KI-Vorschlag'}
           </button>
         </div>
       </div>
@@ -406,10 +413,10 @@ function mtrRenderModal() {
 
       ${mtrState.loading
         ? `<div class="rounded-2xl bg-zinc-900/70 border border-border p-5 text-center space-y-1.5">
-             <div class="text-sm font-semibold text-amber-300">✨ KI zerlegt „${esc(mtrState.sourceName)}“ …</div>
+             <div class="text-sm font-semibold text-amber-300">KI zerlegt „${esc(mtrState.sourceName)}“ …</div>
              <div class="text-[11px] text-zinc-400">Rezeptname, Zutaten und Mengenvorschläge werden ermittelt.</div>
            </div>`
-        : `<div class="space-y-1.5 max-h-[45vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
+        : `<div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
            <div class="flex items-center justify-between gap-2">
              <button type="button" onclick="mtrAddIng()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">+ Zutat hinzufügen</button>
              <div id="mtrTotalsSummary" class="text-[11px] text-zinc-300 font-medium">${mtrSummaryText()}</div>
@@ -425,12 +432,5 @@ function mtrRenderModal() {
             : 'Alten Rohwaren-Stammsatz nach dem Anlegen entfernen (Verweise werden auf das Rezept umgehängt).'}
         </span>
       </label>
-
-      <div class="grid grid-cols-2 gap-2 pt-1">
-        <button type="button" onclick="mtrSave(true)" ${mtrState.loading ? 'disabled' : ''}
-          class="py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-200 text-xs font-semibold">✎ Im Editor öffnen</button>
-        <button type="button" onclick="mtrSave(false)" ${mtrState.loading ? 'disabled' : ''}
-          class="py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">✓ Rezept anlegen</button>
-      </div>
     </div>`);
 }

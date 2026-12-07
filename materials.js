@@ -968,10 +968,10 @@ function matDirRowsHtml() {
       ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? '✎ Bearb.' : '+ EAN'}</button>`
       : '';
     const toRecBtn = m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function'
-      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">🍳</button>`
+      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">↳ Rezept</button>`
       : '';
     const mergeBtn = m.materialType === 'RAW' && typeof mdOpenHarmonize === 'function'
-      ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">🔗</button>`
+      ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">⇄</button>`
       : '';
     const typeBadge = isRec
       ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">Rezept</span>'
@@ -1087,29 +1087,28 @@ function matEanOpen(id) {
         </div>
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">✓ Speichern</button>
+        ${m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="matEanCancel(); mtrOpen('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">↳ Als Rezept</button>` : ''}
+        ${canDelete ? `<button type="button" onclick="matDeleteRaw('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold">Löschen</button>` : ''}
+      </div>
+      ${m.materialType === 'RAW' && !canDelete ? `<p class="text-[10px] text-zinc-500">${hasStock ? 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.' : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.'}</p>` : ''}
       <label class="block text-[11px] text-zinc-400">Name
         <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="z. B. Haferflocken Kölln"
           class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
       </label>
       <label class="block text-[11px] text-zinc-400">EAN / Barcode
-      <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
-        class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      <div class="mt-1 flex gap-1.5">
+        <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
+          class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" title="EAN entfernen" class="shrink-0 px-3 rounded-xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">✕</button>` : ''}
+      </div>
       </label>
       <div id="matEanStatus" class="text-[11px] text-zinc-500 min-h-[1rem]"></div>
       <div id="matEanVideoBox" class="hidden rounded-2xl overflow-hidden border border-border bg-black">
         <video id="matEanVideo" class="w-full max-h-56 object-cover" playsinline muted></video>
       </div>
-      <button type="button" onclick="matEanScan()" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">📷 Mit Kamera scannen</button>
-      <div class="flex gap-2">
-        ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">Entfernen</button>` : ''}
-        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">Speichern</button>
-      </div>
-      ${m.materialType === 'RAW' ? `
-      <div class="pt-2 border-t border-zinc-800">
-        ${canDelete
-          ? `<button type="button" onclick="matDeleteRaw('${invEsc(m.id)}')" class="w-full py-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[11px] font-semibold">🗑️ Stammsatz löschen</button>`
-          : `<p class="text-[10px] text-zinc-500 text-center">${hasStock ? 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.' : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.'}</p>`}
-      </div>` : ''}
+      <button type="button" onclick="matEanScan()" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">Mit Kamera scannen</button>
     </div>`);
 }
 
@@ -1202,7 +1201,7 @@ async function matDeleteRaw(id) {
   saveState();
   closeModal();
   render();
-  if (typeof showToast === 'function') showToast(`🗑️ Stammsatz „${m.name}“ entfernt`);
+  if (typeof showToast === 'function') showToast(`Stammsatz „${m.name}“ entfernt`);
 }
 
 // Einstieg aus den Einstellungen
