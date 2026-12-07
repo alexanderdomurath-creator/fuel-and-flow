@@ -214,7 +214,7 @@ function flMsg(text, err = false) { flState.msg = text; flState.msgErr = err; sf
 function flSetProgress(text) {
   flState.msg = text; flState.msgErr = false;
   const el = document.getElementById('flStatusMsg');
-  if (el) { el.className = 'text-[11px] text-emerald-300'; el.textContent = text; }
+  if (el) { el.className = 'text-[11px] text-amber-300'; el.textContent = text; }
 }
 
 async function flLogin() {
@@ -250,7 +250,7 @@ function flAgeDays(dateStr) {
 function flPurchaseStatusInfo(p) {
   if (!p || !p.finDocId) return null;
   const st = p.finStatus || '';
-  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', overdue: false };
+  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', overdue: false };
   if (st === 'reversed') return { status: 'reversed', label: '↺ Storniert (Stash)', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', overdue: false };
   if (st === 'open') {
     const age = flAgeDays(p.date);
@@ -656,7 +656,7 @@ function flSection(ex) {
   const s = flSession();
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
-  const msg = `<div id="flStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-amber-300' : 'text-emerald-300') : 'hidden'}">${flState.msg ? invEsc(flState.msg) : ''}</div>`;
+  const msg = `<div id="flStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-amber-300' : 'text-amber-300') : 'hidden'}">${flState.msg ? invEsc(flState.msg) : ''}</div>`;
   const head = '<div class="text-xs font-semibold text-white">Ins Finance-Modul (Stash) buchen</div>';
   if (!s) {
     return `<div class="${box}">${head}
@@ -680,7 +680,7 @@ function flSection(ex) {
     if (info.overdue) overdueList.push({ p, age: info.age });
   });
   const statusSummary = done ? [
-    stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
+    stCounts.cleared ? `<span class="text-amber-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
     stCounts.open ? `<span class="text-sky-300">⏳ ${stCounts.open} offen (1900)</span>` : '',
     stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
     stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
@@ -722,7 +722,7 @@ function flSection(ex) {
     ${overdueHtml}
     ${flQueueHtml()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
-    <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-emerald-400 hover:bg-emerald-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
+    <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
     ${assetsHtml}
     ${msg}</div>
     ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;

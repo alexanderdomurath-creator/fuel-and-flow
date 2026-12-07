@@ -1347,7 +1347,7 @@ function invOpenEntryModeModal(entryId) {
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${opt('HOME', '🏠', 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-emerald-500/15 border-emerald-500/40')}
+      ${opt('HOME', '🏠', 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-amber-500/15 border-amber-500/40')}
       ${opt('OUTSIDE', '🍽️', 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-amber-500/15 border-amber-500/40')}
       ${opt('COMPANY', '🏢', 'Firma zahlt', 'Kein Lagerabgang, Beleg mit ausdrücklich 0 €. Kein Bon nötig.', 'bg-sky-500/15 border-sky-500/40')}
     </div>`);
@@ -1426,13 +1426,13 @@ function invRenderSettingsToggle() {
   return `
     <button type="button" onclick="invToggleEnabled()"
       class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
-        on ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
+        on ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
       }">
       <div class="text-left min-w-0">
         <div class="text-xs font-semibold">Warenwirtschaft &amp; Einkaufsarchiv</div>
         <div class="text-[11px] text-zinc-400 mt-0.5">Kassenbon-Scan, Lagerbestand &amp; Kosten (bucht Verbrauch automatisch)</div>
       </div>
-      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
+      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
     </button>
   `;
 }
@@ -1649,7 +1649,7 @@ function openReceiptScanModal() {
           <div class="text-[11px] text-amber-300">Gemini API-Key fehlt (derselbe Key wie bei „KI-Mahlzeit scannen“).</div>
           <div class="flex gap-2">
             <input type="password" id="invApiKeyInput" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy..."
-              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+              class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
             <button type="button" onclick="invSaveApiKey()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-white font-semibold">Speichern</button>
           </div>
         </div>`}
@@ -2010,14 +2010,14 @@ function invRenderReview() {
     const type = it.consumptionType;
     const warn = type === 'STOCK' && grams <= 0;
     const seg = INV_CONS_TYPES.map(t => `<button type="button" onclick="invDraftSet(${i}, 'consumptionType', '${t}')" aria-pressed="${type === t}"
-        class="flex-1 px-1.5 py-1 text-[10px] font-semibold transition ${type === t ? (t === 'STOCK' ? 'bg-emerald-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
+        class="flex-1 px-1.5 py-1 text-[10px] font-semibold transition ${type === t ? (t === 'STOCK' ? 'bg-amber-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
     return `
       <div class="rounded-2xl border ${type === 'STOCK' ? 'bg-zinc-900/90 border-border' : type === 'DIRECT_FOOD' ? 'bg-zinc-900/90 border-orange-500/30' : 'bg-zinc-950/60 border-zinc-800 opacity-80'} p-2.5 space-y-2">
         <div class="flex items-start gap-2">
           <div class="min-w-0 flex-1">
             <input type="text" value="${invEsc(it.name)}" onchange="invDraftSet(${i}, 'name', this.value)"
-              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
-            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-emerald-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}</div>
+              class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
+            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-amber-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}</div>
           </div>
           <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
@@ -2027,22 +2027,22 @@ function invRenderReview() {
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
           </label>
           <label class="text-[10px] text-zinc-500">${it.unit === 'l' ? 'Liter (l)' : `Inhalt je (${it.unit})`}
             <input type="text" inputmode="decimal" value="${it.packSizeGrams}" onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-amber-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-emerald-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-amber-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-amber-500" />
           </label>
           <label class="text-[10px] text-zinc-500">Preis (€)
             <input type="text" inputmode="decimal" value="${it.totalPrice}" onchange="invDraftSet(${i}, 'totalPrice', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
           </label>
         </div>
         ${typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l') ? (() => {
           const curAct = it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : '');
           return `<label class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
             <span class="shrink-0">🌱 CO₂-Kategorie</span>
-            <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-emerald-500">
+            <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500">
               <option value="">– keine CO₂-Buchung –</option>
               ${CO2_ACTIVITY_IDS.map(id => `<option value="${id}" ${curAct === id ? 'selected' : ''}>${invEsc(CO2_ACTIVITIES[id].label)}</option>`).join('')}
             </select>
@@ -2051,7 +2051,7 @@ function invRenderReview() {
         ${warn ? '<div class="text-[10px] text-amber-400">Menge unbekannt – wird archiviert, aber nicht in den Bestand gebucht.</div>' : ''}
         ${type === 'DIRECT_FOOD' ? `
           ${invLinkSelectHtml(i, it)}
-          ${it.linkEntryId ? '<div class="text-[10px] text-emerald-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
+          ${it.linkEntryId ? '<div class="text-[10px] text-amber-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
           <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
           ${it.linkEntryId ? '' : `
           <label class="flex items-center gap-3 min-h-[44px] px-3 rounded-xl border ${it.guestPct > 0 ? 'bg-sky-400/15 border-sky-400/50 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-300'} text-xs font-medium cursor-pointer select-none">
@@ -2097,15 +2097,15 @@ function invRenderReview() {
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Markt
           <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         </label>
         <label class="text-[10px] text-zinc-500">Datum
           <input type="date" value="${invEsc(invDraft.date)}" onchange="invDraft.date = this.value || getTodayStr()"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         </label>
         <label class="text-[10px] text-zinc-500">Summe (€)
           <input type="text" inputmode="decimal" value="${invDraft.totalAmount}" onchange="invDraft.totalAmount = invRound(invNum(this.value), 2)"
-            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         </label>
       </div>
       <div id="invReviewList" class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
@@ -2119,7 +2119,7 @@ function invRenderReview() {
         </div>
       </details>
       <button type="button" onclick="invSaveDraft()"
-        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         Einkauf speichern &amp; Bestand buchen
       </button>
     </div>
@@ -2137,7 +2137,7 @@ function invUpdateDraftSum() {
   const sp = invDraftSplit();
   const itemsSum = invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0);
   const diff = Math.abs(itemsSum - invDraft.totalAmount);
-  el.innerHTML = `Lager: <b class="text-emerald-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
+  el.innerHTML = `Lager: <b class="text-amber-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-orange-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-amber-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
 }
 
 function invDraftToggleDeposit(i) {
@@ -2247,7 +2247,7 @@ function invSaveDraft(force = false) {
       message: `Für ${d.store} am ${d.date} (${invEur(d.totalAmount)}) existiert schon ein Einkauf.`,
       detail: 'Trotzdem erneut speichern und Bestand nochmals buchen?',
       confirmLabel: 'Trotzdem speichern',
-      icon: uiIcon('receipt', 'w-6 h-6 text-emerald-400'),
+      icon: uiIcon('receipt', 'w-6 h-6 text-amber-400'),
       onConfirm: () => invSaveDraft(true)
     });
     return;
@@ -2613,7 +2613,7 @@ function invStockRowsHtml() {
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
     const stockBadge = noStock
       ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs font-medium">Leer</span>`
-      : `<span class="px-2 py-0.5 rounded-lg ${low ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'} border text-xs font-semibold">${invFmtStock(it)}</span>`;
+      : `<span class="px-2 py-0.5 rounded-lg ${low ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-amber-500/15 border-amber-500/35 text-amber-300'} border text-xs font-semibold">${invFmtStock(it)}</span>`;
     const valBadge = Number(it.totalValue) > 0
       ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${invEur(it.totalValue)}</span>`
       : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-500 text-xs">unbewertet</span>`;
@@ -2626,7 +2626,7 @@ function invStockRowsHtml() {
         <span class="min-w-0 flex-1 space-y-1">
           <span class="block text-sm font-semibold text-white truncate leading-snug">${invEsc(it.name)}</span>
           <span class="flex flex-wrap items-center gap-1.5">${stockBadge}${valBadge}${mapBadge}</span>
-          ${min > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-emerald-400/80'}" style="width:${bar}%"></span></span>` : ''}
+          ${min > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-amber-400/80'}" style="width:${bar}%"></span></span>` : ''}
         </span>
         <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-5 h-5')}</span>
       </button>`;
@@ -2702,7 +2702,7 @@ function invRenderArchive() {
       <div class="flex gap-2">
         <div class="relative flex-1 min-w-0">
           <input id="invArchiveSearchInput" type="text" value="${invEsc(invArchiveQ)}" placeholder="Markt oder Artikel suchen …" oninput="invArchiveQ = this.value; document.getElementById('invArchiveClearBtn')?.classList.toggle('hidden', !this.value.trim()); invArchiveRefresh()"
-            class="w-full pl-3 pr-8 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full pl-3 pr-8 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
           <button id="invArchiveClearBtn" type="button" onclick="invArchiveQ=''; const i=document.getElementById('invArchiveSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invArchiveRefresh()" aria-label="Suche leeren"
             class="${String(invArchiveQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
@@ -2752,7 +2752,7 @@ function invArchiveRowsHtml() {
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
-          ${(() => { const sp = invPurchaseSplit(p); const cells = [['Lager', sp.stockFood, 'text-emerald-400'], ['Direkt', sp.directFood, 'text-orange-300'], ...(sp.guestAmount ? [['Dritte', sp.guestAmount, 'text-sky-300']] : []), ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
+          ${(() => { const sp = invPurchaseSplit(p); const cells = [['Lager', sp.stockFood, 'text-amber-400'], ['Direkt', sp.directFood, 'text-orange-300'], ...(sp.guestAmount ? [['Dritte', sp.guestAmount, 'text-sky-300']] : []), ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
             ${cells.map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
@@ -2799,7 +2799,7 @@ function invRenderStats() {
     <div class="space-y-0.5">
       <div class="flex items-center justify-between text-[10px] text-zinc-400"><span>${labels[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}</span><span>${invEur(spent[m])} · ${invEur(used[m])}</span></div>
       <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-sky-400" style="width:${(spent[m] / max) * 100}%"></div></div>
-      <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-emerald-400" style="width:${(used[m] / max) * 100}%"></div></div>
+      <div class="h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full bg-amber-400" style="width:${(used[m] / max) * 100}%"></div></div>
     </div>`).join('');
   const top = Object.entries(drivers).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const topHtml = top.length
@@ -2809,7 +2809,7 @@ function invRenderStats() {
     <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between"><div class="text-xs font-semibold text-white">Ausgaben vs. Verbrauch</div>
-          <div class="text-[10px] text-zinc-400"><span class="text-sky-400">■</span> Einkauf <span class="text-emerald-400 ml-1">■</span> Verbrauch</div></div>
+          <div class="text-[10px] text-zinc-400"><span class="text-sky-400">■</span> Einkauf <span class="text-amber-400 ml-1">■</span> Verbrauch</div></div>
         ${bars}
       </div>
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3">
@@ -2849,12 +2849,12 @@ function invOpenStockAddForm(prefill) {
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${lastDoc ? `
-      <div class="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-        <span class="text-emerald-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)})</span>
-        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-[11px] hover:bg-emerald-400 transition">Beleg ↗</button>
+      <div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span class="text-amber-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)})</span>
+        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-amber-500 text-zinc-950 font-semibold text-[11px] hover:bg-amber-400 transition">Beleg ↗</button>
       </div>` : ''}
-      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-2.5 space-y-1.5 ${pf.nonFood ? 'hidden' : ''}" id="invSsNutrTopScan">
-        <div class="text-[11px] font-semibold text-emerald-300">Nährwerttabelle scannen (Gemini Vision)</div>
+      <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-2.5 space-y-1.5 ${pf.nonFood ? 'hidden' : ''}" id="invSsNutrTopScan">
+        <div class="text-[11px] font-semibold text-amber-300">Nährwerttabelle scannen (Gemini Vision)</div>
         <div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
             ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
@@ -2890,32 +2890,32 @@ function invOpenStockAddForm(prefill) {
         <label class="text-[10px] text-zinc-500">Artikel (Suchbegriff oder eigener Name)</label>
         <input id="invSsName" type="text" value="${invEsc(pf.name || '')}" placeholder="z. B. Haferflocken, Olivenöl …" autocomplete="off"
           oninput="invSsOnName()"
-          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         <div id="invSsResults" class="flex flex-wrap gap-1.5"></div>
         <div id="invSsMatch" class="text-[10px] text-zinc-500"></div>
         <div id="invSsUnits"></div>
       </div>
       <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-        <input type="checkbox" id="invSsNonFoodChk" onchange="invSsNonFoodChanged()" ${pf.nonFood ? 'checked' : ''} class="accent-emerald-500"> Non-Food-Artikel (Seife, Putzmittel … ohne Nährwerte)
+        <input type="checkbox" id="invSsNonFoodChk" onchange="invSsNonFoodChanged()" ${pf.nonFood ? 'checked' : ''} class="accent-amber-500"> Non-Food-Artikel (Seife, Putzmittel … ohne Nährwerte)
       </label>
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Menge
           <input id="invSsAmount" type="text" inputmode="decimal" value="${pf.amount ? pf.amount : ''}" placeholder="500" oninput="invSsPreview()"
-            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </label>
         <label class="text-[10px] text-zinc-500">Einheit
           <select id="invSsUnit" onchange="invSsPreview()"
-            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
             ${['g', 'kg', 'ml', 'l', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
           </select>
         </label>
         <label class="text-[10px] text-zinc-500">Wert (€, optional)
           <input id="invSsPrice" type="text" inputmode="decimal" placeholder="auto" oninput="invSsPriceAuto = false; invSsPriceSrcSet(''); invSsPreview()"
-            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </label>
       </div>
       <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-        <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-emerald-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
+        <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-amber-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
       </label>
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <details id="invSsNutrBox" class="rounded-2xl bg-zinc-900/60 border border-border p-2.5 ${pf.nonFood ? 'hidden' : ''}" ${pf.kcal100 ? 'open' : ''}>
@@ -2934,7 +2934,7 @@ function invOpenStockAddForm(prefill) {
         <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
           class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} Barcode scannen</button>
         <button type="button" onclick="invSsSave()"
-          class="py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Zum Bestand buchen</button>
+          class="py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Zum Bestand buchen</button>
       </div>
       <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Fertig</button>
     </div>
@@ -3124,7 +3124,7 @@ function invRenderBackfill(err) {
       </div>
       <label class="text-[10px] text-zinc-500 shrink-0 w-20">Wert (€)
         <input type="text" inputmode="decimal" value="${r.value === '' ? '' : String(r.value).replace('.', ',')}" placeholder="–" onchange="invBackfill[${i}].value = this.value.trim() === '' ? '' : invRound(invNum(this.value, 0), 2)"
-          class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500" />
+          class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
       </label>
     </div>`).join('');
   openModal(`
@@ -3138,7 +3138,7 @@ function invRenderBackfill(err) {
       </div>
       ${err ? `<div class="text-[11px] text-amber-400">${invEsc(err)}</div>` : ''}
       <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">${rows}</div>
-      <button type="button" onclick="invBackfillApply()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Bewertung übernehmen</button>
+      <button type="button" onclick="invBackfillApply()" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Bewertung übernehmen</button>
     </div>`);
 }
 
@@ -3228,7 +3228,7 @@ async function invSsScanNutrition(ev) {
     const amt = document.getElementById('invSsAmount');
     if (amt && !amt.value.trim() && Number(d.packSize) > 0) amt.value = String(Math.round(d.packSize));
     invSsPreview();
-    setStatus('<span class="text-emerald-400">Werte übernommen – bitte kurz prüfen.</span>');
+    setStatus('<span class="text-amber-400">Werte übernommen – bitte kurz prüfen.</span>');
   } catch (err) {
     setStatus(`<span class="text-rose-400">${invEsc(err && err.message ? err.message : 'Auslesen fehlgeschlagen')}</span>`);
   }
@@ -3337,9 +3337,9 @@ function invSsAiPick(i, note) {
   invSsPreview();
   invSsAutoPrice();
   const st = document.getElementById('invSsAiStatus');
-  if (st) st.innerHTML = `<span class="text-emerald-400">Vorschlag übernommen${typeof note === 'string' && note ? ' – ' + invEsc(note) : ''}.</span> <span class="text-zinc-500">Alles geschätzt – bitte prüfen und anpassen.</span>`;
+  if (st) st.innerHTML = `<span class="text-amber-400">Vorschlag übernommen${typeof note === 'string' && note ? ' – ' + invEsc(note) : ''}.</span> <span class="text-zinc-500">Alles geschätzt – bitte prüfen und anpassen.</span>`;
   const chips = document.querySelectorAll('#invSsAiBox button');
-  chips.forEach((b, k) => { b.classList.toggle('border-emerald-500/50', k === i); b.classList.toggle('text-emerald-300', k === i); });
+  chips.forEach((b, k) => { b.classList.toggle('border-amber-500/50', k === i); b.classList.toggle('text-amber-300', k === i); });
 }
 
 // ---------- Verderb / Vernichtung ----------
@@ -3360,10 +3360,10 @@ function invOpenWasteModal(key) {
       <div class="grid grid-cols-2 gap-1.5">
         <label class="text-[10px] text-zinc-500">Menge (${u})
           <input id="invWasteAmount" type="text" inputmode="decimal" value="${Math.round(it.currentGrams)}" oninput="invWastePreview('${invEsc(key)}')"
-            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </label>
         <label class="text-[10px] text-zinc-500">Grund
-          <select id="invWasteReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+          <select id="invWasteReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
             ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Schwund', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
           </select>
         </label>
@@ -3509,15 +3509,15 @@ function invOpenStockOutForm(prefill) {
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${lastDoc ? `
-      <div class="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-        <span class="text-emerald-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)} · ${invEsc(lastDoc.kindLabel)})</span>
-        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-[11px] hover:bg-emerald-400 transition">Beleg ↗</button>
+      <div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span class="text-amber-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)} · ${invEsc(lastDoc.kindLabel)})</span>
+        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-amber-500 text-zinc-950 font-semibold text-[11px] hover:bg-amber-400 transition">Beleg ↗</button>
       </div>` : ''}
       <div class="space-y-1.5">
         <label class="text-[10px] text-zinc-500">Artikel aus dem Bestand</label>
         <input id="invSoName" type="text" value="${invEsc(it ? it.name : (pf.name || ''))}" placeholder="Artikel suchen (Name, Kategorie) …" autocomplete="off"
           oninput="invSoOnName()"
-          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         <div id="invSoResults" class="flex flex-wrap gap-1.5"></div>
         <div id="invSoInfo" class="text-[11px] text-zinc-400"></div>
       </div>
@@ -3538,7 +3538,7 @@ function invOpenStockOutForm(prefill) {
       </div>
       <div id="invSoWasteReasonBox" class="${invSoType === 'waste' ? '' : 'hidden'}">
         <label class="text-[10px] text-zinc-500">Grund (Verderb)
-          <select id="invSoReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+          <select id="invSoReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
             ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
           </select>
         </label>
@@ -3546,11 +3546,11 @@ function invOpenStockOutForm(prefill) {
       <div class="grid grid-cols-3 gap-1.5">
         <label class="col-span-2 text-[10px] text-zinc-500">Menge
           <input id="invSoAmount" type="text" inputmode="decimal" value="${invEsc(initAmt)}" placeholder="z. B. 200" oninput="invSoPreview()"
-            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </label>
         <label class="text-[10px] text-zinc-500">Einheit
           <select id="invSoUnit" onchange="invSoPreview()"
-            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
             ${invSoUnitOptions(it, baseUnit)}
           </select>
         </label>
@@ -3560,7 +3560,7 @@ function invOpenStockOutForm(prefill) {
       </div>
       <label class="block text-[10px] text-zinc-500">Notiz (optional)
         <input id="invSoNote" type="text" placeholder="z. B. beim Zählen gefehlt, ausgelaufen …"
-          class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
       </label>
       <div id="invSoPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
@@ -3599,7 +3599,7 @@ function invSoRenderResults() {
   box.innerHTML = list.map(it => {
     const active = it.foodId === invSoKey;
     return `<button type="button" onclick="invSoPick('${invEsc(it.foodId)}')"
-      class="px-2.5 py-1.5 rounded-xl border text-[11px] max-w-full truncate transition ${active ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200 font-semibold' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">${invEsc(it.name)} · ${invFmtGrams(it.currentGrams, it.unit)}</button>`;
+      class="px-2.5 py-1.5 rounded-xl border text-[11px] max-w-full truncate transition ${active ? 'bg-amber-500/15 border-amber-500/50 text-amber-200 font-semibold' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">${invEsc(it.name)} · ${invFmtGrams(it.currentGrams, it.unit)}</button>`;
   }).join('');
 }
 
@@ -3610,7 +3610,7 @@ function invSoRenderInfo() {
   if (!it) { el.innerHTML = ''; return; }
   const u = it.unit === 'ml' ? 'ml' : 'g';
   const avg = Number(it.avgPricePer100g) || 0;
-  el.innerHTML = `Gewählt: <b class="text-white">${invEsc(it.name)}</b> · Bestand <b class="text-emerald-300">${invFmtStock(it)}</b>${avg > 0 ? ` · Ø ${invEur(avg)}/100 ${u}` : ''}`;
+  el.innerHTML = `Gewählt: <b class="text-white">${invEsc(it.name)}</b> · Bestand <b class="text-amber-300">${invFmtStock(it)}</b>${avg > 0 ? ` · Ø ${invEur(avg)}/100 ${u}` : ''}`;
 }
 
 function invSoOnName() {
@@ -3753,7 +3753,7 @@ function invSsPreview() {
   const match = r.name ? invFindMatch(r.name) : null;
   if (mEl) {
     mEl.innerHTML = match
-      ? `Lager-Treffer: <span class="text-emerald-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
+      ? `Lager-Treffer: <span class="text-amber-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
       : (r.name ? 'Neuer Lagerartikel' : '');
   }
   const uEl = document.getElementById('invSsUnits');

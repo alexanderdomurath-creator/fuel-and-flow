@@ -74,7 +74,7 @@ function mcOpen(msg = '') {
         <div class="text-[10px] ${g.status === 'nomat' ? 'text-rose-300' : 'text-amber-300'}">${g.status === 'nomat' ? 'Kein Stammsatz' : 'Stammsatz ohne Lagerartikel'}${Number(g.item.kcal100) > 0 ? '' : ' · keine Nährwerte im Rezept'}</div>
         <div class="text-[10px] text-zinc-500 truncate">in: ${invEsc(g.recipes.join(', '))}</div>
       </div>
-      <button type="button" onclick="mcDoCreate('${invEsc(g.slug)}')" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">Anlegen</button>
+      <button type="button" onclick="mcDoCreate('${invEsc(g.slug)}')" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold">Anlegen</button>
     </div>`).join('');
   openModal(`
     <div class="space-y-3">
@@ -85,10 +85,10 @@ function mcOpen(msg = '') {
         </div>
         <button type="button" onclick="mcClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${msg ? `<div class="text-[11px] text-emerald-300">${invEsc(msg)}</div>` : ''}
+      ${msg ? `<div class="text-[11px] text-amber-300">${invEsc(msg)}</div>` : ''}
       <div class="text-[11px] text-zinc-400">${gaps.length ? `${gaps.length} Zutat${gaps.length === 1 ? '' : 'en'} betroffen (${noMat} ohne Stammsatz)` : 'Alle Rezept-Zutaten haben einen Stammsatz.'}</div>
       <div class="space-y-1.5 max-h-[55vh] overflow-y-auto">${cards}</div>
-      ${gaps.length > 1 ? `<button type="button" onclick="mcDoCreateAll()" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">Alle ${gaps.length} anlegen</button>` : ''}
+      ${gaps.length > 1 ? `<button type="button" onclick="mcDoCreateAll()" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold">Alle ${gaps.length} anlegen</button>` : ''}
     </div>`);
 }
 

@@ -96,7 +96,7 @@ function openFavQuickSelect(recipeId) {
       <div class="grid grid-cols-4 gap-2">
         ${[0.5, 1, 1.5, 2].map(m => `
           <button type="button" onclick="closeFavQuickSelect(); logRecipeToDay('${rec.id}', ${m}, { undo: true })"
-            class="py-3 rounded-2xl bg-zinc-900 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/40 text-white transition">
+            class="py-3 rounded-2xl bg-zinc-900 hover:bg-amber-500/20 border border-border hover:border-amber-500/40 text-white transition">
             <span class="block text-sm font-bold">${String(m).replace('.', ',')}×</span>
             <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal * m)} kcal</span>
           </button>`).join('')}
@@ -112,10 +112,10 @@ function showUndoToast(message, undoExpr) {
   if (!el) {
     el = document.createElement('div');
     el.id = 'app-undo-toast';
-    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10001] flex items-center gap-3 pl-4 pr-2 py-2 rounded-2xl bg-emerald-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-emerald-500/30 max-w-[92vw]';
+    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10001] flex items-center gap-3 pl-4 pr-2 py-2 rounded-2xl bg-amber-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-amber-500/30 max-w-[92vw]';
     document.body.appendChild(el);
   }
-  el.innerHTML = `<span class="min-w-0 truncate">${escapeHtmlAttr(message)}</span><button type="button" onclick="${undoExpr}" class="shrink-0 px-3 py-1.5 rounded-xl bg-zinc-950/85 text-emerald-300 font-bold">Rückgängig</button>`;
+  el.innerHTML = `<span class="min-w-0 truncate">${escapeHtmlAttr(message)}</span><button type="button" onclick="${undoExpr}" class="shrink-0 px-3 py-1.5 rounded-xl bg-zinc-950/85 text-amber-300 font-bold">Rückgängig</button>`;
   el.style.display = 'flex';
   clearTimeout(recipeUndoTimer);
   recipeUndoTimer = setTimeout(hideUndoToast, 6000);
@@ -194,7 +194,7 @@ function recipeStockBadgeHtml(rec) {
   const c = recipeCoverageOf(rec);
   const miss = c.missing;
   let label, cls;
-  if (!miss.length) { label = '100 % vorrätig'; cls = 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'; }
+  if (!miss.length) { label = '100 % vorrätig'; cls = 'bg-amber-500/15 border-amber-500/40 text-amber-300'; }
   else if (miss.length === 1) { label = `1 Zutat fehlt: ${miss[0].name}${miss[0].short ? ' (zu wenig)' : ''}`; cls = 'bg-amber-500/10 border-amber-500/35 text-amber-300'; }
   else if (miss.length <= 3) { label = `${miss.length} Zutaten fehlen: ${miss.map(m => m.name).join(', ')}`; cls = 'bg-zinc-900 border-border text-zinc-300'; }
   else { label = `${c.pct} % vorrätig · ${miss.length} fehlen`; cls = 'bg-zinc-900 border-border text-zinc-400'; }
@@ -206,7 +206,7 @@ function recipeStockToolbarHtml() {
   return `
     <div class="flex items-center gap-2">
       <button type="button" onclick="recipeStockOnly = !recipeStockOnly; render()" aria-pressed="${recipeStockOnly}"
-        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate ${recipeStockOnly ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-card hover:bg-cardHover border-border text-zinc-300'}">
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate ${recipeStockOnly ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-card hover:bg-cardHover border-border text-zinc-300'}">
         ${recipeStockOnly ? '✓ ' : ''}Mit Vorräten kochbar
       </button>
       <button type="button" onclick="openRecipeFromStockModal()"
@@ -284,13 +284,13 @@ function rsAiRender() {
           ${r.items.map(it => `
             <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-900 border border-border px-3 py-2 text-xs">
               <span class="min-w-0 truncate text-white">${escapeHtmlAttr(it.name)}</span>
-              <span class="shrink-0 text-zinc-400">${it.grams} g ${it.fromStock ? '<span class="text-emerald-400">· Vorrat</span>' : '<span class="text-amber-300">· fehlt</span>'}</span>
+              <span class="shrink-0 text-zinc-400">${it.grams} g ${it.fromStock ? '<span class="text-amber-400">· Vorrat</span>' : '<span class="text-amber-300">· fehlt</span>'}</span>
             </div>`).join('')}
         </div>
         ${r.steps.length ? `<ol class="list-decimal list-inside space-y-1 text-[11px] text-zinc-300">${r.steps.map(s => `<li>${escapeHtmlAttr(s)}</li>`).join('')}</ol>` : ''}
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="rsAiGenerate()" class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Neu generieren</button>
-          <button type="button" onclick="rsAiSave()" class="py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">Als Rezept speichern</button>
+          <button type="button" onclick="rsAiSave()" class="py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition">Als Rezept speichern</button>
         </div>
         <button type="button" onclick="closeModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Schließen</button>
       </div>`;
@@ -311,7 +311,7 @@ function rsAiRender() {
         <div>
           <div class="text-[10px] text-zinc-500 mb-1">Portionen</div>
           <div class="flex gap-1.5">
-            ${[1, 2, 3, 4].map(n => `<button type="button" onclick="rsAi.servings = ${n}; rsAiRender()" class="flex-1 py-2 rounded-xl text-xs font-semibold border transition ${rsAi.servings === n ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${n}</button>`).join('')}
+            ${[1, 2, 3, 4].map(n => `<button type="button" onclick="rsAi.servings = ${n}; rsAiRender()" class="flex-1 py-2 rounded-xl text-xs font-semibold border transition ${rsAi.servings === n ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${n}</button>`).join('')}
           </div>
         </div>
         ${rsAi.error ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">${escapeHtmlAttr(rsAi.error)}</div>` : ''}

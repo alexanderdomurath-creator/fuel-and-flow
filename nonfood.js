@@ -83,7 +83,7 @@ function nfItemCardHtml(it, card) {
   const key = invEsc(it.foodId);
   const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   const chk = `<label class="flex items-start gap-2 text-[11px] text-zinc-300">
-      <input type="checkbox" ${it.nonFood ? 'checked' : ''} onchange="nfSetNonFood('${key}', this.checked)" class="accent-emerald-500 mt-0.5">
+      <input type="checkbox" ${it.nonFood ? 'checked' : ''} onchange="nfSetNonFood('${key}', this.checked)" class="accent-amber-500 mt-0.5">
       <span>Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting</span></label>`;
   if (!it.nonFood) return card('Non-Food', chk);
   const hu = it.habitUse || { habitId: '', amount: 0 };
@@ -91,7 +91,7 @@ function nfItemCardHtml(it, card) {
   const cur = habits.find(h => h.id === hu.habitId);
   const amount = Number(hu.amount) || 0;
   const uses = cur && amount > 0 ? Math.floor((Number(it.currentGrams) || 0) / amount) : null;
-  const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-emerald-500';
+  const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500';
   const unitOpts = ['g', 'ml', 'Stk', 'WL', 'Tabs', 'Gänge'];
   return card('Non-Food & Auto-Verbrauch', `
     ${chk}

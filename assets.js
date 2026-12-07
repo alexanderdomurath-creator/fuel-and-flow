@@ -15,7 +15,7 @@
 // =====================================================================
 
 const SA_TAGS = {
-  FOOD_STOCK: { label: 'Food', cons: 'STOCK', cls: 'bg-emerald-500 text-zinc-950' },
+  FOOD_STOCK: { label: 'Food', cons: 'STOCK', cls: 'bg-amber-500 text-zinc-950' },
   SUPPLEMENT_STOCK: { label: 'Supplement', cons: 'STOCK', cls: 'bg-lime-400 text-zinc-950' },
   SPORT_GEAR: { label: 'Gear', cons: 'NON_FOOD', cls: 'bg-sky-400 text-zinc-950' },
   SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-violet-400 text-zinc-950' },
@@ -104,7 +104,7 @@ function saRenderSportSection() {
           <div class="text-xs font-bold text-white shrink-0">${saFmtUnits(a, a.currentUnits)}</div>
         </div>
         ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
-        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-amber-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-emerald-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
+        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-amber-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-amber-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
       </button>`;
   }).join('');
   return `
@@ -573,7 +573,7 @@ function saAssetCardHtml(a, inline = false) {
         </div>
         <div class="text-right shrink-0">
           <div class="text-xs font-bold text-white">${saFmtUnits(a, a.currentUnits)}</div>
-          <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-emerald-300'}">${cpu === null ? '– € je ' + uSing : invEur(cpu) + ' je ' + uSing}</div>
+          <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-amber-300'}">${cpu === null ? '– € je ' + uSing : invEur(cpu) + ' je ' + uSing}</div>
         </div>
       </div>
       ${saReceiptLinkHtml(a)}

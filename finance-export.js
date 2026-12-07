@@ -487,7 +487,7 @@ function sfAllocUpdateSum(totalAmount) {
   const saveBtn = document.getElementById('sfAllocSaveBtn');
   if (el) {
     const ok = Math.abs(diff) < 0.01;
-    el.className = `text-[11px] font-semibold ${ok ? 'text-emerald-300' : 'text-amber-300'}`;
+    el.className = `text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}`;
     el.textContent = ok
       ? `Summe: ${invEur(sum)} ✓`
       : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`;
@@ -624,7 +624,7 @@ function sfRenderAllocEditor(p) {
       </div>`).join('')}
     </div>
     <div class="flex items-center justify-between gap-2 pt-1">
-      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-emerald-300' : 'text-amber-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
+      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
       ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">+ Split hinzufügen</button>` : ''}
     </div>
     ${!locked ? `<div class="flex gap-2">

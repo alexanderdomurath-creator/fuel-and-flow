@@ -380,18 +380,18 @@ function bioQmRenderCard() {
   const pendCount = checks.filter(c => c.status === 'pending').length;
 
   const badgeStyle = (status) => {
-    if (status === 'ok') return 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35';
+    if (status === 'ok') return 'bg-amber-500/15 text-amber-300 border-amber-500/35';
     if (status === 'warn') return 'bg-amber-500/15 text-amber-300 border-amber-500/35';
     return 'bg-zinc-800 text-zinc-400 border-border';
   };
 
   return `
-    <section id="sec-dash-bioqm" class="bg-card border border-emerald-500/25 rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-bioqm" class="bg-card border border-amber-500/25 rounded-3xl p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
             <h2 class="text-sm font-semibold text-white">🧪 Bio-QM · Prüfpunkte</h2>
-            <span class="text-[10px] px-2 py-0.5 rounded-full border ${warnCount > 0 ? 'bg-amber-500/15 text-amber-300 border-amber-500/35' : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'}">
+            <span class="text-[10px] px-2 py-0.5 rounded-full border ${warnCount > 0 ? 'bg-amber-500/15 text-amber-300 border-amber-500/35' : 'bg-amber-500/15 text-amber-300 border-amber-500/35'}">
               ${okCount} OK${warnCount ? ` · ${warnCount} Auffällig` : ''}${pendCount ? ` · ${pendCount} offen` : ''}
             </span>
           </div>
@@ -399,9 +399,9 @@ function bioQmRenderCard() {
         </div>
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
           <button type="button" onclick="bioQmSetRange(30)"
-            class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${days === 30 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">30T</button>
+            class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${days === 30 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">30T</button>
           <button type="button" onclick="bioQmSetRange(60)"
-            class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${days === 60 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">60T</button>
+            class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${days === 60 ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40' : 'text-zinc-400 hover:text-zinc-200 border border-transparent'}">60T</button>
         </div>
       </div>
 

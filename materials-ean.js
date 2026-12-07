@@ -165,10 +165,10 @@ function meRenderModal() {
       return `
         <button type="button" onclick="mePick('${invEsc(m.id)}','${invEsc(c.code)}')"
           class="w-full text-left rounded-xl border px-2.5 py-2 transition ${
-            active ? 'bg-emerald-500/15 border-emerald-500/50 text-white' : 'bg-zinc-950/70 border-border text-zinc-300 hover:border-zinc-700'
+            active ? 'bg-amber-500/15 border-amber-500/50 text-white' : 'bg-zinc-950/70 border-border text-zinc-300 hover:border-zinc-700'
           }">
           <div class="text-xs font-medium truncate">${active ? '✓ ' : ''}${invEsc(c.name)}</div>
-          <div class="text-[10px] ${active ? 'text-emerald-300' : 'text-zinc-500'} truncate">${invEsc(meta)}</div>
+          <div class="text-[10px] ${active ? 'text-amber-300' : 'text-zinc-500'} truncate">${invEsc(meta)}</div>
         </button>`;
     }).join('');
     return `
@@ -201,7 +201,7 @@ function meRenderModal() {
       <div class="flex gap-2">
         ${meState.busy
           ? `<button type="button" onclick="matEanBatchClose()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">Abbrechen</button>`
-          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen</button>`}
+          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen</button>`}
       </div>
     </div>`);
 }

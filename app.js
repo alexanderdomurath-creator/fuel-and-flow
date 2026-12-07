@@ -135,7 +135,7 @@ function getActiveSmartReminders(nowDate = new Date()) {
         body: openRoutines.map(r => r.name).join(' · '),
         actionsHtml: openRoutines.map(r => `
           <button type="button" onclick="state.selectedDate='${today}'; toggleRoutine('${r.id}'); openReminderSettingsModal('inbox');"
-            class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">✓ ${escapeHtmlAttr(r.name)}</button>
+            class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition">✓ ${escapeHtmlAttr(r.name)}</button>
         `).join('')
       });
     }
@@ -154,7 +154,7 @@ function getActiveSmartReminders(nowDate = new Date()) {
         body: `${kcalToday.toLocaleString('de-DE')} / ${target.toLocaleString('de-DE')} kcal erfasst – noch ${Math.max(0, remKcal).toLocaleString('de-DE')} kcal im Bedarf.`,
         actionsHtml: `
           <button type="button" onclick="state.selectedDate='${today}'; closeModal(); openQuickLogModal();"
-            class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold transition">+ Mahlzeit</button>
+            class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold transition">+ Mahlzeit</button>
           <button type="button" onclick="closeModal(); openVoiceQuickLogModal();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">Einsprechen</button>
         `
@@ -584,12 +584,12 @@ function showRestAlarmOverlay() {
   el.setAttribute('role', 'alertdialog');
   el.className = 'fixed inset-x-0 top-0 z-[10000] p-3 pointer-events-none';
   el.innerHTML = `
-    <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-emerald-500 text-zinc-950 shadow-2xl shadow-emerald-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
+    <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-amber-500 text-zinc-950 shadow-2xl shadow-amber-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
       <div class="min-w-0">
         <div class="text-sm font-bold">⏰ Pause vorbei!</div>
         <div class="text-xs font-medium opacity-80" data-rest-next></div>
       </div>
-      <button type="button" onclick="dismissRestAlarm()" class="shrink-0 px-4 py-2 rounded-2xl bg-zinc-950 text-emerald-300 text-xs font-bold">Alarm aus</button>
+      <button type="button" onclick="dismissRestAlarm()" class="shrink-0 px-4 py-2 rounded-2xl bg-zinc-950 text-amber-300 text-xs font-bold">Alarm aus</button>
     </div>`;
   const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
   el.querySelector('[data-rest-next]').textContent = nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.';
@@ -742,7 +742,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
   const perm = hasNotifApi ? Notification.permission : 'unsupported';
   const permLabel = perm === 'granted' ? 'System-Benachrichtigungen aktiv' : (perm === 'denied' ? 'Im Browser blockiert' : 'Noch nicht freigegeben');
   const permTone = perm === 'granted'
-    ? 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
+    ? 'bg-amber-500/15 border-amber-500/35 text-amber-300'
     : (perm === 'denied' ? 'bg-rose-500/15 border-rose-500/35 text-rose-300' : 'bg-zinc-900 border-border text-zinc-300');
 
   const inboxHtml = activeItems.length > 0
@@ -752,7 +752,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
           const borderCls = it.tone === 'sky'
             ? 'border-sky-500/30 bg-sky-500/5'
             : (it.tone === 'emerald'
-              ? 'border-emerald-500/30 bg-emerald-500/5'
+              ? 'border-amber-500/30 bg-amber-500/5'
               : 'border-amber-500/30 bg-amber-500/5');
           return `
             <div class="rounded-2xl border p-3.5 space-y-2.5 ${borderCls}">
@@ -777,11 +777,11 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
       <div class="rounded-2xl bg-zinc-900 border border-border p-5 text-center space-y-2">
         <div class="text-sm font-semibold text-zinc-200">Erinnerungen sind deaktiviert</div>
         <button type="button" onclick="updateReminderSettingField('inAppEnabled', true)"
-          class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] transition">Wieder aktivieren</button>
+          class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] transition">Wieder aktivieren</button>
       </div>
     ` : `
-      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-5 text-center space-y-1">
-        <div class="text-sm font-semibold text-emerald-300">✓ Alles erledigt für heute!</div>
+      <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-5 text-center space-y-1">
+        <div class="text-sm font-semibold text-amber-300">✓ Alles erledigt für heute!</div>
         <p class="text-xs text-zinc-400">Wasserziel erreicht, Routinen abgehakt und Tagesbilanz gut im Blick.</p>
       </div>
     `);
@@ -791,7 +791,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
         <span class="text-xs font-medium">${permLabel}</span>
         ${perm !== 'granted' && perm !== 'unsupported' ? `
           <button type="button" onclick="requestBrowserNotificationPermission()"
-            class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
+            class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
             Freigeben
           </button>
         ` : (perm === 'granted' ? `
@@ -804,26 +804,26 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
 
       <button type="button" onclick="updateReminderSettingField('inAppEnabled', ${!cfg.inAppEnabled})"
         class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
-          cfg.inAppEnabled ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
+          cfg.inAppEnabled ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
         }">
         <div class="text-left">
           <div class="text-xs font-semibold">Erinnerungen in der App</div>
           <div class="text-[11px] text-zinc-400">Glocke &amp; Hinweisliste „Aktuell“</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.inAppEnabled ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.inAppEnabled ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
           ${cfg.inAppEnabled ? 'An' : 'Aus'}
         </span>
       </button>
 
       <button type="button" onclick="updateReminderSettingField('enabled', ${!cfg.enabled})"
         class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
-          cfg.enabled ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
+          cfg.enabled ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200'
         }">
         <div class="text-left">
           <div class="text-xs font-semibold">Pop-up-Hinweise aktivieren</div>
           <div class="text-[11px] text-zinc-400">Zusätzliche Browser-Benachrichtigungen nach Zeitplan</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.enabled ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold ${cfg.enabled ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">
           ${cfg.enabled ? 'An' : 'Aus'}
         </span>
       </button>
@@ -838,7 +838,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             <input type="time" value="${cfg.routineTime}" onchange="updateReminderSettingField('routineTime', this.value)"
               class="px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white" />
             <button type="button" onclick="updateReminderSettingField('routineEnabled', ${!cfg.routineEnabled})"
-              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.routineEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.routineEnabled ? 'bg-amber-500/20 text-amber-300' : 'bg-zinc-800 text-zinc-500'}">
               ${cfg.routineEnabled ? 'An' : 'Aus'}
             </button>
           </div>
@@ -853,7 +853,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             <input type="time" value="${cfg.eveningCheckTime}" onchange="updateReminderSettingField('eveningCheckTime', this.value)"
               class="px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white" />
             <button type="button" onclick="updateReminderSettingField('eveningEnabled', ${!cfg.eveningEnabled})"
-              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.eveningEnabled ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+              class="px-2 py-1 rounded-lg text-[11px] font-bold ${cfg.eveningEnabled ? 'bg-amber-500/20 text-amber-300' : 'bg-zinc-800 text-zinc-500'}">
               ${cfg.eveningEnabled ? 'An' : 'Aus'}
             </button>
           </div>
@@ -865,7 +865,7 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
             <div class="text-[11px] text-zinc-400">Ton &amp; Hinweis nach Ablauf der Pause</div>
           </div>
           <button type="button" onclick="updateReminderSettingField('restTimerNotify', ${!cfg.restTimerNotify})"
-            class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-emerald-500/20 text-emerald-300' : 'bg-zinc-800 text-zinc-500'}">
+            class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-amber-500/20 text-amber-300' : 'bg-zinc-800 text-zinc-500'}">
             ${cfg.restTimerNotify ? 'An' : 'Aus'}
           </button>
         </div>
@@ -889,11 +889,11 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
       <div class="grid grid-cols-2 gap-1 bg-zinc-950/80 border border-border rounded-2xl p-1">
         <button type="button" onclick="openReminderSettingsModal('inbox')"
           class="py-1.5 rounded-xl text-xs font-semibold transition ${
-            activeReminderModalTab === 'inbox' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+            activeReminderModalTab === 'inbox' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
           }">Aktuell (${activeItems.length})</button>
         <button type="button" onclick="openReminderSettingsModal('settings')"
           class="py-1.5 rounded-xl text-xs font-semibold transition ${
-            activeReminderModalTab === 'settings' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
+            activeReminderModalTab === 'settings' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-200'
           }">Einstellungen</button>
       </div>
 
@@ -2083,7 +2083,7 @@ function updateHeaderSyncDot(mode) {
     colorCls = 'bg-rose-500';
     title = lastSyncStatusMsg || 'Sync-Fehler';
   } else if (mode === 'ok') {
-    colorCls = 'bg-emerald-400';
+    colorCls = 'bg-amber-400';
     title = lastSyncStatusMsg || 'Mit Cloud synchronisiert';
   } else {
     colorCls = 'bg-zinc-600';
@@ -2175,7 +2175,7 @@ function setSyncStatusText(msg, isError = false, modeOverride = null) {
     el.textContent = msg;
     el.className = isError
       ? 'text-[11px] text-rose-400'
-      : (modeOverride === 'offline' || /offline/i.test(msg) ? 'text-[11px] text-amber-300' : 'text-[11px] text-emerald-400');
+      : (modeOverride === 'offline' || /offline/i.test(msg) ? 'text-[11px] text-amber-300' : 'text-[11px] text-amber-400');
   }
   updateOfflineBanner();
 }
@@ -2971,7 +2971,7 @@ function showHabitDotTooltip(el) {
   const label = el.getAttribute('data-tip-label') || '';
   const st = el.getAttribute('data-tip-state') || 'open';
   const stateCls = st === 'good'
-    ? 'text-emerald-400'
+    ? 'text-amber-400'
     : (st === 'bad' ? 'text-rose-400' : 'text-zinc-400');
 
   tip.innerHTML = `
@@ -3067,7 +3067,7 @@ function pickCustomHabitIcon(emoji) {
     const active = btn.dataset.emoji === emoji;
     btn.className = `custom-habit-emoji-btn w-7 h-7 rounded-lg border text-sm flex items-center justify-center transition ${
       active
-        ? 'bg-emerald-500/20 border-emerald-500/60 ring-1 ring-emerald-500/40'
+        ? 'bg-amber-500/20 border-amber-500/60 ring-1 ring-amber-500/40'
         : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800'
     }`;
   });
@@ -3083,7 +3083,7 @@ function selectCustomHabitType(type) {
   if (posBtn) {
     posBtn.className = `p-2.5 rounded-xl border text-left transition ${
       safeType === 'positive'
-        ? 'bg-emerald-500/15 border-emerald-500/60 text-white ring-1 ring-emerald-500/30'
+        ? 'bg-amber-500/15 border-amber-500/60 text-white ring-1 ring-amber-500/30'
         : 'bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200'
     }`;
   }
@@ -3179,12 +3179,12 @@ function openCombinedHabitDayModal(dateStr) {
           const st = it.getState(log, dateStr);
           const lbl = it.getLabel(st);
           const rowCls = st === 'good'
-            ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-200'
+            ? 'bg-amber-500/15 border-amber-500/45 text-amber-200'
             : (st === 'bad'
               ? 'bg-rose-500/15 border-rose-500/45 text-rose-200'
               : 'bg-zinc-900 border-border text-zinc-300');
           const badgeCls = st === 'good'
-            ? 'bg-emerald-500/25 text-emerald-300'
+            ? 'bg-amber-500/25 text-amber-300'
             : (st === 'bad'
               ? 'bg-rose-500/25 text-rose-300'
               : 'bg-amber-400/15 text-amber-300');
@@ -3219,7 +3219,7 @@ function openHabitCustomizerModal() {
     <button type="button" onclick="${onClickJs}"
       class="px-3 py-1.5 rounded-xl text-[11px] font-semibold border transition shrink-0 ${
         active
-          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+          ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
           : 'bg-zinc-900 border-zinc-700 text-zinc-500 hover:text-zinc-300'
       }">
       ${active ? 'Aktiv' : 'Aus'}
@@ -3267,7 +3267,7 @@ function openHabitCustomizerModal() {
                       <button type="button" onclick="toggleBuiltinRoutineItem('${r.id}')"
                         class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1 ${
                           rActive
-                            ? 'bg-emerald-500/15 border-emerald-500/45 text-emerald-300'
+                            ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-500 line-through hover:text-zinc-300'
                         }">
                         <span>${escapeHtmlAttr(r.icon)}</span><span>${escapeHtmlAttr(r.name)}</span><span>${rActive ? '✓' : '✕'}</span>
@@ -3319,25 +3319,25 @@ function openHabitCustomizerModal() {
             <button type="button" data-emoji="${em}" onclick="pickCustomHabitIcon('${em}')"
               class="custom-habit-emoji-btn w-7 h-7 rounded-lg border text-sm flex items-center justify-center transition ${
                 idx === 0
-                  ? 'bg-emerald-500/20 border-emerald-500/60 ring-1 ring-emerald-500/40'
+                  ? 'bg-amber-500/20 border-amber-500/60 ring-1 ring-amber-500/40'
                   : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800'
               }">${em}</button>
           `).join('')}
         </div>
         <div class="flex gap-2 min-w-0">
           <input id="custom-habit-icon" type="text" value="💧" maxlength="4"
-            class="w-12 shrink-0 text-center bg-zinc-900 border border-border rounded-xl px-2 py-2 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-12 shrink-0 text-center bg-zinc-900 border border-border rounded-xl px-2 py-2 text-sm text-white focus:outline-none focus:border-amber-500" />
           <input id="custom-habit-name" type="text" placeholder="Name (z. B. 2L Wasser, Zuckerfrei, Lesen)"
-            class="flex-1 min-w-0 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+            class="flex-1 min-w-0 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
         </div>
         <div class="space-y-1.5">
           <div class="text-[11px] font-medium text-zinc-400">Tracking-Art</div>
           <input id="custom-habit-type" type="hidden" value="positive" />
           <div class="grid grid-cols-2 gap-2">
             <button type="button" id="custom-habit-type-positive" onclick="selectCustomHabitType('positive')"
-              class="p-2.5 rounded-xl border text-left transition bg-emerald-500/15 border-emerald-500/60 text-white ring-1 ring-emerald-500/30">
+              class="p-2.5 rounded-xl border text-left transition bg-amber-500/15 border-amber-500/60 text-white ring-1 ring-amber-500/30">
               <div class="flex items-center gap-1.5 text-xs font-semibold">
-                <span class="text-emerald-400">✓</span>
+                <span class="text-amber-400">✓</span>
                 <span class="truncate">Aufbauen</span>
               </div>
               <div class="text-[10px] text-zinc-400 mt-0.5 leading-snug">Positive Routine · Ja / Nein / Offen</div>
@@ -3352,7 +3352,7 @@ function openHabitCustomizerModal() {
             </button>
           </div>
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        <button type="submit" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           + Habit hinzufügen
         </button>
       </form>
@@ -3835,7 +3835,7 @@ function renderFoodSuggestions(mode, rawVal) {
         const safe = label.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
         return `
           <button type="button" onclick="applyFoodSuggestion('${mode}', '${safe}')"
-            class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/40 text-[11px] text-zinc-200 hover:text-emerald-300 transition">
+            class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-amber-500/20 border border-border hover:border-amber-500/40 text-[11px] text-zinc-200 hover:text-amber-300 transition">
             ${label}
           </button>
         `;
@@ -4463,7 +4463,7 @@ function computeHabitInsights() {
         icon: '🏋️',
         title: 'Training & Nikotin-Balance',
         badge: diff > 0 ? `+${diff} %` : `${sportPct} % clean`,
-        badgeTone: diff >= 0 ? 'emerald' : 'amber',
+        badgeTone: diff >= 0 ? 'amber' : 'orange',
         text: diff >= 0
           ? `An Trainingstagen (${totalSportDays30} aktiv in 30T) bist du zu <strong>${sportPct} %</strong> nikotinfrei – gegenüber <strong>${restPct} %</strong> an Ruhetagen${diff > 0 ? ` (+${diff} %-Punkte)` : ''}.`
           : `An Trainingstagen liegt deine nikotinfreie Quote bei <strong>${sportPct} %</strong> (Ruhetage: ${restPct} %).`
@@ -4490,7 +4490,7 @@ function computeHabitInsights() {
       icon: '🥩',
       title: 'Protein an Trainingstagen',
       badge: `${hitPct} % Ziel`,
-      badgeTone: hitPct >= 90 ? 'emerald' : 'amber',
+      badgeTone: hitPct >= 90 ? 'amber' : 'orange',
       text: `An Trainingstagen erreichst du im Schnitt <strong>${avgSportP} g Protein</strong> (Ziel: ${goalP} g) vs. <strong>${avgRestP} g</strong> an Ruhetagen.`
     });
   } else if (totalProtDays >= 1) {
@@ -4501,7 +4501,7 @@ function computeHabitInsights() {
       icon: '🥩',
       title: 'Protein-Versorgung',
       badge: `Ø ${avgP} g`,
-      badgeTone: hitPct >= 90 ? 'emerald' : 'amber',
+      badgeTone: hitPct >= 90 ? 'amber' : 'orange',
       text: `Über ${totalProtDays} erfasste Tage liegst du bei <strong>Ø ${avgP} g Protein</strong> (${hitPct} % deines ${goalP} g Ziels). Sobald Trainings- und Ruhetage mit Mahlzeiten vorliegen, wird getrennt verglichen.`
     });
   } else {
@@ -4539,7 +4539,7 @@ function computeHabitInsights() {
       icon: '⚖️',
       title: 'Kalorienbilanz & Körpertrend',
       badge: wDelta30 !== null ? `${wDelta30 > 0 ? '+' : ''}${wDelta30.toFixed(1)} kg` : `${kcalLoggedDays}T Bilanz`,
-      badgeTone: wDelta30 !== null && wDelta30 <= 0 ? 'emerald' : 'amber',
+      badgeTone: wDelta30 !== null && wDelta30 <= 0 ? 'amber' : 'orange',
       text: parts.join(' ')
     });
   }
@@ -4601,7 +4601,7 @@ function computeHabitInsights() {
         icon: '💊',
         title: `Routine-Konstanz (${rNamesJoined})`,
         badge: `${routineFullDays}/30T ${rCount}/${rCount}`,
-        badgeTone: fullPct >= 60 ? 'emerald' : 'amber',
+        badgeTone: fullPct >= 60 ? 'amber' : 'orange',
         text: `<strong>${routineFullDays} von 30 Tagen</strong> waren alle ${rCount} aktiven Routinen komplett. ${corrNote}`
       });
     } else {
@@ -4629,7 +4629,7 @@ function computeHabitInsights() {
         icon: '⭐',
         title: 'Eigene Habits (30T)',
         badge: `${bestPct} % Top`,
-        badgeTone: bestPct >= 70 ? 'emerald' : 'amber',
+        badgeTone: bestPct >= 70 ? 'amber' : 'orange',
         text: `Aktive Eigen-Habits: ${summary}. Stärkste Konstanz aktuell bei <strong>${escapeHtmlAttr(best.habit.name)}</strong> (${bestPct} %).`
       });
     }
@@ -4666,7 +4666,7 @@ function showToast(message) {
   if (!el) {
     el = document.createElement('div');
     el.id = 'app-toast';
-    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-emerald-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-emerald-500/30 transition-opacity duration-200 max-w-[90vw] text-center pointer-events-none';
+    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-amber-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-amber-500/30 transition-opacity duration-200 max-w-[90vw] text-center pointer-events-none';
     document.body.appendChild(el);
   }
   el.textContent = message;
@@ -4791,7 +4791,7 @@ function renderFoodTodaySummaryCard() {
   const goal = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr).total : (state.calorieGoal || 2200);
   const diff = goal - eaten;
   const badge = diff >= 0
-    ? `<span class="text-xs font-semibold text-emerald-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
+    ? `<span class="text-xs font-semibold text-amber-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
     : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString('de-DE')} kcal drüber</span>`;
   return `
     <section id="sec-food-today" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
@@ -5104,7 +5104,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
   const badgeClass = directKey
     ? 'bg-sky-500/15 border border-sky-500/35 text-sky-300'
     : matchedRecipe
-      ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300'
+      ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
       : matchedSnack
         ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
         : 'bg-zinc-800 border border-zinc-700 text-zinc-300';
@@ -5143,7 +5143,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Kalorien</div>
           <div id="day-ent-disp-kcal" class="text-sm font-bold text-white mt-0.5">${Math.round(entry.kcal || 0)}</div>
-          <div class="text-[9px] text-emerald-400">${kcalShare} % Bed.</div>
+          <div class="text-[9px] text-amber-400">${kcalShare} % Bed.</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Protein</div>
@@ -5168,7 +5168,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
         <div class="space-y-2.5 pt-2.5">
           <div class="grid grid-cols-3 gap-2">
             <div>
-              <label for="day-ent-amount" class="text-[10px] text-emerald-400 font-medium">${amtMeta.label}</label>
+              <label for="day-ent-amount" class="text-[10px] text-amber-400 font-medium">${amtMeta.label}</label>
               <input id="day-ent-amount" type="number" min="0.1" step="${amtMeta.step}" inputmode="decimal" value="${amtMeta.amount}"
                 data-orig-amount="${amtMeta.amount}"
                 data-orig-kcal="${Math.round(entry.kcal || 0)}"
@@ -5179,13 +5179,13 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
                 data-mode="${amtMeta.mode}"
                 data-unit="${amtMeta.unit}"
                 oninput="scaleDayEntryDetailModal()"
-                class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-emerald-500/40 text-xs font-semibold text-white text-center focus:outline-none focus:border-emerald-400" />
+                class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-amber-500/40 text-xs font-semibold text-white text-center focus:outline-none focus:border-amber-400" />
             </div>
             <div class="col-span-2">
               <label for="day-ent-name" class="text-[10px] text-zinc-500">Name</label>
               <input id="day-ent-name" type="text" value="${escapeHtmlAttr(entry.name)}"
                 oninput="this.dataset.manualEdited='1'"
-                class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+                class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
             </div>
           </div>
           <div class="grid grid-cols-4 gap-1.5">
@@ -5210,7 +5210,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
                 class="w-full mt-1 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white text-center" />
             </div>
           </div>
-          <button type="submit" class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+          <button type="submit" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition">
             ✓ Änderungen speichern
           </button>
         </div>
@@ -5227,7 +5227,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
       <!-- Schnellaktionen -->
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="duplicateDayEntry('${safeId}'); closeModal();"
-          class="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">
+          class="py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">
           + Noch einmal loggen
         </button>
         ${directKey ? `
@@ -5566,7 +5566,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
         <button type="button" onclick="setRestbudgetMatcherFilter('${f.id}')"
           class="py-1.5 rounded-lg text-[11px] font-semibold transition ${
             restbudgetMatcherFilter === f.id
-              ? 'bg-emerald-500 text-zinc-950'
+              ? 'bg-amber-500 text-zinc-950'
               : 'text-zinc-400 hover:text-white'
           }">${f.label}</button>
       `).join('')}
@@ -5575,7 +5575,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
 
   const badgeStyle = (badge) => {
     if (badge === 'Protein-Boost') return 'bg-sky-500/15 border-sky-500/35 text-sky-300';
-    if (badge === 'Punktlandung') return 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300';
+    if (badge === 'Punktlandung') return 'bg-amber-500/15 border-amber-500/35 text-amber-300';
     return 'bg-zinc-800 border-zinc-700 text-zinc-300';
   };
 
@@ -5588,20 +5588,20 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
         : `+${Math.abs(m.kcalAfter).toLocaleString('de-DE')} kcal über Ziel · ${Math.round(m.pAfter)}g P offen`);
 
     const titleEl = m.kind === 'recipe'
-      ? `<button type="button" onclick="openRecipeDetail('${escapeHtmlAttr(m.id)}')" class="text-left text-xs font-semibold text-white hover:text-emerald-300 transition truncate block max-w-full">${escapeHtmlAttr(m.name)}</button>`
+      ? `<button type="button" onclick="openRecipeDetail('${escapeHtmlAttr(m.id)}')" class="text-left text-xs font-semibold text-white hover:text-amber-300 transition truncate block max-w-full">${escapeHtmlAttr(m.name)}</button>`
       : `<div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(m.name)}</div>`;
 
     return `
-      <div class="rounded-2xl border ${isTop ? 'border-emerald-500/45 bg-emerald-500/[0.06]' : 'border-border bg-zinc-900/75'} p-3 flex items-center justify-between gap-3">
+      <div class="rounded-2xl border ${isTop ? 'border-amber-500/45 bg-amber-500/[0.06]' : 'border-border bg-zinc-900/75'} p-3 flex items-center justify-between gap-3">
         <div class="min-w-0 space-y-1">
           <div class="flex items-center gap-1.5 flex-wrap">
-            ${isTop ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500 text-zinc-950 text-[10px] font-bold">Top</span>` : ''}
+            ${isTop ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500 text-zinc-950 text-[10px] font-bold">Top</span>` : ''}
             <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${badgeStyle(m.badge)}">${m.badge}</span>
             <span class="text-[10px] text-zinc-500">${escapeHtmlAttr(m.portionLabel)}</span>
           </div>
           ${titleEl}
           <div class="text-[11px] text-zinc-300">
-            <span class="font-semibold text-emerald-400">+${m.kcal} kcal</span>
+            <span class="font-semibold text-amber-400">+${m.kcal} kcal</span>
             <span class="text-zinc-500"> · </span>
             <span class="text-sky-400 font-medium">${Math.round(m.p)}g P</span>
             <span class="text-zinc-500"> · ${Math.round(m.c)}g C · ${Math.round(m.f)}g F</span>
@@ -5611,7 +5611,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
           </div>
         </div>
         <button type="button" onclick="logRestbudgetMatch('${m.kind}', '${escapeHtmlAttr(m.id)}', ${m.multiplier})"
-          class="shrink-0 px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+          class="shrink-0 px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition">
           + Loggen
         </button>
       </div>
@@ -5630,7 +5630,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
             ${escapeHtmlAttr(res.combo.recipe.name)}${res.combo.recipe.multiplier === 0.5 ? ' (½)' : ''} + ${escapeHtmlAttr(res.combo.snack.name)}
           </div>
           <div class="text-[11px] text-zinc-300 mt-0.5">
-            <span class="font-semibold text-emerald-400">+${res.combo.kcal} kcal</span>
+            <span class="font-semibold text-amber-400">+${res.combo.kcal} kcal</span>
             <span class="text-zinc-500"> · </span>
             <span class="text-sky-400 font-medium">${Math.round(res.combo.p)}g P</span>
             <span class="text-zinc-500"> · danach ${res.combo.kcalAfter >= 0 ? `${res.combo.kcalAfter} kcal offen` : `+${Math.abs(res.combo.kcalAfter)} kcal`}</span>
@@ -5647,8 +5647,8 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
   let bodyHtml = '';
   if (res.remKcal <= 35 && !res.isProteinRescueMode) {
     bodyHtml = `
-      <div class="rounded-2xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-center space-y-1.5">
-        <div class="text-sm font-semibold text-emerald-300">
+      <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-center space-y-1.5">
+        <div class="text-sm font-semibold text-amber-300">
           ${res.overKcal > 0 ? `Tagesbedarf um +${res.overKcal.toLocaleString('de-DE')} kcal überschritten` : '✓ Tagesbudget bereits optimal erreicht'}
         </div>
         <p class="text-[11px] text-zinc-400">
@@ -5666,7 +5666,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
           Lege im Food-Tab ein schnelles Rezept oder einen Snack an — dann schlägt dir der Matcher sie hier direkt offline vor.
         </p>
         <div class="flex justify-center gap-2 pt-1">
-          <button type="button" onclick="closeModal(); openQuickLogModal();" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-semibold transition">
+          <button type="button" onclick="closeModal(); openQuickLogModal();" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition">
             + Mahlzeit loggen
           </button>
           <button type="button" onclick="closeModal(); switchTab('food');" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
@@ -5703,7 +5703,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
       <div class="grid grid-cols-4 gap-1.5">
         <div class="rounded-xl bg-zinc-900/90 border border-border px-2 py-2 text-center">
           <div class="text-[10px] text-zinc-500">${res.overKcal > 0 ? 'Drüber' : 'Offen'}</div>
-          <div class="text-xs font-bold ${res.overKcal > 0 ? 'text-rose-400' : 'text-emerald-400'} mt-0.5">
+          <div class="text-xs font-bold ${res.overKcal > 0 ? 'text-rose-400' : 'text-amber-400'} mt-0.5">
             ${res.overKcal > 0 ? `+${res.overKcal}` : res.remKcal} kcal
           </div>
         </div>
@@ -6007,7 +6007,7 @@ function renderWeeklyRecapCard() {
     : 'keine Daten';
   const kcalDiffCls = r.loggedFoodDays === 0
     ? 'text-zinc-500'
-    : (r.avgKcalDiff <= 80 ? 'text-emerald-400' : 'text-amber-400');
+    : (r.avgKcalDiff <= 80 ? 'text-amber-400' : 'text-amber-400');
 
   const fourthTileLabel = r.weightDelta !== null ? 'Gewicht' : 'Routinen';
   const fourthTileMain = r.weightDelta !== null
@@ -6025,7 +6025,7 @@ function renderWeeklyRecapCard() {
           <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-400 shrink-0">${r.rangeLabel}</span>
         </div>
         <button type="button" onclick="openWeeklyRecapModal(0)"
-          class="text-[11px] font-semibold text-emerald-400 hover:text-emerald-300 inline-flex items-center gap-0.5 shrink-0 transition">
+          class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 inline-flex items-center gap-0.5 shrink-0 transition">
           <span>Details</span><span class="text-xs leading-none">›</span>
         </button>
       </div>
@@ -6043,7 +6043,7 @@ function renderWeeklyRecapCard() {
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400">Training</div>
-          <div class="text-sm font-bold text-emerald-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
+          <div class="text-sm font-bold text-amber-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
           <div class="text-[10px] text-zinc-500">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
@@ -6061,13 +6061,13 @@ function renderWeeklyRecapCard() {
             <button type="button" onclick="jumpToDashboardDate('${d.dateStr}')" title="${d.shortDay} ${d.shortDate}"
               class="flex flex-col items-center gap-1 py-1.5 rounded-xl border transition ${
                 isSelected
-                  ? 'bg-emerald-500/10 border-emerald-500/40'
+                  ? 'bg-amber-500/10 border-amber-500/40'
                   : 'bg-zinc-900/50 border-transparent hover:border-border'
               }">
-              <span class="text-[10px] font-medium ${isSelected ? 'text-emerald-300' : 'text-zinc-400'}">${d.shortDay}</span>
+              <span class="text-[10px] font-medium ${isSelected ? 'text-amber-300' : 'text-zinc-400'}">${d.shortDay}</span>
               <div class="flex items-center gap-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}" title="Training"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-amber-400' : 'bg-zinc-700'}" title="Training"></span>
               </div>
             </button>
           `;
@@ -6081,7 +6081,7 @@ function openWeeklyRecapModal(weekOffset = 0) {
   const r = computeWeeklyRecap(weekOffset, state.selectedDate);
   const canGoNext = r.weekOffset < 0;
   const balSign = r.totalKcalBalance > 0 ? '+' : '';
-  const balCls = r.loggedFoodDays === 0 ? 'text-zinc-400' : (r.totalKcalBalance <= 400 ? 'text-emerald-400' : 'text-amber-400');
+  const balCls = r.loggedFoodDays === 0 ? 'text-zinc-400' : (r.totalKcalBalance <= 400 ? 'text-amber-400' : 'text-amber-400');
 
   const topMusclesHtml = r.topMuscles.length > 0
     ? `<div class="flex flex-wrap gap-1.5 pt-1">
@@ -6122,20 +6122,20 @@ function openWeeklyRecapModal(weekOffset = 0) {
           ${r.days.map(d => `
             <button type="button" onclick="jumpToDashboardDate('${d.dateStr}')"
               class="flex flex-col items-center gap-1 py-2 px-1 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border ${
-                d.dateStr === state.selectedDate ? 'border-emerald-500/45' : 'border-border'
+                d.dateStr === state.selectedDate ? 'border-amber-500/45' : 'border-border'
               } transition">
               <span class="text-[10px] font-semibold text-zinc-300">${d.shortDay}</span>
               <span class="text-[9px] text-zinc-500">${d.shortDate.slice(0, 5)}</span>
               <div class="flex items-center gap-1 mt-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-emerald-400' : 'bg-zinc-700'}"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-amber-400' : 'bg-zinc-700'}"></span>
               </div>
             </button>
           `).join('')}
         </div>
         <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-500">
           <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>Protein</span>
-          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>Training</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Training</span>
         </div>
       </div>
 
@@ -6175,7 +6175,7 @@ function openWeeklyRecapModal(weekOffset = 0) {
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2">
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-white">Training &amp; Kraft</span>
-          <span class="text-xs font-bold text-emerald-400">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</span>
+          <span class="text-xs font-bold text-amber-400">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</span>
         </div>
         <div class="grid grid-cols-3 gap-1.5 text-center">
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
@@ -6198,21 +6198,21 @@ function openWeeklyRecapModal(weekOffset = 0) {
       <div class="grid grid-cols-2 gap-2">
         <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
           <div class="text-[10px] text-zinc-400">Gewicht</div>
-          <div class="text-sm font-bold ${r.weightDelta === null ? 'text-zinc-400' : (r.weightDelta <= 0 ? 'text-emerald-400' : 'text-amber-400')} mt-0.5">
+          <div class="text-sm font-bold ${r.weightDelta === null ? 'text-zinc-400' : (r.weightDelta <= 0 ? 'text-amber-400' : 'text-amber-400')} mt-0.5">
             ${r.weightDelta !== null ? `${r.weightDelta > 0 ? '+' : ''}${r.weightDelta.toFixed(1).replace('.', ',')} kg` : '—'}
           </div>
           <div class="text-[10px] text-zinc-500">${r.weightEnd !== null ? `${r.weightEnd.toFixed(1).replace('.', ',')} kg` : 'keine Messung'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 text-center">
           <div class="text-[10px] text-zinc-400">Routinen</div>
-          <div class="text-sm font-bold text-emerald-400 mt-0.5">${r.hasRoutines ? `${r.routinePct} %` : '—'}</div>
+          <div class="text-sm font-bold text-amber-400 mt-0.5">${r.hasRoutines ? `${r.routinePct} %` : '—'}</div>
           <div class="text-[10px] text-zinc-500">${r.alcoholCleanDays > 0 ? `${r.alcoholCleanDays}T ohne Alk.` : '7-Tage-Quote'}</div>
         </div>
       </div>
 
       <!-- Kurzes Wochen-Fazit -->
-      <div class="rounded-2xl border border-emerald-500/25 bg-emerald-500/[0.06] px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
-        <span class="font-semibold text-emerald-400">Fazit:</span> ${escapeHtmlAttr(r.takeaway)}
+      <div class="rounded-2xl border border-amber-500/25 bg-amber-500/[0.06] px-3.5 py-2.5 text-[11px] text-zinc-300 leading-relaxed">
+        <span class="font-semibold text-amber-400">Fazit:</span> ${escapeHtmlAttr(r.takeaway)}
       </div>
     </div>
   `);
@@ -6259,7 +6259,7 @@ function selectChartDay(dateStr) {
 }
 
 const FITDAYS_METRICS = [
-  { key: 'weight',          label: 'Gewicht',          unit: 'kg',       decimals: 1, color: '#10b981', cols: ['Weight', 'Gewicht'] },
+  { key: 'weight',          label: 'Gewicht',          unit: 'kg',       decimals: 1, color: '#f59e0b', cols: ['Weight', 'Gewicht'] },
   { key: 'bioAge',          label: 'Biol. Alter',      unit: 'J.',       decimals: 0, color: '#a855f7', cols: ['Body age', 'Körperalter'] },
   { key: 'bmi',             label: 'BMI',              unit: '',         decimals: 1, color: '#3b82f6', cols: ['BMI'] },
   { key: 'bodyFat',         label: 'Körperfett',       unit: '%',        decimals: 1, color: '#f59e0b', cols: ['Body Fat', 'Körperfett'] },
@@ -6330,7 +6330,7 @@ function openChartMetricsModal() {
         <button onclick="toggleChartMetricInModal('${m.key}')"
           class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium transition border ${
             isOn
-              ? 'bg-zinc-800 text-white border-emerald-500/50'
+              ? 'bg-zinc-800 text-white border-amber-500/50'
               : 'bg-zinc-950 text-zinc-400 border-border hover:text-zinc-200'
           } ${!hasData ? 'opacity-50' : ''}">
           <span class="w-2 h-2 rounded-full shrink-0" style="background:${isOn ? m.color : '#52525b'}"></span>
@@ -6357,7 +6357,7 @@ function openChartMetricsModal() {
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="space-y-3.5">${bodyHtml}</div>
-      <button onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+      <button onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         Fertig
       </button>
     </div>
@@ -6604,7 +6604,7 @@ function renderWeightCalorieChart() {
             <button onclick="applyChartPreset('${grp.id}')"
               class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium transition border ${
                 isActivePreset
-                  ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                  ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                   : 'bg-zinc-900 text-zinc-400 border-border hover:text-zinc-200'
               }">
               ${grp.label}
@@ -6631,7 +6631,7 @@ function renderWeightCalorieChart() {
             <button onclick="setChartRange(${r.days})"
               class="px-2 py-0.5 rounded-lg text-[11px] font-medium transition ${
                 chartRangeDays === r.days
-                  ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                  ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
                   : 'bg-zinc-900 text-zinc-400 hover:text-zinc-200 border border-border'
               }">
               ${r.label}
@@ -6855,7 +6855,7 @@ function renderCalorieMacroHistoryCard() {
     const diffAbs = Math.abs(d.diff);
     const diffBadge = hasLog
       ? (d.diff <= 0
-          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
+          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
           : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Überschuss</span>`)
       : `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Keine Mahlzeiten</span>`;
 
@@ -6863,7 +6863,7 @@ function renderCalorieMacroHistoryCard() {
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="text-xs font-semibold text-white">${d.wdLabel}</span>
-          ${d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-medium">⚡ +${d.sportBonus} Sport</span>` : ''}
+          ${d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium">⚡ +${d.sportBonus} Sport</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
           ${diffBadge}
@@ -6877,7 +6877,7 @@ function renderCalorieMacroHistoryCard() {
         </div>
         <div>
           <span class="text-zinc-400">Verbrauch:</span>
-          <span class="font-semibold text-emerald-400 ml-1">${d.tdee.toLocaleString('de-DE')} kcal</span>
+          <span class="font-semibold text-amber-400 ml-1">${d.tdee.toLocaleString('de-DE')} kcal</span>
         </div>
       </div>
       <div class="grid grid-cols-3 gap-1.5 mt-2 text-[11px]">
@@ -6929,7 +6929,7 @@ function renderCalorieMacroHistoryCard() {
     tdeeLinePts.push(`${cx.toFixed(1)},${tdeeY.toFixed(1)}`);
 
     if (d.sportBonus > 0) {
-      sportDots.push(`<circle cx="${cx.toFixed(1)}" cy="${tdeeY.toFixed(1)}" r="2.3" fill="#34d399" />`);
+      sportDots.push(`<circle cx="${cx.toFixed(1)}" cy="${tdeeY.toFixed(1)}" r="2.3" fill="#fbbf24" />`);
     }
 
     if (d.kcal > 0) {
@@ -6947,7 +6947,7 @@ function renderCalorieMacroHistoryCard() {
         if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#fbbf24" />`);
         if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#fb7185" rx="1.5" />`);
       } else {
-        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#10b981" rx="2" />`);
+        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#f59e0b" rx="2" />`);
       }
     } else {
       barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" fill="#27272a" rx="1.5" />`);
@@ -6996,7 +6996,7 @@ function renderCalorieMacroHistoryCard() {
           ${[7, 14, 30].map(r => `
             <button onclick="setCalorieHistoryDays(${r})"
               class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${
-                range === r ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                range === r ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'
               }">${r}T</button>
           `).join('')}
         </div>
@@ -7020,11 +7020,11 @@ function renderCalorieMacroHistoryCard() {
             width="${slotW.toFixed(1)}" height="${plotH}"
             fill="rgba(255,255,255,0.06)" rx="4" />
           ${barSvgParts.join('')}
-          <polyline fill="none" stroke="#10b981" stroke-width="1.8" stroke-dasharray="4 3"
+          <polyline fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3"
             points="${tdeeLinePts.join(' ')}" />
           ${sportDots.join('')}
           <circle id="cal-chart-tdee-dot" cx="${activePt.cx.toFixed(1)}" cy="${activePt.tdeeY.toFixed(1)}"
-            r="3.5" fill="#10b981" stroke="#09090b" stroke-width="1.5" />
+            r="3.5" fill="#f59e0b" stroke="#09090b" stroke-width="1.5" />
           ${xLabels.join('')}
         </svg>
       </div>
@@ -7034,7 +7034,7 @@ function renderCalorieMacroHistoryCard() {
           <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
             <div class="text-[10px] text-zinc-400">Ø kcal (${loggedDays.length}T)</div>
             <div class="text-xs font-bold text-white mt-0.5">${avgKcal.toLocaleString('de-DE')}</div>
-            <div class="text-[9px] text-emerald-400">Bed. ${avgTdee.toLocaleString('de-DE')}</div>
+            <div class="text-[9px] text-amber-400">Bed. ${avgTdee.toLocaleString('de-DE')}</div>
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
             <div class="text-[10px] text-zinc-400">Ø Protein</div>
@@ -7137,7 +7137,7 @@ function setFioriAnchorVisualState(activeId) {
     btn.setAttribute('aria-current', isActive ? 'true' : 'false');
     btn.className = `relative shrink-0 px-3 py-2 text-xs font-semibold whitespace-nowrap border-b-2 transition ${
       isActive
-        ? 'border-emerald-400 text-emerald-400'
+        ? 'border-amber-400 text-amber-400'
         : 'border-transparent text-zinc-400 hover:text-zinc-200'
     }`;
     if (isActive && btn.parentElement && btn.parentElement.scrollWidth > btn.parentElement.clientWidth) {
@@ -7322,7 +7322,7 @@ function jobPresetButtonsHtml(idPrefix, factor, handler) {
   return `<div class="grid grid-cols-2 gap-1.5">${ACTIVITY_FACTOR_PRESETS.map((p, idx) => {
     const active = Math.abs(p.factor - factor) < 0.03;
     return `<button id="${idPrefix}-${idx}" type="button" onclick="${handler}(${p.factor})"
-      class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
+      class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
       <div class="text-[11px] font-semibold">${p.label}</div>
       <div class="text-[9px] text-zinc-500">${p.desc}</div>
     </button>`;
@@ -7334,7 +7334,7 @@ function highlightJobPresets(idPrefix, factor) {
     const b = document.getElementById(`${idPrefix}-${idx}`);
     if (!b) return;
     const active = Math.abs(p.factor - factor) < 0.03;
-    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
+    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
   });
 }
 
@@ -7629,9 +7629,9 @@ function renderAdaptiveTdeeCard() {
       </section>`;
   }
 
-  const trendCls = r.weeklyDeltaKg <= 0 ? 'text-emerald-400' : 'text-amber-400';
+  const trendCls = r.weeklyDeltaKg <= 0 ? 'text-amber-400' : 'text-amber-400';
   const trendStr = `${r.weeklyDeltaKg > 0 ? '+' : (r.weeklyDeltaKg < 0 ? '−' : '')}${Math.abs(r.weeklyDeltaKg).toFixed(2).replace('.', ',')} kg / Woche`;
-  const diffCls = Math.abs(r.diff) < 100 ? 'text-emerald-400' : 'text-amber-400';
+  const diffCls = Math.abs(r.diff) < 100 ? 'text-amber-400' : 'text-amber-400';
   const verdict = Math.abs(r.diff) < 100
     ? 'Deine Formel passt gut zu deinem echten Verbrauch.'
     : (r.diff > 0
@@ -7645,7 +7645,7 @@ function renderAdaptiveTdeeCard() {
       <div class="grid grid-cols-3 gap-2">
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400">Geschätzt</div>
-          <div class="text-sm font-bold text-emerald-400 mt-0.5">${fmt(r.estimatedTdee)}</div>
+          <div class="text-sm font-bold text-amber-400 mt-0.5">${fmt(r.estimatedTdee)}</div>
           <div class="text-[10px] text-zinc-500">kcal</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
@@ -7666,7 +7666,7 @@ function renderAdaptiveTdeeCard() {
       <p class="text-xs text-zinc-300">${verdict}</p>
       ${r.suggestedFactor ? `
         <button type="button" onclick="applyAdaptiveActivityFactor(${r.suggestedFactor})"
-          class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">Aktivitätsfaktor auf ${String(r.suggestedFactor).replace('.', ',')} anpassen</button>` : ''}
+          class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">Aktivitätsfaktor auf ${String(r.suggestedFactor).replace('.', ',')} anpassen</button>` : ''}
     </section>`;
 }
 
@@ -7691,7 +7691,7 @@ function openCalorieInfoModal() {
     ? t.sportDetails.map(s => `
         <div class="flex items-center justify-between text-xs py-1">
           <span class="text-zinc-300">Sport-Bonus: ${escapeHtmlAttr(s.name)}</span>
-          <span class="font-semibold text-emerald-400">+${s.kcal} kcal</span>
+          <span class="font-semibold text-amber-400">+${s.kcal} kcal</span>
         </div>`).join('')
     : `<div class="flex items-center justify-between text-xs py-1">
          <span class="text-zinc-500">Sport-Bonus (${formatDisplayDate(state.selectedDate)})</span>
@@ -7732,13 +7732,13 @@ function openCalorieInfoModal() {
         ${t.offset !== 0 ? `
           <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
             <span class="text-zinc-300">Ziel-Offset (Defizit / Überschuss)</span>
-            <span class="font-semibold ${t.offset < 0 ? 'text-amber-300' : 'text-emerald-300'}">${t.offset > 0 ? '+' : ''}${t.offset} kcal</span>
+            <span class="font-semibold ${t.offset < 0 ? 'text-amber-300' : 'text-amber-300'}">${t.offset > 0 ? '+' : ''}${t.offset} kcal</span>
           </div>
         ` : ''}
 
         <div class="flex items-center justify-between text-sm font-bold pt-2 mt-1 border-t border-zinc-700">
           <span class="text-white">Tagesbedarf gesamt</span>
-          <span class="text-emerald-400">${t.total} kcal</span>
+          <span class="text-amber-400">${t.total} kcal</span>
         </div>
       </div>
 
@@ -7750,7 +7750,7 @@ function openCalorieInfoModal() {
         <button type="button" onclick="openGoalModal()" class="flex-1 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
           Profil &amp; Ziele anpassen
         </button>
-        <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           OK
         </button>
       </div>
@@ -7777,7 +7777,7 @@ function openSectionInfoModal(key) {
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 shrink-0"></span><span class="text-zinc-200"><strong>Protein</strong> (4 kcal/g)</span></div>
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 shrink-0"></span><span class="text-zinc-200"><strong>Kohlenhydrate</strong> (4 kcal/g)</span></div>
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400 shrink-0"></span><span class="text-zinc-200"><strong>Fett</strong> (9 kcal/g)</span></div>
-        <div class="flex items-center gap-2 pt-1 border-t border-zinc-800"><span class="w-4 border-t-2 border-dashed border-emerald-400 shrink-0"></span><span class="text-emerald-300"><strong>Tagesverbrauch</strong> (Grundumsatz + Sport)</span></div>
+        <div class="flex items-center gap-2 pt-1 border-t border-zinc-800"><span class="w-4 border-t-2 border-dashed border-amber-400 shrink-0"></span><span class="text-amber-300"><strong>Tagesverbrauch</strong> (Grundumsatz + Sport)</span></div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
         Streiche mit dem Finger über die Balken, um jeden einzelnen Tag im Detail zu prüfen. Grüne Punkte auf der Linie markieren Tage mit aktivem Sport-Bonus.
@@ -7788,9 +7788,9 @@ function openSectionInfoModal(key) {
     subtitle = 'Deine täglichen Habits direkt auf der Startseite';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
-        <div><span class="text-emerald-400 font-bold">✓ / Grün:</span> Routine erledigt</div>
+        <div><span class="text-amber-400 font-bold">✓ / Grün:</span> Routine erledigt</div>
         <div><span class="text-rose-400 font-bold">✕ / Rot:</span> Routine nicht erledigt</div>
-        <div><span class="text-emerald-400 font-bold">✕ / Grün</span> <span class="text-zinc-400">bei Verzicht-Habits (${isNicotineHidden() ? 'z. B. Alkohol' : 'Alkohol, Nikotin …'}):</span> nicht konsumiert</div>
+        <div><span class="text-amber-400 font-bold">✕ / Grün</span> <span class="text-zinc-400">bei Verzicht-Habits (${isNicotineHidden() ? 'z. B. Alkohol' : 'Alkohol, Nikotin …'}):</span> nicht konsumiert</div>
         <div><span class="text-rose-400 font-bold">✓ / Rot</span> <span class="text-zinc-400">bei Verzicht-Habits:</span> konsumiert</div>
         <div><span class="text-zinc-400 font-bold">· / Grau:</span> Für diesen Tag noch offen</div>
       </div>
@@ -7835,7 +7835,7 @@ function openSectionInfoModal(key) {
     subtitle = 'Farb-Legende & Bedienung';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
-        <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
+        <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
         <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Rot:</strong> Ausgelassen / Konsumiert</span></div>
         <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Teilweise / Noch nicht erfasst</span></div>
         <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>📊 Alle</strong> zeigen die Punkte pro Tag jedes einzelne Habit. Fahre mit der Maus über einen Punkt, um das zugehörige Habit zu sehen, oder tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
@@ -7917,7 +7917,7 @@ function openSectionInfoModal(key) {
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${bodyHtml}
-      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+      <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         Schließen
       </button>
     </div>
@@ -8018,7 +8018,7 @@ function renderWaterWidgetHtml(log) {
   const reached = waterMl >= goalMl;
 
   return `
-    <section id="sec-dash-water" class="bg-card border ${reached ? 'border-emerald-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
+    <section id="sec-dash-water" class="bg-card border ${reached ? 'border-amber-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div>
           <div class="flex items-center gap-1.5">
@@ -8026,12 +8026,12 @@ function renderWaterWidgetHtml(log) {
             ${renderInfoBtn("openSectionInfoModal('water')", 'Wasser-Details & Gläser anzeigen')}
             <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
               reached
-                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/35'
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
                 : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
             }">${reached ? '✓ Ziel erreicht' : `${pct} %`}</span>
           </div>
           <div class="mt-1 flex items-baseline gap-1.5">
-            <span class="text-xl font-bold ${reached ? 'text-emerald-400' : 'text-sky-400'}">${formatLitersDe(waterMl)} L</span>
+            <span class="text-xl font-bold ${reached ? 'text-amber-400' : 'text-sky-400'}">${formatLitersDe(waterMl)} L</span>
             <span class="text-xs text-zinc-400">/ ${formatLitersDe(goalMl)} L</span>
           </div>
         </div>
@@ -8051,7 +8051,7 @@ function renderWaterWidgetHtml(log) {
 
       <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
         <div class="h-full rounded-full transition-all duration-300 ${
-          reached ? 'bg-gradient-to-r from-emerald-500 to-teal-400' : 'bg-gradient-to-r from-sky-500 to-cyan-400'
+          reached ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-sky-500 to-cyan-400'
         }" style="width:${pct}%"></div>
       </div>
 
@@ -8137,7 +8137,7 @@ function renderDashboard() {
   const renderMiniRoutineBtn = (key, icon, label) => {
     const val = getRoutineValue(log, key, state.selectedDate);
     const cls = val === true
-      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
       : (val === false
         ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
@@ -8169,7 +8169,7 @@ function renderDashboard() {
   if (habitCfg.categories.alcohol !== false) {
     const alcStatus = getAlcoholHabitValue(log, state.selectedDate);
     const alcCls = alcStatus === 'clean'
-      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
       : (alcStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
@@ -8185,7 +8185,7 @@ function renderDashboard() {
   if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
     const nicStatus = getCombinedNicotineStatus(log);
     const nicCls = nicStatus === 'clean'
-      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
       : (nicStatus === 'consumed'
         ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
         : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
@@ -8204,10 +8204,10 @@ function renderDashboard() {
     let cls = 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800';
     let sym = '·';
     if (h.type === 'avoid') {
-      if (val === 'clean') { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✕'; }
+      if (val === 'clean') { cls = 'bg-amber-500/20 border-amber-500/50 text-amber-300'; sym = '✕'; }
       else if (val === 'consumed') { cls = 'bg-rose-500/25 border-rose-500/55 text-rose-300'; sym = '✓'; }
     } else {
-      if (val === true) { cls = 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'; sym = '✓'; }
+      if (val === true) { cls = 'bg-amber-500/20 border-amber-500/50 text-amber-300'; sym = '✓'; }
       else if (val === false) { cls = 'bg-rose-500/20 border-rose-500/50 text-rose-300'; sym = '✕'; }
     }
     quickBtns.push(`
@@ -8249,8 +8249,8 @@ function renderDashboard() {
   const kcalStatusBadge = isOverKcal
     ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Restbudget-Status & leichte Protein-Tipps anzeigen" class="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 text-[11px] font-semibold transition">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</button>`
     : (kcalDiff === 0
-      ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
-      : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/35 text-emerald-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`);
+      ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
+      : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`);
 
   const pBarPct = Math.min(100, Math.round((totals.p / Math.max(1, state.proteinGoal || 150)) * 100));
   const cBarPct = Math.min(100, Math.round((totals.c / Math.max(1, state.carbsGoal || 250)) * 100));
@@ -8284,7 +8284,7 @@ function renderDashboard() {
       <div class="space-y-1.5">
         <div class="relative h-3.5 flex items-center">
           <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden flex">
-            <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-300" style="width:${normalFillPct}%"></div>
+            <div class="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300" style="width:${normalFillPct}%"></div>
             ${isOverKcal ? `<div class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300" style="width:${overFillPct}%"></div>` : ''}
           </div>
           <!-- Markierung der exakten Bedarf-Grenze -->
@@ -8306,7 +8306,7 @@ function renderDashboard() {
           <div class="text-[11px] text-zinc-400">Protein</div>
           <div class="text-sm font-semibold text-sky-400">${Math.round(totals.p)}g <span class="text-[11px] text-zinc-500">/ ${state.proteinGoal}g</span></div>
           <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${totals.p >= state.proteinGoal ? 'bg-emerald-400' : 'bg-sky-400'}" style="width:${pBarPct}%"></div>
+            <div class="h-full rounded-full ${totals.p >= state.proteinGoal ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pBarPct}%"></div>
           </div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
@@ -8354,7 +8354,7 @@ function renderDashboard() {
           <button onclick="openBulkWeightModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">
             30T-Pflege
           </button>
-          <button onclick="openWeightModal()" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium">
+          <button onclick="openWeightModal()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-medium">
             + Gewicht
           </button>
         </div>
@@ -8365,7 +8365,7 @@ function renderDashboard() {
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
           <div class="text-[11px] text-zinc-400">Aktuelles Gewicht</div>
           <div class="text-lg font-bold text-white mt-0.5">${latestW.weight.toFixed(1)} kg</div>
-          <div class="text-[11px] ${deltaW <= 0 ? 'text-emerald-400' : 'text-amber-400'}">
+          <div class="text-[11px] ${deltaW <= 0 ? 'text-amber-400' : 'text-amber-400'}">
             ${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg Trend
           </div>
         </div>
@@ -8381,7 +8381,7 @@ function renderDashboard() {
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3">
           <div class="text-[11px] text-zinc-400">Bio-Alter</div>
-          <div class="text-lg font-bold text-emerald-400 mt-0.5">${latestW.bioAge ? latestW.bioAge + ' J.' : '—'}</div>
+          <div class="text-lg font-bold text-amber-400 mt-0.5">${latestW.bioAge ? latestW.bioAge + ' J.' : '—'}</div>
           <div class="text-[11px] text-zinc-500">Stoffwechsel</div>
         </div>
       </div>
@@ -8401,7 +8401,7 @@ function renderDashboard() {
   }
 
   // ---- Kachel-Übersicht: nur aktive Module/Tracker ----
-  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-4 space-y-2.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60';
+  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-4 space-y-2.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
   const tileHead = (icon, label) => `
     <div class="flex items-center justify-between gap-1.5">
       <span class="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
@@ -8414,13 +8414,13 @@ function renderDashboard() {
   const tiles = [];
   if (isTileEnabled('calories')) {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
-      ${tileHead(uiIcon('flame', 'w-4 h-4 text-emerald-400 shrink-0'), 'Tagesbilanz')}
+      ${tileHead(uiIcon('flame', 'w-4 h-4 text-amber-400 shrink-0'), 'Tagesbilanz')}
       <div class="flex items-baseline gap-2">
         <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
         <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
-        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-emerald-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
+        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-amber-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
       </div>
-      ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-amber-500 to-rose-500' : 'bg-gradient-to-r from-emerald-500 to-teal-400')}
+      ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-orange-500 to-rose-500' : 'bg-gradient-to-r from-amber-500 to-yellow-400')}
       <div class="flex items-center gap-3 text-xs">
         <span class="text-sky-400">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
         <span class="text-amber-400">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
@@ -8433,7 +8433,7 @@ function renderDashboard() {
       ${tileHead(uiIcon('scale', 'w-4 h-4 text-violet-300 shrink-0'), 'Gewicht')}
       ${hasW ? `
         <div class="text-2xl font-bold text-white">${latestW.weight.toFixed(1)} <span class="text-xs font-medium text-zinc-400">kg</span></div>
-        <div class="text-xs ${deltaW <= 0 ? 'text-emerald-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
+        <div class="text-xs ${deltaW <= 0 ? 'text-amber-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
       ` : `
         <div class="text-2xl font-bold text-zinc-500">—</div>
         <div class="text-xs text-zinc-500">Noch kein Eintrag</div>
@@ -8452,7 +8452,7 @@ function renderDashboard() {
       <button type="button" onclick="switchTab('sport')"
         class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 transition">
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-xl ${todayDone ? 'bg-emerald-500/15 text-emerald-400' : 'bg-sky-500/15 text-sky-400'} flex items-center justify-center shrink-0">
+          <div class="w-9 h-9 rounded-xl ${todayDone ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'} flex items-center justify-center shrink-0">
             ${uiIcon('dumbbell', 'w-4 h-4')}
           </div>
           <div class="min-w-0">
@@ -8500,7 +8500,7 @@ function renderDashboard() {
   const emptyHtml = tiles.length === 0 ? `
     <div class="bg-card border border-border rounded-3xl p-5 text-center space-y-2">
       <p class="text-sm text-zinc-300">Alle Kacheln sind ausgeblendet.</p>
-      <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
+      <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
   return `${dateSelectorHtml}
@@ -8672,7 +8672,7 @@ function openQuickRecipeTagModal(recipeId) {
             <button type="button" onclick="toggleRecipeTagQuick('${rec.id}', '${safe}')"
               class="px-3 py-1.5 rounded-xl text-xs font-medium border transition ${
                 isOn
-                  ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300'
+                  ? 'bg-amber-500/20 border-amber-500/55 text-amber-300'
                   : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
               }">
               ${isOn ? '✓ ' : '+ '}${escapeHtmlAttr(tag)}
@@ -8682,8 +8682,8 @@ function openQuickRecipeTagModal(recipeId) {
       </div>
       <form onsubmit="addCustomRecipeTagQuick(event, '${rec.id}')" class="flex gap-2 min-w-0">
         <input id="quick-recipe-tag-input" type="text" placeholder="Eigenes Tag (z. B. Frühstück, Grillen…)"
-          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
-        <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs shrink-0 transition">
+          class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+        <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs shrink-0 transition">
           + Tag
         </button>
       </form>
@@ -8999,7 +8999,7 @@ function setActiveFioriAnchorTab(barId, sectionId) {
   bar.querySelectorAll('[data-fiori-sec]').forEach(btn => {
     const isActive = btn.getAttribute('data-fiori-sec') === sectionId;
     btn.className = isActive
-      ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+      ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-amber-300 border-b-2 border-amber-400 transition whitespace-nowrap'
       : 'shrink-0 px-3 py-2.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap';
   });
 }
@@ -9094,7 +9094,7 @@ function renderFioriAnchorBar(barId, sections) {
       ${valid.map((s, idx) => `
         <button type="button" role="tab" data-fiori-sec="${s.id}" onclick="scrollToEntitySection('${s.id}', '${barId}')"
           class="${idx === 0
-            ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-emerald-300 border-b-2 border-emerald-400 transition whitespace-nowrap'
+            ? 'shrink-0 px-3 py-2.5 text-xs font-semibold text-amber-300 border-b-2 border-amber-400 transition whitespace-nowrap'
             : 'shrink-0 px-3 py-2.5 text-xs font-medium text-zinc-400 hover:text-zinc-200 border-b-2 border-transparent transition whitespace-nowrap'}">
           ${escapeHtmlAttr(s.label)}
         </button>
@@ -9141,7 +9141,7 @@ function renderRecipeDetailPage(rec) {
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
-            class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+            class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
             <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
               <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -9180,13 +9180,13 @@ function renderRecipeDetailPage(rec) {
           ${rec.summary ? `<p class="text-xs text-zinc-300 leading-relaxed">${escapeHtmlAttr(rec.summary)}</p>` : ''}
           <div class="flex items-center flex-wrap gap-2 pt-0.5">
             ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
-            <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-emerald-300 border-emerald-500/30' : 'text-zinc-500'}">
+            <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
               🍽️ ${eatenCount}× gegessen
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
             ${tags.map(tag => `
-              <span class="px-2.5 py-0.5 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-[11px] font-medium text-emerald-300">
+              <span class="px-2.5 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-medium text-amber-300">
                 #${escapeHtmlAttr(tag)}
               </span>
             `).join('')}
@@ -9204,7 +9204,7 @@ function renderRecipeDetailPage(rec) {
             <div class="flex items-center gap-1">
               <button type="button" onclick="stepRecipeDetailScale(-1)" title="Weniger"
                 class="w-6 h-6 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-bold text-zinc-300">−</button>
-              <span class="px-2 text-xs font-bold text-emerald-400 tabular-nums">${scaleLabel}</span>
+              <span class="px-2 text-xs font-bold text-amber-400 tabular-nums">${scaleLabel}</span>
               <button type="button" onclick="stepRecipeDetailScale(1)" title="Mehr"
                 class="w-6 h-6 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-bold text-zinc-300">+</button>
             </div>
@@ -9214,7 +9214,7 @@ function renderRecipeDetailPage(rec) {
               <button type="button" onclick="setRecipeDetailScale(${p})"
                 class="py-1 rounded-xl text-[11px] font-semibold border transition ${
                   Math.abs(scale - p) < 0.01
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                     : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
                 }">${formatRecipeScaleLabel(p)}</button>
             `).join('')}
@@ -9244,11 +9244,11 @@ function renderRecipeDetailPage(rec) {
                           onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
                           class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
                             isSel
-                              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 font-semibold'
+                              ? 'bg-amber-500/20 border-amber-500/55 text-amber-300 font-semibold'
                               : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
                           }">
                           <span>${escapeHtmlAttr(opt.name)}</span>
-                          <span class="text-[10px] ${isSel ? 'text-emerald-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
+                          <span class="text-[10px] ${isSel ? 'text-amber-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
                         </button>
                       `;
                     }).join('')}
@@ -9262,7 +9262,7 @@ function renderRecipeDetailPage(rec) {
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
-            <div class="text-base font-bold text-emerald-400">${Math.round(tot.kcal)}</div>
+            <div class="text-base font-bold text-amber-400">${Math.round(tot.kcal)}</div>
           </div>
           <div>
             <div class="text-[10px] text-zinc-400">Protein</div>
@@ -9283,11 +9283,11 @@ function renderRecipeDetailPage(rec) {
 
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale})"
-            class="py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+            class="py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
             + Heute loggen (${scaleLabel})
           </button>
           <button type="button" onclick="logRecipeToDay('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)})"
-            class="py-2.5 px-3 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 font-semibold text-xs transition">
+            class="py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition">
             + ½ Portion (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
           </button>
           <button type="button" onclick="addSingleRecipeToShoppingList('${rec.id}', ${scale})"
@@ -9368,7 +9368,7 @@ function renderRecipeDetailPage(rec) {
       <section id="rec-sec-ingredients" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between">
           <h3 class="text-sm font-semibold text-white">Zutaten (${resolvedItems.filter(it => !isConsumableRecipeItem(it)).length})</h3>
-          <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-emerald-400 hover:text-emerald-300 font-medium">
+          <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-amber-400 hover:text-amber-300 font-medium">
             Mengen anpassen
           </button>
         </div>
@@ -9390,11 +9390,11 @@ function renderRecipeDetailPage(rec) {
                 <div class="min-w-0 flex-1">
                   <div class="font-medium text-zinc-100 truncate flex items-center gap-1.5">
                     <span class="truncate">${escapeHtmlAttr(it.name)}</span>
-                    ${it._slotName ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">${escapeHtmlAttr(it._slotName)}</span>` : ''}
+                    ${it._slotName ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-[10px] text-amber-300 shrink-0">${escapeHtmlAttr(it._slotName)}</span>` : ''}
                   </div>
                   <div class="text-[10px] text-zinc-400">${missingUs ? '<span class="text-amber-300">Stückgewicht fehlt</span>' : `${kcal} kcal · P ${p}g`}${scale !== 1 ? ` · Basis ${formatRecipeQty(baseQty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}` : ''}${drainedHint}</div>
                 </div>
-                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-emerald-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
+                <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-amber-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
                 ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
               </div>
             `;
@@ -9415,9 +9415,9 @@ function renderRecipeDetailPage(rec) {
                   <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/80 transition' : ''}">
                     <div class="min-w-0 flex-1 flex items-center gap-1.5">
                       <span class="truncate text-zinc-200">${escapeHtmlAttr(it.name)}</span>
-                      <span class="px-1.5 py-0.5 rounded-md bg-teal-500/15 border border-teal-500/30 text-[10px] text-teal-300 shrink-0">Hilfsstoff</span>
+                      <span class="px-1.5 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-[10px] text-orange-300 shrink-0">Hilfsstoff</span>
                     </div>
-                    <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-teal-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
+                    <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-orange-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
                     ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
                   </div>`;
               }).join('')}
@@ -9432,7 +9432,7 @@ function renderRecipeDetailPage(rec) {
           <ol class="space-y-2">
             ${rec.steps.map((st, idx) => `
               <li class="flex items-start gap-2.5 text-xs text-zinc-200 leading-relaxed">
-                <span class="w-5 h-5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                <span class="w-5 h-5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
                 <span>${escapeHtmlAttr(st)}</span>
               </li>
             `).join('')}
@@ -9581,7 +9581,7 @@ async function startRecipeAiAudioFallback() {
     const statusEl = document.getElementById('recipeAiStatus');
     if (statusEl) {
       statusEl.textContent = '✓ Sprachaufnahme gespeichert – starte KI-Antwort…';
-      statusEl.className = 'text-[11px] text-emerald-400';
+      statusEl.className = 'text-[11px] text-amber-400';
     }
     askRecipeAiAssistant();
   };
@@ -9606,7 +9606,7 @@ async function toggleRecipeAiVoiceRecording() {
       if (inp) inp.value = captured;
       if (statusEl) {
         statusEl.textContent = '✓ Frage verstanden – frage KI…';
-        statusEl.className = 'text-[11px] text-emerald-400';
+        statusEl.className = 'text-[11px] text-amber-400';
       }
       askRecipeAiAssistant();
     }
@@ -9765,9 +9765,9 @@ function renderRecipeAiAssistantModal() {
           </div>
           <div class="flex gap-1.5">
             <input id="recipeAiKeyInput" type="password" name="ff_recipe_ai_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy…"
-              class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+              class="flex-1 px-3 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
             <button type="button" onclick="saveRecipeAiKeyInline()"
-              class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+              class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
               Speichern
             </button>
           </div>
@@ -9828,18 +9828,18 @@ function renderRecipeAiAssistantModal() {
                     <button type="button" onclick="toggleRecipeAiSuggestion(${idx})"
                       class="w-full text-left p-2.5 rounded-2xl border flex items-start gap-2.5 transition ${
                         s.selected
-                          ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+                          ? 'bg-amber-500/15 border-amber-500/45 text-white'
                           : 'bg-zinc-900/70 border-border text-zinc-400 hover:text-zinc-200'
                       }">
                       <span class="mt-0.5 w-5 h-5 rounded-md border flex items-center justify-center text-[11px] font-bold shrink-0 ${
                         s.selected
-                          ? 'bg-emerald-500 border-emerald-400 text-zinc-950'
+                          ? 'bg-amber-500 border-amber-400 text-zinc-950'
                           : 'bg-zinc-950 border-zinc-700 text-zinc-600'
                       }">${s.selected ? '✓' : ''}</span>
                       <div class="min-w-0 flex-1">
                         <div class="flex items-center justify-between gap-2">
                           <span class="text-xs font-semibold truncate">${escapeHtmlAttr(s.name)}</span>
-                          <span class="text-[11px] font-bold text-emerald-300 shrink-0">+${s.grams}g</span>
+                          <span class="text-[11px] font-bold text-amber-300 shrink-0">+${s.grams}g</span>
                         </div>
                         <div class="text-[10px] text-zinc-400 mt-0.5">+${kcalAdd} kcal · P ${pAdd}g${s.reason ? ` · ${escapeHtmlAttr(s.reason)}` : ''}</div>
                       </div>
@@ -9852,11 +9852,11 @@ function renderRecipeAiAssistantModal() {
 
           ${Array.isArray(raProposal.updatedSteps) && raProposal.updatedSteps.length > 0 ? `
             <div class="rounded-2xl bg-zinc-950/75 border border-border p-3 space-y-2">
-              <div class="text-[11px] font-semibold text-emerald-300">Ergänzte Zubereitung (${raProposal.updatedSteps.length} Schritte)</div>
+              <div class="text-[11px] font-semibold text-amber-300">Ergänzte Zubereitung (${raProposal.updatedSteps.length} Schritte)</div>
               <ol class="space-y-1.5">
                 ${raProposal.updatedSteps.map((st, idx) => `
                   <li class="flex items-start gap-2 text-[11px] text-zinc-300 leading-snug">
-                    <span class="w-4 h-4 rounded-md bg-emerald-500/15 text-emerald-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                    <span class="w-4 h-4 rounded-md bg-amber-500/15 text-amber-300 text-[10px] font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
                     <span>${escapeHtmlAttr(st)}</span>
                   </li>
                 `).join('')}
@@ -9866,7 +9866,7 @@ function renderRecipeAiAssistantModal() {
 
           ${(selectedSuggestions.length > 0 || (Array.isArray(raProposal.updatedSteps) && raProposal.updatedSteps.length > 0)) ? `
             <button type="button" onclick="applyRecipeAiProposal()"
-              class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+              class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition">
               ✓ ${selectedSuggestions.length > 0 ? `${selectedSuggestions.length} ${selectedSuggestions.length === 1 ? 'Zutat' : 'Zutaten'} &amp; Zubereitung ins Rezept übernehmen` : 'Zubereitung ins Rezept übernehmen'}
             </button>
           ` : ''}
@@ -10124,7 +10124,7 @@ function renderRecipesTab() {
               <span>📋</span><span>Kopiervorlage (optional)</span>
             </label>
             <select id="rec-template-select" onchange="applyRecipeTemplate(this.value)"
-              class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500">
+              class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500">
               <option value="">— Leeres Rezept starten —</option>
               ${[...(state.recipes || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de')).map(r => `
                 <option value="${r.id}" ${editingRecipe._templateId === r.id ? 'selected' : ''}>${escapeHtmlAttr(r.name)} (${(r.items || []).length} Zutaten)</option>
@@ -10137,7 +10137,7 @@ function renderRecipesTab() {
           <label class="text-xs text-zinc-400">Rezeptname</label>
           <input id="rec-name-input" type="text" name="ff_recipe_title" autocomplete="off" data-lpignore="true" data-1p-ignore="true" value="${String(editingRecipe.name || '').replace(/"/g, '&quot;')}"
             oninput="editingRecipe.name = this.value; editingRecipe._autoNamed = false;"
-            class="w-full mt-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full mt-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
           ${nameSuggestions.length > 0 ? `
             <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
               <span class="text-[10px] text-zinc-500">💡 Vorschlag:</span>
@@ -10145,7 +10145,7 @@ function renderRecipesTab() {
                 <button type="button" onclick="applySuggestedRecipeName('${sug.replace(/'/g, "\\'").replace(/"/g, '&quot;')}')"
                   class="px-2 py-0.5 rounded-lg text-[11px] border transition ${
                     editingRecipe.name === sug
-                      ? 'bg-emerald-500/20 border-emerald-500/45 text-emerald-300 font-medium'
+                      ? 'bg-amber-500/20 border-amber-500/45 text-amber-300 font-medium'
                       : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
                   }">${sug}</button>
               `).join('')}
@@ -10170,7 +10170,7 @@ function renderRecipesTab() {
                   <button type="button" onclick="toggleEditingRecipeTag('${safe}')"
                     class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
                       isOn
-                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                     }">
                     ${isOn ? '✓ ' : '+ '}${escapeHtmlAttr(tag)}
@@ -10181,7 +10181,7 @@ function renderRecipesTab() {
             <div class="flex gap-1.5 pt-0.5">
               <input id="rec-custom-tag-input" type="text" placeholder="Eigenes Tag hinzufügen…"
                 onkeydown="if(event.key==='Enter'){event.preventDefault(); addCustomEditingRecipeTag();}"
-                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
+                class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
               <button type="button" onclick="addCustomEditingRecipeTag()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 font-medium shrink-0">
                 + Tag
               </button>
@@ -10192,7 +10192,7 @@ function renderRecipesTab() {
         <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
           <div>
             <div class="text-[10px] text-zinc-400">Kalorien</div>
-            <div class="text-sm font-bold text-emerald-400">${Math.round(tot.kcal)}</div>
+            <div class="text-sm font-bold text-amber-400">${Math.round(tot.kcal)}</div>
           </div>
           <div>
             <div class="text-[10px] text-zinc-400">Protein</div>
@@ -10231,13 +10231,13 @@ function renderRecipesTab() {
               const opts = Array.isArray(it.options) ? it.options : [];
               const isTarget = builderSlotTargetIdx === idx;
               return `
-              <div class="bg-zinc-900 border ${isTarget ? 'border-emerald-500/70 ring-1 ring-emerald-500/30' : 'border-emerald-500/30'} rounded-2xl p-3 space-y-2.5">
+              <div class="bg-zinc-900 border ${isTarget ? 'border-amber-500/70 ring-1 ring-amber-500/30' : 'border-amber-500/30'} rounded-2xl p-3 space-y-2.5">
                 <div class="flex items-center justify-between gap-2">
                   <div class="flex items-center gap-2 min-w-0 flex-1">
-                    <span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/35 text-[10px] font-semibold text-emerald-300 shrink-0">🎛️ Slot</span>
+                    <span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300 shrink-0">🎛️ Slot</span>
                     <input type="text" value="${escapeHtmlAttr(it.slotName || '')}" placeholder="Slot-Name (z. B. Hülsenfrucht)"
                       oninput="updateRecipeSlotName(${idx}, this.value)"
-                      class="min-w-0 flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 text-xs font-semibold text-white focus:outline-none" />
+                      class="min-w-0 flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 text-xs font-semibold text-white focus:outline-none" />
                   </div>
                   <button type="button" onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Slot entfernen">
                     ${uiIcon('trash')}
@@ -10254,7 +10254,7 @@ function renderRecipesTab() {
                     const isDef = opt.id === it.defaultOptionId || (!it.defaultOptionId && optIdx === 0);
                     const qOpt = String(opt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     return `
-                      <div class="bg-zinc-950/80 border ${isDef ? 'border-emerald-500/40' : 'border-zinc-800'} rounded-xl p-2.5 space-y-2">
+                      <div class="bg-zinc-950/80 border ${isDef ? 'border-amber-500/40' : 'border-zinc-800'} rounded-xl p-2.5 space-y-2">
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0 flex-1">
                             <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(opt.name)}</div>
@@ -10264,7 +10264,7 @@ function renderRecipesTab() {
                             <button type="button" onclick="setRecipeSlotDefaultOption(${idx}, '${qOpt}')"
                               class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${
                                 isDef
-                                  ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                                  ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                                   : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
                               }">
                               ${isDef ? '✓ Standard' : 'Als Standard'}
@@ -10277,7 +10277,7 @@ function renderRecipesTab() {
                         <div class="flex items-center gap-1.5">
                           <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, Math.max(1, ${g - step}))"
                             class="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300">−${step}</button>
-                          <div class="flex-1 flex items-center gap-1 bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-lg px-2.5 py-1">
+                          <div class="flex-1 flex items-center gap-1 bg-zinc-900 border border-zinc-700 focus-within:border-amber-500 rounded-lg px-2.5 py-1">
                             <input id="rec-slot-opt-grams-${idx}-${optIdx}" type="number" inputmode="decimal" value="${g}" min="1"
                               onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeSlotOptionGrams(${idx}, ${optIdx});}"
                               class="w-full bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
@@ -10286,7 +10286,7 @@ function renderRecipesTab() {
                           <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, ${g + step})"
                             class="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300">+${step}</button>
                           <button type="button" onclick="confirmRecipeSlotOptionGrams(${idx}, ${optIdx})" title="Menge übernehmen"
-                            class="px-2.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-bold shrink-0 transition">✓</button>
+                            class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold shrink-0 transition">✓</button>
                         </div>
                       </div>
                     `;
@@ -10296,8 +10296,8 @@ function renderRecipesTab() {
                   <button type="button" onclick="setBuilderSlotTarget(${isTarget ? 'null' : idx})"
                     class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
                       isTarget
-                        ? 'bg-emerald-500 text-zinc-950 border-emerald-400'
-                        : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-300'
+                        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+                        : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-300'
                     }">
                     ${isTarget ? '✓ Suche aktiv für diesen Slot' : '+ Option suchen'}
                   </button>
@@ -10323,7 +10323,7 @@ function renderRecipesTab() {
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   <button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
-                    class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-emerald-300 transition">
+                    class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-amber-300 transition">
                     🎛️ Slot
                   </button>
                   <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
@@ -10334,26 +10334,26 @@ function renderRecipesTab() {
               <div class="flex items-center gap-1.5">
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, ${minusVal})"
                   class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">−${String(step).replace('.', ',')}</button>
-                <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-zinc-700 focus-within:border-emerald-500 rounded-xl px-2 py-1.5">
+                <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-zinc-700 focus-within:border-amber-500 rounded-xl px-2 py-1.5">
                   <input id="rec-ing-grams-${idx}" type="number" step="any" inputmode="decimal" value="${it.grams}" min="0.1"
                     onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeItemGrams(${idx});}"
                     class="w-full bg-transparent text-sm font-semibold text-white text-center focus:outline-none" />
                   <select onchange="updateRecipeItemUnit(${idx}, this.value)" aria-label="Einheit"
-                    class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-emerald-500 shrink-0">
+                    class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-amber-500 shrink-0">
                     ${['g', 'ml', 'Stk'].map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
                   </select>
                 </div>
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, ${plusVal})"
                   class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">+${String(step).replace('.', ',')}</button>
                 <button type="button" onclick="confirmRecipeItemGrams(${idx})" title="Menge übernehmen" aria-label="Übernehmen"
-                  class="px-3 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
+                  class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
               </div>
               ${isDiscrete ? `
               <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5">
                 <span>Gewicht pro Stk (g, für Kalorien):</span>
                 <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
                   onchange="updateRecipeItemUnitSize(${idx}, this.value)"
-                  class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-emerald-500" />
+                  class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
               </div>` : ''}
             </div>
           `;
@@ -10365,7 +10365,7 @@ function renderRecipesTab() {
             <div class="text-xs font-semibold text-zinc-300">Zutat hinzufügen</div>
             <div class="flex items-center gap-1.5 flex-wrap">
               <button type="button" onclick="addEmptyRecipeSlot()"
-                class="px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition">
                 <span>🎛️</span><span>+ Varianten-Slot</span>
               </button>
               <button type="button" onclick="openVoiceRecipeModal(true)"
@@ -10379,7 +10379,7 @@ function renderRecipesTab() {
             </div>
           </div>
           ${builderSlotTargetIdx !== null && editingRecipe.items[builderSlotTargetIdx]?.type === 'slot' ? `
-            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 border border-emerald-500/40 text-xs text-emerald-200">
+            <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
               <span>🎯 Nächster Treffer wird als Option zu <strong>${escapeHtmlAttr(editingRecipe.items[builderSlotTargetIdx].slotName || 'Variante')}</strong> hinzugefügt</span>
               <button type="button" onclick="setBuilderSlotTarget(null)" class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white shrink-0">Beenden</button>
             </div>
@@ -10389,7 +10389,7 @@ function renderRecipesTab() {
             <input id="builder-search-input" type="search" name="ff_ingredient_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Zutat eintippen (z. B. rote Zwiebeln, Olivenöl, Tofu…)"
               oninput="renderFoodSuggestions('builder', this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); runBuilderSearch();}"
-              class="w-full min-w-0 pl-10 pr-3.5 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
+              class="w-full min-w-0 pl-10 pr-3.5 py-3 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition" />
           </div>
           <div id="builder-search-suggestions" class="flex flex-wrap gap-1.5"></div>
           <div id="builder-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
@@ -10398,7 +10398,7 @@ function renderRecipesTab() {
         <div id="rec-validation-error" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300 font-medium"></div>
 
         <div class="flex gap-2 pt-2">
-          <button onclick="saveEditedRecipe(false)" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
+          <button onclick="saveEditedRecipe(false)" class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">
             Speichern
           </button>
           <button onclick="saveEditedRecipe(true)" class="px-3.5 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs">
@@ -10444,7 +10444,7 @@ function renderRecipesTab() {
         <div class="flex items-center gap-1.5">
           ${getFoodTabConfig().showPlan ? `
             <button type="button" onclick="openMealPlanModal()" title="Ernährungsplan" aria-label="Ernährungsplan öffnen"
-              class="px-2.5 py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs flex items-center gap-1 transition">
+              class="px-2.5 py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs flex items-center gap-1 transition">
               ${uiIcon('calendar')}<span>Plan</span>
             </button>
           ` : ''}
@@ -10452,7 +10452,7 @@ function renderRecipesTab() {
             class="w-9 h-9 flex items-center justify-center rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 transition">
             ${uiIcon('mic')}
           </button>
-          <button type="button" onclick="startNewRecipe()" class="px-3 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
+          <button type="button" onclick="startNewRecipe()" class="px-3 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">
             + Rezept
           </button>
         </div>
@@ -10469,12 +10469,12 @@ function renderRecipesTab() {
               <button type="button" onclick="recipeFilterOpen = !recipeFilterOpen; render();"
                 class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1.5 ${
                   hasFilter || recipeFilterOpen
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                     : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                 }">
                 ${uiIcon('sliders', 'w-3.5 h-3.5')}
                 <span>Filter &amp; Sortierung</span>
-                ${hasFilter ? `<span class="text-[10px] text-emerald-200">(${selectedRecipeTagFilter !== 'all' ? '#' + escapeHtmlAttr(selectedRecipeTagFilter) : sortLabel})</span>` : ''}
+                ${hasFilter ? `<span class="text-[10px] text-amber-200">(${selectedRecipeTagFilter !== 'all' ? '#' + escapeHtmlAttr(selectedRecipeTagFilter) : sortLabel})</span>` : ''}
                 <span class="text-[10px]">${recipeFilterOpen ? '▴' : '▾'}</span>
               </button>
               <span class="text-[11px] text-zinc-500">${shownRecipes.length} von ${state.recipes.length}</span>
@@ -10485,7 +10485,7 @@ function renderRecipesTab() {
                   <button type="button" onclick="setRecipeTagFilter('all')"
                     class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
                       selectedRecipeTagFilter === 'all'
-                        ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                         : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                     }">Alle (${state.recipes.length})</button>
                   ${allUsedTags.map(tag => {
@@ -10495,7 +10495,7 @@ function renderRecipesTab() {
                       <button type="button" onclick="setRecipeTagFilter('${safe}')"
                         class="px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
                           active
-                            ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                             : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                         }">#${escapeHtmlAttr(tag)}</button>
                     `;
@@ -10539,8 +10539,8 @@ function renderRecipesTab() {
               <div class="min-w-0 flex-1">
                 <button type="button" onclick="openRecipeDetail('${rec.id}')" class="w-full text-left group">
                   <div class="flex items-center gap-1.5">
-                    <h3 class="text-sm font-semibold text-white group-hover:text-emerald-300 truncate transition">${escapeHtmlAttr(rec.name)}</h3>
-                    <span class="text-[11px] text-zinc-500 group-hover:text-emerald-400 shrink-0 transition">›</span>
+                    <h3 class="text-sm font-semibold text-white group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(rec.name)}</h3>
+                    <span class="text-[11px] text-zinc-500 group-hover:text-amber-400 shrink-0 transition">›</span>
                   </div>
                   <p class="text-xs text-zinc-400 mt-0.5">
                     ${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · ${(rec.items || []).length} Zutaten${typeof rcListChip === 'function' ? rcListChip(rec) : ''}
@@ -10549,7 +10549,7 @@ function renderRecipesTab() {
                 ${typeof recipeStockBadgeHtml === 'function' ? `<div class="mt-1.5">${recipeStockBadgeHtml(rec)}</div>` : ''}
                 <div class="flex items-center flex-wrap gap-2 mt-1.5">
                   ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
-                  <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium ${eatenCount > 0 ? 'text-emerald-300 border-emerald-500/30' : 'text-zinc-500'}">
+                  <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
                     ${eatenCount}× gegessen
                   </span>
                   ${photos.length > 0 ? `
@@ -10563,13 +10563,13 @@ function renderRecipesTab() {
               <div class="flex items-center gap-1.5 shrink-0">
                 ${typeof recipeFavBtn === 'function' ? recipeFavBtn(rec) : ''}
                 <button onclick="logRecipeToDay('${rec.id}', 1)" title="Heute loggen" aria-label="Heute loggen"
-                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-400 transition">
+                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 transition">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 5v14M5 12h14"/>
                   </svg>
                 </button>
                 <button onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
-                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-emerald-300 transition">
+                  class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-amber-300 transition">
                   <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -10597,7 +10597,7 @@ function renderRecipesTab() {
               <div class="flex flex-wrap items-center gap-1.5">
                 ${tags.map(tag => `
                   <button type="button" onclick="setRecipeTagFilter('${tag.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}')"
-                    class="px-2 py-0.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 border border-emerald-500/30 text-[10px] font-medium text-emerald-300 transition">
+                    class="px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-[10px] font-medium text-amber-300 transition">
                     #${escapeHtmlAttr(tag)}
                   </button>
                 `).join('')}
@@ -10705,13 +10705,13 @@ function renderSnackSearchResults(items, isLoadingMore = false) {
       ? (typeof invFmtGrams === 'function' ? invFmtGrams(it.currentGrams, unit) : `${Math.round(it.currentGrams)}${unit}`)
       : '';
     const cardCls = isStock
-      ? 'bg-emerald-950/40 hover:bg-emerald-900/50 border-emerald-500/45 hover:border-emerald-400/75'
+      ? 'bg-amber-950/40 hover:bg-amber-900/50 border-amber-500/45 hover:border-amber-400/75'
       : 'bg-zinc-900/90 hover:bg-zinc-800/90 border-zinc-700/80 hover:border-sky-500/50';
     const badgeHtml = isStock
-      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[9px] font-semibold shrink-0">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
+      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[9px] font-semibold shrink-0">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
       : `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-semibold shrink-0">${escapeHtmlAttr(it.source || 'Datenbank')}</span>`;
     const chipCls = isStock
-      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35'
+      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
       : 'bg-zinc-800 text-zinc-200 border-zinc-600';
 
     return `
@@ -10734,7 +10734,7 @@ function renderSnackSearchResults(items, isLoadingMore = false) {
   let html = '';
   if (stockList.length) {
     if (otherList.length) {
-      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-emerald-400/90 px-1 pt-0.5">Im Bestand (${stockList.length})</div>`;
+      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-amber-400/90 px-1 pt-0.5">Im Bestand (${stockList.length})</div>`;
     }
     html += stockList.map(entry => renderCard(entry, true)).join('');
   }
@@ -10816,7 +10816,7 @@ function openSnackSearchActionModal(idx) {
     ? (typeof invFmtGrams === 'function' ? invFmtGrams(food.currentGrams, unit) : `${Math.round(food.currentGrams)}${unit}`)
     : '';
   const badgeHtml = isStock
-    ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[10px] font-semibold">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
+    ? `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[10px] font-semibold">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
     : `<span class="inline-flex items-center px-2 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[10px] font-semibold">${escapeHtmlAttr(food.source || 'Datenbank')}</span>`;
   const unitOptions = isDiscreteDefault ? [unit, 'g'] : [unit, 'Stk'];
 
@@ -10836,14 +10836,14 @@ function openSnackSearchActionModal(idx) {
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <label for="ssa-grams" class="text-xs font-medium text-zinc-300">Menge zum Loggen</label>
-          <span id="ssa-macro-preview" class="text-[11px] text-emerald-300 font-medium"></span>
+          <span id="ssa-macro-preview" class="text-[11px] text-amber-300 font-medium"></span>
         </div>
         <div class="flex items-center gap-2">
           <input id="ssa-grams" type="number" min="0.1" step="any" inputmode="decimal" value="${defG}"
             oninput="updateSnackActionPreview()"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-amber-500" />
           <select id="ssa-unit" onchange="onSnackActionUnitChange()" aria-label="Einheit"
-            class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-semibold text-zinc-100 focus:outline-none focus:border-emerald-500">
+            class="px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs font-semibold text-zinc-100 focus:outline-none focus:border-amber-500">
             ${unitOptions.map(u => `<option value="${escapeHtmlAttr(u)}" ${u === unit ? 'selected' : ''}>${escapeHtmlAttr(u)}</option>`).join('')}
           </select>
         </div>
@@ -10855,20 +10855,20 @@ function openSnackSearchActionModal(idx) {
             <label for="ssa-unit-size">Gewicht pro Stk (g, für Kalorien):</label>
             <input id="ssa-unit-size" type="number" min="1" step="any" inputmode="decimal" value="${unitSize > 0 ? unitSize : ''}" placeholder="z. B. 150"
               oninput="updateSnackActionPreview()"
-              class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-emerald-500" />
+              class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
           </div>
         </div>
       </div>
 
       <div class="space-y-2">
         <button type="button" onclick="confirmSnackActionLog('today')"
-          class="w-full py-2.5 px-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition flex items-center justify-center gap-1.5">
+          class="w-full py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition flex items-center justify-center gap-1.5">
           <span>✓ Für heute loggen (${formatDisplayDate(todayStr)})</span>
         </button>
 
         <div class="rounded-2xl bg-zinc-900/80 border border-border p-2.5 flex items-center gap-2">
           <input id="ssa-date" type="date" value="${otherDefaultDate}"
-            class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+            class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
           <button type="button" onclick="confirmSnackActionLog('date')"
             class="shrink-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 font-semibold text-xs transition">
             📅 Für Tag loggen
@@ -10876,22 +10876,22 @@ function openSnackSearchActionModal(idx) {
         </div>
 
         ${invOn ? `
-          <div class="rounded-2xl bg-emerald-950/25 border border-emerald-500/30 p-3 space-y-2">
-            <div class="text-xs font-semibold text-emerald-300">📦 ${isStock ? 'Bestand aufstocken' : 'In den Bestand aufnehmen'}</div>
+          <div class="rounded-2xl bg-amber-950/25 border border-amber-500/30 p-3 space-y-2">
+            <div class="text-xs font-semibold text-amber-300">📦 ${isStock ? 'Bestand aufstocken' : 'In den Bestand aufnehmen'}</div>
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label for="ssa-stock-grams" class="block text-[10px] text-zinc-400 mb-1">Menge (${unit})</label>
                 <input id="ssa-stock-grams" type="number" min="1" step="1" inputmode="numeric" value="${defG}"
-                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
               </div>
               <div>
                 <label for="ssa-stock-price" class="block text-[10px] text-zinc-400 mb-1">Preis € (optional)</label>
                 <input id="ssa-stock-price" type="number" min="0" step="0.01" inputmode="decimal" placeholder="z. B. 4,99"
-                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
               </div>
             </div>
             <button type="button" onclick="confirmSnackActionStock()"
-              class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 font-semibold text-xs transition">
+              class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-xs transition">
               📦 In den Bestand buchen
             </button>
           </div>
@@ -11143,7 +11143,7 @@ function renderSnacksSection() {
           <input id="snack-search-input" type="search" name="ff_snack_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="search" placeholder="Lebensmittel oder Snack suchen…"
             oninput="renderFoodSuggestions('snack', this.value)"
             onkeydown="if(event.key==='Enter'){event.preventDefault(); runSnackSearch();}"
-            class="w-full min-w-0 pl-10 pr-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500 transition" />
+            class="w-full min-w-0 pl-10 pr-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition" />
         </div>
         <div id="snack-search-suggestions" class="flex flex-wrap gap-1.5"></div>
         <div id="snack-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
@@ -11484,7 +11484,7 @@ function stopMealPlanVoiceStreamOnly() {
 function resetMealPlanMicButtonUi() {
   const btn = document.getElementById('mealPlanMicBtn');
   if (!btn) return;
-  btn.className = 'px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0';
+  btn.className = 'px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0';
   btn.innerHTML = `${VQL_MIC_SVG}<span>Wünsche einsprechen</span>`;
 }
 
@@ -11548,7 +11548,7 @@ async function startMealPlanAudioFallback() {
     const statusEl = document.getElementById('mealPlanAiStatus');
     if (statusEl) {
       statusEl.textContent = '✓ Sprachaufnahme gespeichert – tippe jetzt auf „KI-Tag“ oder „KI-Woche (7T)“.';
-      statusEl.className = 'text-[11px] text-emerald-400';
+      statusEl.className = 'text-[11px] text-amber-400';
     }
   };
   mpMediaRecorder.start();
@@ -11572,7 +11572,7 @@ async function toggleMealPlanVoiceRecording() {
       if (inp) inp.value = captured;
       if (statusEl) {
         statusEl.textContent = '✓ Wunsch übernommen – tippe jetzt auf „KI-Tag“ oder „KI-Woche (7T)“.';
-        statusEl.className = 'text-[11px] text-emerald-400';
+        statusEl.className = 'text-[11px] text-amber-400';
       }
     }
     return;
@@ -11639,7 +11639,7 @@ async function toggleMealPlanVoiceRecording() {
         resetMealPlanMicButtonUi();
         if (statusEl && mpPrefDraft) {
           statusEl.textContent = '✓ Wunsch übernommen – tippe jetzt auf „KI-Tag“ oder „KI-Woche (7T)“.';
-          statusEl.className = 'text-[11px] text-emerald-400';
+          statusEl.className = 'text-[11px] text-amber-400';
         }
       };
 
@@ -11765,7 +11765,7 @@ function renderRecipeReferenceLinksHtml(name, searchQuery = '') {
         🖼️ Fotos ansehen
       </a>
       <a href="${chefkochUrl}" target="_blank" rel="noopener noreferrer"
-        class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-emerald-300 transition inline-flex items-center gap-1">
+        class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-amber-300 transition inline-flex items-center gap-1">
         🍳 Chefkoch
       </a>
       <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"
@@ -12060,12 +12060,12 @@ function openMealPlanModal(dateOverride = null) {
             <button type="button" onclick="openMealPlanModal('${d.dateStr}')"
               class="py-1.5 px-1 rounded-xl border text-center transition ${
                 isAct
-                  ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
                   : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
               }">
               <div class="text-[10px] font-semibold">${d.label}</div>
               <div class="text-[9px] opacity-75">${d.shortDate}</div>
-              <div class="text-[9px] mt-0.5 font-bold ${dTot.kcal > 0 ? 'text-emerald-400' : 'text-zinc-600'}">${dTot.kcal > 0 ? Math.round(dTot.kcal) : '·'}</div>
+              <div class="text-[9px] mt-0.5 font-bold ${dTot.kcal > 0 ? 'text-amber-400' : 'text-zinc-600'}">${dTot.kcal > 0 ? Math.round(dTot.kcal) : '·'}</div>
             </button>
           `;
         }).join('')}
@@ -12077,12 +12077,12 @@ function openMealPlanModal(dateOverride = null) {
           <div class="text-xs font-semibold text-white">
             ${Math.round(tot.kcal)} <span class="text-zinc-400 font-normal">/ ${targetKcal} kcal</span>
           </div>
-          <div class="text-[11px] ${diffKcal >= 0 ? 'text-emerald-400' : 'text-amber-300'} font-medium">
+          <div class="text-[11px] ${diffKcal >= 0 ? 'text-amber-400' : 'text-amber-300'} font-medium">
             ${diffKcal >= 0 ? `Noch ${diffKcal} kcal frei` : `${Math.abs(diffKcal)} kcal über Ziel`}
           </div>
         </div>
         <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
-          <div class="h-full bg-gradient-to-r from-emerald-500 to-teal-400 rounded-full transition-all" style="width:${kcalPct}%"></div>
+          <div class="h-full bg-gradient-to-r from-amber-500 to-orange-400 rounded-full transition-all" style="width:${kcalPct}%"></div>
         </div>
         <div class="grid grid-cols-3 gap-1.5 text-center text-[11px]">
           <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="text-sky-400 font-semibold">${Math.round(tot.p)}g</span> <span class="text-zinc-500">/ ${state.proteinGoal}g P</span></div>
@@ -12096,13 +12096,13 @@ function openMealPlanModal(dateOverride = null) {
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-white">KI-Wochen- & Tagesplaner</span>
           <button id="mealPlanMicBtn" type="button" onclick="toggleMealPlanVoiceRecording()"
-            class="px-3 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0">
+            class="px-3 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition shrink-0">
             ${VQL_MIC_SVG}<span>Wünsche einsprechen</span>
           </button>
         </div>
         <textarea id="mealPlanPrefInput" rows="2" oninput="mpPrefDraft = this.value"
           placeholder="Sprich oder tippe deine Wünsche für die Woche (z. B. Mo–Fr high protein, 2× Pasta, 1× Lachs, abends leicht…)"
-          class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500">${escapeHtmlAttr(mpPrefDraft)}</textarea>
+          class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500">${escapeHtmlAttr(mpPrefDraft)}</textarea>
         <div class="grid grid-cols-2 gap-2">
           <button id="mealPlanAiWeekBtn" type="button" onclick="generateAiWeekPlan('${activeDate}')"
             class="py-2.5 px-2.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-400 hover:to-indigo-400 text-white font-semibold text-xs transition">
@@ -12114,7 +12114,7 @@ function openMealPlanModal(dateOverride = null) {
           </button>
         </div>
         <button type="button" onclick="generateSmartDayPlan('${activeDate}')"
-          class="w-full py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
+          class="w-full py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">
           ⚡ Tag aus meinen bestehenden Rezepten füllen
         </button>
         <div class="flex items-center justify-between gap-2 pt-0.5">
@@ -12124,10 +12124,10 @@ function openMealPlanModal(dateOverride = null) {
       </div>
 
       ${mpLastSavedRecipe ? `
-        <div class="rounded-2xl bg-emerald-500/15 border border-emerald-500/40 px-3 py-2.5 flex items-center justify-between gap-2">
-          <span class="text-xs text-emerald-200 truncate">✓ <strong>${escapeHtmlAttr(mpLastSavedRecipe.name)}</strong> gespeichert</span>
+        <div class="rounded-2xl bg-amber-500/15 border border-amber-500/40 px-3 py-2.5 flex items-center justify-between gap-2">
+          <span class="text-xs text-amber-200 truncate">✓ <strong>${escapeHtmlAttr(mpLastSavedRecipe.name)}</strong> gespeichert</span>
           <button type="button" onclick="jumpToRecipeFromMealPlan('${mpLastSavedRecipe.id}')"
-            class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
+            class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
             📖 Zum Rezept →
           </button>
         </div>
@@ -12157,8 +12157,8 @@ function openMealPlanModal(dateOverride = null) {
                 <button type="button" onclick="logMealPlanItemToDay('${activeDate}', '${m.id}')" title="In Tagesbilanz loggen"
                   class="px-2.5 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
                     m.logged
-                      ? 'bg-emerald-500/25 border-emerald-500/50 text-emerald-300'
-                      : 'bg-emerald-500/15 hover:bg-emerald-500/25 border-emerald-500/35 text-emerald-400'
+                      ? 'bg-amber-500/25 border-amber-500/50 text-amber-300'
+                      : 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/35 text-amber-400'
                   }">
                   ${m.logged ? '✓ Geloggt' : '+ Loggen'}
                 </button>
@@ -12196,7 +12196,7 @@ function openMealPlanModal(dateOverride = null) {
           <div class="flex flex-wrap gap-1.5">
             ${(state.recipes || []).map(r => `
               <button type="button" onclick="addRecipeToMealPlan('${activeDate}', '${r.id}')"
-                class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-emerald-500/15 border border-border hover:border-emerald-500/40 text-[11px] text-zinc-200 transition">
+                class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-amber-500/15 border border-border hover:border-amber-500/40 text-[11px] text-zinc-200 transition">
                 + ${escapeHtmlAttr(r.name)}
               </button>
             `).join('')}
@@ -12211,7 +12211,7 @@ function openMealPlanModal(dateOverride = null) {
       ` : ''}
 
       <button type="button" onclick="buildShoppingListFromPlan(7)"
-        class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         🛒 Einkaufsliste aus Wochenplan (7T) erstellen
       </button>
     </div>
@@ -12493,8 +12493,8 @@ function renderShoppingSuggestions(rawVal) {
     const qtyLabel = unit === 'Stk.' ? `${amount} Stk.` : `${amount}g`;
     return `
       <button type="button" onclick="pickShoppingSuggestion('${safe}', ${amount}, '${unit}')"
-        class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/45 text-xs text-zinc-200 hover:text-emerald-300 transition">
-        + <strong class="text-emerald-400">${qtyLabel}</strong> ${escapeHtmlAttr(label)}
+        class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-amber-500/20 border border-border hover:border-amber-500/45 text-xs text-zinc-200 hover:text-amber-300 transition">
+        + <strong class="text-amber-400">${qtyLabel}</strong> ${escapeHtmlAttr(label)}
       </button>
     `;
   }).join('');
@@ -12728,17 +12728,17 @@ function renderDashboardShoppingCard() {
     const icon = getShoppingItemIcon(it.name, `w-6 h-6 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
     return `
       <div class="flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
-        done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-emerald-500/35'
+        done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-amber-500/35'
       }">
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" aria-label="${done ? 'Wieder öffnen' : 'Abhaken'}"
           class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center transition ${
-            done ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-emerald-400'
+            done ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-amber-400'
           }">${uiIcon('check', 'w-3.5 h-3.5')}</button>
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" class="min-w-0 flex-1 flex items-center gap-2 text-left py-0.5">
           ${icon}
           <span class="text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
         </button>
-        ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-emerald-400'} shrink-0">${qtyStr}</span>` : ''}
+        ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-amber-400'} shrink-0">${qtyStr}</span>` : ''}
         <button type="button" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
           class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition">${uiIcon('x', 'w-3.5 h-3.5')}</button>
       </div>`;
@@ -12752,16 +12752,16 @@ function renderDashboardShoppingCard() {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold inline-flex items-center gap-1.5">
-            ${uiIcon('cart', 'w-4 h-4 text-emerald-400 shrink-0')}<span>Einkaufswagen</span>
+            ${uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0')}<span>Einkaufswagen</span>
           </span>
           <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium text-zinc-300">${openItems.length} offen${doneItems.length ? ` · ${doneItems.length} erledigt` : ''}</span>
         </div>
-        <button type="button" onclick="openShoppingListModal()" class="text-xs font-semibold text-emerald-400 hover:text-emerald-300 shrink-0 transition">Alle öffnen ›</button>
+        <button type="button" onclick="openShoppingListModal()" class="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0 transition">Alle öffnen ›</button>
       </div>
       <form onsubmit="dashAddShoppingItem(event)" class="flex gap-2">
         <input id="dash-shop-input" type="text" placeholder="Artikel hinzufügen (z. B. 500g Haferflocken) …"
           class="flex-1 min-w-0 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white placeholder:text-zinc-500" />
-        <button type="submit" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm shrink-0 transition">+</button>
+        <button type="submit" class="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-sm shrink-0 transition">+</button>
       </form>
       ${list.length ? `
         <div class="space-y-1.5">
@@ -12772,7 +12772,7 @@ function renderDashboardShoppingCard() {
               <button type="button" onclick="toggleShoppingHideDone()" aria-pressed="${hideDone ? 'true' : 'false'}"
                 class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
                   hideDone
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                     : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
                 }">
                 ${uiIcon(hideDone ? 'eye' : 'eyeOff', 'w-3.5 h-3.5')}
@@ -12898,14 +12898,14 @@ function openShoppingListModal() {
     <header class="shrink-0 bg-bg/95 backdrop-blur-md border-b border-border px-4 py-3">
       <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('cart', 'w-4 h-4 text-emerald-400')}<span>Einkaufsliste</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('cart', 'w-4 h-4 text-amber-400')}<span>Einkaufsliste</span></h3>
           <p class="text-[11px] text-zinc-400">${openItems.length} offen · ${doneItems.length} erledigt</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="toggleShoppingGroupByDepartment()" title="Nach Supermarkt-Abteilungen gruppieren"
             class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border inline-flex items-center gap-1.5 transition ${
               shoppingGroupByDepartment
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-400'
             }">
             ${uiIcon('layers', 'w-3.5 h-3.5')}<span>Abteilungen</span>
@@ -12913,7 +12913,7 @@ function openShoppingListModal() {
           <button type="button" onclick="toggleShoppingImportDrawer()"
             class="px-2.5 py-1.5 rounded-xl text-xs font-semibold border transition ${
               shoppingImportDrawerOpen
-                ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-200'
             }">
             ${shoppingImportDrawerOpen ? '▲ Füllen' : '+ Plan / Rezepte'}
@@ -12930,11 +12930,11 @@ function openShoppingListModal() {
     <div class="flex-1 overflow-y-auto px-4 py-3">
       <div class="max-w-3xl mx-auto space-y-2">
         ${shoppingImportDrawerOpen ? `
-          <div class="rounded-2xl bg-card border border-emerald-500/30 p-3.5 space-y-2.5 mb-3">
+          <div class="rounded-2xl bg-card border border-amber-500/30 p-3.5 space-y-2.5 mb-3">
             <div class="flex items-center justify-between gap-2">
               <span class="text-xs font-semibold text-white">Automatisch füllen</span>
               <button type="button" onclick="buildShoppingListFromPlan(7)"
-                class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
                 ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan (7T)</span>
               </button>
             </div>
@@ -12946,19 +12946,19 @@ function openShoppingListModal() {
                     const cnt = Number(shoppingRecipeCounts[r.id]) || 0;
                     return `
                       <div class="inline-flex items-center rounded-xl border text-xs overflow-hidden ${
-                        cnt > 0 ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200' : 'bg-zinc-900 border-border text-zinc-300'
+                        cnt > 0 ? 'bg-amber-500/15 border-amber-500/50 text-amber-200' : 'bg-zinc-900 border-border text-zinc-300'
                       }">
                         <button type="button" onclick="stepShoppingRecipeCount('${r.id}', 1)" class="px-2.5 py-1.5 hover:bg-white/5 transition">
                           ${cnt > 0 ? `<strong>${cnt}×</strong> ` : '+ '}${escapeHtmlAttr(r.name)}
                         </button>
-                        ${cnt > 0 ? `<button type="button" onclick="stepShoppingRecipeCount('${r.id}', -1)" class="px-2 py-1.5 border-l border-emerald-500/30 hover:bg-white/10 text-emerald-300">−</button>` : ''}
+                        ${cnt > 0 ? `<button type="button" onclick="stepShoppingRecipeCount('${r.id}', -1)" class="px-2 py-1.5 border-l border-amber-500/30 hover:bg-white/10 text-amber-300">−</button>` : ''}
                       </div>
                     `;
                   }).join('')}
                 </div>
                 ${selectedRecipeTotal > 0 ? `
                   <button type="button" onclick="addSelectedRecipesToShoppingList()"
-                    class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+                    class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
                     ✓ Zutaten aus ${selectedRecipeTotal} Rezept-Portion(en) übernehmen
                   </button>
                 ` : ''}
@@ -12973,7 +12973,7 @@ function openShoppingListModal() {
               const qtyStr = formatShoppingQty(it);
               const icon = getShoppingItemIcon(it.name, 'w-9 h-9 text-zinc-300');
               return `
-                <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-emerald-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
+                <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-amber-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
                   <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
                     class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
                   <button type="button" onclick="toggleShoppingItem('${it.id}')"
@@ -12982,7 +12982,7 @@ function openShoppingListModal() {
                     <span class="text-xs font-semibold text-white leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
                   </button>
                   <button type="button" onclick="openEditShoppingItemQtyPrompt('${it.id}')" title="Menge / Einheit anpassen"
-                    class="w-full mt-1 py-1 px-1.5 rounded-xl bg-zinc-900/90 hover:bg-emerald-500/20 border border-border hover:border-emerald-500/45 text-[11px] font-semibold text-emerald-400 truncate transition">
+                    class="w-full mt-1 py-1 px-1.5 rounded-xl bg-zinc-900/90 hover:bg-amber-500/20 border border-border hover:border-amber-500/45 text-[11px] font-semibold text-amber-400 truncate transition">
                     ${qtyStr || 'Menge'}
                   </button>
                 </div>
@@ -13021,7 +13021,7 @@ function openShoppingListModal() {
                 <button type="button" onclick="toggleShoppingHideDone()" aria-pressed="${hideDone ? 'true' : 'false'}"
                   class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-medium border transition ${
                     hideDone
-                      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-300'
                       : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
                   }">
                   ${uiIcon(hideDone ? 'eye' : 'eyeOff', 'w-3.5 h-3.5')}
@@ -13035,7 +13035,7 @@ function openShoppingListModal() {
                     const icon = getShoppingItemIcon(it.name, 'w-8 h-8 text-zinc-500');
                     return `
                       <div class="relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition select-none">
-                        <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-emerald-500/20 border border-emerald-500/45 text-emerald-300 flex items-center justify-center">${uiIcon('check', 'w-3 h-3')}</span>
+                        <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-amber-500/20 border border-amber-500/45 text-amber-300 flex items-center justify-center">${uiIcon('check', 'w-3 h-3')}</span>
                         <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
                           class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-600 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
                         <button type="button" onclick="toggleShoppingItem('${it.id}')"
@@ -13060,7 +13060,7 @@ function openShoppingListModal() {
             <p class="text-xs text-zinc-400">Füge unten einen Artikel hinzu oder fülle sie direkt aus deinem Wochenplan bzw. deinen Rezepten.</p>
             <div class="flex justify-center gap-2 pt-1">
               <button type="button" onclick="buildShoppingListFromPlan(7)"
-                class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+                class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
                 ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Aus Wochenplan</span>
               </button>
               <button type="button" onclick="toggleShoppingImportDrawer()"
@@ -13086,8 +13086,8 @@ function openShoppingListModal() {
                 const icon = getShoppingItemIcon(rc.name, 'w-8 h-8 text-zinc-400');
                 return `
                   <button type="button" onclick="readdRecentShoppingItem('${safeName}', ${amt}, '${unit}')"
-                    class="relative aspect-square rounded-2xl bg-zinc-900/90 hover:bg-emerald-500/15 border border-border hover:border-emerald-500/45 p-2.5 flex flex-col items-center justify-between text-center transition">
-                    <span class="absolute top-1.5 right-2 text-emerald-400 font-bold text-xs">+</span>
+                    class="relative aspect-square rounded-2xl bg-zinc-900/90 hover:bg-amber-500/15 border border-border hover:border-amber-500/45 p-2.5 flex flex-col items-center justify-between text-center transition">
+                    <span class="absolute top-1.5 right-2 text-amber-400 font-bold text-xs">+</span>
                     <div class="flex-1 flex flex-col items-center justify-center gap-1.5 pt-1 min-h-0 w-full">
                       ${icon}
                       <span class="text-xs font-medium text-zinc-200 leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(rc.name)}</span>
@@ -13109,8 +13109,8 @@ function openShoppingListModal() {
         <form onsubmit="addManualShoppingItem(event)" class="flex gap-2 min-w-0">
           <input id="shopping-manual-input" type="search" name="ff_shopping_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" placeholder="Artikel eingeben (z. B. Avocado, Milch, Skyr, 500g Reis…)"
             oninput="renderShoppingSuggestions(this.value)"
-            class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500" />
-          <button type="submit" class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm shrink-0 transition">
+            class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+          <button type="submit" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-sm shrink-0 transition">
             +
           </button>
         </form>
@@ -13155,11 +13155,11 @@ function openShoppingListModal() {
 
             <div class="grid grid-cols-2 gap-1.5 bg-zinc-950 p-1 rounded-2xl border border-border">
               <button type="button" onclick="setShoppingQtyDraftUnit('g')"
-                class="py-1.5 rounded-xl text-xs font-semibold transition ${!isStk ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
+                class="py-1.5 rounded-xl text-xs font-semibold transition ${!isStk ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
                 Gramm (g)
               </button>
               <button type="button" onclick="setShoppingQtyDraftUnit('Stk.')"
-                class="py-1.5 rounded-xl text-xs font-semibold transition ${isStk ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
+                class="py-1.5 rounded-xl text-xs font-semibold transition ${isStk ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
                 Stück (Stk.)
               </button>
             </div>
@@ -13169,7 +13169,7 @@ function openShoppingListModal() {
                 <button type="button" onclick="setShoppingQtyDraftAmount(${p})"
                   class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition ${
                     d.amount === p
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                       : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
                   }">
                   ${isStk ? `${p} Stk.` : `${p}g`}
@@ -13180,7 +13180,7 @@ function openShoppingListModal() {
             <div class="flex items-center gap-2">
               <button type="button" onclick="stepShoppingQtyDraft(-1)"
                 class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">−${step}</button>
-              <div class="flex-1 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 focus-within:border-emerald-500 rounded-2xl px-3.5 py-2.5">
+              <div class="flex-1 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 focus-within:border-amber-500 rounded-2xl px-3.5 py-2.5">
                 <input id="shop-prompt-amount" type="number" inputmode="decimal" min="1" value="${d.amount}"
                   oninput="if(shoppingQtyDraft){shoppingQtyDraft.amount=Math.max(1,Math.round(Number(this.value)||1));}"
                   class="w-full bg-transparent text-lg font-bold text-white text-center focus:outline-none" />
@@ -13196,7 +13196,7 @@ function openShoppingListModal() {
                 Abbrechen
               </button>
               <button type="submit"
-                class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+                class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
                 ✓ ${d.editId ? 'Speichern' : 'Hinzufügen'} (${qtyPreview})
               </button>
             </div>
@@ -13250,7 +13250,7 @@ function openFoodTabSettingsModal() {
       <button type="button" onclick="toggleFoodPlanButton()"
         class="w-full flex items-center justify-between gap-3 p-3.5 rounded-2xl border transition ${
           cfg.showPlan
-            ? 'bg-emerald-500/15 border-emerald-500/45 text-white'
+            ? 'bg-amber-500/15 border-amber-500/45 text-white'
             : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
         }">
         <div class="text-left min-w-0">
@@ -13258,7 +13258,7 @@ function openFoodTabSettingsModal() {
           <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben Einkauf</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${
-          cfg.showPlan ? 'bg-emerald-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
+          cfg.showPlan ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
         }">${cfg.showPlan ? 'An' : 'Aus'}</span>
       </button>
 
@@ -13269,7 +13269,7 @@ function openFoodTabSettingsModal() {
       ${typeof matMirrorRenderCard === 'function' ? matMirrorRenderCard() : ''}
 
       <button type="button" onclick="closeModal(); openMealPlanModal();"
-        class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-emerald-300 font-semibold text-xs transition">
+        class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">
         📅 Ernährungsplan jetzt direkt öffnen
       </button>
 
@@ -13324,7 +13324,7 @@ function renderQuickRelogBar() {
         </div>
         ${yesterdayCount > 0 ? `
           <button type="button" onclick="copyAllFoodFromDate('${yesterdayStr}')"
-            class="shrink-0 px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold transition">
+            class="shrink-0 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-semibold transition">
             + Gestern (${yesterdayCount})
           </button>
         ` : ''}
@@ -13355,7 +13355,7 @@ function renderQuickRelogBar() {
             return `
               <button type="button" onclick="copyFoodEntryToDate('${dateStr}', '${entry.id}')"
                 class="shrink-0 px-2.5 py-1.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-left transition flex items-center gap-1.5">
-                <span class="text-emerald-400 font-bold text-xs">+</span>
+                <span class="text-amber-400 font-bold text-xs">+</span>
                 <span class="text-xs text-zinc-200 max-w-[140px] truncate">${safeName}</span>
                 <span class="text-[10px] text-zinc-500">${m.kcal} kcal</span>
               </button>
@@ -13442,10 +13442,10 @@ function renderFoodHistoryAndReporting() {
 
     return `
       <g onclick="selectFoodHistoryDate('${d.dateStr}')" class="cursor-pointer">
-        <rect x="${x.toFixed(1)}" y="0" width="${barW.toFixed(1)}" height="${chartH}" fill="${isSel ? 'rgba(16,185,129,0.14)' : 'transparent'}" rx="2" />
+        <rect x="${x.toFixed(1)}" y="0" width="${barW.toFixed(1)}" height="${chartH}" fill="${isSel ? 'rgba(245,158,11,0.14)' : 'transparent'}" rx="2" />
         ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#f59e0b" rx="1" />` : ''}
         ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#38bdf8" />` : ''}
-        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#10b981" rx="1" />` : ''}
+        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#f59e0b" rx="1" />` : ''}
       </g>
     `;
   }).join('');
@@ -13462,7 +13462,7 @@ function renderFoodHistoryAndReporting() {
         <div class="flex gap-1 bg-zinc-900 p-1 rounded-xl border border-border">
           ${[7, 14, 30, 90].map(r => `
             <button type="button" onclick="setFoodReportRange(${r})"
-              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${foodReportDays === r ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+              class="px-2 py-1 rounded-lg text-[11px] font-semibold transition ${foodReportDays === r ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
               ${r}T
             </button>
           `).join('')}
@@ -13475,7 +13475,7 @@ function renderFoodHistoryAndReporting() {
           <div class="text-sm font-bold text-white">${avgKcal}</div>
         </div>
         <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
-          <div class="text-[10px] text-emerald-400">Ø Protein</div>
+          <div class="text-[10px] text-amber-400">Ø Protein</div>
           <div class="text-sm font-bold text-white">${avgP}g</div>
         </div>
         <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
@@ -13495,7 +13495,7 @@ function renderFoodHistoryAndReporting() {
         <div class="flex items-center justify-between text-[10px] text-zinc-500">
           <span>${days[0]?.label || ''}</span>
           <div class="flex items-center gap-3">
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-emerald-500 inline-block"></span>Protein</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-500 inline-block"></span>Protein</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400 inline-block"></span>Carbs</span>
             <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-amber-400 inline-block"></span>Fett</span>
           </div>
@@ -13504,13 +13504,13 @@ function renderFoodHistoryAndReporting() {
       </div>
 
       ${drillDay ? `
-        <div class="bg-zinc-900 border border-emerald-500/40 rounded-2xl p-3 space-y-2">
+        <div class="bg-zinc-900 border border-amber-500/40 rounded-2xl p-3 space-y-2">
           <div class="flex items-center justify-between">
-            <span class="text-xs font-semibold text-emerald-300">Tages-Drilldown: ${drillDay.label} (${drillDay.kcal} kcal)</span>
+            <span class="text-xs font-semibold text-amber-300">Tages-Drilldown: ${drillDay.label} (${drillDay.kcal} kcal)</span>
             <div class="flex items-center gap-2">
               ${drillDay.entries.length > 0 && drillDay.dateStr !== baseDate ? `
                 <button type="button" onclick="copyAllFoodFromDate('${drillDay.dateStr}')"
-                  class="px-2 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
+                  class="px-2 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
                   Tag kopieren
                 </button>
               ` : ''}
@@ -13529,7 +13529,7 @@ function renderFoodHistoryAndReporting() {
                       <span class="text-zinc-400">${m.kcal} kcal · P ${m.p}g</span>
                       ${drillDay.dateStr !== baseDate ? `
                         <button type="button" onclick="copyFoodEntryToDate('${drillDay.dateStr}', '${e.id}')"
-                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-emerald-500/20 text-emerald-400 text-[11px]">+</button>
+                          class="px-1.5 py-0.5 rounded bg-zinc-800 hover:bg-amber-500/20 text-amber-400 text-[11px]">+</button>
                       ` : ''}
                     </div>
                   </div>
@@ -13547,7 +13547,7 @@ function renderFoodHistoryAndReporting() {
             const safeName = tf.name.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
             return `
               <div class="flex items-center justify-between text-xs bg-zinc-900/60 border border-border/60 rounded-xl px-2.5 py-1">
-                <span class="text-zinc-200 truncate pr-2"><span class="text-emerald-400 font-semibold mr-1.5">#${idx + 1}</span>${safeName}</span>
+                <span class="text-zinc-200 truncate pr-2"><span class="text-amber-400 font-semibold mr-1.5">#${idx + 1}</span>${safeName}</span>
                 <span class="text-zinc-400 shrink-0 text-[11px]">${tf.count}× · Ø ${Math.round(tf.totalKcal / tf.count)} kcal</span>
               </div>
             `;
@@ -13641,8 +13641,8 @@ function renderSearchTab() {
         <input id="global-food-query" type="text" placeholder="Lebensmittel eingeben (z. B. Zwiebeln, Haferflocken, Quark)..."
           oninput="renderFoodSuggestions('global', this.value)"
           onkeydown="if(event.key==='Enter') runGlobalFoodSearch()"
-          class="flex-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
-        <button onclick="runGlobalFoodSearch()" class="px-4 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">
+          class="flex-1 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
+        <button onclick="runGlobalFoodSearch()" class="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">
           Suchen
         </button>
       </div>
@@ -13804,7 +13804,7 @@ function renderHabitsTab() {
             const nonSport = states.filter(x => x.it.kind !== 'sport');
             const nonSportGood = nonSport.filter(x => x.st === 'good').length;
             if (badCount === 0 && nonSport.length > 0 && nonSportGood === nonSport.length) {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
             } else if (badCount > goodCount || (badCount > 0 && goodCount === 0)) {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
             } else if (goodCount > 0 || badCount > 0) {
@@ -13814,7 +13814,7 @@ function renderHabitsTab() {
             }
             const dotsHtml = states.map(x => {
               const dotCls = x.st === 'good'
-                ? 'bg-emerald-400'
+                ? 'bg-amber-400'
                 : (x.st === 'bad' ? 'bg-rose-400' : 'bg-zinc-600');
               const tipLabel = x.it.getLabel(x.st);
               return `<span
@@ -13842,7 +13842,7 @@ function renderHabitsTab() {
             const val = getCustomHabitValue(log, customHabit, d.dateStr);
             if (customHabit.type === 'avoid') {
               if (val === 'clean') {
-                tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+                tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
                 statusIcon = '✕';
               } else if (val === 'consumed') {
                 tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13850,7 +13850,7 @@ function renderHabitsTab() {
               }
             } else {
               if (val === true) {
-                tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+                tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
                 statusIcon = '✓';
               } else if (val === false) {
                 tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13862,14 +13862,14 @@ function renderHabitsTab() {
             // Nur lesend: grün = Einheit geloggt, rot = nicht erfasst (kein manuelles Umschalten)
             const done = hasLoggedWorkoutOn(d.dateStr);
             tileStyle = done
-              ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300'
+              ? 'bg-amber-500/20 border-amber-500/55 text-amber-300'
               : 'bg-rose-500/25 border-rose-500/60 text-rose-300';
             statusIcon = done ? '✓' : '✕';
             readOnlyTile = true;
           } else if (metricKey === 'routine') {
             const st = getCombinedRoutineStatus(log, d.dateStr);
             if (st === 'yes') {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
               statusIcon = '✓';
             } else if (st === 'no') {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13882,7 +13882,7 @@ function renderHabitsTab() {
           } else if (metricKey === 'creatine' || metricKey === 'skincare' || metricKey === 'sertraline' || metricKey === 'shower') {
             const val = getRoutineValue(log, metricKey, d.dateStr);
             if (val === true) {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
               statusIcon = '✓';
             } else if (val === false) {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13892,7 +13892,7 @@ function renderHabitsTab() {
           } else if (metricKey === 'nicotine') {
             const st = getCombinedNicotineStatus(log);
             if (st === 'clean') {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
               statusIcon = '✕';
             } else if (st === 'consumed') {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13902,7 +13902,7 @@ function renderHabitsTab() {
           } else if (metricKey === 'alcohol') {
             const st = getAlcoholHabitValue(log, d.dateStr);
             if (st === 'clean') {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
               statusIcon = '✕';
             } else if (st === 'consumed') {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13912,7 +13912,7 @@ function renderHabitsTab() {
           } else {
             const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits[metricKey]) : null;
             if (st === 'clean') {
-              tileStyle = 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300 hover:bg-emerald-500/30';
+              tileStyle = 'bg-amber-500/20 border-amber-500/55 text-amber-300 hover:bg-amber-500/30';
               statusIcon = '✕';
             } else if (st === 'consumed') {
               tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
@@ -13943,19 +13943,19 @@ function renderHabitsTab() {
   const renderLegend = () => {
     if (selectedHeatmapMetric === 'routine' || (activeCustomHabit && activeCustomHabit.type !== 'avoid')) {
       return `
-        <span class="flex items-center gap-1 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Ja</span>
+        <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Ja</span>
         <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Nein</span>
         <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Nicht erfasst</span>
       `;
     }
     if (selectedHeatmapMetric === 'sport') {
       return `
-        <span class="flex items-center gap-1 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Absolviert</span>
+        <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Absolviert</span>
         <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Nicht erfasst</span>
       `;
     }
     return `
-      <span class="flex items-center gap-1 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-500"></span> Clean</span>
+      <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-500"></span> Clean</span>
       <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Konsumiert</span>
       <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Nicht erfasst</span>
     `;
@@ -13969,10 +13969,10 @@ function renderHabitsTab() {
     let badgeIcon = '?';
 
     if (val === true) {
-      cardStyle = 'bg-emerald-500/15 border-emerald-500/45 text-white';
+      cardStyle = 'bg-amber-500/15 border-amber-500/45 text-white';
       subText = streak > 0 ? `Ja · ${streak}d Streak` : 'Ja';
-      subStyle = 'text-emerald-400';
-      badgeStyle = 'bg-emerald-500 text-zinc-950 border-emerald-400';
+      subStyle = 'text-amber-400';
+      badgeStyle = 'bg-amber-500 text-zinc-950 border-amber-400';
       badgeIcon = '✓';
     } else if (val === false) {
       cardStyle = 'bg-rose-500/15 border-rose-500/45 text-white';
@@ -14006,7 +14006,7 @@ function renderHabitsTab() {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
         <div class="text-[11px] text-zinc-400">🍷 Alkohol</div>
-        <div class="text-base font-bold text-emerald-400 mt-0.5">${calcCleanStreak('alcohol')}d clean</div>
+        <div class="text-base font-bold text-amber-400 mt-0.5">${calcCleanStreak('alcohol')}d clean</div>
       </div>
     `);
   }
@@ -14014,7 +14014,7 @@ function renderHabitsTab() {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
         <div class="text-[11px] text-zinc-400">💨 Nikotin (Gesamt)</div>
-        <div class="text-base font-bold text-emerald-400 mt-0.5">${calcCleanStreak('nicotine')}d clean</div>
+        <div class="text-base font-bold text-amber-400 mt-0.5">${calcCleanStreak('nicotine')}d clean</div>
         <div class="text-[10px] text-zinc-500 mt-0.5">Zigaretten: ${calcCleanStreak('cigarettes')}d · Vape: ${calcCleanStreak('vape')}d</div>
       </div>
     `);
@@ -14023,7 +14023,7 @@ function renderHabitsTab() {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
         <div class="text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}</div>
-        <div class="text-base font-bold text-emerald-400 mt-0.5">${getCustomHabitStreak(h.id)}d clean</div>
+        <div class="text-base font-bold text-amber-400 mt-0.5">${getCustomHabitStreak(h.id)}d clean</div>
       </div>
     `);
   });
@@ -14046,12 +14046,12 @@ function renderHabitsTab() {
             ${selectedHeatmapMetric ? `
               <div class="text-right text-[11px] text-zinc-400">
                 ${selectedHeatmapMetric === 'all'
-                  ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> perfekt · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> teilw./offen · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons./nein`
+                  ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> perfekt · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> teilw./offen · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons./nein`
                   : selectedHeatmapMetric === 'sport'
-                    ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv`
+                    ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv`
                     : isPositiveMetric
-                      ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
-                      : `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
+                      ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
+                      : `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
                 }
               </div>
             ` : ''}
@@ -14095,7 +14095,7 @@ function renderHabitsTab() {
                     const st = it.getState(log, d.dateStr);
                     const isToday = d.dateStr === todayIso;
                     const cls = st === 'good'
-                      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                       : (st === 'bad'
                         ? 'bg-rose-500/20 border-rose-500/50 text-rose-300'
                         : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-200');
@@ -14118,7 +14118,7 @@ function renderHabitsTab() {
               <button onclick="setHeatmapMetric('${t.id}')"
                 class="py-2 px-2.5 rounded-xl text-xs font-medium border transition truncate ${
                   selectedHeatmapMetric === t.id
-                    ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                     : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                 }">
                 ${escapeHtmlAttr(t.label)}
@@ -14129,7 +14129,7 @@ function renderHabitsTab() {
           <div class="border border-dashed border-zinc-700 rounded-2xl p-5 text-center space-y-2.5">
             <p class="text-xs text-zinc-400">Aktuell sind keine Habit-Karten aktiviert.</p>
             <button onclick="openHabitCustomizerModal()"
-              class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+              class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
               ⚙️ Habits auswählen oder erstellen
             </button>
           </div>
@@ -14140,13 +14140,13 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between text-xs gap-2">
               <span class="font-semibold text-zinc-200">📊 Alle Habits (Woche)</span>
               <span class="text-[11px] text-zinc-400">
-                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} perfekt · Tippen für Details
+                <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} perfekt · Tippen für Details
               </span>
             </div>
             ${renderHeatmapGrid('all', false)}
             <div class="flex flex-wrap items-center justify-between gap-2 pt-1 text-[10px] text-zinc-400 border-t border-zinc-900">
               <div class="flex flex-wrap items-center gap-2.5">
-                <span class="flex items-center gap-1 text-emerald-300"><span class="w-2 h-2 rounded-full bg-emerald-400"></span> Erledigt / Clean</span>
+                <span class="flex items-center gap-1 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span> Erledigt / Clean</span>
                 <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-400"></span> Nein / Konsumiert</span>
                 <span class="flex items-center gap-1 text-zinc-400"><span class="w-2 h-2 rounded-full bg-zinc-600"></span> Offen</span>
               </div>
@@ -14159,7 +14159,7 @@ function renderHabitsTab() {
                   <button type="button" onclick="setHeatmapMetric('${escapeHtmlAttr(it.tabId)}')"
                     class="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-border flex items-center justify-between gap-1.5 text-left transition">
                     <span class="text-[11px] text-zinc-200 truncate">${escapeHtmlAttr(it.icon)} ${escapeHtmlAttr(it.name)}</span>
-                    <span class="text-[10px] font-semibold text-emerald-400 shrink-0">${goodWeek}/${activeDayCount}</span>
+                    <span class="text-[10px] font-semibold text-amber-400 shrink-0">${goodWeek}/${activeDayCount}</span>
                   </button>
                 `;
               }).join('')}
@@ -14172,7 +14172,7 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-zinc-200">🍷 Alkohol</span>
               <span class="text-[11px] text-zinc-400">
-                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean ·
+                <span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean ·
                 <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. ·
                 <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen
               </span>
@@ -14186,7 +14186,7 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">💨 Nikotin (Woche)</span>
               <span class="text-[11px] text-zinc-400">
-                Gesamt: <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean ·
+                Gesamt: <span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean ·
                 <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons.
               </span>
             </div>
@@ -14195,7 +14195,7 @@ function renderHabitsTab() {
               <div class="flex items-center justify-between text-xs">
                 <span class="font-medium text-zinc-200">🚬 Zigaretten</span>
                 <span class="text-[11px] text-zinc-400">
-                  <span class="text-emerald-400 font-semibold">${cigCounts.clean}</span> clean ·
+                  <span class="text-amber-400 font-semibold">${cigCounts.clean}</span> clean ·
                   <span class="text-rose-400 font-semibold">${cigCounts.consumed}</span> kons. ·
                   <span class="text-amber-300 font-semibold">${cigCounts.open}</span> offen
                 </span>
@@ -14207,7 +14207,7 @@ function renderHabitsTab() {
               <div class="flex items-center justify-between text-xs">
                 <span class="font-medium text-zinc-200">💨 Vape</span>
                 <span class="text-[11px] text-zinc-400">
-                  <span class="text-emerald-400 font-semibold">${vapeCounts.clean}</span> clean ·
+                  <span class="text-amber-400 font-semibold">${vapeCounts.clean}</span> clean ·
                   <span class="text-rose-400 font-semibold">${vapeCounts.consumed}</span> kons. ·
                   <span class="text-amber-300 font-semibold">${vapeCounts.open}</span> offen
                 </span>
@@ -14222,7 +14222,7 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-zinc-200">⚡ Sport</span>
               <span class="text-[11px] text-zinc-400">
-                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv
+                <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv
               </span>
             </div>
             ${renderHeatmapGrid('sport', false)}
@@ -14234,7 +14234,7 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between">
               <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">✨ Routine & Supplements (Woche)</span>
               <span class="text-[11px] text-zinc-400">
-                Komplett: <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount}
+                Komplett: <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount}
               </span>
             </div>
 
@@ -14246,7 +14246,7 @@ function renderHabitsTab() {
                   <div class="flex items-center justify-between text-xs">
                     <span class="font-medium text-zinc-200">${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}</span>
                     <span class="text-[11px] text-zinc-400">
-                      <span class="text-emerald-400 font-semibold">${rCounts.clean}</span> ja ·
+                      <span class="text-amber-400 font-semibold">${rCounts.clean}</span> ja ·
                       <span class="text-rose-400 font-semibold">${rCounts.consumed}</span> nein ·
                       <span class="text-amber-300 font-semibold">${rCounts.open}</span> offen · ${rStreak}d Streak
                     </span>
@@ -14264,8 +14264,8 @@ function renderHabitsTab() {
               <span class="font-semibold text-zinc-200 truncate">${escapeHtmlAttr(activeCustomHabit.icon)} ${escapeHtmlAttr(activeCustomHabit.name)}</span>
               <span class="text-[11px] text-zinc-400 shrink-0">
                 ${activeCustomHabit.type === 'avoid'
-                  ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · ${getCustomHabitStreak(activeCustomHabit.id)}d clean`
-                  : `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · ${getCustomHabitStreak(activeCustomHabit.id)}d Streak`
+                  ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · ${getCustomHabitStreak(activeCustomHabit.id)}d clean`
+                  : `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · ${getCustomHabitStreak(activeCustomHabit.id)}d Streak`
                 }
               </span>
             </div>
@@ -14300,10 +14300,10 @@ function renderHabitsTab() {
         </div>
         <div class="space-y-2.5">
           ${insights.map(ins => {
-            const toneClass = ins.badgeTone === 'emerald'
-              ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-              : (ins.badgeTone === 'amber'
-                ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+            const toneClass = ins.badgeTone === 'amber'
+              ? 'bg-amber-500/15 text-amber-300 border-amber-500/30'
+              : (ins.badgeTone === 'orange'
+                ? 'bg-orange-500/15 text-orange-300 border-orange-500/30'
                 : (ins.badgeTone === 'rose'
                   ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
                   : 'bg-zinc-800 text-zinc-400 border-zinc-700'));
@@ -14667,12 +14667,12 @@ function renderBuilderSearchResults(items, isLoadingMore = false) {
     const defG = it.defaultGrams || suggestDefaultGrams(it.name);
     return `
       <button type="button" onclick="addCachedFoodToRecipe(${idx})"
-        class="w-full text-left flex items-center justify-between bg-zinc-900/90 hover:bg-zinc-800/90 border border-border hover:border-emerald-500/40 rounded-xl px-3 py-2.5 text-xs gap-2 transition">
+        class="w-full text-left flex items-center justify-between bg-zinc-900/90 hover:bg-zinc-800/90 border border-border hover:border-amber-500/40 rounded-xl px-3 py-2.5 text-xs gap-2 transition">
         <div class="min-w-0 flex-1">
           <div class="font-medium text-zinc-200 truncate">${escapeHtmlAttr(it.name)}</div>
           <div class="text-[10px] text-zinc-400">${it.kcal100} kcal/100g · P ${it.p100}g · ${escapeHtmlAttr(it.source || '')}</div>
         </div>
-        <span class="px-3 py-1.5 rounded-xl bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 shrink-0 font-semibold">
+        <span class="px-3 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/35 shrink-0 font-semibold">
           + ${defG}g
         </span>
       </button>
@@ -14845,9 +14845,9 @@ async function runGlobalFoodSearch() {
     <div class="flex items-center justify-between bg-zinc-900 border border-border rounded-2xl p-3 text-xs gap-2">
       <div class="min-w-0 flex-1">
         <div class="font-medium text-white truncate">${escapeHtmlAttr(it.name)}</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5">${it.kcal100} kcal/100g · P ${it.p100}g · C ${it.c100}g · F ${it.f100}g · <span class="text-emerald-400">${escapeHtmlAttr(it.source)}</span></div>
+        <div class="text-[11px] text-zinc-400 mt-0.5">${it.kcal100} kcal/100g · P ${it.p100}g · C ${it.c100}g · F ${it.f100}g · <span class="text-amber-400">${escapeHtmlAttr(it.source)}</span></div>
       </div>
-      <button onclick="logCachedFoodToday(${idx})" class="px-3 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/35 shrink-0 font-semibold">
+      <button onclick="logCachedFoodToday(${idx})" class="px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/35 shrink-0 font-semibold">
         + ${defG}g
       </button>
     </div>
@@ -15107,8 +15107,8 @@ function showFitdaysImportResult(res, fileName, fromDrive) {
     const dateTxt = new Date(latest.date + 'T12:00:00').toLocaleDateString(loc, { day: 'numeric', month: 'short', year: 'numeric' });
     const fat = latest.bodyFat != null ? ` · ${fmt(latest.bodyFat)} % Körperfett` : '';
     latestHtml = `
-      <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/25 px-3.5 py-2.5">
-        <div class="text-[10px] uppercase tracking-wider text-emerald-300/80 font-semibold">Neueste Messung</div>
+      <div class="rounded-2xl bg-amber-500/10 border border-amber-500/25 px-3.5 py-2.5">
+        <div class="text-[10px] uppercase tracking-wider text-amber-300/80 font-semibold">Neueste Messung</div>
         <div class="text-sm text-white mt-0.5"><span class="font-semibold">${fmt(latest.weight)} kg</span>${fat}</div>
         <div class="text-[11px] text-zinc-400">${dateTxt}</div>
       </div>`;
@@ -15120,19 +15120,19 @@ function showFitdaysImportResult(res, fileName, fromDrive) {
   overlay.innerHTML = `
     <div class="w-full sm:max-w-sm bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-4 shadow-2xl">
       <div class="flex flex-col items-center text-center gap-2">
-        <div class="w-14 h-14 rounded-full bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-2xl text-emerald-300">✓</div>
+        <div class="w-14 h-14 rounded-full bg-amber-500/15 border border-amber-500/40 flex items-center justify-center text-2xl text-amber-300">✓</div>
         <div>
           <h3 class="text-base font-semibold text-white">Import abgeschlossen</h3>
           <p class="text-[11px] text-zinc-400 mt-0.5 break-all">${fromDrive ? '☁ Google Drive' : '📂 Datei'} · ${esc(fileName || 'FitDays')}</p>
         </div>
       </div>
       <div class="grid grid-cols-3 gap-2">
-        ${stat(res.addedCount, 'Neu', 'text-emerald-300')}
+        ${stat(res.addedCount, 'Neu', 'text-amber-300')}
         ${stat(res.updatedCount, 'Aktualisiert', 'text-sky-300')}
         ${stat(res.total, 'Tage gesamt', 'text-white')}
       </div>
       ${latestHtml}
-      <button type="button" onclick="closeFitdaysResult()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-sm font-semibold transition">Fertig</button>
+      <button type="button" onclick="closeFitdaysResult()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-sm font-semibold transition">Fertig</button>
     </div>`;
   document.body.appendChild(overlay);
   if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
@@ -15316,17 +15316,17 @@ function openFitdaysDriveModal() {
         <label class="block space-y-1">
           <span class="text-[11px] text-zinc-400">OAuth-Client-ID (Google Cloud Console, Web-Anwendung)</span>
           <input id="fitdaysDriveClientInput" type="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_CLIENT_KEY))}" placeholder="123456-abc.apps.googleusercontent.com"
-            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50" />
         </label>
         <label class="block space-y-1">
           <span class="text-[11px] text-zinc-400">Drive-Ordner (Link oder Ordner-ID)</span>
           <input id="fitdaysDriveFolderInput" type="text" autocomplete="off" spellcheck="false" value="${esc(fitdaysDriveGetLocal(FITDAYS_DRIVE_FOLDER_KEY))}" placeholder="https://drive.google.com/drive/folders/…"
-            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-emerald-500/50" />
+            class="w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:ring-2 focus:ring-amber-500/50" />
         </label>
         <p class="text-[10px] text-zinc-500 leading-snug">Beides wird nur lokal auf diesem Gerät gespeichert (nicht im Backup, nicht im Cloud-Sync). Zugriff ist nur lesend (drive.readonly).</p>
         <div class="flex gap-2">
           <button type="submit" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">Speichern</button>
-          <button type="button" onclick="saveFitdaysDriveSettings(); importFitdaysFromDrive()" class="flex-1 py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-300 border border-emerald-500/30 text-xs font-medium">Neueste Datei importieren</button>
+          <button type="button" onclick="saveFitdaysDriveSettings(); importFitdaysFromDrive()" class="flex-1 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/30 text-xs font-medium">Neueste Datei importieren</button>
         </div>
         <div id="fitdaysDriveStatus" class="text-[11px] text-zinc-400"></div>
       </form>
@@ -15377,7 +15377,7 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
   overlay.setAttribute('aria-labelledby', 'confirmDialogTitle');
   overlay.innerHTML = `
     <div class="w-full max-w-sm bg-card border border-border rounded-3xl p-5 shadow-2xl space-y-4 text-center">
-      <div class="mx-auto w-12 h-12 rounded-full flex items-center justify-center text-xl ${danger ? 'bg-rose-500/15 border border-rose-500/30' : 'bg-emerald-500/15 border border-emerald-500/30'}" data-cd-icon></div>
+      <div class="mx-auto w-12 h-12 rounded-full flex items-center justify-center text-xl ${danger ? 'bg-rose-500/15 border border-rose-500/30' : 'bg-amber-500/15 border border-amber-500/30'}" data-cd-icon></div>
       <div class="space-y-1.5">
         <h3 id="confirmDialogTitle" class="text-base font-semibold text-white" data-cd-title></h3>
         <p class="text-xs text-zinc-400 leading-relaxed" data-cd-message></p>
@@ -15385,11 +15385,11 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
       </div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" data-cd-cancel class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition"></button>
-        <button type="button" data-cd-ok class="py-2.5 rounded-2xl text-xs font-bold transition ${danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-emerald-500 hover:bg-emerald-400 text-zinc-950'}"></button>
+        <button type="button" data-cd-ok class="py-2.5 rounded-2xl text-xs font-bold transition ${danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'}"></button>
       </div>
     </div>`;
   const q = sel => overlay.querySelector(sel);
-  if (icon === '⚠️' || !icon) icon = uiIcon(danger ? 'alert' : 'info', `w-6 h-6 ${danger ? 'text-rose-400' : 'text-emerald-400'}`);
+  if (icon === '⚠️' || !icon) icon = uiIcon(danger ? 'alert' : 'info', `w-6 h-6 ${danger ? 'text-rose-400' : 'text-amber-400'}`);
   if (String(icon).startsWith('<svg')) q('[data-cd-icon]').innerHTML = icon; else q('[data-cd-icon]').textContent = icon;
   q('[data-cd-title]').textContent = title || '';
   q('[data-cd-message]').textContent = message;
@@ -15423,7 +15423,7 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
 function showAlertDialog(message) {
   let text = String(message === undefined || message === null ? '' : message).trim();
   const kinds = [
-    { re: /^(✅|✔️?|🎉)\s*/u, icon: 'check', title: 'Erledigt', cls: 'text-emerald-400' },
+    { re: /^(✅|✔️?|🎉)\s*/u, icon: 'check', title: 'Erledigt', cls: 'text-amber-400' },
     { re: /^(❌|⛔|🚫)\s*/u, icon: 'x', title: 'Fehlgeschlagen', cls: 'text-rose-400' },
     { re: /^(📡)\s*/u, icon: 'wifioff', title: 'Offline', cls: 'text-amber-400' },
     { re: /^(⚠️?)\s*/u, icon: 'alert', title: 'Hinweis', cls: 'text-amber-400' }
@@ -15586,7 +15586,7 @@ function openQuickLogModal(tabOverride = null) {
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-zinc-300">Gestern (${formatDisplayDate(yStr)})</span>
           <button type="button" onclick="copyAllYesterdayEntries()"
-            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold transition">
+            class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition">
             Alle (${yEntries.length}) übernehmen
           </button>
         </div>
@@ -15600,7 +15600,7 @@ function openQuickLogModal(tabOverride = null) {
                   <div class="text-[11px] text-zinc-400">${Math.round(e.kcal || 0)} kcal · P ${e.p || 0}g</div>
                 </div>
                 <button type="button" onclick="logQuickSnapshotEntry('${k}')"
-                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs transition">
+                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition">
                   + Loggen
                 </button>
               </div>
@@ -15626,7 +15626,7 @@ function openQuickLogModal(tabOverride = null) {
                   <div class="text-[11px] text-zinc-400">${m.kcal} kcal · P ${m.p}g</div>
                 </div>
                 <button type="button" onclick="logQuickSnapshotEntry('${k}')"
-                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-emerald-500 hover:text-zinc-950 border border-border text-emerald-300 font-semibold text-xs transition">
+                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-amber-500 hover:text-zinc-950 border border-border text-amber-300 font-semibold text-xs transition">
                   + Loggen
                 </button>
               </div>
@@ -15675,7 +15675,7 @@ function openQuickLogModal(tabOverride = null) {
                 <button type="button" onclick="logRecipeToDay('${rec.id}', 0.5)" title="Halbe Portion loggen"
                   class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 font-semibold text-[11px] transition">½×</button>
                 <button type="button" onclick="logRecipeToDay('${rec.id}', 1)"
-                  class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold transition">Loggen</button>
+                  class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold transition">Loggen</button>
               </div>
             </div>
           `;
@@ -15685,14 +15685,14 @@ function openQuickLogModal(tabOverride = null) {
   } else {
     bodyHtml = `
       <form onsubmit="event.preventDefault(); submitQuickManualEntry();" class="space-y-2.5">
-        <input id="ql-name" type="text" autocomplete="off" data-lpignore="true" placeholder="Bezeichnung (z. B. Skyr mit Beeren)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <input id="ql-name" type="text" autocomplete="off" data-lpignore="true" placeholder="Bezeichnung (z. B. Skyr mit Beeren)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         <div class="grid grid-cols-4 gap-2">
           <input id="ql-kcal" type="number" inputmode="numeric" placeholder="kcal" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
           <input id="ql-p" type="number" inputmode="decimal" step="0.1" placeholder="P (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
           <input id="ql-c" type="number" inputmode="decimal" step="0.1" placeholder="C (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
           <input id="ql-f" type="number" inputmode="decimal" step="0.1" placeholder="F (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
         </div>
-        <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           ✓ Eintrag speichern
         </button>
       </form>
@@ -15729,7 +15729,7 @@ function openQuickLogModal(tabOverride = null) {
           <button type="button" onclick="openQuickLogModal('${t.id}')"
             class="py-1.5 rounded-lg text-[11px] font-semibold transition ${
               quickLogActiveTab === t.id
-                ? 'bg-emerald-500 text-zinc-950'
+                ? 'bg-amber-500 text-zinc-950'
                 : 'text-zinc-400 hover:text-white'
             }">${escapeHtmlAttr(t.label)}</button>
         `).join('')}
@@ -15770,31 +15770,31 @@ function openWeightModal() {
       <div>
         <label class="text-[11px] text-zinc-400">Datum der Messung</label>
         <input id="w-date" type="date" value="${state.selectedDate}" required
-          class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+          class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         <div>
           <label class="text-[11px] text-zinc-400">Gewicht (kg)</label>
           <input id="w-val" type="number" step="0.1" value="${prefill.weight || 74.0}" required
-            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </div>
         <div>
           <label class="text-[11px] text-zinc-400">Körperfett (%)</label>
           <input id="w-bf" type="number" step="0.1" value="${existingToday?.bodyFat || ''}" placeholder="${last.bodyFat || '15.9'}"
-            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </div>
         <div>
           <label class="text-[11px] text-zinc-400">Muskelmasse (kg)</label>
           <input id="w-mu" type="number" step="0.1" value="${existingToday?.muscle || ''}" placeholder="${last.muscle || '59.4'}"
-            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </div>
         <div>
           <label class="text-[11px] text-zinc-400">Biologisches Alter (Jahre)</label>
           <input id="w-age" type="number" step="1" min="10" max="110" value="${existingToday?.bioAge || ''}" placeholder="${last.bioAge || '34'}"
-            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+            class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
         </div>
       </div>
-      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         Speichern (Enter)
       </button>
     </form>
@@ -15881,7 +15881,7 @@ function handleBulkWeightPaste(event) {
       if (cleaned !== '' && !isNaN(Number(cleaned))) {
         input.value = cleaned;
         targetRow.classList.remove('bg-zinc-900/70', 'border-border');
-        targetRow.classList.add('bg-emerald-500/10', 'border-emerald-500/30');
+        targetRow.classList.add('bg-amber-500/10', 'border-amber-500/30');
       }
     });
   });
@@ -15898,7 +15898,7 @@ function openBulkWeightModal() {
         <div>
           <h3 class="text-base font-semibold text-white">30-Tage-Schnellpflege (FitDays)</h3>
           <p class="text-[11px] text-zinc-400">Excel-Bereich kopieren & in beliebige Startzelle einfügen (Strg+V)</p>
-          <label class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-medium cursor-pointer transition">
+          <label class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium cursor-pointer transition">
         <span>📂 FitDays-Exportdatei direkt importieren (.csv / .xls)</span>
         <input type="file" accept=".csv,.xls,.xlsx" onchange="importFitdaysCsv(event)" class="hidden" />
       </label>
@@ -15920,7 +15920,7 @@ function openBulkWeightModal() {
           const hasVal = ex.weight !== undefined && ex.weight !== null;
           return `
             <div data-bulk-date="${d.dateStr}" class="bulk-weight-row grid grid-cols-12 gap-1.5 items-center rounded-xl px-2 py-1.5 border ${
-              hasVal ? 'bg-emerald-500/10 border-emerald-500/30' : 'bg-zinc-900/70 border-border'
+              hasVal ? 'bg-amber-500/10 border-amber-500/30' : 'bg-zinc-900/70 border-border'
             }">
               <div class="col-span-3 text-xs">
                 <div class="font-medium text-zinc-200">${d.dayNum}.${d.monthNum}.</div>
@@ -15928,19 +15928,19 @@ function openBulkWeightModal() {
               </div>
               <div class="col-span-3">
                 <input type="number" step="0.1" data-field="weight" value="${hasVal ? ex.weight : ''}" placeholder="74.0"
-                  class="w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-white focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-white focus:outline-none focus:border-amber-500" />
               </div>
               <div class="col-span-2">
                 <input type="number" step="0.1" data-field="bodyFat" value="${ex.bodyFat ?? ''}" placeholder="—"
-                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-amber-500" />
               </div>
               <div class="col-span-2">
                 <input type="number" step="0.1" data-field="muscle" value="${ex.muscle ?? ''}" placeholder="—"
-                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-amber-500" />
               </div>
               <div class="col-span-2">
                 <input type="number" step="1" min="10" max="110" data-field="bioAge" value="${ex.bioAge ?? ''}" placeholder="—"
-                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-emerald-500" />
+                  class="w-full px-1.5 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-right text-zinc-200 focus:outline-none focus:border-amber-500" />
               </div>
             </div>
           `;
@@ -15948,7 +15948,7 @@ function openBulkWeightModal() {
       </div>
 
       <div class="flex gap-2 pt-1">
-        <button type="submit" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        <button type="submit" class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           Alle 30 Tage speichern (Enter)
         </button>
         <button type="button" onclick="closeModal()" class="px-3.5 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs">
@@ -16010,8 +16010,8 @@ function setGoalModalSex(sex) {
   const mBtn = document.getElementById('p-sex-male');
   const fBtn = document.getElementById('p-sex-female');
   if (mBtn && fBtn) {
-    mBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'male' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
-    fBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'female' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    mBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'male' ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    fBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'female' ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   }
   updateGoalModalPreview();
 }
@@ -16025,7 +16025,7 @@ function setGoalModalActivity(factor) {
     const b = document.getElementById('p-act-btn-' + idx);
     if (!b) return;
     const active = Math.abs(p.factor - clean) < 0.03;
-    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
+    b.className = `py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}`;
   });
   updateGoalModalPreview();
 }
@@ -16061,7 +16061,7 @@ function updateGoalModalPreview() {
   if (el) {
     el.innerHTML = `
       <span class="text-zinc-400">Grundumsatz <strong class="text-white">${v.bmr}</strong> · Basis <strong class="text-sky-400">${v.baseTdee}</strong></span>
-      <span class="font-bold text-emerald-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>
+      <span class="font-bold text-amber-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>
     `;
   }
   if (macroEl) {
@@ -16108,11 +16108,11 @@ function openGoalModal() {
         <div class="text-xs font-semibold text-white">Körperprofil</div>
         <div class="grid grid-cols-2 gap-1.5">
           <button id="p-sex-male" type="button" onclick="setGoalModalSex('male')"
-            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'male' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
+            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'male' ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
             Männlich
           </button>
           <button id="p-sex-female" type="button" onclick="setGoalModalSex('female')"
-            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'female' ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
+            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'female' ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
             Weiblich
           </button>
         </div>
@@ -16122,19 +16122,19 @@ function openGoalModal() {
             <label for="p-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
             <input id="p-height" type="number" inputmode="numeric" min="120" max="230" value="${prof.heightCm}"
               oninput="updateGoalModalPreview()"
-              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-500" />
           </div>
           <div>
             <label for="p-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
             <input id="p-age" type="number" inputmode="numeric" min="14" max="100" value="${prof.age}"
               oninput="updateGoalModalPreview()"
-              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-500" />
           </div>
           <div>
             <label for="p-activity" class="text-[10px] text-zinc-400">Alltagsfaktor</label>
             <input id="p-activity" type="number" inputmode="decimal" step="0.05" min="1.1" max="2.2" value="${prof.activityFactor}"
               oninput="goalModalActivityDraft = Number(this.value) || 1.35; updateGoalModalPreview()"
-              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500" />
+              class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-500" />
           </div>
         </div>
 
@@ -16143,7 +16143,7 @@ function openGoalModal() {
             const active = Math.abs(p.factor - prof.activityFactor) < 0.03;
             return `
               <button id="p-act-btn-${idx}" type="button" onclick="setGoalModalActivity(${p.factor})"
-                class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-emerald-500/15 border-emerald-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
+                class="py-1.5 px-2 rounded-xl border text-left transition ${active ? 'bg-amber-500/15 border-amber-500/45 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">
                 <div class="text-[11px] font-semibold">${p.label} (${String(p.factor).replace('.', ',')})</div>
                 <div class="text-[9px] text-zinc-500">${p.desc}</div>
               </button>
@@ -16157,7 +16157,7 @@ function openGoalModal() {
         <div class="flex items-center justify-between gap-2">
           <label for="g-offset" class="text-xs font-semibold text-white">Ziel-Offset (kcal)</label>
           <input id="g-offset" type="number" step="50" value="${curOffset}" oninput="updateGoalModalPreview()"
-            class="w-24 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs font-bold text-white text-center focus:outline-none focus:border-emerald-500" />
+            class="w-24 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs font-bold text-white text-center focus:outline-none focus:border-amber-500" />
         </div>
         <div class="grid grid-cols-4 gap-1.5">
           ${[
@@ -16174,7 +16174,7 @@ function openGoalModal() {
         </div>
         <div id="goal-live-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
           <span class="text-zinc-400">Grundumsatz <strong class="text-white">${initT.bmr}</strong> · Basis <strong class="text-sky-400">${initT.baseTdee}</strong></span>
-          <span class="font-bold text-emerald-400">Ziel ${Math.max(1200, initT.baseTdee + curOffset).toLocaleString('de-DE')} kcal</span>
+          <span class="font-bold text-amber-400">Ziel ${Math.max(1200, initT.baseTdee + curOffset).toLocaleString('de-DE')} kcal</span>
         </div>
       </div>
 
@@ -16207,7 +16207,7 @@ function openGoalModal() {
         <div id="goal-macro-kcal" class="text-[10px] text-zinc-500 text-right">Makro-Summe: ${initMacroKcal.toLocaleString('de-DE')} kcal</div>
       </div>
 
-      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         ✓ Profil &amp; Ziele speichern
       </button>
     </form>
@@ -16252,7 +16252,7 @@ function setProfileSex(sex) {
   profileSexDraft = sex === 'female' ? 'female' : 'male';
   ['male', 'female'].forEach(s => {
     const b = document.getElementById('pf-sex-' + s);
-    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
   updateProfilePreview();
 }
@@ -16289,7 +16289,7 @@ function setProfileGoal(g) {
   profileGoalDraft = ['lose', 'maintain', 'gain'].includes(g) ? g : 'maintain';
   ['lose', 'maintain', 'gain'].forEach(k => {
     const b = document.getElementById('pf-goal-' + k);
-    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
   updateProfilePreview();
 }
@@ -16305,7 +16305,7 @@ function updateProfilePreview() {
   const tdee = Math.round(bmr * act);
   const offset = offsetForGoalDraft();
   const target = Math.max(1200, tdee + offset);
-  let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-emerald-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
+  let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-amber-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
   if (offset !== 0) {
     html += `<br>Tagesziel mit Ziel „${PROFILE_GOAL_LABELS[profileGoalDraft]}“ (${offset > 0 ? '+' : ''}${offset} kcal): <strong class="text-sky-300">${target.toLocaleString('de-DE')} kcal</strong>`;
   }
@@ -16338,7 +16338,7 @@ function toggleProfileStealthOption() {
   const btn = document.getElementById('pf-stealth-toggle');
   if (btn) {
     btn.textContent = profileHideNicotineDraft ? '●' : '○';
-    btn.className = `px-1.5 py-1 text-[11px] leading-none rounded-lg transition ${profileHideNicotineDraft ? 'text-emerald-400/75 hover:text-emerald-300' : 'text-zinc-700 hover:text-zinc-500'}`;
+    btn.className = `px-1.5 py-1 text-[11px] leading-none rounded-lg transition ${profileHideNicotineDraft ? 'text-amber-400/75 hover:text-amber-300' : 'text-zinc-700 hover:text-zinc-500'}`;
   }
 }
 
@@ -16349,8 +16349,8 @@ function openProfileModal() {
   profileGoalDraft = profileGoalInitial;
   profileHideNicotineDraft = Boolean(prof.hideNicotine);
   const url = getProfilePhotoUrl();
-  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
-  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   openModal(`
     <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-4">
       <div class="flex items-start justify-between gap-2">
@@ -16358,7 +16358,7 @@ function openProfileModal() {
         <div class="flex items-center gap-1">
           <button id="pf-stealth-toggle" type="button" onclick="toggleProfileStealthOption()"
             aria-label="Option"
-            class="px-1.5 py-1 text-[11px] leading-none rounded-lg transition ${profileHideNicotineDraft ? 'text-emerald-400/75 hover:text-emerald-300' : 'text-zinc-700 hover:text-zinc-500'}">${profileHideNicotineDraft ? '●' : '○'}</button>
+            class="px-1.5 py-1 text-[11px] leading-none rounded-lg transition ${profileHideNicotineDraft ? 'text-amber-400/75 hover:text-amber-300' : 'text-zinc-700 hover:text-zinc-500'}">${profileHideNicotineDraft ? '●' : '○'}</button>
           <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
       </div>
@@ -16367,14 +16367,14 @@ function openProfileModal() {
         <button id="pf-avatar" type="button" onclick="openProfilePhotoLightbox()"
           title="${url ? 'Profilfoto vergrößern' : 'Kein Profilfoto hinterlegt'}"
           aria-label="${url ? 'Profilfoto in Großansicht öffnen' : 'Profilfoto'}"
-          class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center transition ${url ? 'cursor-zoom-in hover:ring-2 hover:ring-emerald-400/60 active:scale-95' : 'cursor-default'}">${profileAvatarHtml(url)}</button>
+          class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center transition ${url ? 'cursor-zoom-in hover:ring-2 hover:ring-amber-400/60 active:scale-95' : 'cursor-default'}">${profileAvatarHtml(url)}</button>
         <div class="space-y-1.5">
           <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
             📷 Foto wählen
             <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="handleProfilePhotoSelect(event)" />
           </label>
           <div class="flex items-center gap-3">
-            <button id="pf-photo-zoom" type="button" onclick="openProfilePhotoLightbox()" class="${url ? '' : 'hidden'} text-[11px] text-emerald-400 hover:text-emerald-300 transition">Vergrößern</button>
+            <button id="pf-photo-zoom" type="button" onclick="openProfilePhotoLightbox()" class="${url ? '' : 'hidden'} text-[11px] text-amber-400 hover:text-amber-300 transition">Vergrößern</button>
             <button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button>
           </div>
         </div>
@@ -16411,7 +16411,7 @@ function openProfileModal() {
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
         <div class="text-xs font-semibold text-white">Ziel</div>
         <div class="grid grid-cols-3 gap-1.5">
-          ${['lose', 'maintain', 'gain'].map(k => `<button id="pf-goal-${k}" type="button" onclick="setProfileGoal('${k}')" class="py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">${PROFILE_GOAL_LABELS[k]}</button>`).join('')}
+          ${['lose', 'maintain', 'gain'].map(k => `<button id="pf-goal-${k}" type="button" onclick="setProfileGoal('${k}')" class="py-2 rounded-xl text-xs font-semibold border transition ${profileGoalDraft === k ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">${PROFILE_GOAL_LABELS[k]}</button>`).join('')}
         </div>
         <div>
           <label for="pf-target-weight" class="text-[10px] text-zinc-400">Zielgewicht (kg, optional)</label>
@@ -16424,12 +16424,12 @@ function openProfileModal() {
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
         <div class="text-xs font-semibold text-white">Beruf &amp; Alltag</div>
         <input id="pf-job" type="text" maxlength="60" value="${escapeHtmlAttr(prof.jobTitle)}" placeholder="Beruf (optional), z. B. Softwareentwickler"
-          class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+          class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         <div class="text-[10px] text-zinc-400">Wie aktiv ist dein Arbeitsalltag? Das bestimmt den Alltagsfaktor für den Kalorienbedarf.</div>
         ${jobPresetButtonsHtml('pf-act', prof.activityFactor, 'setProfileActivity')}
       </div>
 
-      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
       <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
     </form>
   `);
@@ -16494,7 +16494,7 @@ async function handleProfilePhotoSelect(event) {
       av.innerHTML = profileAvatarHtml(prepared.previewUrl);
       av.title = 'Profilfoto vergrößern';
       av.classList.remove('cursor-default');
-      av.classList.add('cursor-zoom-in', 'hover:ring-2', 'hover:ring-emerald-400/60', 'active:scale-95');
+      av.classList.add('cursor-zoom-in', 'hover:ring-2', 'hover:ring-amber-400/60', 'active:scale-95');
     }
     document.getElementById('pf-photo-zoom')?.classList.remove('hidden');
     document.getElementById('pf-photo-remove')?.classList.remove('hidden');
@@ -16514,7 +16514,7 @@ function removeProfilePhoto() {
   if (av) {
     av.innerHTML = profileAvatarHtml('');
     av.title = 'Kein Profilfoto hinterlegt';
-    av.classList.remove('cursor-zoom-in', 'hover:ring-2', 'hover:ring-emerald-400/60', 'active:scale-95');
+    av.classList.remove('cursor-zoom-in', 'hover:ring-2', 'hover:ring-amber-400/60', 'active:scale-95');
     av.classList.add('cursor-default');
   }
   document.getElementById('pf-photo-zoom')?.classList.add('hidden');
@@ -16571,7 +16571,7 @@ function setOnboardingSex(sex) {
   onboardingSexDraft = sex === 'female' ? 'female' : 'male';
   ['male', 'female'].forEach(s => {
     const b = document.getElementById('ob-sex-' + s);
-    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${onboardingSexDraft === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${onboardingSexDraft === s ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
 }
 
@@ -16579,8 +16579,8 @@ function openOnboardingModal() {
   const prof = getUserProfile();
   onboardingSexDraft = prof.sex;
   onboardingActivityDraft = prof.activityFactor;
-  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-emerald-500';
-  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-emerald-500 border-emerald-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-amber-500';
+  const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-amber-500 border-amber-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   openModal(`
     <form onsubmit="event.preventDefault(); saveOnboarding();" class="space-y-4">
       <div>
@@ -16607,10 +16607,10 @@ function openOnboardingModal() {
       </div>
       <div class="space-y-1.5">
         <div class="text-[10px] text-zinc-400">Was arbeitest du? (bestimmt deinen Alltagsfaktor)</div>
-        <input id="ob-job" type="text" maxlength="60" placeholder="Beruf (optional), z. B. Softwareentwickler" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+        <input id="ob-job" type="text" maxlength="60" placeholder="Beruf (optional), z. B. Softwareentwickler" class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
         <div id="ob-act-wrap">${jobPresetButtonsHtml('ob-act', prof.activityFactor, 'setOnboardingActivity')}</div>
       </div>
-      <button type="submit" class="w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
         ✓ Los geht's
       </button>
       <button type="button" onclick="closeModal()" class="w-full text-[11px] text-zinc-500 hover:text-zinc-300 transition">Später</button>
@@ -16703,7 +16703,7 @@ function openSyncInfoModal() {
         <h3 class="text-base font-semibold text-white">ℹ️ Deine Daten sichern</h3>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
-      <div class="rounded-xl ${active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-amber-500/15 border-amber-500/30 text-amber-300'} border px-3 py-2 text-[11px]">
+      <div class="rounded-xl ${active ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-orange-500/15 border-orange-500/35 text-orange-300'} border px-3 py-2 text-[11px]">
         ${active
           ? '✓ Persönlicher Key hinterlegt – deine Daten werden mit der Cloud abgeglichen.'
           : '⚠️ Aktuell kein Key hinterlegt – deine Daten liegen nur in diesem Browser.'}
@@ -16719,7 +16719,7 @@ function openSyncInfoModal() {
         </ul>
       </div>
       <div class="flex gap-2 pt-1">
-        <button onclick="openBackupModal()" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">
+        <button onclick="openBackupModal()" class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           ${active ? 'Backup öffnen' : 'Key jetzt einrichten'}
         </button>
         <button onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-medium text-xs transition">
@@ -16738,7 +16738,7 @@ function openPwaModal() {
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
       ${deferredInstallPrompt ? `
-        <button onclick="triggerNativeInstall()" class="w-full py-2.5 rounded-2xl bg-emerald-500 text-zinc-950 font-semibold text-xs">
+        <button onclick="triggerNativeInstall()" class="w-full py-2.5 rounded-2xl bg-amber-500 text-zinc-950 font-semibold text-xs">
           Jetzt direkt als App installieren
         </button>
       ` : ''}
@@ -16782,19 +16782,19 @@ function openBackupModal() {
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-white">☁️ Sync-Key</span>
-          <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-emerald-400' : 'text-zinc-400')}">
+          <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-amber-400' : 'text-zinc-400')}">
             ${lastSyncStatusMsg || (cfg.syncKey ? 'Aktiv' : 'Nicht eingerichtet')}
           </span>
         </div>
         <div class="flex gap-1.5">
           <input id="sync-secret" type="password" value="${cfg.syncKey}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
             onkeydown="if(event.key==='Enter') saveSyncSettings()"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-xs text-white" />
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 focus:outline-none text-xs text-white" />
           <button type="button" title="Key anzeigen / verbergen"
             onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
         </div>
-        <button onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-emerald-500 text-zinc-950 font-semibold text-xs">
+        <button onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-amber-500 text-zinc-950 font-semibold text-xs">
           Sync starten
         </button>
         <div class="flex gap-1.5">
@@ -16821,31 +16821,31 @@ function openBackupModal() {
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-xs font-semibold text-white">🔑 Zentrale Zugangsdaten &amp; KI</span>
-          <span id="centralGeminiStatus" class="text-[11px] ${gKey ? 'text-emerald-400' : 'text-amber-300'}">
+          <span id="centralGeminiStatus" class="text-[11px] ${gKey ? 'text-amber-400' : 'text-amber-300'}">
             ${gKey ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt'}
           </span>
         </div>
         <div class="flex gap-1.5">
           <input id="centralGeminiKeyInput" type="password" value="${escapeHtmlAttr(gKey)}" placeholder="Gemini API-Key (AIza...)"
             onkeydown="if(event.key==='Enter') saveCentralGeminiKey()"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-emerald-500 focus:outline-none text-xs text-white" />
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 focus:outline-none text-xs text-white" />
           <button type="button" title="Key anzeigen / verbergen"
             onclick="const i=document.getElementById('centralGeminiKeyInput'); i.type = i.type==='password' ? 'text' : 'password'"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
           <button type="button" title="Anleitung öffnen" onclick="openGeminiKeyHelpModal()"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">?</button>
         </div>
-        <button type="button" onclick="saveCentralGeminiKey()" class="w-full py-2 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/35 text-emerald-300 font-semibold text-xs">
+        <button type="button" onclick="saveCentralGeminiKey()" class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-300 font-semibold text-xs">
           Gemini-Key speichern
         </button>
         <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
           <input id="centralSyncGeminiKey" type="checkbox" ${syncGeminiOn ? 'checked' : ''} onchange="toggleSyncGeminiKey(this.checked)"
-            class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+            class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
           <span>Gemini-Key über Sync-Key auf anderen Geräten mitsyncen</span>
         </label>
         <div class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80 flex items-center justify-between">
           <span>Finance-Link (Stash):</span>
-          <span class="${finLoggedIn ? 'text-emerald-400' : 'text-zinc-500'}">${finLoggedIn ? '✓ Angemeldet' : 'Nicht angemeldet (im Finanz-Export)'}</span>
+          <span class="${finLoggedIn ? 'text-amber-400' : 'text-zinc-500'}">${finLoggedIn ? '✓ Angemeldet' : 'Nicht angemeldet (im Finanz-Export)'}</span>
         </div>
       </div>`;
       })()}
@@ -16884,18 +16884,18 @@ function openBackupModal() {
               </p>
             </div>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
               <span>📍 Besuchte Orte &amp; Standorte mit importieren</span>
             </label>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
               <span>🏃 Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span>
             </label>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-              <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-emerald-500 focus:ring-emerald-500" />
+              <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
               <span>Bestehende Tages-km überschreiben</span>
             </label>
-            <label class="block w-full py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-center text-emerald-300 font-semibold text-xs cursor-pointer transition">
+            <label class="block w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-center text-amber-300 font-semibold text-xs cursor-pointer transition">
               Timeline.json auswählen &amp; importieren
               <input type="file" accept=".json,application/json" onchange="importGoogleTimelineJson(event)" class="hidden" />
             </label>
@@ -17503,7 +17503,7 @@ function scannerManualOpen(ean, pf, reason) {
   const f = pf.f || {};
   const esc = v => escapeHtmlAttr(String(v == null ? '' : v));
   const nv = v => (Number(v) > 0 ? String(v).replace('.', ',') : '');
-  const inp = 'mt-0.5 w-full bg-zinc-900 border border-border rounded-lg px-2.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500';
+  const inp = 'mt-0.5 w-full bg-zinc-900 border border-border rounded-lg px-2.5 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500';
   document.getElementById('scannerCamWrapper')?.classList.add('hidden');
   document.getElementById('scannedFoodPanel')?.classList.add('hidden');
   document.getElementById('btnRescanBarcode')?.classList.remove('hidden');
@@ -17527,15 +17527,15 @@ function scannerManualOpen(ean, pf, reason) {
     <div id="sbmNutr" class="${pf.nonFood ? 'hidden' : ''}">
       <div class="flex items-center justify-between gap-2 mb-0.5">
         <span class="text-[10px] text-zinc-500">Nährwerte je 100 g/ml (von der Packung)</span>
-        ${typeof invAiNutritionBatch === 'function' ? `<button type="button" id="sbmAiBtn" onclick="scannerManualAiFill(false)" class="text-[10px] font-semibold text-emerald-400 hover:text-emerald-300">✨ KI schätzen</button>` : ''}
+        ${typeof invAiNutritionBatch === 'function' ? `<button type="button" id="sbmAiBtn" onclick="scannerManualAiFill(false)" class="text-[10px] font-semibold text-amber-400 hover:text-amber-300">✨ KI schätzen</button>` : ''}
       </div>
-      <div id="sbmAiStatus" class="hidden text-[10px] text-emerald-300 mb-1"></div>
+      <div id="sbmAiStatus" class="hidden text-[10px] text-amber-300 mb-1"></div>
       <div class="grid grid-cols-4 gap-1.5">
         ${[['sbmKcal', 'kcal', f.kcal100], ['sbmP', 'Protein', f.p100], ['sbmC', 'KH', f.c100], ['sbmF', 'Fett', f.f100]].map(([id, lb, v]) => `
         <label class="text-[10px] text-zinc-500">${lb}<input id="${id}" type="text" inputmode="decimal" value="${nv(v)}" placeholder="–" class="${inp}"></label>`).join('')}
       </div>
     </div>
-    <button type="button" onclick="scannerManualApply()" class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Übernehmen</button>`;
+    <button type="button" onclick="scannerManualApply()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Übernehmen</button>`;
   card.classList.remove('hidden');
   if (!pf.nonFood && pf.name && !(Number(f.kcal100) > 0) && hasSavedGeminiKey() && typeof invAiNutritionBatch === 'function') {
     scannerManualAiFill(true);
@@ -17660,10 +17660,10 @@ function renderScannedFoodPanel() {
   const gBtn = document.getElementById('scanUnitBtnG');
   if (mlBtn && gBtn) {
     mlBtn.className = isMl
-      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950'
+      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-amber-500 text-zinc-950'
       : 'px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-white';
     gBtn.className = !isMl
-      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-emerald-500 text-zinc-950'
+      ? 'px-2 py-1 rounded-lg text-[11px] font-semibold transition bg-amber-500 text-zinc-950'
       : 'px-2 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-white';
   }
 
@@ -17683,7 +17683,7 @@ function renderScannedFoodPanel() {
   let btnsHtml = presets.map(amt => {
     const label = formatScannedAmountLabel(amt, currentScannedFood.unit);
     const activeCls = amt === defAmt
-      ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 font-semibold'
+      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 font-semibold'
       : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-700 text-zinc-200';
     return `<button type="button" onclick="setScannedGrams(${amt})" class="px-3 py-1.5 rounded-xl border text-xs transition ${activeCls}">${label}</button>`;
   }).join('');
@@ -18082,7 +18082,7 @@ function openHeaderCustomizeModal() {
           <span class="block text-sm text-zinc-100">${i.label}</span>
           <span class="block text-[10px] text-zinc-500">${i.hint}</span>
         </span>
-        <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleHeaderPin('${i.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
+        <input type="checkbox" ${on ? 'checked' : ''} onchange="toggleHeaderPin('${i.id}')" class="w-5 h-5 shrink-0 accent-amber-500" />
       </label>`;
   }).join('');
   openModal(`
@@ -18100,11 +18100,11 @@ function openHeaderCustomizeModal() {
           <span class="block text-sm text-zinc-100">Auf allen Geräten gleich</span>
           <span class="block text-[10px] text-zinc-500">${shared ? 'Wird über deinen Sync-Key abgeglichen.' : 'Nur dieses Gerät – beim Einschalten gilt diese Auswahl überall.'}</span>
         </span>
-        <input type="checkbox" ${shared ? 'checked' : ''} onchange="setHeaderPinsShared(this.checked)" class="w-5 h-5 shrink-0 accent-emerald-500" />
+        <input type="checkbox" ${shared ? 'checked' : ''} onchange="setHeaderPinsShared(this.checked)" class="w-5 h-5 shrink-0 accent-amber-500" />
       </label>
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="resetHeaderPins()" class="text-[11px] text-zinc-400 hover:text-white transition">Zurücksetzen</button>
-        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Fertig</button>
       </div>
     </div>
   `);
@@ -18242,7 +18242,7 @@ function renderMoreTab() {
     const co2Pending = typeof co2PendingPurchases === 'function' ? co2PendingPurchases(state.purchases || []).length : 0;
     const co2Synced = (state.purchases || []).filter(p => p && p.co2SyncedAt).length;
     const co2Badge = co2Pending > 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">${co2Pending} offen</span>`
+      ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${co2Pending} offen</span>`
       : '';
     items.push(card(
       'co2OpenJournalModal()',
@@ -18414,8 +18414,8 @@ function openNavSettingsModal(tabOverride) {
 
   const tabSwitcher = `
     <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
-      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Module</button>
-      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Tabs &amp; Heute</button>
+      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Module</button>
+      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Tabs &amp; Heute</button>
     </div>`;
 
   let bodyHtml = '';
@@ -18425,7 +18425,7 @@ function openNavSettingsModal(tabOverride) {
       <button type="button" onclick="applyModulePresetUi('${id}')"
         class="px-2.5 py-2 rounded-xl text-xs font-semibold border transition ${
           curPreset === id
-            ? 'bg-emerald-500/20 border-emerald-500/60 text-emerald-300'
+            ? 'bg-amber-500/20 border-amber-500/60 text-amber-300'
             : 'bg-zinc-900/75 hover:bg-zinc-800 border-border text-zinc-300'
         }">${label}</button>`;
     const presetsHtml = `
@@ -18446,14 +18446,14 @@ function openNavSettingsModal(tabOverride) {
         return `
           <button type="button" onclick="toggleAppModuleUi('${m.id}')"
             class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${
-              on ? 'bg-emerald-500/10 border-emerald-500/40 text-white' : 'bg-zinc-900/75 border-border text-zinc-300 hover:bg-zinc-800/80'
+              on ? 'bg-amber-500/10 border-amber-500/40 text-white' : 'bg-zinc-900/75 border-border text-zinc-300 hover:bg-zinc-800/80'
             }">
             <div class="min-w-0 flex-1">
               <div class="text-xs font-semibold ${on ? 'text-white' : 'text-zinc-200'}">${m.label}</div>
               <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${m.desc}</div>
               ${reqLabels.length ? `<div class="text-[10px] text-zinc-500 mt-1">Benötigt: ${reqLabels.join(', ')}</div>` : ''}
             </div>
-            <span class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${on ? 'bg-emerald-500' : 'bg-zinc-700'}">
+            <span class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${on ? 'bg-amber-500' : 'bg-zinc-700'}">
               <span class="inline-block h-4 w-4 transform rounded-full bg-white transition ${on ? 'translate-x-6' : 'translate-x-1'}"></span>
             </span>
           </button>`;
@@ -18483,14 +18483,14 @@ function openNavSettingsModal(tabOverride) {
       const arrowCls = 'w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs disabled:opacity-30 disabled:hover:bg-zinc-800 transition';
       return `
         <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border">
-          <svg class="w-5 h-5 shrink-0 ${on ? 'text-emerald-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+          <svg class="w-5 h-5 shrink-0 ${on ? 'text-amber-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
           <span class="min-w-0 flex-1">
             <span class="block text-sm ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
             ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : ''}
           </span>
           <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
           <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === activeOrder.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
-          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-emerald-500" />
+          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-amber-500" />
         </div>`;
     }).join('');
     const tileRows = tileDefs.length ? tileDefs.map(t => `
@@ -18499,7 +18499,7 @@ function openNavSettingsModal(tabOverride) {
             <span class="block text-sm text-zinc-100">${t.label}</span>
             <span class="block text-[10px] text-zinc-500">${t.hint}</span>
           </span>
-          <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-emerald-500" />
+          <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-amber-500" />
         </label>`).join('') : '<p class="text-xs text-zinc-500 px-1">Keine Tracker-Kacheln für die aktuell aktiven Module.</p>';
     bodyHtml = `
       <div class="space-y-1.5">
@@ -18957,7 +18957,7 @@ function setTimelineImportStatus(msg, tone = 'info') {
     : tone === 'warn'
       ? 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
       : tone === 'ok'
-        ? 'bg-emerald-500/15 border border-emerald-500/30 text-emerald-300'
+        ? 'bg-amber-500/15 border border-amber-500/30 text-amber-300'
         : 'bg-zinc-900 border border-zinc-800 text-zinc-300';
   el.className = `text-[11px] rounded-xl px-2.5 py-2 ${cls}`;
   el.textContent = msg;
@@ -19233,14 +19233,14 @@ function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
           <span>👟</span><span class="truncate">Aktivität</span>
         </span>
         <button type="button" onclick="event.stopPropagation(); syncHealthMetricsFromCloud({ daysBack: 14, force: true })"
-          title="Health Connect aktualisieren" class="text-zinc-400 hover:text-emerald-400 text-xs px-1 transition">↻</button>
+          title="Health Connect aktualisieren" class="text-zinc-400 hover:text-amber-400 text-xs px-1 transition">↻</button>
       </div>
       <div class="flex items-baseline justify-between gap-1">
         <div class="flex items-baseline gap-1 min-w-0">
-          <span class="text-lg font-bold ${steps !== null && steps >= 10000 ? 'text-emerald-400' : 'text-white'}">${steps !== null ? steps.toLocaleString('de-DE') : '—'}</span>
+          <span class="text-lg font-bold ${steps !== null && steps >= 10000 ? 'text-amber-400' : 'text-white'}">${steps !== null ? steps.toLocaleString('de-DE') : '—'}</span>
           <span class="text-[10px] text-zinc-400 truncate">${steps !== null ? 'heute' : 'Schritte'}</span>
         </div>
-        <span class="text-[11px] font-semibold text-teal-300 shrink-0" title="${useKmBars ? 'Wochensumme km (Mo–So)' : 'Wochensumme Schritte (Mo–So)'}">${weekStepsTotal > 0 ? `W: ${weekStepsTotal.toLocaleString('de-DE')}` : (useKmBars ? `W: ${fmtKmDe(weekKmTotal)}` : 'W: —')}</span>
+        <span class="text-[11px] font-semibold text-orange-300 shrink-0" title="${useKmBars ? 'Wochensumme km (Mo–So)' : 'Wochensumme Schritte (Mo–So)'}">${weekStepsTotal > 0 ? `W: ${weekStepsTotal.toLocaleString('de-DE')}` : (useKmBars ? `W: ${fmtKmDe(weekKmTotal)}` : 'W: —')}</span>
       </div>
       <div class="grid grid-cols-7 gap-1 items-end pt-0.5">
         ${weekDays.map(d => {
@@ -19248,7 +19248,7 @@ function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
           const pct = val > 0 ? Math.max(15, Math.round((val / weekMax) * 100)) : 8;
           const barColor = useKmBars
             ? (d.km > 0 ? 'bg-sky-400' : 'bg-zinc-800')
-            : (d.steps >= 10000 ? 'bg-emerald-400' : (d.steps > 0 ? 'bg-teal-400' : 'bg-zinc-800'));
+            : (d.steps >= 10000 ? 'bg-amber-400' : (d.steps > 0 ? 'bg-orange-400' : 'bg-zinc-800'));
           const tip = useKmBars
             ? `${d.label} (${d.date}): ${fmtKmDe(d.km)} (keine Schritt-Daten)`
             : `${d.label} (${d.date}): ${d.steps.toLocaleString('de-DE')} Schritte`;
@@ -19286,7 +19286,7 @@ function renderHealthMobilityCard(dateStr) {
         </div>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="openDashboardSection('mobilitaet');"
-            class="px-2.5 py-1 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-[11px] font-semibold text-emerald-300 transition">
+            class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-semibold text-amber-300 transition">
             📊 Dashboard
           </button>
           <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
@@ -19299,10 +19299,10 @@ function renderHealthMobilityCard(dateStr) {
         <div class="space-y-1.5">
           <div class="flex items-baseline justify-between">
             <span class="text-lg font-bold text-white">${steps.toLocaleString('de-DE')} <span class="text-xs font-normal text-zinc-400">Schritte</span></span>
-            <span class="text-[11px] ${steps >= 10000 ? 'text-emerald-400' : 'text-zinc-400'}">${stepsPct}% von 10.000</span>
+            <span class="text-[11px] ${steps >= 10000 ? 'text-amber-400' : 'text-zinc-400'}">${stepsPct}% von 10.000</span>
           </div>
           <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${steps >= 10000 ? 'bg-emerald-400' : 'bg-teal-400'}" style="width:${stepsPct}%"></div>
+            <div class="h-full rounded-full ${steps >= 10000 ? 'bg-amber-400' : 'bg-orange-400'}" style="width:${stepsPct}%"></div>
           </div>
         </div>
         <div class="grid grid-cols-3 gap-2 text-center">
@@ -19312,7 +19312,7 @@ function renderHealthMobilityCard(dateStr) {
           </div>
           <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
             <div class="text-[10px] text-zinc-400">🏃 Laufen</div>
-            <div class="text-xs font-semibold text-emerald-300 mt-0.5">${fmtKmDe(runKm)}</div>
+            <div class="text-xs font-semibold text-amber-300 mt-0.5">${fmtKmDe(runKm)}</div>
           </div>
           <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
             <div class="text-[10px] text-zinc-400">🚴 Rad</div>
@@ -19572,7 +19572,7 @@ function setCentralGeminiApiKey(val) {
   const st = document.getElementById('centralGeminiStatus');
   if (st) {
     st.textContent = val ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt';
-    st.className = `text-[11px] ${val ? 'text-emerald-400' : 'text-amber-300'}`;
+    st.className = `text-[11px] ${val ? 'text-amber-400' : 'text-amber-300'}`;
   }
 }
 
@@ -19644,21 +19644,21 @@ function openGeminiKeyHelpModal() {
 
       <ol class="space-y-2.5 text-xs text-zinc-200">
         <li class="flex gap-2.5 items-start">
-          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
+          <span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">1</span>
           <div>
-            Öffne <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 underline font-semibold">Google AI Studio (aistudio.google.com/apikey)</a> und melde dich mit deinem Google-Konto an.
+            Öffne <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" class="text-amber-400 hover:text-amber-300 underline font-semibold">Google AI Studio (aistudio.google.com/apikey)</a> und melde dich mit deinem Google-Konto an.
           </div>
         </li>
         <li class="flex gap-2.5 items-start">
-          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
+          <span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">2</span>
           <div>Tippe dort auf <strong>„API-Schlüssel erstellen“</strong> (<em>Create API key</em>). Für die private Nutzung reicht der kostenlose Tarif.</div>
         </li>
         <li class="flex gap-2.5 items-start">
-          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
-          <div>Kopiere den Schlüssel (beginnt mit <code class="px-1.5 py-0.5 rounded bg-zinc-900 text-emerald-300 text-[11px]">AIzaSy…</code>).</div>
+          <span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">3</span>
+          <div>Kopiere den Schlüssel (beginnt mit <code class="px-1.5 py-0.5 rounded bg-zinc-900 text-amber-300 text-[11px]">AIzaSy…</code>).</div>
         </li>
         <li class="flex gap-2.5 items-start">
-          <span class="w-5 h-5 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">4</span>
+          <span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">4</span>
           <div>Unten einfügen und speichern — danach funktionieren <strong>Foto-Scan, Sprach-Log, Rezept-KI, Essensplan &amp; Trainings-Diktat</strong> automatisch.</div>
         </li>
       </ol>
@@ -19670,8 +19670,8 @@ function openGeminiKeyHelpModal() {
         <div class="flex gap-1.5">
           <input id="geminiHelpKeyInput" type="password" name="ff_gemini_help_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true"
             value="${escapeHtmlAttr(saved)}" placeholder="AIzaSy…"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
-          <button type="submit" class="px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold shrink-0 transition">
+            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+          <button type="submit" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shrink-0 transition">
             Speichern
           </button>
         </div>
@@ -19763,12 +19763,12 @@ function openGeminiQuotaModal(q) {
   closeGeminiQuotaModal();
   const es = appLang === 'es';
   const num = n => `<span class="w-5 h-5 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-bold flex items-center justify-center shrink-0 mt-0.5">${n}</span>`;
-  const link = (href, label) => `<a href="${href}" target="_blank" rel="noopener noreferrer" class="text-emerald-400 hover:text-emerald-300 underline font-semibold">${label}</a>`;
+  const link = (href, label) => `<a href="${href}" target="_blank" rel="noopener noreferrer" class="text-amber-400 hover:text-amber-300 underline font-semibold">${label}</a>`;
   const T = es ? {
     title: 'Cuota de Gemini agotada',
     sub: q && q.daily ? 'Se alcanzó el límite diario gratuito de tu clave API.' : 'Se alcanzó el límite de tu clave API.',
     wait: '<strong class="text-amber-300">Opción 1 – esperar:</strong> el límite gratuito se restablece cada día (a medianoche, hora del Pacífico, aprox. 9:00 en España). Después, las funciones de IA funcionan de nuevo.',
-    paid: '<strong class="text-emerald-300">Opción 2 – nivel de pago (Paid Tier):</strong> para seguir usando la IA ahora mismo, activa la facturación de tu proyecto:',
+    paid: '<strong class="text-amber-300">Opción 2 – nivel de pago (Paid Tier):</strong> para seguir usando la IA ahora mismo, activa la facturación de tu proyecto:',
     s1: `Abre ${link('https://aistudio.google.com/apikey', 'Google AI Studio (aistudio.google.com/apikey)')} con la misma cuenta de Google de tu clave.`,
     s2: 'Junto a tu clave / proyecto pulsa <strong>«Configurar facturación»</strong> (<em>Set up billing</em>) o <strong>«Actualizar»</strong> (<em>Upgrade</em>).',
     s3: `Crea o vincula una cuenta de facturación de Google Cloud e indica un método de pago (${link('https://console.cloud.google.com/billing', 'console.cloud.google.com/billing')}).`,
@@ -19779,7 +19779,7 @@ function openGeminiQuotaModal(q) {
     title: 'Gemini-Kontingent aufgebraucht',
     sub: q && q.daily ? 'Das kostenlose Tageslimit deines API-Keys ist erreicht.' : 'Das Limit deines API-Keys ist erreicht.',
     wait: '<strong class="text-amber-300">Option 1 – warten:</strong> Das kostenlose Limit setzt sich täglich zurück (um Mitternacht Pacific Time, bei uns ca. 9 Uhr). Danach laufen die KI-Funktionen wieder.',
-    paid: '<strong class="text-emerald-300">Option 2 – Paid Tier:</strong> Wenn du die KI jetzt weiter nutzen willst, aktiviere die Abrechnung für dein Projekt:',
+    paid: '<strong class="text-amber-300">Option 2 – Paid Tier:</strong> Wenn du die KI jetzt weiter nutzen willst, aktiviere die Abrechnung für dein Projekt:',
     s1: `Öffne ${link('https://aistudio.google.com/apikey', 'Google AI Studio (aistudio.google.com/apikey)')} mit demselben Google-Konto wie dein Key.`,
     s2: 'Tippe bei deinem Key bzw. Projekt auf <strong>„Abrechnung einrichten“</strong> (<em>Set up billing</em>) oder <strong>„Upgrade“</strong>.',
     s3: `Lege ein Google-Cloud-Rechnungskonto an oder verknüpfe eins und hinterlege eine Zahlungsmethode (${link('https://console.cloud.google.com/billing', 'console.cloud.google.com/billing')}).`,
@@ -19810,7 +19810,7 @@ function openGeminiQuotaModal(q) {
       <p class="text-[11px] text-zinc-500 leading-relaxed">${T.note}</p>
       <div class="flex flex-wrap gap-2">
         <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer"
-          class="flex-1 min-w-[10rem] py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-xs text-center transition">${T.open}</a>
+          class="flex-1 min-w-[10rem] py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs text-center transition">${T.open}</a>
         <a href="https://aistudio.google.com/usage" target="_blank" rel="noopener noreferrer"
           class="flex-1 min-w-[10rem] py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 font-semibold text-xs text-center transition">${T.usage}</a>
         <button type="button" onclick="closeGeminiQuotaModal()"
@@ -20412,7 +20412,7 @@ function renderAiMealPreview() {
         </button>
       </div>
       <button type="button" onclick="saveAiMealAsRecipe()"
-        style="width:100%;margin-top:8px;background:rgba(16,185,129,0.16);color:#34d399;border:1px solid rgba(16,185,129,0.4);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
+        style="width:100%;margin-top:8px;background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
         ${aiSelectedImageDataUrl ? '📖 Als Rezept speichern (inkl. Foto)' : '📖 Als Rezept speichern'}
       </button>
     </div>
@@ -20663,7 +20663,7 @@ function openVoiceQuickLogModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white flex items-center gap-2">
-            <span class="w-7 h-7 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 inline-flex items-center justify-center">${VQL_MIC_SVG}</span>
+            <span class="w-7 h-7 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 inline-flex items-center justify-center">${VQL_MIC_SVG}</span>
             <span>Sprach-Quick-Log</span>
           </h3>
           <p class="text-[11px] text-zinc-400 mt-0.5">Mahlzeiten & Habits für <strong class="text-zinc-200">${formatDisplayDate(state.selectedDate)}</strong> einsprechen</p>
@@ -20689,7 +20689,7 @@ function openVoiceQuickLogModal() {
         </div>
         <div id="vqlTimerBadge" class="hidden text-lg font-mono font-bold text-rose-400 animate-pulse">00:00</div>
         <button id="vqlMainBtn" type="button" onclick="toggleVoiceQuickLogRecording()"
-          class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20">
+          class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20">
           ${VQL_MIC_SVG}<span>Aufnahme starten</span>
         </button>
       </div>
@@ -20697,7 +20697,7 @@ function openVoiceQuickLogModal() {
       <div class="space-y-2 pt-1 border-t border-border">
         <label class="text-[11px] text-zinc-400 block">Oder kurz als Text eingeben:</label>
         <textarea id="vqlTextInput" rows="2" placeholder="${isNicotineHidden() ? 'z. B. 1 Snickers gegessen, Skincare erledigt, 2L Wasser' : 'z. B. 1 Snickers gegessen, Skincare erledigt, kein Nikotin'}"
-          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500"></textarea>
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"></textarea>
         <button id="vqlTextSubmitBtn" type="button" onclick="submitVoiceQuickLogToGemini(null, null)"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs transition">
           ✨ Aus Text erkennen
@@ -20899,7 +20899,7 @@ async function toggleVoiceQuickLogRecording() {
           const mainBtn = document.getElementById('vqlMainBtn');
           if (mainBtn) {
             mainBtn.disabled = false;
-            mainBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20';
+            mainBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20';
             mainBtn.innerHTML = `${VQL_MIC_SVG}<span>Aufnahme starten</span>`;
           }
         }
@@ -21171,7 +21171,7 @@ ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
     if (tb) tb.classList.add('hidden');
     if (mainBtn) {
       mainBtn.disabled = false;
-      mainBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-300 hover:to-teal-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20';
+      mainBtn.className = 'w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20';
       mainBtn.innerHTML = `${VQL_MIC_SVG}<span>Neu aufnehmen</span>`;
     }
     if (txtBtn) {
@@ -21199,8 +21199,8 @@ function renderVoiceQuickLogPreview() {
   const totalKcal = selectedMeals.reduce((s, m) => s + m.kcal, 0);
 
   const habitBadge = (val) => {
-    if (val === 'yes') return '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">✓ Ja</span>';
-    if (val === 'clean') return '<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold">✓ Clean</span>';
+    if (val === 'yes') return '<span class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">✓ Ja</span>';
+    if (val === 'clean') return '<span class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-semibold">✓ Clean</span>';
     if (val === 'no') return '<span class="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-semibold">✕ Nein</span>';
     return '<span class="px-2 py-0.5 rounded-lg bg-rose-500/20 border border-rose-500/40 text-rose-300 text-[10px] font-semibold">✕ Konsumiert</span>';
   };
@@ -21220,13 +21220,13 @@ function renderVoiceQuickLogPreview() {
         <div class="space-y-1.5">
           <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
             <span>🍽️ Mahlzeiten (${selectedMeals.length}/${vqlDraft.meals.length})</span>
-            <span class="text-emerald-400">${totalKcal} kcal</span>
+            <span class="text-amber-400">${totalKcal} kcal</span>
           </div>
           ${vqlDraft.meals.map((m, idx) => `
             <button type="button" onclick="toggleVqlDraftItem('meal', ${idx})"
               class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition ${
                 m.checked
-                  ? 'bg-zinc-900 border-emerald-500/40 text-white'
+                  ? 'bg-zinc-900 border-amber-500/40 text-white'
                   : 'bg-zinc-950 border-zinc-800 text-zinc-500 opacity-60'
               }">
               <div class="min-w-0 flex-1">
@@ -21245,7 +21245,7 @@ function renderVoiceQuickLogPreview() {
             <button type="button" onclick="toggleVqlDraftItem('habit', ${idx})"
               class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition ${
                 h.checked
-                  ? 'bg-zinc-900 border-emerald-500/40 text-white'
+                  ? 'bg-zinc-900 border-amber-500/40 text-white'
                   : 'bg-zinc-950 border-zinc-800 text-zinc-500 opacity-60'
               }">
               <span class="truncate">${h.checked ? '☑' : '☐'} ${escapeHtmlAttr(h.label)}</span>
@@ -21256,7 +21256,7 @@ function renderVoiceQuickLogPreview() {
       ` : ''}
 
       <button type="button" onclick="applyVoiceQuickLogDraft()" ${totalSelected === 0 ? 'disabled' : ''}
-        class="w-full py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-zinc-950 font-semibold text-xs transition">
+        class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 font-semibold text-xs transition">
         ✓ Ausgewählte übernehmen (${totalSelected})
       </button>
     </div>
@@ -23516,8 +23516,8 @@ function syncStaticShellLanguage() {
   const deSpan = document.getElementById('langBadgeDe');
   const esSpan = document.getElementById('langBadgeEs');
   if (deSpan && esSpan) {
-    deSpan.className = appLang === 'de' ? 'text-emerald-400 font-bold' : 'text-zinc-500';
-    esSpan.className = appLang === 'es' ? 'text-emerald-400 font-bold' : 'text-zinc-500';
+    deSpan.className = appLang === 'de' ? 'text-amber-400 font-bold' : 'text-zinc-500';
+    esSpan.className = appLang === 'es' ? 'text-amber-400 font-bold' : 'text-zinc-500';
   }
   document.querySelectorAll('.js-lang-code').forEach(el => { el.textContent = appLang.toUpperCase(); });
   if (document.querySelectorAll) {
@@ -24056,8 +24056,8 @@ function coachRenderMessages() {
   const box = document.getElementById('coachMessages');
   if (!box) return;
   const bubble = m => {
-    if (m.kind === 'user') return `<div class="flex justify-end"><div class="max-w-[85%] rounded-2xl rounded-br-md bg-emerald-500/90 text-zinc-950 text-[13px] px-3 py-2 whitespace-pre-wrap">${coachEsc(m.text)}</div></div>`;
-    if (m.kind === 'action') return `<div class="flex"><div class="rounded-xl bg-emerald-500/10 border border-emerald-500/35 text-emerald-300 text-[12px] px-3 py-1.5">${coachEsc(m.text)}</div></div>`;
+    if (m.kind === 'user') return `<div class="flex justify-end"><div class="max-w-[85%] rounded-2xl rounded-br-md bg-amber-500/90 text-zinc-950 text-[13px] px-3 py-2 whitespace-pre-wrap">${coachEsc(m.text)}</div></div>`;
+    if (m.kind === 'action') return `<div class="flex"><div class="rounded-xl bg-amber-500/10 border border-amber-500/35 text-amber-300 text-[12px] px-3 py-1.5">${coachEsc(m.text)}</div></div>`;
     if (m.kind === 'error') return `<div class="flex"><div class="rounded-xl bg-rose-500/10 border border-rose-500/35 text-rose-300 text-[12px] px-3 py-1.5">${coachEsc(m.text)}</div></div>`;
     return `<div class="flex"><div class="max-w-[88%] rounded-2xl rounded-bl-md bg-zinc-800 text-zinc-100 text-[13px] px-3 py-2 whitespace-pre-wrap">${coachEsc(m.text)}</div></div>`;
   };
@@ -24085,9 +24085,9 @@ function openCoachModal() {
       <div id="coachMessages" class="space-y-2 overflow-y-auto rounded-2xl bg-zinc-950 border border-border p-3" style="height:46vh"></div>
       <form onsubmit="event.preventDefault(); coachSubmitForm();" class="flex gap-2">
         <input id="coachInput" type="text" autocomplete="off" placeholder="Nachricht an den Coach…"
-          class="flex-1 min-w-0 rounded-xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-emerald-500/60" />
+          class="flex-1 min-w-0 rounded-xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/60" />
         ${getSpeechRecognitionCtor() ? `<button id="coachMicBtn" type="button" onclick="coachMicToggle()" aria-label="Spracheingabe" class="shrink-0 w-11 flex items-center justify-center rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 transition">${VQL_MIC_SVG}</button>` : ''}
-        <button id="coachSendBtn" type="submit" class="shrink-0 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-zinc-950 font-semibold text-sm transition">Senden</button>
+        <button id="coachSendBtn" type="submit" class="shrink-0 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 font-semibold text-sm transition">Senden</button>
       </form>
     </div>`);
   coachRenderMessages();

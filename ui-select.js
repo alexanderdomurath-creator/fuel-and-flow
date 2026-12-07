@@ -15,14 +15,14 @@
   .ffsel-opt{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .7rem;border-radius:10px;
     font-size:.8125rem;line-height:1.25;cursor:pointer;color:#e4e4e7;user-select:none}
   .ffsel-opt:hover,.ffsel-opt.ffsel-active{background:#27272f}
-  .ffsel-opt.ffsel-selected{color:#6ee7b7;font-weight:600}
+  .ffsel-opt.ffsel-selected{color:#fcd34d;font-weight:600}
   .ffsel-opt.ffsel-disabled{opacity:.4;cursor:default}
   .ffsel-group{padding:.5rem .7rem .2rem;font-size:.625rem;letter-spacing:.06em;text-transform:uppercase;color:#71717a}
-  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#34d399}
+  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#fbbf24}
   html.light .ffsel-menu{background:#fff;border-color:#e4e4e7;color:#18181b;box-shadow:0 12px 32px rgba(24,24,27,.18)}
   html.light .ffsel-opt{color:#27272a}
   html.light .ffsel-opt:hover,html.light .ffsel-opt.ffsel-active{background:#f4f4f5}
-  html.light .ffsel-opt.ffsel-selected{color:#047857}
+  html.light .ffsel-opt.ffsel-selected{color:#b45309}
   html.light .ffsel-group{color:#71717a}
   `;
   const st = document.createElement('style');

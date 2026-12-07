@@ -867,9 +867,9 @@ function matRenderProdButton(rec) {
   const stock = m ? Number(m.stockQuantity) || 0 : 0;
   return `
     <button type="button" onclick="matProdOpen('${invEsc(rec.id)}')"
-      class="w-full py-2.5 px-3.5 rounded-2xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
+      class="w-full py-2.5 px-3.5 rounded-2xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
       <span>🍳 Vorkochen / auf Bestand buchen</span>
-      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-teal-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
+      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
     </button>`;
 }
 
@@ -884,7 +884,7 @@ function matProdPreviewHtml() {
       ${p.rows.map(r => `
         <div class="flex items-center justify-between gap-2 text-[11px]">
           <span class="text-zinc-200 truncate">${invEsc(r.name)}</span>
-          <span class="shrink-0 ${r.status === 'ok' ? 'text-emerald-300' : (r.status === 'short' ? 'text-amber-300' : 'text-rose-300')}">
+          <span class="shrink-0 ${r.status === 'ok' ? 'text-amber-300' : (r.status === 'short' ? 'text-amber-300' : 'text-rose-300')}">
             ${fmt(r.grams, r.unit)} ${r.status === 'ok' ? '✓' : (r.status === 'short' ? `· nur ${fmt(r.avail, r.unit)} da` : '· nicht im Lager')}
           </span>
         </div>`).join('')}
@@ -910,14 +910,14 @@ function matProdOpen(recipeId, portions = 4) {
         <div class="mt-1 flex items-center gap-2">
           <button type="button" onclick="matProdStep(-1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">−</button>
           <input id="matProdPortions" type="text" inputmode="decimal" value="${String(portions).replace('.', ',')}" oninput="matProdSet(this.value)"
-            class="flex-1 text-center bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-teal-400" />
+            class="flex-1 text-center bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-orange-400" />
           <button type="button" onclick="matProdStep(1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">+</button>
         </div>
       </label>
       <div id="matProdPreview" class="rounded-2xl bg-zinc-900/90 border border-border p-3">${matProdPreviewHtml()}</div>
       <p class="text-[10px] text-zinc-500">Bucht die Zutaten vom Lager ab und die Portionen als Vorrat zu. Beim Loggen des Rezepts wird zuerst der Vorrat verbraucht, bis er aufgebraucht ist.</p>
       <div id="matProdStatus" class="text-[11px] text-rose-300 min-h-[1rem]"></div>
-      <button type="button" onclick="matProdConfirm()" class="w-full py-2.5 rounded-2xl bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold text-xs">Vorkochen buchen</button>
+      <button type="button" onclick="matProdConfirm()" class="w-full py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold text-xs">Vorkochen buchen</button>
     </div>`);
 }
 
@@ -1097,7 +1097,7 @@ function matDirRowsHtml() {
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-emerald-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
+            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-amber-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
             ${priceHtml}
           </div>
         </button>
@@ -1123,7 +1123,7 @@ function matRenderDirectory() {
   const withStock = all.filter(m => { const it = matInvItem(m); return it && Number(it.currentGrams) > 0; }).length;
   const noNutr = all.filter(m => !matHasMacros(m)).length;
   const noPrice = all.filter(m => m.materialType === 'RAW' && !matHasPrice(m)).length;
-  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
+  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
   const tools = [
     typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : '',
     typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : '',
@@ -1135,7 +1135,7 @@ function matRenderDirectory() {
     <div class="space-y-2.5">
       <div class="text-[11px] text-zinc-400">${all.length} Stammsätze (${all.filter(m => m.materialType === 'RECIPE').length} Rezepte) · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte · ${noPrice} ohne Preis</div>
       <input type="search" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Name oder EAN suchen…"
-        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
       <div class="flex gap-1.5 overflow-x-auto pb-0.5">
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
@@ -1194,25 +1194,25 @@ function matEanOpen(id) {
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="flex flex-wrap gap-1.5">
-        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">✓ Speichern</button>
+        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">✓ Speichern</button>
         ${m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="matEanCancel(); mtrOpen('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">↳ Als Rezept</button>` : ''}
         ${canDelete ? `<button type="button" onclick="matDeleteRaw('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold">Löschen</button>` : ''}
       </div>
       ${m.materialType === 'RAW' && !canDelete ? `<p class="text-[10px] text-zinc-500">${hasStock ? 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.' : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.'}</p>` : ''}
       <label class="block text-[11px] text-zinc-400">Name
         <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="z. B. Haferflocken Kölln"
-          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
       </label>
       ${m.materialType === 'RAW' ? `
       <div class="grid grid-cols-2 gap-2">
         <label class="block text-[11px] text-zinc-400">Basis-Artikel
           <input id="matBaseNameInput" type="text" autocomplete="off" value="${invEsc(m.baseName || '')}" placeholder="z. B. Haferflocken"
-            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
         </label>
         <label class="block text-[11px] text-zinc-400">Marke
           <div class="mt-1 flex gap-1">
             <input id="matBrandInput" type="text" autocomplete="off" value="${invEsc(m.brand || '')}" placeholder="z. B. Kölln"
-              class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+              class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
             <button type="button" onclick="matFillBrandAndBaseFromName()" title="Aus Name ableiten" class="shrink-0 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold">Auto</button>
           </div>
         </label>
@@ -1220,7 +1220,7 @@ function matEanOpen(id) {
       <label class="block text-[11px] text-zinc-400">EAN / Barcode
       <div class="mt-1 flex gap-1.5">
         <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
-          class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+          class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
         ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" title="EAN entfernen" class="shrink-0 px-3 rounded-xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">✕</button>` : ''}
       </div>
       </label>
@@ -1414,7 +1414,7 @@ function matNutrMissing() {
 function matNutrButtonHtml() {
   const n = matNutrMissing().length;
   if (!n) return '';
-  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 disabled:opacity-50 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `✨ Fehlende Nährwerte per KI ergänzen (${n})`}</button>`;
+  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `✨ Fehlende Nährwerte per KI ergänzen (${n})`}</button>`;
 }
 
 async function matNutrFillRun(silent = false) {
