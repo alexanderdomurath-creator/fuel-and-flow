@@ -2509,6 +2509,7 @@ let navHistory = ['dashboard'];
 let editingRecipe = null;
 let searchResultsCache = [];
 let selectedHeatmapMetric = 'all'; // 'all' | 'alcohol' | 'nicotine' | 'sport' | 'routine' | 'custom:...'
+let habitsWeekOffset = 0; // 0 = aktuelle Kalenderwoche (Mo–So), -1 = Vorwoche, ...
 let chartRangeDays = 14; // 7 | 14 | 30
 let selectedChartDate = null;
 
@@ -2707,8 +2708,91 @@ function openManageHabits(sectionId) {
 }
 
 function setHeatmapMetric(metric) {
+  hideHabitDotTooltip();
   selectedHeatmapMetric = metric;
   render();
+}
+
+function shiftHabitsWeek(delta) {
+  hideHabitDotTooltip();
+  habitsWeekOffset = Math.min(0, habitsWeekOffset + delta);
+  render();
+}
+
+function resetHabitsWeek() {
+  hideHabitDotTooltip();
+  habitsWeekOffset = 0;
+  render();
+}
+
+function getHabitsWeekDays(weekOffset = 0) {
+  const weekdays = appLang === 'es'
+    ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
+    : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const todayWord = appLang === 'es' ? 'Hoy' : 'Heute';
+  const todayIso = getTodayStr();
+  const now = new Date();
+  const dow = (now.getDay() + 6) % 7; // Mo=0 .. So=6
+  const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - dow + weekOffset * 7);
+  const days = [];
+  for (let i = 0; i < 7; i++) {
+    const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + i);
+    const ds = formatDateStr(d);
+    days.push({
+      dateStr: ds,
+      dayNum: String(d.getDate()).padStart(2, '0'),
+      monthNum: String(d.getMonth() + 1).padStart(2, '0'),
+      weekdayIdx: d.getDay(),
+      weekdayShort: weekdays[d.getDay()],
+      label: ds === todayIso ? todayWord : weekdays[d.getDay()],
+      isFuture: ds > todayIso
+    });
+  }
+  return days;
+}
+
+function showHabitDotTooltip(el) {
+  if (!el) return;
+  let tip = document.getElementById('habit-dot-tooltip');
+  if (!tip) {
+    tip = document.createElement('div');
+    tip.id = 'habit-dot-tooltip';
+    tip.className = 'fixed z-[9999] pointer-events-none px-2.5 py-1.5 rounded-xl bg-zinc-900/95 border border-zinc-700 shadow-xl text-xs text-zinc-100 flex items-center gap-1.5 whitespace-nowrap backdrop-blur-sm';
+    document.body.appendChild(tip);
+  }
+  const icon = el.getAttribute('data-tip-icon') || '';
+  const name = el.getAttribute('data-tip-name') || '';
+  const label = el.getAttribute('data-tip-label') || '';
+  const st = el.getAttribute('data-tip-state') || 'open';
+  const stateCls = st === 'good'
+    ? 'text-emerald-400'
+    : (st === 'bad' ? 'text-rose-400' : 'text-zinc-400');
+
+  tip.innerHTML = `
+    <span>${escapeHtmlAttr(icon)}</span>
+    <span class="font-medium text-white">${escapeHtmlAttr(name)}</span>
+    <span class="text-zinc-500">·</span>
+    <span class="font-semibold ${stateCls}">${escapeHtmlAttr(label)}</span>
+  `;
+  tip.style.display = 'flex';
+
+  const rect = el.getBoundingClientRect();
+  const tipRect = tip.getBoundingClientRect();
+  let left = rect.left + rect.width / 2 - tipRect.width / 2;
+  left = Math.max(8, Math.min(window.innerWidth - tipRect.width - 8, left));
+  let top = rect.top - tipRect.height - 8;
+  if (top < 8) {
+    top = rect.bottom + 8;
+  }
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
+}
+
+function hideHabitDotTooltip() {
+  const tip = document.getElementById('habit-dot-tooltip');
+  if (tip) {
+    tip.style.display = 'none';
+  }
 }
 
 function escapeHtmlAttr(str) {
@@ -2868,6 +2952,7 @@ function toggleCombinedHabitDayItem(itemId, dateStr) {
 }
 
 function openCombinedHabitDayModal(dateStr) {
+  hideHabitDotTooltip();
   const items = getAllHeatmapHabitItems();
   const log = state.logs[dateStr];
   const goodCount = items.filter(it => it.getState(log, dateStr) === 'good').length;
@@ -2919,7 +3004,7 @@ function openHabitCustomizerModal() {
   const builtInCards = [
     { id: 'alcohol', icon: '🍷', label: 'Alkohol', desc: 'Verzicht / Konsum (Clean vs. Konsumiert)' },
     { id: 'nicotine', icon: '💨', label: 'Nikotin', desc: 'Zigaretten & Vape gebündelt' },
-    { id: 'sport', icon: '⚡', label: 'Sport', desc: 'Trainingstage in der 30-Tage-Heatmap' },
+    { id: 'sport', icon: '⚡', label: 'Sport', desc: 'Trainingstage in der Wochen-Heatmap' },
     { id: 'routine', icon: '✨', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin, Duschen)' }
   ];
   const emojiPresets = ['💧', '📚', '🧘', '😴', '🍬', '☕', '📱', '💊', '🚶', '🥗', '🧠', '✨'];
@@ -7379,17 +7464,17 @@ function openSectionInfoModal(key) {
       </div>
     `;
   } else if (key === 'habitsHeatmap') {
-    title = '30-Tage-Heatmap';
+    title = 'Wochen-Heatmap';
     subtitle = 'Farb-Legende & Bedienung';
     bodyHtml = `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
         <div class="flex items-center gap-2 text-emerald-300"><span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
         <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Rot:</strong> Ausgelassen / Konsumiert</span></div>
         <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Teilweise / Noch nicht erfasst</span></div>
-        <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>📊 Alle</strong> zeigen die kleinen Punkte pro Tag jedes einzelne Habit. Tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
+        <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>📊 Alle</strong> zeigen die Punkte pro Tag jedes einzelne Habit. Fahre mit der Maus über einen Punkt, um das zugehörige Habit zu sehen, oder tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Tippe direkt auf ein beliebiges Datum in den letzten 30 Tagen, um den Status zwischen Grün, Rot und Gelb umzuschalten.
+        Über die Wochen-Navigation kannst du zwischen den Wochen wechseln und auf jeden vergangenen Tag tippen, um den Status umzuschalten.
       </p>
     `;
   } else if (key === 'habitsInsights') {
@@ -13187,7 +13272,15 @@ function renderSearchTab() {
 }
 
 function renderHabitsTab() {
-  const days30 = getLastNDays(30);
+  const weekDays = getHabitsWeekDays(habitsWeekOffset);
+  const activeWeekDays = weekDays.filter(d => !d.isFuture);
+  const activeDayCount = activeWeekDays.length || 1;
+  const weekRangeLabel = `${weekDays[0].dayNum}.${weekDays[0].monthNum}. – ${weekDays[6].dayNum}.${weekDays[6].monthNum}.`;
+  const weekTitleLabel = habitsWeekOffset === 0
+    ? 'Diese Woche'
+    : (habitsWeekOffset === -1 ? 'Letzte Woche' : `vor ${Math.abs(habitsWeekOffset)} Wochen`);
+  const canGoNextWeek = habitsWeekOffset < 0;
+
   const insights = computeHabitInsights();
   const todayLog = ensureDayLog(state.selectedDate);
   const habitCfg = getHabitConfig();
@@ -13215,7 +13308,7 @@ function renderHabitsTab() {
     const isCustom = typeof metricKey === 'string' && metricKey.startsWith('custom:');
     const customHabit = isCustom ? getCustomHabitById(metricKey.slice(7)) : null;
 
-    days30.forEach(d => {
+    activeWeekDays.forEach(d => {
       const log = state.logs[d.dateStr];
       if (metricKey === 'all') {
         if (!allHabitItems.length) { open++; return; }
@@ -13275,7 +13368,6 @@ function renderHabitsTab() {
   const weekHeaderLabels = appLang === 'es'
     ? ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
     : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-  const leadingEmptyDays = days30.length ? (days30[0].weekdayIdx + 6) % 7 : 0;
   const todayIso = getTodayStr();
 
   const renderHeatmapGrid = (metricKey, compact = false) => {
@@ -13283,15 +13375,27 @@ function renderHabitsTab() {
     const customHabit = isCustom ? getCustomHabitById(metricKey.slice(7)) : null;
 
     return `
-    <div class="space-y-1">
-      <div class="grid grid-cols-7 gap-1 text-center">
+    <div class="space-y-1.5">
+      <div class="grid grid-cols-7 gap-1.5 sm:gap-2 text-center">
         ${weekHeaderLabels.map((wd, idx) => `
-          <div class="text-[10px] font-semibold ${idx >= 5 ? 'text-zinc-400' : 'text-zinc-500'} pb-0.5">${wd}</div>
+          <div class="text-[11px] font-semibold ${idx >= 5 ? 'text-zinc-400' : 'text-zinc-500'} pb-0.5">${wd}</div>
         `).join('')}
       </div>
-      <div class="grid grid-cols-7 gap-1">
-        ${Array.from({ length: leadingEmptyDays }).map(() => `<div class="rounded-xl"></div>`).join('')}
-        ${days30.map(d => {
+      <div class="grid grid-cols-7 gap-1.5 sm:gap-2">
+        ${weekDays.map(d => {
+          if (d.isFuture) {
+            const minH = metricKey === 'all'
+              ? 'min-h-[86px] sm:min-h-[96px]'
+              : (compact ? 'min-h-[60px]' : 'min-h-[72px] sm:min-h-[80px]');
+            return `
+              <button disabled
+                class="relative py-2.5 px-1 rounded-2xl border border-zinc-800/60 bg-zinc-900/40 text-zinc-600 text-center opacity-45 cursor-not-allowed flex flex-col items-center justify-center ${minH}">
+                <div class="text-[11px] sm:text-xs leading-none">${d.dayNum}.${d.monthNum}</div>
+                <div class="text-sm font-bold mt-1.5 leading-none">—</div>
+              </button>
+            `;
+          }
+
           const log = state.logs[d.dateStr];
           let tileStyle = 'bg-amber-400/15 border-amber-400/45 text-amber-300 hover:bg-amber-400/25';
           let statusIcon = '?';
@@ -13317,17 +13421,26 @@ function renderHabitsTab() {
               const dotCls = x.st === 'good'
                 ? 'bg-emerald-400'
                 : (x.st === 'bad' ? 'bg-rose-400' : 'bg-zinc-600');
-              return `<span class="w-1.5 h-1.5 rounded-full ${dotCls}"></span>`;
+              const tipLabel = x.it.getLabel(x.st);
+              return `<span
+                data-tip-icon="${escapeHtmlAttr(x.it.icon)}"
+                data-tip-name="${escapeHtmlAttr(x.it.name)}"
+                data-tip-label="${escapeHtmlAttr(tipLabel)}"
+                data-tip-state="${x.st}"
+                title="${escapeHtmlAttr(x.it.icon)} ${escapeHtmlAttr(x.it.name)}: ${escapeHtmlAttr(tipLabel)}"
+                onmouseenter="showHabitDotTooltip(this)"
+                onmouseleave="hideHabitDotTooltip()"
+                class="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${dotCls} transition-transform hover:scale-125 hover:ring-2 hover:ring-white/60 cursor-help"></span>`;
             }).join('');
             const isToday = d.dateStr === todayIso;
             return `
               <button onclick="openCombinedHabitDayModal('${d.dateStr}')"
-                title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}. · ${goodCount}/${allHabitItems.length} erledigt/clean"
-                class="relative py-1.5 px-0.5 rounded-xl border text-center transition ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
-                ${isToday ? '<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
-                <div class="text-[9px] leading-none ${isToday ? 'font-bold text-white' : 'opacity-80'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
-                <div class="text-[10px] font-bold mt-1 leading-none">${goodCount}/${allHabitItems.length}</div>
-                <div class="flex flex-wrap justify-center gap-0.5 mt-1 px-0.5">${dotsHtml}</div>
+                aria-label="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}. · ${goodCount}/${allHabitItems.length} erledigt/clean"
+                class="relative py-3 px-1 sm:py-3.5 sm:px-1.5 rounded-2xl border text-center transition flex flex-col items-center justify-between min-h-[86px] sm:min-h-[96px] ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
+                ${isToday ? '<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
+                <div class="text-[11px] sm:text-xs leading-none ${isToday ? 'font-bold text-white' : 'opacity-85'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
+                <div class="text-xs sm:text-sm font-bold mt-1 leading-none">${goodCount}/${allHabitItems.length}</div>
+                <div class="flex flex-wrap justify-center gap-1 sm:gap-1.5 mt-1.5 px-0.5">${dotsHtml}</div>
               </button>
             `;
           } else if (customHabit) {
@@ -13417,10 +13530,10 @@ function renderHabitsTab() {
           return `
             <button ${readOnlyTile ? 'disabled' : `onclick="${clickHandler}"`}
               title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}.${readOnlyTile ? (tileStyle.includes('emerald') ? ' · Einheit geloggt' : ' · nicht erfasst') : ''}"
-              class="relative ${compact ? 'py-1 px-0.5' : 'py-1.5 px-0.5'} rounded-xl border text-center transition ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
-              ${isToday ? '<span class="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
-              <div class="text-[9px] leading-none ${isToday ? 'font-bold text-white' : 'opacity-80'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
-              <div class="text-xs font-bold mt-1 leading-none">${statusIcon}</div>
+              class="relative ${compact ? 'py-2.5 px-1 min-h-[60px]' : 'py-3 px-1 sm:py-3.5 min-h-[72px] sm:min-h-[80px]'} rounded-2xl border text-center transition flex flex-col items-center justify-center ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
+              ${isToday ? '<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
+              <div class="text-[11px] sm:text-xs leading-none ${isToday ? 'font-bold text-white' : 'opacity-85'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
+              <div class="text-base sm:text-lg font-bold mt-1.5 leading-none">${statusIcon}</div>
             </button>
           `;
         }).join('')}
@@ -13527,7 +13640,7 @@ function renderHabitsTab() {
       <div id="sec-heatmap" class="bg-card border border-border rounded-3xl p-4 space-y-3.5">
         <div class="flex items-start justify-between gap-2">
           <div class="flex items-center gap-1.5">
-            <h2 class="text-sm font-semibold text-white">30-Tage-Heatmap</h2>
+            <h2 class="text-sm font-semibold text-white">Wochen-Heatmap</h2>
             ${renderInfoBtn("openSectionInfoModal('habitsHeatmap')", 'Legende & Bedienung der Heatmap')}
           </div>
           <div class="flex flex-col items-end gap-1 shrink-0">
@@ -13540,7 +13653,7 @@ function renderHabitsTab() {
                 ${selectedHeatmapMetric === 'all'
                   ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> perfekt · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> teilw./offen · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons./nein`
                   : selectedHeatmapMetric === 'sport'
-                    ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 aktiv`
+                    ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv`
                     : isPositiveMetric
                       ? `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> ja · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> nein · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
                       : `<span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · <span class="text-amber-300 font-semibold">${mainCounts.open}</span> offen`
@@ -13548,6 +13661,22 @@ function renderHabitsTab() {
               </div>
             ` : ''}
           </div>
+        </div>
+
+        <div class="flex items-center justify-between bg-zinc-900/90 border border-border rounded-2xl px-2 py-1.5">
+          <button type="button" onclick="shiftHabitsWeek(-1)"
+            class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 font-semibold transition">‹ Vorwoche</button>
+          <button type="button" ${canGoNextWeek ? 'onclick="resetHabitsWeek()"' : 'disabled'}
+            class="text-center px-2 py-0.5 rounded-lg transition ${canGoNextWeek ? 'hover:bg-zinc-800/80 cursor-pointer' : 'cursor-default'}">
+            <div class="text-xs font-semibold text-white">${weekTitleLabel}</div>
+            <div class="text-[10px] text-zinc-400">${weekRangeLabel}</div>
+          </button>
+          <button type="button" ${canGoNextWeek ? 'onclick="shiftHabitsWeek(1)"' : 'disabled'}
+            class="px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
+              canGoNextWeek
+                ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
+                : 'bg-zinc-900 text-zinc-600 cursor-not-allowed'
+            }">Nächste ›</button>
         </div>
 
         ${metricTabs.length > 0 ? `
@@ -13576,9 +13705,9 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'all' && allHabitItems.length > 0 ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3">
             <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-zinc-200">📊 Alle Habits (30 Tage)</span>
+              <span class="font-semibold text-zinc-200">📊 Alle Habits (Woche)</span>
               <span class="text-[11px] text-zinc-400">
-                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 perfekt · Tippen für Details
+                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} perfekt · Tippen für Details
               </span>
             </div>
             ${renderHeatmapGrid('all', false)}
@@ -13588,15 +13717,16 @@ function renderHabitsTab() {
                 <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-400"></span> Nein / Konsumiert</span>
                 <span class="flex items-center gap-1 text-zinc-400"><span class="w-2 h-2 rounded-full bg-zinc-600"></span> Offen</span>
               </div>
+              <span class="text-[10px] text-zinc-500 hidden sm:inline">Maus auf Punkt = Habit anzeigen</span>
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-1">
               ${allHabitItems.map(it => {
-                const good30 = days30.filter(d => it.getState(state.logs[d.dateStr], d.dateStr) === 'good').length;
+                const goodWeek = activeWeekDays.filter(d => it.getState(state.logs[d.dateStr], d.dateStr) === 'good').length;
                 return `
                   <button type="button" onclick="setHeatmapMetric('${escapeHtmlAttr(it.tabId)}')"
                     class="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-border flex items-center justify-between gap-1.5 text-left transition">
                     <span class="text-[11px] text-zinc-200 truncate">${escapeHtmlAttr(it.icon)} ${escapeHtmlAttr(it.name)}</span>
-                    <span class="text-[10px] font-semibold text-emerald-400 shrink-0">${good30}/30</span>
+                    <span class="text-[10px] font-semibold text-emerald-400 shrink-0">${goodWeek}/${activeDayCount}</span>
                   </button>
                 `;
               }).join('')}
@@ -13621,7 +13751,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'nicotine' ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3.5">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">💨 Nikotin (30 Tage)</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">💨 Nikotin (Woche)</span>
               <span class="text-[11px] text-zinc-400">
                 Gesamt: <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span> clean ·
                 <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons.
@@ -13659,7 +13789,7 @@ function renderHabitsTab() {
             <div class="flex items-center justify-between text-xs">
               <span class="font-semibold text-zinc-200">⚡ Sport</span>
               <span class="text-[11px] text-zinc-400">
-                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30 aktiv
+                <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv
               </span>
             </div>
             ${renderHeatmapGrid('sport', false)}
@@ -13669,9 +13799,9 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'routine' && enabledRoutines.length > 0 ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3.5">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">✨ Routine & Supplements (30 Tage)</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">✨ Routine & Supplements (Woche)</span>
               <span class="text-[11px] text-zinc-400">
-                Komplett: <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/30
+                Komplett: <span class="text-emerald-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount}
               </span>
             </div>
 
