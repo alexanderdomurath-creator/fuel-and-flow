@@ -3364,7 +3364,7 @@ function invOpenWasteModal(key) {
         </label>
         <label class="text-[10px] text-zinc-500">Grund
           <select id="invWasteReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
-            ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
+            ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Schwund', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
           </select>
         </label>
       </div>
@@ -3410,7 +3410,7 @@ function invWasteSave(key) {
   const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
-    referenceLabel: `Verderb: ${it.name} (${reason})`,
+    referenceLabel: reason === 'Schwund' ? `Schwund: ${it.name}` : `Verderb: ${it.name} (${reason})`,
     items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
     strictStock: true,
     save: false
@@ -3423,7 +3423,9 @@ function invWasteSave(key) {
   });
   saveState();
   render();
-  showToast(`${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
+  showToast(reason === 'Schwund'
+    ? `${it.name}: ${invFmtGrams(g, it.unit)} als Schwund ausgebucht (${invEur(value)})`
+    : `${it.name}: ${invFmtGrams(g, it.unit)} ausgebucht (${invEur(value)} Verlust)`);
   openInventoryModal('stock');
 }
 
@@ -3431,6 +3433,301 @@ function invWasteMonthValue() {
   invEnsureState();
   const month = invMonthKey(getTodayStr());
   return state.invWaste.filter(w => invMonthKey(w.date) === month).reduce((s, w) => s + (Number(w.value) || 0), 0);
+}
+
+// ---------- Abgang ohne Mahlzeit buchen (Schwund, Verderb, Verbrauch) ----------
+let invLastOutDoc = null;
+let invSoKey = '';
+let invSoType = 'shrink'; // 'shrink' | 'waste' | 'consume'
+
+function invSoFindFromPrefill(pf) {
+  if (!pf) return '';
+  if (pf.key && state.inventory[pf.key]) return pf.key;
+  if (pf.ean && Array.isArray(state.materials)) {
+    const vars = typeof eanVariants === 'function' ? eanVariants(pf.ean) : [String(pf.ean)];
+    const mat = state.materials.find(m => m && m.materialType === 'RAW' && m.barcode && vars.includes(String(m.barcode)));
+    const mk = mat && (mat.invKey || mat.key);
+    if (mk && state.inventory[mk]) return mk;
+  }
+  if (pf.name) {
+    const m = invFindMatch(pf.name);
+    if (m && state.inventory[m.foodId]) return m.foodId;
+  }
+  return '';
+}
+
+function invSoMatches(query) {
+  invEnsureState();
+  const inStock = Object.values(state.inventory || {}).filter(it => Number(it.currentGrams) > 0);
+  const q = invNormalizeText(query);
+  if (!q) {
+    return inStock
+      .sort((a, b) => String(b.lastUpdated || '').localeCompare(String(a.lastUpdated || '')))
+      .slice(0, 6);
+  }
+  const toks = q.split(' ').filter(Boolean);
+  return inStock
+    .filter(it => {
+      const hay = invNormalizeText(`${it.name || ''} ${it.category || ''} ${it.foodId || ''}`);
+      return toks.every(t => hay.includes(t));
+    })
+    .sort((a, b) => a.name.localeCompare(b.name, 'de'))
+    .slice(0, 8);
+}
+
+function invSoUnitOptions(it, preferredUnit) {
+  const base = it && it.unit === 'ml' ? 'ml' : 'g';
+  const opts = base === 'ml'
+    ? [['ml', 'ml'], ['l', 'l']]
+    : [['g', 'g'], ['kg', 'kg']];
+  if (it && it.trackDiscreteUnits && Number(it.unitSize) > 0) {
+    opts.push(['piece', `${it.unitLabel || 'Stk'} (${invFmtGrams(it.unitSize, base)})`]);
+  }
+  const sel = opts.some(([v]) => v === preferredUnit) ? preferredUnit : base;
+  return opts.map(([v, lb]) => `<option value="${v}" ${v === sel ? 'selected' : ''}>${invEsc(lb)}</option>`).join('');
+}
+
+function invOpenStockOutForm(prefill) {
+  if (!invEnabled()) return;
+  invEnsureState();
+  const pf = prefill || {};
+  const lastDoc = invLastOutDoc;
+  invLastOutDoc = null;
+  invSoKey = invSoFindFromPrefill(pf);
+  if (!pf.keepType) invSoType = pf.type || 'shrink';
+  const it = invSoKey ? state.inventory[invSoKey] : null;
+  const baseUnit = it ? (it.unit === 'ml' ? 'ml' : 'g') : invNormUnit(pf.unit);
+  const initAmt = pf.amount ? String(pf.amount) : '';
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Abgang ohne Mahlzeit buchen</h3>
+          <p class="text-[11px] text-zinc-400">Bestand manuell ausbuchen (Schwund, Verderb oder Verbrauch ohne Log).</p>
+        </div>
+        <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${lastDoc ? `
+      <div class="rounded-xl bg-emerald-500/15 border border-emerald-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+        <span class="text-emerald-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)} · ${invEsc(lastDoc.kindLabel)})</span>
+        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-emerald-500 text-zinc-950 font-semibold text-[11px] hover:bg-emerald-400 transition">Beleg ↗</button>
+      </div>` : ''}
+      <div class="space-y-1.5">
+        <label class="text-[10px] text-zinc-500">Artikel aus dem Bestand</label>
+        <input id="invSoName" type="text" value="${invEsc(it ? it.name : (pf.name || ''))}" placeholder="Artikel suchen (Name, Kategorie) …" autocomplete="off"
+          oninput="invSoOnName()"
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        <div id="invSoResults" class="flex flex-wrap gap-1.5"></div>
+        <div id="invSoInfo" class="text-[11px] text-zinc-400"></div>
+      </div>
+      <div class="space-y-1">
+        <div class="text-[10px] text-zinc-500">Abgangsart</div>
+        <div class="grid grid-cols-3 gap-1.5" id="invSoTypeBtns">
+          ${[
+            ['shrink', 'Schwund', 'Bestand geringer'],
+            ['waste', 'Verderb', 'Verdorben / abgel.'],
+            ['consume', 'Verbrauch', 'Ohne Mahlzeit']
+          ].map(([id, lb, sub]) => `
+          <button type="button" data-so-type="${id}" onclick="invSoSetType('${id}')"
+            class="px-2 py-2 rounded-xl border text-left transition ${invSoType === id ? 'bg-rose-500/15 border-rose-500/50 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">
+            <span class="block text-xs font-semibold">${lb}</span>
+            <span class="block text-[9px] text-zinc-400 truncate">${sub}</span>
+          </button>`).join('')}
+        </div>
+      </div>
+      <div id="invSoWasteReasonBox" class="${invSoType === 'waste' ? '' : 'hidden'}">
+        <label class="text-[10px] text-zinc-500">Grund (Verderb)
+          <select id="invSoReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="grid grid-cols-3 gap-1.5">
+        <label class="col-span-2 text-[10px] text-zinc-500">Menge
+          <input id="invSoAmount" type="text" inputmode="decimal" value="${invEsc(initAmt)}" placeholder="z. B. 200" oninput="invSoPreview()"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500" />
+        </label>
+        <label class="text-[10px] text-zinc-500">Einheit
+          <select id="invSoUnit" onchange="invSoPreview()"
+            class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-emerald-500">
+            ${invSoUnitOptions(it, baseUnit)}
+          </select>
+        </label>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="invSoAll()" class="text-[11px] text-sky-300 underline">Gesamten Bestand ausbuchen</button>
+      </div>
+      <label class="block text-[10px] text-zinc-500">Notiz (optional)
+        <input id="invSoNote" type="text" placeholder="z. B. beim Zählen gefehlt, ausgelaufen …"
+          class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-emerald-500" />
+      </label>
+      <div id="invSoPreview" class="text-[11px] text-zinc-400"></div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="closeModal(); openBarcodeModal('stock_out')"
+          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} Barcode scannen</button>
+        <button type="button" onclick="invSoSave()"
+          class="py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-zinc-950 font-semibold text-xs transition">Abgang buchen</button>
+      </div>
+      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Fertig</button>
+    </div>
+  `);
+  invSoRenderResults();
+  invSoRenderInfo();
+  invSoPreview();
+}
+
+function invSoSetType(t) {
+  invSoType = ['shrink', 'waste', 'consume'].includes(t) ? t : 'shrink';
+  document.querySelectorAll('#invSoTypeBtns button[data-so-type]').forEach(b => {
+    const active = b.getAttribute('data-so-type') === invSoType;
+    b.className = `px-2 py-2 rounded-xl border text-left transition ${active ? 'bg-rose-500/15 border-rose-500/50 text-white' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}`;
+  });
+  document.getElementById('invSoWasteReasonBox')?.classList.toggle('hidden', invSoType !== 'waste');
+  invSoPreview();
+}
+
+function invSoRenderResults() {
+  const box = document.getElementById('invSoResults');
+  if (!box) return;
+  const q = (document.getElementById('invSoName')?.value || '').trim();
+  const list = invSoMatches(invSoKey && state.inventory[invSoKey] && q === state.inventory[invSoKey].name ? '' : q);
+  if (!list.length) {
+    box.innerHTML = '<span class="text-[11px] text-zinc-500">Kein passender Artikel mit Bestand gefunden.</span>';
+    return;
+  }
+  box.innerHTML = list.map(it => {
+    const active = it.foodId === invSoKey;
+    return `<button type="button" onclick="invSoPick('${invEsc(it.foodId)}')"
+      class="px-2.5 py-1.5 rounded-xl border text-[11px] max-w-full truncate transition ${active ? 'bg-emerald-500/15 border-emerald-500/50 text-emerald-200 font-semibold' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">${invEsc(it.name)} · ${invFmtGrams(it.currentGrams, it.unit)}</button>`;
+  }).join('');
+}
+
+function invSoRenderInfo() {
+  const el = document.getElementById('invSoInfo');
+  if (!el) return;
+  const it = invSoKey ? state.inventory[invSoKey] : null;
+  if (!it) { el.innerHTML = ''; return; }
+  const u = it.unit === 'ml' ? 'ml' : 'g';
+  const avg = Number(it.avgPricePer100g) || 0;
+  el.innerHTML = `Gewählt: <b class="text-white">${invEsc(it.name)}</b> · Bestand <b class="text-emerald-300">${invFmtStock(it)}</b>${avg > 0 ? ` · Ø ${invEur(avg)}/100 ${u}` : ''}`;
+}
+
+function invSoOnName() {
+  const q = (document.getElementById('invSoName')?.value || '').trim();
+  if (invSoKey && (!state.inventory[invSoKey] || state.inventory[invSoKey].name !== q)) {
+    invSoKey = '';
+  }
+  invSoRenderResults();
+  invSoRenderInfo();
+  invSoPreview();
+}
+
+function invSoPick(key) {
+  const it = state.inventory[key];
+  if (!it) return;
+  invSoKey = key;
+  const inp = document.getElementById('invSoName');
+  if (inp) inp.value = it.name;
+  const sel = document.getElementById('invSoUnit');
+  if (sel) sel.innerHTML = invSoUnitOptions(it, it.unit === 'ml' ? 'ml' : 'g');
+  invSoRenderResults();
+  invSoRenderInfo();
+  invSoPreview();
+  document.getElementById('invSoAmount')?.focus();
+}
+
+function invSoReadGrams(it) {
+  const amount = Math.max(0, invNum(document.getElementById('invSoAmount')?.value, 0));
+  const unit = document.getElementById('invSoUnit')?.value || 'g';
+  if (unit === 'piece') return amount * (Number(it && it.unitSize) || 1);
+  const factor = (unit === 'kg' || unit === 'l') ? 1000 : 1;
+  return amount * factor;
+}
+
+function invSoAll() {
+  const it = invSoKey ? state.inventory[invSoKey] : null;
+  const inp = document.getElementById('invSoAmount');
+  if (!it || !inp) return;
+  const cur = Math.max(0, Number(it.currentGrams) || 0);
+  const unit = document.getElementById('invSoUnit')?.value || 'g';
+  let val = cur;
+  if (unit === 'kg' || unit === 'l') val = invRound(cur / 1000, 3);
+  else if (unit === 'piece') val = invRound(cur / Math.max(1e-6, Number(it.unitSize) || 1), 2);
+  else val = invRound(cur, 1);
+  inp.value = String(val).replace('.', ',');
+  invSoPreview();
+}
+
+function invSoPreview() {
+  const el = document.getElementById('invSoPreview');
+  if (!el) return;
+  const it = invSoKey ? state.inventory[invSoKey] : null;
+  if (!it) { el.textContent = ''; return; }
+  const reqG = invSoReadGrams(it);
+  if (reqG <= 0) { el.textContent = ''; return; }
+  const cur = Math.max(0, Number(it.currentGrams) || 0);
+  const g = Math.min(reqG, cur);
+  const val = invWasteValue(it, g);
+  const rest = Math.max(0, invRound(cur - g, 1));
+  const u = it.unit === 'ml' ? 'ml' : 'g';
+  const capped = reqG > cur + 0.05 ? ` <span class="text-amber-300">(auf Bestand ${invFmtGrams(cur, u)} gekappt)</span>` : '';
+  el.innerHTML = `Abgang: <b class="text-white">−${invFmtGrams(g, u)}</b>${val > 0 ? ` · Wert <b class="text-rose-300">${invEur(val)}</b>` : ''} · Restbestand ${invFmtGrams(rest, u)}${capped}`;
+}
+
+function invSoSave() {
+  invEnsureState();
+  let key = invSoKey;
+  if (!key || !state.inventory[key]) {
+    const name = (document.getElementById('invSoName')?.value || '').trim();
+    const m = name ? invFindMatch(name) : null;
+    if (m && Number(m.currentGrams) > 0) key = m.foodId;
+  }
+  const it = key ? state.inventory[key] : null;
+  if (!it) { showToast('Bitte einen Artikel aus dem Bestand wählen'); return; }
+  const cur = Math.max(0, Number(it.currentGrams) || 0);
+  if (cur <= 0) { showToast('Artikel hat keinen Bestand'); return; }
+  const g = Math.min(invSoReadGrams(it), cur);
+  if (g <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
+
+  const note = (document.getElementById('invSoNote')?.value || '').trim();
+  const isConsume = invSoType === 'consume';
+  const isShrink = invSoType === 'shrink';
+  const reason = isShrink ? 'Schwund' : (document.getElementById('invSoReason')?.value || 'Verdorben');
+  const kindLabel = isConsume ? 'Verbrauch' : (isShrink ? 'Schwund' : `Verderb (${reason})`);
+  const referenceLabel = isConsume
+    ? `Abgang (Verbrauch): ${it.name}${note ? ' (' + note + ')' : ''}`
+    : (isShrink
+      ? `Schwund: ${it.name}${note ? ' (' + note + ')' : ''}`
+      : `Verderb: ${it.name} (${reason})`);
+
+  const res = postMaterialDocument({
+    movementType: isConsume ? 'GI_CONSUMPTION' : 'INV_ADJUSTMENT',
+    referenceId: key,
+    referenceLabel,
+    items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
+    strictStock: true,
+    save: false
+  });
+  if (!res.ok) { showToast(`Abgang nicht gebucht: ${res.errors[0]}`); return; }
+  const line = res.doc && res.doc.lines && res.doc.lines[0];
+  const value = line ? Math.abs(Number(line.totalValue) || 0) : invWasteValue(it, g);
+
+  if (isConsume) {
+    invMove('out_manual', key, -g, -value, note || 'Verbrauch ohne Mahlzeit');
+  } else {
+    state.invWaste.push({
+      id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
+      grams: invRound(g, 1), value, reason, ...(note ? { note } : {}), createdAt: new Date().toISOString()
+    });
+  }
+
+  invLastOutDoc = res.doc && res.doc.docId ? { docId: res.doc.docId, name: it.name, kindLabel } : null;
+  saveState();
+  render();
+  showToast(`✓ ${it.name}: −${invFmtGrams(g, it.unit)} (${kindLabel}) gebucht${res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : ''}`);
+  invOpenStockOutForm({ type: invSoType, keepType: true });
 }
 
 function invSsRead() {

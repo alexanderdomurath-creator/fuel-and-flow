@@ -632,7 +632,7 @@ function invRenderWasteList() {
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 flex items-center justify-between gap-3">
           <div class="min-w-0">
             <div class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</div>
-            <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}</div>
+            <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}${w.note ? ' · ' + invEsc(w.note) : ''}</div>
           </div>
           <div class="text-sm font-bold text-rose-300 shrink-0">−${invEur(w.value)}</div>
         </div>`;
@@ -783,7 +783,8 @@ function renderInventoryTab() {
   const actionBtns = [
     ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon']] : []),
     ["openBarcodeModal('stock')", 'barcode', 'Barcode'],
-    ['invOpenStockAddForm()', 'plus', 'Zugang']
+    ['invOpenStockAddForm()', 'plus', 'Zugang'],
+    ['invOpenStockOutForm()', 'minus', 'Abgang']
   ];
   return `
     <div class="space-y-3.5">
@@ -806,7 +807,7 @@ function renderInventoryTab() {
         <div id="invQuickResults" class="space-y-1.5">${invQuickResultsHtml()}</div>
       </div>
       ${invTabKpiHtml()}
-      <div class="grid ${actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
+      <div class="grid ${actionBtns.length >= 4 ? 'grid-cols-2 sm:grid-cols-4' : actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-2.5">
         ${actionBtns.map(([fn, ic, lb]) => `
         <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-2 py-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}${lb}</button>`).join('')}
       </div>
@@ -833,6 +834,8 @@ const INV_MOVE_LABELS = {
   adjust: ['Inventur', 'text-sky-300'],
   revalue: ['Neubewertung', 'text-violet-300'],
   out_waste: ['Verderb', 'text-rose-300'],
+  out_shrink: ['Schwund', 'text-orange-300'],
+  out_manual: ['Abgang (Verbrauch)', 'text-amber-300'],
   out_consume: ['Verbrauch', 'text-amber-300'],
   direct: ['Direktverzehr', 'text-orange-300']
 };
@@ -888,7 +891,7 @@ function invMovementsFor(key) {
     if (it.directKey === key) out.push({ date: p.date, ts: p.createdAt || p.date, type: 'direct', grams: 0, value: -(Number(it.totalPrice) || 0), note: p.store || '' });
   }));
   state.invMoves.forEach(m => { if (m.key === key) out.push({ date: m.date, ts: m.ts || m.date, type: m.type, grams: Number(m.grams) || 0, value: Number(m.value) || 0, note: m.note || '' }); });
-  state.invWaste.forEach(w => { if (w.key === key) out.push({ date: w.date, ts: w.createdAt || w.date, type: 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0), note: w.reason || '' }); });
+  state.invWaste.forEach(w => { if (w.key === key) out.push({ date: w.date, ts: w.createdAt || w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0), note: w.note || (w.reason === 'Schwund' ? '' : (w.reason || '')) }); });
   Object.keys(state.logs || {}).forEach(dk => {
     const entries = (state.logs[dk] && state.logs[dk].entries) || [];
     entries.forEach(e => {
@@ -1233,7 +1236,7 @@ function invAllMoves() {
     if (it.invKey && Number(it.grams) > 0) out.push({ key: it.invKey, date: p.date, type: 'in_receipt', grams: Number(it.grams), value: Number(it.totalPrice) || 0 });
   }));
   state.invMoves.forEach(m => out.push({ key: m.key, date: m.date, type: m.type, grams: Number(m.grams) || 0, value: Number(m.value) || 0 }));
-  state.invWaste.forEach(w => out.push({ key: w.key, date: w.date, type: 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0) }));
+  state.invWaste.forEach(w => out.push({ key: w.key, date: w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0) }));
   Object.keys(state.logs || {}).forEach(dk => {
     const entries = (state.logs[dk] && state.logs[dk].entries) || [];
     entries.forEach(e => (Array.isArray(e.inv) ? e.inv : []).forEach(b => {
@@ -1298,8 +1301,8 @@ function invRenderReport() {
     const v = val(m);
     buckets[i].delta += v;
     if (m.type === 'in_receipt' || m.type === 'in_manual') { buckets[i].inn += v; tot.inn += v; }
-    else if (m.type === 'out_consume') { buckets[i].out -= v; tot.out -= v; costByKey[m.key] = (costByKey[m.key] || 0) - m.value; }
-    else if (m.type === 'out_waste') { buckets[i].waste -= v; tot.waste -= v; wasteByKey[m.key] = (wasteByKey[m.key] || 0) - m.value; }
+    else if (m.type === 'out_consume' || m.type === 'out_manual') { buckets[i].out -= v; tot.out -= v; costByKey[m.key] = (costByKey[m.key] || 0) - m.value; }
+    else if (m.type === 'out_waste' || m.type === 'out_shrink') { buckets[i].waste -= v; tot.waste -= v; wasteByKey[m.key] = (wasteByKey[m.key] || 0) - m.value; }
     else if (m.type === 'adjust') tot.adjust += v;
     else if (m.type === 'revalue') tot.revalue += v;
   });

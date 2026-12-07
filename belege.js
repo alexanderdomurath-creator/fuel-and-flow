@@ -814,7 +814,7 @@ function invDocMigrationPlan() {
   state.invWaste.forEach(w => {
     const ts = w.createdAt || `${w.date}T12:00:00.000Z`;
     if (ts >= cutoff || !exists(w.key) || !(Number(w.grams) > 0)) return;
-    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: w.date, referenceId: w.key, referenceLabel: `Verderb: ${w.name || nameOf(w.key)} (${w.reason || 'Verdorben'})`, items: [mk(w.key, -Number(w.grams), -(Number(w.value) || 0))] });
+    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: w.date, referenceId: w.key, referenceLabel: w.reason === 'Schwund' ? `Schwund: ${w.name || nameOf(w.key)}` : `Verderb: ${w.name || nameOf(w.key)} (${w.reason || 'Verdorben'})`, items: [mk(w.key, -Number(w.grams), -(Number(w.value) || 0))] });
   });
 
   state.invMoves.forEach(m => {

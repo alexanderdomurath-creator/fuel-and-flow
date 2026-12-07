@@ -25,6 +25,7 @@ const UI_ICONS = {
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
   receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2Z"/><path d="M9 8h6"/><path d="M9 12h6"/>',
   plus: '<path d="M12 5v14"/><path d="M5 12h14"/>',
+  minus: '<path d="M5 12h14"/>',
   euro: '<path d="M18 7a7 7 0 1 0 0 10"/><path d="M4 10h9"/><path d="M4 14h9"/>',
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
@@ -17088,6 +17089,8 @@ async function openBarcodeModal(mode = 'auto') {
     barcodeScanContext = 'direct';
   } else if (mode === 'stock') {
     barcodeScanContext = 'stock';
+  } else if (mode === 'stock_out') {
+    barcodeScanContext = 'stock_out';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
     barcodeScanContext = 'recipe';
   } else {
@@ -17117,7 +17120,7 @@ function restartBarcodeScan() {
 
 // Schließen per ✕: im Lager-Kontext einen Schritt zurück zu „Lager & Einkäufe“ statt bis zum Food-Tab
 function dismissBarcodeModal() {
-  const wasStock = barcodeScanContext === 'stock';
+  const wasStock = barcodeScanContext === 'stock' || barcodeScanContext === 'stock_out';
   closeBarcodeModal();
   if (wasStock && typeof openInventoryModal === 'function') openInventoryModal('stock');
 }
@@ -17709,8 +17712,12 @@ function renderScannedFoodPanel() {
   const snackBtn = document.getElementById('btnAddScannedToSnack');
   const logBtn = document.getElementById('btnAddScannedToLog');
   const stockBtn = document.getElementById('btnAddScannedToStock');
-  const isStockCtx = barcodeScanContext === 'stock' || isNonFood; // Non-Food gibt es nur im Lager
-  if (stockBtn) stockBtn.classList.toggle('hidden', !isStockCtx);
+  const isStockCtx = barcodeScanContext === 'stock' || barcodeScanContext === 'stock_out' || isNonFood; // Non-Food gibt es nur im Lager
+  if (stockBtn) {
+    stockBtn.classList.toggle('hidden', !isStockCtx);
+    stockBtn.textContent = barcodeScanContext === 'stock_out' ? '📦 Für Abgang übernehmen' : '📦 Zum Lagerbestand';
+    stockBtn.onclick = () => confirmScannedFood(barcodeScanContext === 'stock_out' ? 'stock_out' : 'stock');
+  }
   const isRecipeCtx = !isNonFood && barcodeScanContext === 'recipe' && typeof editingRecipe !== 'undefined' && editingRecipe;
   const isSnackCtx = !isNonFood && barcodeScanContext === 'snack';
   const isDirectCtx = !isNonFood && barcodeScanContext === 'direct';
@@ -17749,7 +17756,9 @@ function stepScannedGrams(dir) {
 }
 
 function confirmScannedPrimary() {
-  if (currentScannedFood && currentScannedFood.nonFood) {
+  if (barcodeScanContext === 'stock_out') {
+    confirmScannedFood('stock_out');
+  } else if (currentScannedFood && currentScannedFood.nonFood) {
     confirmScannedFood('stock');
   } else if (barcodeScanContext === 'stock') {
     confirmScannedFood('stock');
@@ -17809,6 +17818,13 @@ function confirmScannedFood(target) {
     const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0, nonFood: !!currentScannedFood.nonFood };
     closeBarcodeModal();
     if (typeof invOpenStockAddForm === 'function') invOpenStockAddForm(scanned);
+    return;
+  }
+
+  if (target === 'stock_out') {
+    const scanned = { name: currentScannedFood.name, amount: g, unit, ean: currentScannedFood.ean || '', packGrams: currentScannedFood.packGrams || 0, nonFood: !!currentScannedFood.nonFood };
+    closeBarcodeModal();
+    if (typeof invOpenStockOutForm === 'function') invOpenStockOutForm(scanned);
     return;
   }
 
