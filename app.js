@@ -1609,6 +1609,8 @@ function normalizeInventoryState(obj) {
   obj.healthMetrics = (obj.healthMetrics && typeof obj.healthMetrics === 'object' && !Array.isArray(obj.healthMetrics)) ? obj.healthMetrics : {};
   obj.timelineVisits = (obj.timelineVisits && typeof obj.timelineVisits === 'object' && !Array.isArray(obj.timelineVisits)) ? obj.timelineVisits : {};
   obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
+  obj.householdLogs = Array.isArray(obj.householdLogs) ? obj.householdLogs.filter(l => l && l.id) : [];
+  if (typeof hhEnsureState === 'function') hhEnsureState(obj);
   return obj;
 }
 
@@ -1976,6 +1978,19 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.sportRecords = [...recMap.values()].filter(r => !isDeleted(r.id));
   if (typeof saRecalcAll === 'function') saRecalcAll(merged);
   merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
+  const hhLogMap = new Map();
+  [...(secondary.householdLogs || []), ...(primary.householdLogs || [])].forEach(l => {
+    if (!l || !l.id || isDeleted(l.id)) return;
+    const prev = hhLogMap.get(l.id);
+    if (!prev) { hhLogMap.set(l.id, l); return; }
+    hhLogMap.set(l.id, {
+      ...prev, ...l,
+      isReversed: !!(prev.isReversed || l.isReversed),
+      finDocId: l.finDocId || prev.finDocId || null,
+      co2SyncedAt: l.co2SyncedAt || prev.co2SyncedAt || null
+    });
+  });
+  merged.householdLogs = [...hhLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 300);
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
   // Materialbelege sind unveränderlich: Schlüssel docId+timestamp (Nummernkollision zweier Geräte verliert keinen Beleg);
@@ -4663,9 +4678,8 @@ function renderGroupedMealEntries(log) {
 function renderFoodTodaySummaryCard() {
   const dateStr = state.selectedDate || getTodayStr();
   const log = ensureDayLog(dateStr);
-  const totals = calcDayTotals(log);
-  const goal = typeof getEffectiveCalorieGoalForDate === 'function' ? getEffectiveCalorieGoalForDate(dateStr) : (state.calorieGoal || 2200);
-  const eaten = Math.round(totals.kcal);
+  const eaten = Math.round((log.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0));
+  const goal = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr).total : (state.calorieGoal || 2200);
   const diff = goal - eaten;
   const badge = diff >= 0
     ? `<span class="text-xs font-semibold text-emerald-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
@@ -8338,6 +8352,7 @@ function renderDashboard() {
     <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
     ${sportTodayBarHtml}
     ${quickHabitsHtml}
+    ${typeof hhRenderQuickBar === 'function' ? hhRenderQuickBar() : ''}
     ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
     ${lowStockHintHtml}
     ${customizeBtnHtml}`;
