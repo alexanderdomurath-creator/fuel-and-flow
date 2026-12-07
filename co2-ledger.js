@@ -539,6 +539,7 @@ async function co2SyncAllPending() {
   if (typeof sfRenderExport === 'function') sfRenderExport();
   if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
   try {
+    await co2PullCostObjectsFromStash(false).catch(() => {});
     const res = await co2SyncPurchases(pending);
     const parts = [];
     if (res.ok) parts.push(`${res.ok} Beleg(e) gebucht (${res.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)`);
