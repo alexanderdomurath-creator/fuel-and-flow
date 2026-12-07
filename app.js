@@ -2678,6 +2678,7 @@ let selectedCalorieChartDate = null;
 
 function setDashboardSection(sec) {
   dashboardSection = sec;
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
 }
 
@@ -2692,6 +2693,7 @@ function selectDateFromCalorieChart(dateStr) {
   state.selectedDate = dateStr;
   ensureDayLog(dateStr);
   saveState();
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
 }
 
@@ -2711,10 +2713,15 @@ function getCurrentRouteHash() {
 function persistActiveViewState(historyMode = 'replace', historyStateObj = null) {
   const payload = {
     tab: currentTab || 'dashboard',
+    selectedDate: (typeof state !== 'undefined' && state && /^\d{4}-\d{2}-\d{2}$/.test(state.selectedDate || '')) ? state.selectedDate : getTodayStr(),
+    dashboardSection: (typeof dashboardSection === 'string' && ['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(dashboardSection)) ? dashboardSection : 'overview',
+    foodSegment: (typeof foodSegment === 'string' && ['log', 'recipes', 'stock'].includes(foodSegment)) ? foodSegment : 'log',
     recipeId: viewingRecipeId || null,
     exerciseName: (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) ? viewingExerciseName : null,
     invItemKey: (currentTab === 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) ? invViewKey : null,
-    invTab: (typeof invTab !== 'undefined' && invTab) ? invTab : null
+    invTab: (typeof invTab !== 'undefined' && invTab) ? invTab : (typeof window !== 'undefined' && window.__pendingInvTab ? window.__pendingInvTab : null),
+    invRepView: (typeof invRepView !== 'undefined' && invRepView) ? invRepView : (typeof window !== 'undefined' && window.__pendingInvRepView ? window.__pendingInvRepView : null),
+    sportMobilityTab: (typeof sportMobilityTab !== 'undefined' && sportMobilityTab) ? sportMobilityTab : (typeof window !== 'undefined' && window.__pendingSportMobilityTab ? window.__pendingSportMobilityTab : null)
   };
   try {
     if (typeof sessionStorage !== 'undefined') {
@@ -2742,9 +2749,24 @@ function restoreActiveViewState() {
   let targetExerciseName = null;
   let targetInvItem = null;
   let targetInvTab = null;
+  let targetInvRepView = null;
+  let targetSportMobilityTab = null;
   try {
     const sv = typeof sessionStorage !== 'undefined' ? JSON.parse(sessionStorage.getItem(VIEW_STATE_KEY) || 'null') : null;
-    if (sv && ['stock', 'archive', 'waste', 'docs', 'stats', 'materials'].includes(sv.invTab)) targetInvTab = sv.invTab;
+    if (sv && typeof sv === 'object') {
+      if (typeof sv.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sv.selectedDate) && typeof state !== 'undefined' && state) {
+        state.selectedDate = sv.selectedDate;
+      }
+      if (['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(sv.dashboardSection)) {
+        dashboardSection = sv.dashboardSection;
+      }
+      if (['log', 'recipes', 'stock'].includes(sv.foodSegment)) {
+        foodSegment = sv.foodSegment;
+      }
+      if (['stock', 'archive', 'waste', 'docs', 'stats', 'materials'].includes(sv.invTab)) targetInvTab = sv.invTab;
+      if (['use', 'stock', 'flow', 'recipes'].includes(sv.invRepView)) targetInvRepView = sv.invRepView;
+      if (['dashboard', 'places'].includes(sv.sportMobilityTab)) targetSportMobilityTab = sv.sportMobilityTab;
+    }
   } catch (e) {}
 
   const rawHash = (typeof window !== 'undefined' && window.location && typeof window.location.hash === 'string')
@@ -2775,10 +2797,12 @@ function restoreActiveViewState() {
     } catch (e) {}
   }
 
-  // lager.js wird erst nach app.js geladen: Artikelseite/Lager-Reiter dort wiederherstellen
+  // lager.js/sport.js werden erst nach app.js geladen: Unteransichten dort wiederherstellen
   if (typeof window !== 'undefined') {
     if (targetInvItem && targetTab === 'inventory') window.__pendingInvItemKey = targetInvItem;
     if (targetInvTab) window.__pendingInvTab = targetInvTab;
+    if (targetInvRepView) window.__pendingInvRepView = targetInvRepView;
+    if (targetSportMobilityTab) window.__pendingSportMobilityTab = targetSportMobilityTab;
   }
   if (targetTab) {
     currentTab = targetTab;
@@ -4029,6 +4053,7 @@ function changeSelectedDate(offsetDays) {
   d.setDate(d.getDate() + offsetDays);
   state.selectedDate = formatDateStr(d);
   saveState();
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
   if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
@@ -5638,6 +5663,7 @@ function jumpToDashboardDate(dateStr) {
   dashboardSection = 'bilanz';
   currentTab = 'dashboard';
   saveState();
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('replace');
   closeModal();
   render();
   if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
@@ -13309,6 +13335,7 @@ function setFoodSegment(key) {
   const segs = getActiveFoodSegments();
   foodSegment = segs.some(x => x.key === key) ? key : 'log';
   try { fioriActiveAnchorId = ''; } catch (e) {}
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
   window.scrollTo({ top: 0, behavior: 'auto' });
 }
@@ -17973,6 +18000,7 @@ function openDashboardHome() {
 // Kachel antippen: Detailansicht innerhalb des Heute-Tabs öffnen (optional zu einem Abschnitt scrollen)
 function openDashboardSection(sec, anchorId) {
   dashboardSection = sec;
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
   if (anchorId) {
     setTimeout(() => { if (typeof scrollToFioriAnchor === 'function') scrollToFioriAnchor(anchorId); }, 60);

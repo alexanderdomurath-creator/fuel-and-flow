@@ -2551,6 +2551,7 @@ function setSportMobilityTab(val) {
     return;
   }
   sportMobilityTab = val === 'places' ? 'places' : 'dashboard';
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
 }
 
@@ -2563,6 +2564,7 @@ function openSportPlacesFromDashboard(opts = {}) {
     prevQuery: sportPlacesQuery,
     prevDate: sportPlacesDate
   };
+  sportMobilityTab = 'places';
   if (typeof persistActiveViewState === 'function') {
     const nextState = { ffView: 'sportPlaces', tab: 'sport' };
     if (!sportPlacesHistoryPushed) {
@@ -2572,7 +2574,6 @@ function openSportPlacesFromDashboard(opts = {}) {
       persistActiveViewState('replace', nextState);
     }
   }
-  sportMobilityTab = 'places';
   if (opts.query !== undefined) sportPlacesQuery = String(opts.query || '');
   if (opts.date !== undefined) sportPlacesDate = String(opts.date || '').trim();
   render();
@@ -8995,10 +8996,14 @@ function renderExerciseDetailPage(rawName) {
 }
 
 // Wiederherstellung der Sport-/Übungs-Detailansicht nach einem Pull-to-Refresh-Reload
-if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || (typeof currentTab !== 'undefined' && currentTab === 'sport'))) {
+if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || window.__pendingSportMobilityTab || (typeof currentTab !== 'undefined' && currentTab === 'sport'))) {
   if (window.__pendingViewingExerciseName) {
     viewingExerciseName = window.__pendingViewingExerciseName;
     delete window.__pendingViewingExerciseName;
+  }
+  if (window.__pendingSportMobilityTab) {
+    sportMobilityTab = window.__pendingSportMobilityTab;
+    delete window.__pendingSportMobilityTab;
   }
   if (typeof render === 'function') render();
 } else if (typeof currentTab !== 'undefined' && currentTab === 'dashboard' && typeof render === 'function') {
