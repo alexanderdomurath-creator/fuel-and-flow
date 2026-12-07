@@ -66,7 +66,15 @@ const co2State = {
   loadFailed: false,
   busy: false,
   msg: '',
-  msgErr: false
+  msgErr: false,
+  journalView: 'local',     // 'local' | 'remote'
+  journalFilter: 'all',     // 'all' | 'synced' | 'pending' | 'fuel' | 'food' | 'household'
+  journalMonth: '',
+  journalQ: '',
+  journalBusyId: '',
+  remoteRows: null,
+  remoteLoading: false,
+  remoteErr: ''
 };
 
 function co2Cfg() {
@@ -505,10 +513,405 @@ function co2Section(ex) {
       <span class="text-[10px] text-zinc-400">${pending.length} offen · ${syncedCount} gebucht</span>
     </div>
     ${metaHtml}
-    <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !pending.length ? 'disabled' : ''}
-      class="w-full py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold disabled:opacity-40">
-      ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
-    </button>
+    <div class="flex gap-2">
+      <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !pending.length ? 'disabled' : ''}
+        class="flex-1 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold disabled:opacity-40">
+        ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
+      </button>
+      <button type="button" onclick="co2OpenJournalModal()"
+        class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0">
+        📒 Journal
+      </button>
+    </div>
     ${msg}
   </div>`;
+}
+
+// ---------- CO₂-Ledger Belegjournal ----------
+function co2FmtKg(v) {
+  return (Number(v) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+}
+
+function co2JournalCostObjLabel(costObjectId, isFuel = false) {
+  const list = co2State.costObjects || [];
+  const found = (costObjectId && list.find(o => String(o.id) === String(costObjectId))) || co2DefaultCostObject(isFuel);
+  if (found) return found.code || found.name || String(found.id);
+  return costObjectId ? String(costObjectId) : (isFuel ? 'Mobilität' : '1100-ALLTAG');
+}
+
+function co2JournalPreviewPurchase(p) {
+  const { rows, missingFactors } = co2BuildRowsForPurchase(p);
+  const byAct = new Map();
+  rows.forEach(r => {
+    byAct.set(r.activity_type, {
+      actId: r.activity_type,
+      qty: r.quantity,
+      unit: r.unit,
+      co2e: r.co2e_kg,
+      status: r.status,
+      isEstimateFallback: false
+    });
+  });
+
+  // Fallback-Vorschau für Aktivitäten ohne geladenen/aktiven Stash-Faktor
+  if (missingFactors.length || (!co2State.factors && p && Array.isArray(p.items))) {
+    const date = String(p.date || '').slice(0, 10);
+    const grouped = new Map();
+    (p.items || []).forEach(it => {
+      const actId = co2ClassifyItem(it, p.store);
+      if (!actId || !CO2_ACTIVITIES[actId] || byAct.has(actId)) return;
+      const act = CO2_ACTIVITIES[actId];
+      const rawQty = co2ItemRawQty(it, actId);
+      if (rawQty <= 0) return;
+      const ownShare = act.isFuel ? 1 : (1 - (typeof invGuestPct === 'function' ? invGuestPct(it) : 0) / 100);
+      if (ownShare <= 0) return;
+      const { val, unit: fUnit, fromDb } = co2ReportFactorVal(actId, date);
+      const qty = co2ConvertQty(rawQty * ownShare, it.unit, fUnit, act.isFuel);
+      if (qty <= 0) return;
+      const prev = grouped.get(actId) || { actId, qty: 0, unit: fUnit, co2e: 0, status: act.isFuel ? 'verified' : 'estimated', isEstimateFallback: !fromDb };
+      prev.qty += qty;
+      prev.co2e += qty * val;
+      grouped.set(actId, prev);
+    });
+    grouped.forEach((v, k) => {
+      v.qty = invRound(v.qty, 3);
+      v.co2e = invRound(v.co2e, 3);
+      if (v.co2e > 0) byAct.set(k, v);
+    });
+  }
+
+  const lines = [...byAct.values()];
+  const calcTotal = invRound(lines.reduce((s, l) => s + (Number(l.co2e) || 0), 0), 3);
+  const totalKg = p.co2SyncedAt && Number(p.co2Kg) > 0 ? Number(p.co2Kg) : calcTotal;
+  const hasFuel = lines.some(l => CO2_ACTIVITIES[l.actId]?.isFuel);
+  return { lines, totalKg, hasFuel, missingFactors };
+}
+
+function co2JournalBuildLocalEntries() {
+  const entries = [];
+  (state.purchases || []).forEach(p => {
+    if (!p || (!co2PurchaseHasRelevantItems(p) && !p.co2SyncedAt)) return;
+    const prev = co2JournalPreviewPurchase(p);
+    entries.push({
+      kind: 'purchase',
+      id: p.id,
+      date: String(p.date || '').slice(0, 10),
+      title: p.store || (prev.hasFuel ? 'Tankstelle' : 'Kassenbon'),
+      synced: !!p.co2SyncedAt,
+      syncedAt: p.co2SyncedAt || null,
+      isFuel: prev.hasFuel,
+      totalKg: prev.totalKg,
+      costObj: co2JournalCostObjLabel(p.co2CostObjectId, prev.hasFuel),
+      lines: prev.lines,
+      missingFactors: prev.missingFactors,
+      itemCount: Array.isArray(p.items) ? p.items.length : 0
+    });
+  });
+
+  (state.householdLogs || []).forEach(l => {
+    if (!l || l.isReversed || !(Number(l.co2Kg) > 0)) return;
+    entries.push({
+      kind: 'household',
+      id: l.id,
+      date: String(l.date || '').slice(0, 10),
+      title: l.label || 'Haushalts-Aktion',
+      synced: !!l.co2SyncedAt,
+      syncedAt: l.co2SyncedAt || null,
+      isFuel: false,
+      totalKg: Number(l.co2Kg) || 0,
+      costObj: l.costCenter || '1100-ALLTAG',
+      lines: [],
+      missingFactors: [],
+      itemCount: 0
+    });
+  });
+
+  entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
+  return entries;
+}
+
+async function co2SyncSingle(purId) {
+  const p = (state.purchases || []).find(x => x.id === purId);
+  if (!p || co2State.journalBusyId) return;
+  co2State.journalBusyId = purId;
+  co2RenderJournal();
+  try {
+    const res = await co2SyncPurchases([p]);
+    if (typeof showToast === 'function') {
+      if (res.ok) showToast(`CO₂-Beleg gebucht (${co2FmtKg(res.co2Total)} CO₂e)`);
+      else if (res.dup) showToast('Beleg war bereits im CO₂-Ledger');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('CO₂-Sync fehlgeschlagen: ' + (e.message || e));
+  } finally {
+    co2State.journalBusyId = '';
+    co2RenderJournal();
+  }
+}
+
+function co2DeleteSingleConfirm(purId) {
+  const p = (state.purchases || []).find(x => x.id === purId);
+  if (!p || !p.co2SyncedAt) return;
+  const run = () => co2DeleteSingle(purId);
+  if (typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: 'Aus CO₂-Ledger entfernen?',
+      message: `${p.date || ''} · ${p.store || 'Kassenbon'} (${co2FmtKg(p.co2Kg || 0)})`,
+      detail: 'Die Buchung wird in Stash (carbon_ledger) gelöscht. Der Bon bleibt in Amber erhalten und kann jederzeit erneut gesendet werden.',
+      confirmLabel: 'Entfernen',
+      danger: true,
+      onConfirm: run
+    });
+  } else {
+    run();
+  }
+}
+
+async function co2DeleteSingle(purId) {
+  const p = (state.purchases || []).find(x => x.id === purId);
+  if (!p || co2State.journalBusyId) return;
+  co2State.journalBusyId = purId;
+  co2RenderJournal();
+  try {
+    await flRest(`carbon_ledger?source_system=eq.amber_inventory&source_ref_id=like.${encodeURIComponent('amber:' + purId + ':%')}`, {
+      method: 'DELETE',
+      prefer: 'return=minimal'
+    });
+    delete p.co2SyncedAt;
+    delete p.co2Kg;
+    co2DeleteQueueSet(co2DeleteQueue().filter(id => id !== purId));
+    co2State.remoteRows = null;
+    saveState();
+    if (typeof showToast === 'function') showToast('CO₂-Buchung aus Stash entfernt');
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('Entfernen fehlgeschlagen: ' + (e.message || e));
+  } finally {
+    co2State.journalBusyId = '';
+    co2RenderJournal();
+  }
+}
+
+async function co2LoadRemoteJournal() {
+  if (typeof flSession !== 'function' || !flSession()) return;
+  co2State.remoteLoading = true;
+  co2State.remoteErr = '';
+  co2RenderJournal();
+  try {
+    const rows = await flRest('carbon_ledger?select=*&order=booking_date.desc,created_at.desc&limit=150');
+    co2State.remoteRows = Array.isArray(rows) ? rows : [];
+  } catch (e) {
+    co2State.remoteErr = e.message || String(e);
+  } finally {
+    co2State.remoteLoading = false;
+    co2RenderJournal();
+  }
+}
+
+function co2OpenJournalModal() {
+  if (!co2State.factors && !co2State.loading && !co2State.loadFailed && typeof flSession === 'function' && flSession()) {
+    co2LoadMeta(true).then(() => co2RenderJournal());
+  }
+  co2RenderJournal();
+}
+
+function co2RenderJournal(keepSearchFocus = false) {
+  const prevInput = keepSearchFocus ? document.getElementById('co2JournalSearch') : null;
+  const selPos = prevInput ? prevInput.selectionStart : null;
+  const isRemote = co2State.journalView === 'remote';
+  const tabCls = active => active
+    ? 'flex-1 py-1.5 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-xs font-semibold'
+    : 'flex-1 py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-xs';
+
+  const headerHtml = `
+    <div class="flex items-start justify-between gap-2">
+      <div>
+        <h3 class="text-base font-semibold text-white">🌱 CO₂-Ledger Belegjournal</h3>
+        <p class="text-[11px] text-zinc-400">Alle CO₂e-relevanten Bons, Haushaltsbuchungen &amp; Stash-Einträge</p>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <button type="button" onclick="sfRenderExport()" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white">← Export</button>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+    </div>
+    <div class="flex gap-2">
+      <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isRemote)}">Lokal (Bons &amp; Haushalt)</button>
+      <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger (live)</button>
+    </div>`;
+
+  let bodyHtml = '';
+  if (isRemote) {
+    const q = String(co2State.journalQ || '').trim().toLowerCase();
+    const months = [...new Set((co2State.remoteRows || []).map(r => String(r.booking_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    const rows = (co2State.remoteRows || []).filter(r => {
+      if (co2State.journalMonth && String(r.booking_date || '').slice(0, 7) !== co2State.journalMonth) return false;
+      if (q) {
+        const hay = `${r.booking_date || ''} ${r.activity_type || ''} ${r.notes || ''} ${r.cost_object_id || ''} ${r.source_system || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+    const sumKg = invRound(rows.reduce((s, r) => s + (r.is_offset_or_feedin ? -1 : 1) * (Number(r.co2e_kg) || 0), 0), 2);
+    const amberCount = rows.filter(r => r.source_system === 'amber_inventory').length;
+
+    bodyHtml = `
+      <div class="flex gap-2 items-center">
+        <select onchange="co2State.journalMonth=this.value; co2RenderJournal()" class="bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white">
+          <option value="">Alle Monate</option>
+          ${months.map(m => `<option value="${m}" ${m === co2State.journalMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
+        </select>
+        <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Notiz, Aktivität, KST)…"
+          class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400/60" />
+        <button type="button" onclick="co2LoadRemoteJournal()" ${co2State.remoteLoading ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">↻</button>
+      </div>
+      ${co2State.remoteErr ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-300">${invEsc(co2State.remoteErr)}</div>` : ''}
+      ${co2State.remoteLoading ? '<div class="text-xs text-zinc-400 text-center py-6">Lade Stash carbon_ledger …</div>' : `
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Einträge</div><div class="text-xs font-bold text-white">${rows.length}</div></div>
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Gesamt CO₂e</div><div class="text-xs font-bold text-emerald-300">${co2FmtKg(sumKg)}</div></div>
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Aus Amber</div><div class="text-xs font-bold text-sky-300">${amberCount} / ${rows.length}</div></div>
+        </div>
+        <div class="space-y-1.5 max-h-[48vh] overflow-y-auto pr-0.5">
+          ${rows.length ? rows.map(r => {
+            const actLabel = CO2_ACTIVITIES[r.activity_type]?.short || r.activity_type || '–';
+            const stCls = r.status === 'verified'
+              ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
+              : 'bg-zinc-800 border-border text-zinc-300';
+            const srcBadge = r.source_system === 'amber_inventory'
+              ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">Amber</span>'
+              : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">${invEsc(r.source_system || 'Stash')}</span>`;
+            return `<div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1">
+              <div class="flex items-center justify-between gap-2">
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-semibold text-white truncate">${invEsc(actLabel)}</span>
+                  ${srcBadge}
+                  <span class="px-1.5 py-0.5 rounded border text-[9px] ${stCls}">${invEsc(r.status || 'estimated')}</span>
+                </div>
+                <span class="font-bold text-emerald-300 shrink-0">${r.is_offset_or_feedin ? '−' : ''}${co2FmtKg(r.co2e_kg)}</span>
+              </div>
+              <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+                <span>${invEsc(String(r.booking_date || '').slice(0, 10))} · ${Number(r.quantity || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invEsc(r.unit || '')} · KST ${invEsc(r.cost_object_id || '–')}</span>
+                <span class="text-zinc-500">${invEsc(r.sector || '')}</span>
+              </div>
+              ${r.notes ? `<div class="text-[10px] text-zinc-400 truncate">${invEsc(r.notes)}</div>` : ''}
+            </div>`;
+          }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Einträge in carbon_ledger gefunden.</p>'}
+        </div>`}`;
+  } else {
+    const all = co2JournalBuildLocalEntries();
+    const months = [...new Set(all.map(e => String(e.date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    const q = String(co2State.journalQ || '').trim().toLowerCase();
+    const filtered = all.filter(e => {
+      if (co2State.journalMonth && String(e.date || '').slice(0, 7) !== co2State.journalMonth) return false;
+      if (co2State.journalFilter === 'synced' && !e.synced) return false;
+      if (co2State.journalFilter === 'pending' && e.synced) return false;
+      if (co2State.journalFilter === 'fuel' && !e.isFuel) return false;
+      if (co2State.journalFilter === 'food' && (e.kind !== 'purchase' || e.isFuel)) return false;
+      if (co2State.journalFilter === 'household' && e.kind !== 'household') return false;
+      if (q) {
+        const lineTxt = e.lines.map(l => CO2_ACTIVITIES[l.actId]?.label || l.actId).join(' ');
+        const hay = `${e.date} ${e.title} ${e.costObj} ${lineTxt}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const totalKg = invRound(filtered.reduce((s, e) => s + (Number(e.totalKg) || 0), 0), 2);
+    const syncedCount = filtered.filter(e => e.synced).length;
+    const pendingCount = filtered.length - syncedCount;
+    const byAct = {};
+    filtered.forEach(e => {
+      if (e.kind === 'household') {
+        byAct._household = (byAct._household || 0) + (Number(e.totalKg) || 0);
+      } else {
+        e.lines.forEach(l => {
+          byAct[l.actId] = (byAct[l.actId] || 0) + (Number(l.co2e) || 0);
+        });
+      }
+    });
+    const actSummary = Object.entries(byAct)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, v]) => `${k === '_household' ? 'Haushalt' : (CO2_ACTIVITIES[k]?.short || k)}: ${co2FmtKg(v)}`)
+      .join(' · ');
+
+    const chips = [
+      ['all', 'Alle'],
+      ['pending', 'Offen'],
+      ['synced', 'Gebucht'],
+      ['fuel', 'Tank'],
+      ['food', 'Essen'],
+      ['household', 'Haushalt']
+    ];
+    const chipCls = id => co2State.journalFilter === id
+      ? 'px-2.5 py-1 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-200 text-[11px] font-semibold'
+      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px]';
+
+    bodyHtml = `
+      <div class="flex gap-2 items-center">
+        <select onchange="co2State.journalMonth=this.value; co2RenderJournal()" class="bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white">
+          <option value="">Alle Monate</option>
+          ${months.map(m => `<option value="${m}" ${m === co2State.journalMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
+        </select>
+        <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Händler, Aktivität, KST)…"
+          class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-emerald-400/60" />
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        ${chips.map(([id, lbl]) => `<button type="button" onclick="co2State.journalFilter='${id}'; co2RenderJournal()" class="${chipCls(id)}">${lbl}</button>`).join('')}
+      </div>
+      <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-1">
+        <div class="grid grid-cols-3 gap-2 text-center">
+          <div><div class="text-[10px] text-zinc-500">Belege</div><div class="text-xs font-bold text-white">${filtered.length}</div></div>
+          <div><div class="text-[10px] text-zinc-500">Gesamt CO₂e</div><div class="text-xs font-bold text-emerald-300">${co2FmtKg(totalKg)}</div></div>
+          <div><div class="text-[10px] text-zinc-500">Status</div><div class="text-xs font-bold text-zinc-200">${syncedCount}✓ · ${pendingCount}⏳</div></div>
+        </div>
+        ${actSummary ? `<div class="text-[10px] text-zinc-400 border-t border-zinc-800 pt-1 text-center">${invEsc(actSummary)}</div>` : ''}
+      </div>
+      <div class="space-y-1.5 max-h-[45vh] overflow-y-auto pr-0.5">
+        ${filtered.length ? filtered.map(e => {
+          const busy = co2State.journalBusyId === e.id;
+          const statusBadge = e.synced
+            ? `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-emerald-500/15 border-emerald-500/35 text-emerald-300">✓ Gebucht</span>`
+            : `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 border-amber-500/35 text-amber-300">⏳ Offen</span>`;
+          const kindBadge = e.kind === 'household'
+            ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[9px]">Haushalt</span>'
+            : (e.isFuel ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">verified</span>' : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">estimated</span>');
+          const lineHtml = e.lines.length
+            ? `<div class="flex flex-wrap gap-1.5 text-[10px] text-zinc-400">${e.lines.map(l => {
+                const act = CO2_ACTIVITIES[l.actId];
+                return `<span class="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">${invEsc(act ? act.short : l.actId)}: ${Number(l.qty).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invEsc(l.unit)} → <b class="text-zinc-200">${co2FmtKg(l.co2e)}</b>${l.isEstimateFallback ? ' (≈)' : ''}</span>`;
+              }).join('')}</div>`
+            : '';
+          const actionHtml = e.kind === 'purchase'
+            ? (e.synced
+              ? `<button type="button" onclick="co2DeleteSingleConfirm('${invEsc(e.id)}')" ${busy ? 'disabled' : ''} class="text-[10px] text-rose-300 hover:text-rose-200 underline disabled:opacity-40">${busy ? '…' : '↺ Aus Ledger entfernen'}</button>`
+              : `<button type="button" onclick="co2SyncSingle('${invEsc(e.id)}')" ${busy || !co2State.costObjects ? 'disabled' : ''} class="text-[10px] text-emerald-300 hover:text-emerald-200 underline disabled:opacity-40">${busy ? 'Sende…' : '↑ Jetzt senden'}</button>`)
+            : '';
+          return `<div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1.5">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-1.5 min-w-0">
+                <span class="font-semibold text-white truncate">${invEsc(e.title)}</span>
+                ${statusBadge}
+                ${kindBadge}
+              </div>
+              <span class="font-bold text-emerald-300 shrink-0">${co2FmtKg(e.totalKg)}</span>
+            </div>
+            ${lineHtml}
+            <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+              <span>${invEsc(e.date)} · KST ${invEsc(e.costObj)}${e.syncedAt ? ` · Sync ${invEsc(String(e.syncedAt).slice(0, 10))}` : ''}</span>
+              ${actionHtml}
+            </div>
+          </div>`;
+        }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine passenden CO₂-Belege gefunden.</p>'}
+      </div>`;
+  }
+
+  openModal(`<div class="space-y-3">${headerHtml}${bodyHtml}</div>`);
+  if (keepSearchFocus) {
+    const inp = document.getElementById('co2JournalSearch');
+    if (inp) {
+      inp.focus();
+      if (selPos !== null && typeof inp.setSelectionRange === 'function') {
+        try { inp.setSelectionRange(selPos, selPos); } catch (e) {}
+      }
+    }
+  }
 }
