@@ -1572,7 +1572,11 @@ function normalizeInventoryState(obj) {
   obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
   mergeDirectConsumptionDocs(obj);
   // Materialstamm & Stücklisten (materials.js)
-  obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id) : [];
+  obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id).map(m => ({
+    ...m,
+    brand: m.brand ? String(m.brand).trim() : null,
+    baseName: m.baseName ? String(m.baseName).trim() : null
+  })) : [];
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)

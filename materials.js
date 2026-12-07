@@ -189,6 +189,8 @@ function matDedupeNames(st = state) {
         return;
       }
       if (!keep.barcode && o.barcode) keep.barcode = o.barcode;
+      if (!keep.brand && o.brand) keep.brand = o.brand;
+      if (!keep.baseName && o.baseName) keep.baseName = o.baseName;
       if (!keep.invKey && o.invKey) keep.invKey = o.invKey;
       if (!matHasMacros(keep) && matHasMacros(o)) keep.macrosPerYield = o.macrosPerYield;
       keep.aliases = [...new Set([...(keep.aliases || []), ...(o.aliases || [])])].filter(a => a !== s);
@@ -246,6 +248,8 @@ function matCreate(fields) {
     movingAvgPrice: Number(fields.movingAvgPrice) || 0,
     stockQuantity: Number(fields.stockQuantity) || 0,
     barcode: fields.barcode ? String(fields.barcode) : null,
+    brand: fields.brand ? String(fields.brand).trim() : null,
+    baseName: fields.baseName ? String(fields.baseName).trim() : null,
     ...(fields.invKey ? { invKey: fields.invKey } : {}),
     createdAt: nowIso,
     updatedAt: nowIso
@@ -257,8 +261,8 @@ function matCreate(fields) {
 
 // Findet das RAW-Material zu Barcode oder normalisiertem Namen (exakt, kein Fuzzy-Match) oder legt es an.
 // Bestehende Werte werden nur angereichert (fehlender Barcode, fehlende Nährwerte), nie überschrieben.
-// args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey? } → Material | null
-function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
+// args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey?, brand?, baseName? } → Material | null
+function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName } = {}) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return null;
   matEnsureState();
@@ -282,13 +286,16 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
     m = matCreate({
       id: matUuid('material:' + key), key, name: createName, materialType: 'RAW',
       baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'), yieldQuantity: 100,
-      macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
+      macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null,
+      brand: brand || null, baseName: baseName || null
     });
     return m;
   }
   let touched = false;
   if (ean && !m.barcode) { m.barcode = ean; touched = true; }
   if (invKey && !m.invKey) { m.invKey = invKey; touched = true; }
+  if (brand && !m.brand) { m.brand = String(brand).trim(); touched = true; }
+  if (baseName && !m.baseName) { m.baseName = String(baseName).trim(); touched = true; }
   if (!matHasMacros(m) && per100 && Number(per100.kcal100) > 0) { m.macrosPerYield = matMacros(per100); touched = true; }
   if (touched) m.updatedAt = new Date().toISOString();
   return m;
@@ -914,6 +921,48 @@ function matInvItem(m) {
   return (m.invKey && inv[m.invKey]) || inv[matSlug(m.name)] || null;
 }
 
+// Findet bei leerem Bestand ein vorrätiges Ersatz-Material mit gleichem baseName (z. B. Haferflocken Alnatura statt Kölln)
+function matFindSubstituteInvItem(materialId) {
+  const m = matById(materialId);
+  if (!m || m.materialType !== 'RAW' || !m.baseName) return null;
+  const baseSlug = matSlug(m.baseName);
+  if (!baseSlug) return null;
+  const isMl = m.baseUnit === 'ml';
+  let best = null;
+  let bestGrams = 0;
+  (state.materials || []).forEach(x => {
+    if (!x || x.id === m.id || x.materialType !== 'RAW' || !x.baseName) return;
+    if (!!x.nonFood !== !!m.nonFood || (x.baseUnit === 'ml') !== isMl) return;
+    if (matSlug(x.baseName) !== baseSlug) return;
+    const it = matInvItem(x);
+    const grams = it ? Number(it.currentGrams) || 0 : 0;
+    if (grams > bestGrams) { best = it; bestGrams = grams; }
+  });
+  return best;
+}
+
+// Leitet optional Marke & Basis-Artikel aus dem Namen ab (nutzt mdBrandList(), falls geladen)
+function matGuessBrandAndBase(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return { brand: '', baseName: '' };
+  const brands = typeof mdBrandList === 'function' ? mdBrandList() : [];
+  const norm = ' ' + (typeof invNormalizeText === 'function' ? invNormalizeText(clean) : clean.toLowerCase()) + ' ';
+  const hit = brands.find(b => norm.includes(` ${b} `));
+  if (!hit) return { brand: '', baseName: clean };
+  const tokens = clean.split(/\s+/);
+  const brandWords = [];
+  const restWords = [];
+  tokens.forEach(tok => {
+    const tNorm = typeof invNormalizeText === 'function' ? invNormalizeText(tok) : tok.toLowerCase();
+    if (hit.split(/\s+/).includes(tNorm)) brandWords.push(tok);
+    else restWords.push(tok);
+  });
+  return {
+    brand: brandWords.join(' '),
+    baseName: restWords.join(' ') || clean
+  };
+}
+
 function matDirRows() {
   matEnsureState();
   const q = invNormalizeText(matDirQ);
@@ -926,7 +975,7 @@ function matDirRows() {
       if (matDirFilter === 'nonutr' && matHasMacros(m)) return false;
       if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || m.barcode)) return false;
       if (matDirFilter === 'noprice' && matHasPrice(m)) return false;
-      return !q || invNormalizeText(m.name + ' ' + (m.barcode || '')).includes(q);
+      return !q || invNormalizeText(m.name + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + (m.barcode || '')).includes(q);
     })
     .sort((a, b) => a.m.name.localeCompare(b.m.name, 'de'));
 }
@@ -976,6 +1025,9 @@ function matDirRowsHtml() {
     const typeBadge = isRec
       ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">Rezept</span>'
       : '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[9px] font-semibold">Artikel</span>';
+    const metaTag = !isRec && (m.baseName || m.brand)
+      ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-zinc-800 border border-border text-zinc-300 text-[9px] truncate max-w-[140px]">${invEsc([m.baseName, m.brand].filter(Boolean).join(' · '))}</span>`
+      : '';
     return `
       <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
         <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center justify-between gap-2 ${(it || isRec) ? '' : 'cursor-default'}">
@@ -983,6 +1035,7 @@ function matDirRowsHtml() {
             <div class="flex items-center gap-1.5 min-w-0">
               <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
               ${typeBadge}
+              ${metaTag}
             </div>
             <div class="text-[10px] text-zinc-500">
               ${isRec ? recInfo.replace(/^ · /, '') : ''}
@@ -1097,6 +1150,20 @@ function matEanOpen(id) {
         <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="z. B. Haferflocken Kölln"
           class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
       </label>
+      ${m.materialType === 'RAW' ? `
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block text-[11px] text-zinc-400">Basis-Artikel
+          <input id="matBaseNameInput" type="text" autocomplete="off" value="${invEsc(m.baseName || '')}" placeholder="z. B. Haferflocken"
+            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        </label>
+        <label class="block text-[11px] text-zinc-400">Marke
+          <div class="mt-1 flex gap-1">
+            <input id="matBrandInput" type="text" autocomplete="off" value="${invEsc(m.brand || '')}" placeholder="z. B. Kölln"
+              class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+            <button type="button" onclick="matFillBrandAndBaseFromName()" title="Aus Name ableiten" class="shrink-0 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold">Auto</button>
+          </div>
+        </label>
+      </div>` : ''}
       <label class="block text-[11px] text-zinc-400">EAN / Barcode
       <div class="mt-1 flex gap-1.5">
         <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
@@ -1148,11 +1215,23 @@ async function matEanScan() {
   matEanRaf = requestAnimationFrame(loop);
 }
 
+function matFillBrandAndBaseFromName() {
+  const nameEl = document.getElementById('matNameInput');
+  const baseEl = document.getElementById('matBaseNameInput');
+  const brandEl = document.getElementById('matBrandInput');
+  if (!nameEl || !baseEl || !brandEl) return;
+  const guess = matGuessBrandAndBase(nameEl.value);
+  if (guess.baseName) baseEl.value = guess.baseName;
+  if (guess.brand) brandEl.value = guess.brand;
+}
+
 function matEanSave(id) {
   const m = matById(id);
   if (!m) return;
   const code = String((document.getElementById('matEanInput') || {}).value || '').replace(/\D/g, '');
   const nameVal = String((document.getElementById('matNameInput') || {}).value || '');
+  const baseEl = document.getElementById('matBaseNameInput');
+  const brandEl = document.getElementById('matBrandInput');
   const status = document.getElementById('matEanStatus');
   const say = msg => { if (status) { status.textContent = msg; status.className = 'text-[11px] text-rose-300 min-h-[1rem]'; } };
   if (!code && m.barcode) { say('Bitte eine EAN eingeben oder „Entfernen“ wählen.'); return; }
@@ -1164,7 +1243,15 @@ function matEanSave(id) {
   const nameErr = matRename(m, nameVal);
   if (nameErr) { say(nameErr); return; }
   matEanStop();
-  if (code && code !== m.barcode) { m.barcode = code; m.updatedAt = new Date().toISOString(); }
+  let touched = false;
+  if (code && code !== m.barcode) { m.barcode = code; touched = true; }
+  if (m.materialType === 'RAW' && baseEl && brandEl) {
+    const nextBase = baseEl.value.trim() || null;
+    const nextBrand = brandEl.value.trim() || null;
+    if ((m.baseName || null) !== nextBase) { m.baseName = nextBase; touched = true; }
+    if ((m.brand || null) !== nextBrand) { m.brand = nextBrand; touched = true; }
+  }
+  if (touched) m.updatedAt = new Date().toISOString();
   saveState();
   closeModal();
   render();

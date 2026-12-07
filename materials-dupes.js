@@ -224,6 +224,8 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     }
   }
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
+  if (!keep.brand && drop.brand) keep.brand = drop.brand;
+  if (!keep.baseName && drop.baseName) keep.baseName = drop.baseName;
   if (!matHasMacros(keep) && matHasMacros(drop)) keep.macrosPerYield = drop.macrosPerYield;
   if (!(Number(keep.estPricePer100) > 0) && Number(drop.estPricePer100) > 0) {
     keep.estPricePer100 = drop.estPricePer100; keep.estPriceSrc = drop.estPriceSrc; keep.estPriceAt = drop.estPriceAt;
