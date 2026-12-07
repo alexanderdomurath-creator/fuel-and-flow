@@ -20,6 +20,7 @@ const INV_MATCH_THRESHOLD = 0.6;
 
 let invTab = 'stock'; // 'stock' | 'archive' | 'stats'
 let invStockFilter = '';
+let invStockInStockOnly = false;
 let invStockLowOnly = false;
 let invStockNoPriceOnly = false;
 let invDraft = null;
@@ -2545,18 +2546,22 @@ function invRenderStock() {
   return `
     <div class="space-y-2.5">
       ${typeof invRenderOverview === 'function' ? invRenderOverview() : ''}
-      <div class="flex items-center gap-2">
-        <div class="relative flex-1 min-w-0">
+      <div class="flex flex-wrap items-center gap-2">
+        <div class="relative flex-1 min-w-[10rem]">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
           <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="Liste filtern…" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
             class="w-full pl-9 pr-8 py-2 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
           <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="Suche leeren"
             class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
-        <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
-          class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
-        <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
-          class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="invStockInStockOnly = !invStockInStockOnly; render()" aria-pressed="${invStockInStockOnly}"
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockInStockOnly ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">mit Bestand</button>
+          <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
+          <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
+        </div>
       </div>
       <div class="flex gap-2">
         ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
@@ -2598,6 +2603,7 @@ function invStockRowsHtml() {
   const q = invNormalizeText(invStockFilter);
   const list = Object.values(state.inventory)
     .filter(it => !q || invNormalizeText(it.name).includes(q))
+    .filter(it => !invStockInStockOnly || Number(it.currentGrams) > 0)
     .filter(it => !invStockLowOnly || ((Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0)))
     .filter(it => !invStockNoPriceOnly || invItemHasNoPrice(it))
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'));
