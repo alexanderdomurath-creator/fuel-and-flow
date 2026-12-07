@@ -1,5 +1,5 @@
 // =====================================================================
-// Finance-Link: Kassenbons als offene Belege ins Finance-Modul (Stash) buchen (wird nach sport-finance.js geladen)
+// Finance-Link: Kassenbons als offene Belege ins Finance-Modul (Stash) buchen (wird nach finance-export.js geladen)
 //  - Anmeldung am selben Supabase-Konto wie Stash (E-Mail/Passwort; nur Tokens in localStorage, geräte-lokal, nie im State/Sync)
 //  - je Bon ein Beleg über die vorhandene RPC fin_post_document: Soll Aufwandskonto je Split (Zuordnung Tag → Konto),
 //    Haben 1900 „Verrechnung Ember“; Quelle 'ember_receipt', Status 'open'. Der Bank-Import in Stash gleicht ihn später
@@ -8,7 +8,7 @@
 //    per fin_reverse_document storniert – nur solange der Beleg noch 'open' ist. Ist er schon mit einem Bankumsatz ausgeglichen
 //    (status 'cleared'), bleibt er stehen und wird als „blockiert“ gemeldet (Ausgleichsbuchung Soll 1900 / Haben Bank würde sonst verwaisen).
 //  - Idempotent: raw_hash 'ember:<Bon-ID>' (Unique in Stash) + purchase.finDocId in Amber. Gebuchte Belege werden hier nie geändert/gelöscht.
-// Einstellungen: state.settings.financeLink = { map: { <accountTag>: <Konto-ID> } } (nur beim Ändern geschrieben).
+// Einstellungen: state.settings.financeLink = { map: { <accountTag>: <Konto-ID> }, costObjectMap: { <accountTag>: <Kostenträger-ID> } } (nur beim Ändern geschrieben).
 // =====================================================================
 
 const FL_SESSION_KEY = 'fuel_flow_fin_session';
@@ -18,7 +18,7 @@ const FL_DEFAULT_MAP = {
   FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
   MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], DEPOSIT: ['1320'], OTHER: ['4690'], GUEST: ['4520', '4690']
 };
-const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
+const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
 function flCfg() {
   const c = typeof getSyncConfig === 'function' ? getSyncConfig() : { url: '', anonKey: '' };
@@ -90,6 +90,53 @@ function flSetMap(tag, id) {
   const f = state.settings.financeLink = state.settings.financeLink || {};
   f.map = f.map && typeof f.map === 'object' ? f.map : {};
   if (id) f.map[tag] = id; else delete f.map[tag];
+  saveState();
+  sfRenderExport();
+}
+
+function flCostObjectMap() {
+  const m = state.settings && state.settings.financeLink && state.settings.financeLink.costObjectMap;
+  return m && typeof m === 'object' ? m : {};
+}
+
+function flActiveCostObjects() {
+  const list = flState.costObjects || (typeof co2State !== 'undefined' && Array.isArray(co2State.costObjects) ? co2State.costObjects : []);
+  return list.filter(o => o && o.is_active !== false);
+}
+
+function flCostObjectLabel(o) {
+  if (!o) return '';
+  const code = o.code || o.id || '';
+  const name = o.name || '';
+  const isIa = String(code).toUpperCase().startsWith('IA_') || String(o.object_type || o.type || '').toUpperCase() === 'INTERNAL_ORDER';
+  const base = (code && name && code !== name) ? `${code} · ${name}` : (code || name || String(o.id || ''));
+  return isIa ? `${base} (IA)` : base;
+}
+
+// Standard-Kontierungsobjekt je Tag: gespeicherte Wahl, sonst passender Vorschlag (Pfand ohne Objekt)
+function flCostObjectFor(tag) {
+  const list = flActiveCostObjects();
+  if (!list.length) return '';
+  const map = flCostObjectMap();
+  if (Object.prototype.hasOwnProperty.call(map, tag)) {
+    const saved = map[tag];
+    if (!saved) return ''; // explizit „kein Objekt“ gewählt
+    if (list.some(o => String(o.id) === String(saved))) return String(saved);
+  }
+  if (tag === 'DEPOSIT') return '';
+  if (tag === 'FUEL') {
+    const mob = list.find(o => /mobility|auto|pkw|fahrt|sprit|tank/i.test(`${o.default_sector || ''} ${o.name || ''} ${o.code || ''}`));
+    if (mob) return String(mob.id);
+  }
+  const std = list.find(o => /1100-alltag|ernährung/i.test(`${o.code || ''} ${o.id || ''} ${o.name || ''}`));
+  return std ? String(std.id) : '';
+}
+
+function flSetCostObjectMap(tag, id) {
+  state.settings = state.settings || {};
+  const f = state.settings.financeLink = state.settings.financeLink || {};
+  f.costObjectMap = f.costObjectMap && typeof f.costObjectMap === 'object' ? f.costObjectMap : {};
+  f.costObjectMap[tag] = id ? String(id) : '';
   saveState();
   sfRenderExport();
 }
@@ -189,7 +236,7 @@ async function flLogin() {
   sfRenderExport();
 }
 
-function flLogout() { flSaveSession(null); flState.accounts = null; flState.loadFailed = false; flState.statusLoaded = false; flState.syncingStatus = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
+function flLogout() { flSaveSession(null); flState.accounts = null; flState.costObjects = null; flState.loadFailed = false; flState.statusLoaded = false; flState.syncingStatus = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
 
 function flAgeDays(dateStr) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
@@ -260,8 +307,17 @@ async function flSyncStatus(silent = false) {
 async function flLoadAccounts(silent = false) {
   flState.loading = true; flState.loadFailed = false;
   try {
-    const rows = await flRest('fin_accounts?select=id,name,account_class,is_active&order=id');
+    const [rows, costObjs] = await Promise.all([
+      flRest('fin_accounts?select=id,name,account_class,is_active&order=id'),
+      flRest('fin_cost_objects?select=*&order=id').catch(() => null)
+    ]);
     flState.accounts = (rows || []).filter(a => a.is_active !== false);
+    if (Array.isArray(costObjs)) {
+      flState.costObjects = costObjs;
+      if (typeof co2State !== 'undefined' && !co2State.costObjects) co2State.costObjects = costObjs;
+    } else if (!flState.costObjects) {
+      flState.costObjects = [];
+    }
     flState.msg = '';
     if (!flState.statusLoaded && (state.purchases || []).some(p => p && p.finDocId)) {
       setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
@@ -287,22 +343,39 @@ function flAccountsForTag(tag) {
   return all.filter(flIsExpense);
 }
 
-// Positionen des Belegs: Soll je Split (Aufwand), Haben 1900; Summe immer exakt 0
+function flAllAllocatableAccounts() {
+  const all = flState.accounts || [];
+  return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
+}
+
+// Positionen des Belegs: Soll je Split (Konto + Kontierungsobjekt), Haben 1900; Summe immer exakt 0
 function flBuildItems(header, splits) {
   const r2 = v => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
   const total = r2(header.totalAmount);
-  const byAcc = new Map();
+  const buckets = new Map();
   splits.forEach(s => {
-    const acc = flAccountFor(s.accountTag);
-    byAcc.set(acc, r2((byAcc.get(acc) || 0) + (Number(s.grossAmount) || 0)));
+    const acc = s.accountId || flAccountFor(s.accountTag);
+    const costObjId = s.costObjectId !== undefined ? (s.costObjectId || '') : flCostObjectFor(s.accountTag);
+    const descPart = String(s.description || '').trim();
+    const key = `${acc}|${costObjId}|${descPart}`;
+    const prev = buckets.get(key) || { acc, costObjId, descPart, amount: 0 };
+    prev.amount = r2(prev.amount + (Number(s.grossAmount) || 0));
+    buckets.set(key, prev);
   });
-  let sum = r2([...byAcc.values()].reduce((a, b) => a + b, 0));
+  const list = [...buckets.values()];
+  const sum = r2(list.reduce((a, b) => a + b.amount, 0));
   const diff = r2(total - sum);
   if (Math.abs(diff) >= 0.005) { // Rundungs-/Restdifferenz auf die größte Position (kein verlorener Cent)
-    const [maxAcc] = [...byAcc.entries()].sort((a, b) => Math.abs(b[1]) - Math.abs(a[1]))[0] || [flAccountFor('OTHER')];
-    byAcc.set(maxAcc, r2((byAcc.get(maxAcc) || 0) + diff));
+    const maxItem = list.slice().sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount))[0];
+    if (maxItem) maxItem.amount = r2(maxItem.amount + diff);
+    else list.push({ acc: flAccountFor('OTHER'), costObjId: flCostObjectFor('OTHER'), descPart: '', amount: diff });
   }
-  const items = [...byAcc.entries()].filter(([, v]) => Math.abs(v) >= 0.005).map(([acc, v]) => ({ account_id: acc, amount: v, description: `${header.merchant || 'Kassenbon'} – Ember-Bon` }));
+  const items = list.filter(b => Math.abs(b.amount) >= 0.005).map(b => ({
+    account_id: b.acc,
+    ...(b.costObjId ? { cost_object_id: b.costObjId } : {}),
+    amount: b.amount,
+    description: b.descPart ? `${header.merchant || 'Kassenbon'} – ${b.descPart}` : `${header.merchant || 'Kassenbon'} – Ember-Bon`
+  }));
   items.push({ account_id: FL_CLEARING_ACCOUNT, amount: -total, description: `Kassenbon ${header.merchant || ''} (Ember)`.trim() });
   return items;
 }
@@ -429,9 +502,19 @@ async function flPostAll() {
   if (!pending.length) return flMsg('Alle Bons im Zeitraum sind bereits gebucht.');
   const hasAcc = id => (flState.accounts || []).some(a => a.id === id);
   if (!hasAcc(FL_CLEARING_ACCOUNT)) return flMsg(`Konto ${FL_CLEARING_ACCOUNT} (Verrechnung Ember) fehlt in Stash.`, true);
-  const tags = new Set(ex.splits.filter(s => pending.some(h => h.id === s.receiptId)).map(s => s.accountTag));
-  const missing = [...tags].filter(t => !flAccountFor(t));
-  if (missing.length) return flMsg('Bitte zuerst Konten zuordnen: ' + missing.map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '), true);
+  const pendingIds = new Set(pending.map(h => h.id));
+  const pendingSplits = ex.splits.filter(s => pendingIds.has(s.receiptId));
+  const missingTags = new Set();
+  let missingCustomAcc = 0;
+  pendingSplits.forEach(s => {
+    const acc = s.accountId || flAccountFor(s.accountTag);
+    if (!acc || !hasAcc(acc)) {
+      if (s.accountId) missingCustomAcc++;
+      else missingTags.add(s.accountTag);
+    }
+  });
+  if (missingTags.size) return flMsg('Bitte zuerst Konten zuordnen: ' + [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '), true);
+  if (missingCustomAcc) return flMsg('Mindestens eine Kontierungsaufteilung hat kein gültiges Konto.', true);
 
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
   let ok = 0, dup = 0, fail = 0, firstErr = '';
@@ -611,11 +694,18 @@ function flSection(ex) {
   let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
   if (flState.accounts) {
     const tags = [...new Set(ex.splits.map(x => x.accountTag))];
+    const costObjs = flActiveCostObjects();
     mapHtml = tags.map(t => {
       const cur = flAccountFor(t);
+      const curCo = flCostObjectFor(t);
       const opts = flAccountsForTag(t);
-      return `<label class="flex items-center justify-between gap-2 text-[11px]"><span class="text-sky-300 shrink-0">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</span>
-        <select onchange="flSetMap('${t}', this.value)" class="${inp} !w-auto flex-1 min-w-0 !py-1.5"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select></label>`;
+      return `<div class="space-y-1">
+        <div class="text-[11px] font-medium text-sky-300">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</div>
+        <div class="grid ${costObjs.length ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+          <select onchange="flSetMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Konto"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select>
+          ${costObjs.length ? `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Kontierungsobjekt"><option value="">– Kein Objekt –</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>` : ''}
+        </div>
+      </div>`;
     }).join('');
   }
   const assets = flDepreciableAssets();

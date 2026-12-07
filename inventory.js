@@ -2758,7 +2758,7 @@ function invArchiveRowsHtml() {
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
           <div class="mt-2 flex items-center justify-between gap-2">
             <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
-            <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${(invDocFind(id) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
+            <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${((typeof invDocFind === 'function' ? invDocFind(id) : null) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
           </div>
         </div>
       </details>`;
