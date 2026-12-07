@@ -548,16 +548,19 @@ function hhRenderQuickBar() {
         <!-- Wäsche waschen -->
         <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2">
           <div class="flex items-center justify-between gap-1.5">
-            <span class="text-xs font-semibold text-white truncate">${laundry.icon} ${invEsc(laundry.name)}</span>
+            <span class="text-xs font-semibold text-white truncate">${laundry.icon} ${invEsc(laundry.name)} · ${invEsc(lVar.label)}</span>
             ${lStock.html}
           </div>
-          <div class="grid grid-cols-3 gap-1">
-            ${laundry.variants.map(v => `
-              <button type="button" onclick="hhTriggerAction('hh_laundry', '${v.id}')"
-                class="py-2 px-1.5 rounded-xl border text-xs font-semibold transition ${laundry.selectedVariant === v.id ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300 hover:bg-emerald-500/30' : 'bg-zinc-900 border-border text-zinc-200 hover:bg-zinc-800'}">
-                <div>${invEsc(v.label)}</div>
-                <div class="text-[9px] text-zinc-400 font-normal">${Number(v.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg</div>
-              </button>`).join('')}
+          <div class="flex items-center gap-1.5">
+            <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
+              ${laundry.variants.map(v => `
+                <button type="button" onclick="hhSelectVariant('hh_laundry', '${v.id}')" title="${invEsc(v.label)} (${Number(v.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)"
+                  class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${laundry.selectedVariant === v.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(v.short)}</button>`).join('')}
+            </div>
+            <button type="button" onclick="hhTriggerAction('hh_laundry', '${invEsc(lVar.id)}')"
+              class="flex-1 py-2 px-2.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-300 text-xs font-semibold transition truncate">
+              Buchen (−${hhSlotQty(laundry.bom[0], lVar)} ${lStock.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(lStock.item.unit) : lStock.item.unit) : 'WL'})
+            </button>
           </div>
         </div>
 
