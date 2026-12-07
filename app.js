@@ -7205,6 +7205,46 @@ function bindFioriAnchorScrollSpy() {
   }, { passive: true });
 }
 
+let backToTopBound = false;
+let backToTopRaf = null;
+
+function scrollToTop() {
+  if (typeof window === 'undefined' || typeof window.scrollTo !== 'function') return;
+  const reduced = typeof window.matchMedia === 'function' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduced ? 'auto' : 'smooth' });
+}
+
+function updateBackToTopButton() {
+  const btn = document.getElementById('backToTopBtn');
+  if (!btn) return;
+  const y = window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0;
+  const visible = y > 300;
+  btn.classList.toggle('opacity-100', visible);
+  btn.classList.toggle('translate-y-0', visible);
+  btn.classList.toggle('pointer-events-auto', visible);
+  btn.classList.toggle('opacity-0', !visible);
+  btn.classList.toggle('translate-y-2', !visible);
+  btn.classList.toggle('pointer-events-none', !visible);
+  btn.setAttribute('aria-hidden', visible ? 'false' : 'true');
+  btn.tabIndex = visible ? 0 : -1;
+}
+
+function bindBackToTopButton() {
+  if (backToTopBound || typeof window === 'undefined' || !window.addEventListener) return;
+  backToTopBound = true;
+  const scheduleUpdate = () => {
+    if (backToTopRaf) return;
+    const schedule = typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => setTimeout(fn, 60);
+    backToTopRaf = schedule(() => {
+      backToTopRaf = null;
+      updateBackToTopButton();
+    });
+  };
+  window.addEventListener('scroll', scheduleUpdate, { passive: true });
+  window.addEventListener('resize', scheduleUpdate, { passive: true });
+  updateBackToTopButton();
+}
+
 function updateFioriAnchorBar() {
   const topBar = document.getElementById('fiori-anchor-bar');
   const inlineBar = document.getElementById('fiori-anchor-inline');
@@ -7265,6 +7305,7 @@ function render() {
   if (typeof updateReminderBellBadge === 'function') {
     updateReminderBellBadge();
   }
+  updateBackToTopButton();
 }
 
 // ---------- DYNAMISCHES KALORIENZIEL & PROFIL ----------
@@ -18181,6 +18222,21 @@ function renderMoreTab() {
     ));
   }
 
+  if (isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function') {
+    const co2Pending = typeof co2PendingPurchases === 'function' ? co2PendingPurchases(state.purchases || []).length : 0;
+    const co2Synced = (state.purchases || []).filter(p => p && p.co2SyncedAt).length;
+    const co2Badge = co2Pending > 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold">${co2Pending} offen</span>`
+      : '';
+    items.push(card(
+      'co2OpenJournalModal()',
+      '<span class="text-lg" aria-hidden="true">🌱</span>',
+      'CO₂-Ledger &amp; Belegjournal',
+      `${co2Synced} gebucht · Bons, Haushalt &amp; Stash-Ledger`,
+      co2Badge
+    ));
+  }
+
   return `
     <div class="space-y-4">
       <div class="flex items-center justify-between gap-2">
@@ -19323,6 +19379,7 @@ function maybeRunFirstStartOnboarding() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  bindBackToTopButton();
   setTimeout(() => {
     syncHealthMetricsFromCloud({ daysBack: 14 });
     syncTimelineVisitsFromCloud();

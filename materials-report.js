@@ -300,6 +300,9 @@ function matRepSections(card, balanceSince, balanceLabel) {
       </div>`
       + co2.rows.map(r => `<div class="flex items-center justify-between py-1 border-t border-zinc-800 text-[11px]"><span class="text-zinc-300">${invEsc(r.label)}</span><span class="text-white font-semibold">${fmtNum(r.kg, 2)} kg <span class="text-[10px] font-normal text-zinc-500">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
       + `<div class="text-[10px] text-zinc-500">${co2.allFromDb ? 'Berechnet mit Stash-Emissionsfaktoren.' : 'Berechnet mit Richtwerten (bei Stash-Login automatisch mit emission_factors).'}</div>`
+      + (typeof isModuleEnabled === 'function' && isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function'
+        ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold">📒 CO₂-Belegjournal öffnen</button>`
+        : '')
     : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>';
 
   return {

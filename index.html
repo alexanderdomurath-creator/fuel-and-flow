@@ -222,6 +222,14 @@
     <div id="bottomNavGrid" class="max-w-3xl mx-auto grid gap-1"></div>
   </nav>
 
+  <!-- Back-to-Top Button -->
+  <button id="backToTopBtn" type="button" onclick="scrollToTop()" title="Nach oben" aria-label="Nach oben scrollen" aria-hidden="true" tabindex="-1"
+    class="fixed bottom-20 right-4 sm:right-6 z-40 w-11 h-11 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-emerald-400 shadow-lg flex items-center justify-center transition-all duration-200 opacity-0 translate-y-2 pointer-events-none">
+    <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="m18 15-6-6-6 6"/>
+    </svg>
+  </button>
+
   <!-- Modal Container -->
   <div id="modal-backdrop" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4">
     <div id="modal-box" class="w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 max-h-[88vh] overflow-y-auto shadow-2xl"></div>
@@ -230,7 +238,7 @@
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="ui-select.js?v=20261202-152"></script>
-  <script src="app.js?v=20261207-323"></script>
+  <script src="app.js?v=20261207-326"></script>
   <script src="sport.js?v=20261207-289"></script>
   <script src="inventory.js?v=20261207-322"></script>
   <script src="lager.js?v=20261207-322"></script>
@@ -238,7 +246,7 @@
   <script src="belege.js?v=20261207-322"></script>
   <script src="materials.js?v=20261207-322"></script>
   <script src="materials-sync.js?v=20261204-187"></script>
-  <script src="materials-report.js?v=20261207-319"></script>
+  <script src="materials-report.js?v=20261207-326"></script>
   <script src="materials-prices.js?v=20261206-257"></script>
   <script src="materials-ean.js?v=20261207-272"></script>
   <script src="materials-dupes.js?v=20261207-322"></script>
