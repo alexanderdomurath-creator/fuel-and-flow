@@ -640,11 +640,37 @@ function matForInvKey(key, name, unit) {
   const raw = state.materials.filter(x => x.materialType === 'RAW');
   const nameSlug = name ? matSlug(name) : '';
   let m = (nameSlug && raw.find(x => x.invKey === key && matSlug(x.name) === nameSlug))
-    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug))
-    || raw.find(x => x.invKey === key)
-    || raw.find(x => x.key === key)
-    || raw.find(x => matSlug(x.name) === key);
-  if (!m && name) m = resolveOrCreateMaterial({ name, unit, invKey: key });
+    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug));
+  if (!m) {
+    const byKey = raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key);
+    if (byKey) {
+      const mSlug = matSlug(byKey.name);
+      const invOther = nameSlug && mSlug !== nameSlug && state.inventory
+        ? Object.values(state.inventory).some(x => x && x.foodId !== key && matSlug(x.name) === mSlug)
+        : false;
+      if (!invOther) m = byKey;
+    }
+  }
+  if (!m && name) {
+    const invItem = state.inventory && state.inventory[key];
+    const cleanName = String(name).trim();
+    const mSlug = matSlug(cleanName);
+    m = raw.find(x => matSlug(x.name) === mSlug);
+    if (!m && invItem) {
+      m = matCreate({
+        id: matUuid('material:' + (mSlug || key)),
+        key: mSlug || key,
+        name: cleanName,
+        materialType: 'RAW',
+        baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'),
+        yieldQuantity: 100,
+        macrosPerYield: invItem.nutr ? matMacros(invItem.nutr) : { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+        invKey: key
+      });
+    } else if (!m) {
+      m = resolveOrCreateMaterial({ name, unit, invKey: key });
+    }
+  }
   if (m && !m.invKey && key) { m.invKey = key; m.updatedAt = new Date().toISOString(); }
   return m || null;
 }
