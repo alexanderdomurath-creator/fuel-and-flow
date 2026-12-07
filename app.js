@@ -7953,16 +7953,16 @@ function renderDashboard() {
     `);
   });
 
-  const quickHabitsHtml = (isTabEnabled('habits') && quickBtns.length > 0) ? `
+  const quickHabitsHtml = (isModuleEnabled('habits') && quickBtns.length > 0) ? `
     <section id="sec-dash-habits" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-3">
       <div class="flex items-center justify-between">
         <div class="flex items-center gap-1.5">
-          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Check</span>
+          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Habits heute</span>
           ${renderInfoBtn("openSectionInfoModal('quickHabits')", 'Info zum Schnell-Check')}
         </div>
         <div class="flex items-center gap-3">
           <button onclick="openHabitCustomizerModal()" class="text-xs text-zinc-400 hover:text-zinc-200 font-medium">Anpassen</button>
-          <button onclick="switchTab('habits')" class="text-xs text-emerald-400 hover:text-emerald-300 font-medium">Details →</button>
+          <button onclick="switchTab('habits')" class="text-xs text-amber-400 hover:text-amber-300 font-medium">Wochenmatrix →</button>
         </div>
       </div>
       <div class="flex flex-wrap gap-2">
@@ -8202,67 +8202,46 @@ function renderDashboard() {
     tiles.push(renderHealthMobilityTile(state.selectedDate, tile, tileHead, miniBar));
   }
 
-  // Modul-Kacheln folgen der Tab-Reihenfolge; ausgeblendete Tabs erscheinen hier nicht
-  getVisibleTabs().forEach(id => {
-    if (id === 'food') {
-      const recipeCount = (state.recipes || []).length;
-      const openShop = (state.shoppingList || []).filter(it => it && !it.checked).length;
-      tiles.push({ span: false, html: tile("switchTab('food')", false, 'Food öffnen', `
-        ${tileHead(`<svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.food.icon}</svg>`, 'Food')}
-        <div class="text-2xl font-bold text-white">${recipeCount} <span class="text-xs font-medium text-zinc-400">Rezepte</span></div>
-        <div class="text-xs text-zinc-400">${openShop > 0 ? `${openShop} auf der Einkaufsliste` : 'Einkaufsliste leer'}</div>`) });
-      const invTile = typeof invRenderDashboardTile === 'function' ? invRenderDashboardTile() : null;
-      if (invTile) {
-        tiles.push({ span: false, html: tile("openInventoryModal('stock')", false, 'Lager öffnen', `
-          ${tileHead(uiIcon('box', 'w-4 h-4 text-zinc-300 shrink-0'), 'Lager')}
-          <div class="text-2xl font-bold text-white">${invTile.value}</div>
-          <div class="text-xs ${invTile.low > 0 ? 'text-amber-400' : 'text-zinc-400'}">${invTile.low > 0 ? `${invTile.low} Artikel niedrig` : `Ø ${invTile.perDay} / Tag`}</div>`) });
-      }
-    } else if (id === 'sport') {
-      let inner;
-      if (typeof computeSportWeeklyGoalStats === 'function') {
-        const ws = computeSportWeeklyGoalStats(getTodayStr());
-        const lastW = [...getWorkouts()].sort((a, b) => String(b.date).localeCompare(String(a.date)))[0];
-        const statusBadge = ws.goalReached
-          ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-[11px] font-semibold">✓ Ziel erreicht</span>`
-          : `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[11px] font-semibold">${ws.remaining} offen</span>`;
-        inner = `
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-baseline gap-1.5">
-              <span class="text-2xl font-bold ${ws.goalReached ? 'text-emerald-400' : 'text-white'}">${ws.doneThisWeek}<span class="text-base text-zinc-500"> / ${ws.goal}</span></span>
-              <span class="text-xs text-zinc-400">Einheiten diese Woche</span>
-            </div>
-            ${statusBadge}
+  // Kompakte Tages-Aktion für Training (statt großer Wochenziel-Kachel)
+  let sportTodayBarHtml = '';
+  if (isModuleEnabled('sport') && typeof computeSportWeeklyGoalStats === 'function') {
+    const ws = computeSportWeeklyGoalStats(getTodayStr());
+    const todayDone = (getWorkouts() || []).find(w => w && w.date === state.selectedDate);
+    sportTodayBarHtml = `
+      <button type="button" onclick="switchTab('sport')"
+        class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl ${todayDone ? 'bg-emerald-500/15 text-emerald-400' : 'bg-sky-500/15 text-sky-400'} flex items-center justify-center shrink-0">
+            ${uiIcon('dumbbell', 'w-4 h-4')}
           </div>
-          <div class="grid grid-cols-7 gap-1.5 pt-0.5">${ws.weekDays.map(d => `
-            <div class="flex flex-col items-center gap-1 py-1.5 rounded-xl border ${d.trained ? 'bg-emerald-500/20 border-emerald-500/45' : (d.isToday ? 'bg-zinc-900 border-zinc-600' : 'bg-zinc-900/50 border-transparent')}">
-              <span class="text-[11px] font-semibold ${d.trained ? 'text-emerald-300' : (d.isToday ? 'text-white' : 'text-zinc-500')}">${d.shortDay}</span>
-              <span class="w-2.5 h-2.5 rounded-full ${d.trained ? 'bg-emerald-400' : (d.isToday ? 'bg-zinc-500' : 'bg-zinc-700')}"></span>
-            </div>`).join('')}</div>
-          <div class="text-xs text-zinc-400 truncate">${lastW ? `Zuletzt: ${escapeHtmlAttr(lastW.title || 'Training')}` : 'Noch kein Training'}</div>`;
-      } else {
-        inner = '<div class="text-xs text-zinc-500">Lädt…</div>';
-      }
-      tiles.push({ span: true, html: tile("switchTab('sport')", true, 'Sport öffnen', `
-        ${tileHead(uiIcon('dumbbell', 'w-4 h-4 text-emerald-400 shrink-0'), 'Sport & Wochenziel')}
-        ${inner}`) });
-    } else if (id === 'habits') {
-      const hs = getHabitPreviewStats(log, state.selectedDate);
-      const allDone = hs.total > 0 && hs.tracked >= hs.total;
-      tiles.push({ span: true, html: tile("switchTab('habits')", true, 'Habits öffnen', `
-        ${tileHead(`<svg class="w-4 h-4 text-emerald-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`, 'Habits')}
-        ${hs.total > 0 ? `
-          <div class="flex items-center justify-between gap-2">
-            <div class="flex items-baseline gap-1.5">
-              <span class="text-2xl font-bold ${allDone ? 'text-emerald-400' : 'text-white'}">${hs.tracked}<span class="text-base text-zinc-500"> / ${hs.total}</span></span>
-              <span class="text-xs text-zinc-400">heute erfasst</span>
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white truncate">
+              ${todayDone ? `✓ ${escapeHtmlAttr(todayDone.title || 'Training erledigt')}` : 'Training heute'}
             </div>
-            <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold border ${allDone ? 'bg-emerald-500/20 border-emerald-500/40 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-400'}">${allDone ? '✓ Erledigt' : `${hs.total - hs.tracked} offen`}</span>
+            <div class="text-[11px] text-zinc-400 truncate">
+              ${ws.goalReached ? `Wochenziel erreicht (${ws.doneThisWeek}/${ws.goal})` : `Woche: ${ws.doneThisWeek}/${ws.goal} Einheiten · ${ws.remaining} offen`}
+            </div>
           </div>
-          <div class="flex items-center gap-1.5 flex-wrap">${hs.dots.map(s => `<span class="w-3.5 h-3.5 rounded-full ${s === 'ok' ? 'bg-emerald-400' : (s === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`).join('')}</div>
-        ` : '<div class="text-xs text-zinc-500">Keine Habits aktiv</div>'}`) });
+        </div>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-semibold shrink-0 ${todayDone ? 'bg-zinc-900 text-zinc-300' : 'bg-amber-500/15 text-amber-300'}">
+          ${todayDone ? 'Ansehen' : 'Starten →'}
+        </span>
+      </button>`;
+  }
+
+  // Dezenter Hinweis-Balken nur bei niedrigem Lagerbestand
+  let lowStockHintHtml = '';
+  if (isModuleEnabled('inventory') && typeof invRenderDashboardTile === 'function') {
+    const invTile = invRenderDashboardTile();
+    if (invTile && invTile.low > 0) {
+      lowStockHintHtml = `
+        <button type="button" onclick="switchTab('inventory')"
+          class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 transition">
+          <span class="text-xs font-medium text-amber-300 truncate">⚠️ ${invTile.low} ${invTile.low === 1 ? 'Artikel' : 'Artikel'} im Vorrat fast leer</span>
+          <span class="text-[11px] font-semibold text-amber-200 shrink-0">Lager ›</span>
+        </button>`;
     }
-  });
+  }
 
   // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
   const singles = tiles.filter(t => !t.span).length;
@@ -8274,20 +8253,22 @@ function renderDashboard() {
 
   const customizeBtnHtml = `
     <div class="flex justify-end">
-      <button type="button" onclick="openNavSettingsModal()" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium inline-flex items-center gap-1 transition">${uiIcon('sliders', 'w-3 h-3')}<span>Tabs &amp; Kacheln anpassen</span></button>
+      <button type="button" onclick="openNavSettingsModal('layout')" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium inline-flex items-center gap-1 transition">${uiIcon('sliders', 'w-3 h-3')}<span>Kacheln anpassen</span></button>
     </div>`;
 
   const emptyHtml = tiles.length === 0 ? `
     <div class="bg-card border border-border rounded-3xl p-5 text-center space-y-2">
       <p class="text-sm text-zinc-300">Alle Kacheln sind ausgeblendet.</p>
-      <button type="button" onclick="openNavSettingsModal()" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
+      <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
   return `${dateSelectorHtml}
     ${emptyHtml}
     <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
-    ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
+    ${sportTodayBarHtml}
     ${quickHabitsHtml}
+    ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
+    ${lowStockHintHtml}
     ${customizeBtnHtml}`;
 }
 
