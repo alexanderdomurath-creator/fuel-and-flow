@@ -981,9 +981,10 @@ function invRenderItemPage() {
 
   return `
     <div class="space-y-3.5">
-      <div class="flex items-center gap-2">
+      <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück zum Lager"
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← Lager</button>
+        ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-xs font-semibold text-emerald-300 shrink-0">🔗 Harmonisieren</button>` : ''}
       </div>
       <div class="flex items-center gap-3.5">
         ${invItemAvatar(it, 'w-16 h-16')}
@@ -992,11 +993,14 @@ function invRenderItemPage() {
           <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
         </div>
       </div>
-      <div class="flex flex-wrap gap-2 text-xs">
+      <div class="flex flex-wrap items-center gap-2 text-xs">
         ${noStock ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">Kein Lagerbestand</span>' : ''}
         ${low ? '<span class="px-2.5 py-1 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 font-medium">niedriger Bestand</span>' : ''}
         ${est ? '<span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
         ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
+        ${typeof matEanOpen === 'function' ? (mat && mat.barcode
+          ? `<button type="button" onclick="invOpenItemEan('${key}')" title="EAN bearbeiten" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-mono">EAN ${invEsc(mat.barcode)} <span class="text-zinc-400 font-sans">✎</span></button>`
+          : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-300 font-semibold">+ EAN hinzufügen</button>`) : ''}
       </div>
       <div class="grid grid-cols-2 gap-2.5">
         ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
@@ -1071,15 +1075,6 @@ function invRenderItemPage() {
             ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
-        ${typeof matEanOpen === 'function' ? `
-        <div class="flex items-center justify-between gap-2 pt-0.5">
-          <div class="min-w-0">
-            <div class="text-[10px] text-zinc-500">EAN / Barcode</div>
-            <div class="text-xs ${mat && mat.barcode ? 'text-white font-mono' : 'text-zinc-500'} truncate">${mat && mat.barcode ? invEsc(mat.barcode) : 'keine EAN hinterlegt'}</div>
-          </div>
-          <button type="button" onclick="invOpenItemEan('${key}')"
-            class="shrink-0 px-2.5 py-1.5 rounded-lg border text-[11px] font-semibold ${mat && mat.barcode ? 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200' : 'bg-amber-500/10 hover:bg-amber-500/20 border-amber-500/40 text-amber-300'}">${mat && mat.barcode ? '✎ Bearb.' : '+ EAN'}</button>
-        </div>` : ''}
         <div class="grid grid-cols-2 gap-2">
           ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
           <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
@@ -1182,6 +1177,7 @@ let invRepView = 'use';    // 'use' (Verbrauch) | 'stock' (Bestand) | 'flow' (Zu
 
 function invRepSetView(v) {
   invRepView = ['use', 'stock', 'flow', 'recipes'].includes(v) ? v : 'use';
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
 }
 
@@ -1381,6 +1377,7 @@ function invRenderReport() {
 // Wiederherstellung nach Reload: Lager-Reiter und Artikelseite (Route wurde in app.js gelesen)
 if (typeof window !== 'undefined') {
   if (window.__pendingInvTab) { invTab = window.__pendingInvTab; delete window.__pendingInvTab; }
+  if (window.__pendingInvRepView) { invRepView = window.__pendingInvRepView; delete window.__pendingInvRepView; }
   if (window.__pendingInvItemKey) {
     invViewKey = window.__pendingInvItemKey;
     delete window.__pendingInvItemKey;
