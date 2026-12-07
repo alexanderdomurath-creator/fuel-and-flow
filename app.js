@@ -18241,6 +18241,7 @@ async function importGoogleTimelineJson(event) {
     });
 
     if (updatedDays > 0 || updatedVisitDays > 0) {
+      if (updatedDays > 0 && typeof saSyncCyclingFromHealthMetrics === 'function') saSyncCyclingFromHealthMetrics({ save: false });
       saveState();
       render();
     }

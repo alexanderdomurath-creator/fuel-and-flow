@@ -416,6 +416,41 @@ function saReverseWorkout(workoutId) {
   saSyncSupplements('supw_' + workoutId, '', '', 'workout', false);
 }
 
+// Rad-Kilometer aus Google Timeline / HealthMetrics (state.healthMetrics[date].cycling_km) idempotent aufs primäre Bike-Asset buchen
+function saSyncCyclingFromHealthMetrics({ save = true } = {}) {
+  saEnsureState();
+  const bike = saPrimaryAsset('Bike', 'km');
+  if (!bike) return { ok: false, days: 0, km: 0 };
+  const hm = (state.healthMetrics && typeof state.healthMetrics === 'object') ? state.healthMetrics : {};
+  const since = String(bike.purchaseDate || '');
+  let changed = 0, totalKm = 0;
+  Object.keys(hm).sort().forEach(date => {
+    if (since && date < since) return;
+    const km = invRound(Math.max(0, Number(hm[date] && hm[date].cycling_km) || 0), 2);
+    const ref = 'hm_cycle_' + date;
+    const existing = saActiveUsageDocs(ref);
+    if (km <= 0) {
+      if (existing.length) { existing.forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Rad-km 0`)); changed++; }
+      return;
+    }
+    totalKm = invRound(totalKm + km, 2);
+    if (existing.length === 1 && existing[0].assetId === bike.id && existing[0].units === km) return;
+    existing.forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Rad-km aktualisiert`));
+    saPostUsage(bike, km, { date, workoutId: ref, label: `Timeline / Mobilität ${date}` });
+    changed++;
+  });
+  if (changed && save) { saveState(); render(); }
+  return { ok: true, bike, changed, totalKm };
+}
+
+function saSyncCyclingNow() {
+  const res = saSyncCyclingFromHealthMetrics({ save: true });
+  if (!res.ok) { if (typeof showToast === 'function') showToast('Kein aktives Bike-Asset (km) vorhanden.'); return; }
+  if (typeof showToast === 'function') {
+    showToast(res.changed ? `✓ ${invRound(res.totalKm, 1)} Rad-km auf ${res.bike.name} synchronisiert` : `${res.bike.name}: bereits aktuell (${invRound(res.totalKm, 1)} km)`);
+  }
+}
+
 // ---------- Supplements (SUPPLEMENT_STOCK): Auto-Verbrauch über die Food-Bestandslogik ----------
 // Dosis je Artikel: state.inventory[key].sportDose = { grams, trigger: 'workout' | 'creatine' }
 function saSupplementItems() {
@@ -486,6 +521,7 @@ function saRenderAssetsTab() {
   const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
   const afaSum = state.sportAssets.filter(a => a.status !== 'RETIRED' && a.assetAccount && Number(a.usefulLifeMonths) > 0).reduce((s, a) => s + saMonthlyDepreciation(a), 0);
   const dueCount = state.sportAssets.filter(a => saMaintenanceStatus(a).due).length;
+  const hasBike = !!saPrimaryAsset('Bike', 'km');
   return `
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
@@ -493,7 +529,10 @@ function saRenderAssetsTab() {
           <h3 class="text-xs font-semibold text-white">Sachwerte &amp; Equipment (${state.sportAssets.length})</h3>
           <p class="text-[11px] text-zinc-400">${afaSum > 0 ? `AfA: ${invEur(afaSum)}/Monat` : 'Nutzung, Wartung (PM) &amp; AfA (FI-AA)'}${dueCount ? ` · <span class="text-amber-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
         </div>
-        <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0 transition">+ Asset</button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">🔄 Rad-km</button>` : ''}
+          <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
+        </div>
       </div>
       <div class="space-y-2">${sorted.map(a => saAssetCardHtml(a, true)).join('') || '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Assets vorhanden. Lege dein Fahrrad, Kaffeemaschine oder Equipment über „+ Asset“ an.</p>'}</div>
     </div>`;
