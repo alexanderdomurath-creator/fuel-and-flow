@@ -535,7 +535,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, {
       temperature: 0,
       maxOutputTokens: 1024,
-      timeoutMs: 8000,
+      timeoutMs: 6000,
       models: ['gemini-2.5-flash', 'gemini-flash-latest']
     });
     if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
@@ -560,7 +560,22 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     mdHarmState.aiAbortCtrl = null;
     mdHarmState.aiError = (err && err.message) ? err.message : 'KI-Suche fehlgeschlagen.';
     mdHarmRender();
+  } finally {
+    if (mdHarmState && mdHarmState.abortCtrl === ctrl) {
+      mdHarmState.aiLoading = false;
+      mdHarmState.aiAbortCtrl = null;
+    }
   }
+}
+
+function mdHarmAiCancel() {
+  if (!mdHarmState) return;
+  if (mdHarmState.aiAbortCtrl) {
+    try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
+    mdHarmState.aiAbortCtrl = null;
+  }
+  mdHarmState.aiLoading = false;
+  mdHarmRender();
 }
 
 function mdHarmTokens(m, brands) {
@@ -1043,7 +1058,7 @@ function mdHarmRender(msg = '') {
   const hasScopedDrops = Boolean((mdHarmState.fromItem && mdHarmState.sourceId) || mdHarmState.groupIds.length);
   const aiStatusHtml = mdHarmState.fromItem && mdHarmState.sourceId ? (
     mdHarmState.aiLoading
-      ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>KI sucht passende Ziel- oder Quell-Artikel …</span></div>`
+      ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>KI sucht passende Ziel- oder Quell-Artikel …</span></div><button type="button" onclick="mdHarmAiCancel()" class="shrink-0 underline text-amber-300 font-semibold">Abbrechen</button></div>`
       : mdHarmState.aiError
         ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2"><span>${invEsc(mdHarmState.aiError)}</span><button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 underline font-semibold">Erneut</button></div>`
         : `<div class="flex items-center justify-between gap-2 text-[11px]">
