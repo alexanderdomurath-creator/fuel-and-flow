@@ -1458,7 +1458,7 @@ const INV_RECEIPT_SCHEMA = {
           estProtein: { type: 'number' },
           estCarbs: { type: 'number' },
           estFat: { type: 'number' },
-          accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'OTHER'] },
+          accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'DEPOSIT', 'OTHER'] },
           taxRate: { type: 'number' }
         },
         required: ['rawName', 'normalizedName', 'consumptionType', 'quantity', 'unit', 'packSizeGrams', 'totalPrice', 'category']
@@ -1885,6 +1885,9 @@ function invBuildDraft(data) {
       accountTag = saNormalizeTag(raw.accountTag, consumptionType);
       consumptionType = saTagToConsumption(accountTag, consumptionType);
       if (raw.taxRate !== undefined && raw.taxRate !== null && Number.isFinite(Number(raw.taxRate))) taxRate = Number(raw.taxRate);
+    } else if (String(raw.accountTag || '').toUpperCase() === 'DEPOSIT') {
+      accountTag = 'DEPOSIT';
+      consumptionType = 'NON_FOOD';
     }
     const rawUnit = String(raw.unit || '').trim().toLowerCase();
     if (consumptionType !== 'NON_FOOD') {

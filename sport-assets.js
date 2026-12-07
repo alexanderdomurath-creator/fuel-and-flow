@@ -21,6 +21,7 @@ const SA_TAGS = {
   SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-violet-400 text-zinc-950' },
   MEDICAL_DIAGNOSTIC: { label: 'Medizin', cons: 'NON_FOOD', cls: 'bg-rose-400 text-zinc-950' },
   FUEL: { label: 'Kraftstoff', cons: 'NON_FOOD', cls: 'bg-amber-400 text-zinc-950' },
+  DEPOSIT: { label: 'Pfand', cons: 'NON_FOOD', cls: 'bg-cyan-400 text-zinc-950' },
   OTHER: { label: 'Sonstiges', cons: 'NON_FOOD', cls: 'bg-zinc-500 text-white' },
   // Nur im Split/Export: Dritten-Anteil („Für Dritte / eingeladen“), nicht als Chip wählbar
   GUEST: { label: 'Dritte', cons: 'NON_FOOD', cls: 'bg-sky-300 text-zinc-950', derived: true }
@@ -121,7 +122,7 @@ function saTagToConsumption(tag, current) {
 function saTagForConsumption(cons, currentTag) {
   if (cons === 'STOCK') return currentTag === 'SUPPLEMENT_STOCK' ? 'SUPPLEMENT_STOCK' : 'FOOD_STOCK';
   if (cons === 'DIRECT_FOOD') return 'FOOD_STOCK';
-  return ['SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'OTHER'].includes(currentTag) ? currentTag : 'OTHER';
+  return ['SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'DEPOSIT', 'OTHER'].includes(currentTag) ? currentTag : 'OTHER';
 }
 
 function saSyncTag(it) {
@@ -138,7 +139,8 @@ ZUSÄTZLICH (Sport-Modul): Vergib je Position ein Feld accountTag:
   - "SPORT_EVENT": Wettkämpfe, Kurse, Tagespässe, Startgebühren. consumptionType dann "NON_FOOD".
   - "MEDICAL_DIAGNOSTIC": Leistungsdiagnostik, Physio, Check-ups. consumptionType dann "NON_FOOD".
   - "FUEL": Kraftstoff / Tankquittung (Benzin, Super E5/E10, Diesel). consumptionType dann "NON_FOOD", unit "l".
-  - "OTHER": alles andere (Haushalt, Drogerie, Pfand, Tüten) – wichtig bei Mischbons wie dm oder Decathlon.
+  - "DEPOSIT": Pfand-Auslage (z. B. +0,25 € Einweg-/Mehrwegpfand) und Leergut-/Pfand-Rückgabe (negativer Betrag, z. B. -3,50 €). consumptionType dann "NON_FOOD".
+  - "OTHER": alles andere (Haushalt, Drogerie, Tüten) – wichtig bei Mischbons wie dm oder Decathlon.
   - taxRate: Mehrwertsteuersatz der Position in Prozent (7 oder 19; 0 wenn steuerfrei; weglassen, falls nicht erkennbar).`;
 }
 

@@ -491,6 +491,90 @@ function invOpenMonthPurchases() {
   }, 40);
 }
 
+function invDepositStats() {
+  const month = invMonthKey(getTodayStr());
+  let total = 0, monthOut = 0, monthIn = 0, count = 0;
+  (state.purchases || []).forEach(p => {
+    let val = 0, hit = false;
+    if (Array.isArray(p.splits) && p.splits.some(s => s.accountTag === 'DEPOSIT')) {
+      p.splits.forEach(s => { if (s.accountTag === 'DEPOSIT') { val += Number(s.grossAmount) || 0; hit = true; } });
+    } else {
+      (p.items || []).forEach(it => { if (it.accountTag === 'DEPOSIT') { val += Number(it.totalPrice) || 0; hit = true; } });
+    }
+    if (!hit) return;
+    count++;
+    val = invRound(val, 2);
+    total += val;
+    if (invMonthKey(p.date) === month) {
+      if (val > 0) monthOut += val;
+      else if (val < 0) monthIn += Math.abs(val);
+    }
+  });
+  const offset = invRound(Number(state.settings && state.settings.depositOffset) || 0, 2);
+  return {
+    total: invRound(total, 2),
+    offset,
+    balance: invRound(total + offset, 2),
+    monthOut: invRound(monthOut, 2),
+    monthIn: invRound(monthIn, 2),
+    count
+  };
+}
+
+function invOpenDepositOffsetModal() {
+  const st = invDepositStats();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Pfand-Bestand (1300)</h3>
+          <p class="text-[11px] text-zinc-400">Aktueller Leergut-Bestand zu Hause in Euro. Die Differenz zu den erfassten Bons (${invEur(st.total)}) wird als Anfangsbestand/Korrektur gespeichert.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <label class="block text-xs text-zinc-300">Tatsächlicher Pfand-Bestand (€)
+        <input id="invDepositTargetInp" type="text" inputmode="decimal" value="${st.balance.toFixed(2).replace('.', ',')}"
+          class="mt-1 w-full px-3 py-2 rounded-xl bg-zinc-950 border border-border text-sm text-white focus:outline-none focus:border-cyan-400" />
+      </label>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-zinc-200">Abbrechen</button>
+        <button type="button" onclick="invSaveDepositOffset()" class="flex-1 py-2 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-xs font-semibold text-zinc-950">Speichern</button>
+      </div>
+    </div>`);
+}
+
+function invSaveDepositOffset() {
+  const el = document.getElementById('invDepositTargetInp');
+  const target = invRound(invNum(el ? el.value : 0, 0), 2);
+  const st = invDepositStats();
+  const off = invRound(target - st.total, 2);
+  state.settings = state.settings || {};
+  if (Math.abs(off) >= 0.005) state.settings.depositOffset = off;
+  else delete state.settings.depositOffset;
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`✓ Pfand-Bestand auf ${invEur(target)} gesetzt`);
+}
+
+function invDepositCardHtml() {
+  const st = invDepositStats();
+  if (!st.count && Math.abs(st.offset) < 0.005) return '';
+  const sub = [
+    st.monthOut > 0 ? `+${invEur(st.monthOut)} Pfand` : '',
+    st.monthIn > 0 ? `−${invEur(st.monthIn)} zurück` : ''
+  ].filter(Boolean).join(' · ') || `${st.count} Bon${st.count === 1 ? '' : 's'} erfasst`;
+  return `
+    <div class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <div class="text-[11px] uppercase tracking-wide text-cyan-300 font-medium">Pfand-Bestand (1300)</div>
+        <div class="text-lg font-bold text-white truncate mt-0.5">${invEur(st.balance)}</div>
+        <div class="text-xs text-zinc-400 mt-0.5">${sub}</div>
+      </div>
+      <button type="button" onclick="invOpenDepositOffsetModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300 hover:text-white shrink-0 transition">Anpassen</button>
+    </div>`;
+}
+
 function invTabKpiHtml() {
   const k = invComputeKpis();
   const waste = invWasteMonthValue();
@@ -506,12 +590,15 @@ function invTabKpiHtml() {
         ${sub ? `<div class="text-xs text-zinc-400 mt-0.5">${sub}</div>` : ''}
       </div>`;
   return `
-    <div class="grid grid-cols-2 gap-2.5">
-      ${kpi('Lagerwert', invEur(k.stockValue))}
-      ${kpi('Einkäufe (Monat)', invEur(k.spent), '', 'invOpenMonthPurchases()')}
-      ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
-      ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
-      ${waste > 0 ? kpi('Verderb (Monat)', invEur(waste), 'ausgebucht / vernichtet') : ''}
+    <div class="space-y-2.5">
+      <div class="grid grid-cols-2 gap-2.5">
+        ${kpi('Lagerwert', invEur(k.stockValue))}
+        ${kpi('Einkäufe (Monat)', invEur(k.spent), '', 'invOpenMonthPurchases()')}
+        ${kpi('Verbrauch (Monat)', invEur(k.consumed), k.consumedDirect > 0 ? `Küche ${invEur(k.consumedStock)} · Unterwegs ${invEur(k.consumedDirect)}` : '')}
+        ${kpi('Ø Kosten / Tag', invEur(k.perDay), k.per1000kcal > 0 ? `${invEur(k.per1000kcal)} je 1.000 kcal` : 'noch keine Daten')}
+        ${waste > 0 ? kpi('Verderb (Monat)', invEur(waste), 'ausgebucht / vernichtet') : ''}
+      </div>
+      ${invDepositCardHtml()}
     </div>`;
 }
 

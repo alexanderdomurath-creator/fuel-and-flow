@@ -16,7 +16,7 @@ const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
   FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
-  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], OTHER: ['4690'], GUEST: ['4520', '4690']
+  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], DEPOSIT: ['1300'], OTHER: ['4690'], GUEST: ['4520', '4690']
 };
 const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
@@ -268,6 +268,12 @@ function flIsExpense(a) {
   return !c && /^[4-9]/.test(String(a.id));
 }
 
+function flAccountsForTag(tag) {
+  const all = flState.accounts || [];
+  if (tag === 'DEPOSIT') return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && (String(a.id) === '1300' || /^13/.test(String(a.id)) || flIsExpense(a)));
+  return all.filter(flIsExpense);
+}
+
 // Positionen des Belegs: Soll je Split (Aufwand), Haben 1900; Summe immer exakt 0
 function flBuildItems(header, splits) {
   const r2 = v => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
@@ -462,12 +468,12 @@ function flSection(ex) {
   </div>` : '';
   let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
   if (flState.accounts) {
-    const exp = flState.accounts.filter(flIsExpense);
     const tags = [...new Set(ex.splits.map(x => x.accountTag))];
     mapHtml = tags.map(t => {
       const cur = flAccountFor(t);
+      const opts = flAccountsForTag(t);
       return `<label class="flex items-center justify-between gap-2 text-[11px]"><span class="text-sky-300 shrink-0">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</span>
-        <select onchange="flSetMap('${t}', this.value)" class="${inp} !w-auto flex-1 min-w-0 !py-1.5"><option value="">– Konto wählen –</option>${exp.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select></label>`;
+        <select onchange="flSetMap('${t}', this.value)" class="${inp} !w-auto flex-1 min-w-0 !py-1.5"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select></label>`;
     }).join('');
   }
   return `<div class="${box}">
