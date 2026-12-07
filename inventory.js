@@ -1586,9 +1586,11 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
   });
   let lastError = 'Unbekannter Fehler';
   // Günstiges Lite-Modell zuerst (gleiche Kette wie Sprach-Quick-Log), letztes funktionierendes Modell priorisieren
-  const baseModels = typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
-    ? GEMINI_FAST_MODELS_TO_TRY
-    : (typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash']);
+  const baseModels = Array.isArray(opts.models) && opts.models.length
+    ? opts.models
+    : (typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
+        ? GEMINI_FAST_MODELS_TO_TRY
+        : (typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash']));
   const models = invLastFastModel && baseModels.includes(invLastFastModel)
     ? [invLastFastModel, ...baseModels.filter(m => m !== invLastFastModel)]
     : baseModels;
