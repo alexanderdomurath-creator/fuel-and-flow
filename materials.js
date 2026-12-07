@@ -973,14 +973,20 @@ function matDirRowsHtml() {
     const mergeBtn = m.materialType === 'RAW' && typeof mdOpenHarmonize === 'function'
       ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">🔗</button>`
       : '';
+    const typeBadge = isRec
+      ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">Rezept</span>'
+      : '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[9px] font-semibold">Artikel</span>';
     return `
       <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
         <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center justify-between gap-2 ${(it || isRec) ? '' : 'cursor-default'}">
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+              ${typeBadge}
+            </div>
             <div class="text-[10px] text-zinc-500">
-              ${isRec ? 'Rezept' : 'Rohware'}${recInfo}
-              · ${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
+              ${isRec ? recInfo.replace(/^ · /, '') : ''}
+              ${isRec && recInfo ? ' · ' : ''}${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
               ${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
             </div>
           </div>

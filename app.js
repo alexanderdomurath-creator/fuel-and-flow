@@ -14522,9 +14522,11 @@ function saveEditedRecipe(asCopy) {
   }
   builderSlotTargetIdx = null;
   const cleanRec = { ...editingRecipe };
+  const convertFromMatId = !asCopy ? cleanRec._convertFromMatId : '';
   delete cleanRec._autoNamed;
   delete cleanRec._isNew;
   delete cleanRec._templateId;
+  delete cleanRec._convertFromMatId;
   cleanRec.name = String(cleanRec.name || '').trim() || suggestRecipeNames(cleanRec.items)[0] || 'Rezept';
   if (asCopy) {
     cleanRec.id = 'rec_' + Date.now();
@@ -14534,6 +14536,17 @@ function saveEditedRecipe(asCopy) {
     const idx = state.recipes.findIndex(r => r.id === cleanRec.id);
     if (idx >= 0) state.recipes[idx] = cleanRec;
     else state.recipes.push(cleanRec);
+    if (convertFromMatId && Array.isArray(state.materials)) {
+      if (typeof matBackupState === 'function') {
+        try { matBackupState('pre-to-recipe'); } catch (e) {}
+      }
+      const newRecMatId = typeof matUuid === 'function' ? matUuid('material:R-' + cleanRec.id) : '';
+      if (newRecMatId && typeof mdRepoint === 'function') {
+        [state.logs, state.materialDocuments, state.purchases].forEach(root => mdRepoint(root, convertFromMatId, newRecMatId));
+      }
+      state.materials = state.materials.filter(m => m.id !== convertFromMatId);
+      if (typeof markDeletedId === 'function') markDeletedId(convertFromMatId);
+    }
   }
   saveState();
   editingRecipe = null;

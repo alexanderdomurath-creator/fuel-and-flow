@@ -301,7 +301,11 @@ async function mtrSave(openInEditor = false) {
     if (typeof foodSubTab !== 'undefined') foodSubTab = 'recipes';
     if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = null;
     if (typeof editingRecipe !== 'undefined') {
-      editingRecipe = { ...rec, _isNew: true };
+      editingRecipe = {
+        ...rec,
+        _isNew: true,
+        ...(removeOld && oldMatId ? { _convertFromMatId: oldMatId } : {})
+      };
     }
     if (typeof render === 'function') render();
     if (typeof showToast === 'function') showToast(`✎ Entwurf „${rec.name}“ im Rezept-Editor geöffnet`);
