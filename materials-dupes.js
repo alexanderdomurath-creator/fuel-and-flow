@@ -483,10 +483,11 @@ function mdFindSimilar(sourceId) {
   const stats = mdHarmBuildStats(rows);
   const srcRow = rows.find(r => r.m.id === sourceId);
   if (!srcRow || !srcRow.toks.length) return [];
+  const ignored = mdIgnored();
   const out = [];
   rows.forEach(r => {
     const m = r.m;
-    if (m.id === sourceId || mdHarmUnitConflict(src, m) || mdHarmMacroConflict(src, m)) return;
+    if (m.id === sourceId || ignored.has(mdPairKey(sourceId, m.id)) || mdHarmUnitConflict(src, m) || mdHarmMacroConflict(src, m)) return;
     const shared = r.toks.filter(t => srcRow.toks.some(st => mdHarmTokensMatch(st, t)));
     if (!shared.length) return;
     const pairScore = mdHarmPairScore(srcRow.toks, r.toks, stats);
@@ -509,10 +510,11 @@ function mdFindHarmonizeGroups() {
   mdHarmExpandCompounds(rows);
   const stats = mdHarmBuildStats(rows);
 
+  const ignored = mdIgnored();
   const pairs = [];
   for (let i = 0; i < rows.length; i++) {
     for (let j = i + 1; j < rows.length; j++) {
-      if (mdHarmUnitConflict(rows[i].m, rows[j].m) || mdHarmMacroConflict(rows[i].m, rows[j].m)) continue;
+      if (ignored.has(mdPairKey(rows[i].m.id, rows[j].m.id)) || mdHarmUnitConflict(rows[i].m, rows[j].m) || mdHarmMacroConflict(rows[i].m, rows[j].m)) continue;
       const score = mdHarmPairScore(rows[i].toks, rows[j].toks, stats);
       if (score > 0) pairs.push({ i, j, score });
     }
@@ -536,6 +538,7 @@ function mdFindHarmonizeGroups() {
     assigned.add(anchor);
     const neighbors = (adj.get(anchor) || []).filter(n => !assigned.has(n));
     neighbors.forEach(n => {
+      if (cluster.some(c => ignored.has(mdPairKey(rows[c].m.id, rows[n].m.id)))) return;
       const compatCount = cluster.filter(c => !mdHarmUnitConflict(rows[c].m, rows[n].m) && !mdHarmMacroConflict(rows[c].m, rows[n].m) && mdHarmPairScore(rows[c].toks, rows[n].toks, stats) > 0).length;
       if (compatCount >= Math.ceil(cluster.length / 2)) {
         cluster.push(n);
@@ -638,6 +641,41 @@ function mdHarmFilter(val) {
   if (listEl) listEl.innerHTML = mdHarmDropRowsHtml();
 }
 
+function mdHarmIgnorePairs(pairs) {
+  if (!pairs.length) return;
+  state.settings = state.settings || {};
+  state.settings.matDupeIgnore = [...new Set([...(state.settings.matDupeIgnore || []), ...pairs])];
+  saveState();
+}
+
+function mdHarmIgnoreGroup(idsCsv) {
+  const ids = String(idsCsv || '').split(',').filter(Boolean);
+  const pairs = [];
+  for (let i = 0; i < ids.length; i++) {
+    for (let j = i + 1; j < ids.length; j++) pairs.push(mdPairKey(ids[i], ids[j]));
+  }
+  mdHarmIgnorePairs(pairs);
+  mdHarmState.mode = 'groups';
+  mdHarmState.groupIds = [];
+  mdHarmState.dropIds = [];
+  mdHarmRender('✓ Gruppe als unterschiedliche Stammsätze markiert');
+}
+
+function mdHarmIgnoreOne(keepId, dropId) {
+  if (!keepId || !dropId || keepId === dropId) return;
+  mdHarmIgnorePairs([mdPairKey(keepId, dropId)]);
+  mdHarmState.dropIds = mdHarmState.dropIds.filter(id => id !== dropId);
+  mdHarmState.groupIds = mdHarmState.groupIds.filter(id => id !== dropId);
+  mdHarmRender('✓ Artikel als eigenständigen Stammsatz getrennt');
+}
+
+function mdHarmResetIgnored() {
+  if (!state.settings || !(state.settings.matDupeIgnore || []).length) return;
+  state.settings.matDupeIgnore = [];
+  saveState();
+  mdHarmRender('✓ Alle Trennungen zurückgesetzt');
+}
+
 function mdHarmDropRowsHtml() {
   const keep = matById(mdHarmState.keepId);
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : '';
@@ -677,6 +715,8 @@ function mdHarmDropRowsHtml() {
             ${unitMismatch ? ' · <span class="text-rose-400">andere Einheit</span>' : (eanDiff ? ' · <span class="text-amber-300">andere EAN</span>' : '')}
           </div>
         </div>
+        ${keep && !unitMismatch ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); mdHarmIgnoreOne('${invEsc(keep.id)}','${invEsc(m.id)}')" title="Als unterschiedlichen Stammsatz trennen"
+          class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300">Trennen</button>` : ''}
       </label>`;
   }).join('');
 }
@@ -686,6 +726,7 @@ function mdHarmRender(msg = '') {
   if (mdHarmState.mode === 'groups') {
     const cards = groups.map(g => {
       const dropIds = g.drops.map(d => d.id).join(',');
+      const allIds = g.members.map(m => m.id).join(',');
       const chips = g.members.map((m, idx) => {
         const it = matInvItem(m);
         const st = it && it.currentGrams > 0 ? ` · ${invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit))}` : '';
@@ -694,20 +735,25 @@ function mdHarmRender(msg = '') {
       return `
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <div class="text-xs font-semibold text-white">„${invEsc(g.keep.name)}“ <span class="text-zinc-400 font-normal">(${g.members.length} ähnliche Artikel)</span></div>
-            <button type="button" onclick="mdHarmPickGroup('${invEsc(g.keep.id)}','${invEsc(dropIds)}')"
-              class="shrink-0 px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">Auswählen →</button>
+            <div class="text-xs font-semibold text-white min-w-0 truncate">„${invEsc(g.keep.name)}“ <span class="text-zinc-400 font-normal">(${g.members.length} ähnliche Artikel)</span></div>
+            <div class="flex items-center gap-1.5 shrink-0">
+              <button type="button" onclick="mdHarmIgnoreGroup('${invEsc(allIds)}')" title="Alle Artikel dieser Gruppe als unterschiedlich markieren"
+                class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 text-[11px] font-semibold">✕ Trennen</button>
+              <button type="button" onclick="mdHarmPickGroup('${invEsc(g.keep.id)}','${invEsc(dropIds)}')"
+                class="px-2.5 py-1.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-[11px] font-semibold">Auswählen →</button>
+            </div>
           </div>
           <div class="flex flex-wrap gap-1.5">${chips}</div>
         </div>`;
     }).join('');
+    const ignoredCount = ((state.settings && state.settings.matDupeIgnore) || []).length;
 
     openModal(`
       <div class="space-y-3.5">
         <div class="flex items-start justify-between gap-2">
           <div>
             <h3 class="text-base font-semibold text-white">🔗 Artikel harmonisieren</h3>
-            <p class="text-xs text-zinc-400 mt-0.5">Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder wechsle zur freien Auswahl.</p>
+            <p class="text-xs text-zinc-400 mt-0.5">Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder markiere sie als unterschiedlich.</p>
           </div>
           <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
@@ -718,6 +764,7 @@ function mdHarmRender(msg = '') {
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">
           Freie Auswahl (alle Artikel anzeigen)
         </button>
+        ${ignoredCount ? `<div class="text-center"><button type="button" onclick="mdHarmResetIgnored()" class="text-[11px] text-zinc-500 hover:text-zinc-300 underline">${ignoredCount} getrennte Paarung${ignoredCount === 1 ? '' : 'en'} zurücksetzen</button></div>` : ''}
       </div>`);
     return;
   }
