@@ -367,6 +367,10 @@ function mdOpen(msg = '') {
 
 // Zurück ins Verzeichnis oder auf die geöffnete Artikelseite
 function mdClose() {
+  if (mdHarmState && mdHarmState.aiAbortCtrl) {
+    try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
+    mdHarmState.aiAbortCtrl = null;
+  }
   closeModal();
   if (typeof invViewKey !== 'undefined' && invViewKey && state.inventory && state.inventory[invViewKey]) {
     render();
@@ -398,8 +402,164 @@ function mdSaveBrands() {
   mdOpen();
 }
 
-// ---------- Manuelle Artikel-Harmonisierung (Vorschläge + Freiauswahl) ----------
-let mdHarmState = { mode: 'groups', sourceId: '', keepId: '', dropIds: [], groupIds: [], filter: '', fromItem: false, showAllKeep: false, showAllDrops: false };
+// ---------- Manuelle Artikel-Harmonisierung (Vorschläge + Freiauswahl + KI) ----------
+const MD_HARM_AI_SCHEMA = {
+  type: 'object',
+  properties: {
+    matches: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: {
+          index: { type: 'integer' },
+          reason: { type: 'string' },
+          keepCandidate: { type: 'boolean' }
+        },
+        required: ['index', 'reason', 'keepCandidate']
+      }
+    }
+  },
+  required: ['matches']
+};
+
+let mdHarmState = {
+  mode: 'groups', sourceId: '', keepId: '', dropIds: [], groupIds: [], filter: '',
+  fromItem: false, showAllKeep: false, showAllDrops: false,
+  aiLoading: false, aiError: '', aiDone: false, aiSimilar: [], aiAbortCtrl: null, userTouched: false
+};
+
+function mdHarmApiKey() {
+  const keyName = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  return (localStorage.getItem(keyName) || '').trim();
+}
+
+function mdHarmCombinedSimilar(sourceId) {
+  if (!sourceId) return [];
+  const local = mdFindSimilar(sourceId);
+  const ai = (mdHarmState && mdHarmState.sourceId === sourceId && Array.isArray(mdHarmState.aiSimilar))
+    ? mdHarmState.aiSimilar : [];
+  if (!ai.length) return local;
+  const byId = new Map();
+  local.forEach(x => byId.set(x.m.id, { ...x }));
+  ai.forEach((x, idx) => {
+    const prev = byId.get(x.m.id);
+    if (prev) {
+      prev.aiReason = x.reason || '';
+      prev.keepCandidate = x.keepCandidate;
+    } else {
+      byId.set(x.m.id, { m: x.m, shared: [], score: 100 - idx, aiReason: x.reason || '', keepCandidate: x.keepCandidate });
+    }
+  });
+  return [...byId.values()];
+}
+
+async function mdHarmAiSuggest(sourceId) {
+  const src = matById(sourceId);
+  if (!src || src.materialType !== 'RAW' || !mdHarmState || mdHarmState.sourceId !== sourceId) return;
+  const apiKey = mdHarmApiKey();
+  if (!apiKey) {
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiError = 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
+    mdHarmRender();
+    return;
+  }
+  if (typeof invCallGemini !== 'function') {
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiError = 'KI-Modul nicht verfügbar.';
+    mdHarmRender();
+    return;
+  }
+  if (mdHarmState.aiAbortCtrl) {
+    try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
+  }
+  const ctrl = new AbortController();
+  mdHarmState.aiAbortCtrl = ctrl;
+  mdHarmState.aiLoading = true;
+  mdHarmState.aiError = '';
+  mdHarmState.aiDone = false;
+  mdHarmRender();
+
+  const ignored = mdIgnored();
+  const candidates = (state.materials || [])
+    .filter(m => m && m.materialType === 'RAW' && m.name && m.id !== sourceId)
+    .filter(m => !ignored.has(mdPairKey(sourceId, m.id)) && !mdHarmUnitConflict(src, m));
+
+  if (!candidates.length) {
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiDone = true;
+    mdHarmState.aiSimilar = [];
+    mdHarmRender();
+    return;
+  }
+
+  const fmtItem = (m) => {
+    const u = matUnitLabel(m.baseUnit) === 'ml' ? 'ml' : 'g';
+    const k = Number(m.macrosPerYield && m.macrosPerYield.kcal) || 0;
+    const y = Number(m.yieldQuantity) || 100;
+    const kcalStr = k > 0 ? `, ${Math.round((k / y) * 100)} kcal/100${u}` : '';
+    return `${m.name} (${u}${kcalStr}${m.nonFood ? ', Non-Food' : ''})`;
+  };
+
+  const candLines = candidates.map((m, i) => `${i}: ${fmtItem(m)}`).join('\n');
+  const prompt = [
+    'Du hilfst beim Harmonisieren von Artikelstammsätzen in einer deutschen Ernährungs- und Lager-App.',
+    'Finde aus der Kandidatenliste bis zu 8 Artikel, die mutmaßlich dasselbe Produkt oder ein direkt passendes Gegenstück zum Ausgangsartikel sind.',
+    'Berücksichtige ausdrücklich: Englisch/Deutsch-Übersetzungen (z. B. "Apple raw" ↔ "Apfel"), Synonyme, Singular/Plural, Abkürzungen, Schreibvarianten sowie Marke vs. generischer Artikel.',
+    'Wähle KEINE völlig anderen Produkte (z. B. "Apfel" ≠ "Apfelsaft", "Milch" ≠ "Kokosmilch", "Hähnchen" ≠ "Rind").',
+    '',
+    `Ausgangsartikel: ${fmtItem(src)}`,
+    '',
+    'Kandidaten:',
+    candLines,
+    '',
+    'Regeln für das JSON-Ergebnis:',
+    '- "matches": sortiert nach bester Übereinstimmung zuerst (leer, wenn nichts passt).',
+    '- "index": exakte Zahl aus der Kandidatenliste.',
+    '- "reason": sehr kurze deutsche Begründung (max. 5 Wörter, z. B. "Englisch/Deutsch-Übersetzung", "Gleiches Produkt", "Marke vs. Basisartikel").',
+    '- "keepCandidate": true, wenn der Kandidat als Master/Ziel behalten werden sollte (z. B. saubererer deutscher Standardname statt englischem/kryptischem Namen); false, wenn der Ausgangsartikel der bessere Master ist.'
+  ].join('\n');
+
+  try {
+    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, { temperature: 0.1 });
+    if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
+    const seen = new Set();
+    const aiMatches = [];
+    (Array.isArray(res && res.matches) ? res.matches : []).forEach(x => {
+      const idx = Number(x && x.index);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= candidates.length || seen.has(idx)) return;
+      seen.add(idx);
+      aiMatches.push({
+        m: candidates[idx],
+        reason: String(x.reason || 'KI-Treffer').trim(),
+        keepCandidate: Boolean(x.keepCandidate)
+      });
+    });
+    mdHarmState.aiSimilar = aiMatches;
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiDone = true;
+    mdHarmState.aiAbortCtrl = null;
+    if (aiMatches.length && !mdHarmState.userTouched) {
+      const best = aiMatches[0];
+      if (best.keepCandidate || mdKeepScore(best.m) >= mdKeepScore(src)) {
+        mdHarmState.keepId = best.m.id;
+        mdHarmState.dropIds = [src.id];
+      } else {
+        mdHarmState.keepId = src.id;
+        mdHarmState.dropIds = [best.m.id];
+      }
+      mdHarmState.showAllKeep = false;
+      mdHarmState.showAllDrops = false;
+    }
+    mdHarmRender();
+  } catch (err) {
+    if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
+    if (err && err.message === '__cancelled__') return;
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiAbortCtrl = null;
+    mdHarmState.aiError = (err && err.message) ? err.message : 'KI-Suche fehlgeschlagen.';
+    mdHarmRender();
+  }
+}
 
 function mdHarmTokens(m, brands) {
   const p = mdProfile(m.name, brands);
@@ -599,11 +759,14 @@ function mdFindHarmonizeGroups() {
 
 function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
   if (typeof matEnsureState === 'function') matEnsureState();
+  if (mdHarmState && mdHarmState.aiAbortCtrl) {
+    try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
+  }
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW')
     .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'));
   if (preselectedDropId) {
     const similar = mdFindSimilar(preselectedDropId);
-    const defaultKeep = preselectedKeepId || (similar[0] && similar[0].m.id) || (raws.find(m => m.id !== preselectedDropId) || {}).id || '';
+    const defaultKeep = preselectedKeepId || (similar[0] && similar[0].m.id) || '';
     mdHarmState = {
       mode: 'manual',
       sourceId: preselectedDropId,
@@ -613,8 +776,19 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       filter: '',
       fromItem: true,
       showAllKeep: !similar.length,
-      showAllDrops: !similar.length
+      showAllDrops: !similar.length,
+      aiLoading: false,
+      aiError: '',
+      aiDone: false,
+      aiSimilar: [],
+      aiAbortCtrl: null,
+      userTouched: false
     };
+    mdHarmRender();
+    if (!similar.length && mdHarmApiKey() && typeof invCallGemini === 'function') {
+      mdHarmAiSuggest(preselectedDropId);
+    }
+    return;
   } else {
     const groups = mdFindHarmonizeGroups();
     const defaultKeep = preselectedKeepId || (raws[0] && raws[0].id) || '';
@@ -627,7 +801,13 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       filter: '',
       fromItem: false,
       showAllKeep: true,
-      showAllDrops: true
+      showAllDrops: true,
+      aiLoading: false,
+      aiError: '',
+      aiDone: false,
+      aiSimilar: [],
+      aiAbortCtrl: null,
+      userTouched: false
     };
   }
   mdHarmRender();
@@ -658,16 +838,19 @@ function mdHarmSetMode(mode) {
 }
 
 function mdHarmToggleAllKeep() {
+  mdHarmState.userTouched = true;
   mdHarmState.showAllKeep = !mdHarmState.showAllKeep;
   mdHarmRender();
 }
 
 function mdHarmToggleAllDrops() {
+  mdHarmState.userTouched = true;
   mdHarmState.showAllDrops = !mdHarmState.showAllDrops;
   mdHarmRender();
 }
 
 function mdHarmSetKeep(id) {
+  mdHarmState.userTouched = true;
   mdHarmState.keepId = id || '';
   mdHarmState.dropIds = mdHarmState.dropIds.filter(x => x !== mdHarmState.keepId);
   mdHarmRender();
@@ -675,6 +858,7 @@ function mdHarmSetKeep(id) {
 
 function mdHarmToggleDrop(id) {
   if (!id || id === mdHarmState.keepId) return;
+  mdHarmState.userTouched = true;
   if (mdHarmState.dropIds.includes(id)) mdHarmState.dropIds = mdHarmState.dropIds.filter(x => x !== id);
   else mdHarmState.dropIds = [...mdHarmState.dropIds, id];
   mdHarmRender();
@@ -727,7 +911,7 @@ function mdHarmDropRowsHtml() {
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(mdHarmState.filter) : mdHarmState.filter.toLowerCase();
   const simIds = (!mdHarmState.showAllDrops && !q)
     ? (mdHarmState.fromItem && mdHarmState.sourceId
-        ? new Set([mdHarmState.sourceId, ...mdFindSimilar(mdHarmState.sourceId).map(x => x.m.id)])
+        ? new Set([mdHarmState.sourceId, ...mdHarmCombinedSimilar(mdHarmState.sourceId).map(x => x.m.id)])
         : (mdHarmState.groupIds.length ? new Set(mdHarmState.groupIds) : null))
     : null;
   const raws = (state.materials || []).filter(m => m && m.materialType === 'RAW' && m.id !== mdHarmState.keepId)
@@ -820,12 +1004,23 @@ function mdHarmRender(msg = '') {
   const ki = keep ? matInvItem(keep) : null;
   const keepUnit = keep ? (matUnitLabel(keep.baseUnit) === 'ml' ? 'ml' : 'g') : 'g';
   const primaryDropId = mdHarmState.fromItem ? (mdHarmState.sourceId || mdHarmState.dropIds[0] || '') : '';
-  const similar = primaryDropId ? mdFindSimilar(primaryDropId) : [];
+  const similar = primaryDropId ? mdHarmCombinedSimilar(primaryDropId) : [];
+  const simReasonById = new Map(similar.map(x => [x.m.id, x.aiReason || '']));
   const groupKeepList = (!mdHarmState.fromItem && mdHarmState.groupIds.length)
     ? mdHarmState.groupIds.map(id => matById(id)).filter(Boolean)
     : [];
   const keepList = groupKeepList.length ? groupKeepList : similar.slice(0, 8).map(x => x.m);
   const hasScopedDrops = Boolean(similar.length || mdHarmState.groupIds.length);
+  const aiStatusHtml = mdHarmState.fromItem && mdHarmState.sourceId ? (
+    mdHarmState.aiLoading
+      ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>KI sucht passende Ziel- oder Quell-Artikel …</span></div>`
+      : mdHarmState.aiError
+        ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2"><span>${invEsc(mdHarmState.aiError)}</span><button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 underline font-semibold">Erneut</button></div>`
+        : `<div class="flex items-center justify-between gap-2 text-[11px]">
+            <span class="text-zinc-400">${mdHarmState.aiDone ? (mdHarmState.aiSimilar.length ? `✨ KI hat ${mdHarmState.aiSimilar.length} passenden Artikel gefunden` : 'KI hat keine weiteren passenden Artikel gefunden.') : 'Sprach- oder Synonym-Treffer nicht dabei?'}</span>
+            <button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
+          </div>`
+  ) : '';
 
   // Live-Vorschau für konsolidierten Bestand & neuen Ø-Preis
   let sumG = ki ? Math.max(0, Number(ki.currentGrams) || 0) : 0;
@@ -850,12 +1045,13 @@ function mdHarmRender(msg = '') {
         ${keepList.map(m => {
           const it = matInvItem(m);
           const st = it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit)) : 'kein Bestand';
+          const reason = simReasonById.get(m.id);
           const sel = m.id === mdHarmState.keepId;
           return `<button type="button" onclick="mdHarmSetKeep('${invEsc(m.id)}')"
             class="w-full text-left rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 transition ${sel ? 'bg-amber-500/15 border-amber-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700'}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-              <div class="text-[10px] text-zinc-400">${st}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}</div>
+              <div class="text-[10px] text-zinc-400">${st}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}${reason ? ` · <span class="text-amber-300">✨ ${invEsc(reason)}</span>` : ''}</div>
             </div>
             <span class="text-xs font-semibold shrink-0 ${sel ? 'text-amber-300' : 'text-zinc-500'}">${sel ? '✓ Ziel' : 'Wählen'}</span>
           </button>`;
@@ -867,9 +1063,10 @@ function mdHarmRender(msg = '') {
         <span class="text-xs font-semibold text-zinc-300">1. Ziel-Artikel (Master behalten)</span>
         ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-amber-300 underline">✨ Nur Vorschläge</button>` : ''}
       </div>
-      ${mdHarmState.fromItem && !similar.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Artikel gefunden – freie Auswahl:</div>' : ''}
+      ${mdHarmState.fromItem && !similar.length && !mdHarmState.aiLoading ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Artikel gefunden – freie Auswahl:</div>' : ''}
       ${!mdHarmState.fromItem && !groups.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Begriffsgruppen gefunden – freie Auswahl:</div>' : ''}
       <select onchange="mdHarmSetKeep(this.value)" class="w-full rounded-2xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white">
+        ${!mdHarmState.keepId ? '<option value="" selected>— Ziel-Artikel wählen —</option>' : ''}
         ${raws.map(m => {
           const it = matInvItem(m);
           const st = it && it.currentGrams > 0 ? ` (${invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit))})` : '';
@@ -889,6 +1086,7 @@ function mdHarmRender(msg = '') {
       </div>
       ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-amber-300 underline">← Zurück zu den Vorschlägen (${groups.length})</button>` : ''}
       ${msg ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs text-amber-300">${invEsc(msg)}</div>` : ''}
+      ${aiStatusHtml}
       ${keepSuggestionsHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
