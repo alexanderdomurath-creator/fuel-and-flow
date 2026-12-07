@@ -24,7 +24,8 @@ function hhDefaultActions() {
       variants: [
         { id: '30', label: '30 °C', short: '30°', co2Kg: 0.35, kwh: 0.5 },
         { id: '40', label: '40 °C', short: '40°', co2Kg: 0.50, kwh: 0.8 },
-        { id: '60', label: '60 °C', short: '60°', co2Kg: 0.85, kwh: 1.5 }
+        { id: '60', label: '60 °C', short: '60°', co2Kg: 0.85, kwh: 1.5 },
+        { id: '90', label: '90 °C', short: '90°', co2Kg: 1.25, kwh: 2.2 }
       ],
       bom: [
         { id: 'main', role: 'main', label: 'Waschmittel', foodId: '', qty: 1 }
@@ -511,10 +512,8 @@ function hhRenderQuickBar() {
     const it = state.inventory[main.foodId];
     const cur = Math.max(0, Number(it.currentGrams) || 0);
     const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : it.unit;
-    const qtyPerRun = hhSlotQty(main, variant);
-    const runsLeft = qtyPerRun > 0 ? Math.floor(cur / qtyPerRun) : 0;
     const thr = Math.max(Number(action.lowStockThreshold) || 0, Number(it.minThresholdGrams) || 0);
-    const isLow = thr > 0 ? (cur <= thr || runsLeft < thr) : cur <= 0;
+    const isLow = thr > 0 ? (cur <= thr) : (cur <= 0);
     const cls = cur <= 0 ? 'bg-rose-500/20 border-rose-500/40 text-rose-300'
       : (isLow ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300');
     return {
@@ -610,6 +609,8 @@ function hhOpenConfigModal(focusActionId = '') {
 
   const actionHtml = a => {
     const mainSlot = a.bom[0] || { id: 'main', label: 'Artikel', foodId: '', qty: 1 };
+    const mainIt = mainSlot.foodId && state.inventory ? state.inventory[mainSlot.foodId] : null;
+    const mainUnit = mainIt ? (typeof invNormUnit === 'function' ? invNormUnit(mainIt.unit) : mainIt.unit) : 'Einheit';
     const extraSlots = a.bom.slice(1);
     return `
       <div class="rounded-2xl bg-zinc-900/70 border ${focusActionId === a.id ? 'border-emerald-500/50' : 'border-border'} p-3 space-y-2.5">
@@ -625,7 +626,7 @@ function hhOpenConfigModal(focusActionId = '') {
               ${allItems.map(it => `<option value="${invEsc(it.foodId)}" ${mainSlot.foodId === it.foodId ? 'selected' : ''}>${invEsc(it.name)} (${invFmtGrams(it.currentGrams, it.unit)})</option>`).join('')}
             </select>
           </label>
-          <label class="text-[10px] text-zinc-400">Menge / Vorgang
+          <label class="text-[10px] text-zinc-400">Menge (${invEsc(mainUnit)})
             <input type="text" inputmode="decimal" value="${String(mainSlot.qty).replace('.', ',')}" onchange="hhUpdateBom('${a.id}', 0, 'qty', this.value)" class="${inp}" />
           </label>
         </div>
@@ -648,7 +649,7 @@ function hhOpenConfigModal(focusActionId = '') {
         <button type="button" onclick="hhAddExtraBom('${a.id}')" class="text-[11px] text-sky-300 underline">+ Zusatzmittel (z. B. Weichspüler)</button>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-zinc-800">
-          <label class="text-[10px] text-zinc-400">Meldebestand
+          <label class="text-[10px] text-zinc-400">Meldebestand (${invEsc(mainUnit)})
             <input type="text" inputmode="decimal" value="${a.lowStockThreshold}" onchange="hhUpdateAction('${a.id}', 'lowStockThreshold', this.value)" class="${inp}" />
           </label>
           <label class="text-[10px] text-zinc-400">Kostenstelle
@@ -667,7 +668,7 @@ function hhOpenConfigModal(focusActionId = '') {
 
         <div class="space-y-1 pt-1 border-t border-zinc-800">
           <div class="text-[10px] text-zinc-400">CO₂e-Richtwerte (kg CO₂e je Vorgang)</div>
-          <div class="grid grid-cols-${a.variants.length} gap-1.5">
+          <div class="grid grid-cols-2 sm:grid-cols-${Math.min(4, a.variants.length)} gap-1.5">
             ${a.variants.map(v => `
               <label class="text-[10px] text-zinc-500">${invEsc(v.label)}
                 <input type="text" inputmode="decimal" value="${String(v.co2Kg).replace('.', ',')}" onchange="hhUpdateVariantCo2('${a.id}', '${v.id}', this.value)" class="${inp}" />
