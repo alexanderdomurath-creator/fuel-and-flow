@@ -432,11 +432,20 @@ function flDepreciableAssets() {
   return (state.sportAssets || []).filter(a => a && a.assetAccount && Number(a.usefulLifeMonths) > 0 && Number(a.purchasePrice) > 0);
 }
 
-async function flSyncAssets() {
-  if (flState.busy) return;
+async function flSyncAssets(fromInline = false) {
+  if (flState.busy) {
+    if (typeof showToast === 'function') showToast('Anlagen-Sync läuft bereits …');
+    return;
+  }
   const list = flDepreciableAssets();
-  if (!list.length) return flMsg('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
-  flState.busy = true; flMsg('Synchronisiere Anlagen …'); sfRenderExport();
+  if (!list.length) {
+    if (typeof showToast === 'function') showToast('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
+    if (!fromInline) flMsg('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
+    return;
+  }
+  flState.busy = true;
+  if (!fromInline) flMsg('Synchronisiere Anlagen …');
+  else if (typeof showToast === 'function') showToast('Synchronisiere Anlagen nach Stash …');
   try {
     const rows = list.map(a => ({
       id: String(a.id),
@@ -454,13 +463,16 @@ async function flSyncAssets() {
     await flRest('fin_assets?on_conflict=user_id,id', {
       method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal'
     });
-    flMsg(`✓ ${rows.length} Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`);
-    if (typeof showToast === 'function') showToast(`✓ ${rows.length} Anlage(n) nach Stash übertragen`);
+    const okTxt = `✓ ${rows.length} Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`;
+    if (typeof showToast === 'function') showToast(okTxt);
+    if (!fromInline) { flState.msg = okTxt; flState.msgErr = false; }
   } catch (e) {
-    flMsg('Anlagen-Sync fehlgeschlagen: ' + (e.message || e), true);
+    const errTxt = 'Anlagen-Sync fehlgeschlagen: ' + (e.message || e);
+    if (typeof showToast === 'function') showToast(errTxt);
+    if (!fromInline) { flState.msg = errTxt; flState.msgErr = true; }
   } finally {
     flState.busy = false;
-    sfRenderExport();
+    if (!fromInline) sfRenderExport();
   }
 }
 

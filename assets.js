@@ -533,7 +533,7 @@ function saRenderAssetsTab() {
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">🔄 Rad-km</button>` : ''}
-          ${hasAfa ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets()' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Anlagen nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold transition">☁️ Stash</button>` : ''}
+          ${hasAfa ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Anlagen nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold transition">☁️ Stash</button>` : ''}
           <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
         </div>
       </div>
