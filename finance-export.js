@@ -668,6 +668,10 @@ function sfRenderExport() {
         </div>`;
       }).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>`}
       ${typeof flSection === 'function' ? flSection(ex) : ''}
+      ${typeof co2OpenCorrectionModal === 'function' ? `
+      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold">
+        🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)
+      </button>` : ''}
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
         <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>

@@ -308,7 +308,13 @@ function matRepSections(card, balanceSince, balanceLabel) {
       + (typeof isModuleEnabled === 'function' && isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function'
         ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">📒 CO₂-Belegjournal öffnen</button>`
         : '')
-    : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>';
+      + (typeof co2OpenCorrectionModal === 'function'
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold">🔧 CO₂e-Korrekturlauf (Vorschau)</button>`
+        : '')
+    : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>'
+      + (typeof co2OpenCorrectionModal === 'function'
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full mt-2 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold">🔧 CO₂e-Korrekturlauf (Vorschau)</button>`
+        : '');
 
   return {
     period: `<div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>`,

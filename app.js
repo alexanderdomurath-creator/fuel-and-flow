@@ -4727,6 +4727,56 @@ function showToast(message) {
   }, 2400);
 }
 
+function openRecipeLogDialog(recipeId, defaultScale = 1) {
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return;
+  const hasSlots = recipeHasSlots(rec);
+  const selectedOptions = hasSlots ? getRecipeDetailSelectedOptions(rec) : null;
+  const tot = calcRecipeTotals(rec, selectedOptions);
+  const defDate = state.selectedDate || getTodayStr();
+  const scales = [0.5, 1, 1.5, 2];
+  if (!scales.includes(defaultScale) && defaultScale > 0) scales.unshift(defaultScale);
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
+          <p class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g (je 1×)</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-zinc-300">Für welchen Tag loggen?</div>
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <button type="button" onclick="document.getElementById('rld-date').value='${getTodayStr()}'"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Heute</button>
+          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(1)}'"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Gestern</button>
+          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(2)}'"
+            class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Vorgestern</button>
+          <input id="rld-date" type="date" value="${escapeHtmlAttr(defDate)}"
+            class="flex-1 min-w-[8.5rem] px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+        </div>
+      </div>
+      ${typeof hhLogHandwashForMeal === 'function' ? `
+      <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
+        <input id="rld-handwash" type="checkbox" class="accent-amber-500 rounded" />
+        <span>🧽 Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span>
+      </label>` : ''}
+      <div class="space-y-1.5">
+        <div class="text-xs font-semibold text-zinc-300">Portionsgröße wählen &amp; loggen</div>
+        <div class="grid grid-cols-2 gap-2">
+          ${scales.slice(0, 4).map(m => `
+            <button type="button" onclick="const d=document.getElementById('rld-date')?.value; const hw=!!document.getElementById('rld-handwash')?.checked; logRecipeToDay('${rec.id}', ${m}, { date: d, withHandwash: hw })"
+              class="py-2.5 px-3 rounded-2xl ${m === defaultScale ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold' : 'bg-zinc-900 hover:bg-zinc-800 border border-border text-white font-semibold'} text-xs transition">
+              <span>${String(m).replace('.', ',')}× Portion</span>
+              <span class="block text-[10px] ${m === defaultScale ? 'text-zinc-900' : 'text-zinc-400'}">${Math.round(tot.kcal * m)} kcal</span>
+            </button>`).join('')}
+        </div>
+      </div>
+    </div>`);
+}
+
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
@@ -4860,6 +4910,11 @@ function renderFoodTodaySummaryCard() {
         ${badge}
       </div>
       ${renderGroupedMealEntries(log)}
+
+      <button type="button" onclick="openQuickLogModal()"
+        class="w-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(state.selectedDate)} erfassen</span>
+      </button>
     </section>`;
 }
 
@@ -8386,6 +8441,11 @@ function renderDashboard() {
       </div>
 
       ${renderGroupedMealEntries(log)}
+
+      <button type="button" onclick="openQuickLogModal()"
+        class="w-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(state.selectedDate)} erfassen</span>
+      </button>
     </section>
 
     ${typeof renderHealthMobilityCard === 'function' ? renderHealthMobilityCard(state.selectedDate) : ''}
@@ -9352,31 +9412,12 @@ function renderRecipeDetailPage(rec) {
         ${typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : ''}
         ${typeof invRecipeDocsCardHtml === 'function' ? invRecipeDocsCardHtml(rec) : ''}
 
-        <div class="rounded-2xl bg-zinc-900/70 border border-border p-2.5 space-y-2">
-          <div class="flex items-center justify-between gap-2 flex-wrap">
-            <span class="text-[11px] font-medium text-zinc-400">Buchungsdatum:</span>
-            <div class="flex items-center gap-1.5">
-              <button type="button" onclick="document.getElementById('rec-log-date').value='${getTodayStr()}'"
-                class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300">Heute</button>
-              <button type="button" onclick="document.getElementById('rec-log-date').value='${getPastDateStr(1)}'"
-                class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300">Gestern</button>
-              <input id="rec-log-date" type="date" value="${escapeHtmlAttr(state.selectedDate || getTodayStr())}"
-                class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] text-white focus:outline-none focus:border-amber-500" />
-            </div>
-          </div>
-          ${typeof hhLogHandwashForMeal === 'function' ? `
-          <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
-            <input id="rec-log-handwash" type="checkbox" class="accent-amber-500 rounded" />
-            <span>🧽 Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span>
-          </label>` : ''}
-        </div>
-
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale}, { date: document.getElementById('rec-log-date')?.value, withHandwash: !!document.getElementById('rec-log-handwash')?.checked })"
+          <button type="button" onclick="openRecipeLogDialog('${rec.id}', ${scale})"
             class="py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
             + Loggen (${scaleLabel})
           </button>
-          <button type="button" onclick="logRecipeToDay('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)}, { date: document.getElementById('rec-log-date')?.value, withHandwash: !!document.getElementById('rec-log-handwash')?.checked })"
+          <button type="button" onclick="openRecipeLogDialog('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)})"
             class="py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition">
             + ½ Portion (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
           </button>
@@ -10710,7 +10751,7 @@ function renderRecipesTab() {
               </div>
               <div class="flex items-center gap-1.5 shrink-0">
                 ${typeof recipeFavBtn === 'function' ? recipeFavBtn(rec) : ''}
-                <button onclick="logRecipeToDay('${rec.id}', 1)" title="Heute loggen" aria-label="Heute loggen"
+                <button onclick="openRecipeLogDialog('${rec.id}', 1)" title="Rezept loggen (Datum wählen)" aria-label="Rezept loggen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 transition">
                   <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
                     <path d="M12 5v14M5 12h14"/>
