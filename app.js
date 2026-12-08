@@ -9028,6 +9028,7 @@ function getHabitPreviewStats(log, dateStr) {
 const RECIPE_TAG_PRESETS = ['Vegetarisch', 'Vegan', 'Proteinreich', 'Schnell', 'Low Carb', 'Meal Prep', 'Süß', 'Herzhaft'];
 let selectedRecipeTagFilter = 'all';
 let selectedRecipeSort = 'default'; // 'default' | 'rating' | 'eaten'
+let recipeSearchQuery = '';
 
 function getRecipeTags(rec) {
   if (!rec || !Array.isArray(rec.tags)) return [];
@@ -9185,6 +9186,70 @@ function setRecipeTagFilter(tag) {
 
 function setRecipeSort(sortMode) {
   selectedRecipeSort = sortMode || 'default';
+  render();
+}
+
+function getShownRecipes() {
+  const allUsedTags = [...new Set((state.recipes || []).flatMap(r => getRecipeTags(r)))];
+  if (selectedRecipeTagFilter !== 'all' && !allUsedTags.some(t => t.toLowerCase() === selectedRecipeTagFilter.toLowerCase())) {
+    selectedRecipeTagFilter = 'all';
+  }
+  const tokens = String(recipeSearchQuery || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const filteredRecipes = (state.recipes || []).filter(rec => {
+    if (selectedRecipeTagFilter !== 'all') {
+      const hasTag = getRecipeTags(rec).some(t => t.toLowerCase() === selectedRecipeTagFilter.toLowerCase());
+      if (!hasTag) return false;
+    }
+    if (tokens.length > 0) {
+      const haystack = [
+        rec.name || '',
+        rec.summary || '',
+        ...getRecipeTags(rec),
+        ...(Array.isArray(rec.items) ? rec.items.map(it => it?.name || '') : [])
+      ].join(' ').toLowerCase();
+      if (!tokens.every(tok => haystack.includes(tok))) return false;
+    }
+    return true;
+  });
+  const displayRecipes = [...filteredRecipes];
+  if (selectedRecipeSort === 'rating') {
+    displayRecipes.sort((a, b) => getRecipeRating(b) - getRecipeRating(a) || getRecipeEatenCount(b) - getRecipeEatenCount(a));
+  } else if (selectedRecipeSort === 'eaten') {
+    displayRecipes.sort((a, b) => getRecipeEatenCount(b) - getRecipeEatenCount(a) || getRecipeRating(b) - getRecipeRating(a));
+  }
+  // „Mit Vorräten kochbar“: lokal nach Deckungsgrad filtern und sortieren (recipe-extras.js)
+  return typeof recipeStockSort === 'function' ? recipeStockSort(displayRecipes) : displayRecipes;
+}
+
+function setRecipeSearchQuery(val) {
+  recipeSearchQuery = String(val || '');
+  const listEl = document.getElementById('recipes-list-container');
+  if (!listEl) {
+    render();
+    return;
+  }
+  const shownRecipes = getShownRecipes();
+  listEl.innerHTML = renderRecipeCardsHtml(shownRecipes);
+  const countEl = document.getElementById('recipes-count-label');
+  if (countEl) countEl.textContent = `${shownRecipes.length} von ${(state.recipes || []).length}`;
+  const clearBtn = document.getElementById('recipe-search-clear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !recipeSearchQuery);
+}
+
+function clearRecipeSearch() {
+  recipeSearchQuery = '';
+  const input = document.getElementById('recipe-search-input');
+  if (input) {
+    input.value = '';
+    input.focus();
+  }
+  setRecipeSearchQuery('');
+}
+
+function resetRecipeFilters() {
+  recipeSearchQuery = '';
+  selectedRecipeTagFilter = 'all';
+  selectedRecipeSort = 'default';
   render();
 }
 
@@ -11206,21 +11271,7 @@ function renderRecipesTab() {
   }
 
   const allUsedTags = [...new Set((state.recipes || []).flatMap(r => getRecipeTags(r)))];
-  if (selectedRecipeTagFilter !== 'all' && !allUsedTags.some(t => t.toLowerCase() === selectedRecipeTagFilter.toLowerCase())) {
-    selectedRecipeTagFilter = 'all';
-  }
-  const filteredRecipes = (state.recipes || []).filter(rec => {
-    if (selectedRecipeTagFilter === 'all') return true;
-    return getRecipeTags(rec).some(t => t.toLowerCase() === selectedRecipeTagFilter.toLowerCase());
-  });
-  const displayRecipes = [...filteredRecipes];
-  if (selectedRecipeSort === 'rating') {
-    displayRecipes.sort((a, b) => getRecipeRating(b) - getRecipeRating(a) || getRecipeEatenCount(b) - getRecipeEatenCount(a));
-  } else if (selectedRecipeSort === 'eaten') {
-    displayRecipes.sort((a, b) => getRecipeEatenCount(b) - getRecipeEatenCount(a) || getRecipeRating(b) - getRecipeRating(a));
-  }
-  // „Mit Vorräten kochbar“: lokal nach Deckungsgrad filtern und sortieren (recipe-extras.js)
-  const shownRecipes = typeof recipeStockSort === 'function' ? recipeStockSort(displayRecipes) : displayRecipes;
+  const shownRecipes = getShownRecipes();
 
   return `
     <div id="sec-food-recipes" class="space-y-3">
@@ -11253,6 +11304,22 @@ function renderRecipesTab() {
         const sortLabel = selectedRecipeSort === 'rating' ? '★ Top' : (selectedRecipeSort === 'eaten' ? 'Häufig' : 'Standard');
         return `
           <div class="space-y-2">
+            <div class="relative">
+              <span class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500">
+                ${uiIcon('search', 'w-4 h-4')}
+              </span>
+              <input id="recipe-search-input" type="text" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"
+                data-lpignore="true" data-1p-ignore="true" enterkeyhint="search"
+                value="${escapeHtmlAttr(recipeSearchQuery)}"
+                oninput="setRecipeSearchQuery(this.value)"
+                placeholder="Rezept, Zutat oder Tag suchen…"
+                class="w-full pl-9 pr-9 py-2.5 rounded-2xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition" />
+              <button id="recipe-search-clear" type="button" onclick="clearRecipeSearch()"
+                title="Suche zurücksetzen" aria-label="Suche zurücksetzen"
+                class="${recipeSearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
+                ${uiIcon('x', 'w-3.5 h-3.5')}
+              </button>
+            </div>
             <div class="flex items-center justify-between gap-2">
               <button type="button" onclick="recipeFilterOpen = !recipeFilterOpen; render();"
                 class="px-2.5 py-1.5 rounded-xl text-[11px] font-medium border transition inline-flex items-center gap-1.5 ${
@@ -11265,7 +11332,7 @@ function renderRecipesTab() {
                 ${hasFilter ? `<span class="text-[10px] text-amber-200">(${selectedRecipeTagFilter !== 'all' ? '#' + escapeHtmlAttr(selectedRecipeTagFilter) : sortLabel})</span>` : ''}
                 <span class="text-[10px]">${recipeFilterOpen ? '▴' : '▾'}</span>
               </button>
-              <span class="text-[11px] text-zinc-500">${shownRecipes.length} von ${state.recipes.length}</span>
+              <span id="recipes-count-label" class="text-[11px] text-zinc-500">${shownRecipes.length} von ${state.recipes.length}</span>
             </div>
             ${recipeFilterOpen ? `
               <div class="bg-card border border-border rounded-2xl p-3 space-y-2.5">
@@ -11310,7 +11377,28 @@ function renderRecipesTab() {
         `;
       })() : ''}
 
-      ${shownRecipes.map(rec => {
+      <div id="recipes-list-container" class="space-y-3">
+        ${renderRecipeCardsHtml(shownRecipes)}
+      </div>
+      ${typeof rorRenderCard === 'function' ? rorRenderCard() : ''}
+    </div>
+  `;
+}
+
+function renderRecipeCardsHtml(shownRecipes) {
+  if (!shownRecipes || shownRecipes.length === 0) {
+    if ((state.recipes || []).length === 0) return '';
+    return `
+      <div class="bg-card border border-border rounded-3xl p-6 text-center space-y-2">
+        <p class="text-xs text-zinc-400">Keine passenden Rezepte gefunden.</p>
+        <button type="button" onclick="resetRecipeFilters()"
+          class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-amber-300 font-medium transition">
+          Suche &amp; Filter zurücksetzen
+        </button>
+      </div>
+    `;
+  }
+  return shownRecipes.map(rec => {
         const tot = calcRecipeTotals(rec);
         const rating = getRecipeRating(rec);
         const tags = getRecipeTags(rec);
@@ -11393,10 +11481,7 @@ function renderRecipesTab() {
             ` : ''}
           </div>
         `;
-      }).join('')}
-      ${typeof rorRenderCard === 'function' ? rorRenderCard() : ''}
-    </div>
-  `;
+      }).join('');
 }
 
 let editingSnackId = null;
