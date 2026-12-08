@@ -5111,7 +5111,8 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     showUndoToast(`✓ „${entryName}“ (${formatDisplayDate(logDate)}) geloggt`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
     return;
   }
-  showToast(`✓ „${entryName}“ für ${formatDisplayDate(logDate)} hinzugefügt (${rec.eatenCount}× gegessen)`);
+  const consumeMeta = typeof getRecipeConsumedLabel === 'function' ? getRecipeConsumedLabel(rec) : { icon: '🍽️', verb: 'gegessen' };
+  showToast(`✓ „${entryName}“ für ${formatDisplayDate(logDate)} hinzugefügt (${rec.eatenCount}× ${consumeMeta.verb})`);
 }
 
 const MEAL_GROUPS = [
@@ -9025,7 +9026,9 @@ function getHabitPreviewStats(log, dateStr) {
   return { total: dots.length, tracked: dots.filter(Boolean).length, dots };
 }
 
-const RECIPE_TAG_PRESETS = ['Vegetarisch', 'Vegan', 'Proteinreich', 'Schnell', 'Low Carb', 'Meal Prep', 'Süß', 'Herzhaft'];
+const RECIPE_TAG_PRESETS = ['Vegetarisch', 'Vegan', 'Proteinreich', 'Schnell', 'Low Carb', 'Meal Prep', 'Süß', 'Herzhaft', 'Getränk'];
+const RECIPE_DRINK_TAG_RX = /^(getränk|getränke|drink|drinks|kaffee|tee|smoothie|shake|saft|cocktail)$/i;
+const RECIPE_DRINK_NAME_RX = /\b(kaffee|espresso|cappuccino|latte|macchiato|americano|flat white|cold brew|tee|matcha|chai|kakao|heiße schokolade|trinkschokolade|mineralwasser|sprudel|saft|schorle|limonade|cola|eistee|smoothie|shake|proteinshake|milchshake|ayran|lassi|bier|wein|sekt|prosecco|cocktail|mocktail|drink|getränk)\b/i;
 let selectedRecipeTagFilter = 'all';
 let selectedRecipeSort = 'default'; // 'default' | 'rating' | 'eaten'
 let recipeSearchQuery = '';
@@ -9059,6 +9062,18 @@ function getRecipeEatenCount(rec) {
     });
   });
   return Math.max(stored, fromLogs);
+}
+
+function isDrinkRecipe(rec) {
+  if (!rec) return false;
+  if (rec.isDrink === true || rec.category === 'drink' || rec.category === 'drinks') return true;
+  if (getRecipeTags(rec).some(t => RECIPE_DRINK_TAG_RX.test(t))) return true;
+  if (Array.isArray(rec.activities) && rec.activities.some(a => a && a.countsAsHydration)) return true;
+  return RECIPE_DRINK_NAME_RX.test(String(rec.name || ''));
+}
+
+function getRecipeConsumedLabel(rec) {
+  return isDrinkRecipe(rec) ? { icon: '🥤', verb: 'getrunken' } : { icon: '🍽️', verb: 'gegessen' };
 }
 
 function rateRecipeById(recipeId, stars) {
@@ -9819,7 +9834,7 @@ function renderRecipeDetailPage(rec) {
           <div class="flex items-center flex-wrap gap-2 pt-0.5">
             ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
             <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
-              🍽️ ${eatenCount}× gegessen
+              ${(() => { const cm = getRecipeConsumedLabel(rec); return `${cm.icon} ${eatenCount}× ${cm.verb}`; })()}
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
@@ -11426,7 +11441,7 @@ function renderRecipeCardsHtml(shownRecipes) {
                 <div class="flex items-center flex-wrap gap-2 mt-1.5">
                   ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
                   <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
-                    ${eatenCount}× gegessen
+                    ${eatenCount}× ${getRecipeConsumedLabel(rec).verb}
                   </span>
                   ${photos.length > 0 ? `
                     <button type="button" onclick="openRecipeDetail('${rec.id}')" data-photo-count="${photos.length}"
@@ -24451,6 +24466,9 @@ Object.assign(ES_EXACT, {
     [/^Pull-Fehler: (.+)$/, 'Error de descarga: $1'],
     [/^✓ Habit „(.+)“ hinzugefügt$/, '✓ Hábito «$1» añadido'],
     [/^✓ „(.+)“ auf der Startseite hinzugefügt \((\d+)× gegessen\)$/, '✓ «$1» añadido al balance diario ($2× comido)'],
+    [/^✓ „(.+)“ auf der Startseite hinzugefügt \((\d+)× getrunken\)$/, '✓ «$1» añadido al balance diario ($2× bebido)'],
+    [/^✓ „(.+)“ für (.+) hinzugefügt \((\d+)× gegessen\)$/, '✓ «$1» añadido para $2 ($3× comido)'],
+    [/^✓ „(.+)“ für (.+) hinzugefügt \((\d+)× getrunken\)$/, '✓ «$1» añadido para $2 ($3× bebido)'],
     [/^📅 „(.+)“ für heute eingeplant$/, '📅 «$1» planificado para hoy'],
     [/^📅 „(.+) \((.+)\)“ für heute eingeplant$/, '📅 «$1 ($2)» planificado para hoy'],
     [/^Maximal (\d+) Fotos pro Rezept möglich\.$/, 'Máximo $1 fotos por receta.'],
