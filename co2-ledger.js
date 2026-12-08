@@ -1839,11 +1839,15 @@ function co2OpenCorrectionModal() {
       ${dry.changes.length ? `
         <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div class="text-xs text-zinc-300">Gesamt-Delta (${dry.changes.length} Einträge): <b class="text-amber-300">${dry.totalDeltaKg >= 0 ? '+' : ''}${dry.totalDeltaKg.toFixed(3)} kg CO₂e</b></div>
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <button type="button" onclick="co2SelectAllCorrectionRows(true)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">Alle</button>
-            <button type="button" onclick="co2SelectAllCorrectionRows(false)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">Keine</button>
-            ${full ? `<div id="co2-corr-filters" class="flex items-center gap-1 flex-wrap">
-              <button type="button" data-corr-filter="ALL" onclick="co2FilterCorrectionRows('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-500/20 border-amber-500/40 text-amber-300">Alle</button>
+          <div class="flex items-center gap-2 flex-wrap">
+            <div class="flex items-center gap-1">
+              <span class="text-[10px] text-zinc-500">Auswahl:</span>
+              <button type="button" onclick="co2SelectAllCorrectionRows(true)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">☑ Alle</button>
+              <button type="button" onclick="co2SelectAllCorrectionRows(false)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">☐ Keine</button>
+            </div>
+            ${full ? `<div id="co2-corr-filters" class="flex items-center gap-1 flex-wrap border-l border-zinc-800 pl-2">
+              <span class="text-[10px] text-zinc-500">Filter:</span>
+              <button type="button" data-corr-filter="ALL" onclick="co2FilterCorrectionRows('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-500/20 border-amber-500/40 text-amber-300">Alle Typen</button>
               <button type="button" data-corr-filter="Mahlzeit" onclick="co2FilterCorrectionRows('Mahlzeit')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Mahlzeit</button>
               <button type="button" data-corr-filter="Haushalt" onclick="co2FilterCorrectionRows('Haushalt')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Haushalt</button>
               <button type="button" data-corr-filter="Kassenbon" onclick="co2FilterCorrectionRows('Kassenbon')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Kassenbon</button>
