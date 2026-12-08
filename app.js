@@ -4777,6 +4777,41 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
     </div>`);
 }
 
+function calculateRecipeOverhead(recipe, factor = 1) {
+  const f = Number(factor);
+  const scale = Number.isFinite(f) && f > 0 ? f : 1;
+  const list = recipe && Array.isArray(recipe.activities) ? recipe.activities : [];
+  let totalCostEur = 0;
+  let totalCo2g = 0;
+  const breakdown = [];
+  list.forEach((act) => {
+    if (!act || typeof act !== 'object') return;
+    const qty = Math.max(0, Number(act.qty) || 0);
+    const rateEur = Math.max(0, Number(act.rateEur) || 0);
+    const co2gPerUnit = Math.max(0, Number(act.co2gPerUnit) || 0);
+    const scaledQty = qty * scale;
+    const costEur = scaledQty * rateEur;
+    const co2g = scaledQty * co2gPerUnit;
+    totalCostEur += costEur;
+    totalCo2g += co2g;
+    breakdown.push({
+      ...(act.activityId ? { activityId: String(act.activityId) } : {}),
+      label: String(act.label || '').trim() || 'Leistungsart',
+      qty: Math.round(scaledQty * 10000) / 10000,
+      unit: String(act.unit || '').trim() || 'Stk',
+      rateEur,
+      co2gPerUnit,
+      costEur: Math.round(costEur * 10000) / 10000,
+      co2g: Math.round(co2g * 100) / 100
+    });
+  });
+  return {
+    totalCostEur: Math.round(totalCostEur * 10000) / 10000,
+    totalCo2g: Math.round(totalCo2g * 100) / 100,
+    breakdown
+  };
+}
+
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
@@ -4799,7 +4834,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const newEntryId = 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, multiplier, selectedOptions, logDate) : null;
   const energyKwh = co2 ? co2.energyKwh : Math.round(((Number(tot.energyKwh) || 0) * multiplier) * 10000) / 10000;
-  log.entries.push({
+  const logEntry = {
     id: newEntryId,
     recipeId: rec.id,
     name: entryName,
@@ -4809,8 +4844,23 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     f: Math.round(tot.f * multiplier * 10) / 10,
     ...(energyKwh > 0 ? { energyKwh } : {}),
     ...(co2 && co2.totalKg > 0 ? { co2Kg: co2.totalKg, co2Breakdown: { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg } } : {})
-  });
+  };
+  log.entries.push(logEntry);
   invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
+  const overhead = calculateRecipeOverhead(rec, multiplier);
+  if (overhead.breakdown.length > 0) {
+    const bookedMatCost = Array.isArray(logEntry.inv)
+      ? logEntry.inv.reduce((s, b) => s + (Number(b && b.v) || 0), 0)
+      : 0;
+    const matCost = bookedMatCost > 0
+      ? bookedMatCost
+      : (typeof rcCalcRecipe === 'function' ? ((rcCalcRecipe(rec)?.cost || 0) * multiplier) : 0);
+    const materialCostEur = Math.round(matCost * 10000) / 10000;
+    logEntry.overheadCostEur = overhead.totalCostEur;
+    logEntry.totalCostEur = Math.round((materialCostEur + overhead.totalCostEur) * 10000) / 10000;
+    logEntry.overheadCo2g = overhead.totalCo2g;
+    logEntry.activitiesSnapshot = overhead.breakdown;
+  }
   if (opts && opts.withHandwash && typeof hhLogHandwashForMeal === 'function') {
     hhLogHandwashForMeal(logDate, entryName);
   }
@@ -9407,14 +9457,34 @@ function renderRecipeDetailPage(rec) {
         ${(() => {
           const kwh = Number(tot.energyKwh) || 0;
           const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, scale, selectedOptions) : null;
-          if (!(kwh > 0) && !(co2 && co2.totalKg > 0)) return '';
+          const ovScaled = calculateRecipeOverhead(rec, scale);
+          const totalCo2Kg = (co2 ? co2.totalKg : 0) + (ovScaled.totalCo2g / 1000);
+          if (!(kwh > 0) && !(totalCo2Kg > 0)) return '';
           const parts = [];
           if (kwh > 0) parts.push(`⚡ ${(kwh * scale).toFixed(2)} kWh`);
-          if (co2 && co2.totalKg > 0) parts.push(`🌍 ${co2.totalKg.toFixed(3)} kg CO₂e`);
+          if (totalCo2Kg > 0) parts.push(`🌍 ${totalCo2Kg.toFixed(3)} kg CO₂e`);
           return `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${parts.join(' · ')}</div>`;
         })()}
 
-        ${typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : ''}
+        ${(() => {
+          const rcHtml = typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : '';
+          if (rcHtml) return rcHtml;
+          const ov = calculateRecipeOverhead(rec, 1);
+          if (!ov.breakdown.length) return '';
+          const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+          return `
+            <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-[11px] font-semibold text-zinc-300">Kalkulation je Portion</span>
+                <span class="text-base font-bold text-amber-400 tabular-nums">${fmtEur(ov.totalCostEur)}</span>
+              </div>
+              <div class="grid grid-cols-3 gap-1.5">
+                <div class="rounded-xl bg-zinc-950/70 border border-border py-1.5 px-1 text-center"><div class="text-[10px] text-zinc-500">Materialkosten</div><div class="text-xs font-bold text-white">${fmtEur(0)}</div><div class="text-[9px] text-zinc-500">Zutaten</div></div>
+                <div class="rounded-xl bg-zinc-950/70 border border-border py-1.5 px-1 text-center"><div class="text-[10px] text-zinc-500">Leistungsarten</div><div class="text-xs font-bold text-white">${fmtEur(ov.totalCostEur)}</div><div class="text-[9px] text-zinc-500">${ov.totalCo2g > 0 ? `${Math.round(ov.totalCo2g)} g CO₂e` : 'Strom & Verschleiß'}</div></div>
+                <div class="rounded-xl bg-zinc-950/70 border border-border py-1.5 px-1 text-center"><div class="text-[10px] text-zinc-500">Gesamtkosten</div><div class="text-xs font-bold text-amber-300">${fmtEur(ov.totalCostEur)}</div><div class="text-[9px] text-zinc-500">pro Portion</div></div>
+              </div>
+            </div>`;
+        })()}
         ${typeof invRecipeDocsCardHtml === 'function' ? invRecipeDocsCardHtml(rec) : ''}
 
         <div class="grid grid-cols-2 gap-2">
@@ -10588,6 +10658,84 @@ function renderRecipesTab() {
           <div id="builder-search-suggestions" class="flex flex-wrap gap-1.5"></div>
           <div id="builder-search-results" class="space-y-2 max-h-64 overflow-y-auto"></div>
         </div>
+
+        ${(() => {
+          const acts = Array.isArray(editingRecipe.activities) ? editingRecipe.activities : [];
+          const ov = calculateRecipeOverhead(editingRecipe, 1);
+          const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+          return `
+            <div class="pt-2 border-t border-border space-y-2.5">
+              <div class="flex items-center justify-between gap-2 flex-wrap">
+                <div>
+                  <div class="text-xs font-semibold text-zinc-300">Leistungsarten (Strom &amp; Verschleiß)</div>
+                  ${acts.length ? `<div class="text-[10px] text-zinc-400">Summe: <span class="text-amber-300 font-semibold">${fmtEur(ov.totalCostEur)}</span>${ov.totalCo2g > 0 ? ` · ${Math.round(ov.totalCo2g)} g CO₂e` : ''}</div>` : '<div class="text-[10px] text-zinc-500">Optional · kalkulatorische Gemeinkosten je Portion (kein Lagerabgang)</div>'}
+                </div>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <button type="button" onclick="applyRecipeActivityPreset('coffee')"
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+                    ☕ Kaffee-Setup
+                  </button>
+                  <button type="button" onclick="applyRecipeActivityPreset('stove')"
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+                    🍳 Herd/Ofen
+                  </button>
+                </div>
+              </div>
+
+              ${acts.length ? `
+                <div class="space-y-2">
+                  ${acts.map((act, idx) => {
+                    const lineCost = (Number(act.qty) || 0) * (Number(act.rateEur) || 0);
+                    const lineCo2 = (Number(act.qty) || 0) * (Number(act.co2gPerUnit) || 0);
+                    return `
+                      <div class="bg-zinc-900 border border-border rounded-2xl p-2.5 space-y-2">
+                        <div class="flex items-center gap-2">
+                          <input type="text" value="${escapeHtmlAttr(act.label || '')}" placeholder="Bezeichnung (z. B. Strom Wasserkocher)"
+                            oninput="updateRecipeActivityField(${idx}, 'label', this.value, false)"
+                            onchange="updateRecipeActivityField(${idx}, 'label', this.value, true)"
+                            class="min-w-0 flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 text-xs text-white focus:outline-none" />
+                          <span class="text-[10px] text-amber-300 font-semibold shrink-0 tabular-nums">${fmtEur(lineCost)}${lineCo2 > 0 ? ` · ${Math.round(lineCo2)}g` : ''}</span>
+                          <button type="button" onclick="removeRecipeActivity(${idx})" class="w-7 h-7 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Leistungsart entfernen">
+                            ${uiIcon('trash', 'w-3.5 h-3.5')}
+                          </button>
+                        </div>
+                        <div class="grid grid-cols-4 gap-1.5">
+                          <label class="text-[10px] text-zinc-500">Menge
+                            <input type="number" step="any" min="0" inputmode="decimal" value="${act.qty ?? ''}" placeholder="1"
+                              oninput="updateRecipeActivityField(${idx}, 'qty', this.value, false)"
+                              onchange="updateRecipeActivityField(${idx}, 'qty', this.value, true)"
+                              class="mt-0.5 w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+                          </label>
+                          <label class="text-[10px] text-zinc-500">Einheit
+                            <input type="text" value="${escapeHtmlAttr(act.unit || '')}" placeholder="kWh"
+                              oninput="updateRecipeActivityField(${idx}, 'unit', this.value, false)"
+                              onchange="updateRecipeActivityField(${idx}, 'unit', this.value, true)"
+                              class="mt-0.5 w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+                          </label>
+                          <label class="text-[10px] text-zinc-500">Satz (€)
+                            <input type="number" step="any" min="0" inputmode="decimal" value="${act.rateEur ?? ''}" placeholder="0.35"
+                              oninput="updateRecipeActivityField(${idx}, 'rateEur', this.value, false)"
+                              onchange="updateRecipeActivityField(${idx}, 'rateEur', this.value, true)"
+                              class="mt-0.5 w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+                          </label>
+                          <label class="text-[10px] text-zinc-500">CO₂ g/Einh.
+                            <input type="number" step="any" min="0" inputmode="decimal" value="${act.co2gPerUnit ?? ''}" placeholder="0"
+                              oninput="updateRecipeActivityField(${idx}, 'co2gPerUnit', this.value, false)"
+                              onchange="updateRecipeActivityField(${idx}, 'co2gPerUnit', this.value, true)"
+                              class="mt-0.5 w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+                          </label>
+                        </div>
+                      </div>`;
+                  }).join('')}
+                </div>
+              ` : ''}
+
+              <button type="button" onclick="addRecipeActivity()"
+                class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-xs font-semibold text-zinc-300 hover:text-amber-300 transition">
+                + Leistungsart hinzufügen
+              </button>
+            </div>`;
+        })()}
 
         <div id="rec-validation-error" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300 font-medium"></div>
 
@@ -14654,6 +14802,9 @@ function buildRecipeDraftFromTemplate(tpl, newId) {
   if (Array.isArray(tpl.steps) && tpl.steps.length) draft.steps = [...tpl.steps];
   if (tpl.prepMinutes) draft.prepMinutes = tpl.prepMinutes;
   if (tpl.searchQuery) draft.searchQuery = tpl.searchQuery;
+  if (Array.isArray(tpl.activities) && tpl.activities.length) {
+    draft.activities = JSON.parse(JSON.stringify(tpl.activities));
+  }
   return draft;
 }
 
@@ -15018,6 +15169,67 @@ function removeRecipeItem(idx) {
   render();
 }
 
+const RECIPE_ACTIVITY_PRESETS = {
+  coffee: {
+    label: '☕ Kaffee-Setup',
+    items: [
+      { activityId: 'act_pwr_kettle_mill', label: 'Strom (Wasserkocher & Mühle)', qty: 0.038, unit: 'kWh', rateEur: 0.35, co2gPerUnit: 380 },
+      { activityId: 'act_depr_coffee_gear', label: 'Verschleiß (Kocher & Mühle)', qty: 1, unit: 'Tasse', rateEur: 0.01, co2gPerUnit: 3 }
+    ]
+  },
+  stove: {
+    label: '🍳 Herd / Ofen (15 Min.)',
+    items: [
+      { activityId: 'act_pwr_stove_15m', label: 'Strom (Herd / Ofen)', qty: 0.5, unit: 'kWh', rateEur: 0.35, co2gPerUnit: 380 }
+    ]
+  }
+};
+
+function addRecipeActivity() {
+  if (!editingRecipe) return;
+  if (!Array.isArray(editingRecipe.activities)) editingRecipe.activities = [];
+  editingRecipe.activities.push({
+    activityId: 'act_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    label: '',
+    qty: 1,
+    unit: 'kWh',
+    rateEur: 0.35,
+    co2gPerUnit: 0
+  });
+  render();
+}
+
+function removeRecipeActivity(idx) {
+  if (!editingRecipe || !Array.isArray(editingRecipe.activities)) return;
+  editingRecipe.activities.splice(idx, 1);
+  if (!editingRecipe.activities.length) delete editingRecipe.activities;
+  render();
+}
+
+function updateRecipeActivityField(idx, field, val, rerender = false) {
+  if (!editingRecipe || !Array.isArray(editingRecipe.activities) || !editingRecipe.activities[idx]) return;
+  const act = editingRecipe.activities[idx];
+  if (field === 'label' || field === 'unit') {
+    act[field] = String(val || '');
+  } else if (field === 'qty' || field === 'rateEur' || field === 'co2gPerUnit') {
+    const parsed = parseFloat(String(val ?? '').replace(',', '.'));
+    act[field] = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
+  }
+  if (rerender) render();
+}
+
+function applyRecipeActivityPreset(presetKey) {
+  if (!editingRecipe) return;
+  const preset = RECIPE_ACTIVITY_PRESETS[presetKey];
+  if (!preset || !Array.isArray(preset.items)) return;
+  if (!Array.isArray(editingRecipe.activities)) editingRecipe.activities = [];
+  preset.items.forEach(item => {
+    editingRecipe.activities.push({ ...item });
+  });
+  render();
+  showToast(`✓ Pauschale „${preset.label}“ hinzugefügt`);
+}
+
 function renderBuilderSearchResults(items, isLoadingMore = false) {
   const box = document.getElementById('builder-search-results');
   if (!box) return;
@@ -15149,6 +15361,20 @@ function saveEditedRecipe(asCopy) {
   delete cleanRec._isNew;
   delete cleanRec._templateId;
   delete cleanRec._convertFromMatId;
+  if (Array.isArray(cleanRec.activities)) {
+    const validActs = cleanRec.activities
+      .filter(a => a && typeof a === 'object' && (String(a.label || '').trim() || Number(a.qty) > 0 || Number(a.rateEur) > 0))
+      .map(a => ({
+        activityId: String(a.activityId || ('act_' + Date.now() + '_' + Math.floor(Math.random() * 1000))),
+        label: String(a.label || '').trim() || 'Leistungsart',
+        qty: Math.max(0, Number(a.qty) || 0),
+        unit: String(a.unit || '').trim() || 'Stk',
+        rateEur: Math.max(0, Number(a.rateEur) || 0),
+        ...(Number(a.co2gPerUnit) > 0 ? { co2gPerUnit: Number(a.co2gPerUnit) } : {})
+      }));
+    if (validActs.length) cleanRec.activities = validActs;
+    else delete cleanRec.activities;
+  }
   cleanRec.name = String(cleanRec.name || '').trim() || suggestRecipeNames(cleanRec.items)[0] || 'Rezept';
   if (asCopy) {
     cleanRec.id = 'rec_' + Date.now();

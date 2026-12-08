@@ -157,21 +157,28 @@ function rcSparkline(series) {
 function rcListChip(rec) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('recipeCosting')) return '';
   const c = rcCalcRecipe(rec);
-  if (!c || !(c.cost > 0)) return '';
-  return ` · ${c.complete && !c.estimated.length ? '' : '≈ '}${invEur(c.cost)}/Portion`;
+  const ov = typeof calculateRecipeOverhead === 'function' ? calculateRecipeOverhead(rec, 1) : { totalCostEur: 0 };
+  const total = (c ? c.cost : 0) + (ov.totalCostEur || 0);
+  if (!(total > 0)) return '';
+  const approx = c && (!c.complete || c.estimated.length > 0);
+  return ` · ${approx ? '≈ ' : ''}${invEur(total)}/Portion`;
 }
 
 function rcRenderCard(rec, scale) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('recipeCosting')) return '';
-  const c = rcCalcRecipe(rec);
-  if (!c) return '';
+  const calc = rcCalcRecipe(rec);
+  const ov = typeof calculateRecipeOverhead === 'function' ? calculateRecipeOverhead(rec, 1) : { totalCostEur: 0, totalCo2g: 0, breakdown: [] };
+  const hasOverhead = ov.breakdown.length > 0;
+  if (!calc && !hasOverhead) return '';
+  const c = calc || { cost: 0, complete: true, missing: [], estimated: [], lines: [], protein: 0, kcal: 0 };
   const cfg = rcCfg();
   scale = Math.max(0.25, Number(scale) || 1);
   const mins = Math.max(0, Number(rec.prepMinutes) || 0);
   const approx = !c.complete || c.estimated.length > 0;
+  const overheadCost = ov.totalCostEur || 0;
   const timeCost = cfg.rate > 0 && mins > 0 ? (mins / 60) * cfg.rate : 0;
   const timePerPortion = timeCost / scale;                  // Kochzeit fällt einmal je Zubereitung an
-  const full = c.cost + timePerPortion;
+  const full = c.cost + overheadCost + timePerPortion;
   const market = Number(cfg.market[rec.id]) || 0;
   const maxLine = Math.max(0.0001, ...c.lines.map(l => l.cost));
   const tile = (label, val, sub, cls = 'text-white') => `<div class="rounded-xl bg-zinc-950/70 border border-border py-1.5 px-1 text-center"><div class="text-[10px] text-zinc-500">${label}</div><div class="text-xs font-bold ${cls}">${val}</div>${sub ? `<div class="text-[9px] text-zinc-500">${sub}</div>` : ''}</div>`;
@@ -218,15 +225,23 @@ function rcRenderCard(rec, scale) {
     <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <span class="text-[11px] font-semibold text-zinc-300">Kalkulation je Portion</span>
-        <span class="text-base font-bold text-amber-400 tabular-nums">${approx ? '≈ ' : ''}${invEur(c.cost)}</span>
+        <span class="text-base font-bold text-amber-400 tabular-nums">${approx ? '≈ ' : ''}${invEur(c.cost + overheadCost)}</span>
       </div>
       ${!c.complete ? `<div class="text-[10px] text-amber-300">Preis fehlt für: ${c.missing.map(n => escapeHtmlAttr(n)).join(', ')} – Summe unvollständig.</div>` : ''}
       ${c.estimated.length ? `<div class="text-[10px] text-zinc-500">≈ enthält Näherungspreise (${c.estimated.map(n => escapeHtmlAttr(n)).join(', ')}).</div>` : ''}
+      ${hasOverhead ? `
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+        ${tile('Materialkosten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : 'Zutaten')}
+        ${tile('Leistungsarten', invEur(overheadCost), `Strom & Verschleiß${ov.totalCo2g > 0 ? ` · ${Math.round(ov.totalCo2g)} g CO₂e` : ''}`)}
+        ${tile('Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}` : 'keine Zeitangabe')}
+        ${tile('Gesamtkosten', invEur(full), c.protein > 0 && full > 0 ? `${fmtNum(c.protein / full, 1)} g Protein/€` : 'pro Portion', 'text-amber-300')}
+      </div>` : `
       <div class="grid grid-cols-3 gap-1.5">
         ${tile('Zutaten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : '')}
         ${tile('Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}` : 'keine Zeitangabe')}
         ${tile('Vollkosten', invEur(full), c.protein > 0 && full > 0 ? `${fmtNum(c.protein / full, 1)} g Protein/€` : '', 'text-amber-300')}
-      </div>
+      </div>`}
+      ${c.lines.length ? `
       <details>
         <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">Kosten nach Zutat (${c.lines.length})</summary>
         <div class="mt-1.5 space-y-1.5">
@@ -236,7 +251,18 @@ function rcRenderCard(rec, scale) {
               <div class="h-1 rounded bg-zinc-800 mt-0.5 overflow-hidden"><div class="h-full ${l.missing ? 'bg-amber-400/70' : 'bg-amber-400/80'}" style="width:${Math.max(2, Math.round(l.cost / maxLine * 100))}%"></div></div>
             </div>`).join('')}
         </div>
-      </details>
+      </details>` : ''}
+      ${hasOverhead ? `
+      <details>
+        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">Leistungsarten / Gemeinkosten (${ov.breakdown.length})</summary>
+        <div class="mt-1.5 space-y-1">
+          ${ov.breakdown.map(a => `
+            <div class="flex justify-between gap-2 text-[11px]">
+              <span class="text-zinc-200 truncate">${escapeHtmlAttr(a.label)} <span class="text-zinc-500">${fmtNum(a.qty * scale, 3)} ${escapeHtmlAttr(a.unit)} × ${invEur(a.rateEur)}</span></span>
+              <span class="font-semibold text-white shrink-0 tabular-nums">${invEur(a.costEur * scale)}${a.co2g > 0 ? ` <span class="text-zinc-500 font-normal">(${Math.round(a.co2g * scale)} g)</span>` : ''}</span>
+            </div>`).join('')}
+        </div>
+      </details>` : ''}
       <div class="grid grid-cols-2 gap-2">
         <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">Zeitsatz €/h
           <input type="text" inputmode="decimal" value="${cfg.rate > 0 ? String(cfg.rate).replace('.', ',') : ''}" placeholder="0" onchange="rcSetRate(this.value)" class="${inputCls}">
