@@ -4871,6 +4871,7 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
   }
 
   let energyCostEur = 0;
+  let waterCostEur = 0;
   let depreciationCostEur = 0;
   let otherOverheadEur = 0;
   let activitiesCo2g = 0;
@@ -4885,6 +4886,8 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
     const unit = String(act.unit || '').trim().toLowerCase();
     if (actId.startsWith('act_pwr_') || unit === 'kwh') {
       energyCostEur += cost;
+    } else if (actId.startsWith('act_wtr_')) {
+      waterCostEur += cost;
     } else if (actId.startsWith('act_depr_')) {
       depreciationCostEur += cost;
     } else {
@@ -4895,9 +4898,10 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
 
   materialCostEur = Math.round(materialCostEur * 10000) / 10000;
   energyCostEur = Math.round(energyCostEur * 10000) / 10000;
+  waterCostEur = Math.round(waterCostEur * 10000) / 10000;
   depreciationCostEur = Math.round(depreciationCostEur * 10000) / 10000;
   otherOverheadEur = Math.round(otherOverheadEur * 10000) / 10000;
-  const fullCostEur = Math.round((materialCostEur + energyCostEur + depreciationCostEur + otherOverheadEur) * 10000) / 10000;
+  const fullCostEur = Math.round((materialCostEur + energyCostEur + waterCostEur + depreciationCostEur + otherOverheadEur) * 10000) / 10000;
 
   const pct = (part) => (fullCostEur > 0 ? Math.round((part / fullCostEur) * 1000) / 10 : 0);
   const co2Obj = (recipe && typeof co2CalcRecipeTotal === 'function')
@@ -4910,12 +4914,14 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
     portions: scale,
     materialCostEur,
     energyCostEur,
+    waterCostEur,
     depreciationCostEur,
     otherOverheadEur,
     fullCostEur,
     shares: {
       materialPct: pct(materialCostEur),
       energyPct: pct(energyCostEur),
+      waterPct: pct(waterCostEur),
       depreciationPct: pct(depreciationCostEur)
     },
     totalCo2g
@@ -4985,6 +4991,17 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   }
   if (opts && opts.withHandwash && typeof hhLogHandwashForMeal === 'function') {
     hhLogHandwashForMeal(logDate, entryName);
+  }
+  const hydrationMl = (Array.isArray(rec.activities) ? rec.activities : []).reduce((sum, act) => {
+    if (!act || !act.countsAsHydration) return sum;
+    const u = String(act.unit || '').trim().toLowerCase();
+    const qty = Math.max(0, Number(act.qty) || 0) * multiplier;
+    return sum + (u === 'ml' ? qty : qty * 1000);
+  }, 0);
+  if (hydrationMl > 0) {
+    const roundedMl = Math.round(hydrationMl);
+    log.waterMl = Math.max(0, Math.min(10000, Math.round(Number(log.waterMl) || 0) + roundedMl));
+    logEntry.hydrationMl = roundedMl;
   }
   rec.eatenCount = prevCount + 1;
   saveState();
@@ -5095,6 +5112,9 @@ function deleteDayEntry(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const removedEntry = log.entries.find(e => e.id === entryId);
   if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
+  if (removedEntry && Number(removedEntry.hydrationMl) > 0 && typeof log.waterMl === 'number') {
+    log.waterMl = Math.max(0, Math.round(log.waterMl - Number(removedEntry.hydrationMl)));
+  }
   log.entries = log.entries.filter(e => e.id !== entryId);
   alcAutoSync(log);
   markDeletedId(entryId);
@@ -9447,6 +9467,10 @@ function renderRecipeCostSplitCard(rec, portions = 1, opts = {}) {
           <span class="font-semibold text-white tabular-nums">${fmtEur(split.energyCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.energyPct)})</span></span>
         </div>
         <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="text-zinc-300">Wasser &amp; Abwasser</span>
+          <span class="font-semibold text-white tabular-nums">${fmtEur(split.waterCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.waterPct)})</span></span>
+        </div>
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
           <span class="text-zinc-300">Kalk. Abschreibung / Verschleiß</span>
           <span class="font-semibold text-white tabular-nums">${fmtEur(split.depreciationCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.depreciationPct)})</span></span>
         </div>
@@ -10868,6 +10892,10 @@ function renderRecipesTab() {
                     class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
                     ☕ Kaffee-Setup
                   </button>
+                  <button type="button" onclick="applyRecipeActivityPreset('water')"
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
+                    💧 + Leitungswasser (0,005 €/l)
+                  </button>
                   <button type="button" onclick="applyRecipeActivityPreset('stove')"
                     class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
                     🍳 Herd/Ofen
@@ -10918,6 +10946,13 @@ function renderRecipesTab() {
                               class="mt-0.5 w-full px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
                           </label>
                         </div>
+                        ${String(act.activityId || '').startsWith('act_wtr_') ? `
+                        <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer pt-0.5">
+                          <input type="checkbox" ${act.countsAsHydration ? 'checked' : ''}
+                            onchange="updateRecipeActivityField(${idx}, 'countsAsHydration', this.checked, true)"
+                            class="accent-sky-500" />
+                          <span>💧 Als Flüssigkeitsaufnahme zählen</span>
+                        </label>` : ''}
                       </div>`;
                   }).join('')}
                 </div>
@@ -15371,7 +15406,14 @@ const RECIPE_ACTIVITY_PRESETS = {
     label: '☕ Kaffee-Setup',
     items: [
       { activityId: 'act_pwr_kettle_mill', label: 'Strom (Wasserkocher & Mühle)', qty: 0.038, unit: 'kWh', rateEur: 0.35, co2gPerUnit: 380 },
+      { activityId: 'act_wtr_tap', label: 'Leitungswasser (Frisch- & Abwasser)', qty: 0.3, unit: 'l', rateEur: 0.005, co2gPerUnit: 0.35, countsAsHydration: true },
       { activityId: 'act_depr_coffee_gear', label: 'Verschleiß (Kocher & Mühle)', qty: 1, unit: 'Tasse', rateEur: 0.01, co2gPerUnit: 3 }
+    ]
+  },
+  water: {
+    label: '💧 Leitungswasser (0,005 €/l)',
+    items: [
+      { activityId: 'act_wtr_tap', label: 'Leitungswasser (Frisch- & Abwasser)', qty: 0.3, unit: 'l', rateEur: 0.005, co2gPerUnit: 0.35, countsAsHydration: true }
     ]
   },
   stove: {
@@ -15408,6 +15450,9 @@ function updateRecipeActivityField(idx, field, val, rerender = false) {
   const act = editingRecipe.activities[idx];
   if (field === 'label' || field === 'unit') {
     act[field] = String(val || '');
+  } else if (field === 'countsAsHydration') {
+    if (val) act.countsAsHydration = true;
+    else delete act.countsAsHydration;
   } else if (field === 'qty' || field === 'rateEur' || field === 'co2gPerUnit') {
     const parsed = parseFloat(String(val ?? '').replace(',', '.'));
     act[field] = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
@@ -15568,7 +15613,8 @@ function saveEditedRecipe(asCopy) {
         qty: Math.max(0, Number(a.qty) || 0),
         unit: String(a.unit || '').trim() || 'Stk',
         rateEur: Math.max(0, Number(a.rateEur) || 0),
-        ...(Number(a.co2gPerUnit) > 0 ? { co2gPerUnit: Number(a.co2gPerUnit) } : {})
+        ...(Number(a.co2gPerUnit) > 0 ? { co2gPerUnit: Number(a.co2gPerUnit) } : {}),
+        ...(a.countsAsHydration ? { countsAsHydration: true } : {})
       }));
     if (validActs.length) cleanRec.activities = validActs;
     else delete cleanRec.activities;

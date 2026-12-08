@@ -145,6 +145,9 @@ function undoRecipeLog(entryId, recipeId, date) {
   const entry = log && (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
   if (typeof invRevertEntry === 'function') invRevertEntry(entry); // Storno der Lagerabgänge
+  if (Number(entry.hydrationMl) > 0 && typeof log.waterMl === 'number') {
+    log.waterMl = Math.max(0, Math.round(log.waterMl - Number(entry.hydrationMl)));
+  }
   log.entries = log.entries.filter(e => e.id !== entryId);
   markDeletedId(entryId);
   const rec = (state.recipes || []).find(r => r.id === recipeId);
