@@ -694,8 +694,7 @@ function invDocGoto(docId) {
   invDocQ = String(docId || '');
   invDocFilter = 'all';
   invDocLimit = 40;
-  if (typeof currentTab !== 'undefined' && currentTab === 'inventory') invSetTab('docs');
-  else openInventoryModal('docs');
+  openInventoryModal('docs', { captureBack: true });
 }
 
 // FEAT-03: Zugehörige Materialbelege für die Rezept-Detailseite

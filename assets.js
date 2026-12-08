@@ -949,7 +949,7 @@ function saReceiptLinkHtml(a) {
 function saOpenReceipt(purId) {
   if (typeof invEnabled !== 'function' || !invEnabled() || typeof openInventoryModal !== 'function') { showToast('Bon-Archiv benötigt die aktive Warenwirtschaft.'); return; }
   invArchiveQ = ''; invArchiveMonth = ''; invArchiveOpenId = purId; invTab = 'archive';
-  openInventoryModal('archive');
+  openInventoryModal('archive', { captureBack: true });
 }
 
 // Equipment-Modal mit hervorgehobenem Asset öffnen

@@ -1397,7 +1397,7 @@ function matOpenDirectory() {
     if (typeof showToast === 'function') showToast('Das Verzeichnis liegt im Lager-Tab – dafür die Warenwirtschaft aktivieren');
     return;
   }
-  openInventoryModal('materials');
+  openInventoryModal('materials', { captureBack: true });
 }
 
 // ---------- Statuszeile (Food-Ansicht anpassen) ----------

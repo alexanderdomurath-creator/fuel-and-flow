@@ -5050,6 +5050,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const logEntry = {
     id: newEntryId,
     recipeId: rec.id,
+    ...(multiplier !== 1 ? { mult: multiplier } : {}),
     name: entryName,
     kcal: Math.round(tot.kcal * multiplier),
     p: Math.round(tot.p * multiplier * 10) / 10,
@@ -5103,7 +5104,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     log.waterMl = Math.max(0, Math.min(10000, Math.round(Number(log.waterMl) || 0) + roundedMl));
     logEntry.hydrationMl = roundedMl;
   }
-  rec.eatenCount = prevCount + 1;
+  rec.eatenCount = prevCount + Math.max(1, Math.round(Number(multiplier) || 1));
   saveState();
   closeModal();
   render();
@@ -5991,6 +5992,7 @@ function logRestbudgetCombo(recipeId, multiplier, snackId) {
     log.entries.push({
       id: 'ent_' + now + '_r',
       recipeId: rec.id,
+      ...(mult !== 1 ? { mult } : {}),
       name: mult === 1 ? rec.name : `${rec.name} (${mult}x)`,
       kcal: Math.round(tot.kcal * mult),
       p: Math.round(tot.p * mult * 10) / 10,
@@ -5998,7 +6000,7 @@ function logRestbudgetCombo(recipeId, multiplier, snackId) {
       f: Math.round(tot.f * mult * 10) / 10
     });
     invHook(log, invRecipeItems(rec, mult));
-    rec.eatenCount = prevCount + 1;
+    rec.eatenCount = prevCount + Math.max(1, Math.round(mult));
   }
   if (snack) {
     const g = Math.max(1, Number(snack.grams) || 50);
@@ -9063,6 +9065,16 @@ function getRecipeRating(rec) {
   return Math.max(0, Math.min(5, r));
 }
 
+// Portionen eines Log-Eintrags: gespeicherter Multiplikator, sonst aus dem Namen "(4x)", sonst 1
+function recipeEntryPortions(e) {
+  let m = Number(e && e.mult);
+  if (!(m > 0)) {
+    const mm = String((e && e.name) || '').match(/(?:\(|\s)(\d+(?:[.,]\d+)?)x(?:\)|\s|$)/);
+    m = mm ? parseFloat(mm[1].replace(',', '.')) : 1;
+  }
+  return Math.max(1, Math.round(m) || 1);
+}
+
 function getRecipeEatenCount(rec) {
   if (!rec) return 0;
   const stored = Math.max(0, Math.round(Number(rec.eatenCount) || 0));
@@ -9072,11 +9084,11 @@ function getRecipeEatenCount(rec) {
     (dayLog?.entries || []).forEach(e => {
       if (!e) return;
       if (e.recipeId && e.recipeId === rec.id) {
-        fromLogs++;
+        fromLogs += recipeEntryPortions(e);
       } else if (recNameLower) {
         const en = String(e.name || '').trim().toLowerCase();
         if (en === recNameLower || en.startsWith(recNameLower + ' (')) {
-          fromLogs++;
+          fromLogs += recipeEntryPortions(e);
         }
       }
     });

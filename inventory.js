@@ -2560,10 +2560,26 @@ function invComputeKpis() {
 }
 
 // Das frühere Lager-Modal ist in den Tab „Lager“ umgezogen: alle bestehenden Aufrufe landen dort.
-function openInventoryModal(tab) {
+function openInventoryModal(tab, opts = null) {
   if (!invEnabled()) return;
-  if (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs' || tab === 'materials') invTab = tab;
+  const captureBack = !!(opts && opts.captureBack);
+  const validTab = (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs' || tab === 'materials') ? tab : null;
+  const needsJump = currentTab !== 'inventory' || (validTab && invTab !== validTab) || (typeof invViewKey !== 'undefined' && !!invViewKey) || (typeof viewingRecipeId !== 'undefined' && !!viewingRecipeId);
+  if (captureBack && needsJump && typeof captureAppViewSnapshot === 'function' && typeof invTabBackStack !== 'undefined') {
+    invTabBackStack.push(captureAppViewSnapshot());
+  }
+  if (validTab) invTab = validTab;
   if (typeof closeModal === 'function') closeModal();
+  if (captureBack) {
+    if (typeof invViewKey !== 'undefined') invViewKey = null;
+    if (typeof viewingRecipeId !== 'undefined') { viewingRecipeId = null; if (typeof recipeDetailHistoryPushed !== 'undefined') recipeDetailHistoryPushed = false; }
+    if (typeof viewingExerciseName !== 'undefined') { viewingExerciseName = null; if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false; }
+    currentTab = 'inventory';
+    if (typeof persistActiveViewState === 'function') persistActiveViewState('replace');
+    render();
+    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
+    return;
+  }
   if (currentTab !== 'inventory') { if (typeof invViewKey !== 'undefined') invViewKey = null; switchTab('inventory'); }
   else render();
 }
@@ -2796,7 +2812,7 @@ function invArchiveRowsHtml() {
         </div>
         <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>`;
       return targetKey
-        ? `<button type="button" onclick="if (typeof closeModal === 'function') closeModal(); if (typeof switchTab === 'function' && currentTab !== 'inventory') switchTab('inventory'); invOpenItem('${invEsc(targetKey)}')" class="${cls}">${inner}</button>`
+        ? `<button type="button" onclick="if (typeof closeModal === 'function') closeModal(); invOpenItem('${invEsc(targetKey)}')" class="${cls}">${inner}</button>`
         : `<div class="${cls}">${inner}</div>`;
     }).join('');
     return `

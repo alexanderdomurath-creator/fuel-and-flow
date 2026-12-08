@@ -8381,9 +8381,15 @@ function getExerciseMuscleFocusCounts(rawName) {
   return counts;
 }
 
+let exerciseDetailBackStack = [];
+
 function openExerciseDetail(rawName) {
   const clean = canonicalizeExercise(rawName, 'Other').name || String(rawName || '').trim();
   if (!clean) return;
+  if (typeof closeModal === 'function') closeModal();
+  if (!viewingExerciseName || viewingExerciseName !== clean) {
+    if (typeof captureAppViewSnapshot === 'function') exerciseDetailBackStack.push(captureAppViewSnapshot());
+  }
   viewingExerciseName = clean;
   if (typeof currentTab !== 'undefined') currentTab = 'sport';
   const nextState = { ffView: 'exerciseDetail', exerciseName: clean };
@@ -8403,12 +8409,17 @@ function openExerciseDetail(rawName) {
 
 function closeExerciseDetail(fromPopState = false) {
   const hadHist = exerciseDetailHistoryPushed;
+  const ret = exerciseDetailBackStack.pop() || null;
   viewingExerciseName = null;
   exerciseDetailHistoryPushed = false;
+  if (ret && typeof restoreAppViewSnapshot === 'function') {
+    restoreAppViewSnapshot(ret);
+  }
   if (typeof persistActiveViewState === 'function') {
-    persistActiveViewState('replace');
+    persistActiveViewState(!fromPopState && hadHist ? 'none' : 'replace');
   }
   render();
+  if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
   if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
     try {
       if (window.history.state && window.history.state.ffView === 'exerciseDetail') {
@@ -8813,7 +8824,7 @@ function renderExerciseDetailPage(rawName) {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="closeExerciseDetail()"
           class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-          <span>←</span><span>${sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht'}</span>
+          <span>←</span><span>${(exerciseDetailBackStack.length && exerciseDetailBackStack[exerciseDetailBackStack.length - 1].tab !== 'sport') ? (exerciseDetailBackStack[exerciseDetailBackStack.length - 1].label || 'Zurück') : (sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht')}</span>
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In „Aktuelle Leistungen“ auf der Sport-Übersicht anpinnen"
