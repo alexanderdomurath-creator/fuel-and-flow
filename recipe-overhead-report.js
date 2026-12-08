@@ -106,6 +106,15 @@ function rorAggregateMonth(monthKey = rorCurrentMonthKey()) {
         }
       });
     });
+    // Schnellerfassung Trinkwasser (Tagesbilanz) wirkt wie Leistungsart Leitungswasser
+    const qMl = Math.min(Math.max(0, Number(log && log.waterMl) || 0), Math.max(0, Number(log && log.waterQuickMl) || 0));
+    if (qMl > 0 && typeof waterQuickImpact === 'function') {
+      const imp = waterQuickImpact(qMl);
+      out.waterLiters += imp.liters;
+      out.waterCostEur += imp.costEur;
+      out.fullCostEur += imp.costEur;
+      out.totalCo2g += imp.co2g;
+    }
   });
 
   const round4 = (n) => Math.round(n * 10000) / 10000;

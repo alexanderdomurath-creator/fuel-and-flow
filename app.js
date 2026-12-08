@@ -1955,7 +1955,9 @@ function mergeCloudStates(localSt, remoteSt) {
     const waterMl = typeof pLog.waterMl === 'number'
       ? Math.max(0, Math.round(pLog.waterMl))
       : (typeof sLog.waterMl === 'number' ? Math.max(0, Math.round(sLog.waterMl)) : 0);
-    mergedLogs[dateKey] = { ...sLog, ...pLog, entries, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}) };
+    const wqSrc = typeof pLog.waterQuickMl === 'number' ? pLog.waterQuickMl : sLog.waterQuickMl;
+    const waterQuickMl = Math.min(waterMl, Math.max(0, Math.round(Number(wqSrc) || 0)));
+    mergedLogs[dateKey] = { ...sLog, ...pLog, entries, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}), ...(waterQuickMl > 0 ? { waterQuickMl } : {}) };
     delete mergedLogs[dateKey].sportDone; // Altlast: Flag wird nicht mehr verwendet
   });
   merged.logs = mergedLogs;
@@ -8418,6 +8420,9 @@ function addWaterMl(deltaMl, dateStr = state.selectedDate) {
   const next = Math.max(0, Math.min(10000, prev + Math.round(Number(deltaMl) || 0)));
   if (next === prev) return;
   const goal = getWaterGoalMl();
+  const quickPrev = Math.max(0, Math.round(Number(log.waterQuickMl) || 0));
+  log.waterQuickMl = Math.max(0, Math.min(next, quickPrev + (next - prev)));
+  if (!(log.waterQuickMl > 0)) delete log.waterQuickMl;
   log.waterMl = next;
   saveState();
   render();
@@ -8485,65 +8490,78 @@ function openWaterGoalModal() {
   `);
 }
 
+// Schnellerfassung Trinkwasser (Tagesbilanz): wirkt wie eine Rezept-Leistungsart "Leitungswasser"
+// auf den Wasserverbrauch (Liter, Kosten, CO2) im Monats-Gemeinkostenreport. Abgeleitet aus log.waterQuickMl.
+const WATER_QUICK_TAP = { rateEur: 0.005, co2gPerUnit: 0.35 };
+
+function getDayWaterQuickMl(dateStr = state.selectedDate) {
+  const log = state.logs && state.logs[dateStr];
+  const ml = Math.max(0, Math.round(Number(log?.waterQuickMl) || 0));
+  return Math.min(ml, Math.max(0, Math.round(Number(log?.waterMl) || 0)));
+}
+
+function waterQuickImpact(ml) {
+  const liters = Math.max(0, Number(ml) || 0) / 1000;
+  return {
+    liters: Math.round(liters * 1000) / 1000,
+    costEur: Math.round(liters * WATER_QUICK_TAP.rateEur * 10000) / 10000,
+    co2g: Math.round(liters * WATER_QUICK_TAP.co2gPerUnit * 100) / 100
+  };
+}
+
+function openWaterCustomModal() {
+  openModal(`
+    <form onsubmit="event.preventDefault(); addWaterMl(parseInt(document.getElementById('water-custom-input').value, 10) || 0); closeModal();" class="space-y-4">
+      <div class="flex items-center justify-between">
+        <h3 class="text-base font-semibold text-white">💧 Getrunkene Menge</h3>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="flex items-center gap-2 bg-zinc-900 border border-zinc-700 focus-within:border-sky-500 rounded-2xl px-3.5 py-2.5">
+        <input id="water-custom-input" type="number" inputmode="numeric" step="50" min="50" max="3000" value="330" autofocus
+          class="w-full bg-transparent text-base font-bold text-white text-center focus:outline-none" />
+        <span class="text-xs font-semibold text-zinc-400 shrink-0">ml</span>
+      </div>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-sky-500 hover:bg-sky-400 text-zinc-950 font-semibold text-xs transition">✓ Hinzufügen</button>
+    </form>
+  `);
+}
+
 function renderWaterWidgetHtml(log) {
   const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
   const goalMl = getWaterGoalMl();
   const pct = Math.min(100, Math.round((waterMl / goalMl) * 100));
   const reached = waterMl >= goalMl;
+  const quickMl = Math.min(waterMl, Math.max(0, Math.round(Number(log?.waterQuickMl) || 0)));
+  const imp = waterQuickImpact(quickMl);
+  const btn = 'py-1.5 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-[11px] transition';
 
   return `
-    <section id="sec-dash-water" class="bg-card border ${reached ? 'border-amber-500/35' : 'border-border'} rounded-3xl p-4 space-y-3">
+    <div id="sec-dash-water" class="bg-zinc-900/80 border ${reached ? 'border-amber-500/35' : 'border-border'} rounded-2xl p-3 space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <div>
-          <div class="flex items-center gap-1.5">
-            <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold inline-flex items-center gap-1.5">${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400 shrink-0')}<span>Wasser</span></h2>
-            ${renderInfoBtn("openSectionInfoModal('water')", 'Wasser-Details & Gläser anzeigen')}
-            <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${
-              reached
-                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/35'
-                : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
-            }">${reached ? '✓ Ziel erreicht' : `${pct} %`}</span>
-          </div>
-          <div class="mt-1 flex items-baseline gap-1.5">
-            <span class="text-xl font-bold ${reached ? 'text-amber-400' : 'text-sky-400'}">${formatLitersDe(waterMl)} L</span>
-            <span class="text-xs text-zinc-400">/ ${formatLitersDe(goalMl)} L</span>
-          </div>
+        <div class="flex items-baseline gap-1.5 min-w-0">
+          ${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400 shrink-0 self-center')}
+          <span class="text-sm font-semibold ${reached ? 'text-amber-400' : 'text-sky-400'}">${formatLitersDe(waterMl)} L</span>
+          <span class="text-[11px] text-zinc-500">/ ${formatLitersDe(goalMl)} L</span>
+          <span class="text-[10px] font-semibold ${reached ? 'text-amber-300' : 'text-zinc-400'}">${reached ? '✓ Ziel' : pct + ' %'}</span>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          ${waterMl > 0 ? `
-            <button type="button" onclick="addWaterMl(-250)" title="250 ml abziehen" aria-label="250 ml abziehen"
-              class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-zinc-200 text-[11px] font-semibold transition">
-              −250
-            </button>
-          ` : ''}
+        <div class="flex items-center gap-1 shrink-0">
+          ${quickMl > 0 ? `<button type="button" onclick="addWaterMl(-250)" title="250 ml abziehen" aria-label="250 ml abziehen"
+            class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-zinc-200 text-[11px] font-semibold transition">−250</button>` : ''}
           <button type="button" onclick="openWaterGoalModal()" title="Wasserziel anpassen"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">
-            Ziel
-          </button>
+            class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-[11px] font-medium transition">Ziel</button>
         </div>
       </div>
-
-      <div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden">
-        <div class="h-full rounded-full transition-all duration-300 ${
-          reached ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-sky-500 to-cyan-400'
-        }" style="width:${pct}%"></div>
+      <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
+        <div class="h-full rounded-full transition-all duration-300 ${reached ? 'bg-gradient-to-r from-amber-500 to-orange-400' : 'bg-gradient-to-r from-sky-500 to-cyan-400'}" style="width:${pct}%"></div>
       </div>
-
-      <div class="grid grid-cols-3 gap-2">
-        <button type="button" onclick="addWaterMl(250)"
-          class="py-2 px-2.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-xs transition">
-          +250 ml
-        </button>
-        <button type="button" onclick="addWaterMl(500)"
-          class="py-2 px-2.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/45 text-sky-200 font-semibold text-xs transition">
-          +500 ml
-        </button>
-        <button type="button" onclick="addWaterMl(750)"
-          class="py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-sky-500/20 border border-border hover:border-sky-500/40 text-zinc-200 hover:text-sky-200 font-semibold text-xs transition">
-          +750 ml
-        </button>
+      <div class="grid grid-cols-4 gap-1.5">
+        <button type="button" onclick="addWaterMl(150)" class="${btn}">+150</button>
+        <button type="button" onclick="addWaterMl(250)" class="${btn}">+250</button>
+        <button type="button" onclick="addWaterMl(500)" class="${btn}">+500</button>
+        <button type="button" onclick="openWaterCustomModal()" class="py-1.5 px-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-zinc-300 font-semibold text-[11px] transition" title="Eigene Menge">Eigene</button>
       </div>
-    </section>
+      ${quickMl > 0 ? `<p class="text-[10px] text-zinc-500">Schnell erfasst: ${formatLitersDe(quickMl)} L Leitungswasser · ${(typeof fmtNum === 'function' ? fmtNum(imp.costEur, 3) : imp.costEur)} € · ${Math.round(imp.co2g * 10) / 10} g CO₂e → Wasserverbrauch (Monatsreport)</p>` : ''}
+    </div>
   `;
 }
 
@@ -8803,6 +8821,8 @@ function renderDashboard() {
           </div>
         </div>
       </div>
+
+      ${typeof isTileEnabled === 'function' && !isTileEnabled('water') ? '' : renderWaterWidgetHtml(log)}
 
       ${renderGroupedMealEntries(log)}
 
