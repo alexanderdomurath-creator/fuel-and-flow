@@ -1698,9 +1698,10 @@ function co2CorrectionDryRun() {
     if (act && Array.isArray(act.bom) && state.inventory) {
       act.bom.forEach(slot => {
         const it = slot.foodId ? state.inventory[slot.foodId] : null;
-        if (it && Number(it.co2PerUnitKg) > 0) {
+        if (it) {
           const qty = typeof hhSlotQty === 'function' ? hhSlotQty(slot, variant) : (Number(slot.qty) || 1);
-          newKg += qty * Number(it.co2PerUnitKg);
+          if (Number(it.co2PerUnitKg) > 0) newKg += qty * Number(it.co2PerUnitKg);
+          else if (it.nonFood && typeof co2NonfoodEstimate === 'function') newKg += co2NonfoodEstimate(it.name, it.unit, qty, it);
         }
       });
     }

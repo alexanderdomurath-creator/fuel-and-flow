@@ -94,6 +94,8 @@ function nfItemCardHtml(it, card) {
   const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500';
   const unitOpts = ['g', 'ml', 'Stk', 'Blatt', 'Spritzer', 'Tabs', 'Gänge', 'Pauschale'];
   const co2Val = Number(it.co2PerUnitKg) > 0 ? String(it.co2PerUnitKg).replace('.', ',') : '';
+  const autoCo2 = typeof co2NonfoodEstimate === 'function' ? co2NonfoodEstimate(it.name, u, 1, null) : 0;
+  const autoCo2Str = autoCo2 > 0 ? String(Math.round(autoCo2 * 100000) / 100000).replace('.', ',') : '0,005';
   return card('Non-Food & Auto-Verbrauch', `
     ${chk}
     <div class="grid grid-cols-3 gap-1.5">
@@ -102,9 +104,15 @@ function nfItemCardHtml(it, card) {
           ${unitOpts.map(x => `<option value="${x}" ${x === u ? 'selected' : ''}>${x}</option>`).join('')}
         </select></label>
       <label class="text-[10px] text-zinc-500">CO₂e / ${invEsc(u)} (kg, opt.)
-        <input type="text" inputmode="decimal" value="${co2Val}" placeholder="z. B. 0,005" onchange="nfSetCo2PerUnit('${key}', this.value)" class="${inp}"></label>
+        <input type="text" inputmode="decimal" value="${co2Val}" placeholder="${autoCo2 > 0 ? `Auto: ${autoCo2Str}` : 'z. B. 0,005'}" onchange="nfSetCo2PerUnit('${key}', this.value)" class="${inp}"></label>
       <label class="text-[10px] text-zinc-500">Bestandskonto (14xx)
         <input type="text" value="${invEsc(it.inventoryAccount || '')}" placeholder="z. B. 1410" maxlength="10" onchange="nfSetInventoryAccount('${key}', this.value)" class="${inp}"></label>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
+      <span>${co2Val
+        ? `CO₂e hinterlegt: <b class="text-white">${co2Val} kg / ${invEsc(u)}</b>${autoCo2 > 0 ? ` (Fallback: ${autoCo2Str} kg)` : ''}`
+        : `CO₂e-Fallback (Auto): <b class="text-zinc-200">${autoCo2Str} kg / ${invEsc(u)}</b>`}</span>
+      <button type="button" id="nfCo2Btn_${key}" onclick="nfEstimateCo2('${key}')" class="text-sky-300 underline">${co2Val ? 'CO₂e neu schätzen' : 'CO₂e automatisch schätzen'}</button>
     </div>
     <div class="grid grid-cols-2 gap-1.5">
       <label class="text-[10px] text-zinc-500">Habit (Auslöser)
@@ -165,6 +173,50 @@ function nfSetCo2PerUnit(key, val) {
   }
   saveState();
   render();
+}
+
+async function nfEstimateCo2(key) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const fallback = typeof co2NonfoodEstimate === 'function' ? co2NonfoodEstimate(it.name, u, 1, null) : 0.004;
+  const apiKey = typeof GEMINI_KEY_STORAGE !== 'undefined' ? (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim() : '';
+  const btn = document.getElementById(`nfCo2Btn_${key}`);
+  let kg = 0;
+  let reason = '';
+  if (apiKey && typeof invCallGemini === 'function') {
+    if (btn) { btn.disabled = true; btn.textContent = 'Schätze …'; }
+    try {
+      const packHint = Number(it.unitSize) > 0 ? ` (Inhalt je Stück: ${it.unitSize} ${u})` : (Number(it.defaultPackSize) > 0 ? ` (Gebindegröße: ${it.defaultPackSize} ${u})` : '');
+      const schema = {
+        type: 'object',
+        properties: {
+          co2PerUnitKg: { type: 'number' },
+          reason: { type: 'string' }
+        },
+        required: ['co2PerUnitKg', 'reason']
+      };
+      const prompt = `Schätze den typischen CO₂-Fußabdruck (Cradle-to-Gate inkl. Herstellung & Verpackung) in kg CO₂e für genau 1 ${u} des Haushalts-/Non-Food-Artikels „${it.name}“${packHint}. Gib eine realistische Zahl > 0 als co2PerUnitKg (in kg CO₂e pro 1 ${u}) und eine sehr kurze Begründung (max. 6 Wörter) als reason zurück.`;
+      const res = await invCallGemini(apiKey, [{ text: prompt }], schema, null);
+      const val = Number(res && res.co2PerUnitKg);
+      if (Number.isFinite(val) && val > 0 && val < 50) {
+        kg = val;
+        reason = String(res.reason || '').trim();
+      }
+    } catch (e) {
+      // Fallback unten
+    }
+  }
+  const usedFallback = !(kg > 0);
+  if (usedFallback) kg = fallback;
+  const rounded = Math.round(kg * 100000) / 100000;
+  nfSetCo2PerUnit(key, String(rounded));
+  const fmt = String(rounded).replace('.', ',');
+  if (typeof showToast === 'function') {
+    showToast(usedFallback
+      ? `CO₂e-Heuristik übernommen: ${fmt} kg / ${u}`
+      : `CO₂e geschätzt: ${fmt} kg / ${u}${reason ? ` (${reason})` : ''}`);
+  }
 }
 
 function nfSetInventoryAccount(key, acc) {

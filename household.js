@@ -223,6 +223,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
     const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
     const avail = Math.max(0, Number(it.currentGrams) || 0);
     if (Number(it.co2PerUnitKg) > 0) extraCo2Kg += qty * Number(it.co2PerUnitKg);
+    else if (it.nonFood && typeof co2NonfoodEstimate === 'function') extraCo2Kg += co2NonfoodEstimate(it.name, u, qty, it);
     if (avail > 0) {
       docItems.push({
         foodId: it.foodId,
