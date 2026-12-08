@@ -277,6 +277,81 @@ function flSyncStatusFromArchive() {
   return flSyncStatus(true, { toast: true });
 }
 
+function flShowStatusHelp(focusStatus = '') {
+  if (typeof openModal !== 'function') return;
+  const items = [
+    {
+      key: 'unbooked',
+      badge: '○ Nicht in Stash',
+      cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80',
+      why: 'Der Bon ist in Ember gespeichert, aber noch nicht als Beleg nach Stash übertragen.',
+      next: 'Unten auf „Finanz-Export (Bons & Konto-Splits)“ tippen, bei Stash anmelden und „Bons als offene Belege buchen“ ausführen. (Falls bereits auf einem anderen Gerät gebucht: „↻ Stash“ klicken.)'
+    },
+    {
+      key: 'open',
+      badge: '⏳ Offen (1900)',
+      cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
+      why: 'Der Beleg ist in Stash gebucht (Aufwand an 1900 Verrechnung Ember), aber noch mit keiner Bankabbuchung verknüpft. Nach > 14 Tagen erscheint „⚠ …T offen (1900)“.',
+      next: 'In Stash den Bank-Import durchführen bzw. den Umsatz zuordnen. Stash gleicht passende Abbuchungen (Betrag ±0,05 €, Datum ±4 Tage) automatisch gegen 1900 aus (bei Barzahlung in Stash gegen Kasse ausgleichen).'
+    },
+    {
+      key: 'cleared',
+      badge: '✓ Ausgeglichen (Stash)',
+      cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
+      why: 'Der Beleg wurde in Stash vollständig mit einem Bankumsatz (oder einer Zahlung) ausgeglichen.',
+      next: 'Nichts zu tun – der Vorgang ist abgeschlossen. Hinweis: Ausgeglichene Belege werden beim Löschen in Ember nicht automatisch in Stash storniert.'
+    },
+    {
+      key: 'reversed',
+      badge: '↺ Storniert (Stash)',
+      cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
+      why: 'Der Beleg wurde in Stash storniert (z. B. nach Löschen eines offenen Bons oder direkt in Stash).',
+      next: 'Endstatus – kein weiterer Abgleich nötig.'
+    },
+    {
+      key: 'unknown',
+      badge: '✓ Gebucht (Stash)',
+      cls: 'bg-zinc-800 text-zinc-300 border-zinc-700',
+      why: 'Der Bon hat eine Stash-Beleg-ID, der aktuelle Status wurde auf diesem Gerät aber noch nicht abgerufen.',
+      next: 'Auf „↻ Stash“ tippen (oder im Finanz-Export anmelden), um den aktuellen Status zu laden.'
+    },
+    {
+      key: 'skipped',
+      badge: '⊘ Übersprungen (Stash)',
+      cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80',
+      why: 'Der Bon wurde als übersprungen markiert und wird nicht an Stash übertragen.',
+      next: 'Nur informativ.'
+    }
+  ];
+  const loggedIn = !!flSession();
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Stash-Status erklärt</h3>
+          <p class="text-[11px] text-zinc-400">Was die Badges bei deinen Einkäufen bedeuten und was als Nächstes passiert.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${!loggedIn ? '<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-2.5 py-2 text-[11px] text-amber-200">Du bist auf diesem Gerät aktuell nicht bei Stash angemeldet. Über den Finanz-Export kannst du dich anmelden und Bons übertragen/abgleichen.</div>' : ''}
+      <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
+        ${items.map(it => {
+          const active = focusStatus && it.key === focusStatus;
+          return `<div class="rounded-2xl border p-2.5 space-y-1 ${active ? 'border-sky-400/70 bg-sky-500/10' : 'border-border bg-zinc-900/90'}">
+            <div><span class="inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${it.cls}">${invEsc(it.badge)}</span></div>
+            <p class="text-[11px] text-zinc-300"><span class="text-zinc-400 font-semibold">Warum:</span> ${invEsc(it.why)}</p>
+            <p class="text-[11px] text-zinc-300"><span class="text-sky-300 font-semibold">Nächster Schritt:</span> ${invEsc(it.next)}</p>
+          </div>`;
+        }).join('')}
+      </div>
+      <div class="flex gap-2">
+        ${typeof sfOpenExportModal === 'function' ? '<button type="button" onclick="closeModal(); sfOpenExportModal()" class="flex-1 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">📤 Finanz-Export öffnen</button>' : ''}
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Schließen</button>
+      </div>
+    </div>
+  `);
+}
+
 async function flSyncStatus(silent = false, opts = {}) {
   if (flState.syncingStatus || !flSession()) return;
   const candidates = (state.purchases || []).filter(p => p && (p.finDocId || Number(p.totalAmount) > 0));
