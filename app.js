@@ -8298,19 +8298,24 @@ function renderDashboard() {
   }
 
   if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
-    const nicStatus = getCombinedNicotineStatus(log);
-    const nicCls = nicStatus === 'clean'
-      ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-      : (nicStatus === 'consumed'
-        ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
-        : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
-    const nicSym = nicStatus === 'clean' ? '✕' : (nicStatus === 'consumed' ? '✓' : '·');
-    quickBtns.push(`
-      <button onclick="cycleCombinedNicotineDay('${state.selectedDate}')"
-        class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${nicCls}">
-        <span class="text-base leading-none">💨</span><span>Nikotin</span><span class="font-bold ml-0.5">${nicSym}</span>
-      </button>
-    `);
+    [
+      { key: 'cigarettes', icon: '🚬', label: 'Zigaretten' },
+      { key: 'vape', icon: '💨', label: 'Vape' }
+    ].forEach(({ key, icon, label }) => {
+      const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits[key]) : null;
+      const cls = st === 'clean'
+        ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+        : (st === 'consumed'
+          ? 'bg-rose-500/25 border-rose-500/55 text-rose-300'
+          : 'bg-zinc-900 border-border text-zinc-300 hover:text-white hover:bg-zinc-800');
+      const sym = st === 'clean' ? '✕' : (st === 'consumed' ? '✓' : '·');
+      quickBtns.push(`
+        <button onclick="cycleBadHabitDay('${key}', '${state.selectedDate}')"
+          class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
+          <span class="text-base leading-none">${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
+        </button>
+      `);
+    });
   }
 
   getCustomHabits(true).forEach(h => {
