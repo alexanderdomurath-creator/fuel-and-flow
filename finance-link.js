@@ -249,23 +249,40 @@ function flAgeDays(dateStr) {
 }
 
 function flPurchaseStatusInfo(p) {
-  if (!p || !p.finDocId) return null;
+  if (!p) return null;
+  if (!p.finDocId) {
+    if (p.finSkipped) return { status: 'skipped', label: '⊘ Übersprungen (Stash)', cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80', overdue: false };
+    if (Number(p.totalAmount) > 0) return { status: 'unbooked', label: '○ Nicht in Stash', cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80', overdue: false };
+    return null;
+  }
   const st = p.finStatus || '';
-  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', overdue: false };
+  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen (Stash)', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', overdue: false };
   if (st === 'reversed') return { status: 'reversed', label: '↺ Storniert (Stash)', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', overdue: false };
   if (st === 'open') {
     const age = flAgeDays(p.date);
     if (age > 14) return { status: 'open', label: `⚠ ${age}T offen (1900)`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', overdue: true, age };
     return { status: 'open', label: '⏳ Offen (1900)', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30', overdue: false, age };
   }
-  return { status: 'unknown', label: '✓ Gebucht', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700', overdue: false };
+  return { status: 'unknown', label: '✓ Gebucht (Stash)', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700', overdue: false };
 }
 
-async function flSyncStatus(silent = false) {
+function flUpdateArchiveStashBtn() {
+  const btn = document.getElementById('invArchiveStashBtn');
+  if (!btn) return;
+  btn.disabled = !!flState.syncingStatus;
+  btn.textContent = flState.syncingStatus ? '…' : '↻ Stash';
+}
+
+function flSyncStatusFromArchive() {
+  return flSyncStatus(true, { toast: true });
+}
+
+async function flSyncStatus(silent = false, opts = {}) {
   if (flState.syncingStatus || !flSession()) return;
-  const booked = (state.purchases || []).filter(p => p && p.finDocId);
-  if (!booked.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons nach Stash gebucht.'); return; }
+  const candidates = (state.purchases || []).filter(p => p && (p.finDocId || Number(p.totalAmount) > 0));
+  if (!candidates.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons vorhanden.'); return; }
   flState.syncingStatus = true;
+  flUpdateArchiveStashBtn();
   if (!silent) sfRenderExport();
   try {
     const rows = await flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount&source=eq.ember_receipt&order=doc_date.desc&limit=1000');
@@ -277,10 +294,10 @@ async function flSyncStatus(silent = false) {
     });
     const nowIso = new Date().toISOString();
     let changed = false, cleared = 0, open = 0, reversed = 0, overdue = 0;
-    booked.forEach(p => {
-      const doc = (FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
+    candidates.forEach(p => {
+      const doc = (p.finDocId && FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
       if (!doc) return;
-      if (!FL_UUID.test(String(p.finDocId)) && doc.id) { p.finDocId = String(doc.id); changed = true; }
+      if ((!p.finDocId || !FL_UUID.test(String(p.finDocId))) && doc.id) { p.finDocId = String(doc.id); changed = true; }
       if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
       p.finStatusAt = nowIso;
       if (doc.status === 'cleared') cleared++;
@@ -289,18 +306,24 @@ async function flSyncStatus(silent = false) {
     });
     flState.statusLoaded = true;
     if (changed) saveState();
+    const parts = [`${cleared} ausgeglichen`, `${open} offen (1900)`];
+    if (reversed) parts.push(`${reversed} storniert`);
+    if (overdue) parts.push(`${overdue} > 14 Tage offen`);
     if (!silent) {
-      const parts = [`${cleared} ausgeglichen`, `${open} offen (1900)`];
-      if (reversed) parts.push(`${reversed} storniert`);
-      if (overdue) parts.push(`${overdue} > 14 Tage offen`);
       flMsg('Stash-Status: ' + parts.join(' · '), overdue > 0);
     } else if (changed) {
       sfRenderExport();
     }
+    if (opts && opts.toast && typeof showToast === 'function') {
+      showToast('Stash-Status: ' + parts.join(' · '));
+    }
+    if (changed && typeof invArchiveRefresh === 'function') invArchiveRefresh();
   } catch (e) {
     if (!silent) flMsg('Status-Abgleich fehlgeschlagen: ' + (e.message || e), true);
+    else if (opts && opts.toast && typeof showToast === 'function') showToast('Stash-Abgleich fehlgeschlagen: ' + (e.message || e));
   } finally {
     flState.syncingStatus = false;
+    flUpdateArchiveStashBtn();
     if (!silent) sfRenderExport();
   }
 }

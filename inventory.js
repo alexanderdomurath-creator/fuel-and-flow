@@ -2745,8 +2745,13 @@ function invArchiveRefresh() {
 
 function invRenderArchive() {
   invEnsureState();
+  if (typeof flSession === 'function' && flSession() && typeof flSyncStatus === 'function' && typeof flState !== 'undefined' && !flState.statusLoaded && !flState.syncingStatus) {
+    setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
+  }
   const base = state.purchases.filter(p => !invIsEatOutPurchase(p) || p.id === invArchiveOpenId);
   const months = [...new Set(base.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
+  const hasFl = typeof flSession === 'function' && flSession();
+  const syncingFl = typeof flState !== 'undefined' && flState.syncingStatus;
   return `
     <div class="space-y-2">
       <div class="flex gap-2">
@@ -2760,6 +2765,7 @@ function invRenderArchive() {
           <option value="">Alle Monate</option>
           ${months.map(m => `<option value="${m}" ${m === invArchiveMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
         </select>
+        ${hasFl && typeof flSyncStatusFromArchive === 'function' ? `<button id="invArchiveStashBtn" type="button" onclick="flSyncStatusFromArchive()" ${syncingFl ? 'disabled' : ''} title="Stash-Status abgleichen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-sky-300 disabled:opacity-40 shrink-0">${syncingFl ? '…' : '↻ Stash'}</button>` : ''}
       </div>
       <div id="invArchiveList">${invArchiveRowsHtml()}</div>
       ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-sky-200">📤 Finanz-Export (Bons &amp; Konto-Splits)</button>` : ''}
