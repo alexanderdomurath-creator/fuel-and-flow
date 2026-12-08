@@ -368,29 +368,46 @@ async function flSyncStatus(silent = false, opts = {}) {
       if (r.raw_hash) byHash.set(String(r.raw_hash), r);
     });
     const nowIso = new Date().toISOString();
-    let changed = false, cleared = 0, open = 0, reversed = 0, overdue = 0;
+    let changed = false;
+    const tot = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
+    const arch = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
+    const eat = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
+    const isEatOutFn = typeof invIsEatOutPurchase === 'function' ? invIsEatOutPurchase : () => false;
     candidates.forEach(p => {
       const doc = (p.finDocId && FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
       if (!doc) return;
       if ((!p.finDocId || !FL_UUID.test(String(p.finDocId))) && doc.id) { p.finDocId = String(doc.id); changed = true; }
       if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
       p.finStatusAt = nowIso;
-      if (doc.status === 'cleared') cleared++;
-      else if (doc.status === 'reversed') reversed++;
-      else if (doc.status === 'open') { open++; if (flAgeDays(p.date) > 14) overdue++; }
+      const bucket = isEatOutFn(p) ? eat : arch;
+      if (doc.status === 'cleared') { tot.cleared++; bucket.cleared++; }
+      else if (doc.status === 'reversed') { tot.reversed++; bucket.reversed++; }
+      else if (doc.status === 'open') {
+        tot.open++; bucket.open++;
+        if (flAgeDays(p.date) > 14) { tot.overdue++; bucket.overdue++; }
+      }
     });
     flState.statusLoaded = true;
     if (changed) saveState();
-    const parts = [`${cleared} ausgeglichen`, `${open} offen (1900)`];
-    if (reversed) parts.push(`${reversed} storniert`);
-    if (overdue) parts.push(`${overdue} > 14 Tage offen`);
+    const parts = [`${tot.cleared} ausgeglichen`, `${tot.open} offen (1900)`];
+    if (tot.reversed) parts.push(`${tot.reversed} storniert`);
+    if (tot.overdue) parts.push(`${tot.overdue} > 14 Tage offen`);
     if (!silent) {
-      flMsg('Stash-Status: ' + parts.join(' · '), overdue > 0);
+      flMsg('Stash-Status: ' + parts.join(' · '), tot.overdue > 0);
     } else if (changed) {
       sfRenderExport();
     }
     if (opts && opts.toast && typeof showToast === 'function') {
-      showToast('Stash-Status: ' + parts.join(' · '));
+      const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
+      if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
+      const eParts = [];
+      if (eat.cleared) eParts.push(`${eat.cleared} ausgeglichen`);
+      if (eat.open) eParts.push(`${eat.open} offen`);
+      if (eat.reversed) eParts.push(`${eat.reversed} storniert`);
+      const msg = eParts.length
+        ? `Stash (Einkäufe): ${aParts.join(' · ')} · Direktverzehr: ${eParts.join(', ')}`
+        : `Stash-Status: ${aParts.join(' · ')}`;
+      showToast(msg);
     }
     if (changed && typeof invArchiveRefresh === 'function') invArchiveRefresh();
   } catch (e) {
