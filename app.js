@@ -10069,12 +10069,13 @@ function renderRecipeDetailPage(rec) {
             const effG = recipeItemEffectiveGrams(it) * scale;
             const kcal = Math.round((Number(it.kcal100) || 0) * effG / 100);
             const p = Math.round((Number(it.p100) || 0) * effG / 100 * 10) / 10;
-            const invKey = recipeIngredientInvKey(it.name);
-            const invObj = invKey && state.inventory ? state.inventory[invKey] : null;
+            const target = resolveRecipeIngredientTarget(it);
+            const invObj = target && target.kind === 'inv' && state.inventory ? state.inventory[target.key] : null;
             const drainedHint = invObj && Number(invObj.drainedWeight) > 0 ? ` · 1 Gebinde = ${invObj.drainedWeight} ${invObj.unit || 'g'} Abtropf` : '';
             const missingUs = !isMass && recipeItemUnitSize(it) <= 0;
+            const wrap = recipeIngredientRowAttrs(target, 'flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs');
             return `
-              <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl bg-zinc-900/90 border border-border text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/90 transition' : ''}">
+              ${wrap.open}
                 <div class="min-w-0 flex-1">
                   <div class="font-medium text-zinc-100 truncate flex items-center gap-1.5">
                     <span class="truncate">${escapeHtmlAttr(it.name)}</span>
@@ -10083,8 +10084,8 @@ function renderRecipeDetailPage(rec) {
                   <div class="text-[10px] text-zinc-400">${missingUs ? '<span class="text-amber-300">Stückgewicht fehlt</span>' : `${kcal} kcal · P ${p}g`}${scale !== 1 ? ` · Basis ${formatRecipeQty(baseQty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}` : ''}${drainedHint}</div>
                 </div>
                 <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-amber-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
-                ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
-              </div>
+                ${wrap.chevron}
+              ${wrap.close}
             `;
           }).join('')}
         </div>
@@ -10098,16 +10099,17 @@ function renderRecipeDetailPage(rec) {
                 const itUnit = recipeItemUnit(it);
                 const isMass = itUnit === 'g' || itUnit === 'ml';
                 const qty = Math.max(0, Number(it.grams) || 0) * scale;
-                const invKey = recipeIngredientInvKey(it.name);
+                const target = resolveRecipeIngredientTarget(it);
+                const wrap = recipeIngredientRowAttrs(target, 'flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-xs');
                 return `
-                  <div ${invKey ? `role="button" tabindex="0" onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(invKey)}" title="Artikelseite öffnen"` : ''} class="flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-zinc-900/60 border border-zinc-800 text-xs${invKey ? ' cursor-pointer hover:bg-zinc-800/80 transition' : ''}">
+                  ${wrap.open}
                     <div class="min-w-0 flex-1 flex items-center gap-1.5">
                       <span class="truncate text-zinc-200">${escapeHtmlAttr(it.name)}</span>
                       <span class="px-1.5 py-0.5 rounded-md bg-orange-500/15 border border-orange-500/30 text-[10px] text-orange-300 shrink-0">Hilfsstoff</span>
                     </div>
                     <span class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-zinc-800 text-xs font-semibold text-orange-300 shrink-0">${formatRecipeQty(qty, itUnit)}${isMass ? '' : ' '}${escapeHtmlAttr(itUnit)}</span>
-                    ${invKey ? '<span class="text-zinc-500 shrink-0">›</span>' : ''}
-                  </div>`;
+                    ${wrap.chevron}
+                  ${wrap.close}`;
               }).join('')}
             </div>`;
         })()}
@@ -10149,10 +10151,56 @@ function recipeIngredientInvKey(name) {
   } catch (e) { return null; }
 }
 
+// Löst das Absprung-Ziel einer Rezeptzutat auf (Unterrezept → Lagerartikel → Materialstamm)
+function resolveRecipeIngredientTarget(it) {
+  if (!it) return null;
+  if (it.subRecipeId && (state.recipes || []).some(r => r.id === it.subRecipeId)) {
+    return { kind: 'recipe', id: it.subRecipeId, title: 'Unterrezept öffnen' };
+  }
+  const inv = state.inventory || {};
+  const mat = (typeof matById === 'function' && it.materialId)
+    ? matById(it.materialId)
+    : (typeof matSlug === 'function' && Array.isArray(state.materials)
+      ? (() => {
+          const sl = matSlug(it.name || '');
+          return sl ? state.materials.find(x => x && x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl))) : null;
+        })()
+      : null);
+  if (typeof invEnabled === 'function' && invEnabled()) {
+    let invKey = null;
+    if (it.foodId && inv[it.foodId]) invKey = it.foodId;
+    else if (mat && mat.key && inv[mat.key]) invKey = mat.key;
+    else if (mat && mat.name) invKey = recipeIngredientInvKey(mat.name);
+    if (!invKey && it.name) invKey = recipeIngredientInvKey(it.name);
+    if (invKey && inv[invKey]) return { kind: 'inv', key: invKey, title: 'Artikelseite öffnen' };
+  }
+  if (mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function') {
+    return { kind: 'mat', id: mat.id, title: 'Artikel-Stammsatz öffnen' };
+  }
+  return null;
+}
+
+function recipeIngredientRowAttrs(target, baseCls) {
+  if (!target) {
+    return { open: `<div class="${baseCls}">`, close: '</div>', chevron: '' };
+  }
+  const attrs = target.kind === 'inv'
+    ? `onclick="openRecipeIngredientItem(this.dataset.key)" data-key="${escapeHtmlAttr(target.key)}"`
+    : (target.kind === 'recipe'
+      ? `onclick="openRecipeDetail(this.dataset.id)" data-id="${escapeHtmlAttr(target.id)}"`
+      : `onclick="matEanOpen(this.dataset.id)" data-id="${escapeHtmlAttr(target.id)}"`);
+  return {
+    open: `<button type="button" ${attrs} title="${escapeHtmlAttr(target.title)}" class="w-full text-left group ${baseCls} cursor-pointer hover:bg-zinc-800/90 hover:border-amber-500/40 transition">`,
+    close: '</button>',
+    chevron: `<span class="text-zinc-400 group-hover:text-amber-300 shrink-0 transition">${uiIcon('chevron', 'w-4 h-4')}</span>`
+  };
+}
+
 function openRecipeIngredientItem(key) {
   if (!key || !state.inventory || !state.inventory[key] || typeof invOpenItem !== 'function') return;
   const ret = typeof captureAppViewSnapshot === 'function' ? captureAppViewSnapshot() : null;
   if (typeof closeModal === 'function') closeModal();
+  viewingRecipeId = null;
   invOpenItem(key, ret);
 }
 
