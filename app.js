@@ -4812,6 +4812,116 @@ function calculateRecipeOverhead(recipe, factor = 1) {
   };
 }
 
+function resolveIngredientMaterialPricePer100(it) {
+  if (!it || typeof it !== 'object') return 0;
+  const invItem = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+  if (invItem && Number(invItem.avgPricePer100g) > 0) {
+    return Number(invItem.avgPricePer100g);
+  }
+  if (typeof matById === 'function' && it.materialId) {
+    const m = matById(it.materialId);
+    if (m && Number(m.movingAvgPrice) > 0) {
+      return (Number(m.movingAvgPrice) / (Number(m.yieldQuantity) || 100)) * 100;
+    }
+    if (m && Number(m.estPricePer100) > 0) return Number(m.estPricePer100);
+  }
+  if (typeof state !== 'undefined' && Array.isArray(state.materials)) {
+    const slug = typeof matSlug === 'function' ? matSlug(it.name) : String(it.name || '').trim().toLowerCase();
+    const m = state.materials.find(x => x && !x.deletedAt && ((typeof matSlug === 'function' ? matSlug(x.name) : String(x.name || '').trim().toLowerCase()) === slug));
+    if (m) {
+      if (Number(m.movingAvgPrice) > 0) return (Number(m.movingAvgPrice) / (Number(m.yieldQuantity) || 100)) * 100;
+      if (Number(m.estPricePer100) > 0) return Number(m.estPricePer100);
+    }
+  }
+  if (typeof invOwnPricePer100 === 'function') {
+    try {
+      const own = invOwnPricePer100(it.name);
+      if (own && Number(own.per100) > 0) return Number(own.per100);
+    } catch (e) {}
+  }
+  return 0;
+}
+
+function calculateRecipeCostSplit(recipe, portions = 1) {
+  const p = Number(portions);
+  const scale = Number.isFinite(p) && p > 0 ? p : 1;
+  let materialCostEur = 0;
+
+  if (recipe) {
+    const items = typeof resolveRecipeItems === 'function'
+      ? resolveRecipeItems(recipe)
+      : (Array.isArray(recipe.items) ? recipe.items : []);
+    items.forEach(it => {
+      if (!it || (typeof recipePosType === 'function' && recipePosType(it) === 'E')) return;
+      const qty = Math.max(0, Number(it.grams ?? it.amount) || 0) * scale;
+      if (!(qty > 0)) return;
+      const invItem = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+      const us = Number(it.unitSize) || (invItem && Number(invItem.unitSize)) || 0;
+      const srcUnit = it.unit || 'g';
+      const targetUnit = (invItem && invItem.unit) || 'g';
+      const convQty = typeof matConvertQty === 'function'
+        ? matConvertQty(qty, srcUnit, targetUnit, us)
+        : ((srcUnit !== 'g' && srcUnit !== 'ml' && us > 0) ? qty * us : qty);
+      if (convQty === null || !(convQty > 0)) return;
+      const pricePer100 = resolveIngredientMaterialPricePer100(it);
+      if (pricePer100 > 0) {
+        materialCostEur += (convQty / 100) * pricePer100;
+      }
+    });
+  }
+
+  let energyCostEur = 0;
+  let depreciationCostEur = 0;
+  let otherOverheadEur = 0;
+  let activitiesCo2g = 0;
+  const acts = recipe && Array.isArray(recipe.activities) ? recipe.activities : [];
+  acts.forEach(act => {
+    if (!act || typeof act !== 'object') return;
+    const qty = Math.max(0, Number(act.qty) || 0) * scale;
+    const rateEur = Math.max(0, Number(act.rateEur) || 0);
+    const co2gPerUnit = Math.max(0, Number(act.co2gPerUnit) || 0);
+    const cost = qty * rateEur;
+    const actId = String(act.activityId || '');
+    const unit = String(act.unit || '').trim().toLowerCase();
+    if (actId.startsWith('act_pwr_') || unit === 'kwh') {
+      energyCostEur += cost;
+    } else if (actId.startsWith('act_depr_')) {
+      depreciationCostEur += cost;
+    } else {
+      otherOverheadEur += cost;
+    }
+    activitiesCo2g += qty * co2gPerUnit;
+  });
+
+  materialCostEur = Math.round(materialCostEur * 10000) / 10000;
+  energyCostEur = Math.round(energyCostEur * 10000) / 10000;
+  depreciationCostEur = Math.round(depreciationCostEur * 10000) / 10000;
+  otherOverheadEur = Math.round(otherOverheadEur * 10000) / 10000;
+  const fullCostEur = Math.round((materialCostEur + energyCostEur + depreciationCostEur + otherOverheadEur) * 10000) / 10000;
+
+  const pct = (part) => (fullCostEur > 0 ? Math.round((part / fullCostEur) * 1000) / 10 : 0);
+  const co2Obj = (recipe && typeof co2CalcRecipeTotal === 'function')
+    ? co2CalcRecipeTotal(recipe, scale)
+    : null;
+  const itemsCo2g = co2Obj ? (Number(co2Obj.totalKg) || 0) * 1000 : 0;
+  const totalCo2g = Math.round((itemsCo2g + activitiesCo2g) * 100) / 100;
+
+  return {
+    portions: scale,
+    materialCostEur,
+    energyCostEur,
+    depreciationCostEur,
+    otherOverheadEur,
+    fullCostEur,
+    shares: {
+      materialPct: pct(materialCostEur),
+      energyPct: pct(energyCostEur),
+      depreciationPct: pct(depreciationCostEur)
+    },
+    totalCo2g
+  };
+}
+
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
@@ -4847,14 +4957,26 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   };
   log.entries.push(logEntry);
   invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
+  const bookedMatCost = Array.isArray(logEntry.inv)
+    ? logEntry.inv.reduce((s, b) => s + (Number(b && b.v) || 0), 0)
+    : 0;
+  const costSplit = calculateRecipeCostSplit(rec, multiplier);
+  if (bookedMatCost > 0 && costSplit.materialCostEur <= 0) {
+    costSplit.materialCostEur = Math.round(bookedMatCost * 10000) / 10000;
+    costSplit.fullCostEur = Math.round((costSplit.materialCostEur + costSplit.energyCostEur + costSplit.depreciationCostEur + costSplit.otherOverheadEur) * 10000) / 10000;
+    const pct = (part) => (costSplit.fullCostEur > 0 ? Math.round((part / costSplit.fullCostEur) * 1000) / 10 : 0);
+    costSplit.shares = {
+      materialPct: pct(costSplit.materialCostEur),
+      energyPct: pct(costSplit.energyCostEur),
+      depreciationPct: pct(costSplit.depreciationCostEur)
+    };
+  }
+  logEntry.costSplitSnapshot = costSplit;
   const overhead = calculateRecipeOverhead(rec, multiplier);
   if (overhead.breakdown.length > 0) {
-    const bookedMatCost = Array.isArray(logEntry.inv)
-      ? logEntry.inv.reduce((s, b) => s + (Number(b && b.v) || 0), 0)
-      : 0;
     const matCost = bookedMatCost > 0
       ? bookedMatCost
-      : (typeof rcCalcRecipe === 'function' ? ((rcCalcRecipe(rec)?.cost || 0) * multiplier) : 0);
+      : costSplit.materialCostEur;
     const materialCostEur = Math.round(matCost * 10000) / 10000;
     logEntry.overheadCostEur = overhead.totalCostEur;
     logEntry.totalCostEur = Math.round((materialCostEur + overhead.totalCostEur) * 10000) / 10000;
@@ -8938,7 +9060,7 @@ function openRecipeDetail(recipeId, returnTab = null) {
     shoppingListHistoryPushed = false;
     shopOverlay.remove();
   }
-  if (viewingRecipeId !== found.id) recipeDetailScale = 1;
+  if (viewingRecipeId !== found.id) { recipeDetailScale = 1; recipeCostSplitScale = null; }
   recipeDetailReturnTab = returnTab || null;
   editingRecipe = null;
   viewingRecipeId = found.id;
@@ -9279,6 +9401,75 @@ function renderFioriAnchorBar(barId, sections) {
   `;
 }
 
+let recipeCostSplitScale = null;
+function setRecipeCostSplitScale(n) {
+  const val = Number(n);
+  recipeCostSplitScale = Number.isFinite(val) && val > 0 ? val : null;
+  render();
+}
+
+function renderRecipeCostSplitCard(rec, portions = 1, opts = {}) {
+  if (!rec) return '';
+  const split = calculateRecipeCostSplit(rec, portions);
+  const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+  const fmtPct = (v) => `${fmtNum(v, 0)} %`;
+  const otherPct = split.fullCostEur > 0 ? Math.round((split.otherOverheadEur / split.fullCostEur) * 1000) / 10 : 0;
+  const isPreview = !!(opts && opts.isPreview);
+  const pLabel = split.portions === 1 ? 'pro Portion' : `für ${formatRecipeScaleLabel(split.portions)}`;
+  const scales = [
+    { val: 1, label: '1×' },
+    { val: 10, label: '10×' },
+    { val: 30, label: '30× (Monat)' }
+  ];
+  return `
+    <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div>
+          <span class="text-[11px] font-semibold text-zinc-200">Produktkostenkalkulation</span>
+          <span class="text-[10px] text-zinc-500 ml-1">${isPreview ? '· Live-Vorschau' : `· ${pLabel}`}</span>
+        </div>
+        ${!isPreview ? `
+        <div class="flex items-center gap-1">
+          ${scales.map(s => {
+            const active = Math.abs(split.portions - s.val) < 0.001;
+            return `<button type="button" onclick="setRecipeCostSplitScale(${s.val})"
+              class="px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition ${active ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-950 border-border text-zinc-400 hover:text-zinc-200'}">${s.label}</button>`;
+          }).join('')}
+        </div>` : ''}
+      </div>
+      <div class="rounded-xl bg-zinc-950/70 border border-border divide-y divide-zinc-800/80 text-[11px]">
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="text-zinc-300">Materialeinzelkosten <span class="text-zinc-500">(Zutaten / MAP)</span></span>
+          <span class="font-semibold text-white tabular-nums">${fmtEur(split.materialCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.materialPct)})</span></span>
+        </div>
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="text-zinc-300">Energiekosten <span class="text-zinc-500">(Strom)</span></span>
+          <span class="font-semibold text-white tabular-nums">${fmtEur(split.energyCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.energyPct)})</span></span>
+        </div>
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="text-zinc-300">Kalk. Abschreibung / Verschleiß</span>
+          <span class="font-semibold text-white tabular-nums">${fmtEur(split.depreciationCostEur)} <span class="text-zinc-500 font-normal">(${fmtPct(split.shares.depreciationPct)})</span></span>
+        </div>
+        ${split.otherOverheadEur > 0 ? `
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5">
+          <span class="text-zinc-300">Sonstige Gemeinkosten</span>
+          <span class="font-semibold text-white tabular-nums">${fmtEur(split.otherOverheadEur)} <span class="text-zinc-500 font-normal">(${fmtPct(otherPct)})</span></span>
+        </div>` : ''}
+        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 bg-amber-500/5">
+          <span class="font-semibold text-amber-300">Vollkosten / Herstellkosten</span>
+          <span class="font-bold text-amber-300 tabular-nums">${fmtEur(split.fullCostEur)} <span class="text-amber-200/70 font-normal">(${split.fullCostEur > 0 ? '100 %' : '0 %'})</span></span>
+        </div>
+      </div>
+      ${split.totalCo2g > 0 ? `<div class="text-[10px] text-zinc-500 flex justify-between px-0.5"><span>CO₂e ${split.portions === 1 ? 'pro Portion' : pLabel}</span><span class="tabular-nums">${Math.round(split.totalCo2g)} g</span></div>` : ''}
+    </div>`;
+}
+
+function refreshRecipeEditorCostSplit() {
+  const el = document.getElementById('rec-editor-cost-split');
+  if (!el || !editingRecipe) return;
+  el.innerHTML = renderRecipeCostSplitCard(editingRecipe, 1, { isPreview: true });
+}
+
 function renderRecipeDetailPage(rec) {
   const selectedOptions = getRecipeDetailSelectedOptions(rec);
   const resolvedItems = resolveRecipeItems(rec, selectedOptions);
@@ -9465,6 +9656,8 @@ function renderRecipeDetailPage(rec) {
           if (totalCo2Kg > 0) parts.push(`🌍 ${totalCo2Kg.toFixed(3)} kg CO₂e`);
           return `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${parts.join(' · ')}</div>`;
         })()}
+
+        ${renderRecipeCostSplitCard(rec, recipeCostSplitScale || scale)}
 
         ${(() => {
           const rcHtml = typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : '';
@@ -10736,6 +10929,10 @@ function renderRecipesTab() {
               </button>
             </div>`;
         })()}
+
+        <div id="rec-editor-cost-split">
+          ${renderRecipeCostSplitCard(editingRecipe, 1, { isPreview: true })}
+        </div>
 
         <div id="rec-validation-error" class="hidden rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300 font-medium"></div>
 
@@ -15216,6 +15413,7 @@ function updateRecipeActivityField(idx, field, val, rerender = false) {
     act[field] = Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   }
   if (rerender) render();
+  else refreshRecipeEditorCostSplit();
 }
 
 function applyRecipeActivityPreset(presetKey) {
