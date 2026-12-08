@@ -1811,13 +1811,13 @@ function co2OpenCorrectionModal() {
       <div id="co2-corr-info" class="hidden shrink-0 rounded-2xl bg-sky-950/40 border border-sky-500/30 p-3 text-[11px] text-zinc-200 space-y-1.5">
         <div class="font-semibold text-sky-300">Wie kommen die Änderungen zustande?</div>
         <p class="text-zinc-300 leading-relaxed">
-          Der Korrekturlauf berechnet alle bestehenden <b>Mahlzeiten &amp; Rezepte</b> (Food-Zutaten <code>L</code>, Nonfood-Verbräuche <code>N</code> und Strom-/Gerätepositionen <code>E</code>), <b>Haushaltsvorgänge</b> (inkl. Nonfood-Faktoren) sowie <b>Kassenbons</b> anhand der aktuellen Emissionsfaktoren und Mengeneinheiten neu.
+          Der Korrekturlauf prüft alle bisherigen <b>Mahlzeiten &amp; Rezepte</b> (inkl. Verbrauchsmaterialien wie Spülmittel oder Küchenrolle sowie Stromverbrauch beim Kochen), <b>Haushaltsvorgänge</b> und <b>Kassenbons</b> und berechnet ihren CO₂e-Fußabdruck anhand der aktuellen Emissionsfaktoren und Mengenangaben neu.
         </p>
-        <div class="font-semibold text-sky-300 pt-1">Was stößt die Verbuchung an?</div>
+        <div class="font-semibold text-sky-300 pt-1">Was passiert beim Anwenden?</div>
         <ul class="list-disc pl-4 space-y-0.5 text-zinc-300">
-          <li><b>Lokal &amp; Cloud-Sync:</b> Aktualisiert ausschließlich <code>co2Kg</code>, <code>co2Breakdown</code> und <code>energyKwh</code> in <code>localStorage</code> (<code>fuel_and_flow_v4</code>) und synct den Stand nach <code>fuel_sync</code>.</li>
-          <li><b>Supabase Carbon-Ledger:</b> Sendet geänderte oder noch nicht gesendete Kassenbons per Upsert in <code>public.carbon_ledger</code> (nur wenn bei Stash angemeldet).</li>
-          <li><b>Keine Nebenwirkungen:</b> Kalorien, Makros, Lagerbestände, Materialbelege und Finanzbuchungen bleiben vollständig unverändert.</li>
+          <li><b>Tageslogs &amp; Auswertungen:</b> Die gespeicherten CO₂e- und Stromwerte der betroffenen Tage werden auf den neuesten Stand gebracht, sodass deine Übersichten und Berichte wieder stimmen.</li>
+          <li><b>CO₂-Konto (Stash):</b> Falls du verbunden bist, werden geänderte oder noch offene Kassenbons automatisch in dein CO₂-Konto übertragen bzw. dort aktualisiert.</li>
+          <li><b>Alles andere bleibt unberührt:</b> Kalorien, Nährwerte, Lagerbestände und deine Finanzbuchungen werden dabei nicht verändert.</li>
         </ul>
       </div>
 
