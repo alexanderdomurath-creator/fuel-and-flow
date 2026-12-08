@@ -649,16 +649,24 @@ function invRenderWasteList() {
   const list = [...state.invWaste].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.</p>';
   const total = list.reduce((s, w) => s + (Number(w.value) || 0), 0);
+  const co2Purchase = list.reduce((s, w) => s + (Number(w.co2PurchaseKg) || 0), 0);
+  const co2Disposal = list.reduce((s, w) => s + (Number(w.co2DisposalKg) || 0), 0);
+  const co2Total = co2Purchase + co2Disposal;
   return `
     <div class="space-y-2">
-      <div class="text-xs text-zinc-400">Gesamtverlust: <b class="text-rose-300">${invEur(total)}</b> · Monat: <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
+      <div class="text-xs text-zinc-400">Gesamtverlust (4900): <b class="text-rose-300">${invEur(total)}</b> · Monat: <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
+      ${co2Total > 0 ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] text-rose-200">Vermeidbare CO₂e-Verluste: <b>${co2Total.toFixed(2)} kg</b> (Einkauf ${co2Purchase.toFixed(2)} kg + Entsorgung Scope 3.5 ${co2Disposal.toFixed(2)} kg)</div>` : ''}
       ${list.map(w => {
         const [y, m, d] = String(w.date).split('-');
+        const co2Sum = (Number(w.co2PurchaseKg) || 0) + (Number(w.co2DisposalKg) || 0);
         return `
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</div>
-            <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}${w.note ? ' · ' + invEsc(w.note) : ''}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</span>
+              ${w.movementCode ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px] shrink-0">${invEsc(w.movementCode)}</span>` : ''}
+            </div>
+            <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}${w.note ? ' · ' + invEsc(w.note) : ''}${co2Sum > 0 ? ` · ${co2Sum.toFixed(2)} kg CO₂e` : ''}</div>
           </div>
           <div class="text-sm font-bold text-rose-300 shrink-0">−${invEur(w.value)}</div>
         </div>`;

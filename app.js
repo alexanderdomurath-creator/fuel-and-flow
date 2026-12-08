@@ -1617,6 +1617,8 @@ function normalizeInventoryState(obj) {
   obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
   obj.householdLogs = Array.isArray(obj.householdLogs) ? obj.householdLogs.filter(l => l && l.id) : [];
   if (typeof hhEnsureState === 'function') hhEnsureState(obj);
+  obj.wasteLogs = Array.isArray(obj.wasteLogs) ? obj.wasteLogs.filter(l => l && l.id) : [];
+  if (typeof wlEnsureState === 'function') wlEnsureState(obj);
   return obj;
 }
 
@@ -2008,6 +2010,19 @@ function mergeCloudStates(localSt, remoteSt) {
     });
   });
   merged.householdLogs = [...hhLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 300);
+  const wlLogMap = new Map();
+  [...(secondary.wasteLogs || []), ...(primary.wasteLogs || [])].forEach(l => {
+    if (!l || !l.id || isDeleted(l.id)) return;
+    const prev = wlLogMap.get(l.id);
+    if (!prev) { wlLogMap.set(l.id, l); return; }
+    wlLogMap.set(l.id, {
+      ...prev, ...l,
+      isReversed: !!(prev.isReversed || l.isReversed),
+      finDocId: l.finDocId || prev.finDocId || null,
+      co2SyncedAt: l.co2SyncedAt || prev.co2SyncedAt || null
+    });
+  });
+  merged.wasteLogs = [...wlLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 500);
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
   // Materialbelege sind unveränderlich: Schlüssel docId+timestamp (Nummernkollision zweier Geräte verliert keinen Beleg);
@@ -8517,6 +8532,7 @@ function renderDashboard() {
     ${sportTodayBarHtml}
     ${quickHabitsHtml}
     ${typeof hhRenderQuickBar === 'function' ? hhRenderQuickBar() : ''}
+    ${typeof wlRenderQuickBar === 'function' ? wlRenderQuickBar() : ''}
     ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
     ${lowStockHintHtml}
     ${customizeBtnHtml}`;

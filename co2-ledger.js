@@ -1058,6 +1058,30 @@ function co2JournalBuildLocalEntries() {
     });
   });
 
+  (state.wasteLogs || []).forEach(l => {
+    if (!l || l.isReversed || !(Number(l.co2Kg) > 0 || Number(l.purchaseCo2Kg) > 0)) return;
+    entries.push({
+      kind: 'waste',
+      subKind: l.kind || 'bag',
+      fraction: l.fraction || 'residual',
+      accountId: l.accountId || '4350',
+      weightKg: Number(l.weightKg) || 0,
+      purchaseCo2Kg: Number(l.purchaseCo2Kg) || 0,
+      valueEur: Number(l.valueEur) || 0,
+      id: l.id,
+      date: String(l.date || '').slice(0, 10),
+      title: l.label || 'Abfall / Entsorgung',
+      synced: !!l.co2SyncedAt,
+      syncedAt: l.co2SyncedAt || null,
+      isFuel: false,
+      totalKg: Number(l.co2Kg) || 0,
+      costObj: l.costCenter || '1000',
+      lines: [],
+      missingFactors: [],
+      itemCount: 0
+    });
+  });
+
   entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
   return entries;
 }
@@ -1178,10 +1202,18 @@ function co2RenderJournal(keepSearchFocus = false) {
   if (isRemote) {
     const q = String(co2State.journalQ || '').trim().toLowerCase();
     const months = [...new Set((co2State.remoteRows || []).map(r => String(r.booking_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
+    const isWasteRow = r => r && (r.category === 'waste_scope_3_5' || /^waste_/.test(String(r.activity_type || '')));
+    const is4900Row = r => isWasteRow(r) && (/4900|Verderb/i.test(String(r.notes || '')) || r.fraction === 'organic');
+    const rChips = [['all', 'Alle'], ['waste', 'Entsorgung (3.5)'], ['waste_4900', 'Vermeidbar (4900)']];
+    const rChipCls = id => (co2State.remoteFilter || 'all') === id
+      ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold'
+      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px]';
     const rows = (co2State.remoteRows || []).filter(r => {
       if (co2State.journalMonth && String(r.booking_date || '').slice(0, 7) !== co2State.journalMonth) return false;
+      if (co2State.remoteFilter === 'waste' && !isWasteRow(r)) return false;
+      if (co2State.remoteFilter === 'waste_4900' && !is4900Row(r)) return false;
       if (q) {
-        const hay = `${r.booking_date || ''} ${r.activity_type || ''} ${r.notes || ''} ${r.cost_object_id || ''} ${r.source_system || ''}`.toLowerCase();
+        const hay = `${r.booking_date || ''} ${r.activity_type || ''} ${r.category || ''} ${r.fraction || ''} ${r.notes || ''} ${r.cost_object_id || ''} ${r.source_system || ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -1198,6 +1230,9 @@ function co2RenderJournal(keepSearchFocus = false) {
         <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Notiz, Aktivität, KST)…"
           class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60" />
         <button type="button" onclick="co2LoadRemoteJournal()" ${co2State.remoteLoading ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">↻</button>
+      </div>
+      <div class="flex flex-wrap gap-1.5">
+        ${rChips.map(([id, lbl]) => `<button type="button" onclick="co2State.remoteFilter='${id}'; co2RenderJournal()" class="${rChipCls(id)}">${lbl}</button>`).join('')}
       </div>
       ${co2State.remoteErr ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-300">${invEsc(co2State.remoteErr)}</div>` : ''}
       ${co2State.remoteLoading ? '<div class="text-xs text-zinc-400 text-center py-6">Lade Stash carbon_ledger …</div>' : `
@@ -1243,6 +1278,8 @@ function co2RenderJournal(keepSearchFocus = false) {
       if (co2State.journalFilter === 'fuel' && !e.isFuel) return false;
       if (co2State.journalFilter === 'food' && (e.kind !== 'purchase' || e.isFuel)) return false;
       if (co2State.journalFilter === 'household' && e.kind !== 'household') return false;
+      if (co2State.journalFilter === 'waste' && e.kind !== 'waste') return false;
+      if (co2State.journalFilter === 'waste_4900' && !(e.kind === 'waste' && (e.subKind === 'spoilage_551' || e.accountId === '4900'))) return false;
       if (q) {
         const lineTxt = e.lines.map(l => CO2_ACTIVITIES[l.actId]?.label || l.actId).join(' ');
         const hay = `${e.date} ${e.title} ${e.costObj} ${lineTxt}`.toLowerCase();
@@ -1258,6 +1295,8 @@ function co2RenderJournal(keepSearchFocus = false) {
     filtered.forEach(e => {
       if (e.kind === 'household') {
         byAct._household = (byAct._household || 0) + (Number(e.totalKg) || 0);
+      } else if (e.kind === 'waste') {
+        byAct._waste = (byAct._waste || 0) + (Number(e.totalKg) || 0);
       } else {
         e.lines.forEach(l => {
           byAct[l.actId] = (byAct[l.actId] || 0) + (Number(l.co2e) || 0);
@@ -1266,7 +1305,7 @@ function co2RenderJournal(keepSearchFocus = false) {
     });
     const actSummary = Object.entries(byAct)
       .sort((a, b) => b[1] - a[1])
-      .map(([k, v]) => `${k === '_household' ? 'Haushalt' : (CO2_ACTIVITIES[k]?.short || k)}: ${co2FmtKg(v)}`)
+      .map(([k, v]) => `${k === '_household' ? 'Haushalt' : (k === '_waste' ? 'Entsorgung 3.5' : (CO2_ACTIVITIES[k]?.short || k))}: ${co2FmtKg(v)}`)
       .join(' · ');
 
     const chips = [
@@ -1275,7 +1314,9 @@ function co2RenderJournal(keepSearchFocus = false) {
       ['synced', 'Gebucht'],
       ['fuel', 'Tank'],
       ['food', 'Essen'],
-      ['household', 'Haushalt']
+      ['household', 'Haushalt'],
+      ['waste', 'Entsorgung (3.5)'],
+      ['waste_4900', 'Vermeidbar (4900)']
     ];
     const chipCls = id => co2State.journalFilter === id
       ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold'
@@ -1309,7 +1350,9 @@ function co2RenderJournal(keepSearchFocus = false) {
             : `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 border-amber-500/35 text-amber-300">⏳ Offen</span>`;
           const kindBadge = e.kind === 'household'
             ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[9px]">Haushalt</span>'
-            : (e.isFuel ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">verified</span>' : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">estimated</span>');
+            : (e.kind === 'waste'
+              ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">Scope 3.5</span>${e.accountId === '4900' ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">4900</span>' : ''}`
+              : (e.isFuel ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">verified</span>' : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">estimated</span>'));
           const lineHtml = e.lines.length
             ? `<div class="flex flex-wrap gap-1.5 text-[10px] text-zinc-400">${e.lines.map(l => {
                 const act = CO2_ACTIVITIES[l.actId];

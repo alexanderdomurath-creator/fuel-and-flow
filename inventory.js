@@ -3445,17 +3445,22 @@ function invWasteSave(key) {
   const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
-    referenceLabel: reason === 'Schwund' ? `Schwund: ${it.name}` : `Verderb: ${it.name} (${reason})`,
+    referenceLabel: reason === 'Schwund' ? `Schwund: ${it.name}` : `Verderb (551): ${it.name} (${reason})`,
+    usage: 'WASTE_551',
     items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
     strictStock: true,
     save: false
   });
   if (!res.ok) { showToast(`Verderb nicht gebucht: ${res.errors[0]}`); return; }
-  state.invWaste.push({
+  const wasteEntry = {
     id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
     grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
-  });
+  };
+  if (typeof wlRecordSpoilage551 === 'function') {
+    wlRecordSpoilage551({ item: it, grams: g, value, reason, wasteEntry, matDoc: res.doc });
+  }
+  state.invWaste.push(wasteEntry);
   saveState();
   render();
   showToast(reason === 'Schwund'
@@ -3740,6 +3745,7 @@ function invSoSave() {
     movementType: isConsume ? 'GI_CONSUMPTION' : 'INV_ADJUSTMENT',
     referenceId: key,
     referenceLabel,
+    ...(isConsume ? {} : { usage: 'WASTE_551' }),
     items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: -g }],
     strictStock: true,
     save: false
@@ -3751,11 +3757,15 @@ function invSoSave() {
   if (isConsume) {
     invMove('out_manual', key, -g, -value, note || 'Verbrauch ohne Mahlzeit');
   } else {
-    state.invWaste.push({
+    const wasteEntry = {
       id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
       grams: invRound(g, 1), value, reason, ...(note ? { note } : {}), createdAt: new Date().toISOString()
-    });
+    };
+    if (typeof wlRecordSpoilage551 === 'function') {
+      wlRecordSpoilage551({ item: it, grams: g, value, reason, wasteEntry, matDoc: res.doc });
+    }
+    state.invWaste.push(wasteEntry);
   }
 
   invLastOutDoc = res.doc && res.doc.docId ? { docId: res.doc.docId, name: it.name, kindLabel } : null;

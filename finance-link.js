@@ -231,6 +231,7 @@ async function flLogin() {
     if (typeof co2LoadMeta === 'function') await co2LoadMeta(true).catch(() => {});
     if (typeof co2ProcessDeletes === 'function') await co2ProcessDeletes().catch(() => {});
     if (typeof hhSyncPending === 'function') await hhSyncPending(true).catch(() => {});
+    if (typeof wlSyncPending === 'function') await wlSyncPending(true).catch(() => {});
   } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
   flState.busy = false;
   sfRenderExport();
