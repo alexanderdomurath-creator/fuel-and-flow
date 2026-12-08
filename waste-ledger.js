@@ -226,6 +226,179 @@ function wlSelectPreset(fractionId, presetId) {
   render();
 }
 
+function wlOpenRecipeWasteKg(fractionId) {
+  if (typeof state === 'undefined' || !Array.isArray(state.wasteLogs)) return 0;
+  let sum = 0;
+  state.wasteLogs.forEach(l => {
+    if (!l || l.isReversed || l.kind !== 'recipe_waste' || l.fraction !== fractionId || l.settledByBagId) return;
+    sum += Number(l.weightKg) || 0;
+  });
+  return invRound(sum, 4);
+}
+
+function wlResolveItemMeta(it) {
+  if (!it) return null;
+  const inv = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+  if (inv && (Number(inv.packWasteGrams) > 0 || Number(inv.prepWastePct) > 0)) return inv;
+  if (typeof state !== 'undefined' && Array.isArray(state.materials)) {
+    let mat = it.materialId ? state.materials.find(m => m && m.id === it.materialId) : null;
+    if (!mat && it.name && typeof matSlug === 'function') {
+      const sl = matSlug(it.name);
+      mat = state.materials.find(m => m && m.materialType === 'RAW' && (matSlug(m.name) === sl || (Array.isArray(m.aliases) && m.aliases.includes(sl))));
+    }
+    if (mat && (Number(mat.packWasteGrams) > 0 || Number(mat.prepWastePct) > 0)) return mat;
+  }
+  return inv || null;
+}
+
+function wlCalcItemWaste(itemOrMat, qty, srcUnit = 'g') {
+  const out = { residual: 0, worm: 0, recycling: 0, paper: 0 };
+  const q = Math.max(0, Number(qty) || 0);
+  if (!itemOrMat || !(q > 0)) return out;
+  const targetUnit = itemOrMat.unit || 'g';
+  const us = Number(itemOrMat.unitSize) || 0;
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(srcUnit) : (srcUnit === 'Stk' || srcUnit === 'PIECE');
+  let convQty = q;
+  if (typeof matConvertQty === 'function') {
+    const c = matConvertQty(q, srcUnit, targetUnit, us);
+    if (c !== null && c > 0) convQty = c;
+    else if (isDisc && us > 0 && (targetUnit === 'g' || targetUnit === 'ml')) convQty = q * us;
+  } else if (isDisc && us > 0 && (targetUnit === 'g' || targetUnit === 'ml')) {
+    convQty = q * us;
+  }
+
+  const packG = Math.max(0, Number(itemOrMat.packWasteGrams) || 0);
+  if (packG > 0) {
+    const packFrac = WL_FRACTIONS[itemOrMat.packWasteFraction] ? itemOrMat.packWasteFraction : 'recycling';
+    const refG = Math.max(0, Number(itemOrMat.defaultPackSize) || Number(itemOrMat.unitSize) || Number(itemOrMat.drainedWeight) || 0);
+    const packRef = refG > 0 ? refG : ((targetUnit === 'g' || targetUnit === 'ml') ? 100 : 1);
+    if (out[packFrac] !== undefined) out[packFrac] += (convQty / packRef) * packG;
+  }
+
+  const prepPct = Math.max(0, Number(itemOrMat.prepWastePct) || 0);
+  if (prepPct > 0) {
+    const prepFrac = WL_FRACTIONS[itemOrMat.prepWasteFraction] ? itemOrMat.prepWasteFraction : 'residual';
+    let effGrams = convQty;
+    if ((targetUnit !== 'g' && targetUnit !== 'ml') && us > 0) effGrams = convQty * us;
+    if (out[prepFrac] !== undefined) out[prepFrac] += effGrams * (prepPct / 100);
+  }
+  return out;
+}
+
+function wlCalcRecipeWaste(rec, mult = 1, selectedOptions = null, dateStr = undefined) {
+  const byFraction = { residual: 0, worm: 0, recycling: 0, paper: 0 };
+  const details = [];
+  if (!rec) return { byFraction, totalGrams: 0, totalKg: 0, co2Kg: 0, details };
+  const m = Math.max(0, Number(mult) || 1);
+  const items = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec, selectedOptions) : (Array.isArray(rec.items) ? rec.items : []);
+  items.forEach(it => {
+    if (!it || (typeof recipePosType === 'function' && recipePosType(it) === 'E')) return;
+    const qty = Math.max(0, Number(it.grams ?? it.amount) || 0) * m;
+    if (!(qty > 0)) return;
+    const meta = wlResolveItemMeta(it);
+    if (!meta) return;
+    const w = wlCalcItemWaste(meta, qty, it.unit || 'g');
+    let itemSum = 0;
+    Object.keys(byFraction).forEach(f => {
+      if (w[f] > 0) {
+        byFraction[f] += w[f];
+        itemSum += w[f];
+      }
+    });
+    if (itemSum > 0 && it.name) details.push(`${it.name}: ${Math.round(itemSum * 10) / 10} g`);
+  });
+
+  const recWasteG = Math.max(0, Number(rec.wasteGrams) || 0) * m;
+  if (recWasteG > 0) {
+    const rf = WL_FRACTIONS[rec.wasteFraction] && rec.wasteFraction !== 'bulky' ? rec.wasteFraction : 'residual';
+    byFraction[rf] += recWasteG;
+    details.push(`Zubereitung: ${Math.round(recWasteG * 10) / 10} g`);
+  }
+
+  let totalGrams = 0;
+  let co2Kg = 0;
+  Object.keys(byFraction).forEach(f => {
+    byFraction[f] = Math.round(byFraction[f] * 10) / 10;
+    totalGrams += byFraction[f];
+    if (byFraction[f] > 0) {
+      const { val } = wlResolveFactor(f, dateStr);
+      co2Kg += (byFraction[f] / 1000) * val;
+    }
+  });
+  totalGrams = Math.round(totalGrams * 10) / 10;
+  return {
+    byFraction,
+    totalGrams,
+    totalKg: invRound(totalGrams / 1000, 4),
+    co2Kg: invRound(co2Kg, 4),
+    details
+  };
+}
+
+function wlRecordRecipeWaste({ recipe, mult = 1, selectedOptions = null, dayEntryId = '', date = '' }) {
+  if (!recipe) return [];
+  wlEnsureState();
+  const calc = wlCalcRecipeWaste(recipe, mult, selectedOptions, date);
+  if (!(calc.totalGrams > 0)) return [];
+
+  const logDate = date || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
+  const created = [];
+  Object.keys(calc.byFraction).forEach(fid => {
+    const g = calc.byFraction[fid];
+    if (!(g > 0)) return;
+    const def = WL_FRACTIONS[fid] || WL_FRACTIONS.residual;
+    const weightKg = invRound(g / 1000, 4);
+    const { val: factorVal } = wlResolveFactor(fid, logDate);
+    const co2Kg = invRound(weightKg * factorVal, 4);
+    const id = 'wl_rec_' + Date.now() + '_' + fid + '_' + Math.random().toString(36).slice(2, 5);
+    const entry = {
+      id,
+      kind: 'recipe_waste',
+      fraction: fid,
+      presetId: '',
+      label: `${recipe.name || 'Rezept'} (${def.short})`,
+      date: logDate,
+      timestamp: new Date().toISOString(),
+      weightKg,
+      factorKgPerKg: factorVal,
+      co2Kg,
+      purchaseCo2Kg: 0,
+      valueEur: 0,
+      accountId: def.accountId,
+      costCenter: def.costCenter,
+      costObjectId: '',
+      foodId: '',
+      wasteId: '',
+      matDocId: '',
+      movementCode: '',
+      recipeId: recipe.id || '',
+      recipeName: recipe.name || '',
+      dayEntryId: dayEntryId || '',
+      settledByBagId: '',
+      details: calc.details.slice(0, 5),
+      finDocId: null,
+      finStatus: 'skipped',
+      co2SyncedAt: null,
+      isReversed: false
+    };
+    state.wasteLogs.unshift(entry);
+    created.push(entry);
+  });
+  if (state.wasteLogs.length > 500) state.wasteLogs.length = 500;
+  if (created.length && typeof flSession === 'function' && flSession()) {
+    created.forEach(e => {
+      wlSyncLog(e).then(() => { saveState(); }).catch(() => {});
+    });
+  }
+  return created;
+}
+
+function wlRevertDayEntry(dayEntryId) {
+  if (!dayEntryId || typeof state === 'undefined' || !Array.isArray(state.wasteLogs)) return;
+  const matches = state.wasteLogs.filter(l => l && !l.isReversed && l.dayEntryId === dayEntryId);
+  matches.forEach(l => wlReverseLog(l.id));
+}
+
 // ---------- 1-Tap-Log für Müllbeutel ----------
 async function wlTriggerBag(fractionId, presetId) {
   const def = WL_FRACTIONS[fractionId];
@@ -236,7 +409,9 @@ async function wlTriggerBag(fractionId, presetId) {
   cfg.selectedPreset[fractionId] = preset.id;
 
   const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
-  const weightKg = invRound(wlPresetWeight(fractionId, preset.id), 3);
+  const grossWeightKg = invRound(wlPresetWeight(fractionId, preset.id), 3);
+  const offsetKg = wlOpenRecipeWasteKg(fractionId);
+  const weightKg = Math.max(0, invRound(grossWeightKg - offsetKg, 3));
   const { val: factorVal } = wlResolveFactor(fractionId, today);
   const co2Kg = invRound(weightKg * factorVal, 3);
   const id = 'wl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
@@ -249,6 +424,8 @@ async function wlTriggerBag(fractionId, presetId) {
     label: `${def.label} (${preset.label})`,
     date: today,
     timestamp: new Date().toISOString(),
+    grossWeightKg,
+    offsetKg,
     weightKg,
     factorKgPerKg: factorVal,
     co2Kg,
@@ -267,13 +444,22 @@ async function wlTriggerBag(fractionId, presetId) {
     isReversed: false
   };
 
+  if (offsetKg > 0) {
+    state.wasteLogs.forEach(l => {
+      if (l && !l.isReversed && l.kind === 'recipe_waste' && l.fraction === fractionId && !l.settledByBagId) {
+        l.settledByBagId = id;
+      }
+    });
+  }
+
   state.wasteLogs.unshift(entry);
   if (state.wasteLogs.length > 500) state.wasteLogs.length = 500;
   saveState();
   render();
 
   if (typeof showToast === 'function') {
-    showToast(`✓ ${entry.label} · ${weightKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg · ${co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`);
+    const offHint = offsetKg > 0 ? ` (−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt)` : '';
+    showToast(`✓ ${entry.label} · ${weightKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${offHint} · ${co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`);
   }
 
   if (typeof flSession === 'function' && flSession()) {
@@ -563,6 +749,11 @@ function wlReverseLog(logId) {
 
   log.isReversed = true;
   log.reversedAt = new Date().toISOString();
+  if (log.kind === 'bag') {
+    (state.wasteLogs || []).forEach(l => {
+      if (l && l.settledByBagId === log.id) l.settledByBagId = '';
+    });
+  }
   saveState();
   render();
   if (typeof showToast === 'function') showToast(`↺ Storniert: ${log.label}`);
@@ -582,10 +773,21 @@ function wlMonthStats(monthKey) {
   const logs = (state.wasteLogs || []).filter(l => l && !l.isReversed && String(l.date || '').slice(0, 7) === mk);
   const bags = logs.filter(l => l.kind === 'bag');
   const spoilage = logs.filter(l => l.kind === 'spoilage_551');
+  const recipeLogs = logs.filter(l => l.kind === 'recipe_waste');
+  const byRecipe = {};
+  recipeLogs.forEach(l => {
+    const key = l.recipeName || l.label || 'Rezept';
+    if (!byRecipe[key]) byRecipe[key] = { name: key, weightKg: 0, co2Kg: 0 };
+    byRecipe[key].weightKg += Number(l.weightKg) || 0;
+    byRecipe[key].co2Kg += Number(l.co2Kg) || 0;
+  });
   return {
     count: logs.length,
     bagCount: bags.length,
     spoilageCount: spoilage.length,
+    recipeWasteCount: recipeLogs.length,
+    recipeWasteWeightKg: invRound(recipeLogs.reduce((s, l) => s + (Number(l.weightKg) || 0), 0), 3),
+    recipeWasteByName: Object.values(byRecipe).sort((a, b) => b.weightKg - a.weightKg),
     weightKg: invRound(logs.reduce((s, l) => s + (Number(l.weightKg) || 0), 0), 2),
     co2Kg: invRound(logs.reduce((s, l) => s + (Number(l.co2Kg) || 0), 0), 2),
     avoidablePurchaseCo2Kg: invRound(spoilage.reduce((s, l) => s + (Number(l.purchaseCo2Kg) || 0), 0), 2),
@@ -612,7 +814,9 @@ function wlRenderQuickBar() {
     const def = WL_FRACTIONS[fid];
     const selId = cfg.selectedPreset[fid] || def.presets[0].id;
     const preset = def.presets.find(p => p.id === selId) || def.presets[0];
-    const wKg = wlPresetWeight(fid, preset.id);
+    const grossKg = wlPresetWeight(fid, preset.id);
+    const offsetKg = wlOpenRecipeWasteKg(fid);
+    const wKg = Math.max(0, invRound(grossKg - offsetKg, 3));
     const { val: fVal } = wlResolveFactor(fid, today);
     const co2 = invRound(wKg * fVal, 2);
 
@@ -623,7 +827,7 @@ function wlRenderQuickBar() {
             <span class="text-xs font-semibold text-white truncate">${def.icon} ${invEsc(def.label)}</span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
-          <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</span>
+          <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${offsetKg > 0 ? `Beutel ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : ''}</span>
         </div>
         <div class="flex items-center gap-1.5">
           <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
@@ -822,6 +1026,14 @@ function wlOpenHistoryModal() {
           <div>Warenwert: <b>${invEur(mStats.avoidableEur)}</b> · Einkauf: <b>${mStats.avoidablePurchaseCo2Kg.toFixed(2)} kg</b> + Entsorgung: <b>${mStats.avoidableDisposalCo2Kg.toFixed(2)} kg CO₂e</b></div>
         </div>` : ''}
 
+      ${mStats.recipeWasteCount > 0 ? `
+        <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-2.5 text-[11px] text-emerald-200 space-y-1">
+          <div class="font-semibold">Direkt zugeordneter Abfall (Monat · ${mStats.recipeWasteWeightKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg)</div>
+          <div class="flex flex-wrap gap-1.5 text-[10px]">
+            ${mStats.recipeWasteByName.slice(0, 6).map(r => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/60 border border-emerald-500/30">${invEsc(r.name)}: <b>${(r.weightKg * 1000).toLocaleString('de-DE', { maximumFractionDigits: 0 })} g</b></span>`).join('')}
+          </div>
+        </div>` : ''}
+
       <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">
         ${logs.length ? logs.map(l => {
           const def = WL_FRACTIONS[l.fraction] || WL_FRACTIONS.residual;
@@ -832,6 +1044,11 @@ function wlOpenHistoryModal() {
               : '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">⏳ Offen</span>');
           const b551 = l.kind === 'spoilage_551'
             ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">551 · 4900</span>'
+            : (l.kind === 'recipe_waste'
+              ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">Rezept</span>'
+              : '');
+          const offText = l.kind === 'bag' && Number(l.offsetKg) > 0
+            ? ` (${Number(l.grossWeightKg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} − ${Number(l.offsetKg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} direkt)`
             : '';
           return `
             <div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1 ${l.isReversed ? 'opacity-50' : ''}">
@@ -841,10 +1058,10 @@ function wlOpenHistoryModal() {
                   <span class="font-semibold text-white truncate">${invEsc(l.label)}</span>
                   ${b551}${syncBadge}
                 </div>
-                <span class="font-bold text-amber-300 shrink-0">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e</span>
+                <span class="font-bold text-amber-300 shrink-0">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg CO₂e</span>
               </div>
               <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                <span>${invEsc(l.date)} · ${Number(l.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg · Kto ${invEsc(l.accountId)} · KST ${invEsc(l.costCenter)}${l.purchaseCo2Kg > 0 ? ` · Einkauf ${Number(l.purchaseCo2Kg).toFixed(2)} kg` : ''}</span>
+                <span>${invEsc(l.date)} · ${Number(l.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg${offText} · Kto ${invEsc(l.accountId)} · KST ${invEsc(l.costCenter)}${l.purchaseCo2Kg > 0 ? ` · Einkauf ${Number(l.purchaseCo2Kg).toFixed(2)} kg` : ''}</span>
                 ${!l.isReversed ? `<button type="button" onclick="wlReverseLog('${invEsc(l.id)}')" class="text-rose-300 hover:text-rose-200 underline shrink-0">Storno</button>` : ''}
               </div>
             </div>`;

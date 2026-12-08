@@ -103,7 +103,7 @@ function invSetMaster(key, field, value) {
     if (value) it.trackDiscreteUnits = true; else delete it.trackDiscreteUnits;
   } else if (field === 'itemType') {
     if (value === 'CONSUMABLE') it.itemType = 'CONSUMABLE'; else delete it.itemType;
-  } else if (field === 'servingLabel' || field === 'unitLabel') {
+  } else if (field === 'servingLabel' || field === 'unitLabel' || field === 'packWasteFraction' || field === 'prepWasteFraction') {
     const t = String(value || '').trim().slice(0, 30);
     if (t) it[field] = t; else delete it[field];
   } else {
@@ -111,7 +111,7 @@ function invSetMaster(key, field, value) {
     if (n > 0) it[field] = n; else delete it[field];
   }
   const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
-  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight')) {
+  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight' || field === 'packWasteGrams' || field === 'packWasteFraction' || field === 'prepWastePct' || field === 'prepWasteFraction')) {
     if (it[field] !== undefined) mat[field] = it[field]; else delete mat[field];
     mat.updatedAt = new Date().toISOString();
   }
@@ -819,6 +819,17 @@ function invQuickFilterStock() {
   }, 30);
 }
 
+let invTabBackStack = [];
+
+function invCloseTabJump() {
+  const ret = invTabBackStack.pop() || null;
+  if (!ret) return;
+  if (typeof restoreAppViewSnapshot === 'function') restoreAppViewSnapshot(ret);
+  if (typeof persistActiveViewState === 'function') persistActiveViewState('replace');
+  render();
+  if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
+}
+
 function renderInventoryTab() {
   if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
   invEnsureState();
@@ -849,7 +860,10 @@ function renderInventoryTab() {
   return `
     <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
+        <div class="flex items-center gap-2 min-w-0">
+          ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
+          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
+        </div>
         <span class="text-xs text-zinc-400">gleitender Ø-Preis</span>
       </div>
       <div class="space-y-1.5">
@@ -904,8 +918,9 @@ let invItemBackStack = [];
 
 function invOpenItem(key, returnView = null) {
   if (!state.inventory || !state.inventory[key]) return;
-  if (returnView) invItemBackStack.push(returnView);
-  else if (typeof currentTab !== 'undefined' && currentTab !== 'inventory') invItemBackStack = [];
+  const snap = returnView || (typeof captureAppViewSnapshot === 'function' ? captureAppViewSnapshot() : null);
+  if (snap && (!invViewKey || invViewKey !== key)) invItemBackStack.push(snap);
+  if (typeof currentTab !== 'undefined') currentTab = 'inventory';
   invViewKey = key;
   invMovesShowAll = false;
   invNutrResults = [];
@@ -927,17 +942,19 @@ function invCloseItem(fromPop = false) {
   const ret = invItemBackStack.pop() || null;
   invViewKey = null;
   invItemHistPushed = false;
-  if (ret && ret.recipeId) {
-    if (typeof currentTab !== 'undefined') currentTab = ret.tab || 'food';
-    if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = ret.recipeId;
-    if (typeof recipeDetailReturnTab !== 'undefined') recipeDetailReturnTab = ret.recipeReturnTab || null;
-    if (typeof persistActiveViewState === 'function') persistActiveViewState('replace', { ffView: 'recipeDetail', recipeId: ret.recipeId });
-    render();
-    return;
+  if (ret && typeof restoreAppViewSnapshot === 'function') {
+    restoreAppViewSnapshot(ret);
   }
-  if (!fromPop && had) { try { window.history.back(); } catch (e) {} }
-  if (typeof persistActiveViewState === 'function') persistActiveViewState(had ? 'none' : 'replace');
+  if (typeof persistActiveViewState === 'function') persistActiveViewState(!fromPop && had ? 'none' : 'replace');
   render();
+  if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
+  if (!fromPop && had) {
+    try {
+      if (window.history && window.history.state && window.history.state.ffView === 'invItem') {
+        window.history.back();
+      }
+    } catch (e) {}
+  }
 }
 
 // Alle Bewegungen eines Artikels aus Bons, Journal, Verderb und Verbrauchsbuchungen (mit Vorzeichen)
@@ -1069,7 +1086,7 @@ function invRenderItemPage() {
     <div class="space-y-3.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück"
-          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">${invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].recipeId ? '← Rezept' : '← Lager'}</button>
+          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager')}</button>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950 shrink-0">✓ Sichern</button>
           ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">↳ Als Rezept</button>` : ''}
@@ -1157,6 +1174,37 @@ function invRenderItemPage() {
             ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
+        <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
+          <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-semibold">Abfall &amp; Verpackung (optional · wird vom Müllbeutel abgezogen)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Verpackung (g je ${(Number(it.defaultPackSize) || Number(it.unitSize)) > 0 ? `${Number(it.defaultPackSize) || Number(it.unitSize)} ${u}` : ((u === 'g' || u === 'ml') ? `100 ${u}` : `1 ${u}`)})
+              <input type="text" inputmode="decimal" value="${it.packWasteGrams || ''}" placeholder="z. B. 10" onchange="invSetMaster('${key}', 'packWasteGrams', this.value)"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
+            </label>
+            <label class="text-[10px] text-zinc-500">Verpackungs-Fraktion
+              <select onchange="invSetMaster('${key}', 'packWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500">
+                <option value="recycling" ${(it.packWasteFraction || 'recycling') === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
+                <option value="paper" ${it.packWasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
+                <option value="residual" ${it.packWasteFraction === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
+                <option value="worm" ${it.packWasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
+              </select>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Zubereitungsabfall (% vom Verbrauch)
+              <input type="text" inputmode="decimal" value="${it.prepWastePct || ''}" placeholder="z. B. 200 (Kaffeesatz)" onchange="invSetMaster('${key}', 'prepWastePct', this.value)"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
+            </label>
+            <label class="text-[10px] text-zinc-500">Abfall-Fraktion
+              <select onchange="invSetMaster('${key}', 'prepWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500">
+                <option value="residual" ${(it.prepWasteFraction || 'residual') === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
+                <option value="worm" ${it.prepWasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
+                <option value="recycling" ${it.prepWasteFraction === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
+                <option value="paper" ${it.prepWasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
+              </select>
+            </label>
+          </div>
+        </div>
         <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
 
       ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}

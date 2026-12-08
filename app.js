@@ -2732,6 +2732,89 @@ function selectDateFromCalorieChart(dateStr) {
 
 const VIEW_STATE_KEY = 'fuel_and_flow_view_state';
 
+function getAppViewBackLabel(snap = null) {
+  const s = snap || {
+    tab: typeof currentTab !== 'undefined' ? currentTab : 'dashboard',
+    dashboardSection: typeof dashboardSection !== 'undefined' ? dashboardSection : 'overview',
+    foodSegment: typeof foodSegment !== 'undefined' ? foodSegment : 'log',
+    viewingRecipeId: typeof viewingRecipeId !== 'undefined' ? viewingRecipeId : null,
+    viewingExerciseName: typeof viewingExerciseName !== 'undefined' ? viewingExerciseName : null,
+    sportMobilityTab: typeof sportMobilityTab !== 'undefined' ? sportMobilityTab : 'dashboard',
+    invTab: typeof invTab !== 'undefined' ? invTab : 'stock',
+    invViewKey: typeof invViewKey !== 'undefined' ? invViewKey : null
+  };
+  if (s.viewingRecipeId) return 'Rezept';
+  if (s.invViewKey) return 'Artikel';
+  if (s.viewingExerciseName) return 'Übung';
+  if (s.tab === 'dashboard') {
+    if (s.dashboardSection === 'bilanz') return 'Tagesbilanz';
+    if (s.dashboardSection === 'koerper') return 'Körperdaten';
+    if (s.dashboardSection === 'mobilitaet') return 'Mobilität';
+    return 'Heute';
+  }
+  if (s.tab === 'food') {
+    if (s.foodSegment === 'recipes') return 'Meine Rezepte';
+    if (s.foodSegment === 'stock') return 'Vorrat';
+    return 'Protokoll';
+  }
+  if (s.tab === 'inventory') {
+    if (s.invTab === 'materials') return 'Stamm';
+    if (s.invTab === 'docs') return 'Belege';
+    if (s.invTab === 'archive') return 'Einkäufe';
+    if (s.invTab === 'waste') return 'Verderb';
+    if (s.invTab === 'stats') return 'Reporting';
+    return 'Lager';
+  }
+  if (s.tab === 'sport') {
+    return s.sportMobilityTab === 'places' ? 'Orte' : 'Sport-Übersicht';
+  }
+  if (s.tab === 'habits') return 'Habits';
+  if (s.tab === 'more') return 'Mehr';
+  return 'Zurück';
+}
+
+function captureAppViewSnapshot() {
+  const snap = {
+    tab: typeof currentTab !== 'undefined' ? currentTab : 'dashboard',
+    dashboardSection: typeof dashboardSection !== 'undefined' ? dashboardSection : 'overview',
+    foodSegment: typeof foodSegment !== 'undefined' ? foodSegment : 'log',
+    viewingRecipeId: typeof viewingRecipeId !== 'undefined' ? viewingRecipeId : null,
+    recipeDetailScale: typeof recipeDetailScale !== 'undefined' ? recipeDetailScale : 1,
+    viewingExerciseName: typeof viewingExerciseName !== 'undefined' ? viewingExerciseName : null,
+    sportMobilityTab: typeof sportMobilityTab !== 'undefined' ? sportMobilityTab : 'dashboard',
+    invTab: typeof invTab !== 'undefined' ? invTab : 'stock',
+    invRepView: typeof invRepView !== 'undefined' ? invRepView : 'use',
+    invViewKey: typeof invViewKey !== 'undefined' ? invViewKey : null,
+    scrollY: (typeof window !== 'undefined' && typeof window.scrollY === 'number') ? window.scrollY : 0
+  };
+  snap.label = getAppViewBackLabel(snap);
+  return snap;
+}
+
+function restoreAppViewSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return false;
+  if (typeof closeModal === 'function') closeModal();
+  currentTab = snap.tab || 'dashboard';
+  if (snap.dashboardSection && typeof dashboardSection !== 'undefined') dashboardSection = snap.dashboardSection;
+  if (snap.foodSegment && typeof foodSegment !== 'undefined') foodSegment = snap.foodSegment;
+  viewingRecipeId = snap.viewingRecipeId || null;
+  if (snap.recipeDetailScale !== undefined) recipeDetailScale = snap.recipeDetailScale;
+  editingRecipe = null;
+  if (typeof viewingExerciseName !== 'undefined') viewingExerciseName = snap.viewingExerciseName || null;
+  if (typeof sportMobilityTab !== 'undefined' && snap.sportMobilityTab) sportMobilityTab = snap.sportMobilityTab;
+  if (typeof invTab !== 'undefined' && snap.invTab) invTab = snap.invTab;
+  if (typeof invRepView !== 'undefined' && snap.invRepView) invRepView = snap.invRepView;
+  if (typeof invViewKey !== 'undefined') invViewKey = snap.invViewKey || null;
+  return true;
+}
+
+function restoreAppScrollY(snap) {
+  const y = snap && Number(snap.scrollY) > 0 ? Number(snap.scrollY) : 0;
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    requestAnimationFrame(() => window.scrollTo(0, y));
+  }
+}
+
 function getCurrentRouteHash() {
   if (viewingRecipeId) return `#food/recipe/${encodeURIComponent(viewingRecipeId)}`;
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
@@ -2879,6 +2962,10 @@ function switchTab(tab, pushHistory = true) {
       recipeDetailHistoryPushed = false;
     }
   }
+  if (typeof recipeDetailBackStack !== 'undefined') recipeDetailBackStack = [];
+  if (typeof invItemBackStack !== 'undefined') invItemBackStack = [];
+  if (typeof invTabBackStack !== 'undefined') invTabBackStack = [];
+  if (typeof exerciseDetailBackStack !== 'undefined') exerciseDetailBackStack = [];
   if (tab !== 'sport') {
     if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
       viewingExerciseName = null;
@@ -2899,6 +2986,10 @@ function switchTab(tab, pushHistory = true) {
 }
 
 function goBack() {
+  if (typeof invViewKey !== 'undefined' && invViewKey && typeof invCloseItem === 'function') {
+    invCloseItem();
+    return;
+  }
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
     closeExerciseDetail();
     return;
@@ -2914,6 +3005,10 @@ function goBack() {
   }
   if (viewingRecipeId) {
     closeRecipeDetail();
+    return;
+  }
+  if (typeof invTabBackStack !== 'undefined' && invTabBackStack.length && typeof invCloseTabJump === 'function') {
+    invCloseTabJump();
     return;
   }
   if (navHistory.length > 1) {
@@ -4963,6 +5058,9 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   };
   log.entries.push(logEntry);
   invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
+  if (typeof wlRecordRecipeWaste === 'function') {
+    wlRecordRecipeWaste({ recipe: rec, mult: multiplier, selectedOptions, dayEntryId: newEntryId, date: logDate });
+  }
   const bookedMatCost = Array.isArray(logEntry.inv)
     ? logEntry.inv.reduce((s, b) => s + (Number(b && b.v) || 0), 0)
     : 0;
@@ -5112,6 +5210,7 @@ function deleteDayEntry(entryId) {
   const log = ensureDayLog(state.selectedDate);
   const removedEntry = log.entries.find(e => e.id === entryId);
   if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
+  if (removedEntry && typeof wlRevertDayEntry === 'function') wlRevertDayEntry(removedEntry.id);
   if (removedEntry && Number(removedEntry.hydrationMl) > 0 && typeof log.waterMl === 'number') {
     log.waterMl = Math.max(0, Math.round(log.waterMl - Number(removedEntry.hydrationMl)));
   }
@@ -9136,19 +9235,28 @@ function getRecipePhotos(rec) {
   return rec.photos.filter(p => p && typeof p.dataUrl === 'string' && p.dataUrl.startsWith('data:image/'));
 }
 
-let recipeDetailReturnTab = null;
+let recipeDetailBackStack = [];
 
 function openRecipeDetail(recipeId, returnTab = null) {
   const found = (state.recipes || []).find(r => r.id === recipeId);
   if (!found) return;
+  if (typeof closeModal === 'function') closeModal();
   const shopOverlay = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
   if (shopOverlay) {
     shoppingQtyDraft = null;
     shoppingListHistoryPushed = false;
     shopOverlay.remove();
   }
-  if (viewingRecipeId !== found.id) { recipeDetailScale = 1; recipeCostSplitScale = null; }
-  recipeDetailReturnTab = returnTab || null;
+  if (viewingRecipeId !== found.id) {
+    const snap = captureAppViewSnapshot();
+    if (returnTab && !snap.viewingRecipeId && !snap.invViewKey && !snap.viewingExerciseName && snap.tab !== returnTab) {
+      snap.tab = returnTab;
+      snap.label = getAppViewBackLabel(snap);
+    }
+    recipeDetailBackStack.push(snap);
+    recipeDetailScale = 1;
+    recipeCostSplitScale = null;
+  }
   editingRecipe = null;
   viewingRecipeId = found.id;
   currentTab = 'food';
@@ -9167,14 +9275,15 @@ function openRecipeDetail(recipeId, returnTab = null) {
 
 function closeRecipeDetail(fromPopState = false) {
   const hadHistoryEntry = recipeDetailHistoryPushed;
+  const ret = recipeDetailBackStack.pop() || null;
   viewingRecipeId = null;
   recipeDetailHistoryPushed = false;
-  if (recipeDetailReturnTab) {
-    currentTab = recipeDetailReturnTab;
-    recipeDetailReturnTab = null;
+  if (ret) {
+    restoreAppViewSnapshot(ret);
   }
-  persistActiveViewState('replace');
+  persistActiveViewState(!fromPopState && hadHistoryEntry ? 'none' : 'replace');
   render();
+  restoreAppScrollY(ret);
   if (!fromPopState && hadHistoryEntry && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
     try {
       if (window.history.state && window.history.state.ffView === 'recipeDetail') {
@@ -9195,11 +9304,15 @@ function handleAppPopState(event) {
     closeModal();
   }
   if (typeof invViewKey !== 'undefined' && invViewKey && typeof invCloseItem === 'function') {
-    invCloseItem(true);
+    if (!event?.state || event.state.ffView !== 'invItem') {
+      invCloseItem(true);
+    }
     return;
   }
   if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
-    closeExerciseDetail(true);
+    if (!event?.state || event.state.ffView !== 'exerciseDetail') {
+      closeExerciseDetail(true);
+    }
     return;
   }
   if (typeof sportMobilityTab !== 'undefined' && sportMobilityTab === 'places' && ((typeof sportMobilityBackState !== 'undefined' && sportMobilityBackState) || (typeof sportPlacesHistoryPushed !== 'undefined' && sportPlacesHistoryPushed)) && typeof closeSportPlacesToDashboard === 'function') {
@@ -9215,7 +9328,9 @@ function handleAppPopState(event) {
     return;
   }
   if (viewingRecipeId) {
-    closeRecipeDetail(true);
+    if (!event?.state || event.state.ffView !== 'recipeDetail') {
+      closeRecipeDetail(true);
+    }
   }
 }
 
@@ -9595,7 +9710,7 @@ function renderRecipeDetailPage(rec) {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="closeRecipeDetail()"
           class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-          <span>←</span><span>Meine Rezepte</span>
+          <span>←</span><span>${escapeHtmlAttr((recipeDetailBackStack.length && recipeDetailBackStack[recipeDetailBackStack.length - 1].label) || 'Meine Rezepte')}</span>
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
@@ -9741,10 +9856,13 @@ function renderRecipeDetailPage(rec) {
           const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, scale, selectedOptions) : null;
           const ovScaled = calculateRecipeOverhead(rec, scale);
           const totalCo2Kg = (co2 ? co2.totalKg : 0) + (ovScaled.totalCo2g / 1000);
-          if (!(kwh > 0) && !(totalCo2Kg > 0)) return '';
+          const rw = typeof wlCalcRecipeWaste === 'function' ? wlCalcRecipeWaste(rec, scale, selectedOptions) : null;
+          const wasteG = rw ? rw.totalGrams : 0;
+          if (!(kwh > 0) && !(totalCo2Kg > 0) && !(wasteG > 0)) return '';
           const parts = [];
           if (kwh > 0) parts.push(`⚡ ${(kwh * scale).toFixed(2)} kWh`);
           if (totalCo2Kg > 0) parts.push(`🌍 ${totalCo2Kg.toFixed(3)} kg CO₂e`);
+          if (wasteG > 0) parts.push(`🗑️ ${wasteG.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)`);
           return `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${parts.join(' · ')}</div>`;
         })()}
 
@@ -9953,9 +10071,8 @@ function recipeIngredientInvKey(name) {
 
 function openRecipeIngredientItem(key) {
   if (!key || !state.inventory || !state.inventory[key] || typeof invOpenItem !== 'function') return;
-  const ret = viewingRecipeId ? { tab: currentTab || 'food', recipeId: viewingRecipeId, recipeReturnTab: recipeDetailReturnTab || null } : null;
+  const ret = typeof captureAppViewSnapshot === 'function' ? captureAppViewSnapshot() : null;
   if (typeof closeModal === 'function') closeModal();
-  if (currentTab !== 'inventory') switchTab('inventory');
   invOpenItem(key, ret);
 }
 
@@ -11029,6 +11146,36 @@ function renderRecipesTab() {
                 class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-xs font-semibold text-zinc-300 hover:text-amber-300 transition">
                 + Leistungsart hinzufügen
               </button>
+            </div>`;
+        })()}
+
+        ${(() => {
+          const rw = typeof wlCalcRecipeWaste === 'function' ? wlCalcRecipeWaste(editingRecipe, 1) : null;
+          return `
+            <div class="pt-2 border-t border-border space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <div class="text-xs font-semibold text-zinc-300">Direkter Abfall (z. B. Kaffeesatz)</div>
+                  <div class="text-[10px] text-zinc-500">Optional · wird beim Loggen direkt zugeordnet &amp; vom Müllbeutel abgezogen</div>
+                </div>
+                ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0">🗑️ ${rw.totalGrams.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g</span>` : ''}
+              </div>
+              <div class="grid grid-cols-2 gap-1.5">
+                <label class="text-[10px] text-zinc-500">Zubereitungsabfall (g / Portion)
+                  <input type="number" step="1" min="0" inputmode="decimal" value="${Number(editingRecipe.wasteGrams) > 0 ? editingRecipe.wasteGrams : ''}" placeholder="z. B. 20"
+                    onchange="editingRecipe.wasteGrams = Math.max(0, Number(this.value) || 0); if (!(editingRecipe.wasteGrams > 0)) delete editingRecipe.wasteGrams; render();"
+                    class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+                </label>
+                <label class="text-[10px] text-zinc-500">Fraktion
+                  <select onchange="editingRecipe.wasteFraction = this.value; render();"
+                    class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500">
+                    <option value="residual" ${(editingRecipe.wasteFraction || 'residual') === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
+                    <option value="worm" ${editingRecipe.wasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
+                    <option value="recycling" ${editingRecipe.wasteFraction === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
+                    <option value="paper" ${editingRecipe.wasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
+                  </select>
+                </label>
+              </div>
             </div>`;
         })()}
 
@@ -15688,6 +15835,10 @@ function saveEditedRecipe(asCopy) {
     else delete cleanRec.activities;
   }
   cleanRec.name = String(cleanRec.name || '').trim() || suggestRecipeNames(cleanRec.items)[0] || 'Rezept';
+  if (!(Number(cleanRec.wasteGrams) > 0)) {
+    delete cleanRec.wasteGrams;
+    delete cleanRec.wasteFraction;
+  }
   if (asCopy) {
     cleanRec.id = 'rec_' + Date.now();
     cleanRec.name = cleanRec.name + (appLang === 'es' ? ' (Copia)' : ' (Kopie)');
