@@ -1839,40 +1839,71 @@ function co2OpenCorrectionModal() {
       ${dry.changes.length ? `
         <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
           <div class="text-xs text-zinc-300">Gesamt-Delta (${dry.changes.length} Einträge): <b class="text-amber-300">${dry.totalDeltaKg >= 0 ? '+' : ''}${dry.totalDeltaKg.toFixed(3)} kg CO₂e</b></div>
-          ${full ? `<div id="co2-corr-filters" class="flex items-center gap-1 flex-wrap">
-            <button type="button" data-corr-filter="ALL" onclick="co2FilterCorrectionRows('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-500/20 border-amber-500/40 text-amber-300">Alle</button>
-            <button type="button" data-corr-filter="Mahlzeit" onclick="co2FilterCorrectionRows('Mahlzeit')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Mahlzeit</button>
-            <button type="button" data-corr-filter="Haushalt" onclick="co2FilterCorrectionRows('Haushalt')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Haushalt</button>
-            <button type="button" data-corr-filter="Kassenbon" onclick="co2FilterCorrectionRows('Kassenbon')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Kassenbon</button>
-          </div>` : ''}
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button type="button" onclick="co2SelectAllCorrectionRows(true)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">Alle</button>
+            <button type="button" onclick="co2SelectAllCorrectionRows(false)" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-[11px] text-zinc-300">Keine</button>
+            ${full ? `<div id="co2-corr-filters" class="flex items-center gap-1 flex-wrap">
+              <button type="button" data-corr-filter="ALL" onclick="co2FilterCorrectionRows('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-500/20 border-amber-500/40 text-amber-300">Alle</button>
+              <button type="button" data-corr-filter="Mahlzeit" onclick="co2FilterCorrectionRows('Mahlzeit')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Mahlzeit</button>
+              <button type="button" data-corr-filter="Haushalt" onclick="co2FilterCorrectionRows('Haushalt')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Haushalt</button>
+              <button type="button" data-corr-filter="Kassenbon" onclick="co2FilterCorrectionRows('Kassenbon')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Kassenbon</button>
+            </div>` : ''}
+          </div>
         </div>
         <div id="co2-corr-list" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
-          ${dry.changes.map(c => `
-            <div data-corr-kind="${invEsc(c.kind)}" class="rounded-xl bg-zinc-900/80 border border-border px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
-              <div class="min-w-0">
-                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] mr-1">${invEsc(c.kind)}</span>
-                <span class="text-white font-medium truncate">${invEsc(c.label)}</span>
-                <span class="text-zinc-500 ml-1">${invEsc(c.date)}</span>
+          ${dry.changes.map((c, idx) => `
+            <label data-corr-kind="${invEsc(c.kind)}" class="rounded-xl bg-zinc-900/80 border border-border px-2.5 py-2 text-[11px] flex items-center justify-between gap-2 cursor-pointer hover:bg-zinc-800/70">
+              <div class="flex items-center gap-2 min-w-0">
+                <input type="checkbox" checked data-corr-idx="${idx}" onchange="co2UpdateCorrectionSelectionCount()" class="accent-amber-500 shrink-0" />
+                <div class="min-w-0">
+                  <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] mr-1">${invEsc(c.kind)}</span>
+                  <span class="text-white font-medium truncate">${invEsc(c.label)}</span>
+                  <span class="text-zinc-500 ml-1">${invEsc(c.date)}</span>
+                </div>
               </div>
               <div class="shrink-0 text-right">
                 <span class="text-zinc-400">${c.oldKg.toFixed(2)}</span> → <b class="text-amber-300">${c.newKg.toFixed(2)} kg</b>
               </div>
-            </div>`).join('')}
+            </label>`).join('')}
         </div>
-        <button type="button" onclick="co2ApplyCorrectionRun()"
-          class="w-full shrink-0 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-          ✓ ${dry.changes.length} Änderung(en) anwenden (localStorage${typeof flSession === 'function' && flSession() ? ' + Supabase' : ''})
+        <button id="co2-corr-apply-btn" type="button" onclick="co2ApplyCorrectionRun()"
+          class="w-full shrink-0 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 font-semibold text-xs transition">
+          ✓ ${dry.changes.length} Änderung(en) anwenden${typeof flSession === 'function' && flSession() ? ' (inkl. CO₂-Konto)' : ''}
         </button>
       ` : '<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-300 text-center">✓ Alle CO₂e-Daten sind bereits aktuell.</div>'}
     </div>`;
   document.body.appendChild(overlay);
+  co2State.lastCorrectionDry = dry;
+}
+
+function co2UpdateCorrectionSelectionCount() {
+  const checked = document.querySelectorAll('#co2-corr-list input[data-corr-idx]:checked').length;
+  const btn = document.getElementById('co2-corr-apply-btn');
+  if (!btn) return;
+  btn.disabled = checked === 0;
+  const suffix = typeof flSession === 'function' && flSession() ? ' (inkl. CO₂-Konto)' : '';
+  btn.textContent = checked > 0 ? `✓ ${checked} ausgewählte Änderung(en) anwenden${suffix}` : 'Keine Änderungen ausgewählt';
+}
+
+function co2SelectAllCorrectionRows(checked) {
+  document.querySelectorAll('#co2-corr-list [data-corr-kind]').forEach(row => {
+    if (row.style.display === 'none') return;
+    const cb = row.querySelector('input[data-corr-idx]');
+    if (cb) cb.checked = !!checked;
+  });
+  co2UpdateCorrectionSelectionCount();
 }
 
 async function co2ApplyCorrectionRun() {
-  const dry = co2CorrectionDryRun();
+  const dry = co2State.lastCorrectionDry || co2CorrectionDryRun();
   if (!dry.changes.length) { co2CloseCorrectionModal(); return; }
+  const boxes = [...document.querySelectorAll('#co2-corr-list input[data-corr-idx]:checked')];
+  const selected = boxes.length
+    ? boxes.map(cb => dry.changes[Number(cb.getAttribute('data-corr-idx'))]).filter(Boolean)
+    : [];
+  if (!selected.length) return;
   const purchasesToSync = [];
-  dry.changes.forEach(c => {
+  selected.forEach(c => {
     if (c.kind === 'Mahlzeit' && c._target && c._res) {
       c._target.co2Kg = c._res.totalKg;
       c._target.co2Breakdown = { food: c._res.foodKg, nonfood: c._res.nonfoodKg, energy: c._res.energyKg };
@@ -1889,7 +1920,8 @@ async function co2ApplyCorrectionRun() {
   if (typeof flSession === 'function' && flSession() && purchasesToSync.length) {
     try { await co2SyncPurchases(purchasesToSync, { silent: true }); } catch (e) {}
   }
+  co2State.lastCorrectionDry = null;
   co2CloseCorrectionModal();
   render();
-  if (typeof showToast === 'function') showToast(`✓ CO₂e-Korrekturlauf: ${dry.changes.length} Datensätze aktualisiert`);
+  if (typeof showToast === 'function') showToast(`✓ CO₂e-Korrekturlauf: ${selected.length} Datensätze aktualisiert`);
 }
