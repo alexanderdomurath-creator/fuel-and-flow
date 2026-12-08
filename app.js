@@ -11180,6 +11180,7 @@ function renderRecipesTab() {
           </div>
         `;
       }).join('')}
+      ${typeof rorRenderCard === 'function' ? rorRenderCard() : ''}
     </div>
   `;
 }

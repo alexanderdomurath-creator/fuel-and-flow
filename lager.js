@@ -1480,11 +1480,12 @@ function invRenderReport() {
         : '<p class="text-[11px] text-zinc-500">Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.</p>');
   const cardIdle = card('Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : 'nie verbraucht')).join('') : '<p class="text-[11px] text-zinc-500">Kein gebundenes Kapital ohne Verbrauch.</p>', 'seit 30 Tagen unbewegt');
 
+  const rorCard = typeof rorRenderCard === 'function' ? rorRenderCard() : '';
   let body;
   if (view === 'use') {
-    body = mr ? `${mr.period}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : '<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>';
+    body = mr ? `${mr.period}${rorCard}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : `${rorCard}<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>`;
   } else if (view === 'recipes') {
-    body = mr ? mr.recipes : '';
+    body = `${rorCard}${mr ? mr.recipes : ''}`;
   } else if (view === 'stock') {
     body = `${mr ? mr.stock : ''}${cardCritical}${cardIdle}${cardLevel}${unvaluedNote}`;
   } else {
