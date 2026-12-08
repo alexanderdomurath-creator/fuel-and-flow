@@ -28,11 +28,20 @@ assert.strictEqual(resBag.costCenter, '1000');
 assert.ok(Math.abs(resBag.weightKg - 3.5) < 1e-6);
 assert.ok(Math.abs(resBag.co2Kg - 1.225) < 1e-6);
 
-// 2. Biomüll 10L (3,5 kg * 0,15 = 0,525 kg CO2e) & Gelber Sack 60L (1,8 kg * 0,03 = 0,054 kg CO2e)
-ctx.wlTriggerBag('organic', '10l');
+// 2. Wurmkiste 2,5L-Eimer (1,0 kg * 0,03 = 0,03 kg CO2e) & Gelber Sack 60L (1,8 kg * 0,03 = 0,054 kg CO2e)
+ctx.wlTriggerBag('worm', 'small');
 ctx.wlTriggerBag('recycling', 'yellow60');
-assert.ok(Math.abs(ctx.state.wasteLogs[1].co2Kg - 0.525) < 1e-6);
+assert.ok(Math.abs(ctx.state.wasteLogs[1].co2Kg - 0.03) < 1e-6);
 assert.ok(Math.abs(ctx.state.wasteLogs[0].co2Kg - 0.054) < 1e-6);
+
+// 2b. Klassifizierung Wurmkiste vs. Restmüll (keine Zitrusfrüchte, kein Brot, keine tierischen Produkte)
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Karotten', category: 'Gemüse' }), 'worm');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Äpfel Braeburn', category: 'Obst' }), 'worm');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Zitronen Bio', category: 'Obst' }), 'residual');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Vollkornbrot', category: 'Backwaren' }), 'residual');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Rinderhack', category: 'Fleisch & Fisch' }), 'residual');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Joghurt Natur', category: 'Milchprodukte' }), 'residual');
+assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Spülmittel', nonFood: true }), 'residual');
 
 // 3. Sperrmüll mit Innenauftrag
 ctx.wlSetBulkyCostObj('ia-umzug');
@@ -41,6 +50,7 @@ assert.strictEqual(ctx.state.wasteLogs[0].costObjectId, 'ia-umzug');
 assert.ok(Math.abs(ctx.state.wasteLogs[0].co2Kg - 7.5) < 1e-6);
 
 // 4. Bewegungsart 551 (Verderb): Doppelte Transparenz (Einkauf + Entsorgung) & Konto 4900
+// Rinderhack -> automatisch Restmüll (0,35 kg CO2e/kg)
 const wasteEntry = { id: 'w-1', date: '2026-12-06' };
 const w551 = ctx.wlRecordSpoilage551({
   item: { foodId: 'beef', name: 'Rinderhack', category: 'Fleisch & Fisch', unit: 'g', nonFood: false },
@@ -52,16 +62,27 @@ const w551 = ctx.wlRecordSpoilage551({
 });
 assert.ok(w551);
 assert.strictEqual(w551.kind, 'spoilage_551');
+assert.strictEqual(w551.fraction, 'residual');
 assert.strictEqual(w551.movementCode, '551');
 assert.strictEqual(w551.accountId, '4900');
 assert.strictEqual(w551.costCenter, '1100');
 assert.strictEqual(w551.finStatus, 'pending');
 assert.ok(Math.abs(w551.weightKg - 0.5) < 1e-6);
-assert.ok(Math.abs(w551.co2Kg - 0.075) < 1e-6); // 0.5 kg * 0.15
+assert.ok(Math.abs(w551.co2Kg - 0.175) < 1e-6); // 0.5 kg * 0.35 (Restmüll)
 assert.ok(Math.abs(w551.purchaseCo2Kg - 6.65) < 1e-4); // 0.5 kg * 13.3
 assert.strictEqual(wasteEntry.movementCode, '551');
-assert.ok(Math.abs(wasteEntry.co2DisposalKg - 0.075) < 1e-6);
+assert.ok(Math.abs(wasteEntry.co2DisposalKg - 0.175) < 1e-6);
 assert.ok(Math.abs(wasteEntry.co2PurchaseKg - 6.65) < 1e-4);
+
+// 4b. Gemüsereste -> automatisch Wurmkiste (0,03 kg CO2e/kg)
+const wWorm = ctx.wlRecordSpoilage551({
+  item: { foodId: 'carrot', name: 'Karotten', category: 'Gemüse', unit: 'g', nonFood: false },
+  grams: 1000,
+  value: 1.5,
+  reason: 'Verdorben'
+});
+assert.strictEqual(wWorm.fraction, 'worm');
+assert.ok(Math.abs(wWorm.co2Kg - 0.03) < 1e-6);
 
 // 5. Schwund: nur 4900 finanziell, 0 Entsorgungs-CO2e
 const wShrink = ctx.wlRecordSpoilage551({

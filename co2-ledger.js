@@ -1266,7 +1266,7 @@ function co2RenderJournal(keepSearchFocus = false) {
     const q = String(co2State.journalQ || '').trim().toLowerCase();
     const months = [...new Set((co2State.remoteRows || []).map(r => String(r.booking_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
     const isWasteRow = r => r && (r.category === 'waste_scope_3_5' || /^waste_/.test(String(r.activity_type || '')));
-    const is4900Row = r => isWasteRow(r) && (/4900|Verderb/i.test(String(r.notes || '')) || r.fraction === 'organic');
+    const is4900Row = r => isWasteRow(r) && (/4900|Verderb/i.test(String(r.notes || '')) || r.fraction === 'worm' || r.fraction === 'organic');
     const rChips = [['all', 'Alle'], ['waste', 'Entsorgung (3.5)'], ['waste_4900', 'Vermeidbar (4900)']];
     const rChipCls = id => (co2State.remoteFilter || 'all') === id
       ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold'

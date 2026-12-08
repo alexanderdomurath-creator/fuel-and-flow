@@ -7,13 +7,13 @@
 // Funktionen:
 //  - Müllbeutel-Quick-Log (Volumen-zu-Gewicht-Heuristik, 1-Tap-Log):
 //    * residual  (Restmüll):   0,35 kg CO2e/kg -> Kto 4350, KST 1000
-//    * organic   (Biomüll):    0,15 kg CO2e/kg -> Kto 4900, KST 1100
+//    * worm      (Wurmkiste):  0,03 kg CO2e/kg -> Kto 4900/4350, KST 1100
 //    * recycling (Wertstoff):  0,03 kg CO2e/kg -> Kto 4350, KST 1000
 //    * bulky     (Sperrmüll):  0,50 kg CO2e/kg -> Kto 4350, KST 1000 (+ IA_*)
 //  - Bewegungsart 551 (Entsorgung / Verderb):
 //    * Automatischer Trigger bei Verderb-Ausbuchung in Amber:
 //      1. Finanzbuchung in Stash auf Konto 4900 (Inventurdifferenzen & Verderb)
-//      2. CO2e-Entsorgungsbeleg (category: 'waste_scope_3_5', fraction)
+//      2. CO2e-Entsorgungsbeleg (category: 'waste_scope_3_5', fraction: 'worm' | 'residual')
 //      3. Doppelte Transparenz: Einkaufs-CO2e + Entsorgungs-CO2e
 // =====================================================================
 
@@ -33,19 +33,19 @@ const WL_FRACTIONS = {
       { id: '120l', label: '120L-Tonne',  short: '120L', weightKg: 12.0, liters: 120 }
     ]
   },
-  organic: {
-    id: 'organic',
-    label: 'Biomüll',
-    short: 'Biomüll',
-    icon: '🍂',
-    activityType: 'waste_organic',
-    defaultFactor: 0.15, // kg CO2e/kg (Kompostierung/Vergärung, 0,10–0,20)
+  worm: {
+    id: 'worm',
+    label: 'Wurmkiste',
+    short: 'Wurmkiste',
+    icon: '🪱',
+    activityType: 'waste_worm',
+    defaultFactor: 0.03, // kg CO2e/kg (aerobe Wurmkompostierung ohne Abtransport)
     accountId: '4900',
     costCenter: '1100',
     presets: [
-      { id: '5l',  label: '5L-Gefäß',   short: '5L',  weightKg: 1.75, liters: 5 },
-      { id: '10l', label: '10L-Beutel', short: '10L', weightKg: 3.5,  liters: 10 },
-      { id: '20l', label: '20L-Beutel', short: '20L', weightKg: 7.0,  liters: 20 }
+      { id: 'bowl',   label: 'Küchenschale', short: '0,4 kg', weightKg: 0.4, liters: 1 },
+      { id: 'small',  label: '2,5L-Eimer',   short: '1,0 kg', weightKg: 1.0, liters: 2.5 },
+      { id: 'bucket', label: '5L-Eimer',     short: '2,0 kg', weightKg: 2.0, liters: 5 }
     ]
   },
   recycling: {
@@ -94,7 +94,7 @@ CREATE INDEX IF NOT EXISTS idx_carbon_ledger_category_fraction
 -- Optionale Emissionsfaktoren für Abfall-Fraktionen (kg CO2e / kg)
 -- INSERT INTO public.emission_factors (activity_type, sector, unit, factor_kg_co2e, valid_from, is_active) VALUES
 --   ('waste_residual',  'HOUSEHOLD', 'kg', 0.35, '2026-01-01', true),
---   ('waste_organic',   'HOUSEHOLD', 'kg', 0.15, '2026-01-01', true),
+--   ('waste_worm',      'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
 --   ('waste_recycling', 'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
 --   ('waste_bulky',     'HOUSEHOLD', 'kg', 0.50, '2026-01-01', true);`;
 
@@ -282,12 +282,28 @@ function wlItemWeightKg(item, grams) {
   return invRound(g / 1000, 3);
 }
 
-function wlRecordSpoilage551({ item, grams, value = 0, reason = 'Verdorben', wasteEntry = null, matDoc = null }) {
+function wlClassifySpoilageFraction(item) {
+  if (!item || item.nonFood) return 'residual';
+  const cat = String(item.category || '').toLowerCase();
+  const name = String(item.name || '').toLowerCase();
+  const hay = `${cat} ${name}`;
+  // Nicht in die Wurmkiste: Zitrusfrüchte, Brot/Backwaren, Fleisch/Fisch/tierische Produkte
+  if (/zitron|limett|orang|mandarin|clementin|grapefruit|pomelo|pampelmus/.test(hay)) return 'residual';
+  if (/brot|brötchen|broetchen|toast|baguette|croissant|gebäck|gebaeck|kuchen|torte|semmel|knäckebrot|knaeckebrot|zwieback|brezel|laugen|backware/.test(hay)) return 'residual';
+  if (/fleisch|rind|schwein|huhn|hähnchen|haehnchen|pute|geflügel|gefluegel|lamm|kalb|wurst|schinken|salami|speck|bacon|hack|fisch|lachs|thunfisch|forelle|garnele|shrimp|meeresfrüchte|meeresfruechte|milch|käse|kaese|joghurt|quark|butter|sahne|schmand|frischkäse|frischkaese|mozzarella|parmesan|feta|eier|eigelb|eiklar|honig|tierisch/.test(hay) || /\bei\b/.test(name)) {
+    return 'residual';
+  }
+  return 'worm';
+}
+
+function wlRecordSpoilage551({ item, grams, value = 0, reason = 'Verdorben', fraction: explicitFraction = '', wasteEntry = null, matDoc = null }) {
   if (!item || !(Number(grams) > 0)) return null;
   wlEnsureState();
   const today = (wasteEntry && wasteEntry.date) || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
   const isShrink = reason === 'Schwund';
-  const fraction = item.nonFood ? 'residual' : 'organic';
+  const fraction = (explicitFraction === 'worm' || explicitFraction === 'residual')
+    ? explicitFraction
+    : wlClassifySpoilageFraction(item);
   const weightKg = isShrink ? 0 : wlItemWeightKg(item, grams);
   const { val: factorVal } = wlResolveFactor(fraction, today);
   const co2Kg = isShrink ? 0 : invRound(weightKg * factorVal, 3);

@@ -3418,6 +3418,15 @@ function invOpenWasteModal(key) {
           </select>
         </label>
       </div>
+      ${(() => {
+        const defFrac = typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual';
+        return `<label class="block text-[10px] text-zinc-500">Entsorgungsweg (Scope 3.5)
+          <select id="invWasteFraction" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
+            <option value="worm" ${defFrac === 'worm' ? 'selected' : ''}>🪱 Wurmkiste (0,03 kg CO₂e/kg)</option>
+            <option value="residual" ${defFrac === 'residual' ? 'selected' : ''}>🗑️ Restmüll (0,35 kg CO₂e/kg)</option>
+          </select>
+        </label>`;
+      })()}
       <button type="button" onclick="invWasteAll('${invEsc(key)}')" class="text-[11px] text-sky-300 underline">Gesamten Bestand vernichten</button>
       <div id="invWastePreview" class="text-[11px] text-zinc-400"></div>
       <button type="button" onclick="invWasteSave('${invEsc(key)}')"
@@ -3457,6 +3466,7 @@ function invWasteSave(key) {
   if (g <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
   const value = invWasteValue(it, g);
   const reason = document.getElementById('invWasteReason')?.value || 'Verdorben';
+  const fraction = document.getElementById('invWasteFraction')?.value || '';
   const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
@@ -3473,7 +3483,7 @@ function invWasteSave(key) {
     grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
   };
   if (typeof wlRecordSpoilage551 === 'function') {
-    wlRecordSpoilage551({ item: it, grams: g, value, reason, wasteEntry, matDoc: res.doc });
+    wlRecordSpoilage551({ item: it, grams: g, value, reason, fraction, wasteEntry, matDoc: res.doc });
   }
   state.invWaste.push(wasteEntry);
   saveState();
@@ -3591,10 +3601,18 @@ function invOpenStockOutForm(prefill) {
           </button>`).join('')}
         </div>
       </div>
-      <div id="invSoWasteReasonBox" class="${invSoType === 'waste' ? '' : 'hidden'}">
+      <div id="invSoWasteReasonBox" class="grid grid-cols-2 gap-1.5 ${invSoType === 'waste' ? '' : 'hidden'}">
         <label class="text-[10px] text-zinc-500">Grund (Verderb)
           <select id="invSoReason" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
             ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Sonstiges'].map(r => `<option>${r}</option>`).join('')}
+          </select>
+        </label>
+        <label class="text-[10px] text-zinc-500">Entsorgungsweg
+          <select id="invSoWasteFraction" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500">
+            ${(() => {
+              const df = it && typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual';
+              return `<option value="worm" ${df === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option><option value="residual" ${df === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>`;
+            })()}
           </select>
         </label>
       </div>
@@ -3686,6 +3704,8 @@ function invSoPick(key) {
   if (inp) inp.value = it.name;
   const sel = document.getElementById('invSoUnit');
   if (sel) sel.innerHTML = invSoUnitOptions(it, it.unit === 'ml' ? 'ml' : 'g');
+  const fSel = document.getElementById('invSoWasteFraction');
+  if (fSel && typeof wlClassifySpoilageFraction === 'function') fSel.value = wlClassifySpoilageFraction(it);
   invSoRenderResults();
   invSoRenderInfo();
   invSoPreview();
@@ -3777,8 +3797,9 @@ function invSoSave() {
       date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
       grams: invRound(g, 1), value, reason, ...(note ? { note } : {}), createdAt: new Date().toISOString()
     };
+    const fraction = isShrink ? '' : (document.getElementById('invSoWasteFraction')?.value || '');
     if (typeof wlRecordSpoilage551 === 'function') {
-      wlRecordSpoilage551({ item: it, grams: g, value, reason, wasteEntry, matDoc: res.doc });
+      wlRecordSpoilage551({ item: it, grams: g, value, reason, fraction, wasteEntry, matDoc: res.doc });
     }
     state.invWaste.push(wasteEntry);
   }
