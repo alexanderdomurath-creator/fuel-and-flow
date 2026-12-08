@@ -987,8 +987,14 @@ function invBookConsumption(entry, items, force = false, mode = null) {
       const sub = matFindSubstituteInvItem(src.materialId);
       if (sub) it = sub;
     }
-    if (!it) { unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return; }
-    if (!(Number(it.currentGrams) > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; } // ohne Bestand: nichts abzubuchen
+    if (!it) {
+      if (src.posType === 'N') return; // Nonfood ohne Lagerbestand wird nicht als unbewerteter Food-Direktverzehr gebucht
+      unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return;
+    }
+    if (!(Number(it.currentGrams) > 0)) {
+      if (src.posType === 'N' || it.nonFood) return;
+      unbooked.push({ ...src, name: it.name, grams }); return;
+    } // ohne Bestand: nichts abzubuchen
     const srcUnit = src.unit || 'g';
     const itUnit = it.unit || 'g';
     const us = Number(it.unitSize) || Number(src.unitSize) || (src.materialId && typeof matById === 'function' && typeof matUnitSize === 'function' ? matUnitSize(matById(src.materialId), it) : 0);
@@ -1047,14 +1053,23 @@ function invItemsForRecipe(rec, mult, selectedOptions = null) {
     if (recItem) return [recItem]; // wird in invBookConsumption aufgelöst (Vorrat oder Stückliste)
   }
   const items = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec, selectedOptions) : ((rec && rec.items) || []);
-  return items.map(it => ({
-    name: it.name,
-    grams: (Number(it.grams) || 0) * m,
-    ...(it.unit ? { unit: invNormUnit(it.unit) } : {}),
-    ...(Number(it.unitSize) > 0 ? { unitSize: Number(it.unitSize) } : {}),
-    ...(it.materialId ? { materialId: it.materialId } : {}),
-    ...(Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
-  }));
+  return items
+    .filter(it => {
+      const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it && it.posType) || 'L';
+      return pt !== 'E'; // Strom/Energie ist kein Lagerbestand
+    })
+    .map(it => {
+      const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it && it.posType) || 'L';
+      return {
+        name: it.name,
+        grams: (Number(it.grams) || 0) * m,
+        ...(pt !== 'L' ? { posType: pt } : {}),
+        ...(it.unit ? { unit: invNormUnit(it.unit) } : {}),
+        ...(Number(it.unitSize) > 0 ? { unitSize: Number(it.unitSize) } : {}),
+        ...(it.materialId ? { materialId: it.materialId } : {}),
+        ...(pt === 'L' && Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
+      };
+    });
 }
 
 function invRevertEntry(entry) {

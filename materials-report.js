@@ -127,7 +127,12 @@ function matRepRecipeCosts() {
     const grams = matPortionGrams(m);
     const k = grams > 0 ? 100 / grams : 0;
     let co2 = 0;
-    if (typeof co2EstimateGrams === 'function' && typeof matFlatten === 'function') {
+    if (typeof co2CalcRecipeTotal === 'function') {
+      try {
+        const res = co2CalcRecipeTotal(rec, 1);
+        co2 = res.totalKg;
+      } catch (e) {}
+    } else if (typeof co2EstimateGrams === 'function' && typeof matFlatten === 'function') {
       try {
         matFlatten(m.id, 1).forEach(flat => {
           const rm = typeof matById === 'function' ? matById(flat.materialId) : null;

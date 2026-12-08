@@ -4124,21 +4124,51 @@ function formatRecipeQty(val, unit) {
   return String(Math.max(1, Math.round(n)));
 }
 
+const RECIPE_APPLIANCES = [
+  { id: 'stove', name: 'Herd / Kochplatte', powerKw: 1.5, defaultMin: 15 },
+  { id: 'oven', name: 'Backofen', powerKw: 2.2, defaultMin: 25 },
+  { id: 'airfryer', name: 'Heißluftfritteuse / Airfryer', powerKw: 1.6, defaultMin: 15 },
+  { id: 'kettle', name: 'Wasserkocher', powerKw: 2.0, defaultMin: 4 },
+  { id: 'microwave', name: 'Mikrowelle', powerKw: 0.9, defaultMin: 5 },
+  { id: 'blender', name: 'Mixer / Pürierstab', powerKw: 0.5, defaultMin: 2 },
+  { id: 'toaster', name: 'Toaster / Kontaktgrill', powerKw: 1.4, defaultMin: 5 }
+];
+
+function recipePosType(it) {
+  if (!it) return 'L';
+  if (it.posType === 'E' || it.itemCategory === 'E') return 'E';
+  if (it.posType === 'N' || it.itemCategory === 'N' || isConsumableRecipeItem(it)) return 'N';
+  return 'L';
+}
+
+function recipeEnergyKwh(it) {
+  if (!it) return 0;
+  if (Number(it.kwh) > 0) return Math.round(Number(it.kwh) * 10000) / 10000;
+  const kw = Number(it.powerKw) || 0;
+  const min = Number(it.durationMin) || 0;
+  return kw > 0 && min > 0 ? Math.round((kw * min / 60) * 10000) / 10000 : 0;
+}
+
 function isConsumableRecipeItem(it) {
   if (!it) return false;
-  if (it.itemType === 'CONSUMABLE') return true;
+  if (it.posType === 'N' || it.itemCategory === 'N' || it.itemType === 'CONSUMABLE') return true;
   if (it.materialId && typeof matById === 'function') {
     const m = matById(it.materialId);
-    if (m && m.itemType === 'CONSUMABLE') return true;
+    if (m && (m.nonFood || m.itemType === 'CONSUMABLE')) return true;
   }
   const key = typeof recipeIngredientInvKey === 'function' ? recipeIngredientInvKey(it.name) : null;
-  if (key && state.inventory && state.inventory[key] && state.inventory[key].itemType === 'CONSUMABLE') return true;
+  if (key && state.inventory && state.inventory[key] && (state.inventory[key].nonFood || state.inventory[key].itemType === 'CONSUMABLE')) return true;
   return false;
 }
 
 function calcRecipeTotals(recipe, selectedOptions = null) {
   return resolveRecipeItems(recipe, selectedOptions).reduce((acc, it) => {
-    if (isConsumableRecipeItem(it)) return acc;
+    const pt = recipePosType(it);
+    if (pt === 'E') {
+      acc.energyKwh += recipeEnergyKwh(it);
+      return acc;
+    }
+    if (pt === 'N') return acc;
     const effG = recipeItemEffectiveGrams(it);
     const factor = effG / 100;
     acc.grams += effG;
@@ -4147,7 +4177,7 @@ function calcRecipeTotals(recipe, selectedOptions = null) {
     acc.c += (it.c100 || 0) * factor;
     acc.f += (it.f100 || 0) * factor;
     return acc;
-  }, { grams: 0, kcal: 0, p: 0, c: 0, f: 0 });
+  }, { grams: 0, kcal: 0, p: 0, c: 0, f: 0, energyKwh: 0 });
 }
 
 function changeSelectedDate(offsetDays) {
@@ -4700,7 +4730,8 @@ function showToast(message) {
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
-  if (!confirmPastDayEdit()) return;
+  const logDate = (opts && opts.date) || state.selectedDate || getTodayStr();
+  if (!confirmPastDayEdit(logDate)) return;
   const hasSlots = recipeHasSlots(rec);
   const selectedOptions = (opts && opts.selectedOptions)
     || (hasSlots ? getRecipeDetailSelectedOptions(rec) : null);
@@ -4713,10 +4744,11 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   if (variantNames.length) suffixParts.push(variantNames.join(', '));
   if (multiplier !== 1) suffixParts.push(`${multiplier}x`);
   const entryName = suffixParts.length ? `${rec.name} (${suffixParts.join(' · ')})` : rec.name;
-  const logDate = state.selectedDate;
   const log = ensureDayLog(logDate);
   const prevCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(rec) : (Number(rec.eatenCount) || 0);
   const newEntryId = 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, multiplier, selectedOptions, logDate) : null;
+  const energyKwh = co2 ? co2.energyKwh : Math.round(((Number(tot.energyKwh) || 0) * multiplier) * 10000) / 10000;
   log.entries.push({
     id: newEntryId,
     recipeId: rec.id,
@@ -4724,9 +4756,14 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     kcal: Math.round(tot.kcal * multiplier),
     p: Math.round(tot.p * multiplier * 10) / 10,
     c: Math.round(tot.c * multiplier * 10) / 10,
-    f: Math.round(tot.f * multiplier * 10) / 10
+    f: Math.round(tot.f * multiplier * 10) / 10,
+    ...(energyKwh > 0 ? { energyKwh } : {}),
+    ...(co2 && co2.totalKg > 0 ? { co2Kg: co2.totalKg, co2Breakdown: { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg } } : {})
   });
   invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
+  if (opts && opts.withHandwash && typeof hhLogHandwashForMeal === 'function') {
+    hhLogHandwashForMeal(logDate, entryName);
+  }
   rec.eatenCount = prevCount + 1;
   saveState();
   closeModal();
@@ -4734,10 +4771,10 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   if (opts && opts.undo && typeof showUndoToast === 'function') {
     // 1-Klick-Quick-Logging (Favoriten): Toast mit „Rückgängig“ (storniert auch den Lagerabgang)
     const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    showUndoToast(`✓ „${entryName}“ geloggt`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
+    showUndoToast(`✓ „${entryName}“ (${formatDisplayDate(logDate)}) geloggt`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
     return;
   }
-  showToast(`✓ „${entryName}“ auf der Startseite hinzugefügt (${rec.eatenCount}× gegessen)`);
+  showToast(`✓ „${entryName}“ für ${formatDisplayDate(logDate)} hinzugefügt (${rec.eatenCount}× gegessen)`);
 }
 
 const MEAL_GROUPS = [
@@ -9302,15 +9339,44 @@ function renderRecipeDetailPage(rec) {
           </div>
         </div>
 
+        ${(() => {
+          const kwh = Number(tot.energyKwh) || 0;
+          const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, scale, selectedOptions) : null;
+          if (!(kwh > 0) && !(co2 && co2.totalKg > 0)) return '';
+          const parts = [];
+          if (kwh > 0) parts.push(`⚡ ${(kwh * scale).toFixed(2)} kWh`);
+          if (co2 && co2.totalKg > 0) parts.push(`🌍 ${co2.totalKg.toFixed(3)} kg CO₂e`);
+          return `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${parts.join(' · ')}</div>`;
+        })()}
+
         ${typeof rcRenderCard === 'function' ? rcRenderCard(rec, scale) : ''}
         ${typeof invRecipeDocsCardHtml === 'function' ? invRecipeDocsCardHtml(rec) : ''}
 
+        <div class="rounded-2xl bg-zinc-900/70 border border-border p-2.5 space-y-2">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <span class="text-[11px] font-medium text-zinc-400">Buchungsdatum:</span>
+            <div class="flex items-center gap-1.5">
+              <button type="button" onclick="document.getElementById('rec-log-date').value='${getTodayStr()}'"
+                class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300">Heute</button>
+              <button type="button" onclick="document.getElementById('rec-log-date').value='${getPastDateStr(1)}'"
+                class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300">Gestern</button>
+              <input id="rec-log-date" type="date" value="${escapeHtmlAttr(state.selectedDate || getTodayStr())}"
+                class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-[11px] text-white focus:outline-none focus:border-amber-500" />
+            </div>
+          </div>
+          ${typeof hhLogHandwashForMeal === 'function' ? `
+          <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+            <input id="rec-log-handwash" type="checkbox" class="accent-amber-500 rounded" />
+            <span>🧽 Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span>
+          </label>` : ''}
+        </div>
+
         <div class="grid grid-cols-2 gap-2">
-          <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale})"
+          <button type="button" onclick="logRecipeToDay('${rec.id}', ${scale}, { date: document.getElementById('rec-log-date')?.value, withHandwash: !!document.getElementById('rec-log-handwash')?.checked })"
             class="py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-            + Heute loggen (${scaleLabel})
+            + Loggen (${scaleLabel})
           </button>
-          <button type="button" onclick="logRecipeToDay('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)})"
+          <button type="button" onclick="logRecipeToDay('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)}, { date: document.getElementById('rec-log-date')?.value, withHandwash: !!document.getElementById('rec-log-handwash')?.checked })"
             class="py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition">
             + ½ Portion (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
           </button>
@@ -10330,6 +10396,46 @@ function renderRecipesTab() {
               </div>
               `;
             }
+            const posType = recipePosType(it);
+            if (posType === 'E') {
+              const kw = Number(it.powerKw) || 0;
+              const min = Number(it.durationMin) || 0;
+              const kwh = recipeEnergyKwh(it);
+              const ef = typeof co2ElectricityFactor === 'function' ? co2ElectricityFactor() : 0.38;
+              const co2G = Math.round(kwh * ef * 1000);
+              return `
+              <div class="bg-zinc-900 border border-sky-500/30 rounded-2xl p-3 space-y-2">
+                <div class="flex items-start justify-between gap-2">
+                  <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1.5">
+                      <span class="px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-[10px] font-bold text-sky-300 shrink-0">⚡ E · Strom</span>
+                      <span class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(it.name || 'Gerät')}</span>
+                    </div>
+                    <div class="text-[11px] text-zinc-400 mt-0.5">${kwh.toFixed(2)} kWh · ca. ${co2G} g CO₂e</div>
+                  </div>
+                  <button type="button" onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
+                    ${uiIcon('trash')}
+                  </button>
+                </div>
+                <div class="grid grid-cols-3 gap-1.5">
+                  <label class="text-[10px] text-zinc-500">Leistung (kW)
+                    <input type="number" step="0.1" min="0" inputmode="decimal" value="${kw || ''}" placeholder="1.5"
+                      onchange="updateRecipeEnergyField(${idx}, 'powerKw', this.value)"
+                      class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="text-[10px] text-zinc-500">Dauer (Min)
+                    <input type="number" step="1" min="0" inputmode="numeric" value="${min || ''}" placeholder="15"
+                      onchange="updateRecipeEnergyField(${idx}, 'durationMin', this.value)"
+                      class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-sky-500" />
+                  </label>
+                  <label class="text-[10px] text-zinc-500">oder kWh direkt
+                    <input type="number" step="0.01" min="0" inputmode="decimal" value="${Number(it.kwh) > 0 ? it.kwh : ''}" placeholder="${kwh.toFixed(2)}"
+                      onchange="updateRecipeEnergyField(${idx}, 'kwh', this.value)"
+                      class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-sky-500" />
+                  </label>
+                </div>
+              </div>`;
+            }
             const itUnit = recipeItemUnit(it);
             const isDiscrete = itUnit !== 'g' && itUnit !== 'ml';
             const step = isDiscrete ? 0.5 : (Number(it.grams) <= 25 ? 5 : 10);
@@ -10338,18 +10444,24 @@ function renderRecipesTab() {
             const us = recipeItemUnitSize(it);
             const minusVal = Math.max(minQty, Math.round(((Number(it.grams) || 0) - step) * 100) / 100);
             const plusVal = Math.round(((Number(it.grams) || 0) + step) * 100) / 100;
+            const unitChoices = posType === 'N' ? ['Stk', 'Blatt', 'ml', 'Spritzer', 'Tabs', 'Gänge', 'Pauschale', 'g'] : ['g', 'ml', 'Stk'];
             return `
-            <div class="bg-zinc-900 border border-border rounded-2xl p-3 space-y-2">
+            <div class="bg-zinc-900 border ${posType === 'N' ? 'border-emerald-500/30' : 'border-border'} rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="text-xs font-semibold text-white leading-snug">${escapeHtmlAttr(it.name)}</div>
-                  <div class="text-[11px] text-zinc-400 mt-0.5">${isDiscrete && us <= 0 ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>' : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g`}</div>
+                  <div class="flex items-center gap-1.5">
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${posType === 'N' ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'}">${posType === 'N' ? '🧽 N · Nonfood' : 'L · Food'}</span>
+                    <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(it.name)}</div>
+                  </div>
+                  <div class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
+                    ? 'Verbrauchsmaterial · keine Makros, optional Lagerabgang & CO₂e'
+                    : (isDiscrete && us <= 0 ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>' : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g`)}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
-                  <button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
+                  ${posType === 'L' ? `<button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
                     class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-amber-300 transition">
                     🎛️ Slot
-                  </button>
+                  </button>` : ''}
                   <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
                     ${uiIcon('trash')}
                   </button>
@@ -10364,7 +10476,7 @@ function renderRecipesTab() {
                     class="w-full bg-transparent text-sm font-semibold text-white text-center focus:outline-none" />
                   <select onchange="updateRecipeItemUnit(${idx}, this.value)" aria-label="Einheit"
                     class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-amber-500 shrink-0">
-                    ${['g', 'ml', 'Stk'].map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                    ${unitChoices.map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
                   </select>
                 </div>
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, ${plusVal})"
@@ -10372,7 +10484,7 @@ function renderRecipesTab() {
                 <button type="button" onclick="confirmRecipeItemGrams(${idx})" title="Menge übernehmen" aria-label="Übernehmen"
                   class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
               </div>
-              ${isDiscrete ? `
+              ${posType === 'L' && isDiscrete ? `
               <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5">
                 <span>Gewicht pro Stk (g, für Kalorien):</span>
                 <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
@@ -10386,18 +10498,30 @@ function renderRecipesTab() {
 
         <div class="pt-2 border-t border-border space-y-2.5">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="text-xs font-semibold text-zinc-300">Zutat hinzufügen</div>
+            <div class="text-xs font-semibold text-zinc-300">Komponente hinzufügen</div>
             <div class="flex items-center gap-1.5 flex-wrap">
+              <button type="button" onclick="openRecipeItemValueHelp()"
+                class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/35 text-amber-200 text-xs font-semibold flex items-center gap-1 transition">
+                <span>F4</span><span>Stamm/Lager</span>
+              </button>
+              <button type="button" onclick="addNonfoodRecipeItem()"
+                class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center gap-1 transition">
+                <span>🧽</span><span>+ Nonfood</span>
+              </button>
+              <button type="button" onclick="addEnergyRecipeItem()"
+                class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1 transition">
+                <span>⚡</span><span>+ Strom</span>
+              </button>
               <button type="button" onclick="addEmptyRecipeSlot()"
-                class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold flex items-center gap-1.5 transition">
-                <span>🎛️</span><span>+ Varianten-Slot</span>
+                class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold flex items-center gap-1 transition">
+                <span>🎛️</span><span>+ Slot</span>
               </button>
               <button type="button" onclick="openVoiceRecipeModal(true)"
-                class="px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                class="px-2.5 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold flex items-center gap-1 transition">
                 ${uiIcon('mic')}<span>Einsprechen</span>
               </button>
               <button type="button" onclick="openBarcodeModal()"
-                class="px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1.5 transition">
+                class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1 transition">
                 ${uiIcon('barcode')}<span>Barcode</span>
               </button>
             </div>
@@ -14667,6 +14791,176 @@ function confirmRecipeItemGrams(idx) {
   if (!inp) return;
   updateRecipeItemGrams(idx, inp.value);
   showToast('✓ Menge übernommen');
+}
+
+function updateRecipeEnergyField(idx, field, val) {
+  if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const it = editingRecipe.items[idx];
+  const num = Number(String(val ?? '').replace(',', '.'));
+  if (field === 'kwh') {
+    if (Number.isFinite(num) && num > 0) it.kwh = Math.round(num * 10000) / 10000;
+    else delete it.kwh;
+  } else {
+    it[field] = Number.isFinite(num) && num >= 0 ? num : 0;
+    delete it.kwh;
+  }
+  render();
+}
+
+function openRecipeItemValueHelp() {
+  if (!editingRecipe || typeof openValueHelp !== 'function') return;
+  const inv = state.inventory || {};
+  const mats = Array.isArray(state.materials) ? state.materials.filter(m => m && m.materialType === 'RAW') : [];
+  const seen = new Set();
+  const items = [];
+  Object.values(inv).forEach(it => {
+    if (!it || !it.name) return;
+    const isNf = !!(it.nonFood || it.itemType === 'CONSUMABLE');
+    const key = String(it.name).toLowerCase();
+    seen.add(key);
+    items.push({
+      value: it.foodId || it.name,
+      label: it.name,
+      sublabel: isNf ? `Nonfood · Bestand: ${Math.round(Number(it.currentGrams) || 0)} ${it.unit || 'Stk'}` : `${Math.round(it.nutr?.kcal100 || 0)} kcal/100g · Bestand: ${Math.round(Number(it.currentGrams) || 0)} ${it.unit || 'g'}`,
+      badge: isNf ? 'N' : 'L',
+      group: isNf ? 'N' : 'L',
+      _item: it
+    });
+  });
+  mats.forEach(m => {
+    if (!m || !m.name || seen.has(m.name.toLowerCase())) return;
+    const isNf = !!(m.nonFood || m.itemType === 'CONSUMABLE');
+    const x = m.macrosPerYield || {};
+    items.push({
+      value: m.id,
+      label: m.name,
+      sublabel: isNf ? 'Nonfood-Stammsatz' : `${Math.round(x.kcal || 0)} kcal/${m.yieldQuantity || 100}${m.baseUnit || 'g'}`,
+      badge: isNf ? 'N' : 'L',
+      group: isNf ? 'N' : 'L',
+      _mat: m
+    });
+  });
+  items.sort((a, b) => a.label.localeCompare(b.label, 'de'));
+  openValueHelp({
+    title: 'Stamm & Lager auswählen',
+    subtitle: 'Food (L) oder Nonfood (N) als Position übernehmen',
+    kind: 'recipe_bom_item',
+    items,
+    groups: [{ id: 'ALL', label: 'Alle' }, { id: 'L', label: 'Food (L)' }, { id: 'N', label: 'Nonfood (N)' }],
+    onSelect: sel => {
+      const it = sel._item;
+      const m = sel._mat;
+      const isNf = sel.group === 'N';
+      if (it) {
+        editingRecipe.items.push({
+          id: 'item_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          name: it.name,
+          posType: isNf ? 'N' : 'L',
+          ...(isNf ? { itemType: 'CONSUMABLE' } : {}),
+          grams: isNf ? 1 : 100,
+          unit: it.unit || (isNf ? 'Stk' : 'g'),
+          ...(Number(it.unitSize) > 0 ? { unitSize: Number(it.unitSize) } : {}),
+          kcal100: isNf ? 0 : (Number(it.nutr?.kcal100) || 0),
+          p100: isNf ? 0 : (Number(it.nutr?.p100) || 0),
+          c100: isNf ? 0 : (Number(it.nutr?.c100) || 0),
+          f100: isNf ? 0 : (Number(it.nutr?.f100) || 0)
+        });
+      } else if (m) {
+        const y = Number(m.yieldQuantity) || 100;
+        const x = m.macrosPerYield || {};
+        editingRecipe.items.push({
+          id: 'item_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+          name: m.name,
+          materialId: m.id,
+          posType: isNf ? 'N' : 'L',
+          ...(isNf ? { itemType: 'CONSUMABLE' } : {}),
+          grams: isNf ? 1 : 100,
+          unit: m.baseUnit || (isNf ? 'Stk' : 'g'),
+          ...(Number(m.unitSize) > 0 ? { unitSize: Number(m.unitSize) } : {}),
+          kcal100: isNf ? 0 : ((Number(x.kcal) || 0) * 100 / y),
+          p100: isNf ? 0 : ((Number(x.protein) || 0) * 100 / y),
+          c100: isNf ? 0 : ((Number(x.carbs) || 0) * 100 / y),
+          f100: isNf ? 0 : ((Number(x.fat) || 0) * 100 / y)
+        });
+      }
+      render();
+    }
+  });
+}
+
+function addNonfoodRecipeItem() {
+  if (!editingRecipe || typeof openValueHelp !== 'function') return;
+  const inv = state.inventory || {};
+  const items = Object.values(inv)
+    .filter(it => it && (it.nonFood || it.itemType === 'CONSUMABLE'))
+    .map(it => ({
+      value: it.foodId,
+      label: it.name,
+      sublabel: `Bestand: ${Math.round(Number(it.currentGrams) || 0)} ${it.unit || 'Stk'}`,
+      badge: it.unit || 'Stk',
+      _item: it
+    }))
+    .sort((a, b) => a.label.localeCompare(b.label, 'de'));
+  const defaults = [
+    { value: 'Küchenrolle', label: 'Küchenrolle', sublabel: 'Standard-Verbrauchsmaterial', badge: 'Blatt' },
+    { value: 'Spülmittel', label: 'Spülmittel', sublabel: 'Standard-Verbrauchsmaterial', badge: 'ml' },
+    { value: 'Backpapier', label: 'Backpapier', sublabel: 'Standard-Verbrauchsmaterial', badge: 'Blatt' },
+    { value: 'Alufolie / Frischhaltefolie', label: 'Alufolie / Frischhaltefolie', sublabel: 'Standard-Verbrauchsmaterial', badge: 'Stk' }
+  ];
+  defaults.forEach(d => { if (!items.some(x => x.label.toLowerCase() === d.label.toLowerCase())) items.push(d); });
+  openValueHelp({
+    title: 'Nonfood-Verbrauch (N) hinzufügen',
+    subtitle: 'Aus Lager wählen oder neuen Verbrauchsnamen eintippen',
+    kind: 'recipe_nonfood',
+    items,
+    allowCustom: true,
+    customPlaceholder: 'Neues Nonfood-Verbrauchsmaterial anlegen',
+    onSelect: sel => {
+      const it = sel._item;
+      editingRecipe.items.push({
+        id: 'nf_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        name: it ? it.name : sel.label,
+        posType: 'N',
+        itemType: 'CONSUMABLE',
+        grams: 1,
+        unit: (it && it.unit) || sel.badge || 'Stk',
+        kcal100: 0, p100: 0, c100: 0, f100: 0
+      });
+      render();
+    }
+  });
+}
+
+function addEnergyRecipeItem() {
+  if (!editingRecipe || typeof openValueHelp !== 'function') return;
+  const items = RECIPE_APPLIANCES.map(a => ({
+    value: a.id,
+    label: a.name,
+    sublabel: `${a.powerKw} kW · Standard ${a.defaultMin} Min (${(a.powerKw * a.defaultMin / 60).toFixed(2)} kWh)`,
+    badge: `${a.powerKw} kW`,
+    _app: a
+  }));
+  openValueHelp({
+    title: 'Strom / Gerät (E) hinzufügen',
+    subtitle: 'Gerät wählen oder eigenes Gerät eintippen',
+    kind: 'recipe_energy',
+    items,
+    allowCustom: true,
+    customPlaceholder: 'Eigenes Küchengerät (1,0 kW · 10 Min)',
+    onSelect: sel => {
+      const a = sel._app;
+      editingRecipe.items.push({
+        id: 'en_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        name: a ? a.name : sel.label,
+        posType: 'E',
+        powerKw: a ? a.powerKw : 1.0,
+        durationMin: a ? a.defaultMin : 10,
+        grams: 0,
+        kcal100: 0, p100: 0, c100: 0, f100: 0
+      });
+      render();
+    }
+  });
 }
 
 function removeRecipeItem(idx) {
@@ -23796,19 +24090,50 @@ function buildAmberContext() {
     .sort((a, b) => String(a.date).localeCompare(String(b.date)))
     .map(w => `${w.date}: ${w.weight ?? '?'} kg` + (w.bodyFat ? `, KFA ${w.bodyFat}%` : '') + (w.muscle ? `, Muskel ${w.muscle}` : ''));
 
-  ctx.rezepte = (state.recipes || []).slice(0, 40).map(r => r.name);
+  ctx.rezepte = (state.recipes || []).slice(0, 40).map(r => {
+    const t = calcRecipeTotals(r);
+    const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(r, 1) : null;
+    return `${r.name} (${coachRound(t.kcal)} kcal${t.energyKwh > 0 ? `, ${t.energyKwh.toFixed(2)} kWh` : ''}${co2 && co2.totalKg > 0 ? `, ${co2.totalKg.toFixed(2)} kg CO2e` : ''})`;
+  });
+
+  if (typeof invEnabled === 'function' && invEnabled() && state.inventory) {
+    ctx.vorrat_nonfood = Object.values(state.inventory)
+      .filter(it => it && (it.nonFood || it.itemType === 'CONSUMABLE'))
+      .slice(0, 30)
+      .map(it => `${it.name}: ${coachRound(it.currentGrams, 1)} ${it.unit || 'Stk'}${it.co2PerUnitKg ? ` (${it.co2PerUnitKg} kg CO2e/${it.unit || 'Stk'})` : ''}`);
+  }
+
+  ctx.letzte_belege = (state.materialDocuments || []).slice(-8).reverse().map(d => ({
+    docId: d.docId,
+    datum: d.postingDate,
+    art: d.movementType,
+    ref: d.referenceLabel,
+    storno: !!d.isReversed,
+    wert_eur: coachRound(d.snapshotCost || (d.items || []).reduce((s, l) => s + Math.abs(Number(l.totalValue) || 0), 0), 2)
+  }));
+
+  ctx.co2_heute_kg = coachRound(((log && log.entries) || []).reduce((s, e) => s + (Number(e.co2Kg) || 0), 0), 3);
+  ctx.strom_heute_kwh = coachRound(((log && log.entries) || []).reduce((s, e) => s + (Number(e.energyKwh) || 0), 0), 3);
+
+  ctx.app_manifest = {
+    architektur: 'Statische Vanilla-JS-PWA (index.html, app.js, sport.js, inventory.js, materials.js, materials-sync.js, belege.js, nonfood.js, household.js, co2-ledger.js, ui-select.js)',
+    persistenz: { localStorage: 'fuel_and_flow_v4', supabase_blob: 'public.fuel_sync', relational_mirror: ['materials', 'bom_items', 'material_documents', 'material_document_items'], stash_co2: 'public.carbon_ledger (source_system=amber_inventory)' },
+    bom_positionsarten: { L: 'Lagerposition Food (Makros + Bestand + CO2e)', N: 'Nonfood-Verbrauch (keine Makros, optional Bestand & CO2e)', E: 'Energie/Strom (kW * Min oder kWh -> CO2e über Strommix-Faktor)' },
+    bewegungsarten: ['GR_PURCHASE', 'GI_CONSUMPTION', 'DIRECT_CONSUMPTION', 'PRODUCTION', 'INV_ADJUSTMENT', 'REVERSAL'],
+    funktionen: ['F4-Wertehilfen (openValueHelp)', 'Handspülen-Vorgang (hhLogHandwashForMeal)', 'Rückwirkendes Loggen (date)', 'CO2e-Korrekturlauf (co2OpenCorrectionModal)']
+  };
   return ctx;
 }
 
 function coachSystemInstruction() {
   return {
     parts: [{
-      text: 'Du bist „Amber Coach“, der Ernährungs- und Trainingscoach in der App Amber. Antworte kurz, konkret und auf Deutsch. ' +
-        'Nutze ausschließlich den folgenden Daten-Snapshot als Faktenbasis und erfinde keine Werte; fehlen Daten, sag das. ' +
+      text: 'Du bist „Amber Coach“, der KI-Assistent für Ernährung, Training, Lager/BOM, Haushalts-Verbräuche und CO₂e in der App Amber. Antworte kurz, konkret und auf Deutsch. ' +
+        'Nutze den folgenden Daten-Snapshot (inkl. app_manifest zu Datenmodell, Supabase-Tabellen, BOM-Positionsarten L/N/E, Belegen und CO₂e-Logik) als Faktenbasis und erfinde keine Werte; fehlen Details, nutze die Inspektions-Tools (get_recipe_details, get_material_documents, get_co2_summary). ' +
         'Du gibst keine medizinische Diagnose. Wenn der Nutzer etwas erfassen, buchen oder abhaken will, rufe das passende Tool auf ' +
         '(log_meal, log_recipe, post_goods_movement, set_routine) und bestätige danach in einem Satz, was ausgeführt wurde. ' +
-        'Für Fragen zu besuchten Orten, Aufenthalten oder der Zeitachse/Timeline an bestimmten Tagen oder nach Ortsnamen nutze get_timeline_visits oder search_timeline_places. ' +
-        'Schätze Nährwerte nur, wenn der Nutzer Mengen nennt, und sage dann, dass es eine Schätzung ist. Datumsangaben beziehen sich auf heute, sofern nicht anders genannt.\n\n' +
+        'Für Fragen zu besuchten Orten, Aufenthalten oder der Zeitachse/Timeline nutze get_timeline_visits oder search_timeline_places. ' +
+        'Schätze Nährwerte nur, wenn der Nutzer Mengen nennt, und sage dann, dass es eine Schätzung ist. Datumsangaben beziehen sich auf heute, sofern nicht anders genannt (bei „gestern“ etc. das YYYY-MM-DD-Datum an log_meal/log_recipe übergeben).\n\n' +
         'DATEN-SNAPSHOT (JSON):\n' + JSON.stringify(buildAmberContext())
     }]
   };
@@ -23821,13 +24146,28 @@ function coachTools() {
   const decls = [
     {
       name: 'log_meal',
-      description: 'Erfasst eine Mahlzeit oder einen Snack im heutigen Tageslog.',
-      parameters: { type: 'OBJECT', properties: { name: str('Name der Mahlzeit'), grams: num('Menge in Gramm'), kcal: num('Kalorien gesamt'), protein: num('Protein in g'), carbs: num('Kohlenhydrate in g'), fat: num('Fett in g') }, required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'] }
+      description: 'Erfasst eine Mahlzeit oder einen Snack im Tageslog (Standard: heute, optional für ein Datum wie gestern).',
+      parameters: { type: 'OBJECT', properties: { name: str('Name der Mahlzeit'), grams: num('Menge in Gramm'), kcal: num('Kalorien gesamt'), protein: num('Protein in g'), carbs: num('Kohlenhydrate in g'), fat: num('Fett in g'), date: str('Optionales Buchungsdatum YYYY-MM-DD, Standard heute') }, required: ['name', 'grams', 'kcal', 'protein', 'carbs', 'fat'] }
     },
     {
       name: 'log_recipe',
-      description: 'Erfasst ein gespeichertes Rezept bzw. einen Favoriten im heutigen Tageslog.',
-      parameters: { type: 'OBJECT', properties: { recipe_name: str('Name des Rezepts aus der Rezeptliste'), multiplier: num('Portionsfaktor, Standard 1') }, required: ['recipe_name'] }
+      description: 'Erfasst ein gespeichertes Rezept bzw. einen Favoriten im Tageslog (Standard: heute, optional für ein Datum wie gestern).',
+      parameters: { type: 'OBJECT', properties: { recipe_name: str('Name des Rezepts aus der Rezeptliste'), multiplier: num('Portionsfaktor, Standard 1'), date: str('Optionales Buchungsdatum YYYY-MM-DD, Standard heute') }, required: ['recipe_name'] }
+    },
+    {
+      name: 'get_recipe_details',
+      description: 'Liefert Stückliste (L Food, N Nonfood, E Strom), Makros, Kosten und CO₂e eines Rezepts.',
+      parameters: { type: 'OBJECT', properties: { recipe_name: str('Name des Rezepts') }, required: ['recipe_name'] }
+    },
+    {
+      name: 'get_material_documents',
+      description: 'Liest aktuelle Materialbelege (postMaterialDocument) aus dem Lagerbuch.',
+      parameters: { type: 'OBJECT', properties: { limit: num('Anzahl Belege, Standard 10'), movement_type: str('Optionaler Filter: GR_PURCHASE, GI_CONSUMPTION, DIRECT_CONSUMPTION, PRODUCTION, REVERSAL') } }
+    },
+    {
+      name: 'get_co2_summary',
+      description: 'Liefert eine Übersicht zu CO₂e-Emissionen (Rezepte, Verbrauch, Haushalt, Strommix-Faktor, offener Korrekturlauf).',
+      parameters: { type: 'OBJECT', properties: { days: num('Zeitraum in Tagen, Standard 30') } }
     },
     {
       name: 'set_routine',
@@ -23885,8 +24225,9 @@ async function coachExecuteTool(name, args) {
   if (name === 'log_meal') {
     const grams = Math.max(0, Number(args.grams) || 0);
     const kcal = Math.round(Number(args.kcal));
+    const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(args.date || '')) ? String(args.date) : today;
     if (!args.name || !Number.isFinite(kcal) || kcal < 0 || kcal > 5000) return { result: { ok: false, error: 'Ungültige Angaben zur Mahlzeit.' } };
-    const log = ensureDayLog(today);
+    const log = ensureDayLog(targetDate);
     log.entries.push({
       id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
       name: grams ? `${args.name} (${coachRound(grams)}g)` : String(args.name),
@@ -23894,20 +24235,56 @@ async function coachExecuteTool(name, args) {
     });
     if (grams > 0) invHook(log, [{ name: String(args.name), grams }]);
     saveState(); render();
-    return { result: { ok: true, kcal_heute_gesamt: coachRound(coachDayTotals(today).kcal) }, summary: `✓ Mahlzeit erfasst: ${args.name} · ${kcal} kcal` };
+    return { result: { ok: true, datum: targetDate, kcal_tag_gesamt: coachRound(coachDayTotals(targetDate).kcal) }, summary: `✓ Mahlzeit (${targetDate}) erfasst: ${args.name} · ${kcal} kcal` };
   }
   if (name === 'log_recipe') {
     const rec = coachFindByName(state.recipes || [], args.recipe_name, r => r.name);
     if (!rec) return { result: { ok: false, error: `Rezept „${args.recipe_name}“ nicht gefunden.`, verfuegbar: (state.recipes || []).slice(0, 40).map(r => r.name) } };
     const mult = Math.min(20, Math.max(0.1, Number(args.multiplier) || 1));
-    const prevDate = state.selectedDate;
-    state.selectedDate = today; // logRecipeToDay schreibt auf selectedDate
-    const before = ensureDayLog(today).entries.length;
-    try { logRecipeToDay(rec.id, mult); } finally { state.selectedDate = prevDate; }
-    const added = ensureDayLog(today).entries.length > before;
+    const targetDate = /^\d{4}-\d{2}-\d{2}$/.test(String(args.date || '')) ? String(args.date) : today;
+    const before = ensureDayLog(targetDate).entries.length;
+    logRecipeToDay(rec.id, mult, { date: targetDate });
+    const added = ensureDayLog(targetDate).entries.length > before;
     return added
-      ? { result: { ok: true }, summary: `✓ Rezept erfasst: ${rec.name}${mult === 1 ? '' : ` (${mult}×)`}` }
+      ? { result: { ok: true, datum: targetDate }, summary: `✓ Rezept (${targetDate}) erfasst: ${rec.name}${mult === 1 ? '' : ` (${mult}×)`}` }
       : { result: { ok: false, error: 'Rezept konnte nicht erfasst werden.' } };
+  }
+  if (name === 'get_recipe_details') {
+    const rec = coachFindByName(state.recipes || [], args.recipe_name, r => r.name);
+    if (!rec) return { result: { ok: false, error: `Rezept „${args.recipe_name}“ nicht gefunden.` } };
+    const tot = calcRecipeTotals(rec);
+    const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, 1) : null;
+    const pos = resolveRecipeItems(rec).map(it => ({
+      name: it.name,
+      posType: recipePosType(it),
+      menge: recipePosType(it) === 'E' ? `${recipeEnergyKwh(it)} kWh` : `${it.grams} ${it.unit || 'g'}`
+    }));
+    return { result: { ok: true, name: rec.name, makros: { kcal: coachRound(tot.kcal), p: coachRound(tot.p, 1), c: coachRound(tot.c, 1), f: coachRound(tot.f, 1) }, energyKwh: tot.energyKwh, co2, positionen: pos } };
+  }
+  if (name === 'get_material_documents') {
+    const lim = Math.min(30, Math.max(1, Number(args.limit) || 10));
+    const mt = args.movement_type ? String(args.movement_type) : '';
+    const docs = (state.materialDocuments || [])
+      .filter(d => d && (!mt || d.movementType === mt))
+      .slice(-lim)
+      .reverse()
+      .map(d => ({ docId: d.docId, datum: d.postingDate, art: d.movementType, ref: d.referenceLabel, storno: !!d.isReversed, positionen: (d.items || []).map(l => `${l.foodName}: ${l.quantityGrams} ${l.unit || 'g'}`) }));
+    return { result: { ok: true, count: docs.length, docs } };
+  }
+  if (name === 'get_co2_summary') {
+    const days = Math.min(365, Math.max(1, Number(args.days) || 30));
+    const since = getPastDateStr(days - 1);
+    const rep = typeof matRepConsumptionCo2 === 'function' ? matRepConsumptionCo2(since) : null;
+    const dry = typeof co2CorrectionDryRun === 'function' ? co2CorrectionDryRun() : null;
+    return {
+      result: {
+        ok: true,
+        zeitraum_tage: days,
+        strommix_faktor_kg_kwh: typeof co2ElectricityFactor === 'function' ? co2ElectricityFactor() : 0.38,
+        verbrauch_co2: rep,
+        korrekturlauf_offen: dry ? { anzahl: dry.changes.length, delta_kg: dry.totalDeltaKg } : null
+      }
+    };
   }
   if (name === 'set_routine') {
     const defs = getEnabledBuiltinRoutines().map(r => ({ kind: 'builtin', id: r.id, name: r.name }));

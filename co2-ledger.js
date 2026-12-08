@@ -59,6 +59,65 @@ function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
   return { activityType: actId, kg: qty * val, fromDb };
 }
 
+const CO2_ELECTRICITY_FALLBACK = 0.38; // kg CO2e / kWh (Strommix)
+
+function co2ElectricityFactor(dateStr) {
+  const f = co2FindFactor('electricity_grid', dateStr);
+  if (f && co2FactorValue(f) > 0) return co2FactorValue(f);
+  const cfg = (typeof state !== 'undefined' && state && state.settings && state.settings.co2Ledger) || {};
+  const custom = Number(cfg.electricityFactorKgPerKwh);
+  return Number.isFinite(custom) && custom > 0 ? custom : CO2_ELECTRICITY_FALLBACK;
+}
+
+function co2NonfoodEstimate(name, unit, qty, invItem = null) {
+  const q = Math.abs(Number(qty) || 0);
+  if (!(q > 0)) return 0;
+  if (invItem && Number(invItem.co2PerUnitKg) > 0) return q * Number(invItem.co2PerUnitKg);
+  if (typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function' && name) {
+    const sl = matSlug(name);
+    const rm = state.materials.find(x => x && x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
+    if (rm && Number(rm.co2PerUnitKg) > 0) return q * Number(rm.co2PerUnitKg);
+  }
+  const n = String(name || '').toLowerCase();
+  const u = String(unit || '').toLowerCase();
+  if (/tab|kapsel/.test(n) || u === 'tabs') return q * 0.025;
+  if (/schwamm|lappen/.test(n)) return q * 0.015;
+  if (/küchenrolle|papier|backpapier|tuch/.test(n) || u === 'blatt') return q * 0.003;
+  if (/spül|reinig|seife|wasch/.test(n)) return u === 'ml' ? q * 0.002 : q * 0.005;
+  return q * 0.004;
+}
+
+function co2CalcRecipeTotal(rec, mult = 1, selectedOptions = null, dateStr = undefined) {
+  const m = Number(mult) || 1;
+  const items = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec, selectedOptions) : ((rec && rec.items) || []);
+  let foodKg = 0, nonfoodKg = 0, energyKg = 0, energyKwh = 0;
+  const ef = co2ElectricityFactor(dateStr);
+  items.forEach(it => {
+    if (!it) return;
+    const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || 'L');
+    if (pt === 'E') {
+      const kwh = (typeof recipeEnergyKwh === 'function' ? recipeEnergyKwh(it) : (Number(it.kwh) || 0)) * m;
+      energyKwh += kwh;
+      energyKg += kwh * ef;
+    } else if (pt === 'N') {
+      const inv = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+      nonfoodKg += co2NonfoodEstimate(it.name, it.unit, (Number(it.grams) || 0) * m, inv);
+    } else {
+      const inv = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+      const us = Number(it.unitSize) || (inv && Number(inv.unitSize)) || 0;
+      const est = co2EstimateGrams(it.name || '', (inv && inv.category) || '', it.unit || 'g', (Number(it.grams) || 0) * m, dateStr, us);
+      if (est) foodKg += est.kg;
+    }
+  });
+  return {
+    foodKg: Math.round(foodKg * 10000) / 10000,
+    nonfoodKg: Math.round(nonfoodKg * 10000) / 10000,
+    energyKg: Math.round(energyKg * 10000) / 10000,
+    energyKwh: Math.round(energyKwh * 10000) / 10000,
+    totalKg: Math.round((foodKg + nonfoodKg + energyKg) * 10000) / 10000
+  };
+}
+
 const co2State = {
   factors: null,
   costObjects: null,
@@ -674,6 +733,10 @@ function co2Section(ex) {
       <button type="button" onclick="co2OpenJournalModal()"
         class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0">
         📒 Journal
+      </button>
+      <button type="button" onclick="co2OpenCorrectionModal()"
+        class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 text-xs font-semibold shrink-0" title="CO₂e-Korrekturlauf mit Vorschau">
+        🔧 Korrekturlauf
       </button>
     </div>
     ${msg}
@@ -1557,4 +1620,204 @@ function co2CommitTimelineImport() {
   saveState();
   closeModal();
   showToast(`✓ ${added} Timeline-Fahrt(en) übernommen`);
+}
+
+// =====================================================================
+// CO₂e-Korrekturlauf (Dry-Run / Vorschau + Konsistente Aktualisierung)
+// =====================================================================
+function co2CorrectionDryRun() {
+  const changes = [];
+  const counts = { logs: 0, household: 0, purchases: 0 };
+  let totalDeltaKg = 0;
+
+  // 1. Tageslogs (Rezepte & invItems inkl. Nonfood + Strom)
+  const logsObj = (state && state.logs) || {};
+  Object.keys(logsObj).sort().forEach(dateStr => {
+    const day = logsObj[dateStr];
+    if (!day || !Array.isArray(day.entries)) return;
+    day.entries.forEach(entry => {
+      if (!entry) return;
+      const oldKg = Number(entry.co2Kg) || 0;
+      let newRes = null;
+      if (entry.recipeId && Array.isArray(state.recipes)) {
+        const rec = state.recipes.find(r => r && r.id === entry.recipeId);
+        if (rec) {
+          const mMatch = String(entry.name || '').match(/(\d+(?:[.,]\d+)?)x\)$/);
+          const mult = mMatch ? (parseFloat(mMatch[1].replace(',', '.')) || 1) : 1;
+          newRes = co2CalcRecipeTotal(rec, mult, null, dateStr);
+        }
+      } else if (Array.isArray(entry.invItems) && entry.invItems.length) {
+        let fKg = 0, nfKg = 0;
+        entry.invItems.forEach(it => {
+          const inv = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+          if (it.posType === 'N' || (inv && inv.nonFood)) {
+            nfKg += co2NonfoodEstimate(it.name, it.unit, it.grams, inv);
+          } else {
+            const us = Number(it.unitSize) || (inv && Number(inv.unitSize)) || 0;
+            const est = co2EstimateGrams(it.name || '', (inv && inv.category) || '', it.unit || 'g', it.grams, dateStr, us);
+            if (est) fKg += est.kg;
+          }
+        });
+        newRes = {
+          foodKg: Math.round(fKg * 10000) / 10000,
+          nonfoodKg: Math.round(nfKg * 10000) / 10000,
+          energyKg: 0,
+          energyKwh: Number(entry.energyKwh) || 0,
+          totalKg: Math.round((fKg + nfKg) * 10000) / 10000
+        };
+      }
+      if (!newRes) return;
+      const diff = Math.round((newRes.totalKg - oldKg) * 10000) / 10000;
+      const needUpdate = (entry.co2Kg === undefined && newRes.totalKg > 0)
+        || Math.abs(diff) >= 0.001
+        || (newRes.energyKwh > 0 && Math.abs((Number(entry.energyKwh) || 0) - newRes.energyKwh) >= 0.001);
+      if (needUpdate) {
+        counts.logs++;
+        totalDeltaKg += diff;
+        changes.push({
+          kind: 'Mahlzeit',
+          date: dateStr,
+          label: entry.name || 'Eintrag',
+          oldKg,
+          newKg: newRes.totalKg,
+          deltaKg: diff,
+          _target: entry,
+          _res: newRes
+        });
+      }
+    });
+  });
+
+  // 2. Haushaltsvorgänge (Nonfood + Varianten)
+  (state.householdLogs || []).forEach(hl => {
+    if (!hl || hl.isReversed) return;
+    const oldKg = Number(hl.co2Kg) || 0;
+    const act = typeof hhAction === 'function' ? hhAction(hl.actionId) : null;
+    const variant = act && typeof hhResolveVariant === 'function' ? hhResolveVariant(act, hl.variantId) : null;
+    let newKg = variant ? (Number(variant.co2Kg) || 0) : oldKg;
+    if (act && Array.isArray(act.bom) && state.inventory) {
+      act.bom.forEach(slot => {
+        const it = slot.foodId ? state.inventory[slot.foodId] : null;
+        if (it && Number(it.co2PerUnitKg) > 0) {
+          const qty = typeof hhSlotQty === 'function' ? hhSlotQty(slot, variant) : (Number(slot.qty) || 1);
+          newKg += qty * Number(it.co2PerUnitKg);
+        }
+      });
+    }
+    newKg = Math.round(newKg * 1000) / 1000;
+    const diff = Math.round((newKg - oldKg) * 1000) / 1000;
+    if (Math.abs(diff) >= 0.001) {
+      counts.household++;
+      totalDeltaKg += diff;
+      changes.push({
+        kind: 'Haushalt',
+        date: hl.date || '',
+        label: hl.label || hl.actionId,
+        oldKg,
+        newKg,
+        deltaKg: diff,
+        _target: hl,
+        _newKg: newKg
+      });
+    }
+  });
+
+  // 3. Einkaufsbons (Prüfung auf neue Klassifizierung / veraltete Sync-Werte)
+  (state.purchases || []).forEach(p => {
+    if (!p || !co2PurchaseHasRelevantItems(p)) return;
+    const rows = co2BuildRowsForPurchase(p);
+    const newKg = Math.round(rows.reduce((s, r) => s + (Number(r.co2_kg) || 0), 0) * 1000) / 1000;
+    const oldKg = Number(p.co2LastKg);
+    if (!p.co2SyncedAt || (Number.isFinite(oldKg) && Math.abs(newKg - oldKg) >= 0.01)) {
+      counts.purchases++;
+      changes.push({
+        kind: 'Kassenbon',
+        date: p.date || '',
+        label: p.store || p.id,
+        oldKg: Number.isFinite(oldKg) ? oldKg : 0,
+        newKg,
+        deltaKg: Number.isFinite(oldKg) ? Math.round((newKg - oldKg) * 1000) / 1000 : newKg,
+        _purchase: p,
+        _newKg: newKg
+      });
+    }
+  });
+
+  return { changes, counts, totalDeltaKg: Math.round(totalDeltaKg * 1000) / 1000 };
+}
+
+function co2OpenCorrectionModal() {
+  const dry = co2CorrectionDryRun();
+  const ef = co2ElectricityFactor();
+  openModal(`
+    <div class="space-y-3 max-h-[84vh] overflow-y-auto pr-0.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)</h3>
+          <p class="text-[11px] text-zinc-400">Prüft Mahlzeiten, Rezepte (inkl. Nonfood &amp; Strom à ${ef.toFixed(2)} kg/kWh), Haushalt &amp; Bons.</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-xl bg-zinc-900 border border-border p-2">
+          <div class="text-[10px] text-zinc-400">Mahlzeiten</div>
+          <div class="text-sm font-bold text-white">${dry.counts.logs}</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-2">
+          <div class="text-[10px] text-zinc-400">Haushalt</div>
+          <div class="text-sm font-bold text-white">${dry.counts.household}</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900 border border-border p-2">
+          <div class="text-[10px] text-zinc-400">Bons (Sync)</div>
+          <div class="text-sm font-bold text-white">${dry.counts.purchases}</div>
+        </div>
+      </div>
+      ${dry.changes.length ? `
+        <div class="text-xs text-zinc-300">Gesamt-Delta: <b class="text-amber-300">${dry.totalDeltaKg >= 0 ? '+' : ''}${dry.totalDeltaKg.toFixed(3)} kg CO₂e</b></div>
+        <div class="space-y-1.5 max-h-60 overflow-y-auto">
+          ${dry.changes.slice(0, 50).map(c => `
+            <div class="rounded-xl bg-zinc-900/80 border border-border px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
+              <div class="min-w-0">
+                <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] mr-1">${invEsc(c.kind)}</span>
+                <span class="text-white font-medium truncate">${invEsc(c.label)}</span>
+                <span class="text-zinc-500 ml-1">${invEsc(c.date)}</span>
+              </div>
+              <div class="shrink-0 text-right">
+                <span class="text-zinc-400">${c.oldKg.toFixed(2)}</span> → <b class="text-amber-300">${c.newKg.toFixed(2)} kg</b>
+              </div>
+            </div>`).join('')}
+          ${dry.changes.length > 50 ? `<div class="text-[11px] text-zinc-500 text-center">… und ${dry.changes.length - 50} weitere Einträge</div>` : ''}
+        </div>
+        <button type="button" onclick="co2ApplyCorrectionRun()"
+          class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+          ✓ ${dry.changes.length} Änderung(en) anwenden (localStorage${typeof flSession === 'function' && flSession() ? ' + Supabase' : ''})
+        </button>
+      ` : '<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-300 text-center">✓ Alle CO₂e-Daten sind bereits aktuell.</div>'}
+    </div>`);
+}
+
+async function co2ApplyCorrectionRun() {
+  const dry = co2CorrectionDryRun();
+  if (!dry.changes.length) { closeModal(); return; }
+  const purchasesToSync = [];
+  dry.changes.forEach(c => {
+    if (c.kind === 'Mahlzeit' && c._target && c._res) {
+      c._target.co2Kg = c._res.totalKg;
+      c._target.co2Breakdown = { food: c._res.foodKg, nonfood: c._res.nonfoodKg, energy: c._res.energyKg };
+      if (c._res.energyKwh > 0) c._target.energyKwh = c._res.energyKwh;
+    } else if (c.kind === 'Haushalt' && c._target) {
+      c._target.co2Kg = c._newKg;
+      c._target.co2SyncedAt = null;
+    } else if (c.kind === 'Kassenbon' && c._purchase) {
+      c._purchase.co2LastKg = c._newKg;
+      purchasesToSync.push(c._purchase);
+    }
+  });
+  saveState();
+  if (typeof flSession === 'function' && flSession() && purchasesToSync.length) {
+    try { await co2SyncPurchases(purchasesToSync, { silent: true }); } catch (e) {}
+  }
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`✓ CO₂e-Korrekturlauf: ${dry.changes.length} Datensätze aktualisiert`);
 }

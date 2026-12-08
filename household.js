@@ -183,8 +183,9 @@ function hhSlotQty(slot, variant) {
 // ---------- 1-Klick-Ausführung (Materialbeleg + Stash-Finanzbuchung + CO2e) ----------
 let hhSyncBusy = false;
 
-async function hhTriggerAction(actionId, variantId) {
-  if (typeof invEnabled === 'function' && !invEnabled()) {
+async function hhTriggerAction(actionId, variantId, opts = {}) {
+  const allowWithoutStock = !!(opts && opts.allowWithoutStock);
+  if (!allowWithoutStock && typeof invEnabled === 'function' && !invEnabled()) {
     if (typeof showToast === 'function') showToast('Bitte zuerst das Lager-Modul aktivieren.');
     return;
   }
@@ -197,7 +198,7 @@ async function hhTriggerAction(actionId, variantId) {
   }
 
   const assigned = (action.bom || []).filter(b => b.foodId && state.inventory && state.inventory[b.foodId]);
-  if (!assigned.length) {
+  if (!assigned.length && !allowWithoutStock) {
     saveState();
     render();
     if (typeof showToast === 'function') showToast(`Bitte zuerst einen Artikel für „${action.name}“ zuweisen.`);
@@ -205,14 +206,15 @@ async function hhTriggerAction(actionId, variantId) {
     return;
   }
 
-  const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const today = (opts && opts.dateStr) || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
   const logId = 'hh_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
-  const fullLabel = action.kind === 'laundry' ? `Wäsche ${variant.label}` : variant.label;
+  const fullLabel = (opts && opts.label) || (action.kind === 'laundry' ? `Wäsche ${variant.label}` : variant.label);
 
   // 1. Materialbeleg (GI_CONSUMPTION, Bewegungsart 261)
   const docItems = [];
   const logItems = [];
   let primaryItem = null;
+  let extraCo2Kg = 0;
   assigned.forEach(slot => {
     const it = state.inventory[slot.foodId];
     if (!it) return;
@@ -220,6 +222,7 @@ async function hhTriggerAction(actionId, variantId) {
     const qty = hhSlotQty(slot, variant);
     const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
     const avail = Math.max(0, Number(it.currentGrams) || 0);
+    if (Number(it.co2PerUnitKg) > 0) extraCo2Kg += qty * Number(it.co2PerUnitKg);
     if (avail > 0) {
       docItems.push({
         foodId: it.foodId,
@@ -234,7 +237,7 @@ async function hhTriggerAction(actionId, variantId) {
   let matDocId = null;
   let totalValue = 0;
   let warnMsg = '';
-  if (docItems.length && typeof postMaterialDocument === 'function') {
+  if (docItems.length && typeof invEnabled === 'function' && invEnabled() && typeof postMaterialDocument === 'function') {
     const res = postMaterialDocument({
       movementType: 'GI_CONSUMPTION',
       postingDate: today,
@@ -274,7 +277,7 @@ async function hhTriggerAction(actionId, variantId) {
     timestamp: new Date().toISOString(),
     matDocId,
     totalValue: invRound(totalValue, 2),
-    co2Kg: invRound(Number(variant.co2Kg) || 0, 3),
+    co2Kg: invRound((Number(variant.co2Kg) || 0) + extraCo2Kg, 3),
     costCenter,
     expenseAccount,
     stockAccount,
@@ -780,4 +783,12 @@ function hhOpenHistoryModal() {
           </div>
         </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Haushalts-Aktionen gebucht.</p>'}
     </div>`);
+}
+
+function hhLogHandwashForMeal(dateStr, mealLabel) {
+  return hhTriggerAction('hh_handwash', 'hand', {
+    dateStr: dateStr || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10)),
+    label: mealLabel ? `Handspülgang (${mealLabel})` : 'Handspülgang',
+    allowWithoutStock: true
+  });
 }

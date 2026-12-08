@@ -518,15 +518,17 @@ function matCalc(id, trail = []) {
     const conv = matConvertQty(b.quantity, bUnit, c.baseUnit, us);
     const r = matCalc(c.id, trail.concat(id));
     const costFactor = conv !== null ? conv / (c.yieldQuantity || 1) : 0;
-    const isConsumable = c.itemType === 'CONSUMABLE' || (invItem && invItem.itemType === 'CONSUMABLE');
-    const macroFactor = isConsumable ? 0 : (c.materialType === 'RECIPE'
+    const isNonfood = b.posType === 'N' || c.nonFood || c.itemType === 'CONSUMABLE' || (invItem && (invItem.nonFood || invItem.itemType === 'CONSUMABLE'));
+    const macroFactor = isNonfood ? 0 : (c.materialType === 'RECIPE'
       ? costFactor
       : (!matIsDiscrete(bUnit) ? (Number(b.quantity) || 0) / 100 : (us > 0 ? ((Number(b.quantity) || 0) * us) / 100 : 0)));
     Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * macroFactor; });
     sum.cost += r.cost * costFactor;
     (r.estimated || []).forEach(n => { if (!sum.estimated.includes(n)) sum.estimated.push(n); });
-    if (conv === null) { sum.complete = false; const lbl = `${c.name} (Stückgewicht fehlt)`; if (!sum.missing.includes(lbl)) sum.missing.push(lbl); }
-    if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
+    if (!isNonfood) {
+      if (conv === null) { sum.complete = false; const lbl = `${c.name} (Stückgewicht fehlt)`; if (!sum.missing.includes(lbl)) sum.missing.push(lbl); }
+      if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
+    }
   });
   return sum;
 }
@@ -563,23 +565,37 @@ function matSyncRecipes() {
 
     const used = new Set();
     const expected = [];
+    let recipeKwh = 0;
     const resolved = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec) : (rec.items || []);
     resolved.forEach((it, idx) => {
-      if (!it || !it.name || !(Number(it.grams) > 0)) return;
+      if (!it) return;
+      const posType = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || (it.itemType === 'CONSUMABLE' ? 'N' : 'L'));
+      if (posType === 'E') {
+        const kwh = typeof recipeEnergyKwh === 'function' ? recipeEnergyKwh(it) : (Number(it.kwh) || ((Number(it.powerKw) || 0) * (Number(it.durationMin) || 0) / 60));
+        if (kwh > 0) recipeKwh += kwh;
+        return;
+      }
+      if (!it.name || !(Number(it.grams) > 0)) return;
       const itUnit = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit || 'g');
       const comp = resolveOrCreateMaterial({
         name: it.name,
         unit: itUnit,
         unitSize: Number(it.unitSize) > 0 ? Number(it.unitSize) : 0,
-        per100: Number(it.kcal100) > 0 ? it : null
+        per100: posType === 'L' && Number(it.kcal100) > 0 ? it : null
       });
       if (!comp) return;
+      if (posType === 'N' && !comp.nonFood) { comp.nonFood = true; comp.itemType = 'CONSUMABLE'; comp.updatedAt = new Date().toISOString(); touched = true; }
       let bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}`);
       if (used.has(bid)) bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}|${idx}`);
       used.add(bid);
-      expected.push({ id: bid, parentMaterialId: pid, componentMaterialId: comp.id, quantity: Number(it.grams), unit: itUnit });
+      expected.push({ id: bid, parentMaterialId: pid, componentMaterialId: comp.id, quantity: Number(it.grams), unit: itUnit, ...(posType !== 'L' ? { posType } : {}) });
     });
-    const key = l => `${l.id}|${l.componentMaterialId}|${l.quantity}|${l.unit}`;
+    const roundKwh = Math.round(recipeKwh * 10000) / 10000;
+    if ((Number(parent.energyKwh) || 0) !== roundKwh) {
+      if (roundKwh > 0) parent.energyKwh = roundKwh; else delete parent.energyKwh;
+      touched = true;
+    }
+    const key = l => `${l.id}|${l.componentMaterialId}|${l.quantity}|${l.unit}|${l.posType || 'L'}`;
     const existing = state.bomItems.filter(b => b.parentMaterialId === pid);
     if (existing.map(key).sort().join('\n') !== expected.map(key).sort().join('\n')) {
       state.bomItems = state.bomItems.filter(b => b.parentMaterialId !== pid).concat(expected);

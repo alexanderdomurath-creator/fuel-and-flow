@@ -93,9 +93,21 @@ function openFavQuickSelect(recipeId) {
         </div>
         <button type="button" onclick="closeFavQuickSelect()" class="text-zinc-400 hover:text-white px-2 py-1" aria-label="Schließen">✕</button>
       </div>
+      <div class="flex items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="document.getElementById('fav-log-date').value='${getTodayStr()}'" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-zinc-300">Heute</button>
+          <button type="button" onclick="document.getElementById('fav-log-date').value='${getPastDateStr(1)}'" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-zinc-300">Gestern</button>
+        </div>
+        <input id="fav-log-date" type="date" value="${escapeHtmlAttr(state.selectedDate || getTodayStr())}" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white" />
+      </div>
+      ${typeof hhLogHandwashForMeal === 'function' ? `
+      <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+        <input id="fav-log-handwash" type="checkbox" class="accent-amber-500" />
+        <span>🧽 Handspülen mitbuchen</span>
+      </label>` : ''}
       <div class="grid grid-cols-4 gap-2">
         ${[0.5, 1, 1.5, 2].map(m => `
-          <button type="button" onclick="closeFavQuickSelect(); logRecipeToDay('${rec.id}', ${m}, { undo: true })"
+          <button type="button" onclick="const d=document.getElementById('fav-log-date')?.value; const hw=!!document.getElementById('fav-log-handwash')?.checked; closeFavQuickSelect(); logRecipeToDay('${rec.id}', ${m}, { undo: true, date: d, withHandwash: hw })"
             class="py-3 rounded-2xl bg-zinc-900 hover:bg-amber-500/20 border border-border hover:border-amber-500/40 text-white transition">
             <span class="block text-sm font-bold">${String(m).replace('.', ',')}×</span>
             <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal * m)} kcal</span>

@@ -92,15 +92,18 @@ function nfItemCardHtml(it, card) {
   const amount = Number(hu.amount) || 0;
   const uses = cur && amount > 0 ? Math.floor((Number(it.currentGrams) || 0) / amount) : null;
   const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500';
-  const unitOpts = ['g', 'ml', 'Stk', 'WL', 'Tabs', 'Gänge'];
+  const unitOpts = ['g', 'ml', 'Stk', 'Blatt', 'Spritzer', 'Tabs', 'Gänge', 'Pauschale'];
+  const co2Val = Number(it.co2PerUnitKg) > 0 ? String(it.co2PerUnitKg).replace('.', ',') : '';
   return card('Non-Food & Auto-Verbrauch', `
     ${chk}
-    <div class="grid grid-cols-2 gap-1.5">
-      <label class="text-[10px] text-zinc-500">Basiseinheit
+    <div class="grid grid-cols-3 gap-1.5">
+      <label class="text-[10px] text-zinc-500">Verbrauchseinheit
         <select onchange="nfSetUnit('${key}', this.value)" class="${inp}">
           ${unitOpts.map(x => `<option value="${x}" ${x === u ? 'selected' : ''}>${x}</option>`).join('')}
         </select></label>
-      <label class="text-[10px] text-zinc-500">Bestandskonto (14xx, optional)
+      <label class="text-[10px] text-zinc-500">CO₂e / ${invEsc(u)} (kg, opt.)
+        <input type="text" inputmode="decimal" value="${co2Val}" placeholder="z. B. 0,005" onchange="nfSetCo2PerUnit('${key}', this.value)" class="${inp}"></label>
+      <label class="text-[10px] text-zinc-500">Bestandskonto (14xx)
         <input type="text" value="${invEsc(it.inventoryAccount || '')}" placeholder="z. B. 1410" maxlength="10" onchange="nfSetInventoryAccount('${key}', this.value)" class="${inp}"></label>
     </div>
     <div class="grid grid-cols-2 gap-1.5">
@@ -144,6 +147,22 @@ function nfSetUnit(key, unit) {
   it.lastUpdated = new Date().toISOString();
   const m = (state.materials || []).find(x => x && x.invKey === key);
   if (m) { m.baseUnit = u; m.updatedAt = it.lastUpdated; }
+  saveState();
+  render();
+}
+
+function nfSetCo2PerUnit(key, val) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const num = parseFloat(String(val || '').replace(',', '.'));
+  if (Number.isFinite(num) && num > 0) it.co2PerUnitKg = Math.round(num * 100000) / 100000;
+  else delete it.co2PerUnitKg;
+  it.lastUpdated = new Date().toISOString();
+  const m = (state.materials || []).find(x => x && x.invKey === key);
+  if (m) {
+    if (it.co2PerUnitKg > 0) m.co2PerUnitKg = it.co2PerUnitKg; else delete m.co2PerUnitKg;
+    m.updatedAt = it.lastUpdated;
+  }
   saveState();
   render();
 }

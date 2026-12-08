@@ -36,9 +36,11 @@ create table if not exists public.bom_items (
   sync_key text not null, id uuid not null,
   parent_material_id uuid not null, component_material_id uuid not null,
   quantity numeric not null, unit text not null,
+  item_category text default 'L',
   primary key (sync_key, id),
   foreign key (sync_key, parent_material_id) references public.materials (sync_key, id),
   foreign key (sync_key, component_material_id) references public.materials (sync_key, id));
+alter table public.bom_items add column if not exists item_category text default 'L';
 
 create table if not exists public.material_documents (
   sync_key text not null, id uuid not null,
@@ -127,7 +129,11 @@ function matMirrorBuildRows() {
 
   state.bomItems.forEach(b => {
     if (!b || !matIsUuid(b.id) || !matIds.has(b.parentMaterialId) || !matIds.has(b.componentMaterialId)) return;
-    rows.bom_items.push({ id: b.id, parent_material_id: b.parentMaterialId, component_material_id: b.componentMaterialId, quantity: mirrorNum(b.quantity) || 0, unit: b.unit || 'g' });
+    rows.bom_items.push({
+      id: b.id, parent_material_id: b.parentMaterialId, component_material_id: b.componentMaterialId,
+      quantity: mirrorNum(b.quantity) || 0, unit: b.unit || 'g',
+      ...(b.posType && b.posType !== 'L' ? { item_category: b.posType } : {})
+    });
   });
 
   const seenDocs = new Set(), seenItems = new Set();
