@@ -389,25 +389,22 @@ async function flSyncStatus(silent = false, opts = {}) {
     });
     flState.statusLoaded = true;
     if (changed) saveState();
-    const parts = [`${tot.cleared} ausgeglichen`, `${tot.open} offen (1900)`];
-    if (tot.reversed) parts.push(`${tot.reversed} storniert`);
-    if (tot.overdue) parts.push(`${tot.overdue} > 14 Tage offen`);
+    const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
+    if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
+    const eParts = [];
+    if (eat.cleared) eParts.push(`${eat.cleared} ausgeglichen`);
+    if (eat.open) eParts.push(`${eat.open} offen`);
+    if (eat.reversed) eParts.push(`${eat.reversed} storniert`);
+    const statusText = eParts.length
+      ? `Stash (Einkäufe): ${aParts.join(' · ')} · Direktverzehr: ${eParts.join(', ')}`
+      : `Stash-Status: ${aParts.join(' · ')}`;
     if (!silent) {
-      flMsg('Stash-Status: ' + parts.join(' · '), tot.overdue > 0);
+      flMsg(statusText, tot.overdue > 0);
     } else if (changed) {
       sfRenderExport();
     }
     if (opts && opts.toast && typeof showToast === 'function') {
-      const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
-      if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
-      const eParts = [];
-      if (eat.cleared) eParts.push(`${eat.cleared} ausgeglichen`);
-      if (eat.open) eParts.push(`${eat.open} offen`);
-      if (eat.reversed) eParts.push(`${eat.reversed} storniert`);
-      const msg = eParts.length
-        ? `Stash (Einkäufe): ${aParts.join(' · ')} · Direktverzehr: ${eParts.join(', ')}`
-        : `Stash-Status: ${aParts.join(' · ')}`;
-      showToast(msg);
+      showToast(statusText);
     }
     if (changed && typeof invArchiveRefresh === 'function') invArchiveRefresh();
   } catch (e) {
@@ -796,7 +793,7 @@ function flSection(ex) {
     if (info.overdue) overdueList.push({ p, age: info.age });
   });
   const statusSummary = done ? [
-    stCounts.cleared ? `<span class="text-amber-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
+    stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
     stCounts.open ? `<span class="text-sky-300">⏳ ${stCounts.open} offen (1900)</span>` : '',
     stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
     stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
@@ -833,7 +830,7 @@ function flSection(ex) {
   return `<div class="${box}">
     <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
     ${mapHtml}
-    <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} offen · ${done} bereits gebucht</span>${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}</div>
+    <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
     ${flQueueHtml()}
