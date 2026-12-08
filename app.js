@@ -5400,25 +5400,28 @@ function updateDayEntryFromDetailModal(entryId) {
 
 function openDayEntryDetailModal(entry, matchedSnack = null) {
   if (!entry) return;
-  const directKey = dayEntryDirectKey(entry);
   const resolved = resolveDayEntryEntity(entry);
   const matchedRecipe = resolved.kind === 'recipe' ? resolved.recipe : null;
   if (!matchedSnack && resolved.kind === 'snack') matchedSnack = resolved.snack;
+  const directKey = matchedRecipe ? null : dayEntryDirectKey(entry);
+  const matchedMaterial = (!matchedRecipe && !directKey) ? dayEntryMaterial(entry) : null;
 
-  const badgeClass = directKey
-    ? 'bg-sky-500/15 border border-sky-500/35 text-sky-300'
-    : matchedRecipe
-      ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
+  const badgeClass = matchedRecipe
+    ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
+    : (directKey || matchedMaterial)
+      ? 'bg-sky-500/15 border border-sky-500/35 text-sky-300'
       : matchedSnack
         ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
         : 'bg-zinc-800 border border-zinc-700 text-zinc-300';
-  const badgeLabel = directKey
-    ? 'Lager-Artikel'
-    : matchedRecipe
-      ? 'Rezept'
-      : matchedSnack
-        ? 'Schneller Snack'
-        : 'Mahlzeit-Eintrag';
+  const badgeLabel = matchedRecipe
+    ? 'Rezept'
+    : directKey
+      ? 'Lager-Artikel'
+      : matchedMaterial
+        ? 'Artikelstamm'
+        : matchedSnack
+          ? 'Schneller Snack'
+          : 'Mahlzeit-Eintrag';
 
   const dynTarget = getDynamicCalorieTarget(state.selectedDate).total || 2200;
   const kcalShare = Math.round(((Number(entry.kcal) || 0) / Math.max(1, dynTarget)) * 100);
@@ -5534,15 +5537,20 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           class="py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">
           + Noch einmal loggen
         </button>
-        ${directKey ? `
-          <button type="button" onclick="closeModal(); openRecipeIngredientItem('${escapeHtmlAttr(directKey)}');"
-            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
-            Zum Artikel ›
-          </button>
-        ` : matchedRecipe ? `
+        ${matchedRecipe ? `
           <button type="button" onclick="closeModal(); openRecipeDetail('${escapeHtmlAttr(matchedRecipe.id)}', 'dashboard');"
             class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
             Zum Rezept ›
+          </button>
+        ` : directKey ? `
+          <button type="button" onclick="closeModal(); openRecipeIngredientItem('${escapeHtmlAttr(directKey)}');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zum Artikelstamm ›
+          </button>
+        ` : (matchedMaterial && typeof matEanOpen === 'function') ? `
+          <button type="button" onclick="closeModal(); matEanOpen('${escapeHtmlAttr(matchedMaterial.id)}');"
+            class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">
+            Zum Artikelstamm ›
           </button>
         ` : matchedSnack ? `
           <button type="button" onclick="closeModal(); switchTab('food');"
@@ -5565,11 +5573,70 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
   `);
 }
 
-// Direktverzehr-Eintrag -> Stammsatz (Artikelseite im Lager), sofern Modul an und Artikel noch vorhanden
+function getDayEntryCleanName(entry) {
+  return String(entry?.name || '')
+    .replace(/^✨\s*/, '')
+    .replace(/(?:\s*\(\s*\d+(?:[.,]\d+)?\s*(?:[x×]|g|ml|stk|stück|portion(?:en)?|becher|tasse(?:n)?|scheibe(?:n)?|packung(?:en)?|dose(?:n)?|flasche(?:n)?|glas|gläser)?\s*\))+\s*$/i, '')
+    .trim();
+}
+
+// Log-Eintrag -> Stammsatz im Materialstamm (auch ohne aktive Warenwirtschaft)
+function dayEntryMaterial(entry) {
+  if (!entry || !Array.isArray(state.materials) || !state.materials.length) return null;
+  if (entry.recipeId) return null;
+  if (entry.materialId) {
+    const byId = state.materials.find(m => m && m.id === entry.materialId);
+    if (byId && byId.materialType !== 'RECIPE') return byId;
+  }
+  if (entry.ean) {
+    const ean = String(entry.ean).trim();
+    const byEan = state.materials.find(m => m && m.materialType === 'RAW' && m.barcode && String(m.barcode).trim() === ean);
+    if (byEan) return byEan;
+  }
+  const invKey = (entry.directKey && state.inventory?.[entry.directKey])
+    ? entry.directKey
+    : (Array.isArray(entry.inv) && entry.inv.length === 1 ? entry.inv[0]?.k : null);
+  if (invKey) {
+    const invItem = state.inventory?.[invKey];
+    if (invItem?.materialId) {
+      const byInvMat = state.materials.find(m => m && m.id === invItem.materialId);
+      if (byInvMat && byInvMat.materialType !== 'RECIPE') return byInvMat;
+    }
+    const byInvKey = state.materials.find(m => m && m.materialType === 'RAW' && (m.invKey === invKey || m.key === invKey));
+    if (byInvKey) return byInvKey;
+  }
+  const clean = getDayEntryCleanName(entry);
+  if (!clean || typeof matSlug !== 'function') return null;
+  const slug = matSlug(clean);
+  if (!slug) return null;
+  return state.materials.find(m => m && m.materialType === 'RAW' && (
+    matSlug(m.name) === slug
+    || m.key === slug
+    || (Array.isArray(m.aliases) && m.aliases.some(a => matSlug(a) === slug))
+  )) || null;
+}
+
+// Direktverzehr-/Verbrauchseintrag -> Stammsatz (Artikelseite im Lager), sofern Modul an und Artikel vorhanden
 function dayEntryDirectKey(entry) {
-  const k = entry && entry.directKey;
-  if (!k || typeof invOpenItem !== 'function' || typeof invEnabled !== 'function' || !invEnabled()) return null;
-  return state.inventory && state.inventory[k] ? k : null;
+  if (!entry || typeof invOpenItem !== 'function' || typeof invEnabled !== 'function' || !invEnabled() || !state.inventory) return null;
+  if (entry.directKey && state.inventory[entry.directKey]) return entry.directKey;
+  if (entry.recipeId) return null;
+  const resolved = typeof resolveDayEntryEntity === 'function' ? resolveDayEntryEntity(entry) : null;
+  if (resolved && resolved.kind === 'recipe') return null;
+  if (Array.isArray(entry.inv) && entry.inv.length === 1 && entry.inv[0]?.k && state.inventory[entry.inv[0].k]) {
+    return entry.inv[0].k;
+  }
+  const clean = getDayEntryCleanName(entry);
+  if (clean && typeof invSlug === 'function') {
+    const slug = invSlug(clean);
+    if (slug && state.inventory[slug]) return slug;
+  }
+  const mat = dayEntryMaterial(entry);
+  if (mat && typeof matInvItem === 'function') {
+    const it = matInvItem(mat);
+    if (it && it.foodId && state.inventory[it.foodId]) return it.foodId;
+  }
+  return null;
 }
 
 function openDayEntryEntity(entryId) {
