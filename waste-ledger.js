@@ -619,8 +619,11 @@ function wlRenderQuickBar() {
     return `
       <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
         <div class="flex items-center justify-between gap-1.5">
-          <span class="text-xs font-semibold text-white truncate">${def.icon} ${invEsc(def.label)}</span>
-          <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</span>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="text-xs font-semibold text-white truncate">${def.icon} ${invEsc(def.label)}</span>
+            ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
+          </div>
+          <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</span>
         </div>
         <div class="flex items-center gap-1.5">
           <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
@@ -761,6 +764,40 @@ function wlCopySql() {
       if (typeof showToast === 'function') showToast('SQL-Migration in Zwischenablage kopiert');
     }).catch(() => {});
   }
+}
+
+function wlOpenPaperHintModal() {
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">📄 Altpapier-Gewicht schätzen</h3>
+          <p class="text-[11px] text-zinc-400">Faustregeln ohne Waage (Faktor 0,03 kg CO₂e/kg)</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-2 text-xs text-zinc-300">
+        <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-1">
+          <div class="font-semibold text-white">Behälter &amp; Gebinde</div>
+          <div class="text-[11px] text-zinc-400 space-y-0.5">
+            <div>• <b>2 kg</b>: 1 volle Papiertüte (15–20L)</div>
+            <div>• <b>5 kg</b>: 1 voller Papierkorb / mittelgroßer Karton</div>
+            <div>• <b>10 kg</b>: 1 großer Umzugskarton / 60L-Sack voll</div>
+            <div>• <b>12–18 kg</b>: 120L-Papiertonne voll</div>
+          </div>
+        </div>
+        <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-1">
+          <div class="font-semibold text-white">Stapel &amp; Einzelstücke</div>
+          <div class="text-[11px] text-zinc-400 space-y-0.5">
+            <div>• 10 cm Stapel Papier/Zeitungen ≈ <b>3–4 kg</b></div>
+            <div>• 10 cm Stapel gefaltete Kartons ≈ <b>2–2,5 kg</b></div>
+            <div>• Kleiner / großer Paketkarton ≈ <b>0,2 / 0,6 kg</b></div>
+            <div>• 100 Blatt A4 (80 g/m²) = <b>0,5 kg</b></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  `);
 }
 
 // ---------- UI: Verlauf ----------
