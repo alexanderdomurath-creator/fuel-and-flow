@@ -120,6 +120,19 @@ function invSetMaster(key, field, value) {
   render();
 }
 
+// Artikelstamm explizit sichern (übernimmt ggf. noch fokussierte Eingabe und bestätigt per Toast)
+function invSaveItemMaster(key) {
+  const act = document.activeElement;
+  if (act && typeof act.blur === 'function' && act.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) {
+    act.blur();
+  }
+  const it = state.inventory && state.inventory[key];
+  if (it) it.lastUpdated = new Date().toISOString();
+  saveState();
+  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
+  render();
+}
+
 // =====================================================================
 // Lebensmittelkategorien + grafische Bestandsübersicht
 // Kategorie liegt optional am Artikel (it.category); fehlt sie, wird sie aus dem Namen abgeleitet.
@@ -382,6 +395,19 @@ function invSetCategory(key, value) {
   if (value && INV_CATEGORIES.some(c => c.id === value)) it.category = value; else delete it.category;
   it.lastUpdated = new Date().toISOString();
   saveState();
+  render();
+}
+
+// Artikelstamm explizit sichern (übernimmt ggf. noch fokussierte Eingabe und bestätigt per Toast)
+function invSaveItemMaster(key) {
+  const act = document.activeElement;
+  if (act && typeof act.blur === 'function' && act.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) {
+    act.blur();
+  }
+  const it = state.inventory && state.inventory[key];
+  if (it) it.lastUpdated = new Date().toISOString();
+  saveState();
+  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
   render();
 }
 
@@ -1041,10 +1067,11 @@ function invRenderItemPage() {
 
   return `
     <div class="space-y-3.5">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück"
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">${invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].recipeId ? '← Rezept' : '← Lager'}</button>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex flex-wrap items-center justify-end gap-1.5">
+          <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950 shrink-0">✓ Sichern</button>
           ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">↳ Als Rezept</button>` : ''}
           ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">⇄ Harmonisieren</button>` : ''}
         </div>
@@ -1072,31 +1099,10 @@ function invRenderItemPage() {
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
       </div>
 
-      ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
-
-      ${it.nonFood ? '' : card('Nährwerte je 100 ' + u, `
-        ${n && n.kcal100 > 0 ? invDonutHtml(n) : ''}
-        <div class="grid grid-cols-4 gap-1.5">
-          ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}
-        </div>
-        ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
-        <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
-        <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
-        <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>`)}
-
-      ${card('Preisverlauf', prices.length ? `
-        ${sparkHtml}
-        <div class="text-[11px] text-zinc-400">Zuletzt <b class="text-white">${invEur(lastP.p)} / ${kgUnit}</b> (${invEsc(lastP.store || 'Bon')}, ${lastP.date}) · min ${invEur(Math.min(...prices.map(x => x.p)))} · max ${invEur(Math.max(...prices.map(x => x.p)))}</div>`
-        : '<p class="text-[11px] text-zinc-500">Noch kein Bon-Preis – der Wert ist ' + (est ? 'geschätzt.' : 'manuell erfasst.') + '</p>')}
-
-      ${card('Verbrauch je Monat', `<div class="flex gap-1">${monthBars}</div>`)}
-
-      ${typeof invItemDocsCardHtml === 'function' ? invItemDocsCardHtml(it) : ''}
-
-      ${card(`Bewegungen (${moves.length})`, moves.length ? `
-        <div>${moveRows}</div>
-        ${moves.length > 12 ? `<button type="button" onclick="invMovesShowAll = !invMovesShowAll; render()" class="text-[11px] text-sky-300 underline">${invMovesShowAll ? 'Weniger anzeigen' : `Alle ${moves.length} anzeigen`}</button>` : ''}`
-        : '<p class="text-[11px] text-zinc-500">Noch keine Bewegungen. Frühere manuelle Zugänge und Inventuren wurden nicht protokolliert.</p>')}
+      <div class="grid ${it.currentGrams > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
+        ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
+        <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
+      </div>
 
       ${card('Pflege', `
         <div class="grid grid-cols-2 gap-1.5">
@@ -1151,11 +1157,33 @@ function invRenderItemPage() {
             ${(invSyncCategories(), INV_CATEGORIES).map(c => `<option value="${invEsc(c.id)}" ${invItemCategory(it) === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
           </select>
         </label>
-        <div class="grid grid-cols-2 gap-2">
-          ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
-          <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
-        </div>
         <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
+
+      ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
+
+      ${it.nonFood ? '' : card('Nährwerte je 100 ' + u, `
+        ${n && n.kcal100 > 0 ? invDonutHtml(n) : ''}
+        <div class="grid grid-cols-4 gap-1.5">
+          ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}
+        </div>
+        ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
+        <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
+        <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
+        <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>`)}
+
+      ${card('Preisverlauf', prices.length ? `
+        ${sparkHtml}
+        <div class="text-[11px] text-zinc-400">Zuletzt <b class="text-white">${invEur(lastP.p)} / ${kgUnit}</b> (${invEsc(lastP.store || 'Bon')}, ${lastP.date}) · min ${invEur(Math.min(...prices.map(x => x.p)))} · max ${invEur(Math.max(...prices.map(x => x.p)))}</div>`
+        : '<p class="text-[11px] text-zinc-500">Noch kein Bon-Preis – der Wert ist ' + (est ? 'geschätzt.' : 'manuell erfasst.') + '</p>')}
+
+      ${card('Verbrauch je Monat', `<div class="flex gap-1">${monthBars}</div>`)}
+
+      ${typeof invItemDocsCardHtml === 'function' ? invItemDocsCardHtml(it) : ''}
+
+      ${card(`Bewegungen (${moves.length})`, moves.length ? `
+        <div>${moveRows}</div>
+        ${moves.length > 12 ? `<button type="button" onclick="invMovesShowAll = !invMovesShowAll; render()" class="text-[11px] text-sky-300 underline">${invMovesShowAll ? 'Weniger anzeigen' : `Alle ${moves.length} anzeigen`}</button>` : ''}`
+        : '<p class="text-[11px] text-zinc-500">Noch keine Bewegungen. Frühere manuelle Zugänge und Inventuren wurden nicht protokolliert.</p>')}
     </div>`;
 }
 
@@ -1181,6 +1209,19 @@ function invNutrSet(key, field, value) {
   render();
 }
 
+// Artikelstamm explizit sichern (übernimmt ggf. noch fokussierte Eingabe und bestätigt per Toast)
+function invSaveItemMaster(key) {
+  const act = document.activeElement;
+  if (act && typeof act.blur === 'function' && act.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) {
+    act.blur();
+  }
+  const it = state.inventory && state.inventory[key];
+  if (it) it.lastUpdated = new Date().toISOString();
+  saveState();
+  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
+  render();
+}
+
 function invNutrPick(i) {
   const r = invNutrResults[i];
   const it = invViewKey && state.inventory[invViewKey];
@@ -1189,6 +1230,19 @@ function invNutrPick(i) {
   if (r.image) it.img = r.image;
   it.lastUpdated = new Date().toISOString();
   saveState();
+  render();
+}
+
+// Artikelstamm explizit sichern (übernimmt ggf. noch fokussierte Eingabe und bestätigt per Toast)
+function invSaveItemMaster(key) {
+  const act = document.activeElement;
+  if (act && typeof act.blur === 'function' && act.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) {
+    act.blur();
+  }
+  const it = state.inventory && state.inventory[key];
+  if (it) it.lastUpdated = new Date().toISOString();
+  saveState();
+  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
   render();
 }
 
