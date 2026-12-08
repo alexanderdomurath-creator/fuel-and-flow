@@ -1748,6 +1748,27 @@ function co2CorrectionDryRun() {
   return { changes, counts, totalDeltaKg: Math.round(totalDeltaKg * 1000) / 1000 };
 }
 
+function co2CloseCorrectionModal() {
+  const el = document.getElementById('co2-correction-overlay');
+  if (el) el.remove();
+}
+
+function co2ToggleCorrectionInfo() {
+  const box = document.getElementById('co2-corr-info');
+  if (box) box.classList.toggle('hidden');
+}
+
+function co2FilterCorrectionRows(kind) {
+  document.querySelectorAll('#co2-corr-list [data-corr-kind]').forEach(row => {
+    row.style.display = (kind === 'ALL' || row.getAttribute('data-corr-kind') === kind) ? '' : 'none';
+  });
+  document.querySelectorAll('#co2-corr-filters [data-corr-filter]').forEach(btn => {
+    const on = btn.getAttribute('data-corr-filter') === kind;
+    btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ' +
+      (on ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white');
+  });
+}
+
 function co2OpenCorrectionModal() {
   let dry, ef;
   try {
@@ -1758,16 +1779,49 @@ function co2OpenCorrectionModal() {
     if (typeof showToast === 'function') showToast('Fehler beim Prüfen der CO₂e-Daten: ' + (e && e.message ? e.message : e));
     return;
   }
-  openModal(`
-    <div class="space-y-3 max-h-[84vh] overflow-y-auto pr-0.5">
-      <div class="flex items-start justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)</h3>
-          <p class="text-[11px] text-zinc-400">Prüft Mahlzeiten, Rezepte (inkl. Nonfood &amp; Strom à ${ef.toFixed(2)} kg/kWh), Haushalt &amp; Bons.</p>
+  co2CloseCorrectionModal();
+  const full = dry.changes.length > 6;
+  const overlay = document.createElement('div');
+  overlay.id = 'co2-correction-overlay';
+  overlay.className = full
+    ? 'fixed inset-0 z-[20040] bg-black/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-3'
+    : 'fixed inset-0 z-[20040] bg-black/75 backdrop-blur-sm flex items-center justify-center p-3';
+  overlay.onclick = e => { if (e.target === overlay) co2CloseCorrectionModal(); };
+
+  const cardCls = full
+    ? 'w-full h-full sm:max-w-5xl sm:h-[94vh] bg-card sm:border sm:border-border sm:rounded-3xl p-4 flex flex-col gap-3 shadow-2xl overflow-hidden'
+    : 'w-full max-w-lg max-h-[86vh] bg-card border border-border rounded-3xl p-4 flex flex-col gap-3 shadow-2xl overflow-hidden';
+
+  overlay.innerHTML = `
+    <div class="${cardCls}">
+      <div class="flex items-start justify-between gap-2 shrink-0">
+        <div class="min-w-0">
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 class="text-base font-semibold text-white">🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)</h3>
+            <button type="button" onclick="co2ToggleCorrectionInfo()" title="Erklärung anzeigen" aria-label="Erklärung anzeigen"
+              class="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold transition">
+              ℹ️ Info
+            </button>
+          </div>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Prüft ${dry.changes.length} abweichende Datensätze (inkl. Nonfood &amp; Strom à ${ef.toFixed(2)} kg/kWh).</p>
         </div>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="co2CloseCorrectionModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-sm shrink-0" aria-label="Schließen">✕</button>
       </div>
-      <div class="grid grid-cols-3 gap-2 text-center">
+
+      <div id="co2-corr-info" class="hidden shrink-0 rounded-2xl bg-sky-950/40 border border-sky-500/30 p-3 text-[11px] text-zinc-200 space-y-1.5">
+        <div class="font-semibold text-sky-300">Wie kommen die Änderungen zustande?</div>
+        <p class="text-zinc-300 leading-relaxed">
+          Der Korrekturlauf berechnet alle bestehenden <b>Mahlzeiten &amp; Rezepte</b> (Food-Zutaten <code>L</code>, Nonfood-Verbräuche <code>N</code> und Strom-/Gerätepositionen <code>E</code>), <b>Haushaltsvorgänge</b> (inkl. Nonfood-Faktoren) sowie <b>Kassenbons</b> anhand der aktuellen Emissionsfaktoren und Mengeneinheiten neu.
+        </p>
+        <div class="font-semibold text-sky-300 pt-1">Was stößt die Verbuchung an?</div>
+        <ul class="list-disc pl-4 space-y-0.5 text-zinc-300">
+          <li><b>Lokal &amp; Cloud-Sync:</b> Aktualisiert ausschließlich <code>co2Kg</code>, <code>co2Breakdown</code> und <code>energyKwh</code> in <code>localStorage</code> (<code>fuel_and_flow_v4</code>) und synct den Stand nach <code>fuel_sync</code>.</li>
+          <li><b>Supabase Carbon-Ledger:</b> Sendet geänderte oder noch nicht gesendete Kassenbons per Upsert in <code>public.carbon_ledger</code> (nur wenn bei Stash angemeldet).</li>
+          <li><b>Keine Nebenwirkungen:</b> Kalorien, Makros, Lagerbestände, Materialbelege und Finanzbuchungen bleiben vollständig unverändert.</li>
+        </ul>
+      </div>
+
+      <div class="grid grid-cols-3 gap-2 text-center shrink-0">
         <div class="rounded-xl bg-zinc-900 border border-border p-2">
           <div class="text-[10px] text-zinc-400">Mahlzeiten</div>
           <div class="text-sm font-bold text-white">${dry.counts.logs}</div>
@@ -1781,11 +1835,20 @@ function co2OpenCorrectionModal() {
           <div class="text-sm font-bold text-white">${dry.counts.purchases}</div>
         </div>
       </div>
+
       ${dry.changes.length ? `
-        <div class="text-xs text-zinc-300">Gesamt-Delta: <b class="text-amber-300">${dry.totalDeltaKg >= 0 ? '+' : ''}${dry.totalDeltaKg.toFixed(3)} kg CO₂e</b></div>
-        <div class="space-y-1.5 max-h-60 overflow-y-auto">
-          ${dry.changes.slice(0, 50).map(c => `
-            <div class="rounded-xl bg-zinc-900/80 border border-border px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
+        <div class="flex items-center justify-between gap-2 flex-wrap shrink-0">
+          <div class="text-xs text-zinc-300">Gesamt-Delta (${dry.changes.length} Einträge): <b class="text-amber-300">${dry.totalDeltaKg >= 0 ? '+' : ''}${dry.totalDeltaKg.toFixed(3)} kg CO₂e</b></div>
+          ${full ? `<div id="co2-corr-filters" class="flex items-center gap-1 flex-wrap">
+            <button type="button" data-corr-filter="ALL" onclick="co2FilterCorrectionRows('ALL')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-amber-500/20 border-amber-500/40 text-amber-300">Alle</button>
+            <button type="button" data-corr-filter="Mahlzeit" onclick="co2FilterCorrectionRows('Mahlzeit')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Mahlzeit</button>
+            <button type="button" data-corr-filter="Haushalt" onclick="co2FilterCorrectionRows('Haushalt')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Haushalt</button>
+            <button type="button" data-corr-filter="Kassenbon" onclick="co2FilterCorrectionRows('Kassenbon')" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white">Kassenbon</button>
+          </div>` : ''}
+        </div>
+        <div id="co2-corr-list" class="flex-1 min-h-0 overflow-y-auto space-y-1.5 pr-1">
+          ${dry.changes.map(c => `
+            <div data-corr-kind="${invEsc(c.kind)}" class="rounded-xl bg-zinc-900/80 border border-border px-2.5 py-2 text-[11px] flex items-center justify-between gap-2">
               <div class="min-w-0">
                 <span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[10px] mr-1">${invEsc(c.kind)}</span>
                 <span class="text-white font-medium truncate">${invEsc(c.label)}</span>
@@ -1795,19 +1858,19 @@ function co2OpenCorrectionModal() {
                 <span class="text-zinc-400">${c.oldKg.toFixed(2)}</span> → <b class="text-amber-300">${c.newKg.toFixed(2)} kg</b>
               </div>
             </div>`).join('')}
-          ${dry.changes.length > 50 ? `<div class="text-[11px] text-zinc-500 text-center">… und ${dry.changes.length - 50} weitere Einträge</div>` : ''}
         </div>
         <button type="button" onclick="co2ApplyCorrectionRun()"
-          class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+          class="w-full shrink-0 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           ✓ ${dry.changes.length} Änderung(en) anwenden (localStorage${typeof flSession === 'function' && flSession() ? ' + Supabase' : ''})
         </button>
       ` : '<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-300 text-center">✓ Alle CO₂e-Daten sind bereits aktuell.</div>'}
-    </div>`);
+    </div>`;
+  document.body.appendChild(overlay);
 }
 
 async function co2ApplyCorrectionRun() {
   const dry = co2CorrectionDryRun();
-  if (!dry.changes.length) { closeModal(); return; }
+  if (!dry.changes.length) { co2CloseCorrectionModal(); return; }
   const purchasesToSync = [];
   dry.changes.forEach(c => {
     if (c.kind === 'Mahlzeit' && c._target && c._res) {
@@ -1826,7 +1889,7 @@ async function co2ApplyCorrectionRun() {
   if (typeof flSession === 'function' && flSession() && purchasesToSync.length) {
     try { await co2SyncPurchases(purchasesToSync, { silent: true }); } catch (e) {}
   }
-  closeModal();
+  co2CloseCorrectionModal();
   render();
   if (typeof showToast === 'function') showToast(`✓ CO₂e-Korrekturlauf: ${dry.changes.length} Datensätze aktualisiert`);
 }
