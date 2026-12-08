@@ -11288,6 +11288,10 @@ function renderRecipesTab() {
                 </div>
                 ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0">🗑️ ${rw.totalGrams.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g</span>` : ''}
               </div>
+              <button type="button" onclick="wlAiSuggestRecipeWaste()"
+                class="w-full py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-xs font-semibold text-violet-300 transition">
+                ✨ KI-Vorschlag für Zubereitungsabfall
+              </button>
               <div class="grid grid-cols-2 gap-1.5">
                 <label class="text-[10px] text-zinc-500">Zubereitungsabfall (g / Portion)
                   <input type="number" step="1" min="0" inputmode="decimal" value="${Number(editingRecipe.wasteGrams) > 0 ? editingRecipe.wasteGrams : ''}" placeholder="z. B. 20"

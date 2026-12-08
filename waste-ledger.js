@@ -393,6 +393,85 @@ function wlRecordRecipeWaste({ recipe, mult = 1, selectedOptions = null, dayEntr
   return created;
 }
 
+// ---------- KI-Vorschlag: Zubereitungsabfall je Portion ----------
+let wlAiBusy = false;
+
+async function wlAiSuggestRecipeWaste() {
+  if (wlAiBusy || typeof editingRecipe === 'undefined' || !editingRecipe) return;
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  if (!apiKey || typeof invCallGemini !== 'function') {
+    if (typeof showToast === 'function') showToast('Gemini API-Key fehlt (Einstellungen).');
+    return;
+  }
+  const items = (typeof resolveRecipeItems === 'function' ? resolveRecipeItems(editingRecipe) : (editingRecipe.items || []))
+    .filter(it => it && it.name && !(typeof recipePosType === 'function' && recipePosType(it) === 'E'))
+    .filter(it => {
+      // Zutaten mit eigenem Abfallwert am Artikel nicht doppelt zählen
+      const meta = wlResolveItemMeta(it);
+      return !(meta && Number(meta.prepWastePct) > 0);
+    })
+    .map(it => ({
+      name: String(it.name),
+      amount: Number(it.grams ?? it.amount) || 0,
+      unit: it.unit || 'g',
+      type: typeof recipePosType === 'function' ? recipePosType(it) : 'L'
+    }));
+  if (!items.length) {
+    if (typeof showToast === 'function') showToast('Keine Zutaten für eine Schätzung vorhanden.');
+    return;
+  }
+  wlAiBusy = true;
+  if (typeof showToast === 'function') showToast('Abfall wird geschätzt …');
+  try {
+    const schema = {
+      type: 'object',
+      properties: {
+        items: { type: 'array', items: { type: 'object', properties: {
+          name: { type: 'string' },
+          wasteGrams: { type: 'number' },
+          fraction: { type: 'string', enum: ['residual', 'worm'] },
+          reason: { type: 'string' }
+        }, required: ['name', 'wasteGrams', 'fraction'] } }
+      },
+      required: ['items']
+    };
+    const prompt = `Du schätzt Zubereitungsabfall für ein Rezept mit dem Namen "${editingRecipe.name || 'Rezept'}" (1 Portion). `
+      + `Gib je Zutat die typische Menge an Küchenabfall in Gramm an, der bei der Zubereitung dieser Menge anfällt `
+      + `(z. B. feuchter Kaffeesatz ca. 2× Pulvergewicht, Teebeutel, Schalen, Kerne, Knochen, Strunk). `
+      + `Verpackungen NICHT mitzählen. Zutaten ohne Abfall: wasteGrams 0. `
+      + `fraction: "worm" nur für kompostierbare pflanzliche Reste (Kaffeesatz, Gemüse-/Obstschalen außer Zitrus), sonst "residual". `
+      + `Namen exakt wie übergeben zurückgeben. Zutaten:\n${JSON.stringify(items)}`;
+    const res = await invCallGemini(apiKey, [{ text: prompt }], schema, null);
+    const rows = (res && res.items) || [];
+    let total = 0;
+    const wormG = {};
+    let wormTotal = 0;
+    const parts = [];
+    rows.forEach(r => {
+      const g = Math.max(0, Number(r.wasteGrams) || 0);
+      if (!(g > 0) || g > 5000) return;
+      total += g;
+      if (r.fraction === 'worm') wormTotal += g;
+      parts.push(`${r.name}: ${Math.round(g)} g`);
+    });
+    total = Math.round(total);
+    if (!(total > 0)) {
+      delete editingRecipe.wasteGrams;
+      delete editingRecipe.wasteFraction;
+      if (typeof showToast === 'function') showToast('KI: kein relevanter Zubereitungsabfall.');
+    } else {
+      editingRecipe.wasteGrams = total;
+      editingRecipe.wasteFraction = wormTotal > total / 2 ? 'worm' : 'residual';
+      if (typeof showToast === 'function') showToast(`KI-Vorschlag: ${total} g (${parts.slice(0, 3).join(', ')}) \u2013 bitte pr\u00fcfen.`);
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('KI-Schätzung fehlgeschlagen: ' + (e && e.message ? e.message : 'Fehler'));
+  } finally {
+    wlAiBusy = false;
+    if (typeof render === 'function') render();
+  }
+}
+
 function wlRevertDayEntry(dayEntryId) {
   if (!dayEntryId || typeof state === 'undefined' || !Array.isArray(state.wasteLogs)) return;
   const matches = state.wasteLogs.filter(l => l && !l.isReversed && l.dayEntryId === dayEntryId);
