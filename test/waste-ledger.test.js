@@ -28,11 +28,13 @@ assert.strictEqual(resBag.costCenter, '1000');
 assert.ok(Math.abs(resBag.weightKg - 3.5) < 1e-6);
 assert.ok(Math.abs(resBag.co2Kg - 1.225) < 1e-6);
 
-// 2. Wurmkiste 2,5L-Eimer (1,0 kg * 0,03 = 0,03 kg CO2e) & Gelber Sack 60L (1,8 kg * 0,03 = 0,054 kg CO2e)
+// 2. Wurmkiste 2,5L-Eimer (1,0 kg * 0,03 = 0,03 kg CO2e), Gelber Sack 60L (1,8 kg * 0,03 = 0,054 kg CO2e) & Altpapier (5 kg * 0,03 = 0,15 kg CO2e)
 ctx.wlTriggerBag('worm', 'small');
 ctx.wlTriggerBag('recycling', 'yellow60');
-assert.ok(Math.abs(ctx.state.wasteLogs[1].co2Kg - 0.03) < 1e-6);
-assert.ok(Math.abs(ctx.state.wasteLogs[0].co2Kg - 0.054) < 1e-6);
+ctx.wlTriggerBag('paper', 'box');
+assert.ok(Math.abs(ctx.state.wasteLogs[2].co2Kg - 0.03) < 1e-6);
+assert.ok(Math.abs(ctx.state.wasteLogs[1].co2Kg - 0.054) < 1e-6);
+assert.ok(Math.abs(ctx.state.wasteLogs[0].co2Kg - 0.15) < 1e-6);
 
 // 2b. Klassifizierung Wurmkiste vs. Restmüll (keine Zitrusfrüchte, kein Brot, keine tierischen Produkte)
 assert.strictEqual(ctx.wlClassifySpoilageFraction({ name: 'Karotten', category: 'Gemüse' }), 'worm');

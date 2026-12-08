@@ -50,17 +50,32 @@ const WL_FRACTIONS = {
   },
   recycling: {
     id: 'recycling',
-    label: 'Wertstoff',
-    short: 'Gelber/Papier',
+    label: 'Gelber Sack / Glas',
+    short: 'Gelber/Glas',
     icon: '♻️',
     activityType: 'waste_recycling',
     defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung, 0,02–0,05)
     accountId: '4350',
     costCenter: '1000',
     presets: [
+      { id: 'yellow35', label: '35L Gelber Sack', short: '35L Gelb', weightKg: 1.1, liters: 35 },
       { id: 'yellow60', label: '60L Gelber Sack', short: '60L Gelb', weightKg: 1.8, liters: 60 },
-      { id: 'paper',    label: 'Altpapier',       short: 'Papier',   weightKg: 5.0, liters: 0 },
       { id: 'glass',    label: 'Altglas',         short: 'Glas',     weightKg: 4.0, liters: 0 }
+    ]
+  },
+  paper: {
+    id: 'paper',
+    label: 'Altpapier',
+    short: 'Altpapier',
+    icon: '📄',
+    activityType: 'waste_paper',
+    defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung)
+    accountId: '4350',
+    costCenter: '1000',
+    presets: [
+      { id: 'bundle', label: 'Altpapier-Bündel', short: '2 kg',  weightKg: 2.0,  liters: 0 },
+      { id: 'box',    label: 'Papierkorb / Karton', short: '5 kg', weightKg: 5.0, liters: 0 },
+      { id: 'large',  label: 'Große Ladung',     short: '10 kg', weightKg: 10.0, liters: 0 }
     ]
   },
   bulky: {
@@ -96,6 +111,7 @@ CREATE INDEX IF NOT EXISTS idx_carbon_ledger_category_fraction
 --   ('waste_residual',  'HOUSEHOLD', 'kg', 0.35, '2026-01-01', true),
 --   ('waste_worm',      'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
 --   ('waste_recycling', 'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
+--   ('waste_paper',     'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
 --   ('waste_bulky',     'HOUSEHOLD', 'kg', 0.50, '2026-01-01', true);`;
 
 const wlState = {
@@ -601,7 +617,7 @@ function wlRenderQuickBar() {
     const co2 = invRound(wKg * fVal, 2);
 
     return `
-      <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2">
+      <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
         <div class="flex items-center justify-between gap-1.5">
           <span class="text-xs font-semibold text-white truncate">${def.icon} ${invEsc(def.label)}</span>
           <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg</span>
@@ -624,7 +640,7 @@ function wlRenderQuickBar() {
     <section id="sec-dash-waste" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall · Scope 3.5</span>
+          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall</span>
           ${mStats.count > 0 ? `<span class="text-[10px] text-zinc-500 truncate">${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
