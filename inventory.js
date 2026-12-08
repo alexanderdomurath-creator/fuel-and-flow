@@ -1357,11 +1357,11 @@ function invOpenEntryModeModal(entryId) {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
-        <div>
+        <div class="min-w-0 flex-1">
           <h3 class="text-base font-semibold text-white">Wer zahlt / woher kommt es?</h3>
-          <p class="text-[11px] text-zinc-400 truncate">${invEsc(e.name)} · Kalorien und Log bleiben unverändert. Der bisherige Beleg wird storniert und ersetzt.</p>
+          <p class="text-[11px] text-zinc-400 leading-snug mt-0.5 break-words">${invEsc(e.name)} · Kalorien und Log bleiben unverändert. Der bisherige Beleg wird storniert und ersetzt.</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="shrink-0 text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       ${opt('HOME', '🏠', 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-amber-500/15 border-amber-500/40')}
       ${opt('OUTSIDE', '🍽️', 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-amber-500/15 border-amber-500/40')}
