@@ -1725,10 +1725,11 @@ function co2CorrectionDryRun() {
   // 3. Einkaufsbons (Prüfung auf neue Klassifizierung / veraltete Sync-Werte)
   (state.purchases || []).forEach(p => {
     if (!p || !co2PurchaseHasRelevantItems(p)) return;
-    const rows = co2BuildRowsForPurchase(p);
-    const newKg = Math.round(rows.reduce((s, r) => s + (Number(r.co2_kg) || 0), 0) * 1000) / 1000;
+    const built = co2BuildRowsForPurchase(p);
+    const rows = Array.isArray(built && built.rows) ? built.rows : [];
+    const newKg = Math.round(rows.reduce((s, r) => s + (Number(r.co2e_kg) || 0), 0) * 1000) / 1000;
     const oldKg = Number(p.co2LastKg);
-    if (!p.co2SyncedAt || (Number.isFinite(oldKg) && Math.abs(newKg - oldKg) >= 0.01)) {
+    if ((!p.co2SyncedAt && newKg > 0) || (Number.isFinite(oldKg) && newKg > 0 && Math.abs(newKg - oldKg) >= 0.01)) {
       counts.purchases++;
       changes.push({
         kind: 'Kassenbon',
@@ -1747,8 +1748,15 @@ function co2CorrectionDryRun() {
 }
 
 function co2OpenCorrectionModal() {
-  const dry = co2CorrectionDryRun();
-  const ef = co2ElectricityFactor();
+  let dry, ef;
+  try {
+    dry = co2CorrectionDryRun();
+    ef = co2ElectricityFactor();
+  } catch (e) {
+    console.error('CO2e-Korrekturlauf Fehler:', e);
+    if (typeof showToast === 'function') showToast('Fehler beim Prüfen der CO₂e-Daten: ' + (e && e.message ? e.message : e));
+    return;
+  }
   openModal(`
     <div class="space-y-3 max-h-[84vh] overflow-y-auto pr-0.5">
       <div class="flex items-start justify-between gap-2">
