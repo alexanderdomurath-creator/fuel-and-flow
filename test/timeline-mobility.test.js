@@ -48,3 +48,13 @@ assert.strictEqual(raw.kmByDate['2026-12-02'].cycling_km, 12.2);
 
 assert.throws(() => ctx.tmAnalyzeTimeline({}));
 console.log('timeline-mobility: OK');
+
+// Stash-Zeilen (carbon_ledger)
+const rows = ctx.tmLedgerRowsForDay('2026-12-03', r.emissions['2026-12-03'], { id: 'co1', default_sector: 'MOBILITY' });
+assert.strictEqual(rows.length, 2);
+const lg = rows.find(x => x.source_ref_id === 'amber:tl:2026-12-03:rail_long');
+assert.strictEqual(lg.activity_type, 'train_long');
+assert.strictEqual(lg.co2e_kg, 5.2);
+assert.strictEqual(lg.unit, 'km');
+assert.strictEqual(ctx.tmLedgerRowsForDay('2026-12-01', r.emissions['2026-12-01'], null).length, 1); // nur Pkw, Rad/Gehen nicht
+console.log('timeline-mobility ledger: OK');

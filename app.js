@@ -20409,6 +20409,7 @@ async function importGoogleTimelineJson(event) {
       if (updatedDays > 0 && typeof saSyncCyclingFromHealthMetrics === 'function') saSyncCyclingFromHealthMetrics({ save: false });
       saveState();
       render();
+      if (co2Days > 0 && typeof tmSyncToStash === 'function') tmSyncToStash({ silent: true }).catch(() => {});
     }
 
     const visitSummary = includeVisits && visitDates.length

@@ -212,3 +212,100 @@ function tmAnalyzeTimeline(data, { workouts = [], includeRunning = false, dedupe
   const droppedKm = Math.round(dd.dropped.reduce((s, x) => s + x.act.km, 0) * 100) / 100;
   return { kmByDate, emissions: ev.byDate, skipped: ev.skipped, dropped: dd.dropped, droppedKm };
 }
+
+// ---------- Stash-Sync (carbon_ledger) ----------
+// Bucht state.mobilityCo2[date] je Tag und Verkehrsmittel nach public.carbon_ledger.
+// Voraussetzungen wie beim CO2-Ledger: Finance-Link-Login, aktiver Kostenträger und je activity_type ein aktiver
+// emission_factors-Eintrag (nur als Freigabe; der gebuchte Wert ist km × UBA-Faktor, siehe tmFactors).
+// Idempotent: source_ref_id 'amber:tl:<Datum>:<mode>'; geänderte Tage werden gelöscht und neu geschrieben.
+const TM_ACTIVITY = {
+  car: 'car_trip', flight: 'flight', rail_long: 'train_long',
+  rail_local: 'public_transit', bus: 'public_transit', coach: 'public_transit', tram: 'public_transit'
+};
+
+function tmLedgerRowsForDay(date, day, costObj) {
+  const f = tmFactors();
+  const rows = [];
+  Object.keys((day && day.modes) || {}).forEach(mode => {
+    const act = TM_ACTIVITY[mode];
+    const m = day.modes[mode];
+    if (!act || !m || !(m.km > 0)) return;
+    const kg = Math.round(m.km * (Number(f[mode]) || 0)) / 1000; // g -> kg
+    if (!(kg > 0)) return;
+    rows.push({
+      booking_date: date,
+      sector: (costObj && costObj.default_sector) || 'MOBILITY',
+      cost_object_id: costObj ? costObj.id : null,
+      activity_type: act,
+      quantity: m.km,
+      unit: 'km',
+      co2e_kg: kg,
+      is_offset_or_feedin: false,
+      status: 'estimated',
+      source_system: 'amber_inventory',
+      source_ref_id: `amber:tl:${date}:${mode}`,
+      notes: `Google Timeline (UBA ${TM_MODE_LABEL[mode] || mode})`
+    });
+  });
+  return rows;
+}
+
+function tmDayHash(rows) {
+  return rows.map(r => `${r.source_ref_id}:${r.quantity}:${r.co2e_kg}`).join('|');
+}
+
+async function tmSyncToStash({ silent = true } = {}) {
+  const none = { days: 0, rows: 0, missing: [] };
+  if (typeof flSession !== 'function' || !flSession() || typeof flRest !== 'function') return none;
+  const map = (state && state.mobilityCo2) || {};
+  const dates = Object.keys(map).sort();
+  if (!dates.length) return none;
+  if (!co2State.factors || !co2State.costObjects) {
+    if (!(await co2LoadMeta(true))) throw new Error(co2State.msg || 'CO₂-Stammdaten nicht verfügbar.');
+  }
+  const costObj = co2DefaultCostObject(true);
+  if (!costObj) throw new Error('Keine aktiven Kostenträger in fin_cost_objects gefunden.');
+  const missing = new Set();
+  let days = 0, count = 0;
+  for (const date of dates) {
+    const day = map[date];
+    let dayMissing = false;
+    const rows = tmLedgerRowsForDay(date, day, costObj).filter(r => {
+      if (co2FindFactor(r.activity_type, date)) return true;
+      missing.add(r.activity_type);
+      dayMissing = true;
+      return false;
+    });
+    const hash = tmDayHash(rows);
+    if (day.syncedHash === hash && day.syncedAt) continue;
+    await flRest(`carbon_ledger?source_system=eq.amber_inventory&source_ref_id=like.${encodeURIComponent('amber:tl:' + date + ':%')}`, { method: 'DELETE', prefer: 'return=minimal' });
+    for (let i = 0; i < rows.length; i += 50) {
+      await flRest('carbon_ledger', { method: 'POST', body: rows.slice(i, i + 50), prefer: 'return=minimal' });
+    }
+    if (dayMissing) continue; // nichts gebucht wegen fehlender Faktoren: später erneut versuchen
+    day.syncedHash = hash;
+    day.syncedAt = new Date().toISOString();
+    days++; count += rows.length;
+  }
+  if (days) saveState();
+  if (missing.size && !silent && typeof showToast === 'function') showToast('Fehlende Faktoren in Stash: ' + [...missing].join(', '));
+  return { days, rows: count, missing: [...missing] };
+}
+
+function tmPendingDays() {
+  const map = (state && state.mobilityCo2) || {};
+  return Object.keys(map).filter(d => !map[d].syncedAt && Object.keys(map[d].modes || {}).some(m => TM_ACTIVITY[m]));
+}
+
+async function tmSyncButton() {
+  if (co2State.busy) return;
+  co2State.busy = true;
+  co2State.msg = 'Sende Mobilitäts-CO₂ (Timeline) …'; co2State.msgErr = false;
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+  try {
+    const r = await tmSyncToStash({ silent: true });
+    co2State.msg = `Timeline: ${r.days} Tag(e) / ${r.rows} Buchung(en) im Ledger` + (r.missing.length ? ` · Faktoren fehlen in Stash: ${r.missing.join(', ')}` : '');
+    co2State.msgErr = !!r.missing.length;
+  } catch (e) { co2State.msg = e.message || String(e); co2State.msgErr = true; }
+  finally { co2State.busy = false; if (typeof sfRenderExport === 'function') sfRenderExport(); }
+}

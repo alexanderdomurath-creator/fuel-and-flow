@@ -726,6 +726,10 @@ function co2Section(ex) {
         class="flex-1 py-2 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-semibold disabled:opacity-40">
         ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
       </button>
+      ${typeof tmPendingDays === 'function' && tmPendingDays().length ? `<button type="button" onclick="tmSyncButton()" ${co2State.busy || !co2State.costObjects ? 'disabled' : ''}
+        class="px-2.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40" title="Timeline-Mobilität (UBA) ins CO₂-Ledger senden">
+        🚆 ${tmPendingDays().length} Tage
+      </button>` : ''}
       <button type="button" onclick="co2OpenTimelineModal()"
         class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0" title="Google Timeline JSON importieren">
         📍 Timeline
