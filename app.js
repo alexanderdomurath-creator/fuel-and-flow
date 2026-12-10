@@ -20233,7 +20233,10 @@ function parseGoogleTimelineSegments(data, includeRunning = false) {
 
 function setTimelineImportStatus(msg, tone = 'info') {
   const el = document.getElementById('tlImportStatus');
-  if (!el) return;
+  if (!el) {
+    if (tone !== 'info' && typeof showToast === 'function') showToast(msg);
+    return;
+  }
   const cls = tone === 'error'
     ? 'bg-rose-500/15 border border-rose-500/30 text-rose-300'
     : tone === 'warn'

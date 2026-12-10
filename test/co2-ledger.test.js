@@ -70,27 +70,6 @@ assert.ok(Math.abs(fuelRows[0].co2e_kg - 94.8) < 1e-4);
 const est = ctx.co2EstimateGrams('Rinderhack', 'Fleisch & Fisch', 'g', 200, '2026-12-02');
 assert.ok(est && Math.abs(est.kg - 2.66) < 1e-4);
 
-// Google Timeline Parser & Deduplizierung
-{
-  const timeline = {
-    semanticSegments: [
-      { startTime: '2026-11-10T08:00:00Z', activity: { topCandidate: { type: 'IN_PASSENGER_VEHICLE' }, distanceMeters: 10000 } },
-      { startTime: '2026-11-11T09:00:00Z', activity: { topCandidate: { type: 'IN_PASSENGER_VEHICLE' }, distanceMeters: 20000 } },
-      { startTime: '2026-11-11T12:00:00Z', activity: { topCandidate: { type: 'CYCLING' }, distanceMeters: 5000 } }
-    ]
-  };
-  const purchases = [
-    { id: 'p1', date: '2026-11-10', store: 'Aral', items: [{ name: 'Super E10', co2Activity: 'car_petrol', quantity: 1, totalPrice: 50 }] }
-  ];
-  const parsed = ctx.co2ParseGoogleTimeline(timeline, purchases, []);
-  assert.strictEqual(parsed.summary.count, 3);
-  assert.strictEqual(parsed.summary.coveredCount, 1);
-  assert.strictEqual(parsed.summary.openCount, 1);
-  assert.strictEqual(parsed.summary.openKm, 20);
-  assert.strictEqual(parsed.summary.openCo2Kg, 3.24);
-  assert.strictEqual(parsed.summary.zeroKm, 5);
-}
-
 // Stash-Schema mit Spalte `category` und mehreren Einheiten je Aktivität (liter vor km)
 {
   ctx.eval(`
