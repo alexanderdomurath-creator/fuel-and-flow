@@ -1325,6 +1325,7 @@ function buildInitialState() {
     weightHistory: [],
     healthMetrics: {},
     timelineVisits: {},
+    mobilityCo2: {},
     placeLabels: {},
     logs: {}
   };
@@ -1614,6 +1615,7 @@ function normalizeInventoryState(obj) {
   syncLegacyModuleFlags(obj.settings);
   obj.healthMetrics = (obj.healthMetrics && typeof obj.healthMetrics === 'object' && !Array.isArray(obj.healthMetrics)) ? obj.healthMetrics : {};
   obj.timelineVisits = (obj.timelineVisits && typeof obj.timelineVisits === 'object' && !Array.isArray(obj.timelineVisits)) ? obj.timelineVisits : {};
+  obj.mobilityCo2 = (obj.mobilityCo2 && typeof obj.mobilityCo2 === 'object' && !Array.isArray(obj.mobilityCo2)) ? obj.mobilityCo2 : {};
   obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
   obj.householdLogs = Array.isArray(obj.householdLogs) ? obj.householdLogs.filter(l => l && l.id) : [];
   if (typeof hhEnsureState === 'function') hhEnsureState(obj);
@@ -1864,6 +1866,7 @@ function mergeCloudStates(localSt, remoteSt) {
     tvMerged[d] = Array.from(byKey.values()).sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
   });
   merged.timelineVisits = tvMerged;
+  merged.mobilityCo2 = { ...((secondary && secondary.mobilityCo2) || {}), ...((primary && primary.mobilityCo2) || {}) };
   const plMerged = { ...(secondary.placeLabels || {}) };
   Object.keys(primary.placeLabels || {}).forEach(k => {
     const p = primary.placeLabels[k];
@@ -20282,12 +20285,20 @@ async function importGoogleTimelineJson(event) {
     } catch (parseErr) {
       throw new Error(`Ungültiges/unvollständiges JSON in "${file.name}" (${(file.size / 1048576).toFixed(1)} MB, ${text.length.toLocaleString('de-DE')} Zeichen): ${parseErr?.message || parseErr}. Falls aus Google Drive/Cloud gewählt, bitte zuerst komplett herunterladen.`);
     }
-    const byDate = parseGoogleTimelineSegments(parsedJson, includeRunning);
+    // CYCLING gegen vorhandene Workouts deduplizieren + UBA-Emissionen je Verkehrsmittel (timeline-mobility.js)
+    let tmRes = null;
+    let byDate;
+    if (typeof tmAnalyzeTimeline === 'function') {
+      tmRes = tmAnalyzeTimeline(parsedJson, { workouts: Array.isArray(state.workouts) ? state.workouts : [], includeRunning });
+      byDate = tmRes.kmByDate;
+    } else {
+      byDate = parseGoogleTimelineSegments(parsedJson, includeRunning);
+    }
     const dates = Object.keys(byDate);
     const visitsByDate = includeVisits ? parseGoogleTimelineVisits(parsedJson) : {};
     const visitDates = Object.keys(visitsByDate);
 
-    if (!dates.length && !visitDates.length) {
+    if (!dates.length && !visitDates.length && !(tmRes && Object.keys(tmRes.emissions).length)) {
       setTimelineImportStatus('Keine passenden Bewegungs- oder Orts-Segmente in der Datei gefunden.', 'warn');
       return;
     }
@@ -20381,7 +20392,20 @@ async function importGoogleTimelineJson(event) {
       }
     });
 
-    if (updatedDays > 0 || updatedVisitDays > 0) {
+    let co2Days = 0;
+    let co2Kg = 0;
+    if (tmRes) {
+      if (!state.mobilityCo2 || typeof state.mobilityCo2 !== 'object' || Array.isArray(state.mobilityCo2)) state.mobilityCo2 = {};
+      Object.keys(tmRes.emissions).forEach(date => {
+        const prevE = state.mobilityCo2[date];
+        if (!overwrite && prevE && prevE.totalG > 0) return;
+        state.mobilityCo2[date] = { ...tmRes.emissions[date], source: 'timeline', updated_at: nowIso };
+        co2Days += 1;
+        co2Kg += tmRes.emissions[date].totalG / 1000;
+      });
+    }
+
+    if (updatedDays > 0 || updatedVisitDays > 0 || co2Days > 0) {
       if (updatedDays > 0 && typeof saSyncCyclingFromHealthMetrics === 'function') saSyncCyclingFromHealthMetrics({ save: false });
       saveState();
       render();
@@ -20390,7 +20414,10 @@ async function importGoogleTimelineJson(event) {
     const visitSummary = includeVisits && visitDates.length
       ? ` · ${importedVisitsCount} Ortsbesuche (${updatedVisitDays} Tage)`
       : '';
-    const summaryBase = `${updatedDays} von ${dates.length} km-Tagen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})${visitSummary}`;
+    const tmSummary = tmRes
+      ? ` · ${Math.round(co2Kg)} kg CO₂e (UBA, ${co2Days} Tage)${tmRes.dropped.length ? ` · ${tmRes.dropped.length} Rad-Segmente (${tmRes.droppedKm} km) als Workout-Dublette übersprungen` : ''}`
+      : '';
+    const summaryBase = `${updatedDays} von ${dates.length} km-Tagen (${Math.round(sumWalkKm)} km Gehen, ${Math.round(sumCycleKm)} km Rad${includeRunning ? `, ${Math.round(sumRunKm)} km Laufen` : ''})${visitSummary}${tmSummary}`;
 
     let visitSyncMsg = '';
     if (includeVisits && visitDates.length && cfg && cfg.syncKey && !(typeof isAppOffline === 'function' ? isAppOffline() : false)) {
