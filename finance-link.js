@@ -15,9 +15,7 @@ const FL_SESSION_KEY = 'fuel_flow_fin_session';
 const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
-
-  DEPOSIT: ['1320', '1305', '1350'],
-
+  DEPOSIT: ['1320'],
 };
 const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 

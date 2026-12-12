@@ -1893,8 +1893,8 @@ function updateSportRestTimerDom() {
   el.className = 'text-xs font-bold text-amber-300 tabular-nums';
 }
 
-// ---------- REPCOUNT CSV PARSER & IMPORT ----------
-function parseCsvRfc4180(text) {
+// ---------- REPCOUNT & KONSOLIDIERTES TRAIN LOG (CSV / XLSX) IMPORT ----------
+function parseCsvRfc4180(text, delimiter = ',') {
   const clean = String(text || '').replace(/^\uFEFF/, '');
   const rows = [];
   let row = [];
@@ -1915,7 +1915,7 @@ function parseCsvRfc4180(text) {
     } else {
       if (c === '"') {
         inQuotes = true;
-      } else if (c === ',') {
+      } else if (c === delimiter) {
         row.push(field);
         field = '';
       } else if (c === '\r' && next === '\n') {
@@ -1941,25 +1941,75 @@ function parseCsvRfc4180(text) {
   return rows;
 }
 
-function parseRepCountCsvText(csvText, activityId) {
-  const rows = parseCsvRfc4180(csvText);
-  if (rows.length < 2) throw new Error('Die Datei enthält keine Zeilen.');
+function parseLocaleFloat(val) {
+  if (val === null || val === undefined || val === '') return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const s = String(val).trim().replace(/\s+/g, '').replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function normalizeImportDateStr(raw) {
+  if (raw instanceof Date && !isNaN(raw)) {
+    const y = raw.getFullYear();
+    const m = String(raw.getMonth() + 1).padStart(2, '0');
+    const d = String(raw.getDate()).padStart(2, '0');
+    return { dateStr: `${y}-${m}-${d}`, startTime: '' };
+  }
+  // Excel Serial-Datum abfangen
+  if (typeof raw === 'number' && raw > 20000 && raw < 80000) {
+    const utcDays = Math.floor(raw - 25569);
+    const dt = new Date(utcDays * 86400 * 1000);
+    if (!isNaN(dt)) {
+      return {
+        dateStr: dt.toISOString().slice(0, 10),
+        startTime: ''
+      };
+    }
+  }
+  const str = String(raw || '').trim();
+  const iso = str.match(/^(\d{4}-\d{2}-\d{2})(?:[\sT](\d{2}:\d{2}))?/);
+  if (iso) return { dateStr: iso[1], startTime: iso[2] || '' };
+
+  const de = str.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:[\sT](\d{2}:\d{2}))?/);
+  if (de) {
+    return {
+      dateStr: `${de[3]}-${de[2].padStart(2, '0')}-${de[1].padStart(2, '0')}`,
+      startTime: de[4] || ''
+    };
+  }
+  return null;
+}
+
+function parseTrainLogRows(rows, activityId, sourceTag = 'consolidated') {
+  if (!Array.isArray(rows) || rows.length < 2) {
+    throw new Error('Die Datei enthält keine Datenzeilen.');
+  }
 
   const header = rows[0].map(h => String(h || '').trim().toLowerCase());
-  const idx = name => header.indexOf(name.toLowerCase());
-  const iStart = idx('workout start');
-  const iEnd = idx('workout end');
-  const iEx = idx('exercise');
-  const iWeight = idx('weight');
-  const iReps = idx('reps');
-  const iNotes = idx('notes');
-  const iDur = idx('duration');
-  const iCat = idx('category');
-  const iName = idx('name');
-  const iSetType = idx('set type');
+  const findCol = (...candidates) => {
+    for (const c of candidates) {
+      const i = header.indexOf(c.toLowerCase());
+      if (i >= 0) return i;
+    }
+    return -1;
+  };
 
-  if (iStart < 0 || iEx < 0) {
-    throw new Error('Spalten "Workout Start" und "Exercise" nicht gefunden – ist das ein RepCount-CSV-Export?');
+  // Unterstützt "Train Log - Konsolidiert für Ember" UND klassisches RepCount-Format
+  const iDate = findCol('datum', 'date', 'workout start');
+  const iEnd = findCol('workout end');
+  const iEx = findCol('übung', 'uebung', 'exercise', 'excercise');
+  const iCat = findCol('bereich / muskelgruppe', 'muskelgruppe / bereich', 'category', 'muskelgruppe');
+  const iWeight = findCol('gewicht_kg', 'weight [kg]', 'weight', 'gewicht');
+  const iAddWeight = findCol('zusatzgewicht_kg', 'additional weight [kg]', 'add. weight', 'zusatzgewicht');
+  const iReps = findCol('wiederholungen', 'reps', 'wdh');
+  const iDur = findCol('duration', 'time', 'dauer');
+  const iNotes = findCol('anmerkungen', 'comments', 'notes', 'notizen');
+  const iName = findCol('name', 'workout', 'title');
+  const iSetType = findCol('set type', 'satztyp');
+
+  if (iDate < 0 || iEx < 0) {
+    throw new Error('Pflichtspalten "Datum" (oder "Date") und "Übung" (oder "Exercise") nicht gefunden.');
   }
 
   const byWorkout = new Map();
@@ -1967,38 +2017,36 @@ function parseRepCountCsvText(csvText, activityId) {
 
   for (let r = 1; r < rows.length; r++) {
     const cols = rows[r];
-    if (!cols || cols.length < 3) continue;
+    if (!cols || cols.length < 2) continue;
 
-    const wsRaw = String(cols[iStart] || '').trim();
+    const parsedDate = normalizeImportDateStr(cols[iDate]);
     const rawExName = String(cols[iEx] || '').trim();
-    if (!wsRaw || !rawExName) continue;
+    if (!parsedDate || !rawExName) continue;
 
-    const dateMatch = wsRaw.match(/^(\d{4}-\d{2}-\d{2})(?:[\sT](\d{2}:\d{2}))?/);
-    if (!dateMatch) continue;
-    const dateStr = dateMatch[1];
-    const startTime = dateMatch[2] || '';
+    const { dateStr, startTime } = parsedDate;
+    const baseKg = iWeight >= 0 ? parseLocaleFloat(cols[iWeight]) : 0;
+    const addKg = iAddWeight >= 0 ? parseLocaleFloat(cols[iAddWeight]) : 0;
+    const kg = Math.round((baseKg + addKg) * 100) / 100;
 
-    const weightRaw = iWeight >= 0 ? String(cols[iWeight] || '').trim().replace(',', '.') : '';
-    const repsRaw = iReps >= 0 ? String(cols[iReps] || '').trim().replace(',', '.') : '';
-    const durRaw = iDur >= 0 ? String(cols[iDur] || '').trim().replace(',', '.') : '';
-    const kg = weightRaw !== '' && !isNaN(Number(weightRaw)) ? Math.round(Number(weightRaw) * 100) / 100 : 0;
-    const reps = repsRaw !== '' && !isNaN(Number(repsRaw)) ? Math.round(Number(repsRaw)) : 0;
-    const sec = durRaw !== '' && !isNaN(Number(durRaw)) ? Math.round(Number(durRaw)) : 0;
-
+    const reps = iReps >= 0 ? Math.round(parseLocaleFloat(cols[iReps])) : 0;
+    const sec = iDur >= 0 ? Math.round(parseLocaleFloat(cols[iDur])) : 0;
     if (reps <= 0 && sec <= 0) continue;
 
     const workoutTitle = iName >= 0 ? String(cols[iName] || '').trim() : '';
-    const weRaw = iEnd >= 0 ? String(cols[iEnd] || '').trim() : '';
-    const canon = canonicalizeExercise(rawExName, iCat >= 0 ? cols[iCat] : 'Other');
+    const rawCat = iCat >= 0 ? String(cols[iCat] || '').trim() : 'Other';
+    const canon = canonicalizeExercise(rawExName, rawCat);
     const noteText = iNotes >= 0 ? String(cols[iNotes] || '').trim() : '';
     const setTypeRaw = iSetType >= 0 ? String(cols[iSetType] || '').trim().toLowerCase() : '';
     const setTypeShort = setTypeRaw === 'dropset' ? 'd' : (setTypeRaw === 'warmup' ? 'w' : '');
 
-    const key = `${wsRaw}||${workoutTitle.toLowerCase()}`;
-    let wo = byWorkout.get(key);
+    // Gruppierung pro Trainingstag (bzw. Startzeit + Titel bei RepCount)
+    const groupKey = `${dateStr}||${startTime}||${workoutTitle.toLowerCase()}`;
+    let wo = byWorkout.get(groupKey);
     if (!wo) {
       let durationMin = 0;
-      if (weRaw) {
+      if (iEnd >= 0 && cols[iEnd]) {
+        const wsRaw = String(cols[iDate] || '').trim();
+        const weRaw = String(cols[iEnd] || '').trim();
         const t1 = Date.parse(wsRaw.replace(' ', 'T'));
         const t2 = Date.parse(weRaw.replace(' ', 'T'));
         if (!isNaN(t1) && !isNaN(t2) && t2 > t1) {
@@ -2006,10 +2054,10 @@ function parseRepCountCsvText(csvText, activityId) {
           if (diff > 0 && diff <= 360) durationMin = diff;
         }
       }
-      const slug = (workoutTitle || 'workout').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20);
+      const slug = (workoutTitle || 'krafttraining').toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 20);
       wo = {
-        id: `rc_${dateStr}_${startTime.replace(':', '') || '0000'}_${slug}`,
-        source: 'repcount',
+        id: `imp_${dateStr}_${startTime.replace(':', '') || '0000'}_${slug}`,
+        source: sourceTag,
         date: dateStr,
         title: workoutTitle || 'Krafttraining',
         activityId: activityId,
@@ -2020,10 +2068,10 @@ function parseRepCountCsvText(csvText, activityId) {
         _exMap: new Map(),
         exercises: []
       };
-      byWorkout.set(key, wo);
+      byWorkout.set(groupKey, wo);
     }
 
-    if (noteText && !wo._notesSet.has(noteText)) {
+    if (noteText && noteText !== '0' && !wo._notesSet.has(noteText)) {
       wo._notesSet.add(noteText);
     }
 
@@ -2047,6 +2095,13 @@ function parseRepCountCsvText(csvText, activityId) {
   const parsedWorkouts = [];
   byWorkout.forEach(wo => {
     if (!wo.exercises.length) return;
+    // Aussagekräftigen Titel aus den Hauptmuskelgruppen ableiten, falls kein Titel in der Datei stand
+    if (wo.title === 'Krafttraining') {
+      const cats = [...new Set(wo.exercises.map(e => muscleGroupInfo(e.category).label).filter(l => l !== 'Sonstige'))];
+      if (cats.length > 0 && cats.length <= 3) {
+        wo.title = `Krafttraining (${cats.join(' / ')})`;
+      }
+    }
     wo.notes = [...wo._notesSet].join(' · ');
     delete wo._notesSet;
     delete wo._exMap;
@@ -2060,15 +2115,17 @@ function parseRepCountCsvText(csvText, activityId) {
 function openRepCountImportModal() {
   const habits = Array.isArray(state.sportHabits) ? state.sportHabits : [];
   const defaultAct = getDefaultStrengthActivityId();
-  const importedCount = getWorkouts().filter(w => w.source === 'repcount' || String(w.id).startsWith('rc_')).length;
+  const importedCount = getWorkouts().filter(w =>
+    w.source === 'repcount' || w.source === 'consolidated' || String(w.id).startsWith('rc_') || String(w.id).startsWith('imp_')
+  ).length;
   const unconsolidated = countUnconsolidatedExercises();
 
   openModal(`
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">RepCount CSV-Import</h3>
-          <p class="text-[11px] text-zinc-400">Importiert Workouts und vereinheitlicht Übungsnamen automatisch</p>
+          <h3 class="text-base font-semibold text-white">Trainingsdaten importieren</h3>
+          <p class="text-[11px] text-zinc-400">Unterstützt „Train Log - Konsolidiert“ &amp; (.csv / .xlsx)</p>
         </div>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -2082,11 +2139,11 @@ function openRepCountImportModal() {
         </select>
       </div>
 
-      <label class="flex flex-col items-center justify-center gap-2 w-full py-6 px-4 rounded-2xl bg-amber-500/10 hover:bg-amber-500/20 border border-dashed border-amber-500/40 text-amber-300 cursor-pointer transition text-center">
-        <div class="w-10 h-10 rounded-2xl bg-amber-500/20 flex items-center justify-center">${ICON_UPLOAD}</div>
-        <span class="text-xs font-semibold">RepCount-Exportdatei auswählen (.csv)</span>
-        <span class="text-[11px] text-zinc-400">Doppelte DE/EN-Übungsnamen (z. B. Pull Up → Klimmzüge) werden konsolidiert.</span>
-        <input type="file" accept=".csv,text/csv" onchange="handleRepCountCsvImport(event)" class="hidden" />
+      <label class="flex flex-col items-center justify-center gap-2 w-full py-6 px-4 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-dashed border-emerald-500/40 text-emerald-300 cursor-pointer transition text-center">
+        <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 flex items-center justify-center">${ICON_UPLOAD}</div>
+        <span class="text-xs font-semibold">CSV- oder Excel-Datei auswählen (.csv / .xlsx)</span>
+        <span class="text-[11px] text-zinc-400">Liest automatisch das Blatt „Trainingsdaten“ (oder das 1. Blatt) und fasst Sätze pro Tag zu Workouts zusammen.</span>
+        <input type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="handleRepCountCsvImport(event)" class="hidden" />
       </label>
 
       ${unconsolidated > 0 ? `
@@ -2098,7 +2155,7 @@ function openRepCountImportModal() {
 
       ${importedCount > 0 ? `
         <div class="text-[11px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-3 py-2">
-          Aktuell gespeichert: <span class="text-white font-semibold">${importedCount}</span> RepCount-Einheiten.
+          Aktuell gespeichert: <span class="text-white font-semibold">${importedCount}</span> importierte Einheiten.
         </div>
       ` : ''}
     </div>
@@ -2111,15 +2168,34 @@ async function handleRepCountCsvImport(event) {
   try {
     const sel = document.getElementById('repcount-activity-select');
     const activityId = (sel && sel.value) || getDefaultStrengthActivityId();
-    const text = await file.text();
-    const { workouts: incoming, totalSets } = parseRepCountCsvText(text, activityId);
+    const isExcel = /\.(xlsx|xls)$/i.test(file.name);
+    let rows = [];
+
+    if (isExcel) {
+      if (typeof ensureXlsx === 'function' && !(await ensureXlsx())) {
+        throw new Error('Excel-Parser (SheetJS) konnte nicht geladen werden.');
+      }
+      if (typeof XLSX === 'undefined') {
+        throw new Error('XLSX-Bibliothek nicht verfügbar.');
+      }
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array', cellDates: true });
+      const sheetName = wb.SheetNames.find(n => n.toLowerCase() === 'trainingsdaten') || wb.SheetNames[0];
+      const sheet = wb.Sheets[sheetName];
+      rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '' });
+    } else {
+      const text = await file.text();
+      const firstLine = text.split(/\r?\n/)[0] || '';
+      const delim = (firstLine.split(';').length > firstLine.split(',').length) ? ';' : ',';
+      rows = parseCsvRfc4180(text, delim);
+    }
+
+    const { workouts: incoming, totalSets } = parseTrainLogRows(rows, activityId, isExcel ? 'consolidated_xlsx' : 'consolidated_csv');
 
     if (!incoming.length) {
-      alert('Keine gültigen Sätze in der RepCount-CSV gefunden.');
+      alert('Keine gültigen Trainingssätze in der Datei gefunden.');
       return;
     }
-    const importCtx = typeof saBeginImport === 'function' ? await saBeginImport('RepCount', file.name, text) : null;
-    if (importCtx && importCtx.duplicate && !confirm('Diese Datei wurde bereits importiert (' + importCtx.duplicate.postingDate + '). Trotzdem erneut importieren?')) return;
 
     const existing = getWorkouts();
     const map = new Map();
@@ -2127,24 +2203,26 @@ async function handleRepCountCsvImport(event) {
 
     let added = 0;
     let updated = 0;
-    const addedIds = [];
-    const updatedPrev = [];
     incoming.forEach(w => {
-      if (map.has(w.id)) { updated++; updatedPrev.push(JSON.parse(JSON.stringify(map.get(w.id)))); }
-      else { added++; addedIds.push(w.id); }
-      if (importCtx) w.importBatchId = importCtx.batchId;
+      if (map.has(w.id)) updated++;
+      else added++;
       map.set(w.id, w);
+
+      if (w.activityId) {
+        const log = ensureDayLog(w.date);
+        if (!Array.isArray(log.sportDone)) log.sportDone = [];
+        if (!log.sportDone.includes(w.activityId)) log.sportDone.push(w.activityId);
+      }
     });
 
     state.workouts = [...map.values()].sort((a, b) => a.date.localeCompare(b.date) || String(a.id).localeCompare(String(b.id)));
-    if (importCtx) saFinishImport(importCtx, addedIds, updatedPrev, incoming);
     saveState();
     closeModal();
     render();
-    alert(`✅ RepCount-Import erfolgreich: ${added} neu, ${updated} aktualisiert (${totalSets} Sätze, Übungsnamen konsolidiert).`);
+    alert(`✅ Import erfolgreich: ${added} Einheiten neu, ${updated} aktualisiert (${totalSets} Sätze).`);
   } catch (err) {
-    console.error('RepCount Import Fehler:', err);
-    alert('Fehler beim RepCount-Import: ' + (err.message || err));
+    console.error('Train-Log Import Fehler:', err);
+    alert('Fehler beim Import: ' + (err.message || err));
   } finally {
     if (event?.target) event.target.value = '';
   }
@@ -4076,7 +4154,7 @@ function renderSportTab() {
         ${workouts.length > recent.length ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-amber-300 hover:text-amber-200 transition">Alle ansehen (${workouts.length}) ›</button>` : ''}
       </div>
       ${recent.length === 0
-        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen RepCount-Import oder auf <b>+ Neu</b>.</p>'
+        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
         : recent.map(renderWorkoutCard).join('')}
     </section>`;
 
@@ -4166,7 +4244,7 @@ function renderSportTab() {
                     <div class="border-t border-border my-1"></div>
                     <button type="button" role="menuitem" onclick="runFitnessStartAction('csv')"
                       class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 text-left transition">
-                      ${ICON_UPLOAD}<span>RepCount CSV importieren</span>
+                      ${ICON_UPLOAD}<span>CSV importieren</span>
                     </button>
                   </div>
                 ` : ''}
@@ -4257,7 +4335,7 @@ function renderSportTab() {
         </div>
       ` : ''}
       ${shown.length === 0
-        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen RepCount-Import oder auf <b>+ Neu</b>.</p>'
+        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
         : shown.map(renderWorkoutCard).join('')}
       ${filtered.length > shown.length ? `
         <button onclick="loadMoreSportHistory()"
