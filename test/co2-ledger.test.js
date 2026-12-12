@@ -70,4 +70,30 @@ assert.ok(Math.abs(fuelRows[0].co2e_kg - 94.8) < 1e-4);
 const est = ctx.co2EstimateGrams('Rinderhack', 'Fleisch & Fisch', 'g', 200, '2026-12-02');
 assert.ok(est && Math.abs(est.kg - 2.66) < 1e-4);
 
+// Stash-Schema mit Spalte `category` und mehreren Einheiten je Aktivität (liter vor km)
+{
+  ctx.eval(`
+    co2State.factors = [
+      { id: 'u1', category: 'car_petrol', unit: 'km',    factor_kg_co2e: 0.166, valid_from: '2024-01-01', valid_to: null },
+      { id: 'u2', category: 'car_petrol', unit: 'liter', factor_kg_co2e: 2.37,  valid_from: '2024-01-01', valid_to: null },
+      { id: 'u3', category: 'food_veg',   unit: 'kg',    factor_kg_co2e: 0.6,   valid_from: '2024-01-01', valid_to: null },
+      { id: 'u4', category: 'food_dairy', unit: 'kg',    factor_kg_co2e: 3.5,   valid_from: '2024-01-01', valid_to: null }
+    ];
+  `);
+  const fFuel = ctx.co2FindFactor('car_petrol', '2026-12-07');
+  assert.strictEqual(fFuel && fFuel.unit, 'liter');
+  assert.strictEqual(ctx.co2FactorValue(fFuel), 2.37);
+  const fVeg = ctx.co2FindFactor('food_veg', '2026-12-07');
+  assert.strictEqual(ctx.co2FactorValue(fVeg), 0.6);
+  const res = ctx.co2BuildRowsForPurchase({
+    id: 'pur-stash',
+    date: '2026-12-07',
+    store: 'REWE',
+    items: [{ name: 'Milch', category: 'Milchprodukte', consumptionType: 'STOCK', isFood: true, quantity: 1, packSizeGrams: 1000, unit: 'g' }]
+  });
+  assert.strictEqual(res.missingFactors.length, 0);
+  assert.strictEqual(res.rows.length, 1);
+  assert.strictEqual(res.rows[0].co2e_kg, 3.5);
+}
+
 console.log('co2-ledger: alle Tests ok');

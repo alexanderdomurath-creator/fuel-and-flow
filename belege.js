@@ -7,11 +7,11 @@
 // =====================================================================
 
 const INV_DOC_TYPES = {
-  GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' },
+  GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
   GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
   INV_ADJUSTMENT: { badge: '± Inventur', short: 'INV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
   DIRECT_CONSUMPTION: { badge: '→ Direktverzehr', short: 'DV', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
-  PRODUCTION: { badge: '🍳 Vorkochen', short: 'VK', cls: 'bg-teal-500/15 border-teal-500/35 text-teal-300' },
+  PRODUCTION: { badge: '🍳 Vorkochen', short: 'VK', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
   REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
 };
 
@@ -116,7 +116,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         line: lines.length + 1,
         foodId: key,
         foodName: String(src.foodName || key),
-        unit: src.unit === 'ml' ? 'ml' : 'g',
+        unit: typeof invNormUnit === 'function' ? invNormUnit(src.unit) : (src.unit === 'ml' ? 'ml' : 'g'),
         quantityGrams: invRound(q, 1),
         unitPricePer100g: Math.abs(q) > 0 ? invRound((Math.abs(v) / Math.abs(q)) * 100, 4) : 0,
         totalValue: invRound(v, 4),
@@ -145,29 +145,35 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         it.totalValue = invRound((Number(it.totalValue) || 0) + absV, 4);
         moved = q; value = absV;
       } else {
-        const before = Number(it.currentGrams) || 0;
-        invRemoveStock(key, Math.abs(q), absV);
-        moved = -Math.min(Math.abs(q), before); value = -absV;
+        const before = Math.max(0, Number(it.currentGrams) || 0);
+        const beforeVal = Math.max(0, Number(it.totalValue) || 0);
+        const remQ = Math.min(Math.abs(q), before);
+        const remV = remQ >= before - 0.05 ? beforeVal : Math.min(absV, beforeVal);
+        invRemoveStock(key, remQ, remV);
+        moved = -remQ; value = -remV;
       }
       if (it.currentGrams > 0) it.avgPricePer100g = invRound((it.totalValue / it.currentGrams) * 100, 4);
       it.lastUpdated = nowIso;
-      unitPrice = Number(src.unitPricePer100g) || 0;
+      unitPrice = Math.abs(moved) > 0 ? invRound((Math.abs(value) / Math.abs(moved)) * 100, 4) : (Number(src.unitPricePer100g) || 0);
     } else if (q > 0) {
       if (movementType === 'GI_CONSUMPTION') { if (onLine) onLine(src, null); return; }
       const avg = it ? Number(it.avgPricePer100g) || 0 : 0;
       const v = src.valueFromConsumed ? invRound(consumedValue, 4) : ((movementType === 'GR_PURCHASE' || explicit) ? Math.max(0, Number(src.totalValue) || 0) : invRound((q / 100) * avg, 4));
       it = invAddStock(key, src.foodName, src.unit, q, v);
       moved = q; value = v;
-      unitPrice = invRound((v / q) * 100, 4);
+      unitPrice = q > 0 ? invRound((v / q) * 100, 4) : 0;
     } else {
       // Abgang (Verbrauch, Inventur-Minus)
       if (!it) { if (onLine) onLine(src, null); return; }
+      const curGrams = Math.max(0, Number(it.currentGrams) || 0);
+      const curVal = Math.max(0, Number(it.totalValue) || 0);
       const avg = Number(it.avgPricePer100g) || 0;
-      const deduct = Math.min(Math.abs(q), Math.max(0, Number(it.currentGrams) || 0));
+      const deduct = Math.min(Math.abs(q), curGrams);
       if (deduct <= 0) { if (onLine) onLine(src, null); return; }
-      const v = invRound((deduct / 100) * avg, 4);
+      // Bei Vollabgang exakt den Restwert abbuchen (verhindert Rundungsdrift zwischen Beleg und Lagerwert)
+      const v = deduct >= curGrams - 0.05 ? invRound(curVal, 4) : invRound((deduct / 100) * avg, 4);
       invRemoveStock(key, deduct, v);
-      moved = -deduct; value = -v; unitPrice = avg;
+      moved = -deduct; value = -v; unitPrice = deduct > 0 ? invRound((v / deduct) * 100, 4) : avg;
       consumedValue += v;
     }
 
@@ -175,7 +181,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
       line: lines.length + 1,
       foodId: key,
       foodName: String(src.foodName || (it && it.name) || key),
-      unit: (it && it.unit === 'ml') || src.unit === 'ml' ? 'ml' : 'g',
+      unit: typeof invNormUnit === 'function' ? invNormUnit((it && it.unit) || src.unit) : ((it && it.unit === 'ml') || src.unit === 'ml' ? 'ml' : 'g'),
       quantityGrams: invRound(moved, 1),
       unitPricePer100g: invRound(unitPrice, 4),
       totalValue: invRound(value, 4),
@@ -301,7 +307,7 @@ function invSignedGrams(g, unit) {
 function invRenderDocs() {
   invEnsureState();
   const chip = (id, label) => `<button type="button" onclick="invDocFilter='${id}'; invDocLimit=40; invDocRefresh(true)"
-    class="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition ${invDocFilter === id ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${label}</button>`;
+    class="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition ${invDocFilter === id ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${label}</button>`;
   const plan = state.settings.docsMigratedAt ? null : invDocMigrationPlan();
   const banner = plan && plan.drafts.length ? `
       <div class="rounded-2xl bg-sky-500/10 border border-sky-500/30 p-3 space-y-2">
@@ -315,7 +321,9 @@ function invRenderDocs() {
       <div class="relative">
         <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
         <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
-          class="w-full pl-9 pr-3 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+          class="w-full pl-9 pr-9 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+        <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
+          class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
       </div>
       <div class="flex gap-1.5 overflow-x-auto pb-0.5">
         ${chip('all', 'Alle')}${chip('in', 'Wareneingänge')}${chip('out', 'Warenausgänge')}${chip('adj', 'Inventuren/Stornos')}
@@ -324,9 +332,19 @@ function invRenderDocs() {
     </div>`;
 }
 
+function invDocClear() {
+  invDocQ = '';
+  invDocLimit = 40;
+  const inp = document.getElementById('invDocSearch');
+  if (inp) { inp.value = ''; inp.focus(); }
+  invDocRefresh();
+}
+
 // withChips = true: ganzen Tab neu zeichnen (Filter-Chips ändern ihren Zustand)
 function invDocRefresh(withChips) {
   if (withChips) { render(); return; }
+  const btn = document.getElementById('invDocClearBtn');
+  if (btn) btn.classList.toggle('hidden', !String(invDocQ || '').trim());
   const el = document.getElementById('invDocList');
   if (el) el.innerHTML = invDocRowsHtml();
 }
@@ -352,6 +370,109 @@ function invValuationBadge(d) {
   return '';
 }
 
+function invDocLineTarget(l) {
+  const foodId = String((l && l.foodId) || '');
+  if (foodId && state.inventory && state.inventory[foodId]) return { kind: 'inv', key: foodId };
+  const m = (l && l.materialId && typeof matById === 'function' && matById(l.materialId))
+    || (foodId && Array.isArray(state.materials) && state.materials.find(x => x.invKey === foodId || x.key === foodId || (typeof matSlug === 'function' && matSlug(x.name) === foodId)))
+    || null;
+  if (m) {
+    if (m.materialType === 'RECIPE' && m.recipeId && typeof openRecipeDetail === 'function') return { kind: 'recipe', id: m.recipeId };
+    const it = typeof matInvItem === 'function' ? matInvItem(m) : null;
+    if (it && it.foodId) return { kind: 'inv', key: it.foodId };
+    if (typeof matEanOpen === 'function') return { kind: 'mat', id: m.id };
+  }
+  return null;
+}
+
+function invDocOpenLine(foodId, materialId) {
+  const t = invDocLineTarget({ foodId, materialId });
+  if (!t) { if (typeof showToast === 'function') showToast('Kein Stammsatz zu diesem Artikel vorhanden.'); return; }
+  if (t.kind === 'inv') invOpenItem(t.key);
+  else if (t.kind === 'recipe') openRecipeDetail(t.id, 'inventory');
+  else if (t.kind === 'mat') matEanOpen(t.id);
+}
+
+// Ermittelt das zugehörige Rezept (falls vorhanden) zu einem Materialbeleg:
+// 1. Direkte Rezept-Referenz (z. B. Vorkochen / PRODUCTION), 2. Positionen (rec-<id> / RECIPE-Material),
+// 3. Verknüpfter Daily-Log-Eintrag (Verbrauch nach Stückliste / Direktverzehr), 4. Originalbeleg bei Storno.
+function invDocRecipe(d, seen = null) {
+  if (!d || typeof openRecipeDetail !== 'function') return null;
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  if (!recipes.length) return null;
+  const findRec = id => (id ? recipes.find(r => r && r.id === id) || null : null);
+
+  if (d.referenceId) {
+    const direct = findRec(d.referenceId);
+    if (direct) return direct;
+  }
+
+  const items = Array.isArray(d.items) ? d.items : [];
+  for (let i = 0; i < items.length; i++) {
+    const l = items[i];
+    if (!l) continue;
+    const fid = String(l.foodId || '');
+    if (fid.startsWith('rec-')) {
+      const r = findRec(fid.slice(4));
+      if (r) return r;
+    }
+    const invRecId = fid && state.inventory && state.inventory[fid] && state.inventory[fid].recipeId;
+    if (invRecId) {
+      const r = findRec(invRecId);
+      if (r) return r;
+    }
+    const m = l.materialId && typeof matById === 'function' ? matById(l.materialId) : null;
+    if (m && m.recipeId) {
+      const r = findRec(m.recipeId);
+      if (r) return r;
+    }
+  }
+
+  if (d.movementType === 'GI_CONSUMPTION' || d.movementType === 'DIRECT_CONSUMPTION') {
+    const logs = state.logs || {};
+    const findInEntries = list => {
+      if (!Array.isArray(list)) return null;
+      const e = list.find(x => x && x.recipeId && (x.id === d.referenceId || x.docId === d.docId || x.dcDocId === d.docId));
+      return e ? findRec(e.recipeId) : null;
+    };
+    const day = d.postingDate && logs[d.postingDate];
+    const fromDay = findInEntries(day && day.entries);
+    if (fromDay) return fromDay;
+    if (d.referenceId || d.docId) {
+      const dates = Object.keys(logs);
+      for (let i = 0; i < dates.length; i++) {
+        if (dates[i] === d.postingDate) continue;
+        const r = findInEntries(logs[dates[i]] && logs[dates[i]].entries);
+        if (r) return r;
+      }
+    }
+  }
+
+  if (d.movementType === 'REVERSAL' && d.reversedDocId) {
+    const visited = seen || new Set();
+    if (!visited.has(d.docId)) {
+      visited.add(d.docId);
+      const orig = invDocFind(d.reversedDocId);
+      if (orig) return invDocRecipe(orig, visited);
+    }
+  }
+
+  return null;
+}
+
+function invDocIsCompany(d) {
+  if (!d) return false;
+  if (d.valuation === 'COMPANY') return true;
+  if (d.valuation === 'UNVALUED') return false;
+  const items = d.items || [];
+  return d.movementType === 'DIRECT_CONSUMPTION' && items.length > 0 && items.every(l => l.free);
+}
+
+function invDocLineIsUnvalued(d, l) {
+  if (!l || invDocIsCompany(d)) return false;
+  return Math.abs(Number(l.totalValue) || 0) < 0.005 && !(Number(l.unitPricePer100g) > 0);
+}
+
 function invDocRowsHtml() {
   const all = invDocs();
   if (!all.length) return '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Materialbelege. Sie entstehen automatisch bei Bon-Buchung, Verbrauch im Daily Log, Inventur und Verderb.</p>';
@@ -361,33 +482,54 @@ function invDocRowsHtml() {
   const rows = shown.map(d => {
     const sum = invDocSum(d);
     const reversedBy = d.isReversed ? all.find(x => x.movementType === 'REVERSAL' && x.reversedDocId === d.docId) : null;
-    const lines = (d.items || []).map(l => `
-      <div class="grid grid-cols-[1fr_auto] gap-x-2 py-1.5 border-t border-zinc-800 text-[11px]">
+    const canReassign = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
+    const lines = (d.items || []).map((l, lineIdx) => {
+      const target = invDocLineTarget(l);
+      const unvalued = invDocLineIsUnvalued(d, l);
+      const rowCls = `flex-1 min-w-0 text-left grid grid-cols-[1fr_auto] gap-x-2 py-1.5 px-1.5 rounded-lg text-[11px] ${unvalued ? 'bg-amber-500/10 border-l-2 border-l-amber-400 ' : ''}${target ? 'hover:bg-zinc-800/60 transition cursor-pointer' : ''}`;
+      const inner = `
         <div class="min-w-0">
-          <div class="text-zinc-200 truncate">${l.line}. ${invEsc(l.foodName)}</div>
-          <div class="text-[10px] text-zinc-500">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+          <div class="flex items-center gap-1.5 min-w-0">
+            <span class="${unvalued ? 'text-amber-100 font-medium' : 'text-zinc-200'} truncate">${l.line}. ${invEsc(l.foodName)}</span>
+            ${unvalued ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-semibold text-amber-300 shrink-0">unbewertet</span>' : ''}
+          </div>
+          <div class="text-[10px] ${unvalued ? 'text-amber-300/80' : 'text-zinc-500'}">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
           <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? (l.noStock && d.movementType !== 'DIRECT_CONSUMPTION' ? invFmtGrams(Math.abs(l.quantityGrams), l.unit) : invSignedGrams(l.quantityGrams, l.unit)) : '–'}</div>
-          <div class="text-[10px] text-zinc-500">${invSignedEur(l.totalValue)}</div>
-        </div>
-      </div>`).join('');
+          <div class="text-[10px] ${unvalued ? 'text-amber-300 font-semibold' : 'text-zinc-500'}">${invSignedEur(l.totalValue)}</div>
+        </div>`;
+      const mainEl = target
+        ? `<button type="button" onclick="invDocOpenLine('${invEsc(l.foodId || '')}','${invEsc(l.materialId || '')}')" class="${rowCls}">${inner}</button>`
+        : `<div class="${rowCls}">${inner}</div>`;
+      const reassignBtn = canReassign
+        ? `<button type="button" onclick="invDocReassignOpen('${invEsc(d.docId)}', ${lineIdx})" title="Position auf anderen Artikelstamm umbuchen" class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-sky-500/20 border border-zinc-700 hover:border-sky-500/40 text-[10px] font-semibold text-sky-300 transition">⇄</button>`
+        : '';
+      return `<div class="flex items-center gap-1.5 border-t border-zinc-800 -mx-1.5 px-1.5">${mainEl}${reassignBtn}</div>`;
+    }).join('');
     const link = (id, text) => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-sky-300 underline">${invEsc(text)}</button>`;
     const notes = [
       d.usage === 'DIRECT_CONSUMPTION' && (d.items || []).some(l => l.noStock) ? 'Positionen „ohne Bestandsänderung“ stammen aus Zutaten ohne Lagerbestand (0 €)' : '',
       d.movementType === 'REVERSAL' && d.reversedDocId ? `Storno zu ${link(d.reversedDocId, d.reversedDocId)}` : '',
       d.isReversed ? `Storniert${reversedBy ? ' durch ' + link(reversedBy.docId, reversedBy.docId) : ''}` : ''
     ].filter(Boolean).join(' · ');
+    const rec = invDocRecipe(d);
     const canReverse = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
+    const recBtn = rec
+      ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); openRecipeDetail('${invEsc(rec.id)}','inventory')" title="Rezeptstammsatz öffnen: ${invEsc(rec.name)}" class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition">Rezept ↗</button>`
+      : '';
     return `
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
             <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
-            <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
+              ${recBtn}
+            </div>
             <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
           </div>
-          <div class="text-xs font-bold shrink-0 ${sum < 0 || d.movementType === 'DIRECT_CONSUMPTION' ? 'text-amber-300' : 'text-emerald-300'}">${invSignedEur(sum)}</div>
+          <div class="text-xs font-bold shrink-0 ${sum < 0 || d.movementType === 'DIRECT_CONSUMPTION' ? 'text-amber-300' : 'text-amber-300'}">${invSignedEur(sum)}</div>
         </summary>
         <div class="mt-2">
           ${lines}
@@ -418,14 +560,178 @@ function invDocReverseAsk(docId) {
   });
 }
 
+// BUG-02: Materialbeleg-Position auf anderen bestehenden Artikelstamm umbuchen (inkl. Bestands- & GLD-Neuberechnung)
+function invDocReassignCandidates(query, excludeFoodId, excludeMatId) {
+  const q = typeof invNormalizeText === 'function' ? invNormalizeText(query) : String(query || '').toLowerCase();
+  const seenInv = new Set();
+  const out = [];
+  Object.values(state.inventory || {}).forEach(it => {
+    if (!it || !it.foodId || it.foodId === excludeFoodId) return;
+    const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
+    if (mat && mat.id === excludeMatId) return;
+    seenInv.add(it.foodId);
+    out.push({ foodId: it.foodId, materialId: mat ? mat.id : '', name: it.name, unit: it.unit || 'g', stock: Number(it.currentGrams) || 0, ean: mat && mat.barcode || '' });
+  });
+  (state.materials || []).forEach(m => {
+    if (!m || m.materialType !== 'RAW' || m.id === excludeMatId) return;
+    if (m.invKey && seenInv.has(m.invKey)) return;
+    if (m.invKey && m.invKey === excludeFoodId) return;
+    out.push({ foodId: m.invKey || '', materialId: m.id, name: m.name, unit: m.baseUnit || 'g', stock: 0, ean: m.barcode || '' });
+  });
+  return out.filter(c => {
+    if (!q) return true;
+    const hay = typeof invNormalizeText === 'function' ? invNormalizeText(c.name + ' ' + c.ean) : (c.name + ' ' + c.ean).toLowerCase();
+    return q.split(' ').filter(Boolean).every(t => hay.includes(t));
+  }).sort((a, b) => a.name.localeCompare(b.name, 'de')).slice(0, 30);
+}
+
+function invDocReassignRenderList(docId, lineIdx) {
+  const d = invDocFind(docId);
+  const l = d && d.items && d.items[lineIdx];
+  const box = document.getElementById('invReassignList');
+  if (!box || !l) return;
+  const q = document.getElementById('invReassignSearch')?.value || '';
+  const list = invDocReassignCandidates(q, l.foodId, l.materialId);
+  if (!list.length) {
+    box.innerHTML = '<p class="text-xs text-zinc-500 text-center py-4">Kein passender Artikelstamm gefunden.</p>';
+    return;
+  }
+  box.innerHTML = list.map(c => `
+    <button type="button" onclick="invDocReassignApply('${invEsc(docId)}', ${lineIdx}, '${invEsc(c.foodId)}', '${invEsc(c.materialId)}')"
+      class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-left transition">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-white truncate">${invEsc(c.name)}</div>
+        <div class="text-[10px] text-zinc-500">${invEsc(c.unit)}${c.ean ? ' · EAN ' + invEsc(c.ean) : ''}</div>
+      </div>
+      <span class="text-[11px] font-semibold shrink-0 ${c.stock > 0 ? 'text-amber-300' : 'text-zinc-500'}">${c.stock > 0 ? invFmtGrams(c.stock, c.unit) : 'kein Bestand'}</span>
+    </button>`).join('');
+}
+
+function invDocReassignOpen(docId, lineIdx) {
+  const d = invDocFind(docId);
+  const l = d && d.items && d.items[lineIdx];
+  if (!d || !l || d.isReversed || d.movementType === 'REVERSAL' || d.opening) return;
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Position umbuchen</h3>
+          <p class="text-[11px] text-zinc-400">${invEsc(d.docId)} · ${invEsc(l.foodName)} (${invSignedGrams(l.quantityGrams, l.unit)}, ${invSignedEur(l.totalValue)})</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <p class="text-[11px] text-zinc-400">Wähle den Ziel-Artikelstamm. Bestand und gleitender Durchschnittspreis (GLD) beider Artikel werden neu berechnet.</p>
+      <input id="invReassignSearch" type="text" placeholder="Ziel-Artikel suchen …" oninput="invDocReassignRenderList('${invEsc(docId)}', ${lineIdx})"
+        class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
+      <div id="invReassignList" class="space-y-1.5 max-h-[45vh] overflow-y-auto pr-0.5"></div>
+    </div>
+  `);
+  invDocReassignRenderList(docId, lineIdx);
+  setTimeout(() => document.getElementById('invReassignSearch')?.focus(), 30);
+}
+
+function invDocReassignApply(docId, lineIdx, targetFoodId, targetMaterialId) {
+  const d = invDocFind(docId);
+  const l = d && d.items && d.items[lineIdx];
+  if (!d || !l || d.isReversed || d.movementType === 'REVERSAL' || d.opening) return;
+  invEnsureState();
+  const mat = targetMaterialId && typeof matById === 'function' ? matById(targetMaterialId) : null;
+  let toIt = targetFoodId && state.inventory[targetFoodId] ? state.inventory[targetFoodId] : null;
+  if (!toIt && mat && typeof invEnsureDirectItem === 'function') {
+    toIt = invEnsureDirectItem(mat.name, mat.baseUnit || l.unit || 'g', mat.invKey || (typeof invSlug === 'function' ? invSlug(mat.name) : ''));
+    if (toIt && !mat.invKey) { mat.invKey = toIt.foodId; mat.updatedAt = new Date().toISOString(); }
+  }
+  if (!toIt) { showToast('Ziel-Artikel nicht gefunden.'); return; }
+  const oldFoodId = l.foodId;
+  if (oldFoodId === toIt.foodId) { closeModal(); return; }
+  const fromIt = oldFoodId ? state.inventory[oldFoodId] : null;
+  const nowIso = new Date().toISOString();
+  const q = Number(l.quantityGrams) || 0;
+  const v = Number(l.totalValue) || 0;
+  if (!l.noStock) {
+    if (fromIt) {
+      fromIt.currentGrams = invRound(Math.max(0, (Number(fromIt.currentGrams) || 0) - q), 1);
+      fromIt.totalValue = invRound(Math.max(0, (Number(fromIt.totalValue) || 0) - v), 4);
+      fromIt.avgPricePer100g = fromIt.currentGrams > 0 ? invRound((fromIt.totalValue / fromIt.currentGrams) * 100, 4) : 0;
+      fromIt.lastUpdated = nowIso;
+    }
+    toIt.currentGrams = invRound(Math.max(0, (Number(toIt.currentGrams) || 0) + q), 1);
+    toIt.totalValue = invRound(Math.max(0, (Number(toIt.totalValue) || 0) + v), 4);
+    toIt.avgPricePer100g = toIt.currentGrams > 0 ? invRound((toIt.totalValue / toIt.currentGrams) * 100, 4) : 0;
+    toIt.lastUpdated = nowIso;
+    l.stockAfterGrams = toIt.currentGrams;
+  }
+  const resolvedMat = mat || (typeof matForInvKey === 'function' ? matForInvKey(toIt.foodId, toIt.name, toIt.unit) : null);
+  l.foodId = toIt.foodId;
+  l.foodName = toIt.name;
+  l.unit = toIt.unit || l.unit;
+  if (resolvedMat) l.materialId = resolvedMat.id;
+  // Passende Einkaufsposition & Move-Historie ebenfalls umhängen
+  (state.purchases || []).forEach(p => {
+    if (!p) return;
+    const matchesDoc = p.id === d.referenceId || p.docId === d.docId || (Array.isArray(p.materialDocIds) && p.materialDocIds.includes(d.docId));
+    if (!matchesDoc) return;
+    (p.items || []).forEach(it => {
+      if (it && it.invKey === oldFoodId) {
+        it.invKey = toIt.foodId;
+        it.name = toIt.name;
+        if (resolvedMat) it.materialId = resolvedMat.id;
+      }
+    });
+  });
+  const mv = (state.invMoves || []).find(m => m && m.key === oldFoodId && m.date === d.postingDate && Math.abs((Number(m.grams) || 0) - q) < 0.2);
+  if (mv) mv.key = toIt.foodId;
+  if (typeof matSyncStock === 'function') matSyncStock();
+  saveState();
+  closeModal();
+  render();
+  showToast(`⇄ ${d.docId}: auf „${toIt.name}“ umgebucht`);
+}
+
 // Zu einem Beleg springen (Suche nach Belegnummer im Belegtab)
 function invDocGoto(docId) {
   if (!invEnabled()) return;
   invDocQ = String(docId || '');
   invDocFilter = 'all';
   invDocLimit = 40;
-  if (typeof currentTab !== 'undefined' && currentTab === 'inventory') invSetTab('docs');
-  else openInventoryModal('docs');
+  openInventoryModal('docs', { captureBack: true });
+}
+
+// FEAT-03: Zugehörige Materialbelege für die Rezept-Detailseite
+function invRecipeDocsCardHtml(rec) {
+  if (!invEnabled() || !rec || !rec.id) return '';
+  const docs = invDocs().filter(d => {
+    const r = invDocRecipe(d);
+    return r && r.id === rec.id;
+  });
+  if (!docs.length) return '';
+  const shown = docs.slice(0, 8);
+  const rows = shown.map(d => {
+    const sum = invDocSum(d);
+    return `
+      <button type="button" onclick="invDocGoto('${invEsc(d.docId)}')"
+        class="w-full flex items-center justify-between gap-2 py-1.5 px-2 rounded-xl bg-zinc-900/80 hover:bg-zinc-800 border border-zinc-800 text-left transition ${d.isReversed ? 'opacity-60' : ''}">
+        <div class="min-w-0">
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${invDocBadge(d.movementType)}
+            <span class="text-[11px] font-semibold text-sky-300 underline">${invEsc(d.docId)}</span>
+          </div>
+          <div class="text-[10px] text-zinc-400 truncate mt-0.5">${invDocFmtDate(d.postingDate)}${d.referenceLabel ? ' · ' + invEsc(d.referenceLabel) : ''}</div>
+        </div>
+        <div class="text-right shrink-0">
+          <div class="text-xs font-semibold ${sum < 0 ? 'text-amber-300' : 'text-amber-300'}">${invSignedEur(sum)}</div>
+          <div class="text-[10px] text-zinc-500">${(d.items || []).length} Pos.</div>
+        </div>
+      </button>`;
+  }).join('');
+  return `
+    <details class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2">
+      <summary class="cursor-pointer select-none flex items-center justify-between text-xs font-semibold text-zinc-200">
+        <span>Materialbelege &amp; Abbuchungen (${docs.length})</span>
+        <span class="text-[10px] text-zinc-500">anzeigen</span>
+      </summary>
+      <div class="space-y-1.5 pt-1">${rows}</div>
+    </details>`;
 }
 
 // ---------------------------------------------------------------------
@@ -446,7 +752,7 @@ function invItemDocsCardHtml(it) {
   if (series.length >= 2) {
     const lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1;
     const pts = series.map((v, i) => `${(i / (series.length - 1)) * 196 + 2},${36 - ((v - lo) / span) * 30}`).join(' ');
-    spark = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#34d399" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+    spark = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   const shown = invItemDocsShowAll ? rows : rows.slice(0, 10);
   const body = rows.length ? `
@@ -507,7 +813,7 @@ function invDocMigrationPlan() {
   state.invWaste.forEach(w => {
     const ts = w.createdAt || `${w.date}T12:00:00.000Z`;
     if (ts >= cutoff || !exists(w.key) || !(Number(w.grams) > 0)) return;
-    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: w.date, referenceId: w.key, referenceLabel: `Verderb: ${w.name || nameOf(w.key)} (${w.reason || 'Verdorben'})`, items: [mk(w.key, -Number(w.grams), -(Number(w.value) || 0))] });
+    drafts.push({ movementType: 'INV_ADJUSTMENT', ts, postingDate: w.date, referenceId: w.key, referenceLabel: w.reason === 'Schwund' ? `Schwund: ${w.name || nameOf(w.key)}` : `Verderb: ${w.name || nameOf(w.key)} (${w.reason || 'Verdorben'})`, items: [mk(w.key, -Number(w.grams), -(Number(w.value) || 0))] });
   });
 
   state.invMoves.forEach(m => {
@@ -545,7 +851,7 @@ function invDocMigrateAsk() {
     message: `${plan.drafts.length} Belege werden erzeugt.`,
     detail: `Der Bestand ändert sich nicht. ${plan.openingCount ? plan.openingCount + ' Artikel erhalten einen Anfangsbestand-Beleg für nicht protokollierte Altbewegungen. ' : ''}Das geht nur einmal.`,
     confirmLabel: 'Nachtragen',
-    icon: uiIcon('receipt', 'w-6 h-6 text-emerald-400'),
+    icon: uiIcon('receipt', 'w-6 h-6 text-amber-400'),
     onConfirm: invDocMigrateApply
   });
 }

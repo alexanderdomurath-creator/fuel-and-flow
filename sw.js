@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261206-263';
+const SHELL_CACHE = 'fuel-flow-shell-v20261210-388';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -14,18 +14,26 @@ const SHELL_ASSETS = [
   './materials-sync.js',
   './materials-report.js',
   './materials-prices.js',
+  './materials-ean.js',
   './materials-dupes.js',
   './materials-check.js',
-  './sport-assets.js',
-  './sport-finance.js',
+  './materials-to-recipe.js',
+  './assets.js',
+  './finance-export.js',
   './recipe-extras.js',
   './recipe-costing.js',
+  './recipe-overhead-report.js',
   './finance-link.js',
   './co2-ledger.js',
+  './timeline-mobility.js',
+  './household.js',
+  './waste-ledger.js',
+  './bio-qm.js',
   './assets/anatomy-body.jpg',
   './manifest.webmanifest',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './apple-touch-icon.png'
 ];
 // Externe Bibliotheken (Tailwind, SheetJS), die offline aus dem Cache kommen sollen
 const CDN_HOSTS = ['cdn.tailwindcss.com', 'cdn.sheetjs.com', 'cdn.jsdelivr.net'];

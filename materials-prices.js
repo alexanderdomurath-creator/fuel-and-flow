@@ -32,7 +32,7 @@ function matPriceEstimatedCount() {
 function matPriceButtonHtml() {
   const n = matPriceMissing(true).length;
   if (!n) return '';
-  return `<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-zinc-950 text-[11px] font-semibold transition">${matPriceBusy ? 'Preise werden ermittelt …' : `💶 Fehlende Preise ermitteln (${n} ohne Preis)`}</button>`;
+  return `<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-[11px] font-semibold transition">${matPriceBusy ? 'Preise werden ermittelt …' : `💶 Fehlende Preise ermitteln (${n} ohne Preis)`}</button>`;
 }
 
 async function matPriceFillRun(allRaw = false) {

@@ -189,6 +189,8 @@ function matDedupeNames(st = state) {
         return;
       }
       if (!keep.barcode && o.barcode) keep.barcode = o.barcode;
+      if (!keep.brand && o.brand) keep.brand = o.brand;
+      if (!keep.baseName && o.baseName) keep.baseName = o.baseName;
       if (!keep.invKey && o.invKey) keep.invKey = o.invKey;
       if (!matHasMacros(keep) && matHasMacros(o)) keep.macrosPerYield = o.macrosPerYield;
       keep.aliases = [...new Set([...(keep.aliases || []), ...(o.aliases || [])])].filter(a => a !== s);
@@ -240,12 +242,15 @@ function matCreate(fields) {
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
     materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
-    baseUnit: ['g', 'ml', 'PIECE', 'PORTION'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
+    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
     yieldQuantity: Number(fields.yieldQuantity) > 0 ? Number(fields.yieldQuantity) : 100,
     macrosPerYield: fields.macrosPerYield || { kcal: 0, protein: 0, carbs: 0, fat: 0 },
     movingAvgPrice: Number(fields.movingAvgPrice) || 0,
     stockQuantity: Number(fields.stockQuantity) || 0,
     barcode: fields.barcode ? String(fields.barcode) : null,
+    brand: fields.brand ? String(fields.brand).trim() : null,
+    baseName: fields.baseName ? String(fields.baseName).trim() : null,
+    ...(Number(fields.unitSize) > 0 ? { unitSize: Number(fields.unitSize) } : {}),
     ...(fields.invKey ? { invKey: fields.invKey } : {}),
     createdAt: nowIso,
     updatedAt: nowIso
@@ -257,8 +262,8 @@ function matCreate(fields) {
 
 // Findet das RAW-Material zu Barcode oder normalisiertem Namen (exakt, kein Fuzzy-Match) oder legt es an.
 // Bestehende Werte werden nur angereichert (fehlender Barcode, fehlende Nährwerte), nie überschrieben.
-// args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey? } → Material | null
-function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
+// args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey?, brand?, baseName? } → Material | null
+function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName, unitSize } = {}) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return null;
   matEnsureState();
@@ -281,14 +286,19 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey } = {}) {
     const key = matSlug(createName);
     m = matCreate({
       id: matUuid('material:' + key), key, name: createName, materialType: 'RAW',
-      baseUnit: unit === 'ml' ? 'ml' : 'g', yieldQuantity: 100,
-      macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null
+      baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'), yieldQuantity: 100,
+      macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null,
+      brand: brand || null, baseName: baseName || null,
+      ...(Number(unitSize) > 0 ? { unitSize: Number(unitSize) } : {})
     });
     return m;
   }
   let touched = false;
   if (ean && !m.barcode) { m.barcode = ean; touched = true; }
   if (invKey && !m.invKey) { m.invKey = invKey; touched = true; }
+  if (brand && !m.brand) { m.brand = String(brand).trim(); touched = true; }
+  if (baseName && !m.baseName) { m.baseName = String(baseName).trim(); touched = true; }
+  if (Number(unitSize) > 0 && !(Number(m.unitSize) > 0)) { m.unitSize = Number(unitSize); touched = true; }
   if (!matHasMacros(m) && per100 && Number(per100.kcal100) > 0) { m.macrosPerYield = matMacros(per100); touched = true; }
   if (touched) m.updatedAt = new Date().toISOString();
   return m;
@@ -318,7 +328,7 @@ function matFromInventoryItem(it) {
   });
   if (m) {
     m.stockQuantity = Number(it.currentGrams) || 0;       // Momentaufnahme, bis Phase 3 nicht maßgeblich
-    m.movingAvgPrice = Number(it.avgPricePer100g) || 0;
+    m.movingAvgPrice = Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : 0;
   }
   return m;
 }
@@ -437,8 +447,26 @@ async function matMigrateIfNeeded() {
 // =====================================================================
 
 
-function matUnitLabel(u) { return u === 'ml' ? 'ml' : (u === 'PORTION' ? 'Portion' : (u === 'PIECE' ? 'Stk.' : 'g')); }
-function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : u; } // g und ml gelten als gleichwertig (wie im Rest der App)
+function matUnitLabel(u) {
+  if (u === 'ml') return 'ml';
+  if (u === 'PORTION') return 'Portion';
+  if (u === 'PIECE' || u === 'Stk') return 'Stk.';
+  if (u === 'WL' || u === 'Tabs' || u === 'Gänge') return u;
+  return 'g';
+}
+function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : ((u === 'Stk' || u === 'PIECE') ? 'PIECE' : u); } // g und ml gelten als gleichwertig (wie im Rest der App)
+function matIsDiscrete(u) { return matUnitClass(u) !== 'MASS' && u !== 'PORTION'; }
+function matUnitSize(m, invItem) { return Number((invItem && invItem.unitSize) || (m && m.unitSize)) || 0; }
+function matConvertQty(qty, fromUnit, toUnit, unitSize = 0) {
+  const q = Number(qty) || 0;
+  const f = fromUnit || 'g', t = toUnit || 'g';
+  if (matUnitClass(f) === matUnitClass(t)) return q;
+  const us = Number(unitSize) || 0;
+  if (!(us > 0)) return null;
+  if (matIsDiscrete(f) && matUnitClass(t) === 'MASS') return q * us;
+  if (matUnitClass(f) === 'MASS' && matIsDiscrete(t)) return q / us;
+  return null;
+}
 
 function matBomOf(parentId) {
   matEnsureState();
@@ -484,26 +512,36 @@ function matCalc(id, trail = []) {
   matBomOf(id).forEach(b => {
     const c = matById(b.componentMaterialId);
     if (!c) throw new Error('Komponente fehlt: ' + b.componentMaterialId);
-    if (matUnitClass(b.unit) !== matUnitClass(c.baseUnit)) throw new Error(`Einheit passt nicht: ${c.name} (${b.unit} statt ${c.baseUnit})`);
+    const invItem = matInvItem(c);
+    const us = matUnitSize(c, invItem);
+    const bUnit = b.unit || c.baseUnit || 'g';
+    const conv = matConvertQty(b.quantity, bUnit, c.baseUnit, us);
     const r = matCalc(c.id, trail.concat(id));
-    const f = (Number(b.quantity) || 0) / (c.yieldQuantity || 1);
-    Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * f; });
-    sum.cost += r.cost * f;
+    const costFactor = conv !== null ? conv / (c.yieldQuantity || 1) : 0;
+    const isNonfood = b.posType === 'N' || c.nonFood || c.itemType === 'CONSUMABLE' || (invItem && (invItem.nonFood || invItem.itemType === 'CONSUMABLE'));
+    const macroFactor = isNonfood ? 0 : (c.materialType === 'RECIPE'
+      ? costFactor
+      : (!matIsDiscrete(bUnit) ? (Number(b.quantity) || 0) / 100 : (us > 0 ? ((Number(b.quantity) || 0) * us) / 100 : 0)));
+    Object.keys(sum.macros).forEach(k => { sum.macros[k] += (Number(r.macros[k]) || 0) * macroFactor; });
+    sum.cost += r.cost * costFactor;
     (r.estimated || []).forEach(n => { if (!sum.estimated.includes(n)) sum.estimated.push(n); });
-    if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
+    if (!isNonfood) {
+      if (conv === null) { sum.complete = false; const lbl = `${c.name} (Stückgewicht fehlt)`; if (!sum.missing.includes(lbl)) sum.missing.push(lbl); }
+      if (!r.complete) { sum.complete = false; (r.missing || []).forEach(n => { if (!sum.missing.includes(n)) sum.missing.push(n); }); }
+    }
   });
   return sum;
 }
 
 // Löst eine Menge (in baseUnit des Materials) rekursiv bis auf RAW-Ebene auf → [{ materialId, quantity }]
 // (Grundlage für Backflushing in Phase 3)
-function matFlatten(id, qty, trail = [], out = []) {
+function matFlatten(id, qty, trail = [], out = [], unit = null) {
   const m = matById(id);
   if (!m) throw new Error('Material nicht gefunden: ' + id);
-  if (m.materialType !== 'RECIPE') { out.push({ materialId: id, quantity: qty }); return out; }
+  if (m.materialType !== 'RECIPE') { out.push({ materialId: id, quantity: qty, unit: unit || m.baseUnit || 'g' }); return out; }
   if (trail.includes(id)) throw new Error('Zyklus in der Stückliste: ' + (m.name || id));
   const f = qty / (m.yieldQuantity || 1);
-  matBomOf(id).forEach(b => matFlatten(b.componentMaterialId, (Number(b.quantity) || 0) * f, trail.concat(id), out));
+  matBomOf(id).forEach(b => matFlatten(b.componentMaterialId, (Number(b.quantity) || 0) * f, trail.concat(id), out, b.unit || null));
   return out;
 }
 
@@ -527,17 +565,37 @@ function matSyncRecipes() {
 
     const used = new Set();
     const expected = [];
+    let recipeKwh = 0;
     const resolved = typeof resolveRecipeItems === 'function' ? resolveRecipeItems(rec) : (rec.items || []);
     resolved.forEach((it, idx) => {
-      if (!it || !it.name || !(Number(it.grams) > 0)) return;
-      const comp = resolveOrCreateMaterial({ name: it.name, per100: Number(it.kcal100) > 0 ? it : null });
+      if (!it) return;
+      const posType = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || (it.itemType === 'CONSUMABLE' ? 'N' : 'L'));
+      if (posType === 'E') {
+        const kwh = typeof recipeEnergyKwh === 'function' ? recipeEnergyKwh(it) : (Number(it.kwh) || ((Number(it.powerKw) || 0) * (Number(it.durationMin) || 0) / 60));
+        if (kwh > 0) recipeKwh += kwh;
+        return;
+      }
+      if (!it.name || !(Number(it.grams) > 0)) return;
+      const itUnit = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit || 'g');
+      const comp = resolveOrCreateMaterial({
+        name: it.name,
+        unit: itUnit,
+        unitSize: Number(it.unitSize) > 0 ? Number(it.unitSize) : 0,
+        per100: posType === 'L' && Number(it.kcal100) > 0 ? it : null
+      });
       if (!comp) return;
+      if (posType === 'N' && !comp.nonFood) { comp.nonFood = true; comp.itemType = 'CONSUMABLE'; comp.updatedAt = new Date().toISOString(); touched = true; }
       let bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}`);
       if (used.has(bid)) bid = matUuid(`bom:R-${rec.id}|${it.id || 'p' + idx}|${idx}`);
       used.add(bid);
-      expected.push({ id: bid, parentMaterialId: pid, componentMaterialId: comp.id, quantity: Number(it.grams), unit: 'g' });
+      expected.push({ id: bid, parentMaterialId: pid, componentMaterialId: comp.id, quantity: Number(it.grams), unit: itUnit, ...(posType !== 'L' ? { posType } : {}) });
     });
-    const key = l => `${l.id}|${l.componentMaterialId}|${l.quantity}|${l.unit}`;
+    const roundKwh = Math.round(recipeKwh * 10000) / 10000;
+    if ((Number(parent.energyKwh) || 0) !== roundKwh) {
+      if (roundKwh > 0) parent.energyKwh = roundKwh; else delete parent.energyKwh;
+      touched = true;
+    }
+    const key = l => `${l.id}|${l.componentMaterialId}|${l.quantity}|${l.unit}|${l.posType || 'L'}`;
     const existing = state.bomItems.filter(b => b.parentMaterialId === pid);
     if (existing.map(key).sort().join('\n') !== expected.map(key).sort().join('\n')) {
       state.bomItems = state.bomItems.filter(b => b.parentMaterialId !== pid).concat(expected);
@@ -596,8 +654,39 @@ function matCompareRecipes() {
 function matForInvKey(key, name, unit) {
   matEnsureState();
   const raw = state.materials.filter(x => x.materialType === 'RAW');
-  let m = raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key);
-  if (!m && name) m = resolveOrCreateMaterial({ name, unit, invKey: key });
+  const nameSlug = name ? matSlug(name) : '';
+  let m = (nameSlug && raw.find(x => x.invKey === key && matSlug(x.name) === nameSlug))
+    || (nameSlug && raw.find(x => matSlug(x.name) === nameSlug));
+  if (!m) {
+    const byKey = raw.find(x => x.invKey === key) || raw.find(x => x.key === key) || raw.find(x => matSlug(x.name) === key);
+    if (byKey) {
+      const mSlug = matSlug(byKey.name);
+      const invOther = nameSlug && mSlug !== nameSlug && state.inventory
+        ? Object.values(state.inventory).some(x => x && x.foodId !== key && matSlug(x.name) === mSlug)
+        : false;
+      if (!invOther) m = byKey;
+    }
+  }
+  if (!m && name) {
+    const invItem = state.inventory && state.inventory[key];
+    const cleanName = String(name).trim();
+    const mSlug = matSlug(cleanName);
+    m = raw.find(x => matSlug(x.name) === mSlug);
+    if (!m && invItem) {
+      m = matCreate({
+        id: matUuid('material:' + (mSlug || key)),
+        key: mSlug || key,
+        name: cleanName,
+        materialType: 'RAW',
+        baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'),
+        yieldQuantity: 100,
+        macrosPerYield: invItem.nutr ? matMacros(invItem.nutr) : { kcal: 0, protein: 0, carbs: 0, fat: 0 },
+        invKey: key
+      });
+    } else if (!m) {
+      m = resolveOrCreateMaterial({ name, unit, invKey: key });
+    }
+  }
   if (m && !m.invKey && key) { m.invKey = key; m.updatedAt = new Date().toISOString(); }
   return m || null;
 }
@@ -642,14 +731,27 @@ function matRecipeLines(rec, mult) {
   let flat;
   try { flat = matFlatten(pid, Number(mult) || 1); } catch (e) { console.warn('Stückliste nicht auflösbar:', e.message); return null; }
   const acc = new Map();
-  flat.forEach(l => acc.set(l.materialId, (acc.get(l.materialId) || 0) + l.quantity));
+  flat.forEach(l => {
+    const m = matById(l.materialId);
+    const us = m ? matUnitSize(m, matInvItem(m)) : 0;
+    const targetUnit = (m && m.baseUnit) || l.unit || 'g';
+    const conv = matConvertQty(l.quantity, l.unit || targetUnit, targetUnit, us);
+    const useUnit = conv !== null ? targetUnit : (l.unit || 'g');
+    const useQty = conv !== null ? conv : (Number(l.quantity) || 0);
+    const k = `${l.materialId}|${useUnit}`;
+    const prev = acc.get(k);
+    acc.set(k, { materialId: l.materialId, unit: useUnit, qty: (prev ? prev.qty : 0) + useQty });
+  });
   const out = [];
-  acc.forEach((qty, id) => {
-    const m = matById(id);
-    if (!m || !(qty > 0)) return;
+  acc.forEach(v => {
+    const m = matById(v.materialId);
+    if (!m || !(v.qty > 0)) return;
+    const us = matUnitSize(m, matInvItem(m));
     const y = m.yieldQuantity || 100, x = m.macrosPerYield || {};
     out.push({
-      name: m.name, grams: qty, materialId: id,
+      name: m.name, grams: v.qty, unit: v.unit,
+      ...(us > 0 ? { unitSize: us } : {}),
+      materialId: v.materialId,
       ...(matHasMacros(m) && Number(x.kcal) > 0 ? { kcal100: x.kcal * 100 / y, p100: (x.protein || 0) * 100 / y, c100: (x.carbs || 0) * 100 / y, f100: (x.fat || 0) * 100 / y } : {})
     });
   });
@@ -669,11 +771,21 @@ function matSyncStock() {
     }
     if (m.materialType !== 'RAW') return;
     const it = matInvItem(m);
-    const stock = it ? Math.round((Number(it.currentGrams) || 0) * 10) / 10 : 0;
+    if (it && Number(it.unitSize) > 0 && Number(m.unitSize) !== Number(it.unitSize)) { m.unitSize = Number(it.unitSize); m.updatedAt = nowIso; }
+    const stock = it ? Math.round((Number(it.currentGrams) || 0) * 100) / 100 : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
     if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }
     // echter Preis vorhanden (Bon, Zugang, Bewertung) → Näherungspreis entfällt
     if (price > 0 && m.estPricePer100 !== undefined) { delete m.estPricePer100; delete m.estPriceSrc; delete m.estPriceAt; m.updatedAt = nowIso; }
+    // Nährwerte zwischen Lagerartikel und Materialstamm abgleichen (exakte Werte überschreiben KI-Schätzung)
+    if (it && it.nutr && Number(it.nutr.kcal100) > 0 && (!matHasMacros(m) || (!it.nutr.est && m.macrosEst))) {
+      m.macrosPerYield = matMacros(it.nutr);
+      if (it.nutr.est) m.macrosEst = true; else delete m.macrosEst;
+      m.updatedAt = nowIso;
+    } else if (it && !it.nutr && !it.nonFood && matHasMacros(m) && typeof invSetEstNutr === 'function') {
+      const x = m.macrosPerYield || {};
+      invSetEstNutr(it, { kcal100: x.kcal, p100: x.protein, c100: x.carbs, f100: x.fat }, 'Materialstamm', 0.45);
+    }
   });
 }
 
@@ -688,9 +800,19 @@ const MAT_RECIPE_STOCK_PREFIX = 'rec-';
 
 function matRecipeMaterialOf(rec) { return rec && rec.id ? matById(matUuid('material:R-' + rec.id)) : null; }
 
-// Gramm je Portion (Summe der aufgelösten Zutatenmengen)
+// Gramm je Portion (Summe der aufgelösten Zutatenmengen; Stückware über unitSize umgerechnet)
 function matPortionGrams(m) {
-  try { return matFlatten(m.id, 1).reduce((s, l) => s + (Number(l.quantity) || 0), 0); } catch (e) { return 0; }
+  try {
+    return matFlatten(m.id, 1).reduce((s, l) => {
+      const cm = matById(l.materialId);
+      const u = l.unit || (cm && cm.baseUnit) || 'g';
+      if (matIsDiscrete(u)) {
+        const us = matUnitSize(cm, cm && matInvItem(cm));
+        return s + (Number(l.quantity) || 0) * (us > 0 ? us : 0);
+      }
+      return s + (Number(l.quantity) || 0);
+    }, 0);
+  } catch (e) { return 0; }
 }
 
 // Rezept-Position für den Verzehr (eine Zeile, wird beim Buchen aufgelöst); null ohne Stückliste
@@ -792,9 +914,9 @@ function matRenderProdButton(rec) {
   const stock = m ? Number(m.stockQuantity) || 0 : 0;
   return `
     <button type="button" onclick="matProdOpen('${invEsc(rec.id)}')"
-      class="w-full py-2.5 px-3.5 rounded-2xl bg-teal-500/15 hover:bg-teal-500/25 border border-teal-500/40 text-teal-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
+      class="w-full py-2.5 px-3.5 rounded-2xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
       <span>🍳 Vorkochen / auf Bestand buchen</span>
-      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-teal-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
+      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
     </button>`;
 }
 
@@ -809,7 +931,7 @@ function matProdPreviewHtml() {
       ${p.rows.map(r => `
         <div class="flex items-center justify-between gap-2 text-[11px]">
           <span class="text-zinc-200 truncate">${invEsc(r.name)}</span>
-          <span class="shrink-0 ${r.status === 'ok' ? 'text-emerald-300' : (r.status === 'short' ? 'text-amber-300' : 'text-rose-300')}">
+          <span class="shrink-0 ${r.status === 'ok' ? 'text-amber-300' : (r.status === 'short' ? 'text-amber-300' : 'text-rose-300')}">
             ${fmt(r.grams, r.unit)} ${r.status === 'ok' ? '✓' : (r.status === 'short' ? `· nur ${fmt(r.avail, r.unit)} da` : '· nicht im Lager')}
           </span>
         </div>`).join('')}
@@ -835,14 +957,14 @@ function matProdOpen(recipeId, portions = 4) {
         <div class="mt-1 flex items-center gap-2">
           <button type="button" onclick="matProdStep(-1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">−</button>
           <input id="matProdPortions" type="text" inputmode="decimal" value="${String(portions).replace('.', ',')}" oninput="matProdSet(this.value)"
-            class="flex-1 text-center bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-teal-400" />
+            class="flex-1 text-center bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white outline-none focus:border-orange-400" />
           <button type="button" onclick="matProdStep(1)" class="w-10 h-10 rounded-xl bg-zinc-900 border border-border text-white text-lg">+</button>
         </div>
       </label>
       <div id="matProdPreview" class="rounded-2xl bg-zinc-900/90 border border-border p-3">${matProdPreviewHtml()}</div>
       <p class="text-[10px] text-zinc-500">Bucht die Zutaten vom Lager ab und die Portionen als Vorrat zu. Beim Loggen des Rezepts wird zuerst der Vorrat verbraucht, bis er aufgebraucht ist.</p>
       <div id="matProdStatus" class="text-[11px] text-rose-300 min-h-[1rem]"></div>
-      <button type="button" onclick="matProdConfirm()" class="w-full py-2.5 rounded-2xl bg-teal-500 hover:bg-teal-400 text-zinc-950 font-semibold text-xs">Vorkochen buchen</button>
+      <button type="button" onclick="matProdConfirm()" class="w-full py-2.5 rounded-2xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold text-xs">Vorkochen buchen</button>
     </div>`);
 }
 
@@ -879,6 +1001,16 @@ let matDirQ = '';
 let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode | noprice
 
 function matHasPrice(m) {
+  if (!m) return false;
+  if (m.materialType !== 'RECIPE') {
+    const it = matInvItem(m);
+    if (it) {
+      return typeof invItemHasNoPrice === 'function'
+        ? !invItemHasNoPrice(it)
+        : (Number(it.avgPricePer100g) > 0 && (!(Number(it.currentGrams) > 0) || Number(it.totalValue) > 0));
+    }
+    return Number(m.movingAvgPrice) > 0;
+  }
   try { return matCalc(m.id).complete; } catch (e) { return false; }
 }
 
@@ -887,6 +1019,48 @@ function matInvItem(m) {
   if (m.materialType === 'RECIPE') return (m.invKey && (state.inventory || {})[m.invKey]) || null; // Vorrat vom Vorkochen
   const inv = state.inventory || {};
   return (m.invKey && inv[m.invKey]) || inv[matSlug(m.name)] || null;
+}
+
+// Findet bei leerem Bestand ein vorrätiges Ersatz-Material mit gleichem baseName (z. B. Haferflocken Alnatura statt Kölln)
+function matFindSubstituteInvItem(materialId) {
+  const m = matById(materialId);
+  if (!m || m.materialType !== 'RAW' || !m.baseName) return null;
+  const baseSlug = matSlug(m.baseName);
+  if (!baseSlug) return null;
+  const isMl = m.baseUnit === 'ml';
+  let best = null;
+  let bestGrams = 0;
+  (state.materials || []).forEach(x => {
+    if (!x || x.id === m.id || x.materialType !== 'RAW' || !x.baseName) return;
+    if (!!x.nonFood !== !!m.nonFood || (x.baseUnit === 'ml') !== isMl) return;
+    if (matSlug(x.baseName) !== baseSlug) return;
+    const it = matInvItem(x);
+    const grams = it ? Number(it.currentGrams) || 0 : 0;
+    if (grams > bestGrams) { best = it; bestGrams = grams; }
+  });
+  return best;
+}
+
+// Leitet optional Marke & Basis-Artikel aus dem Namen ab (nutzt mdBrandList(), falls geladen)
+function matGuessBrandAndBase(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return { brand: '', baseName: '' };
+  const brands = typeof mdBrandList === 'function' ? mdBrandList() : [];
+  const norm = ' ' + (typeof invNormalizeText === 'function' ? invNormalizeText(clean) : clean.toLowerCase()) + ' ';
+  const hit = brands.find(b => norm.includes(` ${b} `));
+  if (!hit) return { brand: '', baseName: clean };
+  const tokens = clean.split(/\s+/);
+  const brandWords = [];
+  const restWords = [];
+  tokens.forEach(tok => {
+    const tNorm = typeof invNormalizeText === 'function' ? invNormalizeText(tok) : tok.toLowerCase();
+    if (hit.split(/\s+/).includes(tNorm)) brandWords.push(tok);
+    else restWords.push(tok);
+  });
+  return {
+    brand: brandWords.join(' '),
+    baseName: restWords.join(' ') || clean
+  };
 }
 
 function matDirRows() {
@@ -901,7 +1075,7 @@ function matDirRows() {
       if (matDirFilter === 'nonutr' && matHasMacros(m)) return false;
       if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || m.barcode)) return false;
       if (matDirFilter === 'noprice' && matHasPrice(m)) return false;
-      return !q || invNormalizeText(m.name + ' ' + (m.barcode || '')).includes(q);
+      return !q || invNormalizeText(m.name + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + (m.barcode || '')).includes(q);
     })
     .sort((a, b) => a.m.name.localeCompare(b.m.name, 'de'));
 }
@@ -942,22 +1116,40 @@ function matDirRowsHtml() {
     const eanBtn = m.materialType === 'RAW'
       ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${m.barcode ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${m.barcode ? '✎ Bearb.' : '+ EAN'}</button>`
       : '';
+    const toRecBtn = m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function'
+      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">↳ Rezept</button>`
+      : '';
+    const mergeBtn = m.materialType === 'RAW' && typeof mdOpenHarmonize === 'function'
+      ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">⇄</button>`
+      : '';
+    const typeBadge = isRec
+      ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">Rezept</span>'
+      : '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[9px] font-semibold">Artikel</span>';
+    const metaTag = !isRec && (m.baseName || m.brand)
+      ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-zinc-800 border border-border text-zinc-300 text-[9px] truncate max-w-[140px]">${invEsc([m.baseName, m.brand].filter(Boolean).join(' · '))}</span>`
+      : '';
     return `
       <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
         <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center justify-between gap-2 ${(it || isRec) ? '' : 'cursor-default'}">
           <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+            <div class="flex items-center gap-1.5 min-w-0">
+              <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
+              ${typeBadge}
+              ${metaTag}
+            </div>
             <div class="text-[10px] text-zinc-500">
-              ${isRec ? 'Rezept' : 'Rohware'}${recInfo}
-              · ${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
+              ${isRec ? recInfo.replace(/^ · /, '') : ''}
+              ${isRec && recInfo ? ' · ' : ''}${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
               ${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
             </div>
           </div>
           <div class="text-right shrink-0">
-            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-emerald-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
+            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-amber-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
             ${priceHtml}
           </div>
         </button>
+        ${toRecBtn}
+        ${mergeBtn}
         ${eanBtn}
       </div>`;
   }).join('');
@@ -978,18 +1170,32 @@ function matRenderDirectory() {
   const withStock = all.filter(m => { const it = matInvItem(m); return it && Number(it.currentGrams) > 0; }).length;
   const noNutr = all.filter(m => !matHasMacros(m)).length;
   const noPrice = all.filter(m => m.materialType === 'RAW' && !matHasPrice(m)).length;
-  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-emerald-500 text-zinc-950 border-emerald-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
+  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
+  const tools = [
+    typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : '',
+    typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : '',
+    typeof matEanBatchButtonHtml === 'function' ? matEanBatchButtonHtml() : '',
+    typeof mdButtonHtml === 'function' ? mdButtonHtml() : '',
+    typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''
+  ].filter(Boolean);
   return `
     <div class="space-y-2.5">
       <div class="text-[11px] text-zinc-400">${all.length} Stammsätze (${all.filter(m => m.materialType === 'RECIPE').length} Rezepte) · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte · ${noPrice} ohne Preis</div>
       <input type="search" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Name oder EAN suchen…"
-        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
       <div class="flex gap-1.5 overflow-x-auto pb-0.5">
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
       </div>
-      ${typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : ''}
-      ${typeof mdButtonHtml === 'function' ? mdButtonHtml() : ''}
-      ${typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''}
+      ${tools.length ? `
+      <details class="group rounded-2xl bg-zinc-900/70 border border-border">
+        <summary class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none text-xs font-semibold text-zinc-200 hover:text-white">
+          <span>🛠️ Werkzeuge &amp; Prüfungen</span>
+          <span class="text-zinc-400 text-[11px] transition-transform group-open:rotate-90">▶</span>
+        </summary>
+        <div class="px-3 pb-3 pt-1.5 space-y-2 border-t border-border/60">
+          ${tools.join('')}
+        </div>
+      </details>` : ''}
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }
@@ -1021,6 +1227,10 @@ function matEanOpen(id) {
   const m = matById(id);
   if (!m) return;
   matEanStop();
+  const it = matInvItem(m);
+  const hasStock = !!(it && Number(it.currentGrams) > 0);
+  const usedInBom = (state.bomItems || []).some(b => b.componentMaterialId === m.id);
+  const canDelete = m.materialType === 'RAW' && !hasStock && !usedInBom;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -1030,23 +1240,42 @@ function matEanOpen(id) {
         </div>
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      <div class="flex flex-wrap gap-1.5">
+        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">✓ Speichern</button>
+        ${m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="matEanCancel(); mtrOpen('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">↳ Als Rezept</button>` : ''}
+        ${canDelete ? `<button type="button" onclick="matDeleteRaw('${invEsc(m.id)}')" class="py-2 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/35 text-rose-300 text-xs font-semibold">Löschen</button>` : ''}
+      </div>
+      ${m.materialType === 'RAW' && !canDelete ? `<p class="text-[10px] text-zinc-500">${hasStock ? 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.' : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.'}</p>` : ''}
       <label class="block text-[11px] text-zinc-400">Name
         <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="z. B. Haferflocken Kölln"
-          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
       </label>
+      ${m.materialType === 'RAW' ? `
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block text-[11px] text-zinc-400">Basis-Artikel
+          <input id="matBaseNameInput" type="text" autocomplete="off" value="${invEsc(m.baseName || '')}" placeholder="z. B. Haferflocken"
+            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+        </label>
+        <label class="block text-[11px] text-zinc-400">Marke
+          <div class="mt-1 flex gap-1">
+            <input id="matBrandInput" type="text" autocomplete="off" value="${invEsc(m.brand || '')}" placeholder="z. B. Kölln"
+              class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+            <button type="button" onclick="matFillBrandAndBaseFromName()" title="Aus Name ableiten" class="shrink-0 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold">Auto</button>
+          </div>
+        </label>
+      </div>` : ''}
       <label class="block text-[11px] text-zinc-400">EAN / Barcode
-      <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
-        class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-emerald-500" />
+      <div class="mt-1 flex gap-1.5">
+        <input id="matEanInput" type="text" inputmode="numeric" autocomplete="off" value="${invEsc(m.barcode || '')}" placeholder="8, 12, 13 oder 14 Ziffern"
+          class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+        ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" title="EAN entfernen" class="shrink-0 px-3 rounded-xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">✕</button>` : ''}
+      </div>
       </label>
       <div id="matEanStatus" class="text-[11px] text-zinc-500 min-h-[1rem]"></div>
       <div id="matEanVideoBox" class="hidden rounded-2xl overflow-hidden border border-border bg-black">
         <video id="matEanVideo" class="w-full max-h-56 object-cover" playsinline muted></video>
       </div>
-      <button type="button" onclick="matEanScan()" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">📷 Mit Kamera scannen</button>
-      <div class="flex gap-2">
-        ${m.barcode ? `<button type="button" onclick="matEanRemove('${invEsc(m.id)}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 border border-rose-500/40 text-rose-300 text-xs font-semibold">Entfernen</button>` : ''}
-        <button type="button" onclick="matEanSave('${invEsc(m.id)}')" class="flex-1 py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-semibold text-xs">Speichern</button>
-      </div>
+      <button type="button" onclick="matEanScan()" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">Mit Kamera scannen</button>
     </div>`);
 }
 
@@ -1086,11 +1315,23 @@ async function matEanScan() {
   matEanRaf = requestAnimationFrame(loop);
 }
 
+function matFillBrandAndBaseFromName() {
+  const nameEl = document.getElementById('matNameInput');
+  const baseEl = document.getElementById('matBaseNameInput');
+  const brandEl = document.getElementById('matBrandInput');
+  if (!nameEl || !baseEl || !brandEl) return;
+  const guess = matGuessBrandAndBase(nameEl.value);
+  if (guess.baseName) baseEl.value = guess.baseName;
+  if (guess.brand) brandEl.value = guess.brand;
+}
+
 function matEanSave(id) {
   const m = matById(id);
   if (!m) return;
   const code = String((document.getElementById('matEanInput') || {}).value || '').replace(/\D/g, '');
   const nameVal = String((document.getElementById('matNameInput') || {}).value || '');
+  const baseEl = document.getElementById('matBaseNameInput');
+  const brandEl = document.getElementById('matBrandInput');
   const status = document.getElementById('matEanStatus');
   const say = msg => { if (status) { status.textContent = msg; status.className = 'text-[11px] text-rose-300 min-h-[1rem]'; } };
   if (!code && m.barcode) { say('Bitte eine EAN eingeben oder „Entfernen“ wählen.'); return; }
@@ -1102,7 +1343,15 @@ function matEanSave(id) {
   const nameErr = matRename(m, nameVal);
   if (nameErr) { say(nameErr); return; }
   matEanStop();
-  if (code && code !== m.barcode) { m.barcode = code; m.updatedAt = new Date().toISOString(); }
+  let touched = false;
+  if (code && code !== m.barcode) { m.barcode = code; touched = true; }
+  if (m.materialType === 'RAW' && baseEl && brandEl) {
+    const nextBase = baseEl.value.trim() || null;
+    const nextBrand = brandEl.value.trim() || null;
+    if ((m.baseName || null) !== nextBase) { m.baseName = nextBase; touched = true; }
+    if ((m.brand || null) !== nextBrand) { m.brand = nextBrand; touched = true; }
+  }
+  if (touched) m.updatedAt = new Date().toISOString();
   saveState();
   closeModal();
   render();
@@ -1120,13 +1369,35 @@ function matEanRemove(id) {
   render();
 }
 
+async function matDeleteRaw(id) {
+  const m = matById(id);
+  if (!m || m.materialType !== 'RAW') return;
+  const it = matInvItem(m);
+  if (it && Number(it.currentGrams) > 0) {
+    if (typeof showToast === 'function') showToast('⚠️ Stammsatz hat noch Lagerbestand');
+    return;
+  }
+  if ((state.bomItems || []).some(b => b.componentMaterialId === m.id)) {
+    if (typeof showToast === 'function') showToast('⚠️ Wird noch als Zutat in einem Rezept verwendet');
+    return;
+  }
+  matEanStop();
+  try { await matBackupState('pre-delete'); } catch (e) {}
+  state.materials = (state.materials || []).filter(x => x.id !== m.id);
+  if (typeof markDeletedId === 'function') markDeletedId(m.id);
+  saveState();
+  closeModal();
+  render();
+  if (typeof showToast === 'function') showToast(`Stammsatz „${m.name}“ entfernt`);
+}
+
 // Einstieg aus den Einstellungen
 function matOpenDirectory() {
   if (typeof invEnabled !== 'function' || !invEnabled()) {
     if (typeof showToast === 'function') showToast('Das Verzeichnis liegt im Lager-Tab – dafür die Warenwirtschaft aktivieren');
     return;
   }
-  openInventoryModal('materials');
+  openInventoryModal('materials', { captureBack: true });
 }
 
 // ---------- Statuszeile (Food-Ansicht anpassen) ----------
@@ -1175,4 +1446,80 @@ function matDownloadBackup() {
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 
-document.addEventListener('DOMContentLoaded', () => { matMigrateIfNeeded().finally(() => { try { matBackfillBarcodes(); matSyncRecipesAndSave(); } catch (e) { console.warn(e); } }); });
+// ---------- Nährwerte per KI ergänzen (RAW-Stammsätze ohne Makros) ----------
+let matNutrBusy = false;
+
+function matNutrMissing() {
+  matEnsureState();
+  return state.materials.filter(m => {
+    if (m.materialType !== 'RAW' || m.nonFood || matHasMacros(m)) return false;
+    const it = matInvItem(m);
+    return !(it && it.nonFood);
+  });
+}
+
+function matNutrButtonHtml() {
+  const n = matNutrMissing().length;
+  if (!n) return '';
+  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `✨ Fehlende Nährwerte per KI ergänzen (${n})`}</button>`;
+}
+
+async function matNutrFillRun(silent = false) {
+  if (matNutrBusy || typeof invAiNutritionBatch !== 'function') return 0;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return 0;
+  const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  const hasKey = Boolean((localStorage.getItem(lsKey) || '').trim());
+  const all = matNutrMissing();
+  const todo = silent
+    ? all.filter(m => (Date.now() - (Number(m.nutrAiTried) || 0)) > 7 * 86400000).slice(0, 30)
+    : all;
+  if (!todo.length) {
+    if (!silent && typeof showToast === 'function') showToast('Alle Lebensmittel-Stammsätze haben bereits Nährwerte.');
+    return 0;
+  }
+  if (!hasKey) {
+    if (!silent && typeof showToast === 'function') showToast('Gemini API-Key fehlt.');
+    return 0;
+  }
+  matNutrBusy = true;
+  if (!silent && typeof render === 'function') render();
+  let count = 0;
+  try {
+    const nowMs = Date.now();
+    const nowIso = new Date().toISOString();
+    todo.forEach(m => { m.nutrAiTried = nowMs; });
+    const est = await invAiNutritionBatch(todo.map(m => m.name));
+    todo.forEach(m => {
+      const r = est[m.name];
+      if (!r || !(Number(r.kcal100) > 0) || matHasMacros(m)) return;
+      m.macrosPerYield = matMacros(r);
+      m.macrosEst = true;
+      m.updatedAt = nowIso;
+      const it = matInvItem(m);
+      if (it && !it.nutr && !it.nonFood && typeof invSetEstNutr === 'function') {
+        invSetEstNutr(it, r, 'KI-Schätzung (Gemini)', 0.45);
+      }
+      count++;
+    });
+    if (count || todo.length) {
+      if (typeof matSyncRecipes === 'function') matSyncRecipes();
+      if (typeof saveState === 'function') saveState();
+    }
+  } catch (e) {
+    if (!silent && typeof showToast === 'function') showToast(e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen');
+  } finally {
+    matNutrBusy = false;
+  }
+  if (typeof render === 'function') render();
+  if (!silent && typeof showToast === 'function') {
+    showToast(count ? `✨ Nährwerte für ${count} Stammsatz${count === 1 ? '' : 'ätze'} per KI ergänzt` : 'Keine Nährwerte per KI ermittelt');
+  }
+  return count;
+}
+
+document.addEventListener('DOMContentLoaded', () => {
+  matMigrateIfNeeded().finally(() => {
+    try { matBackfillBarcodes(); matSyncRecipesAndSave(); } catch (e) { console.warn(e); }
+    setTimeout(() => { try { matNutrFillRun(true); } catch (e) {} }, 3500);
+  });
+});

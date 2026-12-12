@@ -39,7 +39,7 @@
 - Workouts: `saSyncWorkout(w)` bucht Distanz/Session auf das primäre aktive Asset (idempotent); `saReverseWorkout(id)` beim Löschen.
 - Supplements: `inventory[key].sportDose` {grams, trigger workout|creatine}; Auto-Verbrauch als `GI_CONSUMPTION` (Referenz `supw_<workoutId>` / `supr_<datum>`), Storno beim Löschen/Abwählen.
 - Import-Belege: `sportDocuments` mit `docType: 'IMPORT_BATCH'` (`importBatchId`, `raw_hash`, `kind` workout|weight). Stornierte Batches werden per Tombstone (`markDeletedId(importBatchId)`) im Sync-Merge herausgefiltert (Workouts/weightHistory tragen `importBatchId`).
-- Modul `sport-finance.js`: `state.sportRecords[]` (Diagnostik-Belege, Anhänge in `photos` → IndexedDB, PDFs erlaubt), Karte im Körperdaten-Bereich, Finanz-Export (JSON/CSV/Supabase `receipt_headers` + `receipt_splits`, SQL-Schema im Export-Dialog).
+- Modul `finance-export.js` (ehemals `sport-finance.js`): `state.sportRecords[]` (Diagnostik-Belege, Anhänge in `photos` → IndexedDB, PDFs erlaubt), Karte im Körperdaten-Bereich, Finanz-Export (JSON/CSV/Supabase `receipt_headers` + `receipt_splits`, SQL-Schema im Export-Dialog).
 - Stand: Phase 1–3 umgesetzt. Das Toggle liegt im Sport-Tab.
 
 ## Modul: Materialstamm & Stücklisten (`materials.js`)

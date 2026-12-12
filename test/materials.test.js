@@ -126,4 +126,16 @@ const haferBackflush = expanded.find(x => x.name === 'Haferflocken');
 assert.ok(haferBackflush);
 assert.strictEqual(haferBackflush.grams, 100);
 
+// Hilfsstoff (CONSUMABLE): 0 kcal/Makros, Kosten fließen in Stückliste ein
+{
+  ctx.state.materials.push(
+    { id: 'mat-paper', materialType: 'RAW', itemType: 'CONSUMABLE', name: 'Küchenpapier', baseUnit: 'Blatt', yieldQuantity: 100, movingAvgPrice: 2.0, macrosPerYield: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, updatedAt: new Date().toISOString() },
+    { id: 'mat-rec-cons', materialType: 'RECIPE', name: 'Testgericht', baseUnit: 'g', yieldQuantity: 100, macrosPerYield: { kcal: 0, protein: 0, carbs: 0, fat: 0 }, updatedAt: new Date().toISOString() }
+  );
+  ctx.state.bomItems.push({ id: 'bom-cons-1', parentMaterialId: 'mat-rec-cons', componentMaterialId: 'mat-paper', quantity: 10, unit: 'Blatt', isConsumable: true });
+  const c = ctx.matCalc('mat-rec-cons');
+  assert.strictEqual(c.macros.kcal, 0);
+  assert.ok(Math.abs(c.cost - 0.2) < 0.001);
+}
+
 console.log('materials: alle Tests ok');

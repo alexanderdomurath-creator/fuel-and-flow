@@ -143,7 +143,7 @@ function sfOpenFile(recId, photoId) {
 
 // ---------- Karte im Körperdaten-Bereich ----------
 function sfRenderRecordsCard() {
-  if (!saEnabled()) return '';
+  if (typeof isModuleEnabled === 'function' ? !isModuleEnabled('sportDiagnostics') : !saEnabled()) return '';
   sfEnsure();
   const list = [...state.sportRecords].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   const rows = list.slice(0, 4).map(r => `
@@ -298,6 +298,7 @@ function sfDelete(id) {
 // =====================================================================
 let sfExportMonth = '';
 let sfExportLegacy = true;
+let sfAllocEdit = { id: null, lines: [] };
 
 function sfTagFromItem(it) {
   if (it.accountTag) return it.accountTag;
@@ -325,17 +326,39 @@ function sfDerive(p) {
 
 function sfBuildExport(month, includeLegacy) {
   const headers = [], splits = [];
+  const resolveAcc = tag => (typeof flAccountFor === 'function' ? flAccountFor(tag) : '') || '';
+  const resolveCo = tag => (typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : '') || '';
   [...(state.purchases || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(p => {
     if (month && String(p.date).slice(0, 7) !== month) return;
     if (!p.header && !includeLegacy) return;
     const src = p.header ? { header: p.header, splits: p.splits || [] } : sfDerive(p);
+    const hasCustom = Array.isArray(p.finAllocations) && p.finAllocations.length > 0;
+    const activeSplits = hasCustom ? p.finAllocations : src.splits;
     headers.push({
       ...src.header,
       linkedAssetIds: (state.sportAssets || []).filter(a => a.receiptId === p.id).map(a => a.id),
       linkedRecordIds: sfRecordsFor(p.id).map(r => r.id),
-      tagged: !!p.header
+      tagged: !!p.header,
+      hasCustomAlloc: hasCustom,
+      splitCount: activeSplits.length
     });
-    src.splits.forEach((s, i) => splits.push({ id: `${p.id}:${i}`, receiptId: p.id, accountTag: s.accountTag, grossAmount: s.grossAmount, netAmount: s.netAmount, taxRate: s.taxRate }));
+    activeSplits.forEach((s, i) => {
+      const tag = s.accountTag || 'OTHER';
+      const gross = invRound(Number(s.grossAmount) || 0, 2);
+      const rate = s.taxRate === undefined || s.taxRate === '' ? null : s.taxRate;
+      const net = s.netAmount !== undefined && s.netAmount !== null ? invRound(Number(s.netAmount) || 0, 2) : (rate === null ? gross : invRound(gross / (1 + Number(rate) / 100), 2));
+      splits.push({
+        id: `${p.id}:${i}`,
+        receiptId: p.id,
+        accountTag: tag,
+        accountId: s.accountId || resolveAcc(tag),
+        costObjectId: s.costObjectId !== undefined ? (s.costObjectId || '') : resolveCo(tag),
+        grossAmount: gross,
+        netAmount: net,
+        taxRate: rate,
+        description: s.description || ''
+      });
+    });
   });
   return { headers, splits };
 }
@@ -359,7 +382,7 @@ function sfExportDo(kind) {
   const tag = sfExportMonth || 'alle';
   if (kind === 'json') sfDownload(`fuel-flow-belege-${tag}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), receipt_headers: ex.headers, receipt_splits: ex.splits }, null, 2), 'application/json');
   else if (kind === 'headers') sfDownload(`receipt_headers-${tag}.csv`, sfCsv(ex.headers, ['id', 'merchant', 'date', 'totalAmount', 'currency', 'imageRef', 'linkedAssetIds', 'linkedRecordIds']), 'text/csv');
-  else sfDownload(`receipt_splits-${tag}.csv`, sfCsv(ex.splits, ['id', 'receiptId', 'accountTag', 'grossAmount', 'netAmount', 'taxRate']), 'text/csv');
+  else sfDownload(`receipt_splits-${tag}.csv`, sfCsv(ex.splits, ['id', 'receiptId', 'accountTag', 'accountId', 'costObjectId', 'grossAmount', 'netAmount', 'taxRate', 'description']), 'text/csv');
 }
 
 const SF_SQL = `-- Tabellen für die Finanz-App (Schema-Vorschlag, RLS-Policy an fuel_sync anpassen)
@@ -428,8 +451,188 @@ async function sfPush(ex, cfg) {
 }
 
 function sfOpenExportModal() {
-  if (!saEnabled()) return;
+  const finOn = typeof isModuleEnabled === 'function' ? (isModuleEnabled('finance') || isModuleEnabled('co2')) : false;
+  if (!finOn && !saEnabled()) return;
+  sfAllocEdit = { id: null, lines: [] };
   sfRenderExport();
+}
+
+function sfOpenAlloc(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
+    sfAllocEdit = { id, lines: p.finAllocations.map(l => ({ ...l })) };
+  } else {
+    const src = p.header ? (p.splits || []) : sfDerive(p).splits;
+    const lines = (src.length ? src : [{ accountTag: 'OTHER', grossAmount: invRound(Number(p.totalAmount) || 0, 2), taxRate: null }]).map(s => {
+      const tag = s.accountTag || 'OTHER';
+      return {
+        accountTag: tag,
+        accountId: typeof flAccountFor === 'function' ? flAccountFor(tag) : '',
+        costObjectId: typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : '',
+        grossAmount: invRound(Number(s.grossAmount) || 0, 2),
+        taxRate: s.taxRate ?? null,
+        description: ''
+      };
+    });
+    sfAllocEdit = { id, lines };
+  }
+  sfRenderExport();
+}
+
+function sfAllocUpdateSum(totalAmount) {
+  const sum = invRound((sfAllocEdit.lines || []).reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
+  const diff = invRound(totalAmount - sum, 2);
+  const el = document.getElementById('sfAllocSumInfo');
+  const saveBtn = document.getElementById('sfAllocSaveBtn');
+  if (el) {
+    const ok = Math.abs(diff) < 0.01;
+    el.className = `text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}`;
+    el.textContent = ok
+      ? `Summe: ${invEur(sum)} ✓`
+      : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`;
+  }
+  if (saveBtn) saveBtn.disabled = Math.abs(diff) >= 0.01;
+}
+
+function sfAllocSet(idx, field, val, totalAmount) {
+  const line = sfAllocEdit.lines && sfAllocEdit.lines[idx];
+  if (!line) return;
+  if (field === 'grossAmount') {
+    line.grossAmount = Number(val) || 0;
+    if (totalAmount !== undefined) sfAllocUpdateSum(totalAmount);
+    return;
+  }
+  if (field === 'description') {
+    line.description = String(val || '');
+    return;
+  }
+  line[field] = val;
+}
+
+function sfAllocAddLine(totalAmount) {
+  const sum = invRound((sfAllocEdit.lines || []).reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
+  const rest = invRound(totalAmount - sum, 2);
+  sfAllocEdit.lines.push({
+    accountTag: 'OTHER',
+    accountId: typeof flAccountFor === 'function' ? flAccountFor('OTHER') : '',
+    costObjectId: typeof flCostObjectFor === 'function' ? flCostObjectFor('OTHER') : '',
+    grossAmount: Math.abs(rest) >= 0.01 ? rest : 0,
+    taxRate: null,
+    description: ''
+  });
+  sfRenderExport();
+}
+
+function sfAllocRemoveLine(idx) {
+  if (!sfAllocEdit.lines || sfAllocEdit.lines.length <= 1) return;
+  sfAllocEdit.lines.splice(idx, 1);
+  sfRenderExport();
+}
+
+function sfAllocFillRest(idx, totalAmount) {
+  const lines = sfAllocEdit.lines || [];
+  if (!lines[idx]) return;
+  const others = invRound(lines.reduce((s, l, i) => i === idx ? s : s + (Number(l.grossAmount) || 0), 0), 2);
+  lines[idx].grossAmount = invRound(totalAmount - others, 2);
+  sfRenderExport();
+}
+
+function sfAllocSave(id, totalAmount) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  const lines = (sfAllocEdit.lines || []).filter(l => Math.abs(Number(l.grossAmount) || 0) >= 0.005);
+  const sum = invRound(lines.reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
+  if (Math.abs(totalAmount - sum) >= 0.01) {
+    showToast(`Summe (${invEur(sum)}) muss dem Bonbetrag (${invEur(totalAmount)}) entsprechen.`);
+    return;
+  }
+  p.finAllocations = lines.map(l => {
+    const gross = invRound(Number(l.grossAmount) || 0, 2);
+    const rate = l.taxRate === undefined || l.taxRate === null || l.taxRate === '' ? null : Number(l.taxRate);
+    return {
+      accountTag: l.accountTag || 'OTHER',
+      accountId: String(l.accountId || ''),
+      costObjectId: String(l.costObjectId || ''),
+      grossAmount: gross,
+      netAmount: rate === null ? gross : invRound(gross / (1 + rate / 100), 2),
+      taxRate: rate,
+      description: String(l.description || '').trim()
+    };
+  });
+  saveState();
+  sfAllocEdit = { id: null, lines: [] };
+  sfRenderExport();
+}
+
+function sfAllocReset(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (p) { delete p.finAllocations; saveState(); }
+  sfAllocEdit = { id: null, lines: [] };
+  sfRenderExport();
+}
+
+function sfAllocCancel() {
+  sfAllocEdit = { id: null, lines: [] };
+  sfRenderExport();
+}
+
+function sfRenderAllocEditor(p) {
+  const total = invRound(Number(p.totalAmount) || 0, 2);
+  const accounts = typeof flAllAllocatableAccounts === 'function' ? flAllAllocatableAccounts() : [];
+  const costObjs = typeof flActiveCostObjects === 'function' ? flActiveCostObjects() : [];
+  const loggedIn = typeof flSession === 'function' && !!flSession();
+  const lines = sfAllocEdit.lines || [];
+  const sum = invRound(lines.reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
+  const diff = invRound(total - sum, 2);
+  const ok = Math.abs(diff) < 0.01;
+  const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400/60';
+  const coLabel = o => (typeof flCostObjectLabel === 'function' ? flCostObjectLabel(o) : (o.code || o.name || o.id));
+  const locked = !!p.finDocId;
+  return `<div class="rounded-2xl bg-zinc-900/95 border border-sky-500/40 p-3 space-y-2.5">
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-white truncate">Kontierungsaufteilung: ${invEsc(p.date)} · ${invEsc(p.store || 'Bon')}</div>
+        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ' · <span class="text-amber-300">bereits in Dash gebucht (nur Ansicht)</span>' : ''}</div>
+      </div>
+      <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
+    </div>
+    ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Dash bitte unten anmelden.</div>' : ''}
+    <div class="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
+      ${lines.map((l, idx) => `<div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-2 space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[10px] font-semibold text-zinc-400">Position ${idx + 1}</span>
+          <div class="flex items-center gap-2">
+            ${!locked && !ok ? `<button type="button" onclick="sfAllocFillRest(${idx}, ${total})" class="text-[10px] text-sky-300 hover:text-sky-200 underline">Rest übernehmen</button>` : ''}
+            ${!locked && lines.length > 1 ? `<button type="button" onclick="sfAllocRemoveLine(${idx})" class="text-[11px] text-zinc-500 hover:text-rose-300">✕</button>` : ''}
+          </div>
+        </div>
+        <div class="grid ${costObjs.length ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+          <select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'accountId', this.value)" class="${inp}">
+            <option value="">– Konto wählen –</option>
+            ${accounts.map(a => `<option value="${invEsc(a.id)}" ${String(a.id) === String(l.accountId || '') ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}
+          </select>
+          ${costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
+            <option value="">– Kein Objekt –</option>
+            ${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(l.costObjectId || '') ? 'selected' : ''}>${invEsc(coLabel(o))}</option>`).join('')}
+          </select>` : ''}
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="Betrag €">
+          <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="Verwendungszweck / Hinweis (optional)">
+        </div>
+      </div>`).join('')}
+    </div>
+    <div class="flex items-center justify-between gap-2 pt-1">
+      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
+      ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">+ Split hinzufügen</button>` : ''}
+    </div>
+    ${!locked ? `<div class="flex gap-2">
+      ${p.finAllocations && p.finAllocations.length ? `<button type="button" onclick="sfAllocReset('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Zurücksetzen</button>` : ''}
+      <button type="button" onclick="sfAllocCancel()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Abbrechen</button>
+      <button id="sfAllocSaveBtn" type="button" onclick="sfAllocSave('${invEsc(p.id)}', ${total})" ${ok ? '' : 'disabled'} class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">Aufteilung speichern</button>
+    </div>` : ''}
+  </div>`;
 }
 
 function sfRenderExport() {
@@ -439,6 +642,7 @@ function sfRenderExport() {
   ex.splits.forEach(s => { byTag[s.accountTag] = invRound((byTag[s.accountTag] || 0) + (Number(s.grossAmount) || 0), 2); });
   const total = ex.headers.reduce((s, h) => s + (Number(h.totalAmount) || 0), 0);
   const byPurId = new Map((state.purchases || []).map(p => [p.id, p]));
+  const editPur = sfAllocEdit.id ? byPurId.get(sfAllocEdit.id) : null;
   const btn = 'py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white';
   openModal(`
     <div class="space-y-3">
@@ -447,19 +651,27 @@ function sfRenderExport() {
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="flex gap-2 items-center">
-        <select onchange="sfExportMonth = this.value; sfRenderExport()" class="${saInputCls()} flex-1">
+        <select onchange="sfExportMonth = this.value; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${saInputCls()} flex-1">
           <option value="">Alle Monate</option>${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}</select>
-        <label class="text-[11px] text-zinc-300 flex items-center gap-1.5 shrink-0"><input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfRenderExport()" class="accent-sky-400"> ältere Bons</label>
+        <label class="text-[11px] text-zinc-300 flex items-center gap-1.5 shrink-0"><input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400"> ältere Bons</label>
       </div>
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-1">
         <div class="flex justify-between text-xs"><span class="text-zinc-400">${ex.headers.length} Bons · ${ex.splits.length} Splits</span><span class="font-bold text-white">${invEur(total)}</span></div>
         ${Object.keys(byTag).map(t => `<div class="flex justify-between text-[11px]"><span class="text-sky-300">${(SA_TAGS[t] || SA_TAGS.OTHER).label}</span><span class="text-zinc-200">${invEur(byTag[t])}</span></div>`).join('')}
       </div>
-      <div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => {
-        const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(byPurId.get(h.id)) : null;
-        return `<div class="flex items-center justify-between gap-2 text-[11px] border-b border-zinc-800 py-1"><span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}</span><span class="flex items-center gap-1.5 shrink-0">${st ? `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls}">${invEsc(st.label)}</span>` : ''}<span class="text-white">${invEur(h.totalAmount)}</span></span></div>`;
-      }).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>
+      ${editPur ? sfRenderAllocEditor(editPur) : `<div class="space-y-1 max-h-[26vh] overflow-y-auto pr-0.5">${ex.headers.map(h => {
+        const pur = byPurId.get(h.id);
+        const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(pur) : null;
+        return `<div class="flex items-center justify-between gap-2 text-[11px] border-b border-zinc-800 py-1">
+          <span class="truncate text-zinc-200">${invEsc(h.date)} · ${invEsc(h.merchant)}${h.tagged ? '' : ' <span class="text-zinc-600">(ohne Tags)</span>'}${h.hasCustomAlloc ? ` <span class="px-1 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}</span>
+          <span class="flex items-center gap-1.5 shrink-0">${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}<span class="text-white">${invEur(h.totalAmount)}</span><button type="button" onclick="sfOpenAlloc('${invEsc(h.id)}')" class="px-1.5 py-0.5 rounded-md bg-zinc-800 hover:bg-zinc-700 text-sky-300 text-[10px] font-semibold" title="Kontierung aufteilen">${pur && pur.finDocId ? 'Ansehen' : 'Aufteilen'}</button></span>
+        </div>`;
+      }).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>`}
       ${typeof flSection === 'function' ? flSection(ex) : ''}
+      ${typeof co2OpenCorrectionModal === 'function' ? `
+      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold">
+        🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)
+      </button>` : ''}
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
         <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>

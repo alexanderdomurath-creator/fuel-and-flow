@@ -15,14 +15,14 @@
   .ffsel-opt{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .7rem;border-radius:10px;
     font-size:.8125rem;line-height:1.25;cursor:pointer;color:#e4e4e7;user-select:none}
   .ffsel-opt:hover,.ffsel-opt.ffsel-active{background:#27272f}
-  .ffsel-opt.ffsel-selected{color:#6ee7b7;font-weight:600}
+  .ffsel-opt.ffsel-selected{color:#fcd34d;font-weight:600}
   .ffsel-opt.ffsel-disabled{opacity:.4;cursor:default}
   .ffsel-group{padding:.5rem .7rem .2rem;font-size:.625rem;letter-spacing:.06em;text-transform:uppercase;color:#71717a}
-  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#34d399}
+  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#fbbf24}
   html.light .ffsel-menu{background:#fff;border-color:#e4e4e7;color:#18181b;box-shadow:0 12px 32px rgba(24,24,27,.18)}
   html.light .ffsel-opt{color:#27272a}
   html.light .ffsel-opt:hover,html.light .ffsel-opt.ffsel-active{background:#f4f4f5}
-  html.light .ffsel-opt.ffsel-selected{color:#047857}
+  html.light .ffsel-opt.ffsel-selected{color:#b45309}
   html.light .ffsel-group{color:#71717a}
   `;
   const st = document.createElement('style');
@@ -180,4 +180,200 @@
     new MutationObserver(() => { if (owner && !owner.isConnected) close(); })
       .observe(document.body, { childList: true, subtree: true });
   }
+})();
+
+// =====================================================================
+// F4-Style Wertehilfe (openValueHelp) – durchsuchbares Auswahl-Modal
+// mit Filter-Chips, „Zuletzt verwendet“-Historie & Stammdaten-Lookup.
+// =====================================================================
+(function () {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const RECENT_KEY = 'amber_vh_recent_v1';
+
+  function vhLoadRecent(kind) {
+    if (!kind) return [];
+    try {
+      const all = JSON.parse(localStorage.getItem(RECENT_KEY) || '{}');
+      return Array.isArray(all[kind]) ? all[kind] : [];
+    } catch (e) { return []; }
+  }
+
+  function vhRemember(kind, value) {
+    if (!kind || value === undefined || value === null || value === '') return;
+    try {
+      const all = JSON.parse(localStorage.getItem(RECENT_KEY) || '{}');
+      const cur = Array.isArray(all[kind]) ? all[kind] : [];
+      const valStr = String(value);
+      all[kind] = [valStr, ...cur.filter(x => x !== valStr)].slice(0, 6);
+      localStorage.setItem(RECENT_KEY, JSON.stringify(all));
+    } catch (e) {}
+  }
+
+  function vhEsc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+
+  let activeOverlay = null;
+  function closeValueHelp() {
+    if (activeOverlay) { activeOverlay.remove(); activeOverlay = null; }
+  }
+
+  function openValueHelp(opts) {
+    opts = opts || {};
+    closeValueHelp();
+    const allItems = Array.isArray(opts.items) ? opts.items : [];
+    const kind = opts.kind || '';
+    const recentVals = vhLoadRecent(kind);
+    const groups = Array.isArray(opts.groups) && opts.groups.length ? opts.groups : null;
+    let activeGroup = groups ? groups[0].id : 'ALL';
+    let query = String(opts.initialQuery || '');
+    let cursor = 0;
+
+    const overlay = document.createElement('div');
+    overlay.id = 'ff-value-help-modal';
+    overlay.className = 'fixed inset-0 z-[20050] bg-black/75 backdrop-blur-sm flex items-start sm:items-center justify-center p-3 pt-10 sm:p-4';
+    overlay.innerHTML = `
+      <div class="w-full max-w-md bg-card border border-border rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[84vh]">
+        <div class="px-4 pt-4 pb-3 border-b border-border flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">F4</span>
+              <h3 class="text-sm font-semibold text-white truncate">${vhEsc(opts.title || 'Wertehilfe')}</h3>
+            </div>
+            ${opts.subtitle ? `<p class="text-[11px] text-zinc-400 mt-0.5 truncate">${vhEsc(opts.subtitle)}</p>` : ''}
+          </div>
+          <button type="button" data-vh-close class="text-zinc-400 hover:text-white px-2 py-1 text-sm" aria-label="Schließen">✕</button>
+        </div>
+        <div class="px-4 py-2.5 border-b border-border space-y-2">
+          <input type="text" data-vh-search value="${vhEsc(query)}" placeholder="${vhEsc(opts.placeholder || 'Suchen oder filtern …')}"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+          ${groups ? `<div class="flex flex-wrap gap-1.5" data-vh-groups>${groups.map(g =>
+            `<button type="button" data-vh-group="${vhEsc(g.id)}" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">${vhEsc(g.label)}</button>`
+          ).join('')}</div>` : ''}
+        </div>
+        <div class="flex-1 overflow-y-auto p-2 space-y-1" data-vh-list></div>
+      </div>`;
+
+    document.body.appendChild(overlay);
+    activeOverlay = overlay;
+
+    const searchEl = overlay.querySelector('[data-vh-search]');
+    const listEl = overlay.querySelector('[data-vh-list]');
+    const groupBtns = overlay.querySelectorAll('[data-vh-group]');
+
+    function selectItem(it) {
+      if (!it) return;
+      if (kind && !it._isCustom) vhRemember(kind, it.value);
+      closeValueHelp();
+      if (typeof opts.onSelect === 'function') opts.onSelect(it);
+    }
+
+    function filtered() {
+      const q = query.trim().toLowerCase();
+      const tokens = q ? q.split(/\s+/).filter(Boolean) : [];
+      return allItems.filter(it => {
+        if (groups && activeGroup !== 'ALL' && it.group !== activeGroup) return false;
+        if (!tokens.length) return true;
+        const hay = `${it.label || ''} ${it.sublabel || ''} ${it.badge || ''} ${it.value || ''} ${it.searchText || ''}`.toLowerCase();
+        return tokens.every(t => hay.includes(t));
+      });
+    }
+
+    function renderGroupChips() {
+      groupBtns.forEach(btn => {
+        const on = btn.getAttribute('data-vh-group') === activeGroup;
+        btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ' +
+          (on ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white');
+      });
+    }
+
+    let visibleEntries = [];
+    function renderList() {
+      renderGroupChips();
+      const matches = filtered();
+      const q = query.trim();
+      const rows = [];
+      visibleEntries = [];
+
+      if (!q && recentVals.length) {
+        const recItems = recentVals.map(v => matches.find(m => String(m.value) === v)).filter(Boolean);
+        if (recItems.length) {
+          rows.push('<div class="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Zuletzt verwendet</div>');
+          recItems.forEach(it => {
+            const idx = visibleEntries.length;
+            visibleEntries.push(it);
+            rows.push(rowHtml(it, idx, true));
+          });
+          rows.push('<div class="px-2 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Alle Einträge</div>');
+        }
+      }
+
+      matches.slice(0, 120).forEach(it => {
+        const idx = visibleEntries.length;
+        visibleEntries.push(it);
+        rows.push(rowHtml(it, idx, false));
+      });
+
+      if (opts.allowCustom && q && !matches.some(m => String(m.label || '').toLowerCase() === q.toLowerCase())) {
+        const customIt = { value: q, label: q, sublabel: opts.customPlaceholder || 'Als Freitext übernehmen', badge: 'Neu', _isCustom: true };
+        const idx = visibleEntries.length;
+        visibleEntries.push(customIt);
+        rows.push(rowHtml(customIt, idx, false));
+      }
+
+      if (!visibleEntries.length) {
+        rows.push('<div class="py-8 text-center text-xs text-zinc-500">Keine passenden Einträge gefunden.</div>');
+      }
+      if (cursor >= visibleEntries.length) cursor = Math.max(0, visibleEntries.length - 1);
+      listEl.innerHTML = rows.join('');
+      highlightCursor();
+    }
+
+    function rowHtml(it, idx, isRecent) {
+      const isCur = opts.value !== undefined && String(opts.value) === String(it.value);
+      return `<button type="button" data-vh-idx="${idx}"
+        class="w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${isCur ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-zinc-900/60 border-transparent hover:bg-zinc-800/80 text-zinc-200'}">
+        <div class="min-w-0">
+          <div class="text-xs font-medium truncate">${vhEsc(it.label || it.value)}</div>
+          ${it.sublabel ? `<div class="text-[10px] text-zinc-400 truncate">${vhEsc(it.sublabel)}</div>` : ''}
+        </div>
+        <div class="shrink-0 flex items-center gap-1.5">
+          ${it.badge ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">${vhEsc(it.badge)}</span>` : ''}
+          ${isRecent ? '<span class="text-[10px] text-amber-400" title="Zuletzt verwendet">★</span>' : ''}
+        </div>
+      </button>`;
+    }
+
+    function highlightCursor() {
+      listEl.querySelectorAll('[data-vh-idx]').forEach(el => {
+        const on = Number(el.getAttribute('data-vh-idx')) === cursor;
+        el.classList.toggle('ring-1', on);
+        el.classList.toggle('ring-amber-400', on);
+        if (on) el.scrollIntoView({ block: 'nearest' });
+      });
+    }
+
+    overlay.addEventListener('click', e => {
+      if (e.target === overlay || e.target.closest('[data-vh-close]')) { closeValueHelp(); return; }
+      const gb = e.target.closest('[data-vh-group]');
+      if (gb) { activeGroup = gb.getAttribute('data-vh-group'); cursor = 0; renderList(); return; }
+      const row = e.target.closest('[data-vh-idx]');
+      if (row) { selectItem(visibleEntries[Number(row.getAttribute('data-vh-idx'))]); }
+    });
+
+    searchEl.addEventListener('input', () => { query = searchEl.value; cursor = 0; renderList(); });
+    searchEl.addEventListener('keydown', e => {
+      if (e.key === 'Escape') { e.preventDefault(); closeValueHelp(); }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); if (visibleEntries.length) { cursor = Math.min(visibleEntries.length - 1, cursor + 1); highlightCursor(); } }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); if (visibleEntries.length) { cursor = Math.max(0, cursor - 1); highlightCursor(); } }
+      else if (e.key === 'Enter') { e.preventDefault(); if (visibleEntries[cursor]) selectItem(visibleEntries[cursor]); }
+    });
+
+    renderList();
+    setTimeout(() => { try { searchEl.focus(); searchEl.select(); } catch (e) {} }, 20);
+  }
+
+  window.openValueHelp = openValueHelp;
+  window.closeValueHelp = closeValueHelp;
+  window.vhRemember = vhRemember;
 })();
