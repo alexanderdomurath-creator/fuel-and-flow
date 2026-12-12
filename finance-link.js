@@ -15,8 +15,15 @@ const FL_SESSION_KEY = 'fuel_flow_fin_session';
 const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
-  FOOD_STOCK: ['4100', '4510'], SUPPLEMENT_STOCK: ['4630', '4540'], SPORT_GEAR: ['4540'], SPORT_EVENT: ['4570', '4540'],
-  MEDICAL_DIAGNOSTIC: ['4630'], FUEL: ['4530', '4690'], OTHER: ['4690'], GUEST: ['4520', '4690']
+  FOOD_STOCK: ['4100', '4510'],
+  SUPPLEMENT_STOCK: ['4630', '4540'],
+  SPORT_GEAR: ['4540'],
+  SPORT_EVENT: ['4570', '4540'],
+  MEDICAL_DIAGNOSTIC: ['4630'],
+  FUEL: ['4530', '4690'],
+  DEPOSIT: ['1320', '1305', '1350'],
+  OTHER: ['4690'],
+  GUEST: ['4520', '4690']
 };
 const flState = { email: '', accounts: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
