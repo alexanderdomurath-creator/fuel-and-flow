@@ -122,6 +122,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         totalValue: invRound(v, 4),
         stockAfterGrams: null,
         noStock: true,
+        ...(src.skipHouseholdWaste ? { skipHouseholdWaste: true } : {}),
         ...(src.free ? { free: true } : {}),
         ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {}),
         ...(typeof matLineExtras === 'function' ? matLineExtras(key, src.foodName || key, src.unit, q, v, src.kcal) : {})

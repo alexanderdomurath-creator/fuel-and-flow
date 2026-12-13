@@ -16,6 +16,7 @@
 
 const SA_TAGS = {
   FOOD_STOCK: { label: 'Food', cons: 'STOCK', cls: 'bg-amber-500 text-zinc-950' },
+  DIRECT_FOOD: { label: 'Direktverzehr', cons: 'DIRECT_FOOD', cls: 'bg-orange-400 text-zinc-950', derived: true },
   SUPPLEMENT_STOCK: { label: 'Supplement', cons: 'STOCK', cls: 'bg-lime-400 text-zinc-950' },
   SPORT_GEAR: { label: 'Gear', cons: 'NON_FOOD', cls: 'bg-sky-400 text-zinc-950' },
   SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-violet-400 text-zinc-950' },
@@ -180,7 +181,10 @@ function saBuildReceiptMeta(d, items, purId) {
     const gross = invRound(Number(it.totalPrice) || 0, 2);
     const rate = it.taxRate === undefined || it.taxRate === null || it.taxRate === '' ? null : Number(it.taxRate);
     const guest = typeof invGuestPct === 'function' ? invRound(gross * invGuestPct(it) / 100, 2) : 0; // Dritten-Anteil → eigene Kategorie
-    [[it.accountTag || 'OTHER', invRound(gross - guest, 2)], ['GUEST', guest]].forEach(([tag, amount]) => {
+    const rawTag = (it.consumptionType === 'DIRECT_FOOD' && (!it.accountTag || it.accountTag === 'FOOD_STOCK'))
+      ? 'DIRECT_FOOD'
+      : (it.accountTag || 'OTHER');
+    [[rawTag, invRound(gross - guest, 2)], ['GUEST', guest]].forEach(([tag, amount]) => {
       if (!amount) return;
       const key = tag + '|' + (rate === null ? '' : rate);
       const b = buckets.get(key) || { accountTag: tag, taxRate: rate, grossAmount: 0 };
@@ -201,7 +205,8 @@ function saBuildReceiptMeta(d, items, purId) {
     accountTag: b.accountTag,
     grossAmount: b.grossAmount,
     netAmount: b.taxRate === null ? b.grossAmount : invRound(b.grossAmount / (1 + b.taxRate / 100), 2),
-    taxRate: b.taxRate
+    taxRate: b.taxRate,
+    ...(b.accountTag === 'DIRECT_FOOD' ? { costObjectId: null, needsCostAssignment: true } : {})
   }));
   return {
     header: { id: purId, merchant: d.store, date: d.date, totalAmount: total, currency: 'EUR', imageRef: '' },

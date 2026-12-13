@@ -367,7 +367,7 @@ function co2ClassifyItem(it, store = '') {
 
   // 2. Lebensmittel (nur STOCK oder DIRECT_FOOD; keine reinen Sport-/Haushaltsartikel)
   if (cons !== 'STOCK' && cons !== 'DIRECT_FOOD') return '';
-  if (tag && tag !== 'FOOD_STOCK' && tag !== 'SUPPLEMENT_STOCK') return '';
+  if (tag && tag !== 'FOOD_STOCK' && tag !== 'SUPPLEMENT_STOCK' && tag !== 'DIRECT_FOOD') return '';
 
   const cat = String(it.category || '');
   // Pflanzliche Alternativen vor Fleisch/Milch erkennen

@@ -371,8 +371,13 @@ function wlCalcRecipeWaste(rec, mult = 1, selectedOptions = null, dateStr = unde
   };
 }
 
-function wlRecordRecipeWaste({ recipe, mult = 1, selectedOptions = null, dayEntryId = '', date = '' }) {
-  if (!recipe) return [];
+function wlRecordRecipeWaste({ recipe, mult = 1, selectedOptions = null, dayEntryId = '', date = '', skipHouseholdWaste = false, isToGo = false, outside = false }) {
+  if (!recipe || skipHouseholdWaste || isToGo || outside) return [];
+  if (dayEntryId && typeof state !== 'undefined' && state && state.logs) {
+    const log = state.logs[date || (typeof getTodayStr === 'function' ? getTodayStr() : '')];
+    const ent = log && Array.isArray(log.entries) ? log.entries.find(e => e && e.id === dayEntryId) : null;
+    if (ent && (ent.skipHouseholdWaste || ent.isToGo || ent.outside)) return [];
+  }
   wlEnsureState();
   const calc = wlCalcRecipeWaste(recipe, mult, selectedOptions, date);
   if (!(calc.totalGrams > 0)) return [];

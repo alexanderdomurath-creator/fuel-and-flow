@@ -15,7 +15,10 @@ const FL_SESSION_KEY = 'fuel_flow_fin_session';
 const FL_CLEARING_ACCOUNT = '1900';
 // Vorschläge für die Zuordnung (nur wenn das Konto in Stash existiert), sonst muss gewählt werden
 const FL_DEFAULT_MAP = {
+  FOOD_STOCK: ['1400'],
+  DIRECT_FOOD: ['4510'],
   DEPOSIT: ['1320'],
+  OTHER: []
 };
 const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
 
@@ -81,7 +84,7 @@ function flAccountFor(tag) {
   const saved = flMap()[tag];
   const ids = new Set((flState.accounts || []).map(a => a.id));
   if (saved && ids.has(saved)) return saved;
-  return (FL_DEFAULT_MAP[tag] || FL_DEFAULT_MAP.OTHER).find(id => ids.has(id)) || '';
+  return (FL_DEFAULT_MAP[tag] || FL_DEFAULT_MAP.OTHER || []).find(id => ids.has(id)) || '';
 }
 
 function flSetMap(tag, id) {
@@ -122,7 +125,7 @@ function flCostObjectFor(tag) {
     if (!saved) return ''; // explizit „kein Objekt“ gewählt
     if (list.some(o => String(o.id) === String(saved))) return String(saved);
   }
-  if (tag === 'DEPOSIT') return '';
+  if (tag === 'DEPOSIT' || tag === 'DIRECT_FOOD') return '';
   if (tag === 'FUEL') {
     const mob = list.find(o => /mobility|auto|pkw|fahrt|sprit|tank/i.test(`${o.default_sector || ''} ${o.name || ''} ${o.code || ''}`));
     if (mob) return String(mob.id);
@@ -452,7 +455,8 @@ function flAccountsForTag(tag) {
   const all = flState.accounts || [];
   // 1300 ist Sammelkonto -> nur Unterkonten (z. B. 1305/1350 Pfandguthaben) + Aufwandskonten anbieten, nie 1300 direkt
   if (tag === 'DEPOSIT') return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
-  return all.filter(flIsExpense);
+  if (tag === 'FOOD_STOCK') return all.filter(a => String(a.id) === '1400' || (String(a.id) !== '4500' && flIsExpense(a)));
+  return all.filter(a => String(a.id) !== '4500' && flIsExpense(a));
 }
 
 function flAllAllocatableAccounts() {
@@ -638,7 +642,9 @@ async function flPostAll() {
     await flPool(pending, 4, async h => {
       const p = byId.get(h.id);
       try {
-        const items = flBuildItems(h, ex.splits.filter(s => s.receiptId === h.id));
+        const hSplits = ex.splits.filter(s => s.receiptId === h.id);
+        const items = flBuildItems(h, hSplits);
+        const needsCo = hSplits.some(s => s.needsCostAssignment || (s.accountTag === 'DIRECT_FOOD' && !s.costObjectId));
         const mName = String(h.merchant || '').trim();
         const merchantId = mName ? (merchantMap.get(mName) || null) : null;
         let docId = null, fresh = false;
@@ -656,6 +662,7 @@ async function flPostAll() {
         }
         p.finDocId = typeof docId === 'string' ? docId : String(docId);
         p.finPostedAt = new Date().toISOString();
+        if (needsCo) p.finNeedsCostAssignment = true;
         if (fresh) p.finStatus = 'open';
         if (fresh) freshForLines.push({ docId: p.finDocId, p });
       } catch (e) {

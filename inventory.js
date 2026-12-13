@@ -1525,6 +1525,17 @@ const INV_RECEIPT_SCHEMA = {
           estProtein: { type: 'number' },
           estCarbs: { type: 'number' },
           estFat: { type: 'number' },
+          nutritionEstimate: {
+            type: 'object',
+            properties: {
+              estimatedGrams: { type: 'number' },
+              kcal: { type: 'number' },
+              protein: { type: 'number' },
+              carbs: { type: 'number' },
+              fat: { type: 'number' },
+              confidence: { type: 'string', enum: ['high', 'medium', 'low'] }
+            }
+          },
           accountTag: { type: 'string', enum: ['FOOD_STOCK', 'SUPPLEMENT_STOCK', 'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'DEPOSIT', 'OTHER'] },
           taxRate: { type: 'number' }
         },
@@ -1543,13 +1554,13 @@ Regeln:
 - items: jede Artikelposition einzeln.
   - rawName: Text exakt wie auf dem Bon.
   - normalizedName: lesbarer deutscher Produktname ohne Marke und ohne Mengenangabe (z. B. "JA! HAFERFL. ZART 500G" -> "Haferflocken").
-  - consumptionType: "STOCK" für Vorratsware, die zu Hause gelagert wird (Haferflocken, Öl, TK-Beeren, Eier, Packungen); "DIRECT_FOOD" für Direktverzehr bzw. To-go-Artikel, die sofort verzehrt werden (Kaffee, belegte Brötchen, Einzelriegel, Bäcker-/Bistro-/Mensa-Artikel, einzelne Snacks); "NON_FOOD" für alles Nicht-Essbare und Sonstiges (Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.).
+  - consumptionType: "STOCK" für Vorratsware, die zu Hause gelagert wird (Haferflocken, Öl, TK-Beeren, Eier, Packungen); "DIRECT_FOOD" für Direktverzehr bzw. To-go-Artikel und Gastronomie, die sofort verzehrt werden (Bäcker, Café, Restaurant, Mensa, Takeaway, Kaffee, belegte Brötchen, Einzelriegel, To-Go-Getränke, einzelne Snacks); "NON_FOOD" für alles Nicht-Essbare und Sonstiges (Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.).
   - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
   - unit: "g" für feste Ware, "ml" für Flüssigkeiten (Lebensmittel), "l" für Kraftstoff auf Tankquittungen (Benzin, Super E5/E10, Diesel).
   - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100; bei Tankquittungen die getankten Liter als Zahl, z. B. 42.5 mit quantity 1). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
   - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
   - accountTag: bei Pfand-Auslage (z. B. +0,25 €) und Leergut-/Pfand-Rückgabe (negativer Betrag) immer "DEPOSIT" setzen (consumptionType dann "NON_FOOD"). Sonst weglassen, falls nicht weiter spezifiziert.
-  - estKcal, estProtein, estCarbs, estFat: nur bei DIRECT_FOOD geschätzte Nährwerte für die GESAMTE Position (kcal; Protein, Kohlenhydrate, Fett in g). Sonst weglassen.
+  - nutritionEstimate: Pflicht bei DIRECT_FOOD — geschätzte Nährwerte für die GESAMTE Position anhand von Artikelbezeichnung, Portionsgröße/Gewicht, Preisniveau und Händlerkontext: { estimatedGrams, kcal, protein, carbs, fat, confidence ("high"|"medium"|"low") }. Zusätzlich estKcal, estProtein, estCarbs, estFat (oder weglassen bei STOCK/NON_FOOD).
   - category: eine von "Obst & Gemüse", "Milchprodukte", "Fleisch & Fisch", "Backwaren", "Getränke", "Tiefkühl", "Vorrat", "Süßes & Snacks", "Sonstiges".
 Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 
@@ -1572,13 +1583,18 @@ Reglas:
   - packSizeGrams: contenido de UNA unidad en g, ml o l (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100; en combustible, los litros repostados como número, p. ej. 42.5 con quantity 1). Si se desconoce, estima un valor típico; solo si es imposible, 0.
   - totalPrice: precio total de la línea en euros tras descuento (con "2 x 0,99" = 1,98). Las devoluciones de envases y los descuentos son negativos.
   - accountTag: en envases retornables / fianza (+0,25 €) y devoluciones de envases (importe negativo) pon siempre "DEPOSIT" (con consumptionType "NON_FOOD"). En el resto, omitir salvo indicación.
-  - estKcal, estProtein, estCarbs, estFat: solo en DIRECT_FOOD, valores nutricionales estimados de TODA la línea (kcal; proteína, hidratos de carbono y grasa en g). En los demás casos, omitir.
+  - nutritionEstimate: obligatorio en DIRECT_FOOD — valores nutricionales estimados de TODA la línea según nombre, tamaño de porción/peso, precio y contexto del comercio: { estimatedGrams, kcal, protein, carbs, fat, confidence ("high"|"medium"|"low") }. También estKcal, estProtein, estCarbs, estFat (omitir en STOCK/NON_FOOD).
   - category: una de estas cadenas EXACTAS (en alemán, no las traduzcas): "Obst & Gemüse" (fruta y verdura), "Milchprodukte" (lácteos), "Fleisch & Fisch" (carne y pescado), "Backwaren" (panadería), "Getränke" (bebidas), "Tiefkühl" (congelados), "Vorrat" (despensa), "Süßes & Snacks" (dulces y snacks), "Sonstiges" (otros).
 No inventes líneas. Omite las líneas de totales, pago e IVA.`;
 
 async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '') {
   const es = invIsEs();
-  const basePrompt = (es ? INV_RECEIPT_PROMPT_ES : INV_RECEIPT_PROMPT) + (typeof saEnabled === 'function' && saEnabled() ? saReceiptPromptAddendum() : '');
+  const awayAddendum = invOutsideMode()
+    ? (es
+      ? '\n\nMODO FUERA DE CASA ACTIVO (awayMode=true): Clasifica todas las comidas y bebidas obligatoriamente como "DIRECT_FOOD" (no "STOCK").'
+      : '\n\nAUSWÄRTSMODUS AKTIV (awayMode=true): Klassifiziere alle Speisen und Getränke zwingend als "DIRECT_FOOD" (nicht "STOCK").')
+    : '';
+  const basePrompt = (es ? INV_RECEIPT_PROMPT_ES : INV_RECEIPT_PROMPT) + (typeof saEnabled === 'function' && saEnabled() ? saReceiptPromptAddendum() : '') + awayAddendum;
   const prompt = hint ? `${basePrompt}\n\n${es ? 'INDICACIÓN DE CORRECCIÓN DEL USUARIO (tiene prioridad sobre tu primera valoración)' : 'KORREKTURHINWEIS DES NUTZERS (hat Vorrang vor deiner ersten Einschätzung)'}: ${hint}` : basePrompt;
   return invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType, data: base64 } }], INV_RECEIPT_SCHEMA, signal);
 }
@@ -1945,10 +1961,17 @@ async function invHandleReceiptFile(ev) {
 }
 
 // ---------- Review-Modal ----------
+function invIsGastroStore(storeName) {
+  const s = String(storeName || '').trim();
+  if (!s) return false;
+  return /\b(bäcker|bäckerei|backwerk|kamps|steiskal|dat backhus|caf[eé]|kaffee|espresso|starbucks|costa|restaurant|bistro|mensa|kantine|imbiss|döner|kebab|pizza|pizzeria|sushi|burger|mcdonald|burger\s*king|kfc|subway|nordsee|dean\s*&?\s*david|hans\s*im\s*glück|l'osteria|vapiano|wirtshaus|gasthaus|brauhaus|trattoria|osteria|taverna|takeaway|to\s*go|curry|eisdiele|gelateria|panader[ií]a|cafeter[ií]a|restaurante)\b/i.test(s);
+}
+
 function invBuildDraft(data) {
   invEnsureState();
   const today = getTodayStr();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : today;
+  const forceDirectFood = invOutsideMode() || invIsGastroStore(data.store);
   const items = (Array.isArray(data.items) ? data.items : []).map(raw => {
     const rawName = String(raw.rawName || '').trim();
     const name = String(raw.normalizedName || rawName).trim();
@@ -1974,6 +1997,10 @@ function invBuildDraft(data) {
       accountTag = 'DEPOSIT';
       consumptionType = 'NON_FOOD';
     }
+    // BL-12: Bei aktivem Auswärtsmodus oder Gastro-/Bäckerei-Händler alle Speisen/Getränke auf DIRECT_FOOD setzen
+    if (forceDirectFood && consumptionType !== 'NON_FOOD' && accountTag !== 'SUPPLEMENT_STOCK') {
+      consumptionType = 'DIRECT_FOOD';
+    }
     const rawUnit = String(raw.unit || '').trim().toLowerCase();
     if (consumptionType !== 'NON_FOOD') {
       if (rawUnit === 'kg' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
@@ -1982,16 +2009,51 @@ function invBuildDraft(data) {
     const unit = (rawUnit === 'l' && consumptionType === 'NON_FOOD')
       ? 'l'
       : ((rawUnit === 'ml' || rawUnit === 'l' || (match && match.unit === 'ml')) ? 'ml' : 'g');
+
+    // BL-13: Nährwert-Priorität (1) Exakter Stammdaten-Treffer, (2) nutritionEstimate / est* aus Bonscan
+    const ne = raw.nutritionEstimate && typeof raw.nutritionEstimate === 'object' ? raw.nutritionEstimate : null;
+    const estGrams = Math.max(0, invNum(ne && ne.estimatedGrams, 0));
+    if (!pack && estGrams > 0) pack = estGrams;
+    const totalGrams = qty * pack;
+    const exactMatch = !!(match && match.nutr && Number(match.nutr.kcal100) > 0 && !match.nutr.est);
+    let estKcal = 0, estProtein = 0, estCarbs = 0, estFat = 0, nutritionSource = '', nutritionEstimate = null;
+    if (exactMatch && totalGrams > 0) {
+      estKcal = Math.round((Number(match.nutr.kcal100) / 100) * totalGrams);
+      estProtein = invRound(((Number(match.nutr.p100) || 0) / 100) * totalGrams, 1);
+      estCarbs = invRound(((Number(match.nutr.c100) || 0) / 100) * totalGrams, 1);
+      estFat = invRound(((Number(match.nutr.f100) || 0) / 100) * totalGrams, 1);
+      nutritionSource = 'master';
+    } else {
+      estKcal = Math.max(0, invNum(ne ? ne.kcal : raw.estKcal, raw.estKcal || 0));
+      estProtein = Math.max(0, invNum(ne ? ne.protein : raw.estProtein, raw.estProtein || 0));
+      estCarbs = Math.max(0, invNum(ne ? ne.carbs : raw.estCarbs, raw.estCarbs || 0));
+      estFat = Math.max(0, invNum(ne ? ne.fat : raw.estFat, raw.estFat || 0));
+      if (estKcal > 0 || estProtein > 0 || estCarbs > 0 || estFat > 0) {
+        nutritionSource = 'ai_receipt_estimate';
+        const conf = (ne && ['high', 'medium', 'low'].includes(ne.confidence)) ? ne.confidence : '';
+        nutritionEstimate = {
+          estimatedGrams: totalGrams || estGrams || 0,
+          kcal: Math.round(estKcal),
+          protein: invRound(estProtein, 1),
+          carbs: invRound(estCarbs, 1),
+          fat: invRound(estFat, 1),
+          ...(conf ? { confidence: conf } : {})
+        };
+      }
+    }
+
     const draftItem = {
       rawName,
       name: match ? match.name : name,
       consumptionType,
       ...(accountTag ? { accountTag, taxRate } : {}),
       logToDaily: consumptionType === 'DIRECT_FOOD', // Direktverzehr zählt standardmäßig in die Tagesbilanz
-      estKcal: Math.max(0, invNum(raw.estKcal, 0)),
-      estProtein: Math.max(0, invNum(raw.estProtein, 0)),
-      estCarbs: Math.max(0, invNum(raw.estCarbs, 0)),
-      estFat: Math.max(0, invNum(raw.estFat, 0)),
+      estKcal,
+      estProtein,
+      estCarbs,
+      estFat,
+      ...(nutritionSource ? { nutritionSource } : {}),
+      ...(nutritionEstimate ? { nutritionEstimate } : {}),
       quantity: qty,
       unit,
       packSizeGrams: pack,
@@ -2082,7 +2144,10 @@ function invRenderReview() {
         ${type === 'DIRECT_FOOD' ? `
           ${invLinkSelectHtml(i, it)}
           ${it.linkEntryId ? '<div class="text-[10px] text-amber-400">Nährwerte aus dem Log-Eintrag, kein zweiter Log-Eintrag. Der Bon ersetzt den unbewerteten Beleg und wird mit dem Eintrag verknüpft.</div>' : `
-          <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>`}
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <label class="flex items-center gap-1.5 text-[11px] text-zinc-300"><input type="checkbox" ${it.logToDaily ? 'checked' : ''} onchange="invDraftSet(${i}, 'logToDaily', this.checked)" class="accent-orange-400"> Ins heutige Daily Log übernehmen</label>
+            ${it.nutritionSource === 'ai_receipt_estimate' && Number(it.estKcal) > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-orange-400/15 text-orange-300 border border-orange-400/30">~ ${Math.round(Number(it.estKcal))} kcal · ~ KI (Bon)</span>` : ''}
+          </div>`}
           ${it.linkEntryId ? '' : `
           <label class="flex items-center gap-3 min-h-[44px] px-3 rounded-xl border ${it.guestPct > 0 ? 'bg-sky-400/15 border-sky-400/50 text-white' : 'bg-zinc-950 border-zinc-800 text-zinc-300'} text-xs font-medium cursor-pointer select-none">
             <input type="checkbox" ${it.guestPct > 0 ? 'checked' : ''} onchange="invDraftSet(${i}, 'guestOn', this.checked)" class="accent-sky-400 w-5 h-5 shrink-0"> Für Dritte / eingeladen
@@ -2263,6 +2328,10 @@ function invDraftSet(i, field, value) {
   const n = invNum(value, 0);
   it[field] = field === 'totalPrice' ? invRound(n, 2) : Math.max(0, n);
   if (field === 'quantity' && !it.quantity) it.quantity = 1;
+  if (['estKcal', 'estProtein', 'estCarbs', 'estFat'].includes(field) && it.nutritionEstimate) {
+    const keyMap = { estKcal: 'kcal', estProtein: 'protein', estCarbs: 'carbs', estFat: 'fat' };
+    it.nutritionEstimate[keyMap[field]] = it[field];
+  }
   invRenderReview();
 }
 
@@ -2316,7 +2385,7 @@ function invSaveDraft(force = false) {
           if (old && !old.isReversed) invReverseDocument(old.docId, { save: false, label: `Storno ${old.docId}: Bon verknüpft` });
           delete linked.dcDocId;
         }
-        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0 });
+        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0, skipHouseholdWaste: true });
       }
       linkedEntries.push(linked);
     } else if (asDirect && ownShare > 0) {
@@ -2324,7 +2393,7 @@ function invSaveDraft(force = false) {
       directKey = invEnsureDirectItem({ name: it.name, key: it.invKey, unit: it.unit, grams, kcal: it.estKcal, p: it.estProtein, c: it.estCarbs, f: it.estFat, est: true });
       // nur der eigene Anteil wird als Verbrauch bewertet; der Dritten-Anteil steht im Split des Bons
       if (Number(it.totalPrice) > 0) {
-        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams * ownShare, totalValue: invRound((Number(it.totalPrice) || 0) * ownShare, 2), kcal: (Number(it.estKcal) || 0) * ownShare });
+        directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: grams * ownShare, totalValue: invRound((Number(it.totalPrice) || 0) * ownShare, 2), kcal: (Number(it.estKcal) || 0) * ownShare, skipHouseholdWaste: true });
       }
     }
     if (asDirect && it.logToDaily && !linked && ownShare > 0) {
@@ -2361,7 +2430,7 @@ function invSaveDraft(force = false) {
       normalizedName: it.name,
       consumptionType: it.consumptionType,
       isFood: asFood,
-      ...(asDirect ? { logToDailyToday: !!it.logToDaily } : {}),
+      ...(asDirect ? { logToDailyToday: !!it.logToDaily, skipHouseholdWaste: true, ...(it.nutritionEstimate ? { nutritionEstimate: it.nutritionEstimate } : {}) } : {}),
       ...(guestShare > 0 ? { guestPct: invRound(guestShare * 100, 1) } : {}),
       quantity: it.quantity,
       unit: it.unit,
@@ -2422,6 +2491,9 @@ function invSaveDraft(force = false) {
         c: Math.round((Number(it.estCarbs) || 0) * 10) / 10,
         f: Math.round((Number(it.estFat) || 0) * 10) / 10,
         purchaseId: purId,
+        skipHouseholdWaste: true,
+        isToGo: true,
+        ...(it.nutritionSource === 'ai_receipt_estimate' ? { source: 'ai_receipt_estimate' } : {}),
         ...(it.directKey ? { directKey: it.directKey } : {})
       });
     });

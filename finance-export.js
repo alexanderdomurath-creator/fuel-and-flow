@@ -301,6 +301,7 @@ let sfExportLegacy = true;
 let sfAllocEdit = { id: null, lines: [] };
 
 function sfTagFromItem(it) {
+  if (it.consumptionType === 'DIRECT_FOOD' && (!it.accountTag || it.accountTag === 'FOOD_STOCK')) return 'DIRECT_FOOD';
   if (it.accountTag) return it.accountTag;
   return it.consumptionType === 'NON_FOOD' ? 'OTHER' : 'FOOD_STOCK';
 }
@@ -320,7 +321,13 @@ function sfDerive(p) {
   if (Math.abs(rest) >= 0.005) buckets.OTHER = invRound((buckets.OTHER || 0) + rest, 2);
   return {
     header: { id: p.id, merchant: p.store, date: p.date, totalAmount: invRound(Number(p.totalAmount) || 0, 2), currency: 'EUR', imageRef: '' },
-    splits: Object.keys(buckets).filter(t => Math.abs(buckets[t]) >= 0.005).map(t => ({ accountTag: t, grossAmount: buckets[t], netAmount: buckets[t], taxRate: null }))
+    splits: Object.keys(buckets).filter(t => Math.abs(buckets[t]) >= 0.005).map(t => ({
+      accountTag: t,
+      grossAmount: buckets[t],
+      netAmount: buckets[t],
+      taxRate: null,
+      ...(t === 'DIRECT_FOOD' ? { costObjectId: null, needsCostAssignment: true } : {})
+    }))
   };
 }
 
@@ -330,7 +337,7 @@ function sfBuildExport(month, includeLegacy) {
   const resolveCo = tag => (typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : '') || '';
   [...(state.purchases || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(p => {
     if (month && String(p.date).slice(0, 7) !== month) return;
-    if (!p.header && !includeLegacy) return;
+    if (!p.header && !includeLegacy && !(p.items || []).some(it => it && it.consumptionType === 'DIRECT_FOOD')) return;
     const src = p.header ? { header: p.header, splits: p.splits || [] } : sfDerive(p);
     const hasCustom = Array.isArray(p.finAllocations) && p.finAllocations.length > 0;
     const activeSplits = hasCustom ? p.finAllocations : src.splits;
@@ -356,7 +363,8 @@ function sfBuildExport(month, includeLegacy) {
         grossAmount: gross,
         netAmount: net,
         taxRate: rate,
-        description: s.description || ''
+        description: s.description || '',
+        ...(s.needsCostAssignment || (tag === 'DIRECT_FOOD' && !s.costObjectId) ? { needsCostAssignment: true } : {})
       });
     });
   });

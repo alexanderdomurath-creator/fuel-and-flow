@@ -5084,7 +5084,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   };
   log.entries.push(logEntry);
   invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
-  if (typeof wlRecordRecipeWaste === 'function') {
+  if (typeof wlRecordRecipeWaste === 'function' && !logEntry.outside && !logEntry.isToGo && !logEntry.skipHouseholdWaste) {
     wlRecordRecipeWaste({ recipe: rec, mult: multiplier, selectedOptions, dayEntryId: newEntryId, date: logDate });
   }
   const bookedMatCost = Array.isArray(logEntry.inv)
@@ -5193,7 +5193,7 @@ function renderGroupedMealEntries(log) {
                 <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 transition">
                   <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
                     class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
-                    <span class="font-medium text-zinc-200 group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(e.name)}</span>
+                    <span class="font-medium text-zinc-200 group-hover:text-amber-300 truncate transition">${escapeHtmlAttr(e.name)}${e.source === 'ai_receipt_estimate' ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-orange-400/15 text-orange-300 text-[10px] font-normal">~ KI (Bon)</span>' : ''}</span>
                     <span class="text-zinc-500 shrink-0 text-[11px]">${e.kcal} kcal · ${e.p}g P <span class="ml-1 text-zinc-600 group-hover:text-amber-400">›</span></span>
                   </button>
                   ${typeof invRenderRowOutsideBtn === 'function' ? `<div class="shrink-0">${invRenderRowOutsideBtn(e)}</div>` : ''}
@@ -5539,7 +5539,9 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
       : matchedSnack
         ? 'bg-amber-500/15 border border-amber-500/35 text-amber-300'
         : 'bg-zinc-800 border border-zinc-700 text-zinc-300';
-  const badgeLabel = matchedRecipe
+  const badgeLabel = entry.source === 'ai_receipt_estimate'
+    ? '~ KI (Bon)'
+    : matchedRecipe
     ? 'Rezept'
     : directKey
       ? 'Lager-Artikel'
