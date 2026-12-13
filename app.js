@@ -18183,6 +18183,10 @@ function openBackupModal() {
             JSON-Backup wiederherstellen
             <input type="file" accept=".json" onchange="importJsonBackup(event)" class="hidden" />
           </label>
+          <label class="block w-full py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-center text-amber-300 font-semibold text-xs cursor-pointer transition">
+            Nur Workouts aus Backup wiederherstellen (.json)
+            <input type="file" accept=".json" onchange="importWorkoutsFromBackup(event)" class="hidden" />
+          </label>
           <div class="rounded-2xl bg-zinc-950/70 border border-zinc-800/80 p-3 space-y-2">
             <div>
               <div class="text-xs font-semibold text-white">📍 Google-Zeitachse importieren (Timeline.json)</div>
@@ -18283,6 +18287,44 @@ function importJsonBackup(event) {
       render();
     } catch (err) {
       alert('Ungültige Backup-Datei.');
+    }
+  };
+  reader.readAsText(file);
+}
+
+function importWorkoutsFromBackup(event) {
+  const input = event.target;
+  const file = input.files && input.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    try {
+      const backup = JSON.parse(e.target.result);
+      if (!backup || typeof backup !== 'object' || !Array.isArray(backup.workouts)) {
+        alert('Keine Workouts in dieser Backup-Datei gefunden.');
+        return;
+      }
+      if (backup.workouts.length === 0) {
+        alert('Das Backup enthält 0 Workouts.');
+        return;
+      }
+      const existing = Array.isArray(state.workouts) ? state.workouts : [];
+      const beforeCount = existing.length;
+      const workoutKey = (w) => w.id || `${w.date || ''}_${w.title || ''}_${w.createdAt || ''}`;
+      const merged = mergeByKey(existing, backup.workouts, workoutKey)
+        .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+      state.workouts = merged;
+      const added = Math.max(0, merged.length - beforeCount);
+      saveState();
+      closeModal();
+      render();
+      alert(added > 0
+        ? `✅ ${added} Workouts aus Backup wiederhergestellt (gesamt: ${merged.length} Workouts).`
+        : `ℹ️ Alle ${backup.workouts.length} Workouts aus dem Backup sind bereits vorhanden (gesamt: ${merged.length}).`);
+    } catch (err) {
+      alert('Ungültige Backup-Datei.');
+    } finally {
+      input.value = '';
     }
   };
   reader.readAsText(file);
