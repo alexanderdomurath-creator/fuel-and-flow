@@ -322,6 +322,10 @@ let sportHistoryLimit = 25;
 let sportHistoryCategory = 'ALL';
 let sportHistoryYear = 'ALL';
 let sportHistoryMonth = 'ALL';
+let sportHistoryGroupBy = 'none'; // 'none' | 'title' | 'month' | 'year'
+let sportHistoryChartOpen = true;
+let sportHistoryChartTab = 'years'; // 'years' | 'months' | 'titles' | 'categories'
+let sportHistoryChartMetric = 'count'; // 'count' | 'duration' | 'volume' | 'distance'
 const SPORT_MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 let sportSegment = 'training'; // 'training' | 'analyse' | 'mobilitaet' | 'bibliothek'
 const SPORT_SEGMENTS = [
@@ -4094,6 +4098,578 @@ function loadMoreSportHistory() {
   render();
 }
 
+function setSportHistoryGroupBy(val) {
+  const allowed = ['none', 'title', 'month', 'year'];
+  sportHistoryGroupBy = allowed.includes(val) ? val : 'none';
+  sportHistoryLimit = 25;
+  render();
+}
+
+function toggleSportHistoryChart() {
+  sportHistoryChartOpen = !sportHistoryChartOpen;
+  render();
+}
+
+function setSportHistoryChartTab(tab) {
+  const allowed = ['years', 'months', 'titles', 'categories'];
+  sportHistoryChartTab = allowed.includes(tab) ? tab : 'years';
+  render();
+}
+
+function setSportHistoryChartMetric(metric) {
+  const allowed = ['count', 'duration', 'volume', 'distance'];
+  sportHistoryChartMetric = allowed.includes(metric) ? metric : 'count';
+  render();
+}
+
+function filterSportHistoryByTitle(title) {
+  sportHistoryQuery = String(title || '').trim();
+  sportHistoryGroupBy = 'none';
+  sportHistoryLimit = 25;
+  render();
+}
+
+function getWorkoutHistoryTitle(w) {
+  if (!w) return 'Einheit';
+  const raw = w.title || getActivityName(w.activityId) || 'Einheit';
+  return String(raw).trim() || 'Einheit';
+}
+
+function getWorkoutHistoryTitleKey(w) {
+  return getWorkoutHistoryTitle(w).toLowerCase().replace(/\s+/g, ' ');
+}
+
+function getFilteredSportHistoryState() {
+  const workouts = [...getWorkouts()].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b.id).localeCompare(String(a.id)));
+  const q = sportHistoryQuery.trim().toLowerCase();
+
+  const catCounts = {};
+  workouts.forEach(w => { const c = getWorkoutHistoryCategory(w); catCounts[c] = (catCounts[c] || 0) + 1; });
+  if (sportHistoryCategory !== 'ALL' && !catCounts[sportHistoryCategory]) sportHistoryCategory = 'ALL';
+  const catList = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
+  const catBase = sportHistoryCategory === 'ALL' ? workouts : workouts.filter(w => getWorkoutHistoryCategory(w) === sportHistoryCategory);
+
+  const yearCounts = {};
+  catBase.forEach(w => {
+    const y = String(w.date || '').slice(0, 4);
+    if (/^\d{4}$/.test(y)) yearCounts[y] = (yearCounts[y] || 0) + 1;
+  });
+  if (sportHistoryYear !== 'ALL' && !yearCounts[sportHistoryYear]) sportHistoryYear = 'ALL';
+  const yearList = Object.entries(yearCounts).sort((a, b) => b[0].localeCompare(a[0]));
+  const yearBase = sportHistoryYear === 'ALL'
+    ? catBase
+    : catBase.filter(w => String(w.date || '').slice(0, 4) === sportHistoryYear);
+
+  const monthCounts = {};
+  yearBase.forEach(w => {
+    const m = String(w.date || '').slice(5, 7);
+    if (/^(0[1-9]|1[0-2])$/.test(m)) monthCounts[m] = (monthCounts[m] || 0) + 1;
+  });
+  if (sportHistoryMonth !== 'ALL' && !monthCounts[sportHistoryMonth]) sportHistoryMonth = 'ALL';
+  const monthList = Object.entries(monthCounts).sort((a, b) => a[0].localeCompare(b[0]));
+  const monthBase = sportHistoryMonth === 'ALL'
+    ? yearBase
+    : yearBase.filter(w => String(w.date || '').slice(5, 7) === sportHistoryMonth);
+
+  const filtered = q
+    ? monthBase.filter(w => {
+        const title = (w.title || getActivityName(w.activityId) || '').toLowerCase();
+        const actName = (getActivityName(w.activityId) || '').toLowerCase();
+        const notes = (w.notes || '').toLowerCase();
+        const location = (w.location || '').toLowerCase();
+        const dispDate = (w.date && typeof formatDisplayDate === 'function' ? formatDisplayDate(w.date) : '').toLowerCase();
+        const hasEx = (w.exercises || []).some(ex => String(ex.name || '').toLowerCase().includes(q));
+        return title.includes(q) || actName.includes(q) || notes.includes(q) || location.includes(q) || hasEx || String(w.date || '').includes(q) || dispDate.includes(q);
+      })
+    : monthBase;
+
+  const hasActiveHistoryFilters = Boolean(q || sportHistoryCategory !== 'ALL' || sportHistoryYear !== 'ALL' || sportHistoryMonth !== 'ALL');
+  return {
+    workouts,
+    catCounts,
+    catList,
+    catBase,
+    yearCounts,
+    yearList,
+    yearBase,
+    monthCounts,
+    monthList,
+    monthBase,
+    filtered,
+    hasActiveHistoryFilters
+  };
+}
+
+function summarizeWorkoutList(list) {
+  let totalMin = 0;
+  let totalDist = 0;
+  let totalVol = 0;
+  let totalSets = 0;
+  let totalKcal = 0;
+  const weekSet = new Set();
+  (list || []).forEach(w => {
+    totalMin += Number(w.duration) || 0;
+    totalDist += Number(w.distance) || 0;
+    totalKcal += Number(w.kcal) || 0;
+    if (w.type === 'strength') {
+      totalVol += workoutVolume(w);
+      totalSets += workoutSetCount(w);
+    }
+    if (w.date && typeof getIsoWeekKey === 'function') {
+      weekSet.add(getIsoWeekKey(w.date));
+    } else if (w.date) {
+      weekSet.add(String(w.date).slice(0, 7));
+    }
+  });
+  return {
+    count: (list || []).length,
+    totalMin,
+    totalDist,
+    totalVol,
+    totalSets,
+    totalKcal,
+    activeWeeks: weekSet.size
+  };
+}
+
+function groupSportHistoryWorkouts(list, groupBy) {
+  const map = new Map();
+  (list || []).forEach(w => {
+    let key = '';
+    let label = '';
+    if (groupBy === 'title') {
+      key = getWorkoutHistoryTitleKey(w);
+      label = getWorkoutHistoryTitle(w);
+    } else if (groupBy === 'month') {
+      const ym = String(w.date || '').slice(0, 7);
+      key = /^\d{4}-\d{2}$/.test(ym) ? ym : 'unknown';
+      if (key === 'unknown') {
+        label = 'Ohne Datum';
+      } else {
+        const [y, m] = key.split('-');
+        label = `${SPORT_MONTH_NAMES[Number(m) - 1] || m} ${y}`;
+      }
+    } else if (groupBy === 'year') {
+      const y = String(w.date || '').slice(0, 4);
+      key = /^\d{4}$/.test(y) ? y : 'unknown';
+      label = key === 'unknown' ? 'Ohne Datum' : key;
+    } else {
+      return;
+    }
+    let grp = map.get(key);
+    if (!grp) {
+      grp = { key, label, labelCounts: {}, items: [] };
+      map.set(key, grp);
+    }
+    grp.items.push(w);
+    if (groupBy === 'title') {
+      grp.labelCounts[label] = (grp.labelCounts[label] || 0) + 1;
+    }
+  });
+
+  const groups = [...map.values()].map(g => {
+    if (groupBy === 'title') {
+      const bestLabel = Object.entries(g.labelCounts).sort((a, b) => b[1] - a[1])[0];
+      if (bestLabel) g.label = bestLabel[0];
+    }
+    const stats = summarizeWorkoutList(g.items);
+    const dates = g.items.map(x => String(x.date || '')).filter(Boolean).sort();
+    return {
+      ...g,
+      ...stats,
+      firstDate: dates[0] || '',
+      latestDate: dates[dates.length - 1] || ''
+    };
+  });
+
+  if (groupBy === 'title') {
+    groups.sort((a, b) => b.count - a.count || b.latestDate.localeCompare(a.latestDate) || a.label.localeCompare(b.label, 'de'));
+  } else {
+    groups.sort((a, b) => b.key.localeCompare(a.key));
+  }
+  return groups;
+}
+
+function downloadSportBlob(filename, content, mimeType) {
+  const blob = new Blob([content], { type: mimeType });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+function exportSportHistory(format) {
+  const { filtered } = getFilteredSportHistoryState();
+  if (!filtered.length) {
+    if (typeof showToast === 'function') showToast('Keine Trainings in der aktuellen Auswahl.');
+    return;
+  }
+  const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const tagParts = [];
+  if (sportHistoryCategory !== 'ALL') tagParts.push(sportHistoryCategory.toLowerCase().replace(/[^a-z0-9äöüß]+/gi, '-'));
+  if (sportHistoryYear !== 'ALL') tagParts.push(sportHistoryYear);
+  if (sportHistoryMonth !== 'ALL') tagParts.push(sportHistoryMonth);
+  const tag = tagParts.length ? tagParts.join('_') : 'alle';
+  const baseName = `ember-training-${tag}-${today}`;
+
+  if (format === 'json') {
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      count: filtered.length,
+      filters: {
+        query: sportHistoryQuery || null,
+        category: sportHistoryCategory,
+        year: sportHistoryYear,
+        month: sportHistoryMonth,
+        groupBy: sportHistoryGroupBy
+      },
+      summary: summarizeWorkoutList(filtered),
+      workouts: filtered
+    };
+    downloadSportBlob(`${baseName}.json`, JSON.stringify(payload, null, 2), 'application/json;charset=utf-8');
+    if (typeof showToast === 'function') showToast(`✅ ${filtered.length} Trainings als JSON exportiert`);
+    return;
+  }
+
+  if (format === 'csv') {
+    const escCsv = val => {
+      const s = val === null || val === undefined ? '' : String(val);
+      return /[";,\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = [
+      'Datum',
+      'Ueberschrift',
+      'Kategorie',
+      'Typ',
+      'Dauer_Min',
+      'Distanz_km',
+      'Hoehenmeter_m',
+      'Puls_Avg',
+      'Kalorien_kcal',
+      'Uebungen',
+      'Saetze',
+      'Volumen_kg',
+      'Ort',
+      'Notizen',
+      'Details'
+    ];
+    const rows = [headers.join(';')];
+    filtered.forEach(w => {
+      const title = getWorkoutHistoryTitle(w);
+      const cat = getWorkoutHistoryCategory(w);
+      const exCount = w.type === 'strength' ? (w.exercises || []).length : 0;
+      const setCount = w.type === 'strength' ? workoutSetCount(w) : 0;
+      const vol = w.type === 'strength' ? Math.round(workoutVolume(w)) : 0;
+      let details = '';
+      if (w.type === 'strength') {
+        details = (w.exercises || []).map(ex => {
+          const setsTxt = (ex.sets || []).map(fmtSetCompact).join(', ');
+          return `${ex.name || 'Übung'}: ${setsTxt}`;
+        }).join(' | ');
+      } else if (w.type === 'cardio' && w.distance > 0 && w.duration > 0) {
+        details = `Pace ${fmtPace(w.duration / w.distance)}`;
+      }
+      rows.push([
+        escCsv(w.date || ''),
+        escCsv(title),
+        escCsv(cat),
+        escCsv(w.type || ''),
+        w.duration ? Number(w.duration) : '',
+        w.distance ? Number(w.distance) : '',
+        w.elev ? Number(w.elev) : '',
+        w.hr ? Number(w.hr) : '',
+        w.kcal ? Math.round(Number(w.kcal)) : '',
+        exCount || '',
+        setCount || '',
+        vol || '',
+        escCsv(w.location || ''),
+        escCsv(w.notes || ''),
+        escCsv(details)
+      ].join(';'));
+    });
+    downloadSportBlob(`${baseName}.csv`, '\uFEFF' + rows.join('\r\n'), 'text/csv;charset=utf-8;');
+    if (typeof showToast === 'function') showToast(`✅ ${filtered.length} Trainings als CSV exportiert`);
+  }
+}
+
+function getSportChartMetricValue(list, metric) {
+  if (metric === 'duration') return Math.round((list || []).reduce((a, w) => a + (Number(w.duration) || 0), 0) / 6) / 10; // hours (1 decimal)
+  if (metric === 'volume') return Math.round((list || []).reduce((a, w) => a + (w.type === 'strength' ? workoutVolume(w) : 0), 0) / 100) / 10; // tonnes (1 decimal)
+  if (metric === 'distance') return Math.round((list || []).reduce((a, w) => a + (Number(w.distance) || 0), 0) * 10) / 10; // km
+  return (list || []).length;
+}
+
+function fmtSportChartMetricValue(val, metric) {
+  if (!val) return '0';
+  if (metric === 'duration') return `${fmtNum(val, 1)} h`;
+  if (metric === 'volume') return `${fmtNum(val, 1)} t`;
+  if (metric === 'distance') return `${fmtNum(val, 1)} km`;
+  return String(Math.round(val));
+}
+
+function renderSportHistoryDashboard(histState) {
+  const { catBase, yearBase, filtered } = histState;
+  if (!catBase.length) return '';
+
+  const stats = summarizeWorkoutList(filtered);
+  const metric = sportHistoryChartMetric;
+  const tab = sportHistoryChartTab;
+
+  const metricTabs = [
+    { key: 'count', label: 'Einheiten' },
+    { key: 'duration', label: 'Stunden' },
+    { key: 'volume', label: 'Volumen (t)' },
+    { key: 'distance', label: 'Distanz (km)' }
+  ];
+
+  const chartTabs = [
+    { key: 'years', label: 'Jahre' },
+    { key: 'months', label: 'Monate' },
+    { key: 'titles', label: 'Bezeichnungen' },
+    { key: 'categories', label: 'Kategorien' }
+  ];
+
+  let chartBodyHtml = '';
+
+  if (tab === 'years') {
+    const q = sportHistoryQuery.trim().toLowerCase();
+    const baseForYears = q ? filtered : catBase;
+    const byYear = {};
+    baseForYears.forEach(w => {
+      const y = String(w.date || '').slice(0, 4);
+      if (!/^\d{4}$/.test(y)) return;
+      if (!byYear[y]) byYear[y] = [];
+      byYear[y].push(w);
+    });
+    const years = Object.keys(byYear).sort((a, b) => a.localeCompare(b));
+    if (!years.length) {
+      chartBodyHtml = '<p class="text-[11px] text-zinc-500">Keine Jahresdaten vorhanden.</p>';
+    } else {
+      const entries = years.map(y => ({
+        year: y,
+        val: getSportChartMetricValue(byYear[y], metric),
+        count: byYear[y].length
+      }));
+      const maxVal = Math.max(1, ...entries.map(e => e.val));
+      chartBodyHtml = `
+        <div class="space-y-2">
+          <div class="flex items-end gap-1.5 h-32 pt-4 px-1 overflow-x-auto">
+            ${entries.map(e => {
+              const pct = e.val > 0 ? Math.max(8, Math.round((e.val / maxVal) * 100)) : 2;
+              const isSelected = sportHistoryYear === e.year;
+              const isDimmed = sportHistoryYear !== 'ALL' && !isSelected;
+              const barCls = isSelected
+                ? 'bg-amber-400 shadow-[0_0_10px_rgba(251,191,36,0.35)]'
+                : (isDimmed ? 'bg-zinc-700/70 hover:bg-amber-500/50' : 'bg-amber-500/75 hover:bg-amber-400');
+              return `
+                <button type="button" onclick="setSportHistoryYear(sportHistoryYear === '${e.year}' ? 'ALL' : '${e.year}')"
+                  title="${e.year}: ${e.count} Einheiten (${fmtSportChartMetricValue(e.val, metric)}) – Klicken zum Filtern"
+                  class="flex-1 min-w-[36px] h-full flex flex-col items-center justify-end gap-1 group">
+                  <span class="text-[10px] font-semibold ${isSelected ? 'text-amber-300' : 'text-zinc-300'} leading-none">${fmtSportChartMetricValue(e.val, metric)}</span>
+                  <div class="w-full max-w-[36px] flex items-end justify-center h-[74px]">
+                    <div class="w-full rounded-t-lg transition-all ${barCls}" style="height:${pct}%"></div>
+                  </div>
+                  <span class="text-[10px] font-medium ${isSelected ? 'text-amber-300 font-bold' : 'text-zinc-400'}">${e.year}</span>
+                </button>`;
+            }).join('')}
+          </div>
+          <div class="text-[10px] text-zinc-500 flex items-center justify-between gap-2">
+            <span>Tipp: Balken antippen, um auf das Jahr zu filtern.</span>
+            <span>${years.length} ${years.length === 1 ? 'Jahr' : 'Jahre'}</span>
+          </div>
+        </div>`;
+    }
+  } else if (tab === 'months') {
+    const q = sportHistoryQuery.trim().toLowerCase();
+    const baseForMonths = q ? filtered : yearBase;
+    const byMonth = {};
+    for (let i = 1; i <= 12; i++) byMonth[String(i).padStart(2, '0')] = [];
+    baseForMonths.forEach(w => {
+      const m = String(w.date || '').slice(5, 7);
+      if (byMonth[m]) byMonth[m].push(w);
+    });
+    const entries = Object.keys(byMonth).sort().map(m => ({
+      m,
+      short: (SPORT_MONTH_NAMES[Number(m) - 1] || m).slice(0, 3),
+      val: getSportChartMetricValue(byMonth[m], metric),
+      count: byMonth[m].length
+    }));
+    const maxVal = Math.max(1, ...entries.map(e => e.val));
+    chartBodyHtml = `
+      <div class="space-y-2">
+        <div class="grid grid-cols-12 gap-1 h-32 pt-4">
+          ${entries.map(e => {
+            const pct = e.val > 0 ? Math.max(6, Math.round((e.val / maxVal) * 100)) : 2;
+            const isSelected = sportHistoryMonth === e.m;
+            const isDimmed = sportHistoryMonth !== 'ALL' && !isSelected;
+            const barCls = isSelected
+              ? 'bg-amber-400'
+              : (e.val === 0 ? 'bg-zinc-800/60' : (isDimmed ? 'bg-zinc-700/70 hover:bg-amber-500/50' : 'bg-amber-500/75 hover:bg-amber-400'));
+            return `
+              <button type="button" onclick="setSportHistoryMonth(sportHistoryMonth === '${e.m}' ? 'ALL' : '${e.m}')"
+                title="${SPORT_MONTH_NAMES[Number(e.m) - 1]}: ${e.count} Einheiten (${fmtSportChartMetricValue(e.val, metric)})"
+                class="h-full flex flex-col items-center justify-end gap-1">
+                <span class="text-[9px] font-medium ${isSelected ? 'text-amber-300' : (e.val > 0 ? 'text-zinc-300' : 'text-zinc-600')} leading-none">${e.val > 0 ? (metric === 'count' ? e.val : Math.round(e.val)) : ''}</span>
+                <div class="w-full flex items-end justify-center h-[74px]">
+                  <div class="w-full rounded-t-md transition-all ${barCls}" style="height:${pct}%"></div>
+                </div>
+                <span class="text-[9px] ${isSelected ? 'text-amber-300 font-bold' : 'text-zinc-400'}">${e.short}</span>
+              </button>`;
+          }).join('')}
+        </div>
+        <div class="text-[10px] text-zinc-500 flex items-center justify-between gap-2">
+          <span>${sportHistoryYear !== 'ALL' ? `Monatsverteilung ${sportHistoryYear}` : 'Monatsverteilung (alle Jahre summiert)'}</span>
+          <span>Balken antippen = Monatsfilter</span>
+        </div>
+      </div>`;
+  } else if (tab === 'titles') {
+    const groups = groupSportHistoryWorkouts(filtered, 'title')
+      .map(g => ({ ...g, val: getSportChartMetricValue(g.items, metric) }))
+      .filter(g => g.val > 0)
+      .sort((a, b) => b.val - a.val)
+      .slice(0, 8);
+    if (!groups.length) {
+      chartBodyHtml = '<p class="text-[11px] text-zinc-500">Keine Daten für die gewählte Metrik.</p>';
+    } else {
+      const maxVal = Math.max(1, ...groups.map(g => g.val));
+      const totalVal = Math.max(1, groups.reduce((a, g) => a + g.val, 0));
+      chartBodyHtml = `
+        <div class="space-y-1.5">
+          ${groups.map(g => {
+            const pct = Math.max(4, Math.round((g.val / maxVal) * 100));
+            const share = Math.round((g.val / totalVal) * 100);
+            const safeTitle = String(g.label).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `
+              <button type="button" onclick="filterSportHistoryByTitle('${safeTitle}')"
+                class="w-full text-left group space-y-0.5 py-0.5">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="text-zinc-200 group-hover:text-amber-300 font-medium truncate">${sportEsc(g.label)}</span>
+                  <span class="text-zinc-400 shrink-0">${fmtSportChartMetricValue(g.val, metric)} <span class="text-zinc-600">(${share}%)</span></span>
+                </div>
+                <div class="h-2 rounded-full bg-zinc-900 overflow-hidden">
+                  <div class="h-full rounded-full bg-amber-500/80 group-hover:bg-amber-400 transition-all" style="width:${pct}%"></div>
+                </div>
+              </button>`;
+          }).join('')}
+          <div class="text-[10px] text-zinc-500 pt-0.5">Top ${groups.length} Bezeichnungen · Balken antippen zum Filtern</div>
+        </div>`;
+    }
+  } else {
+    const byCat = {};
+    filtered.forEach(w => {
+      const c = getWorkoutHistoryCategory(w);
+      if (!byCat[c]) byCat[c] = [];
+      byCat[c].push(w);
+    });
+    const cats = Object.entries(byCat)
+      .map(([cat, items]) => ({ cat, items, count: items.length, val: getSportChartMetricValue(items, metric) }))
+      .filter(c => c.val > 0)
+      .sort((a, b) => b.val - a.val);
+    if (!cats.length) {
+      chartBodyHtml = '<p class="text-[11px] text-zinc-500">Keine Daten für die gewählte Metrik.</p>';
+    } else {
+      const maxVal = Math.max(1, ...cats.map(c => c.val));
+      const totalVal = Math.max(1, cats.reduce((a, c) => a + c.val, 0));
+      chartBodyHtml = `
+        <div class="space-y-1.5">
+          ${cats.map(c => {
+            const pct = Math.max(4, Math.round((c.val / maxVal) * 100));
+            const share = Math.round((c.val / totalVal) * 100);
+            const safeCat = String(c.cat).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            return `
+              <button type="button" onclick="setSportHistoryCategory(sportHistoryCategory === '${safeCat}' ? 'ALL' : '${safeCat}')"
+                class="w-full text-left group space-y-0.5 py-0.5">
+                <div class="flex items-center justify-between gap-2 text-[11px]">
+                  <span class="text-zinc-200 group-hover:text-amber-300 font-medium truncate">${sportEsc(c.cat)}</span>
+                  <span class="text-zinc-400 shrink-0">${fmtSportChartMetricValue(c.val, metric)} <span class="text-zinc-600">(${share}%)</span></span>
+                </div>
+                <div class="h-2 rounded-full bg-zinc-900 overflow-hidden">
+                  <div class="h-full rounded-full bg-sky-500/75 group-hover:bg-sky-400 transition-all" style="width:${pct}%"></div>
+                </div>
+              </button>`;
+          }).join('')}
+        </div>`;
+    }
+  }
+
+  return `
+    <div class="bg-zinc-950/70 border border-border rounded-2xl p-3 space-y-3">
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
+          <div class="text-[10px] text-zinc-400">Einheiten</div>
+          <div class="text-sm font-bold text-white">${stats.count}</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
+          <div class="text-[10px] text-zinc-400">Trainingszeit</div>
+          <div class="text-sm font-bold text-amber-300">${stats.totalMin > 0 ? fmtDuration(stats.totalMin) : '—'}</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
+          <div class="text-[10px] text-zinc-400">${stats.totalVol > 0 ? 'Volumen' : 'Distanz'}</div>
+          <div class="text-sm font-bold text-white">${stats.totalVol > 0 ? `${fmtNum(stats.totalVol / 1000, 1)} t` : (stats.totalDist > 0 ? `${fmtNum(stats.totalDist, 1)} km` : '—')}</div>
+        </div>
+        <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
+          <div class="text-[10px] text-zinc-400">Aktive Wochen</div>
+          <div class="text-sm font-bold text-white">${stats.activeWeeks}${stats.activeWeeks > 0 ? ` <span class="text-[10px] font-normal text-zinc-400">(${fmtNum(stats.count / stats.activeWeeks, 1)}/W)</span>` : ''}</div>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-1 bg-zinc-900 p-0.5 rounded-xl border border-border">
+          ${chartTabs.map(t => `<button type="button" onclick="setSportHistoryChartTab('${t.key}')"
+            class="px-2 py-1 rounded-lg text-[11px] font-medium transition ${tab === t.key ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'}">${t.label}</button>`).join('')}
+        </div>
+        <select onchange="setSportHistoryChartMetric(this.value)" aria-label="Chart-Metrik wählen"
+          class="px-2 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500">
+          ${metricTabs.map(m => `<option value="${m.key}" ${metric === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}
+        </select>
+      </div>
+
+      ${chartBodyHtml}
+    </div>`;
+}
+
+function renderSportHistoryGroupedList(groups, groupBy) {
+  if (!groups.length) return '';
+  return `
+    <div class="space-y-2">
+      ${groups.map((g, idx) => {
+        const metaParts = [];
+        if (g.totalMin > 0) metaParts.push(fmtDuration(g.totalMin));
+        if (g.totalVol > 0) metaParts.push(`${fmtNum(g.totalVol / 1000, 1)} t Vol.`);
+        if (g.totalDist > 0) metaParts.push(`${fmtNum(g.totalDist, 1)} km`);
+        const dateRange = g.firstDate && g.latestDate
+          ? (g.firstDate === g.latestDate ? formatDisplayDate(g.latestDate) : `${formatDisplayDate(g.firstDate)} – ${formatDisplayDate(g.latestDate)}`)
+          : '';
+        const safeLabel = String(g.label).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        const previewItems = g.items.slice(0, 40);
+        return `
+          <details class="bg-zinc-900/70 border border-border rounded-2xl overflow-hidden group" ${groups.length === 1 && idx === 0 ? 'open' : ''}>
+            <summary class="px-3.5 py-2.5 cursor-pointer select-none list-none flex items-center justify-between gap-2 hover:bg-zinc-800/40 transition">
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-xs font-semibold text-white truncate">${sportEsc(g.label)}</span>
+                  <span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[10px] font-bold text-amber-300 shrink-0">${g.count}×</span>
+                </div>
+                <div class="text-[11px] text-zinc-400 mt-0.5 truncate">${[...metaParts, dateRange].filter(Boolean).join(' · ')}</div>
+              </div>
+              <div class="flex items-center gap-2 shrink-0">
+                ${groupBy === 'title' ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); filterSportHistoryByTitle('${safeLabel}')" title="Nur diese Bezeichnung anzeigen" class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300 hover:text-amber-300 transition">Filtern</button>` : ''}
+                <span class="text-zinc-500 group-open:rotate-180 transition-transform text-xs">▾</span>
+              </div>
+            </summary>
+            <div class="px-3 pb-3 pt-1 space-y-2 border-t border-border/70">
+              ${previewItems.map(renderWorkoutCard).join('')}
+              ${g.items.length > previewItems.length ? `<div class="text-[11px] text-zinc-400 text-center pt-1">Es werden die neuesten ${previewItems.length} von ${g.items.length} Einheiten angezeigt. Nutze „Filtern“, um alle zu sehen.</div>` : ''}
+            </div>
+          </details>`;
+      }).join('')}
+    </div>`;
+}
+
 function resumeSavedWorkoutDraft() {
   const saved = loadSportDraftLocal();
   if (!saved) return;
@@ -4143,52 +4719,12 @@ function renderSportTab() {
     return renderLiveWorkoutView();
   }
 
-  const workouts = [...getWorkouts()].sort((a, b) => b.date.localeCompare(a.date) || String(b.id).localeCompare(String(a.id)));
+  const histState = getFilteredSportHistoryState();
+  const { workouts, catList, catBase, yearList, monthList, filtered, hasActiveHistoryFilters } = histState;
   const templates = getRecentWorkoutTemplates(6);
   const savedDraft = sportDraft && !sportDraft.id ? sportDraft : loadSportDraftLocal();
   const unconsolidated = countUnconsolidatedExercises();
-
-  const q = sportHistoryQuery.trim().toLowerCase();
-  const catCounts = {};
-  workouts.forEach(w => { const c = getWorkoutHistoryCategory(w); catCounts[c] = (catCounts[c] || 0) + 1; });
-  if (sportHistoryCategory !== 'ALL' && !catCounts[sportHistoryCategory]) sportHistoryCategory = 'ALL';
-  const catList = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
-  const catBase = sportHistoryCategory === 'ALL' ? workouts : workouts.filter(w => getWorkoutHistoryCategory(w) === sportHistoryCategory);
-
-  const yearCounts = {};
-  catBase.forEach(w => {
-    const y = String(w.date || '').slice(0, 4);
-    if (/^\d{4}$/.test(y)) yearCounts[y] = (yearCounts[y] || 0) + 1;
-  });
-  if (sportHistoryYear !== 'ALL' && !yearCounts[sportHistoryYear]) sportHistoryYear = 'ALL';
-  const yearList = Object.entries(yearCounts).sort((a, b) => b[0].localeCompare(a[0]));
-  const yearBase = sportHistoryYear === 'ALL'
-    ? catBase
-    : catBase.filter(w => String(w.date || '').slice(0, 4) === sportHistoryYear);
-
-  const monthCounts = {};
-  yearBase.forEach(w => {
-    const m = String(w.date || '').slice(5, 7);
-    if (/^(0[1-9]|1[0-2])$/.test(m)) monthCounts[m] = (monthCounts[m] || 0) + 1;
-  });
-  if (sportHistoryMonth !== 'ALL' && !monthCounts[sportHistoryMonth]) sportHistoryMonth = 'ALL';
-  const monthList = Object.entries(monthCounts).sort((a, b) => a[0].localeCompare(b[0]));
-  const monthBase = sportHistoryMonth === 'ALL'
-    ? yearBase
-    : yearBase.filter(w => String(w.date || '').slice(5, 7) === sportHistoryMonth);
-
-  const filtered = q
-    ? monthBase.filter(w => {
-        const title = (w.title || getActivityName(w.activityId) || '').toLowerCase();
-        const actName = (getActivityName(w.activityId) || '').toLowerCase();
-        const notes = (w.notes || '').toLowerCase();
-        const location = (w.location || '').toLowerCase();
-        const dispDate = (w.date && typeof formatDisplayDate === 'function' ? formatDisplayDate(w.date) : '').toLowerCase();
-        const hasEx = (w.exercises || []).some(ex => String(ex.name || '').toLowerCase().includes(q));
-        return title.includes(q) || actName.includes(q) || notes.includes(q) || location.includes(q) || hasEx || String(w.date || '').includes(q) || dispDate.includes(q);
-      })
-    : monthBase;
-  const hasActiveHistoryFilters = Boolean(q || sportHistoryCategory !== 'ALL' || sportHistoryYear !== 'ALL' || sportHistoryMonth !== 'ALL');
+  const groupedList = sportHistoryGroupBy !== 'none' ? groupSportHistoryWorkouts(filtered, sportHistoryGroupBy) : [];
 
   const shown = filtered.slice(0, sportHistoryLimit);
   const seg = getSportSegment();
@@ -4365,12 +4901,30 @@ function renderSportTab() {
     ${seg === 'bibliothek' ? `
     ${renderExerciseLibrarySection()}
 
-    <!-- Verlauf -->
+    <!-- Verlaufsanalyse -->
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white">Verlauf <span class="text-xs font-normal text-zinc-500">(${hasActiveHistoryFilters ? `${filtered.length}/${workouts.length}` : filtered.length})</span></h2>
-        ${hasActiveHistoryFilters ? `
-          <button type="button" onclick="resetSportHistoryFilters()" class="text-xs font-medium text-amber-300 hover:text-amber-200 transition">Filter zurücksetzen</button>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <h2 class="text-sm font-semibold text-white">Verlaufsanalyse <span class="text-xs font-normal text-zinc-500">(${hasActiveHistoryFilters ? `${filtered.length}/${workouts.length}` : filtered.length})</span></h2>
+          ${hasActiveHistoryFilters ? `
+            <button type="button" onclick="resetSportHistoryFilters()" class="text-[11px] font-medium text-amber-300 hover:text-amber-200 transition">Zurücksetzen</button>
+          ` : ''}
+        </div>
+        ${workouts.length > 0 ? `
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="toggleSportHistoryChart()" aria-pressed="${sportHistoryChartOpen}" title="Grafische Analyse ein-/ausblenden"
+              class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${sportHistoryChartOpen ? 'bg-amber-500/20 border-amber-500/45 text-amber-300' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">
+              Grafik
+            </button>
+            <button type="button" onclick="exportSportHistory('json')" ${filtered.length === 0 ? 'disabled' : ''} title="Aktuelle Selektion als JSON exportieren"
+              class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-[11px] font-medium text-zinc-200 transition">
+              JSON
+            </button>
+            <button type="button" onclick="exportSportHistory('csv')" ${filtered.length === 0 ? 'disabled' : ''} title="Aktuelle Selektion als CSV exportieren"
+              class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-[11px] font-medium text-zinc-200 transition">
+              CSV
+            </button>
+          </div>
         ` : ''}
       </div>
       ${workouts.length > 0 ? `
@@ -4409,20 +4963,29 @@ function renderSportTab() {
           }).join('')}
         </div>
       ` : ''}
-      ${hasActiveHistoryFilters && filtered.length > 0 ? (() => {
-        const totalMin = filtered.reduce((acc, w) => acc + (Number(w.duration) || 0), 0);
-        const totalDist = filtered.reduce((acc, w) => acc + (Number(w.distance) || 0), 0);
-        const parts = [`${filtered.length} ${filtered.length === 1 ? 'Einheit' : 'Einheiten'}`];
-        if (totalMin > 0) parts.push(fmtDuration(totalMin));
-        if (totalDist > 0) parts.push(`${fmtNum(totalDist, 1)} km`);
-        return `<div class="text-[11px] text-zinc-400 px-0.5">${parts.join(' · ')}</div>`;
-      })() : ''}
+      ${workouts.length > 0 ? `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-border" role="group" aria-label="Verlauf gruppieren">
+            ${[
+              { key: 'none', label: 'Liste' },
+              { key: 'title', label: 'Nach Bezeichnung' },
+              { key: 'month', label: 'Nach Monat' },
+              { key: 'year', label: 'Nach Jahr' }
+            ].map(g => `<button type="button" onclick="setSportHistoryGroupBy('${g.key}')" aria-pressed="${sportHistoryGroupBy === g.key}"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${sportHistoryGroupBy === g.key ? 'bg-card text-amber-300 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${g.label}</button>`).join('')}
+          </div>
+          ${sportHistoryGroupBy !== 'none' && groupedList.length > 0 ? `<span class="text-[11px] text-zinc-400">${groupedList.length} ${groupedList.length === 1 ? 'Gruppe' : 'Gruppen'}</span>` : ''}
+        </div>
+      ` : ''}
+      ${sportHistoryChartOpen && workouts.length > 0 ? renderSportHistoryDashboard(histState) : ''}
       ${shown.length === 0
         ? (workouts.length === 0
             ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
             : `<div class="py-4 text-center space-y-2"><p class="text-xs text-zinc-400">Keine Trainings für die aktuellen Filter gefunden.</p><button type="button" onclick="resetSportHistoryFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-amber-300 transition">Filter zurücksetzen</button></div>`)
-        : shown.map(renderWorkoutCard).join('')}
-      ${filtered.length > shown.length ? `
+        : (sportHistoryGroupBy === 'none'
+            ? shown.map(renderWorkoutCard).join('')
+            : renderSportHistoryGroupedList(groupedList, sportHistoryGroupBy))}
+      ${sportHistoryGroupBy === 'none' && filtered.length > shown.length ? `
         <button onclick="loadMoreSportHistory()"
           class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">
           Mehr laden (${filtered.length - shown.length} weitere)
