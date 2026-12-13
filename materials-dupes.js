@@ -256,6 +256,14 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     }
   }
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
+  const nowEanIso = new Date().toISOString();
+  (state.materialEans || []).forEach(e => {
+    if (e && e.materialId === dropId) {
+      e.materialId = keepId;
+      e.updatedAt = nowEanIso;
+    }
+  });
+  if (drop.barcode && typeof matAddEan === 'function') matAddEan(keepId, drop.barcode);
   if (!keep.brand && drop.brand) keep.brand = drop.brand;
   if (!keep.baseName && drop.baseName) keep.baseName = drop.baseName;
   if (!matHasMacros(keep) && matHasMacros(drop)) keep.macrosPerYield = drop.macrosPerYield;

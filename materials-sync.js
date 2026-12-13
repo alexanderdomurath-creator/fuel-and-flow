@@ -15,7 +15,7 @@
 const MIRROR_CFG_KEY = 'fuel_and_flow_mirror_cfg';
 const MIRROR_DB = 'fuel_and_flow_mirror';
 const MIRROR_STORE = 'kv';
-const MIRROR_TABLES = ['materials', 'bom_items', 'material_documents', 'material_document_items'];
+const MIRROR_TABLES = ['materials', 'material_eans', 'bom_items', 'material_documents', 'material_document_items'];
 const MIRROR_CHUNK = 200;
 
 const MIRROR_SQL = `-- Relationaler Spiegel für Ember: Materialstamm, Stücklisten, Materialbelege
@@ -31,6 +31,14 @@ create table if not exists public.materials (
   created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
   primary key (sync_key, id));
 create index if not exists materials_barcode_idx on public.materials (sync_key, barcode);
+
+create table if not exists public.material_eans (
+  sync_key text not null, id uuid not null,
+  material_id uuid not null, ean text not null,
+  created_at timestamptz, updated_at timestamptz,
+  primary key (sync_key, id),
+  foreign key (sync_key, material_id) references public.materials (sync_key, id) on delete cascade);
+create unique index if not exists material_eans_ean_idx on public.material_eans (sync_key, ean);
 
 create table if not exists public.bom_items (
   sync_key text not null, id uuid not null,
@@ -64,13 +72,18 @@ create table if not exists public.material_document_items (
   foreign key (sync_key, material_id) references public.materials (sync_key, id));
 create index if not exists material_document_items_mat_idx on public.material_document_items (sync_key, material_id);
 
-grant select, insert, update, delete on public.materials, public.bom_items, public.material_documents, public.material_document_items to anon, authenticated;
+grant select, insert, update, delete on public.materials, public.material_eans, public.bom_items, public.material_documents, public.material_document_items to anon, authenticated;
 alter table public.materials enable row level security;
+alter table public.material_eans enable row level security;
 alter table public.bom_items enable row level security;
 alter table public.material_documents enable row level security;
 alter table public.material_document_items enable row level security;
 drop policy if exists mat_sync on public.materials;
 create policy mat_sync on public.materials
+  using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
+  with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
+drop policy if exists mean_sync on public.material_eans;
+create policy mean_sync on public.material_eans
   using (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'))
   with check (sync_key = (current_setting('request.headers', true)::json ->> 'x-sync-key'));
 drop policy if exists bom_sync on public.bom_items;
@@ -113,7 +126,7 @@ function matMirrorBuildRows() {
   matEnsureState();
   const mats = state.materials.filter(m => m && matIsUuid(m.id));
   const matIds = new Set(mats.map(m => m.id));
-  const rows = { materials: [], bom_items: [], material_documents: [], material_document_items: [] };
+  const rows = { materials: [], material_eans: [], bom_items: [], material_documents: [], material_document_items: [] };
 
   mats.forEach(m => {
     const x = m.macrosPerYield || {};
@@ -124,6 +137,15 @@ function matMirrorBuildRows() {
       moving_avg_price: mirrorNum(m.movingAvgPrice), stock_quantity: mirrorNum(m.stockQuantity),
       barcode: m.barcode || null, recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
       created_at: m.createdAt || null, updated_at: m.updatedAt || null, deleted_at: null
+    });
+  });
+
+  (state.materialEans || []).forEach(e => {
+    if (!e || !e.ean || !matIds.has(e.materialId)) return;
+    const eid = matIsUuid(e.id) ? e.id : matUuid('ean:' + e.ean);
+    rows.material_eans.push({
+      id: eid, material_id: e.materialId, ean: String(e.ean),
+      created_at: e.createdAt || null, updated_at: e.updatedAt || null
     });
   });
 

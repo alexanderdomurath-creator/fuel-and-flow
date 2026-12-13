@@ -114,6 +114,7 @@ function matRemoveEan(materialId, rawEan, st = state) {
   const removed = (st.materialEans || []).filter(e => e && e.materialId === m.id && matEanClean(e.ean) === ean);
   st.materialEans = (st.materialEans || []).filter(e => !(e && e.materialId === m.id && matEanClean(e.ean) === ean));
   removed.forEach(e => { if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id); });
+  if (matEanClean(m.barcode) === ean) m.barcode = null;
   const rest = matEansOf(m.id, st);
   m.barcode = rest.length ? rest[0] : null;
   m.updatedAt = new Date().toISOString();
