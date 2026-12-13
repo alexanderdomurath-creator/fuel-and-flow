@@ -2,7 +2,7 @@
 
 ## Architektur & Stack
 - **Statische Vanilla-JS-PWA ohne Build-Tool** (kein Bundler, kein Transpiler, kein Modulsystem).
-- **Service Worker** `sw.js` (Network-First mit Offline-Fallback für App-Shell und CDN-Bibliotheken). Bei Änderungen an `app.js`/`sport.js` die `?v=`-Parameter in `index.html` und `SHELL_CACHE` in `sw.js` hochzählen.
+- **Service Worker** `sw.js` (Network-First mit Offline-Fallback für App-Shell und CDN-Bibliotheken). Bei Änderungen an `app.js`/`sport.js` die `?v=`-Parameter in `index.html` hochzählen und bei jedem Bump von `SHELL_CACHE` in `sw.js` immer auch `APP_VERSION` in `app.js` auf denselben Stand setzen (sonst bleibt der Update-Hinweis im Header dauerhaft aktiv).
 - Dateien im Projekt-Root:
   - `index.html` (mit Tailwind CSS via CDN und SheetJS via CDN)
   - `app.js` (Hauptlogik, State, Rendering, Sync, globale Funktionen)
