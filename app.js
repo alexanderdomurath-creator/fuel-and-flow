@@ -1741,12 +1741,27 @@ function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
   obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
-  obj.purchases = Array.isArray(obj.purchases) ? obj.purchases.filter(p => p && p.id) : [];
+  obj.purchases = Array.isArray(obj.purchases) ? obj.purchases.filter(p => p && p.id).map(p => {
+    if (p.dmsRef && typeof dmsNormalizeRef === 'function') {
+      const norm = dmsNormalizeRef(p.dmsRef);
+      if (norm) p.dmsRef = norm; else delete p.dmsRef;
+    }
+    return p;
+  }) : [];
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
-  obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)) : [];
+  obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)).map(d => {
+    if (d.dmsRef && typeof dmsNormalizeRef === 'function') {
+      const norm = dmsNormalizeRef(d.dmsRef);
+      if (norm) d.dmsRef = norm; else delete d.dmsRef;
+    }
+    return d;
+  }) : [];
+  if (Array.isArray(obj.settings.dmsPendingQueue)) {
+    obj.settings.dmsPendingQueue = obj.settings.dmsPendingQueue.filter(q => q && q.id);
+  }
   mergeDirectConsumptionDocs(obj);
   // Materialstamm & Stücklisten (materials.js)
   obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id).map(m => ({
@@ -2746,6 +2761,7 @@ function invRecipeItems(rec, mult, selectedOptions = null) {
 function saveState() {
   if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) { console.warn('Stücklisten-Abgleich fehlgeschlagen', e); } }
   if (typeof matMirrorSchedule === 'function') matMirrorSchedule(); // relationaler Spiegel (nur wenn aktiviert, entprellt)
+  if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive()) DemoStorage.syncToStash();
   state._updatedAt = nextMonotonicIsoTs();
   setPendingLocalPush(true, true);
   try {
@@ -20980,6 +20996,9 @@ function maybeRunFirstStartOnboarding() {
 
 document.addEventListener('DOMContentLoaded', () => {
   bindBackToTopButton();
+  if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive()) {
+    DemoStorage.ensureSeedLoaded().catch(e => console.warn('Demo-Seed Fehler', e));
+  }
   setTimeout(() => {
     syncHealthMetricsFromCloud({ daysBack: 14 });
     syncTimelineVisitsFromCloud();

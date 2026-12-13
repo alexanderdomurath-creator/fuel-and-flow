@@ -1,0 +1,581 @@
+{
+  "seedVersion": 1,
+  "app": "ember",
+  "description": "Isolierte Demo-Vorlage für Ember mit Materialstamm, Lagerbestand, Mahlzeiten, Workouts und CO2e-Protokollen.",
+  "state": {
+    "selectedDate": { "__daysAgo": 0 },
+    "calorieGoal": 2500,
+    "proteinGoal": 170,
+    "carbsGoal": 270,
+    "fatGoal": 80,
+    "waterGoalMl": 2500,
+    "userProfile": {
+      "sex": "male",
+      "heightCm": 178,
+      "age": 32,
+      "activityFactor": 1.45
+    },
+    "profileOnboarded": true,
+    "sportWeeklyGoal": 4,
+    "sportStartConfig": {
+      "showFitness": true,
+      "activities": ["Joggen", "Krafttraining"],
+      "customActivities": []
+    },
+    "foodTabConfig": { "showPlan": false },
+    "schemaVersion": 3,
+    "settings": {
+      "inventoryEnabled": true,
+      "modules": {
+        "food": true,
+        "sport": true,
+        "habits": true,
+        "body": true,
+        "ai": true,
+        "inventory": true,
+        "receipts": true,
+        "recipeCosting": true,
+        "reporting": true,
+        "sportEquipment": true,
+        "sportDiagnostics": false,
+        "bioQm": false,
+        "finance": true,
+        "co2": true,
+        "_v2": true
+      },
+      "co2Ledger": {
+        "enabled": true,
+        "pendingDeletes": []
+      },
+      "financeLink": {
+        "map": {
+          "FOOD_STOCK": "1400",
+          "DIRECT_FOOD": "4510",
+          "DEPOSIT": "1320",
+          "OTHER": "4900"
+        },
+        "costObjectMap": {
+          "FOOD_STOCK": "1100-ALLTAG",
+          "DIRECT_FOOD": "1100-ALLTAG"
+        },
+        "pendingReversals": []
+      }
+    },
+    "materials": [
+      {
+        "id": "11111111-1111-4111-8111-111111111101",
+        "key": "haferflocken-zart",
+        "name": "Haferflocken (zart)",
+        "materialType": "RAW",
+        "unit": "g",
+        "yieldQuantity": 100,
+        "kcal100": 372,
+        "p100": 13.5,
+        "c100": 58.7,
+        "f100": 7.0,
+        "stockQuantity": 650,
+        "movingAvgPrice": 0.29,
+        "co2Activity": "food_veg",
+        "aliases": ["Haferflocken"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111102",
+        "key": "skyr-natur",
+        "name": "Skyr Natur",
+        "materialType": "RAW",
+        "unit": "g",
+        "yieldQuantity": 100,
+        "kcal100": 62,
+        "p100": 11.0,
+        "c100": 4.0,
+        "f100": 0.2,
+        "stockQuantity": 900,
+        "movingAvgPrice": 0.35,
+        "co2Activity": "food_dairy",
+        "aliases": ["Skyr"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111103",
+        "key": "rinderhackfleisch-bio",
+        "name": "Rinderhackfleisch (Bio)",
+        "materialType": "RAW",
+        "unit": "g",
+        "yieldQuantity": 100,
+        "kcal100": 212,
+        "p100": 19.5,
+        "c100": 0.0,
+        "f100": 14.5,
+        "stockQuantity": 400,
+        "movingAvgPrice": 1.49,
+        "co2Activity": "food_beef",
+        "aliases": ["Rinderhack"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111104",
+        "key": "basmatireis-roh",
+        "name": "Basmatireis (roh)",
+        "materialType": "RAW",
+        "unit": "g",
+        "yieldQuantity": 100,
+        "kcal100": 350,
+        "p100": 7.5,
+        "c100": 77.0,
+        "f100": 0.8,
+        "stockQuantity": 850,
+        "movingAvgPrice": 0.32,
+        "co2Activity": "food_veg",
+        "aliases": ["Basmatireis"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111105",
+        "key": "brokkoli-frisch",
+        "name": "Brokkoli (frisch)",
+        "materialType": "RAW",
+        "unit": "g",
+        "yieldQuantity": 100,
+        "kcal100": 34,
+        "p100": 2.8,
+        "c100": 6.6,
+        "f100": 0.4,
+        "stockQuantity": 350,
+        "movingAvgPrice": 0.45,
+        "co2Activity": "food_veg",
+        "aliases": ["Brokkoli"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111106",
+        "key": "olivenoel-extra",
+        "name": "Olivenöl Extra Vergine",
+        "materialType": "RAW",
+        "unit": "ml",
+        "yieldQuantity": 100,
+        "kcal100": 884,
+        "p100": 0.0,
+        "c100": 0.0,
+        "f100": 100.0,
+        "stockQuantity": 450,
+        "movingAvgPrice": 1.35,
+        "co2Activity": "food_veg",
+        "aliases": ["Olivenöl"]
+      },
+      {
+        "id": "11111111-1111-4111-8111-111111111107",
+        "key": "haferdrink-barista",
+        "name": "Haferdrink Barista",
+        "materialType": "RAW",
+        "unit": "ml",
+        "yieldQuantity": 100,
+        "kcal100": 59,
+        "p100": 1.0,
+        "c100": 6.6,
+        "f100": 3.0,
+        "stockQuantity": 1000,
+        "movingAvgPrice": 0.24,
+        "co2Activity": "food_drinks",
+        "aliases": ["Hafermilch"]
+      }
+    ],
+    "inventory": {
+      "inv_haferflocken": {
+        "id": "inv_haferflocken",
+        "materialId": "11111111-1111-4111-8111-111111111101",
+        "name": "Haferflocken (zart)",
+        "unit": "g",
+        "grams": 650,
+        "avgPrice100": 0.29,
+        "kcal100": 372,
+        "p100": 13.5,
+        "c100": 58.7,
+        "f100": 7.0,
+        "category": "Trockenvorrat",
+        "lastBought": { "__daysAgo": 4 }
+      },
+      "inv_skyr": {
+        "id": "inv_skyr",
+        "materialId": "11111111-1111-4111-8111-111111111102",
+        "name": "Skyr Natur",
+        "unit": "g",
+        "grams": 900,
+        "avgPrice100": 0.35,
+        "kcal100": 62,
+        "p100": 11.0,
+        "c100": 4.0,
+        "f100": 0.2,
+        "category": "Kühlregal",
+        "lastBought": { "__daysAgo": 2 }
+      },
+      "inv_rinderhack": {
+        "id": "inv_rinderhack",
+        "materialId": "11111111-1111-4111-8111-111111111103",
+        "name": "Rinderhackfleisch (Bio)",
+        "unit": "g",
+        "grams": 400,
+        "avgPrice100": 1.49,
+        "kcal100": 212,
+        "p100": 19.5,
+        "c100": 0.0,
+        "f100": 14.5,
+        "category": "Kühlregal",
+        "lastBought": { "__daysAgo": 2 }
+      },
+      "inv_basmatireis": {
+        "id": "inv_basmatireis",
+        "materialId": "11111111-1111-4111-8111-111111111104",
+        "name": "Basmatireis (roh)",
+        "unit": "g",
+        "grams": 850,
+        "avgPrice100": 0.32,
+        "kcal100": 350,
+        "p100": 7.5,
+        "c100": 77.0,
+        "f100": 0.8,
+        "category": "Trockenvorrat",
+        "lastBought": { "__daysAgo": 4 }
+      },
+      "inv_brokkoli": {
+        "id": "inv_brokkoli",
+        "materialId": "11111111-1111-4111-8111-111111111105",
+        "name": "Brokkoli (frisch)",
+        "unit": "g",
+        "grams": 350,
+        "avgPrice100": 0.45,
+        "kcal100": 34,
+        "p100": 2.8,
+        "c100": 6.6,
+        "f100": 0.4,
+        "category": "Obst & Gemüse",
+        "lastBought": { "__daysAgo": 2 }
+      },
+      "inv_olivenoel": {
+        "id": "inv_olivenoel",
+        "materialId": "11111111-1111-4111-8111-111111111106",
+        "name": "Olivenöl Extra Vergine",
+        "unit": "ml",
+        "grams": 450,
+        "avgPrice100": 1.35,
+        "kcal100": 884,
+        "p100": 0.0,
+        "c100": 0.0,
+        "f100": 100.0,
+        "category": "Vorrat",
+        "lastBought": { "__daysAgo": 4 }
+      },
+      "inv_haferdrink": {
+        "id": "inv_haferdrink",
+        "materialId": "11111111-1111-4111-8111-111111111107",
+        "name": "Haferdrink Barista",
+        "unit": "ml",
+        "grams": 1000,
+        "avgPrice100": 0.24,
+        "kcal100": 59,
+        "p100": 1.0,
+        "c100": 6.6,
+        "f100": 3.0,
+        "category": "Getränke",
+        "lastBought": { "__daysAgo": 2 }
+      }
+    },
+    "recipes": [
+      {
+        "id": "rec_demo_skyr_bowl",
+        "name": "Protein-Skyr-Bowl",
+        "prepMinutes": 5,
+        "items": [
+          { "id": "di1", "materialId": "11111111-1111-4111-8111-111111111102", "name": "Skyr Natur", "grams": 300, "kcal100": 62, "p100": 11.0, "c100": 4.0, "f100": 0.2 },
+          { "id": "di2", "materialId": "11111111-1111-4111-8111-111111111101", "name": "Haferflocken (zart)", "grams": 70, "kcal100": 372, "p100": 13.5, "c100": 58.7, "f100": 7.0 }
+        ]
+      },
+      {
+        "id": "rec_demo_beef_bowl",
+        "name": "Rinderhack-Reis-Bowl",
+        "prepMinutes": 20,
+        "items": [
+          { "id": "di3", "materialId": "11111111-1111-4111-8111-111111111103", "name": "Rinderhackfleisch (Bio)", "grams": 200, "kcal100": 212, "p100": 19.5, "c100": 0.0, "f100": 14.5 },
+          { "id": "di4", "materialId": "11111111-1111-4111-8111-111111111104", "name": "Basmatireis (roh)", "grams": 100, "kcal100": 350, "p100": 7.5, "c100": 77.0, "f100": 0.8 },
+          { "id": "di5", "materialId": "11111111-1111-4111-8111-111111111105", "name": "Brokkoli (frisch)", "grams": 200, "kcal100": 34, "p100": 2.8, "c100": 6.6, "f100": 0.4 },
+          { "id": "di6", "materialId": "11111111-1111-4111-8111-111111111106", "name": "Olivenöl Extra Vergine", "grams": 10, "kcal100": 884, "p100": 0.0, "c100": 0.0, "f100": 100.0 }
+        ]
+      }
+    ],
+    "purchases": [
+      {
+        "id": "pur_demo_rewe_1",
+        "date": { "__daysAgo": 2 },
+        "store": "REWE Bio-Markt",
+        "total": 14.71,
+        "co2Kg": 13.86,
+        "co2SyncedAt": { "__daysAgoIso": 2, "time": "17:15:00" },
+        "splitTotals": { "foodAmount": 14.71, "depositAmount": 0, "otherAmount": 0, "guestAmount": 0 },
+        "items": [
+          { "name": "Rinderhackfleisch (Bio)", "grams": 400, "unit": "g", "price": 5.96, "accountTag": "FOOD_STOCK", "co2Activity": "food_beef" },
+          { "name": "Skyr Natur", "grams": 1200, "unit": "g", "price": 4.20, "accountTag": "FOOD_STOCK", "co2Activity": "food_dairy" },
+          { "name": "Brokkoli (frisch)", "grams": 500, "unit": "g", "price": 2.25, "accountTag": "FOOD_STOCK", "co2Activity": "food_veg" },
+          { "name": "Haferdrink Barista", "grams": 1000, "unit": "ml", "price": 2.30, "accountTag": "FOOD_STOCK", "co2Activity": "food_drinks" }
+        ]
+      },
+      {
+        "id": "pur_demo_tank_1",
+        "date": { "__daysAgo": 1 },
+        "store": "Aral Tankstelle",
+        "total": 42.50,
+        "co2Kg": 59.25,
+        "co2SyncedAt": { "__daysAgoIso": 1, "time": "08:40:00" },
+        "splitTotals": { "foodAmount": 0, "depositAmount": 0, "otherAmount": 42.50, "guestAmount": 0 },
+        "items": [
+          { "name": "Super E10", "grams": 25, "unit": "L", "qty": 25, "price": 42.50, "accountTag": "OTHER", "co2Activity": "car_petrol" }
+        ]
+      }
+    ],
+    "materialDocuments": [
+      {
+        "docId": "mdoc_demo_gr_1",
+        "id": "22222222-2222-4222-8222-222222222201",
+        "docType": "GR_PURCHASE",
+        "timestamp": { "__daysAgoIso": 2, "time": "17:10:00" },
+        "bookingDate": { "__daysAgo": 2 },
+        "referenceId": "pur_demo_rewe_1",
+        "totalValue": 14.71,
+        "items": [
+          {
+            "id": "33333333-3333-4333-8333-333333333301",
+            "materialId": "11111111-1111-4111-8111-111111111103",
+            "foodId": "inv_rinderhack",
+            "name": "Rinderhackfleisch (Bio)",
+            "grams": 400,
+            "value": 5.96,
+            "snapshotCost": 5.96,
+            "snapshotMacros": { "kcal": 848, "p": 78, "c": 0, "f": 58 }
+          },
+          {
+            "id": "33333333-3333-4333-8333-333333333302",
+            "materialId": "11111111-1111-4111-8111-111111111102",
+            "foodId": "inv_skyr",
+            "name": "Skyr Natur",
+            "grams": 1200,
+            "value": 4.20,
+            "snapshotCost": 4.20,
+            "snapshotMacros": { "kcal": 744, "p": 132, "c": 48, "f": 2.4 }
+          }
+        ]
+      },
+      {
+        "docId": "mdoc_demo_gi_1",
+        "id": "22222222-2222-4222-8222-222222222202",
+        "docType": "GI_CONSUMPTION",
+        "usage": "DIRECT_CONSUMPTION",
+        "timestamp": { "__daysAgoIso": 1, "time": "12:30:00" },
+        "bookingDate": { "__daysAgo": 1 },
+        "referenceId": "entry_demo_1",
+        "totalValue": 1.38,
+        "items": [
+          {
+            "id": "33333333-3333-4333-8333-333333333303",
+            "materialId": "11111111-1111-4111-8111-111111111102",
+            "foodId": "inv_skyr",
+            "name": "Skyr Natur",
+            "grams": 300,
+            "value": 1.05,
+            "snapshotCost": 1.05,
+            "snapshotMacros": { "kcal": 186, "p": 33, "c": 12, "f": 0.6 }
+          },
+          {
+            "id": "33333333-3333-4333-8333-333333333304",
+            "materialId": "11111111-1111-4111-8111-111111111101",
+            "foodId": "inv_haferflocken",
+            "name": "Haferflocken (zart)",
+            "grams": 70,
+            "value": 0.20,
+            "snapshotCost": 0.20,
+            "snapshotMacros": { "kcal": 260, "p": 9.5, "c": 41.1, "f": 4.9 }
+          }
+        ]
+      }
+    ],
+    "sportHabits": [
+      { "id": "sp_gym", "name": "Krafttraining" },
+      { "id": "sp_run", "name": "Joggen" }
+    ],
+    "workouts": [
+      {
+        "id": "wo_demo_1",
+        "date": { "__daysAgo": 3 },
+        "title": "Krafttraining (Push / Brust & Schulter)",
+        "activityId": "sp_gym",
+        "type": "strength",
+        "duration": 58,
+        "notes": "Demo-Einheit: sauberer Progress",
+        "exercises": [
+          {
+            "name": "Bankdrücken (Langhantel)",
+            "category": "Chest",
+            "sets": [
+              { "kg": 80, "reps": 8 },
+              { "kg": 80, "reps": 8 },
+              { "kg": 82.5, "reps": 6 }
+            ]
+          },
+          {
+            "name": "Schulterdrücken (Kurzhantel)",
+            "category": "Shoulders",
+            "sets": [
+              { "kg": 24, "reps": 10 },
+              { "kg": 24, "reps": 9 }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "wo_demo_2",
+        "date": { "__daysAgo": 1 },
+        "title": "Abendlauf am Fluss",
+        "activityId": "sp_run",
+        "type": "cardio",
+        "duration": 44,
+        "distanceKm": 8.2,
+        "notes": "Lockeres Grundlagentempo",
+        "exercises": []
+      }
+    ],
+    "weightHistory": [
+      { "date": { "__daysAgo": 9 }, "weight": 76.9, "bodyFat": 15.8, "muscle": 61.2 },
+      { "date": { "__daysAgo": 6 }, "weight": 76.6, "bodyFat": 15.6, "muscle": 61.3 },
+      { "date": { "__daysAgo": 3 }, "weight": 76.4, "bodyFat": 15.5, "muscle": 61.3 },
+      { "date": { "__daysAgo": 0 }, "weight": 76.1, "bodyFat": 15.3, "muscle": 61.4 }
+    ],
+    "logs": {
+      "daysAgo:0": {
+        "waterMl": 1500,
+        "entries": [
+          {
+            "id": "entry_demo_today_1",
+            "name": "Protein-Skyr-Bowl",
+            "kcal": 446,
+            "p": 42.5,
+            "c": 53.1,
+            "f": 5.5,
+            "grams": 370,
+            "recipeId": "rec_demo_skyr_bowl",
+            "time": "08:30"
+          }
+        ],
+        "badHabits": { "cigarettes": "clean", "vape": "clean", "alcohol": "clean" },
+        "routines": { "creatine": true, "skincare": true, "sertraline": null, "shower": true },
+        "customHabits": {}
+      },
+      "daysAgo:1": {
+        "waterMl": 2500,
+        "entries": [
+          {
+            "id": "entry_demo_1",
+            "name": "Protein-Skyr-Bowl",
+            "kcal": 446,
+            "p": 42.5,
+            "c": 53.1,
+            "f": 5.5,
+            "grams": 370,
+            "recipeId": "rec_demo_skyr_bowl",
+            "time": "08:15"
+          },
+          {
+            "id": "entry_demo_2",
+            "name": "Rinderhack-Reis-Bowl",
+            "kcal": 930,
+            "p": 52.1,
+            "c": 90.2,
+            "f": 40.6,
+            "grams": 510,
+            "recipeId": "rec_demo_beef_bowl",
+            "time": "18:45"
+          }
+        ],
+        "badHabits": { "cigarettes": "clean", "vape": "clean", "alcohol": "clean" },
+        "routines": { "creatine": true, "skincare": true, "sertraline": null, "shower": true },
+        "customHabits": {}
+      },
+      "daysAgo:2": {
+        "waterMl": 2250,
+        "entries": [
+          {
+            "id": "entry_demo_3",
+            "name": "Protein-Skyr-Bowl",
+            "kcal": 446,
+            "p": 42.5,
+            "c": 53.1,
+            "f": 5.5,
+            "grams": 370,
+            "recipeId": "rec_demo_skyr_bowl",
+            "time": "09:00"
+          }
+        ],
+        "badHabits": { "cigarettes": "clean", "vape": "clean", "alcohol": "clean" },
+        "routines": { "creatine": true, "skincare": true, "sertraline": null, "shower": true },
+        "customHabits": {}
+      }
+    }
+  },
+  "tables": {
+    "emission_factors": [
+      { "id": "ef_food_beef", "activity_type": "food_beef", "unit": "kg", "co2e_per_unit": 27.0, "is_active": true, "valid_from": "2025-01-01" },
+      { "id": "ef_food_dairy", "activity_type": "food_dairy", "unit": "kg", "co2e_per_unit": 2.4, "is_active": true, "valid_from": "2025-01-01" },
+      { "id": "ef_food_veg", "activity_type": "food_veg", "unit": "kg", "co2e_per_unit": 0.9, "is_active": true, "valid_from": "2025-01-01" },
+      { "id": "ef_food_drinks", "activity_type": "food_drinks", "unit": "l", "co2e_per_unit": 0.6, "is_active": true, "valid_from": "2025-01-01" },
+      { "id": "ef_car_petrol", "activity_type": "car_petrol", "unit": "l", "co2e_per_unit": 2.37, "is_active": true, "valid_from": "2025-01-01" },
+      { "id": "ef_car_diesel", "activity_type": "car_diesel", "unit": "l", "co2e_per_unit": 2.65, "is_active": true, "valid_from": "2025-01-01" }
+    ],
+    "fin_cost_objects": [
+      { "id": "1100-ALLTAG", "code": "1100-ALLTAG", "name": "Alltag & Ernährung", "object_type": "COST_CENTER", "is_active": true },
+      { "id": "1200-MOBILITAET", "code": "1200-MOBILITAET", "name": "Mobilität & Kraftstoff", "object_type": "COST_CENTER", "is_active": true }
+    ],
+    "fin_accounts": [
+      { "id": "1400", "code": "1400", "name": "Lebensmittel-Lager", "type": "EXPENSE" },
+      { "id": "4510", "code": "4510", "name": "Direktverzehr", "type": "EXPENSE" },
+      { "id": "1320", "code": "1320", "name": "Pfand", "type": "ASSET" },
+      { "id": "4600", "code": "4600", "name": "Kraftstoff & Mobilität", "type": "EXPENSE" },
+      { "id": "4900", "code": "4900", "name": "Sonstiges", "type": "EXPENSE" }
+    ],
+    "carbon_ledger": [
+      {
+        "id": "co2_demo_1",
+        "source_system": "amber_inventory",
+        "source_ref_id": "amber:pur_demo_rewe_1:food_beef",
+        "activity_type": "food_beef",
+        "quantity": 0.4,
+        "unit": "kg",
+        "co2e_kg": 10.8,
+        "booked_at": { "__daysAgo": 2 },
+        "cost_object_id": "1100-ALLTAG",
+        "status": "estimated"
+      },
+      {
+        "id": "co2_demo_2",
+        "source_system": "amber_inventory",
+        "source_ref_id": "amber:pur_demo_rewe_1:food_dairy",
+        "activity_type": "food_dairy",
+        "quantity": 1.2,
+        "unit": "kg",
+        "co2e_kg": 2.88,
+        "booked_at": { "__daysAgo": 2 },
+        "cost_object_id": "1100-ALLTAG",
+        "status": "estimated"
+      },
+      {
+        "id": "co2_demo_3",
+        "source_system": "amber_inventory",
+        "source_ref_id": "amber:pur_demo_tank_1:car_petrol",
+        "activity_type": "car_petrol",
+        "quantity": 25,
+        "unit": "l",
+        "co2e_kg": 59.25,
+        "booked_at": { "__daysAgo": 1 },
+        "cost_object_id": "1200-MOBILITAET",
+        "status": "verified"
+      }
+    ],
+    "receipt_headers": [],
+    "receipt_splits": [],
+    "fin_documents": [],
+    "waste_ledger": [],
+    "daily_health_metrics": [],
+    "timeline_visits": []
+  }
+}
