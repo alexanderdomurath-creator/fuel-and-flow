@@ -162,18 +162,24 @@ function co2FactorActivity(row) {
 function co2FindFactor(activityType, bookingDate) {
   if (!Array.isArray(co2State.factors)) return null;
   const d = String(bookingDate || '').slice(0, 10);
+  const hasExplicitFactor = r => (
+    r.co2e_per_unit ?? r.kg_co2e_per_unit ?? r.factor_kg_co2e ?? r.co2e_kg ?? r.factor ?? r.emission_factor
+  ) != null;
   const cands = co2State.factors.filter(r => {
     if (!r || r.is_active === false) return false;
     if (co2FactorActivity(r) !== activityType) return false;
     if (d && r.valid_from && String(r.valid_from).slice(0, 10) > d) return false;
     if (d && r.valid_to && String(r.valid_to).slice(0, 10) < d) return false;
-    return co2FactorValue(r) > 0;
+    const val = co2FactorValue(r);
+    return val > 0 || (val === 0 && hasExplicitFactor(r));
   });
   if (!cands.length) return null;
   const isFuel = !!CO2_ACTIVITIES[activityType]?.isFuel;
+  const isDist = /^(cycling|running|walking|car_trip|public_transit|train_long|flight)$/.test(activityType);
   const unitRank = r => {
     const u = String((r && r.unit) || '').toLowerCase();
     if (isFuel) return (u === 'l' || u === 'liter') ? 2 : (u === 'ml' ? 1 : 0);
+    if (isDist) return (u === 'km' || u === 'pkm') ? 2 : (u === 'm' ? 1 : 0);
     return u === 'kg' ? 2 : (u === 'g' ? 1 : 0);
   };
   cands.sort((a, b) => unitRank(b) - unitRank(a) || String(b.valid_from || '').localeCompare(String(a.valid_from || '')));
@@ -316,6 +322,13 @@ function co2SetFuelCostObject(id) {
   saveState();
   if (typeof sfRenderExport === 'function') sfRenderExport();
   if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
+}
+
+function co2SetTimelineInternalOrder(id) {
+  const cfg = co2Cfg();
+  if (id) cfg.timelineInternalOrderId = id; else delete cfg.timelineInternalOrderId;
+  saveState();
+  if (typeof sfRenderExport === 'function') sfRenderExport();
 }
 
 function co2SetPurchaseCostObject(purId, costObjectId, rerender = 'export') {
@@ -689,6 +702,15 @@ function co2Section(ex) {
     const fCount = CO2_ACTIVITY_IDS.filter(id => co2FindFactor(id)).length;
     const customCount = pending.filter(p => p.co2CostObjectId || (p.co2CostObjects && Object.keys(p.co2CostObjects).length)).length;
     const scopedArg = exIds.size ? `['${[...exIds].map(id => invEsc(id)).join("','")}']` : 'null';
+    const iaOrders = (co2State.costObjects || []).filter(o => o && o.is_active !== false && co2IsInternalOrder(o));
+    const tlIaHtml = iaOrders.length ? `
+      <label class="space-y-0.5 text-[10px] block">
+        <span class="text-zinc-400 block">Timeline Innenauftrag (optional)</span>
+        <select onchange="co2SetTimelineInternalOrder(this.value)" class="${inp} !px-2 !py-1.5 text-[11px]">
+          <option value="" ${!co2Cfg().timelineInternalOrderId ? 'selected' : ''}>Keiner (Standard-Mobilitäts-KST)</option>
+          ${iaOrders.map(o => `<option value="${invEsc(o.id)}" ${String(co2Cfg().timelineInternalOrderId || '') === String(o.id) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}</option>`).join('')}
+        </select>
+      </label>` : '';
     metaHtml = `
       <div class="grid grid-cols-2 gap-2">
         <label class="space-y-0.5 text-[10px]">
@@ -705,6 +727,7 @@ function co2Section(ex) {
           </select>
         </label>
       </div>
+      ${tlIaHtml}
       <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
         <span>${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv</span>
         ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 font-semibold">
@@ -1316,7 +1339,11 @@ function co2RenderJournal(keepSearchFocus = false) {
               : 'bg-zinc-800 border-border text-zinc-300';
             const srcBadge = r.source_system === 'amber_inventory'
               ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">Amber</span>'
-              : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">${invEsc(r.source_system || 'Stash')}</span>`;
+              : r.source_system === 'google_timeline'
+                ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">Timeline</span>'
+                : r.source_system === 'health_connect'
+                  ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">Health Connect</span>'
+                  : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">${invEsc(r.source_system || 'Stash')}</span>`;
             return `<div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">

@@ -20520,10 +20520,18 @@ async function importGoogleTimelineJson(event) {
     let co2Kg = 0;
     if (tmRes) {
       if (!state.mobilityCo2 || typeof state.mobilityCo2 !== 'object' || Array.isArray(state.mobilityCo2)) state.mobilityCo2 = {};
+      const importHash = `${file.name || 'timeline'}|${file.size || 0}|${Object.keys(tmRes.emissions).length}`;
       Object.keys(tmRes.emissions).forEach(date => {
         const prevE = state.mobilityCo2[date];
-        if (!overwrite && prevE && prevE.totalG > 0) return;
-        state.mobilityCo2[date] = { ...tmRes.emissions[date], source: 'timeline', updated_at: nowIso };
+        if (!overwrite && prevE && (prevE.totalG > 0 || (prevE.modes && Object.keys(prevE.modes).length > 0))) return;
+        const meta = (tmRes.metaByDate && tmRes.metaByDate[date]) || null;
+        state.mobilityCo2[date] = {
+          ...tmRes.emissions[date],
+          ...(meta ? { meta } : {}),
+          importHash,
+          source: 'timeline',
+          updated_at: nowIso
+        };
         co2Days += 1;
         co2Kg += tmRes.emissions[date].totalG / 1000;
       });
