@@ -1217,7 +1217,10 @@ function invRenderItemPage() {
         ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
         <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
         <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
-        <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>`)}
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>
+          ${mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function' ? `<button type="button" onclick="invOpenItemEan('${key}')" class="text-[11px] text-amber-300 underline">Per Barcode / Foto aktualisieren</button>` : ''}
+        </div>`)}
 
       ${card('Preisverlauf', prices.length ? `
         ${sparkHtml}
@@ -1253,6 +1256,10 @@ function invNutrSet(key, field, value) {
   it.nutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}), [field]: v, src: 'manuell', auto: false };
   delete it.nutr.est; delete it.nutr.estScore; // manuell gepflegte Werte sind keine Näherung mehr und werden nie überschrieben
   it.lastUpdated = new Date().toISOString();
+  if (typeof matForInvKey === 'function' && typeof matApplyNutrition === 'function') {
+    const m = matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
+    if (m && m.materialType === 'RAW') matApplyNutrition(m, it.nutr, 'manuell');
+  }
   saveState();
   render();
 }
@@ -1274,9 +1281,14 @@ function invNutrPick(i) {
   const r = invNutrResults[i];
   const it = invViewKey && state.inventory[invViewKey];
   if (!r || !it) return;
-  it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src: `${r.source || 'Datenbank'}: ${r.name}`, auto: false };
+  const src = `${r.source || 'Datenbank'}: ${r.name}`;
+  it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src, auto: false };
   if (r.image) it.img = r.image;
   it.lastUpdated = new Date().toISOString();
+  if (typeof matForInvKey === 'function' && typeof matApplyNutrition === 'function') {
+    const m = matForInvKey(invViewKey, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
+    if (m && m.materialType === 'RAW') matApplyNutrition(m, it.nutr, src);
+  }
   saveState();
   render();
 }

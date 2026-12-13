@@ -3491,13 +3491,15 @@ const INV_NUTR_SCHEMA = {
     protein100: { type: 'number' },
     carbs100: { type: 'number' },
     fat100: { type: 'number' },
-    packSize: { type: 'number' }
+    packSize: { type: 'number' },
+    convertedFromPortion: { type: 'boolean' },
+    portionNote: { type: 'string' }
   },
   required: ['found', 'productName', 'unit', 'kcal100', 'protein100', 'carbs100', 'fat100', 'packSize']
 };
 
 const INV_NUTR_PROMPT = `Du siehst das Foto einer Nährwerttabelle bzw. Packungsrückseite eines Lebensmittels (meist deutsch).
-Lies die Werte JE 100 g bzw. JE 100 ml aus (Spalte "pro 100 g/ml"). Gibt es nur eine Spalte "pro Portion", rechne mit der angegebenen Portionsgröße auf 100 g/ml um.
+Lies die Werte JE 100 g bzw. JE 100 ml aus (Spalte "pro 100 g/ml"). Gibt es nur eine Spalte "pro Portion", rechne mit der angegebenen Portionsgröße auf 100 g/ml um und setze convertedFromPortion auf true (sonst false) sowie portionNote auf z. B. "umgerechnet aus Portion 30 g".
 - kcal100: Energie in kcal (nur kJ angegeben: kJ / 4,184).
 - protein100 = Eiweiß, carbs100 = Kohlenhydrate (gesamt), fat100 = Fett (gesamt), jeweils in Gramm.
 - unit: "ml" bei Getränken/Flüssigkeiten, sonst "g".
@@ -3507,7 +3509,7 @@ Lies die Werte JE 100 g bzw. JE 100 ml aus (Spalte "pro 100 g/ml"). Gibt es nur 
 Erfinde keine Werte.`;
 
 const INV_NUTR_PROMPT_ES = `Ves la foto de una tabla nutricional o del reverso del envase de un alimento (normalmente en español).
-Lee los valores POR 100 g o POR 100 ml (columna "por 100 g/ml"). Si solo hay una columna "por porción", convierte a 100 g/ml con el tamaño de porción indicado.
+Lee los valores POR 100 g o POR 100 ml (columna "por 100 g/ml"). Si solo hay una columna "por porción", convierte a 100 g/ml con el tamaño de porción indicado y pon convertedFromPortion en true (si no false) y portionNote con p. ej. "convertido desde porción 30 g".
 - kcal100: energía en kcal (si solo hay kJ: kJ / 4,184).
 - protein100 = proteínas, carbs100 = hidratos de carbono (total), fat100 = grasas (total), siempre en gramos.
 - unit: "ml" en bebidas/líquidos, en otro caso "g".
@@ -3516,35 +3518,85 @@ Lee los valores POR 100 g o POR 100 ml (columna "por 100 g/ml"). Si solo hay una
 - found: false si no se reconoce ninguna tabla nutricional (entonces todos los números a 0).
 No inventes valores.`;
 
+function invParseNutritionResponse(d) {
+  if (!d || typeof d !== 'object' || d.found === false) {
+    return { ok: false, reason: 'not_found' };
+  }
+  const cleanNum = v => {
+    const n = Number(v);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+  };
+  const round1 = v => (typeof invRound === 'function' ? invRound(v, 1) : Math.round(v * 10) / 10);
+  const p100 = round1(cleanNum(d.protein100));
+  const c100 = round1(cleanNum(d.carbs100));
+  const f100 = round1(cleanNum(d.fat100));
+  let kcal100 = Math.round(cleanNum(d.kcal100));
+  if (!(kcal100 > 0) && (p100 > 0 || c100 > 0 || f100 > 0)) {
+    kcal100 = Math.round(p100 * 4 + c100 * 4 + f100 * 9);
+  }
+  if (!(kcal100 > 0 || p100 > 0 || c100 > 0 || f100 > 0)) {
+    return { ok: false, reason: 'not_found' };
+  }
+  return {
+    ok: true,
+    unit: d.unit === 'ml' ? 'ml' : 'g',
+    kcal100,
+    p100,
+    c100,
+    f100,
+    productName: String(d.productName || '').trim(),
+    packSize: Math.max(0, Math.round(cleanNum(d.packSize))),
+    convertedFromPortion: Boolean(d.convertedFromPortion),
+    portionNote: String(d.portionNote || '').trim()
+  };
+}
+
+async function invExtractNutritionFromFile(file, onStage) {
+  if (!file) return { ok: false, reason: 'no_file' };
+  const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+  const apiKey = (localStorage.getItem(lsKey) || '').trim();
+  if (!apiKey) return { ok: false, reason: 'missing_key' };
+  if (typeof onStage === 'function') onStage('preparing');
+  const img = await invCompressReceipt(file); // verkleinert & komprimiert im Browser, wird nicht gespeichert
+  if (typeof onStage === 'function') onStage('extracting');
+  const prompt = (typeof invIsEs === 'function' && invIsEs()) ? INV_NUTR_PROMPT_ES : INV_NUTR_PROMPT;
+  const d = await invCallGemini(apiKey, [{ text: prompt }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_NUTR_SCHEMA, null);
+  return invParseNutritionResponse(d);
+}
+
 async function invSsScanNutrition(ev) {
   const file = ev && ev.target && ev.target.files && ev.target.files[0];
   if (ev && ev.target) ev.target.value = '';
   if (!file) return;
   const setStatus = (html) => { const el = document.getElementById('invSsNutrStatus'); if (el) el.innerHTML = html; };
-  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
-  if (!apiKey) { setStatus('<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan oder bei „KI-Mahlzeit scannen“ hinterlegen).</span>'); return; }
-  setStatus('Foto wird vorbereitet …');
   try {
-    const img = await invCompressReceipt(file); // verkleinert & komprimiert im Browser, wird nicht gespeichert
-    setStatus('Nährwerte werden ausgelesen …');
-    const d = await invCallGemini(apiKey, [{ text: invIsEs() ? INV_NUTR_PROMPT_ES : INV_NUTR_PROMPT }, { inlineData: { mimeType: img.mimeType, data: img.base64 } }], INV_NUTR_SCHEMA, null);
-    if (!d || d.found === false || !(Number(d.kcal100) > 0 || Number(d.protein100) > 0 || Number(d.carbs100) > 0 || Number(d.fat100) > 0)) {
-      setStatus('<span class="text-amber-400">Keine Nährwerttabelle erkannt – bitte näher heran oder von Hand eintragen.</span>');
+    const res = await invExtractNutritionFromFile(file, stage => {
+      setStatus(stage === 'preparing' ? 'Foto wird vorbereitet …' : 'Nährwerte werden ausgelesen …');
+    });
+    if (!res.ok) {
+      if (res.reason === 'missing_key') {
+        setStatus('<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan oder bei „KI-Mahlzeit scannen“ hinterlegen).</span>');
+      } else {
+        setStatus('<span class="text-amber-400">Keine Nährwerttabelle erkannt – bitte näher heran oder von Hand eintragen.</span>');
+      }
       return;
     }
     const put = (id, v) => { const f = document.getElementById(id); if (f) f.value = String(invRound(Number(v) || 0, 1)).replace('.', ','); };
-    put('invSsKcal', Math.round(Number(d.kcal100) || 0));
-    put('invSsP', d.protein100);
-    put('invSsC', d.carbs100);
-    put('invSsF', d.fat100);
-    invSsNutrSrc = 'Foto der Nährwerttabelle (KI)';
+    put('invSsKcal', res.kcal100);
+    put('invSsP', res.p100);
+    put('invSsC', res.c100);
+    put('invSsF', res.f100);
+    invSsNutrSrc = res.convertedFromPortion ? 'Foto der Nährwerttabelle (KI, Portion umgerechnet)' : 'Foto der Nährwerttabelle (KI)';
     const nameEl = document.getElementById('invSsName');
-    if (nameEl && !nameEl.value.trim() && d.productName) { nameEl.value = String(d.productName).trim(); }
-    if (d.unit === 'ml') { const u = document.getElementById('invSsUnit'); if (u && (u.value === 'g' || u.value === 'kg')) u.value = 'ml'; }
+    if (nameEl && !nameEl.value.trim() && res.productName) { nameEl.value = res.productName; }
+    if (res.unit === 'ml') { const u = document.getElementById('invSsUnit'); if (u && (u.value === 'g' || u.value === 'kg')) u.value = 'ml'; }
     const amt = document.getElementById('invSsAmount');
-    if (amt && !amt.value.trim() && Number(d.packSize) > 0) amt.value = String(Math.round(d.packSize));
+    if (amt && !amt.value.trim() && res.packSize > 0) amt.value = String(res.packSize);
     invSsPreview();
-    setStatus('<span class="text-amber-400">Werte übernommen – bitte kurz prüfen.</span>');
+    const note = res.convertedFromPortion
+      ? `Werte aus Portionsangabe auf 100 ${res.unit} umgerechnet${res.portionNote ? ' (' + invEsc(res.portionNote) + ')' : ''} – bitte kurz prüfen.`
+      : 'Werte übernommen – bitte kurz prüfen.';
+    setStatus(`<span class="text-amber-400">${note}</span>`);
   } catch (err) {
     setStatus(`<span class="text-rose-400">${invEsc(err && err.message ? err.message : 'Auslesen fehlgeschlagen')}</span>`);
   }
