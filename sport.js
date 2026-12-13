@@ -784,7 +784,7 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-// adidas Running / Runtastic sport_type_id -> Aktivität in Fuel and Flow (nicht gelistete IDs werden übersprungen)
+// adidas Running / Runtastic sport_type_id -> Aktivität in Ember (nicht gelistete IDs werden übersprungen)
 const ADIDAS_SPORT_TYPE_MAP = { '1': 'Joggen', '2': 'Wandern', '3': 'Radfahren', '4': 'Radfahren' };
 
 // Offline-Parser für adidas Running (Runtastic) GPX- und JSON-Exporte

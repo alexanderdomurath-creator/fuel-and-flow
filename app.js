@@ -200,7 +200,7 @@ function playGentleChime() {
   } catch (e) {}
 }
 
-async function sendLocalSmartNotification(title, body, tag = 'fuel-flow-reminder', force = false) {
+async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', force = false) {
   // Globaler Schalter: ohne aktivierte Benachrichtigungen (Standard: aus) wird nichts ausgegeben
   if (!force && getReminderConfig().enabled !== true) return false;
   if (typeof showToast === 'function') {
@@ -18264,7 +18264,7 @@ function exportJsonBackup() {
   const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
-  a.download = `fuel_and_flow_backup_${getTodayStr()}.json`;
+  a.download = `ember_backup_${getTodayStr()}.json`;
   a.click();
   try { localStorage.setItem(LAST_BACKUP_KEY, String(now)); } catch (e) {}
   saveState();
@@ -20751,7 +20751,7 @@ function exportCsvExcel() {
   const a = document.createElement('a');
   const todayStr = new Date().toISOString().slice(0, 10);
   a.href = url;
-  a.download = `fuel-and-flow-export-${todayStr}.csv`;
+  a.download = `ember-export-${todayStr}.csv`;
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);

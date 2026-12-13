@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'fuel-flow-shell-v20261213-393';
+const SHELL_CACHE = 'ember-shell-v20261213-394';
 const SHELL_ASSETS = [
   './',
   './index.html',

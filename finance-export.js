@@ -380,7 +380,7 @@ function sfExportDo(kind) {
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
   if (!ex.headers.length) { showToast('Keine Bons im gewählten Zeitraum.'); return; }
   const tag = sfExportMonth || 'alle';
-  if (kind === 'json') sfDownload(`fuel-flow-belege-${tag}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), receipt_headers: ex.headers, receipt_splits: ex.splits }, null, 2), 'application/json');
+  if (kind === 'json') sfDownload(`ember-belege-${tag}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), receipt_headers: ex.headers, receipt_splits: ex.splits }, null, 2), 'application/json');
   else if (kind === 'headers') sfDownload(`receipt_headers-${tag}.csv`, sfCsv(ex.headers, ['id', 'merchant', 'date', 'totalAmount', 'currency', 'imageRef', 'linkedAssetIds', 'linkedRecordIds']), 'text/csv');
   else sfDownload(`receipt_splits-${tag}.csv`, sfCsv(ex.splits, ['id', 'receiptId', 'accountTag', 'accountId', 'costObjectId', 'grossAmount', 'netAmount', 'taxRate', 'description']), 'text/csv');
 }
