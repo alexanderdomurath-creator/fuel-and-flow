@@ -16,6 +16,9 @@
 const INV_RECEIPT_MAX_WIDTH = 1200;
 const INV_RECEIPT_MAX_HEIGHT = 3600; // Bons sind lang und schmal – Höhe darf größer sein als die Breite
 const INV_RECEIPT_TIMEOUT_MS = 45000;
+const INV_RECEIPT_PDF_MAX_BYTES = 12 * 1024 * 1024; // 12 MB Rohdatei (~16 MB Base64, sicher unter Gemini-Limit)
+const INV_RECEIPT_IMG_MAX_BYTES = 25 * 1024 * 1024;
+const INV_RECEIPT_ACCEPT = 'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif,application/pdf,.pdf';
 const INV_MATCH_THRESHOLD = 0.6;
 
 let invTab = 'stock'; // 'stock' | 'archive' | 'stats'
@@ -1482,6 +1485,123 @@ function invRenderSettingsToggle() {
   `;
 }
 
+// ---------- Kassenbon-Scan: Datei-Validierung & Aufbereitung ----------
+function invIsPdfFile(file) {
+  if (!file) return false;
+  const t = String(file.type || '').toLowerCase();
+  if (t === 'application/pdf') return true;
+  return String(file.name || '').toLowerCase().trim().endsWith('.pdf');
+}
+
+function invIsImageFile(file) {
+  if (!file) return false;
+  const t = String(file.type || '').toLowerCase();
+  if (t.startsWith('image/')) return true;
+  return /\.(jpe?g|png|webp|heic|heif)$/i.test(String(file.name || '').toLowerCase().trim());
+}
+
+function invValidateReceiptFile(file) {
+  if (!file) throw new Error('Keine Datei ausgewählt.');
+  const isPdf = invIsPdfFile(file);
+  const isImg = !isPdf && invIsImageFile(file);
+  if (!isPdf && !isImg) {
+    throw new Error('Nicht unterstütztes Dateiformat. Bitte ein Foto (JPG, PNG, WebP, HEIC) oder ein PDF auswählen.');
+  }
+  const size = Number(file.size || 0);
+  if (size <= 0) throw new Error('Die ausgewählte Datei ist leer.');
+  if (isPdf && size > INV_RECEIPT_PDF_MAX_BYTES) {
+    throw new Error('PDF ist zu groß (max. 12 MB). Bitte eine kleinere Datei wählen.');
+  }
+  if (isImg && size > INV_RECEIPT_IMG_MAX_BYTES) {
+    throw new Error('Bilddatei ist zu groß (max. 25 MB). Bitte eine kleinere Datei wählen.');
+  }
+  return { isPdf, isImg };
+}
+
+function invBytesToBase64(bytes) {
+  const u8 = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  if (typeof btoa === 'function') {
+    let bin = '';
+    const chunk = 0x8000;
+    for (let i = 0; i < u8.length; i += chunk) {
+      bin += String.fromCharCode.apply(null, u8.subarray(i, i + chunk));
+    }
+    return btoa(bin);
+  }
+  if (typeof Buffer !== 'undefined') return Buffer.from(u8).toString('base64');
+  throw new Error('Base64-Kodierung nicht verfügbar.');
+}
+
+async function invReadPdfReceipt(file) {
+  let base64 = '';
+  if (typeof FileReader !== 'undefined') {
+    base64 = await new Promise((resolve, reject) => {
+      const fr = new FileReader();
+      fr.onload = () => {
+        const res = String(fr.result || '');
+        const idx = res.indexOf(',');
+        resolve(idx >= 0 ? res.slice(idx + 1) : res);
+      };
+      fr.onerror = () => reject(new Error('PDF konnte nicht gelesen werden.'));
+      fr.readAsDataURL(file);
+    });
+  } else if (typeof file.arrayBuffer === 'function') {
+    const buf = await file.arrayBuffer();
+    base64 = invBytesToBase64(buf);
+  } else {
+    throw new Error('PDF-Lesen wird in dieser Umgebung nicht unterstützt.');
+  }
+  if (!base64 || base64.length < 16) throw new Error('PDF-Datei enthält keine lesbaren Daten.');
+  let previewUrl = '';
+  try {
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
+      previewUrl = URL.createObjectURL(file);
+    }
+  } catch (e) {}
+  return {
+    base64,
+    mimeType: 'application/pdf',
+    isPdf: true,
+    fileName: String(file.name || 'Beleg.pdf'),
+    fileSize: Number(file.size || 0),
+    previewUrl
+  };
+}
+
+function invClearLastReceipt() {
+  if (invLastReceiptImg && invLastReceiptImg.previewUrl && String(invLastReceiptImg.previewUrl).startsWith('blob:')) {
+    try { if (typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') URL.revokeObjectURL(invLastReceiptImg.previewUrl); } catch (e) {}
+  }
+  invLastReceiptImg = null;
+}
+
+async function invPrepareReceiptFile(file) {
+  const { isPdf } = invValidateReceiptFile(file);
+  if (isPdf) return invReadPdfReceipt(file);
+  return invCompressReceipt(file);
+}
+
+function invReceiptPreviewHtml(receipt) {
+  if (!receipt) return '';
+  if (receipt.isPdf || receipt.mimeType === 'application/pdf') {
+    const name = invEsc(receipt.fileName || 'PDF-Beleg');
+    const sizeKb = receipt.fileSize > 0 ? `${Math.max(1, Math.round(receipt.fileSize / 1024))} KB` : '';
+    const openLink = receipt.previewUrl
+      ? `<a href="${invEsc(receipt.previewUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-amber-300 shrink-0">Öffnen</a>`
+      : '';
+    return `
+      <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/80 border border-border px-3 py-2">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 border border-rose-500/30 text-[10px] font-bold shrink-0">PDF</span>
+          <span class="text-xs text-zinc-200 truncate">${name}</span>
+          ${sizeKb ? `<span class="text-[10px] text-zinc-500 shrink-0">${sizeKb}</span>` : ''}
+        </div>
+        ${openLink}
+      </div>`;
+  }
+  return '';
+}
+
 // ---------- Kassenbon-Scan: Komprimierung ----------
 async function invCompressReceipt(file) {
   const fit = (w, h) => {
@@ -1575,8 +1695,9 @@ const INV_RECEIPT_SCHEMA = {
   required: ['store', 'date', 'totalAmount', 'items']
 };
 
-const INV_RECEIPT_PROMPT = `Du erhältst das Foto eines deutschen Kassenbons. Wandle ihn in strukturiertes JSON um.
+const INV_RECEIPT_PROMPT = `Du erhältst das Foto oder PDF-Dokument eines deutschen Kassenbons, einer E-Rechnung oder eines Lieferdienst-Belegs (auch mehrseitig). Wandle ihn in strukturiertes JSON um.
 Regeln:
+- Bei mehrseitigen PDFs oder Lieferdienst-Rechnungen alle Seiten vollständig auslesen; Liefergebühren, Trinkgeld oder Servicegebühren als "NON_FOOD" erfassen (nicht als Lebensmittel).
 - store: Name der Kette (z. B. "REWE", "EDEKA", "ALDI").
 - date: Kaufdatum als YYYY-MM-DD (leerer String, falls nicht lesbar).
 - totalAmount: Gesamtbetrag (Summe) in Euro.
@@ -1598,8 +1719,9 @@ Erfinde keine Positionen. Lass Summen-, Zahlungs- und MwSt.-Zeilen weg.`;
 // consumptionType/unit bleiben die festen Enum-Werte. Nur Produktnamen und Texte folgen der App-Sprache.
 function invIsEs() { return typeof appLang !== 'undefined' && appLang === 'es'; }
 
-const INV_RECEIPT_PROMPT_ES = `Recibes la foto de un ticket de compra (normalmente español, también puede ser alemán). Conviértelo en JSON estructurado.
+const INV_RECEIPT_PROMPT_ES = `Recibes la foto o el documento PDF de un ticket de compra, factura electrónica o recibo de envío (puede tener varias páginas, normalmente español o alemán). Conviértelo en JSON estructurado.
 Reglas:
+- En PDFs de varias páginas o pedidos a domicilio, extrae todas las páginas; los gastos de envío, propina o tarifa de servicio van como "NON_FOOD".
 - store: nombre de la cadena (p. ej. "Mercadona", "Carrefour", "Lidl", "Dia").
 - date: fecha de compra como YYYY-MM-DD (cadena vacía si no es legible). Las fechas en tickets españoles suelen ser DD/MM/AAAA.
 - totalAmount: importe total en euros. Los tickets españoles usan coma decimal ("1,98" = 1.98).
@@ -1709,15 +1831,16 @@ let invScanAbort = null;
 function openReceiptScanModal() {
   if (!invEnabled()) return;
   invDraft = null;
+  invClearLastReceipt();
   const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   openModal(`
-    <div class="space-y-3">
+    <div class="space-y-3" ondragover="event.preventDefault()" ondrop="invHandleReceiptDrop(event)">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Kassenbon scannen</h3>
-          <p class="text-[11px] text-zinc-400">Foto wird verkleinert und per Gemini in Positionen umgewandelt. Das Bild wird nicht gespeichert.</p>
+          <h3 class="text-base font-semibold text-white">Beleg scannen</h3>
+          <p class="text-[11px] text-zinc-400">Foto oder PDF-Beleg (z. B. eBon, Rechnung) wird per Gemini in Positionen umgewandelt. Die Datei wird nicht gespeichert.</p>
         </div>
-        <button type="button" onclick="invCancelScan(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="invCancelScan(); invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${savedKey ? '' : `
         <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
@@ -1734,10 +1857,11 @@ function openReceiptScanModal() {
           <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invHandleReceiptFile(event)">
         </label>
         <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
-          🖼️ Galerie
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="invHandleReceiptFile(event)">
+          📄 Foto / PDF
+          <input type="file" accept="${INV_RECEIPT_ACCEPT}" class="hidden" onchange="invHandleReceiptFile(event)">
         </label>
       </div>
+      <div class="text-[10px] text-zinc-500 text-center">Unterstützt Fotos (JPG, PNG, WebP, HEIC) und PDF-Belege (max. 12 MB) · Drag &amp; Drop möglich</div>
       <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
       <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">⛽ Tankquittung manuell erfassen</button>
     </div>
@@ -1929,7 +2053,7 @@ async function invDisputeReevaluate(i) {
 async function invDisputeWholeReceipt() {
   const hint = String((document.getElementById('invDisputeAllHint') || {}).value || '').trim();
   if (!hint) { if (typeof showToast === 'function') showToast('Bitte kurz beschreiben, was falsch erkannt wurde.'); return; }
-  if (!invLastReceiptImg) { if (typeof showToast === 'function') showToast('Foto nicht mehr verfügbar – bitte Bon erneut scannen.'); return; }
+  if (!invLastReceiptImg) { if (typeof showToast === 'function') showToast('Beleg nicht mehr verfügbar – bitte Bon erneut scannen.'); return; }
   const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   if (!apiKey) return;
   const btn = document.getElementById('invDisputeAllBtn');
@@ -1953,9 +2077,24 @@ function invCancelScan() {
 async function invHandleReceiptFile(ev) {
   const file = ev && ev.target && ev.target.files && ev.target.files[0];
   if (ev && ev.target) ev.target.value = '';
+  return invProcessReceiptFile(file);
+}
+
+async function invHandleReceiptDrop(ev) {
+  if (ev && typeof ev.preventDefault === 'function') ev.preventDefault();
+  const file = ev && ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files[0];
+  return invProcessReceiptFile(file);
+}
+
+async function invProcessReceiptFile(file) {
   if (!file) return;
   const statusEl = () => document.getElementById('invScanStatus');
   const setStatus = (html) => { const el = statusEl(); if (el) el.innerHTML = html; };
+
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    setStatus('<span class="text-rose-400">❌ Keine Internetverbindung. Für die Beleg-Auswertung wird Internet benötigt.</span>');
+    return;
+  }
 
   let apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   if (!apiKey) {
@@ -1969,14 +2108,15 @@ async function invHandleReceiptFile(ev) {
   const started = Date.now();
   const timer = setInterval(() => {
     if (runId !== invScanRunId) return clearInterval(timer);
-    setStatus(`Bon wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
+    setStatus(`Beleg wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
   }, 500);
-  setStatus('Foto wird vorbereitet …');
+  setStatus(invIsPdfFile(file) ? 'PDF wird vorbereitet …' : 'Foto wird vorbereitet …');
   try {
-    const img = await invCompressReceipt(file);
+    const prepared = await invPrepareReceiptFile(file);
     if (runId !== invScanRunId) return;
-    invLastReceiptImg = img; // nur im Arbeitsspeicher, für Einspruch/Neu-Auswertung
-    const data = await invCallGeminiReceipt(apiKey, img.base64, img.mimeType, invScanAbort.signal);
+    invClearLastReceipt();
+    invLastReceiptImg = prepared; // nur im Arbeitsspeicher, für Einspruch/Neu-Auswertung
+    const data = await invCallGeminiReceipt(apiKey, prepared.base64, prepared.mimeType, invScanAbort.signal);
     if (runId !== invScanRunId) return;
     invBuildDraft(data);
     invRenderReview();
@@ -2216,8 +2356,9 @@ function invRenderReview() {
           <h3 class="text-base font-semibold text-white">Bon prüfen</h3>
           <p class="text-[11px] text-zinc-400">Jede Position ist Lager (Vorrat), Direkt (sofort verzehrt) oder Sonstiges. Werte können vor dem Buchen korrigiert werden.</p>
         </div>
-        <button type="button" onclick="invDraft = null; closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="invDraft = null; invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      ${invReceiptPreviewHtml(invLastReceiptImg)}
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Markt
           <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
@@ -2547,6 +2688,7 @@ function invSaveDraft(force = false) {
   };
   state.purchases.push(purchaseRecord);
   invDraft = null;
+  invClearLastReceipt();
   saveState();
   closeModal();
   render();
@@ -4155,8 +4297,8 @@ function invAiDirectHtml() {
         <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">📸 Kamera
           <input type="file" accept="image/*" capture="environment" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
-        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">🖼️ Galerie
-          <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="invAiDirectScanReceipt(event)" style="display:none;">
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">📄 Foto / PDF
+          <input type="file" accept="${INV_RECEIPT_ACCEPT}" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
       </div>
       ${d.items.length ? `<div style="margin-top:4px;font-size:0.72rem;color:#a1a1aa;">Bon-Summe ${invEur(d.total)} – übrige Positionen zählen zu „Sonstiges“. Für Vorratsware den normalen Bon-Scan nutzen.</div>` : ''}
@@ -4169,12 +4311,17 @@ async function invAiDirectScanReceipt(ev) {
   if (ev && ev.target) ev.target.value = '';
   if (!file) return;
   const d = invAiDirectEnsure();
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    d.error = 'Keine Internetverbindung. Für die Beleg-Auswertung wird Internet benötigt.';
+    renderAiMealPreview();
+    return;
+  }
   const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   if (!apiKey) { d.error = 'Gemini API-Key fehlt.'; renderAiMealPreview(); return; }
   d.busy = true; d.error = '';
   renderAiMealPreview();
   try {
-    const img = await invCompressReceipt(file);
+    const img = await invPrepareReceiptFile(file);
     const data = await invCallGeminiReceipt(apiKey, img.base64, img.mimeType, null);
     const items = (Array.isArray(data.items) ? data.items : []).map(r => ({
       name: String(r.normalizedName || r.rawName || 'Position').trim(),
