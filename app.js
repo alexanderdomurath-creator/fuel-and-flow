@@ -8811,27 +8811,27 @@ function renderDashboard() {
   }
 
   // ---- Kachel-Übersicht: nur aktive Module/Tracker ----
-  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-3xl p-4 space-y-2.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-3 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
   const tileHead = (icon, label) => `
-    <div class="flex items-center justify-between gap-1.5">
-      <span class="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
-      <span class="text-zinc-500 text-base shrink-0" aria-hidden="true">›</span>
+    <div class="flex items-center justify-between gap-1">
+      <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
+      <span class="text-zinc-500 text-sm shrink-0 leading-none" aria-hidden="true">›</span>
     </div>`;
-  const miniBar = (pct, cls) => `<div class="w-full h-2 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full ${cls}" style="width:${pct}%"></div></div>`;
+  const miniBar = (pct, cls) => `<div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden"><div class="h-full rounded-full ${cls}" style="width:${pct}%"></div></div>`;
   const tile = (onclick, span, label, inner) =>
     `<div role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" aria-label="${escapeHtmlAttr(label)}" class="${tileBase}${span ? ' col-span-2' : ''}">${inner}</div>`;
 
   const tiles = [];
   if (isTileEnabled('calories')) {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
-      ${tileHead(uiIcon('flame', 'w-4 h-4 text-amber-400 shrink-0'), 'Tagesbilanz')}
-      <div class="flex items-baseline gap-2">
-        <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
-        <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
-        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-amber-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
+      ${tileHead(uiIcon('flame', 'w-3.5 h-3.5 text-amber-400 shrink-0'), 'Tagesbilanz')}
+      <div class="flex items-baseline gap-1.5">
+        <span class="text-xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
+        <span class="text-[11px] text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
+        <span class="ml-auto text-[11px] font-semibold ${isOverKcal ? 'text-rose-400' : 'text-amber-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
       </div>
       ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-orange-500 to-rose-500' : 'bg-gradient-to-r from-amber-500 to-yellow-400')}
-      <div class="flex items-center gap-3 text-xs">
+      <div class="flex items-center gap-3 text-[11px]">
         <span class="text-sky-400">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
         <span class="text-amber-400">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
         <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
@@ -8841,14 +8841,14 @@ function renderDashboard() {
     const hStats = getHabitPreviewStats(log, state.selectedDate);
     const okCount = hStats.dots.filter(d => d === 'ok').length;
     const dotHtml = hStats.dots.slice(0, 8).map(d =>
-      `<span class="w-2 h-2 rounded-full ${d === 'ok' ? 'bg-amber-400' : (d === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`
+      `<span class="w-1.5 h-1.5 rounded-full ${d === 'ok' ? 'bg-amber-400' : (d === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`
     ).join('');
     tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
-      ${tileHead(uiIcon('check', 'w-4 h-4 text-amber-400 shrink-0'), 'Habits')}
-      <div class="text-2xl font-bold text-white">${hStats.tracked} <span class="text-xs font-medium text-zinc-400">/ ${hStats.total}</span></div>
-      <div class="flex items-center gap-1.5 flex-wrap">
-        ${dotHtml || '<span class="text-xs text-zinc-500">Keine aktiven Habits</span>'}
-        ${hStats.total > 0 ? `<span class="text-[11px] text-zinc-400 ml-auto">${okCount} ok</span>` : ''}
+      ${tileHead(uiIcon('check', 'w-3.5 h-3.5 text-amber-400 shrink-0'), 'Habits')}
+      <div class="text-xl font-bold text-white leading-tight">${hStats.tracked} <span class="text-[11px] font-medium text-zinc-400">/ ${hStats.total}</span></div>
+      <div class="flex items-center gap-1 flex-wrap">
+        ${dotHtml || '<span class="text-[11px] text-zinc-500">Keine aktiven Habits</span>'}
+        ${hStats.total > 0 ? `<span class="text-[10px] text-zinc-400 ml-auto">${okCount} ok</span>` : ''}
       </div>`) });
   }
   if (isTileEnabled('shopping')) {
@@ -8857,26 +8857,26 @@ function renderDashboard() {
     const sDone = sList.filter(it => it && it.checked);
     const sPreview = sOpen.slice(0, 2).map(it => escapeHtmlAttr(it.name)).join(', ');
     tiles.push({ span: false, html: tile("openShoppingListModal()", false, 'Einkaufswagen öffnen', `
-      ${tileHead(uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0'), 'Einkaufswagen')}
-      <div class="text-2xl font-bold text-white">${sOpen.length} <span class="text-xs font-medium text-zinc-400">${sOpen.length === 1 ? 'offen' : 'offen'}</span></div>
-      <div class="text-xs text-zinc-400 truncate">${sOpen.length > 0 ? sPreview : (sDone.length > 0 ? `${sDone.length} erledigt` : 'Liste leer')}</div>`) });
+      ${tileHead(uiIcon('cart', 'w-3.5 h-3.5 text-amber-400 shrink-0'), 'Einkaufswagen')}
+      <div class="text-xl font-bold text-white leading-tight">${sOpen.length} <span class="text-[11px] font-medium text-zinc-400">offen</span></div>
+      <div class="text-[11px] text-zinc-400 truncate">${sOpen.length > 0 ? sPreview : (sDone.length > 0 ? `${sDone.length} erledigt` : 'Liste leer')}</div>`) });
   }
   if (isTileEnabled('household')) {
     const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
     if (hhSum) {
       tiles.push({ span: false, html: tile("hhOpenQuickModal()", false, 'Haushalt öffnen', `
-        ${tileHead(uiIcon('sparkles', 'w-4 h-4 text-amber-400 shrink-0'), 'Haushalt')}
-        <div class="text-2xl font-bold text-white">${hhSum.count}× <span class="text-xs font-medium text-zinc-400">Monat</span></div>
-        <div class="text-xs ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `⚠ ${hhSum.lowCount}× niedriger Bestand` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
+        ${tileHead(uiIcon('sparkles', 'w-3.5 h-3.5 text-amber-400 shrink-0'), 'Haushalt')}
+        <div class="text-xl font-bold text-white leading-tight">${hhSum.count}× <span class="text-[11px] font-medium text-zinc-400">Monat</span></div>
+        <div class="text-[11px] ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `⚠ ${hhSum.lowCount}× niedriger Bestand` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
     }
   }
   if (isTileEnabled('waste')) {
     const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
     if (wlSum) {
       tiles.push({ span: false, html: tile("wlOpenQuickModal()", false, 'Müll & Abfall öffnen', `
-        ${tileHead(uiIcon('trash', 'w-4 h-4 text-amber-400 shrink-0'), 'Müll &amp; Abfall')}
-        <div class="text-2xl font-bold text-white">${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} <span class="text-xs font-medium text-zinc-400">kg</span></div>
-        <div class="text-xs text-zinc-400 truncate">${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}</div>`) });
+        ${tileHead(uiIcon('trash', 'w-3.5 h-3.5 text-amber-400 shrink-0'), 'Müll &amp; Abfall')}
+        <div class="text-xl font-bold text-white leading-tight">${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} <span class="text-[11px] font-medium text-zinc-400">kg</span></div>
+        <div class="text-[11px] text-zinc-400 truncate">${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}</div>`) });
     }
   }
   // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
@@ -8886,8 +8886,8 @@ function renderDashboard() {
     if (invTile && invTile.low > 0) {
       lowStockHintHtml = `
         <button type="button" onclick="switchTab('inventory')"
-          class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-2xl px-4 py-2.5 flex items-center justify-between gap-2 transition">
-          <span class="text-xs font-medium text-amber-300 truncate">⚠️ ${invTile.low} ${invTile.low === 1 ? 'Artikel' : 'Artikel'} im Vorrat fast leer</span>
+          class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-xl px-3 py-1.5 flex items-center justify-between gap-2 transition">
+          <span class="text-[11px] font-medium text-amber-300 truncate">⚠️ ${invTile.low} Artikel im Vorrat fast leer</span>
           <span class="text-[11px] font-semibold text-amber-200 shrink-0">Lager ›</span>
         </button>`;
     }
@@ -8901,22 +8901,28 @@ function renderDashboard() {
     }
   }
 
-  const customizeBtnHtml = `
-    <div class="flex justify-end">
-      <button type="button" onclick="openNavSettingsModal('layout')" class="text-[11px] text-zinc-400 hover:text-zinc-200 font-medium inline-flex items-center gap-1 transition">${uiIcon('sliders', 'w-3 h-3')}<span>Kacheln anpassen</span></button>
+  const overviewTopBarHtml = `
+    <div class="flex items-center justify-between gap-2">
+      <div class="w-8 shrink-0"></div>
+      <div class="flex-1 flex justify-center min-w-0">${dateSelectorHtml}</div>
+      <button type="button" onclick="openNavSettingsModal('layout')" title="Kacheln anpassen" aria-label="Kacheln anpassen"
+        class="w-8 h-8 shrink-0 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
+        ${uiIcon('sliders', 'w-3.5 h-3.5')}
+      </button>
     </div>`;
 
   const emptyHtml = tiles.length === 0 ? `
-    <div class="bg-card border border-border rounded-3xl p-5 text-center space-y-2">
+    <div class="bg-card border border-border rounded-2xl p-4 text-center space-y-2">
       <p class="text-sm text-zinc-300">Alle Kacheln sind ausgeblendet.</p>
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `${dateSelectorHtml}
+  return `<div class="space-y-2.5">
+    ${overviewTopBarHtml}
     ${emptyHtml}
-    <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
+    <section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>
     ${lowStockHintHtml}
-    ${customizeBtnHtml}`;
+  </div>`;
 }
 
 // Kompakte Habit-Vorschau für die Heute-Kachel (nur aktive Kategorien/Habits)
