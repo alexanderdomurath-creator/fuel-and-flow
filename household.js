@@ -293,6 +293,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
   if (state.householdLogs.length > 300) state.householdLogs.length = 300;
   saveState();
   render();
+  hhRefreshQuickModalIfOpen();
 
   const mainItem = primaryItem;
   const remTxt = mainItem ? ` · Rest: ${invFmtGrams(mainItem.currentGrams, mainItem.unit)}` : '';
@@ -307,6 +308,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
     hhSyncLog(logEntry).then(() => {
       saveState();
       render();
+      hhRefreshQuickModalIfOpen();
     }).catch(() => {});
   }
 }
@@ -492,6 +494,7 @@ function hhReverseLog(logId) {
   }
   saveState();
   render();
+  hhRefreshQuickModalIfOpen();
   if (typeof showToast === 'function') showToast(`↺ „${log.label}“ storniert`);
   if (typeof flSession === 'function' && flSession()) {
     hhProcessDeletes().catch(() => {});
@@ -505,6 +508,50 @@ function hhSelectVariant(actionId, variantId) {
   a.selectedVariant = variantId;
   saveState();
   render();
+  hhRefreshQuickModalIfOpen();
+}
+
+function hhRefreshQuickModalIfOpen() {
+  if (typeof document !== 'undefined' && document.getElementById('hh-quick-modal')) {
+    hhOpenQuickModal();
+  }
+}
+
+function hhOpenQuickModal() {
+  if (typeof openModal !== 'function') return;
+  const content = hhRenderQuickBar({ inModal: true });
+  if (!content) return;
+  openModal(`
+    <div id="hh-quick-modal" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-base">🧺</span>
+          <h3 class="text-base font-bold text-white">Haushalt · Quick-Actions</h3>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+      ${content}
+    </div>
+  `);
+}
+
+function hhDashboardTileSummary() {
+  if (typeof invEnabled === 'function' && !invEnabled()) return null;
+  hhEnsureState();
+  const actions = [hhAction('hh_laundry'), hhAction('hh_dishes'), hhAction('hh_handwash')];
+  let lowCount = 0;
+  actions.forEach(action => {
+    const main = (action.bom || []).find(b => b.foodId && state.inventory && state.inventory[b.foodId]);
+    if (!main) return;
+    const it = state.inventory[main.foodId];
+    const cur = Math.max(0, Number(it.currentGrams) || 0);
+    const thr = Math.max(Number(action.lowStockThreshold) || 0, Number(it.minThresholdGrams) || 0);
+    if (thr > 0 ? (cur <= thr) : (cur <= 0)) lowCount++;
+  });
+  const activeLogs = (state.householdLogs || []).filter(l => l && !l.isReversed);
+  const lastLog = activeLogs[0] || null;
+  const mStats = hhMonthStats();
+  return { count: mStats.count, co2Kg: mStats.co2Kg, lowCount, lastLabel: lastLog ? lastLog.label : '' };
 }
 
 function hhMonthStats() {
@@ -517,7 +564,7 @@ function hhMonthStats() {
   };
 }
 
-function hhRenderQuickBar() {
+function hhRenderQuickBar(opts = {}) {
   if (typeof invEnabled === 'function' && !invEnabled()) return '';
   hhEnsureState();
   const laundry = hhAction('hh_laundry');
@@ -573,15 +620,14 @@ function hhRenderQuickBar() {
           </div>
         </div>`;
 
-  return `
-    <section id="sec-dash-household" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">
+  const inner = `
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Haushalt · Quick-Actions</span>
-          ${mStats.count > 0 ? `<span class="text-[10px] text-zinc-500 truncate">${mStats.count}× · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e</span>` : ''}
+          ${opts.inModal ? '' : '<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Haushalt · Quick-Actions</span>'}
+          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.count}× · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${pendingCount > 0 && typeof flSession === 'function' && flSession() ? `<button type="button" onclick="hhSyncPending(false).then(()=>render())" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>` : ''}
+          ${pendingCount > 0 && typeof flSession === 'function' && flSession() ? `<button type="button" onclick="hhSyncPending(false).then(()=>{render();hhRefreshQuickModalIfOpen();})" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>` : ''}
           <button type="button" onclick="hhOpenHistoryModal()" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300">Verlauf</button>
           <button type="button" onclick="hhOpenConfigModal()" title="Haushalts-Aktionen konfigurieren" class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white">${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : '⚙'}</button>
         </div>
@@ -605,8 +651,10 @@ function hhRenderQuickBar() {
         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 border-t border-zinc-800/80">
           <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastLog.label)}</b> (${lastLog.date.slice(5)}${lastLog.totalValue >= 0.01 ? ' · ' + invEur(lastLog.totalValue) : ''} · ${Number(lastLog.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)</span>
           <button type="button" onclick="hhReverseLog('${invEsc(lastLog.id)}')" class="text-violet-300 hover:text-violet-200 underline shrink-0">↺ Storno</button>
-        </div>` : ''}
-    </section>`;
+        </div>` : ''}`;
+
+  if (opts.inModal) return inner;
+  return `<section id="sec-dash-household" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">${inner}</section>`;
 }
 
 // ---------- UI: Konfiguration ----------

@@ -224,6 +224,42 @@ function wlSelectPreset(fractionId, presetId) {
   cfg.selectedPreset[fractionId] = presetId;
   saveState();
   render();
+  wlRefreshQuickModalIfOpen();
+}
+
+function wlRefreshQuickModalIfOpen() {
+  if (typeof document !== 'undefined' && document.getElementById('wl-quick-modal')) {
+    wlOpenQuickModal();
+  }
+}
+
+function wlOpenQuickModal() {
+  if (typeof openModal !== 'function') return;
+  const content = wlRenderQuickBar({ inModal: true });
+  if (!content) return;
+  openModal(`
+    <div id="wl-quick-modal" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span class="text-base">🗑️</span>
+          <h3 class="text-base font-bold text-white">Müll &amp; Abfall</h3>
+        </div>
+        <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
+      </div>
+      ${content}
+    </div>
+  `);
+}
+
+function wlDashboardTileSummary() {
+  const co2On = typeof isModuleEnabled === 'function' ? isModuleEnabled('co2') : true;
+  const invOn = typeof invEnabled === 'function' ? invEnabled() : false;
+  if (!co2On && !invOn) return null;
+  wlEnsureState();
+  const activeLogs = (state.wasteLogs || []).filter(l => l && !l.isReversed);
+  const lastBag = activeLogs.find(l => l.kind === 'bag') || activeLogs[0] || null;
+  const mStats = wlMonthStats();
+  return { count: mStats.count, weightKg: mStats.weightKg, co2Kg: mStats.co2Kg, lastLabel: lastBag ? lastBag.label : '' };
 }
 
 function wlOpenRecipeWasteKg(fractionId) {
@@ -535,6 +571,7 @@ async function wlTriggerBag(fractionId, presetId) {
   if (state.wasteLogs.length > 500) state.wasteLogs.length = 500;
   saveState();
   render();
+  wlRefreshQuickModalIfOpen();
 
   if (typeof showToast === 'function') {
     const offHint = offsetKg > 0 ? ` (−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt)` : '';
@@ -545,6 +582,7 @@ async function wlTriggerBag(fractionId, presetId) {
     wlSyncLog(entry).then(() => {
       saveState();
       render();
+      wlRefreshQuickModalIfOpen();
     }).catch(() => {});
   }
 }
@@ -835,6 +873,7 @@ function wlReverseLog(logId) {
   }
   saveState();
   render();
+  wlRefreshQuickModalIfOpen();
   if (typeof showToast === 'function') showToast(`↺ Storniert: ${log.label}`);
 
   if (typeof flSession === 'function' && flSession()) {
@@ -876,7 +915,7 @@ function wlMonthStats(monthKey) {
 }
 
 // ---------- UI: Dashboard Quick-Bar (Müllbeutel One-Tap-Log) ----------
-function wlRenderQuickBar() {
+function wlRenderQuickBar(opts = {}) {
   const co2On = typeof isModuleEnabled === 'function' ? isModuleEnabled('co2') : true;
   const invOn = typeof invEnabled === 'function' ? invEnabled() : false;
   if (!co2On && !invOn) return '';
@@ -922,15 +961,14 @@ function wlRenderQuickBar() {
       </div>`;
   };
 
-  return `
-    <section id="sec-dash-waste" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">
+  const inner = `
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall</span>
-          ${mStats.count > 0 ? `<span class="text-[10px] text-zinc-500 truncate">${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e</span>` : ''}
+          ${opts.inModal ? '' : '<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall</span>'}
+          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${pendingCount > 0 && typeof flSession === 'function' && flSession() ? `<button type="button" onclick="wlSyncPending(false).then(()=>render())" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>` : ''}
+          ${pendingCount > 0 && typeof flSession === 'function' && flSession() ? `<button type="button" onclick="wlSyncPending(false).then(()=>{render();wlRefreshQuickModalIfOpen();})" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>` : ''}
           <button type="button" onclick="wlOpenHistoryModal()" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300">Verlauf</button>
           <button type="button" onclick="wlOpenConfigModal()" title="Dichten &amp; Emissionsfaktoren anpassen" class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white">${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : '⚙'}</button>
         </div>
@@ -950,8 +988,10 @@ function wlRenderQuickBar() {
         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 border-t border-zinc-800/80">
           <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastBag.label)}</b> (${lastBag.date.slice(5)} · ${Number(lastBag.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${Number(lastBag.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)</span>
           ${lastBag.kind === 'bag' ? `<button type="button" onclick="wlReverseLog('${invEsc(lastBag.id)}')" class="text-violet-300 hover:text-violet-200 underline shrink-0">↺ Storno</button>` : ''}
-        </div>` : ''}
-    </section>`;
+        </div>` : ''}`;
+
+  if (opts.inModal) return inner;
+  return `<section id="sec-dash-waste" class="bg-card border border-border rounded-3xl px-4 py-3.5 space-y-2.5">${inner}</section>`;
 }
 
 // ---------- UI: Konfiguration (Dichten, Faktoren, Innenauftrag, SQL) ----------

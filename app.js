@@ -432,7 +432,7 @@ function normalizeHeaderPins(raw) {
 // order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
 // tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
 const NAV_TAB_IDS = ['dashboard', 'food', 'more', 'habits', 'inventory'];
-const NAV_TILE_IDS = ['calories', 'water', 'body'];
+const NAV_TILE_IDS = ['calories', 'habits', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
   food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
@@ -452,7 +452,7 @@ const APP_MODULE_GROUPS = [
 const APP_MODULES = [
   { id: 'food', group: 'core', label: 'Ernährung & Rezepte', desc: 'Kalorien, Makros, Schnell-Log, Rezepte & Ernährungsplan', defaultOn: true, requires: [], tabId: 'food' },
   { id: 'habits', group: 'core', label: 'Habits & Routinen', desc: 'Tägliche Gewohnheiten, Streaks & Erinnerungen', defaultOn: true, requires: [], tabId: 'habits' },
-  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Health-Sync-Kachel auf Heute', defaultOn: true, requires: [], tileId: 'body' },
+  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Körperwerte (über Mehr / Google Health)', defaultOn: true, requires: [] },
   { id: 'inventory', group: 'household', label: 'Warenwirtschaft & Lager', desc: 'Bestände, Barcode-Zugang, Einkaufslisten-Abgleich & Non-Food', defaultOn: false, requires: ['food'], tabId: 'inventory' },
   { id: 'receipts', group: 'household', label: 'Kassenbon-Scanner & Archiv', desc: 'Bon-OCR per Foto, Einkaufshistorie & Gäste-Aufteilung', defaultOn: false, requires: [] },
   { id: 'recipeCosting', group: 'household', label: 'Rezept-Kalkulation & Vorkochen', desc: 'Stücklisten-Preise, Kochzeit-Bewertung & Portionen vorkochen', defaultOn: false, requires: ['food', 'inventory'] },
@@ -8837,17 +8837,47 @@ function renderDashboard() {
         <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
       </div>`) });
   }
-  if (isTileEnabled('body')) {
-    const hasW = sortedW.length > 0;
-    tiles.push({ span: false, html: tile("openDashboardSection('koerper')", false, 'Gewicht & Körperwerte öffnen', `
-      ${tileHead(uiIcon('scale', 'w-4 h-4 text-violet-300 shrink-0'), 'Gewicht')}
-      ${hasW ? `
-        <div class="text-2xl font-bold text-white">${latestW.weight.toFixed(1)} <span class="text-xs font-medium text-zinc-400">kg</span></div>
-        <div class="text-xs ${deltaW <= 0 ? 'text-amber-400' : 'text-amber-400'}">${deltaW > 0 ? '+' : ''}${deltaW.toFixed(1)} kg${latestW.bodyFat ? ` · ${latestW.bodyFat.toFixed(1)} % KFA` : ''}</div>
-      ` : `
-        <div class="text-2xl font-bold text-zinc-500">—</div>
-        <div class="text-xs text-zinc-500">Noch kein Eintrag</div>
-      `}`) });
+  if (isTileEnabled('habits')) {
+    const hStats = getHabitPreviewStats(log, state.selectedDate);
+    const okCount = hStats.dots.filter(d => d === 'ok').length;
+    const dotHtml = hStats.dots.slice(0, 8).map(d =>
+      `<span class="w-2 h-2 rounded-full ${d === 'ok' ? 'bg-amber-400' : (d === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`
+    ).join('');
+    tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
+      ${tileHead(uiIcon('check', 'w-4 h-4 text-amber-400 shrink-0'), 'Habits')}
+      <div class="text-2xl font-bold text-white">${hStats.tracked} <span class="text-xs font-medium text-zinc-400">/ ${hStats.total}</span></div>
+      <div class="flex items-center gap-1.5 flex-wrap">
+        ${dotHtml || '<span class="text-xs text-zinc-500">Keine aktiven Habits</span>'}
+        ${hStats.total > 0 ? `<span class="text-[11px] text-zinc-400 ml-auto">${okCount} ok</span>` : ''}
+      </div>`) });
+  }
+  if (isTileEnabled('shopping')) {
+    const sList = ensureShoppingList();
+    const sOpen = sList.filter(it => it && !it.checked);
+    const sDone = sList.filter(it => it && it.checked);
+    const sPreview = sOpen.slice(0, 2).map(it => escapeHtmlAttr(it.name)).join(', ');
+    tiles.push({ span: false, html: tile("openShoppingListModal()", false, 'Einkaufswagen öffnen', `
+      ${tileHead(uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0'), 'Einkaufswagen')}
+      <div class="text-2xl font-bold text-white">${sOpen.length} <span class="text-xs font-medium text-zinc-400">${sOpen.length === 1 ? 'offen' : 'offen'}</span></div>
+      <div class="text-xs text-zinc-400 truncate">${sOpen.length > 0 ? sPreview : (sDone.length > 0 ? `${sDone.length} erledigt` : 'Liste leer')}</div>`) });
+  }
+  if (isTileEnabled('household')) {
+    const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
+    if (hhSum) {
+      tiles.push({ span: false, html: tile("hhOpenQuickModal()", false, 'Haushalt öffnen', `
+        ${tileHead(uiIcon('sparkles', 'w-4 h-4 text-amber-400 shrink-0'), 'Haushalt')}
+        <div class="text-2xl font-bold text-white">${hhSum.count}× <span class="text-xs font-medium text-zinc-400">Monat</span></div>
+        <div class="text-xs ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `⚠ ${hhSum.lowCount}× niedriger Bestand` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
+    }
+  }
+  if (isTileEnabled('waste')) {
+    const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
+    if (wlSum) {
+      tiles.push({ span: false, html: tile("wlOpenQuickModal()", false, 'Müll & Abfall öffnen', `
+        ${tileHead(uiIcon('trash', 'w-4 h-4 text-amber-400 shrink-0'), 'Müll &amp; Abfall')}
+        <div class="text-2xl font-bold text-white">${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} <span class="text-xs font-medium text-zinc-400">kg</span></div>
+        <div class="text-xs text-zinc-400 truncate">${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}</div>`) });
+    }
   }
   // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
   let lowStockHintHtml = '';
@@ -8885,10 +8915,6 @@ function renderDashboard() {
   return `${dateSelectorHtml}
     ${emptyHtml}
     <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
-    ${quickHabitsHtml}
-    ${typeof hhRenderQuickBar === 'function' ? hhRenderQuickBar() : ''}
-    ${typeof wlRenderQuickBar === 'function' ? wlRenderQuickBar() : ''}
-    ${typeof renderDashboardShoppingCard === 'function' ? renderDashboardShoppingCard() : ''}
     ${lowStockHintHtml}
     ${customizeBtnHtml}`;
 }
@@ -19285,7 +19311,10 @@ function isTabEnabled(id) {
 
 function isTileEnabled(id) {
   if (id === 'calories' && !isModuleEnabled('food')) return false;
-  if (id === 'body' && !isModuleEnabled('body')) return false;
+  if (id === 'habits' && !isModuleEnabled('habits')) return false;
+  if (id === 'household' && (typeof hhDashboardTileSummary !== 'function' || !hhDashboardTileSummary())) return false;
+  if (id === 'waste' && (typeof wlDashboardTileSummary !== 'function' || !wlDashboardTileSummary())) return false;
+  if (id === 'body') return false;
   return getNavConfig().tiles[id] !== false;
 }
 
@@ -19621,7 +19650,10 @@ function openNavSettingsModal(tabOverride) {
     const activeOrder = cfg.order.filter(id => isTabModuleActive(id));
     const tileDefs = [
       ...(isModuleEnabled('food') ? [{ id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' }] : []),
-      ...(isModuleEnabled('body') ? [{ id: 'body', label: 'Gewicht & Körperwerte', hint: 'Aktuelles Gewicht und Trend' }] : [])
+      ...(isModuleEnabled('habits') ? [{ id: 'habits', label: 'Habits', hint: 'Tagesstatus & Sprung zur Wochenmatrix' }] : []),
+      { id: 'shopping', label: 'Einkaufswagen', hint: 'Offene Artikel & Sprung in die Liste' },
+      ...(typeof hhDashboardTileSummary === 'function' && hhDashboardTileSummary() ? [{ id: 'household', label: 'Haushalt', hint: 'Quick-Actions & niedriger Bestand' }] : []),
+      ...(typeof wlDashboardTileSummary === 'function' && wlDashboardTileSummary() ? [{ id: 'waste', label: 'Müll & Abfall', hint: 'Monatsbilanz & Beutel-Buchung' }] : [])
     ];
     const tabRows = activeOrder.map((id, idx) => {
       const def = NAV_TAB_DEFS[id];
