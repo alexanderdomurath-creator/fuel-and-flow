@@ -519,11 +519,23 @@ function invDocRowsHtml() {
     const recBtn = rec
       ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); openRecipeDetail('${invEsc(rec.id)}','inventory')" title="Rezeptstammsatz öffnen: ${invEsc(rec.name)}" class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition">Rezept ↗</button>`
       : '';
+    const linkedPur = d.referenceId && Array.isArray(state.purchases)
+      ? state.purchases.find(p => p && (p.id === d.referenceId || (Array.isArray(p.materialDocIds) && p.materialDocIds.includes(d.docId))))
+      : null;
+    const dmsRef = d.dmsRef || (linkedPur && linkedPur.dmsRef) || null;
+    const dmsQueued = !dmsRef && ((typeof dmsIsQueuedForDoc === 'function' && dmsIsQueuedForDoc(d.docId)) || (linkedPur && typeof dmsIsQueuedForPurchase === 'function' && dmsIsQueuedForPurchase(linkedPur.id)));
+    const dmsBtn = dmsRef && typeof dmsOpenPreview === 'function'
+      ? `<button type="button" onclick="invDocOpenDms('${invEsc(d.docId)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300">📄 Originalbeleg öffnen</button>`
+      : (dmsQueued
+        ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-300">⏳ DMS-Upload ausstehend</button>`
+        : (d.movementType !== 'REVERSAL' && !d.opening && typeof dmsPickAndAttach === 'function'
+          ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(linkedPur ? linkedPur.id : '')}', docIds: ['${invEsc(d.docId)}'], dateStr: '${invEsc(d.postingDate || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">📎 Beleg anhängen</button>`
+          : ''));
     return `
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}</div>
+            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}${dmsRef ? '<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300">📄 Beleg</span>' : ''}</div>
             <div class="flex items-center gap-1.5 min-w-0">
               <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
               ${recBtn}
@@ -535,13 +547,26 @@ function invDocRowsHtml() {
         <div class="mt-2">
           ${lines}
           ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
-          ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="mt-2 text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : ''}
+          <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+            ${dmsBtn}
+            ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : '<span></span>'}
+          </div>
         </div>
       </details>`;
   }).join('');
   const more = list.length > shown.length
     ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full py-2 rounded-xl bg-card border border-border text-[11px] text-sky-300">Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)</button>` : '';
   return `<div class="space-y-1.5">${rows}${more}</div>`;
+}
+
+function invDocOpenDms(docId) {
+  const d = invDocFind(docId);
+  if (!d || typeof dmsOpenPreview !== 'function') return;
+  const linkedPur = d.referenceId && Array.isArray(state.purchases)
+    ? state.purchases.find(p => p && (p.id === d.referenceId || (Array.isArray(p.materialDocIds) && p.materialDocIds.includes(d.docId))))
+    : null;
+  const ref = d.dmsRef || (linkedPur && linkedPur.dmsRef) || null;
+  if (ref) dmsOpenPreview(ref, d.referenceLabel || d.docId);
 }
 
 function invDocReverseAsk(docId) {

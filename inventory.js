@@ -2239,6 +2239,7 @@ function invBuildDraft(data) {
     store: String(data.store || '').trim() || 'Unbekannt',
     date,
     totalAmount: invRound(invNum(data.totalAmount, 0), 2),
+    archiveToDms: typeof dmsConfig === 'function' ? dmsConfig().autoArchive : true,
     items
   };
 }
@@ -2359,6 +2360,10 @@ function invRenderReview() {
         <button type="button" onclick="invDraft = null; invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${invReceiptPreviewHtml(invLastReceiptImg)}
+      ${invLastReceiptImg && invLastReceiptImg.base64 ? `<label class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-zinc-900/80 border border-border text-xs text-zinc-200 cursor-pointer select-none">
+        <input type="checkbox" ${invDraft.archiveToDms !== false ? 'checked' : ''} onchange="if (invDraft) invDraft.archiveToDms = this.checked" class="accent-amber-500 w-4 h-4 shrink-0">
+        <span>Originalbeleg im DMS archivieren (Foto/PDF für ember &amp; Stash)</span>
+      </label>` : ''}
       <div class="grid grid-cols-3 gap-1.5">
         <label class="text-[10px] text-zinc-500">Markt
           <input type="text" value="${invEsc(invDraft.store)}" onchange="invDraft.store = this.value.trim() || 'Unbekannt'"
@@ -2687,11 +2692,21 @@ function invSaveDraft(force = false) {
     createdAt: new Date().toISOString()
   };
   state.purchases.push(purchaseRecord);
+  const receiptForDms = (d.archiveToDms !== false && invLastReceiptImg && invLastReceiptImg.base64) ? { ...invLastReceiptImg } : null;
   invDraft = null;
   invClearLastReceipt();
   saveState();
   closeModal();
   render();
+  if (receiptForDms && typeof dmsArchiveReceipt === 'function') {
+    dmsArchiveReceipt({
+      purchaseId: purId,
+      docIds: purchaseRecord.materialDocIds,
+      docKey: purId,
+      dateStr: d.date,
+      receipt: receiptForDms
+    }).catch(() => {});
+  }
   if (booked > 0 || directItems.length > 0) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
   if (typeof co2SyncPurchases === 'function' && typeof flSession === 'function' && flSession() && typeof co2PurchaseHasRelevantItems === 'function' && co2PurchaseHasRelevantItems(purchaseRecord)) {
     co2SyncPurchases([purchaseRecord], { silent: true }).then(r => {
@@ -3072,8 +3087,15 @@ function invArchiveRowsHtml() {
             ${cells.map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
-          <div class="mt-2 flex items-center justify-between gap-2">
-            <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+          <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+            <div class="flex items-center gap-2 flex-wrap">
+              <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+              ${p.dmsRef && typeof dmsOpenPreview === 'function'
+                ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300">📄 Originalbeleg öffnen</button>`
+                : (typeof dmsIsQueuedForPurchase === 'function' && dmsIsQueuedForPurchase(p.id)
+                  ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-300" title="Offline vorgemerkt – zum Hochladen tippen">⏳ DMS-Upload ausstehend</button>`
+                  : (typeof dmsPickAndAttach === 'function' ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(p.id)}', docIds: ${invEsc(JSON.stringify(p.materialDocIds || (p.docId ? [p.docId] : [])))}, dateStr: '${invEsc(p.date || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">📎 Beleg anhängen</button>` : ''))}
+            </div>
             <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${((typeof invDocFind === 'function' ? invDocFind(id) : null) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
           </div>
         </div>

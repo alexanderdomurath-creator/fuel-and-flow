@@ -674,6 +674,11 @@ async function flPostAll() {
       flSetProgress(`Sende Positionen (${freshForLines.length} Belege) …`);
       await flPostLinesBatch(freshForLines);
     }
+    const dmsPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId && p.dmsRef);
+    if (dmsPurs.length) {
+      flSetProgress(`Übertrage DMS-Belegreferenzen (${dmsPurs.length}) …`);
+      await flSyncDmsBatch(dmsPurs).catch(() => {});
+    }
     if (ok + dup) saveState();
     // CO2 / Carbon-Ledger für alle erfolgreich verbuchten Bons mitsynchronisieren (idempotent)
     if (typeof co2SyncPurchases === 'function') {
@@ -833,6 +838,25 @@ function flSection(ex) {
     <div class="min-w-0 text-[11px]"><div class="font-semibold text-white">Anlagen (FI-AA): ${assets.length} Asset${assets.length === 1 ? '' : 's'}</div><div class="text-[10px] text-zinc-400">Monatliche AfA: ${invEur(afaSum)}</div></div>
     <button type="button" onclick="flSyncAssets()" ${flState.busy ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold shrink-0 disabled:opacity-40">Nach Stash syncen</button>
   </div>` : '';
+  const dmsCfg = typeof dmsConfig === 'function' ? dmsConfig() : { provider: 'supabase', endpoint: '', autoArchive: true };
+  const dmsQueueLen = typeof dmsPendingQueue === 'function' ? dmsPendingQueue().length : 0;
+  const dmsHtml = `<div class="${box}">
+    <div class="flex items-center justify-between gap-2">
+      <div class="text-xs font-semibold text-white">DMS-Belegarchiv (Originalbelege)</div>
+      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-300">⏳ ${dmsQueueLen} nachladen</button>` : '<span class="text-[10px] text-emerald-400">✓ Synchron</span>'}
+    </div>
+    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
+      <select onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-1.5">
+        <option value="supabase" ${dmsCfg.provider === 'supabase' ? 'selected' : ''}>Supabase Storage (dms-receipts)</option>
+        <option value="custom" ${dmsCfg.provider === 'custom' ? 'selected' : ''}>Externer DMS-Endpunkt</option>
+      </select>
+      <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-zinc-300 cursor-pointer">
+        <input type="checkbox" ${dmsCfg.autoArchive !== false ? 'checked' : ''} onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({autoArchive: this.checked})" class="accent-amber-500">
+        <span>Auto-Archiv</span>
+      </label>
+    </div>
+    ${dmsCfg.provider === 'custom' ? `<input type="url" placeholder="https://dms.example.com/upload" value="${invEsc(dmsCfg.endpoint)}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({endpoint: this.value.trim()})" class="${inp}">` : ''}
+  </div>`;
   return `<div class="${box}">
     <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
     ${mapHtml}
@@ -844,5 +868,40 @@ function flSection(ex) {
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
     ${assetsHtml}
     ${msg}</div>
+    ${dmsHtml}
     ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;
+}
+
+function flBuildDmsPatch(purchase) {
+  if (!purchase || !purchase.dmsRef) return null;
+  const ref = typeof dmsNormalizeRef === 'function' ? dmsNormalizeRef(purchase.dmsRef) : purchase.dmsRef;
+  if (!ref) return null;
+  return { dms_ref: ref };
+}
+
+async function flSyncDmsRef(purchase) {
+  if (!purchase || !purchase.finDocId || purchase.finDocId === 'vorhanden') return false;
+  const patch = flBuildDmsPatch(purchase);
+  if (!patch) return false;
+  try {
+    await flRest(`fin_documents?id=eq.${encodeURIComponent(purchase.finDocId)}`, {
+      method: 'PATCH',
+      body: patch,
+      prefer: 'return=minimal'
+    });
+    return true;
+  } catch (e) {
+    if (/dms_ref/i.test(e && e.message || '')) return false; // Migration noch nicht eingespielt
+    throw e;
+  }
+}
+
+async function flSyncDmsBatch(purchases) {
+  if (!Array.isArray(purchases) || !purchases.length) return 0;
+  let ok = 0;
+  await flPool(purchases, 4, async p => {
+    const sent = await flSyncDmsRef(p).catch(() => false);
+    if (sent) ok++;
+  });
+  return ok;
 }
