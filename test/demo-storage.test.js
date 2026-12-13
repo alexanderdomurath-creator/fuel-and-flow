@@ -90,6 +90,10 @@ test('DemoStorage aktiviert sich bei ?demo=1, setzt sessionStorage.is_demo und i
   assert.ok(Array.isArray(matState.materials) && matState.materials.length >= 5);
   assert.ok(Array.isArray(matState.workouts) && matState.workouts.length >= 2);
   assert.equal(matState.workouts[1].date, '2026-12-12');
+  assert.equal(matState.purchases[0].totalAmount, 14.71);
+  assert.equal(matState.purchases[0].splitTotals.stockFood, 14.71);
+  assert.equal(matState.inventory.inv_skyr.currentGrams, 900);
+  assert.equal(matState.inventory.inv_skyr.totalValue, 3.15);
 
   // Produktive Daten im localStorage dürfen nicht verändert worden sein
   assert.equal(ls.getItem('fuel_and_flow_v4'), '{"prod":true,"calorieGoal":1900}');

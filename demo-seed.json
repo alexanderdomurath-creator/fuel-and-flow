@@ -177,12 +177,13 @@
     ],
     "inventory": {
       "inv_haferflocken": {
-        "id": "inv_haferflocken",
+        "foodId": "inv_haferflocken",
         "materialId": "11111111-1111-4111-8111-111111111101",
         "name": "Haferflocken (zart)",
         "unit": "g",
-        "grams": 650,
-        "avgPrice100": 0.29,
+        "currentGrams": 650,
+        "totalValue": 1.89,
+        "avgPricePer100g": 0.29,
         "kcal100": 372,
         "p100": 13.5,
         "c100": 58.7,
@@ -191,12 +192,13 @@
         "lastBought": { "__daysAgo": 4 }
       },
       "inv_skyr": {
-        "id": "inv_skyr",
+        "foodId": "inv_skyr",
         "materialId": "11111111-1111-4111-8111-111111111102",
         "name": "Skyr Natur",
         "unit": "g",
-        "grams": 900,
-        "avgPrice100": 0.35,
+        "currentGrams": 900,
+        "totalValue": 3.15,
+        "avgPricePer100g": 0.35,
         "kcal100": 62,
         "p100": 11.0,
         "c100": 4.0,
@@ -205,12 +207,13 @@
         "lastBought": { "__daysAgo": 2 }
       },
       "inv_rinderhack": {
-        "id": "inv_rinderhack",
+        "foodId": "inv_rinderhack",
         "materialId": "11111111-1111-4111-8111-111111111103",
         "name": "Rinderhackfleisch (Bio)",
         "unit": "g",
-        "grams": 400,
-        "avgPrice100": 1.49,
+        "currentGrams": 400,
+        "totalValue": 5.96,
+        "avgPricePer100g": 1.49,
         "kcal100": 212,
         "p100": 19.5,
         "c100": 0.0,
@@ -219,12 +222,13 @@
         "lastBought": { "__daysAgo": 2 }
       },
       "inv_basmatireis": {
-        "id": "inv_basmatireis",
+        "foodId": "inv_basmatireis",
         "materialId": "11111111-1111-4111-8111-111111111104",
         "name": "Basmatireis (roh)",
         "unit": "g",
-        "grams": 850,
-        "avgPrice100": 0.32,
+        "currentGrams": 850,
+        "totalValue": 2.72,
+        "avgPricePer100g": 0.32,
         "kcal100": 350,
         "p100": 7.5,
         "c100": 77.0,
@@ -233,12 +237,13 @@
         "lastBought": { "__daysAgo": 4 }
       },
       "inv_brokkoli": {
-        "id": "inv_brokkoli",
+        "foodId": "inv_brokkoli",
         "materialId": "11111111-1111-4111-8111-111111111105",
         "name": "Brokkoli (frisch)",
         "unit": "g",
-        "grams": 350,
-        "avgPrice100": 0.45,
+        "currentGrams": 350,
+        "totalValue": 1.58,
+        "avgPricePer100g": 0.45,
         "kcal100": 34,
         "p100": 2.8,
         "c100": 6.6,
@@ -247,12 +252,13 @@
         "lastBought": { "__daysAgo": 2 }
       },
       "inv_olivenoel": {
-        "id": "inv_olivenoel",
+        "foodId": "inv_olivenoel",
         "materialId": "11111111-1111-4111-8111-111111111106",
         "name": "Olivenöl Extra Vergine",
         "unit": "ml",
-        "grams": 450,
-        "avgPrice100": 1.35,
+        "currentGrams": 450,
+        "totalValue": 6.08,
+        "avgPricePer100g": 1.35,
         "kcal100": 884,
         "p100": 0.0,
         "c100": 0.0,
@@ -261,12 +267,13 @@
         "lastBought": { "__daysAgo": 4 }
       },
       "inv_haferdrink": {
-        "id": "inv_haferdrink",
+        "foodId": "inv_haferdrink",
         "materialId": "11111111-1111-4111-8111-111111111107",
         "name": "Haferdrink Barista",
         "unit": "ml",
-        "grams": 1000,
-        "avgPrice100": 0.24,
+        "currentGrams": 1000,
+        "totalValue": 2.40,
+        "avgPricePer100g": 0.24,
         "kcal100": 59,
         "p100": 1.0,
         "c100": 6.6,
@@ -302,27 +309,29 @@
         "id": "pur_demo_rewe_1",
         "date": { "__daysAgo": 2 },
         "store": "REWE Bio-Markt",
-        "total": 14.71,
+        "totalAmount": 14.71,
+        "foodAmount": 14.71,
         "co2Kg": 13.86,
         "co2SyncedAt": { "__daysAgoIso": 2, "time": "17:15:00" },
-        "splitTotals": { "foodAmount": 14.71, "depositAmount": 0, "otherAmount": 0, "guestAmount": 0 },
+        "splitTotals": { "stockFood": 14.71, "directFood": 0, "nonFood": 0, "totalAmount": 14.71, "guestAmount": 0 },
         "items": [
-          { "name": "Rinderhackfleisch (Bio)", "grams": 400, "unit": "g", "price": 5.96, "accountTag": "FOOD_STOCK", "co2Activity": "food_beef" },
-          { "name": "Skyr Natur", "grams": 1200, "unit": "g", "price": 4.20, "accountTag": "FOOD_STOCK", "co2Activity": "food_dairy" },
-          { "name": "Brokkoli (frisch)", "grams": 500, "unit": "g", "price": 2.25, "accountTag": "FOOD_STOCK", "co2Activity": "food_veg" },
-          { "name": "Haferdrink Barista", "grams": 1000, "unit": "ml", "price": 2.30, "accountTag": "FOOD_STOCK", "co2Activity": "food_drinks" }
+          { "name": "Rinderhackfleisch (Bio)", "grams": 400, "unit": "g", "totalPrice": 5.96, "accountTag": "FOOD_STOCK", "co2Activity": "food_beef" },
+          { "name": "Skyr Natur", "grams": 1200, "unit": "g", "totalPrice": 4.20, "accountTag": "FOOD_STOCK", "co2Activity": "food_dairy" },
+          { "name": "Brokkoli (frisch)", "grams": 500, "unit": "g", "totalPrice": 2.25, "accountTag": "FOOD_STOCK", "co2Activity": "food_veg" },
+          { "name": "Haferdrink Barista", "grams": 1000, "unit": "ml", "totalPrice": 2.30, "accountTag": "FOOD_STOCK", "co2Activity": "food_drinks" }
         ]
       },
       {
         "id": "pur_demo_tank_1",
         "date": { "__daysAgo": 1 },
         "store": "Aral Tankstelle",
-        "total": 42.50,
+        "totalAmount": 42.50,
+        "foodAmount": 0,
         "co2Kg": 59.25,
         "co2SyncedAt": { "__daysAgoIso": 1, "time": "08:40:00" },
-        "splitTotals": { "foodAmount": 0, "depositAmount": 0, "otherAmount": 42.50, "guestAmount": 0 },
+        "splitTotals": { "stockFood": 0, "directFood": 0, "nonFood": 42.50, "totalAmount": 42.50, "guestAmount": 0 },
         "items": [
-          { "name": "Super E10", "grams": 25, "unit": "L", "qty": 25, "price": 42.50, "accountTag": "OTHER", "co2Activity": "car_petrol" }
+          { "name": "Super E10", "grams": 25, "unit": "L", "qty": 25, "totalPrice": 42.50, "accountTag": "OTHER", "co2Activity": "car_petrol" }
         ]
       }
     ],
@@ -455,7 +464,11 @@
             "f": 5.5,
             "grams": 370,
             "recipeId": "rec_demo_skyr_bowl",
-            "time": "08:30"
+            "time": "08:30",
+            "inv": [
+              { "k": "inv_skyr", "g": 300, "v": 1.05 },
+              { "k": "inv_haferflocken", "g": 70, "v": 0.20 }
+            ]
           }
         ],
         "badHabits": { "cigarettes": "clean", "vape": "clean", "alcohol": "clean" },
@@ -474,7 +487,11 @@
             "f": 5.5,
             "grams": 370,
             "recipeId": "rec_demo_skyr_bowl",
-            "time": "08:15"
+            "time": "08:15",
+            "inv": [
+              { "k": "inv_skyr", "g": 300, "v": 1.05 },
+              { "k": "inv_haferflocken", "g": 70, "v": 0.20 }
+            ]
           },
           {
             "id": "entry_demo_2",
