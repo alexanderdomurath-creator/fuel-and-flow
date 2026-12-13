@@ -1755,6 +1755,8 @@ function normalizeInventoryState(obj) {
     baseName: m.baseName ? String(m.baseName).trim() : null
   })) : [];
   obj.bomItems = Array.isArray(obj.bomItems) ? obj.bomItems.filter(b => b && b.id) : [];
+  obj.materialEans = Array.isArray(obj.materialEans) ? obj.materialEans.filter(e => e && e.ean && e.materialId) : [];
+  if (typeof matEnsureState === 'function') matEnsureState(obj);
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)
   obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
@@ -2251,6 +2253,13 @@ function mergeCloudStates(localSt, remoteSt) {
     if (!prev || parseSyncTs(m.updatedAt) >= parseSyncTs(prev.updatedAt)) matMap.set(m.id, m);
   });
   merged.materials = [...matMap.values()].filter(m => !isDeleted(m.id));
+  const eanMap = new Map();
+  [...(secondary.materialEans || []), ...(primary.materialEans || [])].forEach(e => {
+    if (!e || !e.ean || !e.materialId) return;
+    const prev = eanMap.get(e.ean);
+    if (!prev || parseSyncTs(e.updatedAt) >= parseSyncTs(prev.updatedAt)) eanMap.set(e.ean, e);
+  });
+  merged.materialEans = [...eanMap.values()].filter(e => !isDeleted(e.id) && !isDeleted(e.materialId));
   merged.bomItems = mergeByKey(primary.bomItems, secondary.bomItems, b => b.id).filter(b => !isDeleted(b.id));
   merged.schemaVersion = Math.max(Number(primary.schemaVersion) || 1, Number(secondary.schemaVersion) || 1);
   if (typeof matNormalizeMaterials === 'function') { try { matNormalizeMaterials(merged); } catch (e) { console.warn('Materialstamm: Bereinigung nach Merge fehlgeschlagen', e); } }
@@ -18683,6 +18692,8 @@ async function openBarcodeModal(mode = 'auto') {
     barcodeScanContext = 'stock';
   } else if (mode === 'stock_out') {
     barcodeScanContext = 'stock_out';
+  } else if (mode === 'material') {
+    barcodeScanContext = 'material';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
     barcodeScanContext = 'recipe';
   } else {
@@ -18881,10 +18892,12 @@ function buildScannedFoodFromHit(hit, ean) {
   });
 }
 
-// Eigener Stamm (Materialstamm): vom Nutzer gepflegte Artikel mit dieser EAN, funktioniert auch offline
+// Eigener Stamm (Materialstamm): vom Nutzer gepflegte Artikel mit dieser EAN (1:n), funktioniert auch offline
 function barcodeLocalLookup(variants, ean) {
   try {
-    const m = (state.materials || []).find(x => x && x.materialType === 'RAW' && x.barcode && variants.includes(String(x.barcode)));
+    const m = typeof matByBarcode === 'function'
+      ? matByBarcode(ean)
+      : (state.materials || []).find(x => x && x.materialType === 'RAW' && x.barcode && variants.includes(String(x.barcode)));
     if (!m) return null;
     const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
     const nonFood = !!(m.nonFood || (inv && inv.nonFood));
@@ -19057,6 +19070,31 @@ async function lookupBarcodeProduct(rawEan) {
   const ean = eanClean(rawEan);
   if (!ean) { say('Bitte eine gültige EAN eingeben.'); return; }
   const variants = eanVariants(ean);
+
+  // Materialstamm-Neuanlage (BL-16): zuerst gegen material_eans (1:n) prüfen, sonst OFF v2 abfragen
+  if (barcodeScanContext === 'material') {
+    if (!eanIsValid(ean)) {
+      say('Ungültige EAN-8/EAN-13 (Prüfziffer stimmt nicht) – bitte erneut versuchen.');
+      return;
+    }
+    const existingMat = typeof matByBarcode === 'function' ? matByBarcode(ean) : null;
+    if (existingMat) {
+      if (typeof matOpenNewFromEanFromScan === 'function') {
+        matOpenNewFromEanFromScan({ hits: [], networkOk: true }, ean);
+      } else {
+        closeBarcodeModal();
+        if (typeof matEanOpen === 'function') matEanOpen(existingMat.id);
+      }
+      return;
+    }
+    say('Suche Produktdaten in Open Food Facts…');
+    let found = { hits: [], networkOk: false };
+    try { found = await lookupBarcodeOnline(variants); } catch (_) {}
+    if (typeof matOpenNewFromEanFromScan === 'function') {
+      matOpenNewFromEanFromScan(found, ean);
+      return;
+    }
+  }
 
   // 1. Eigener Stamm (vollständige Einträge gelten sofort, auch ohne Netz)
   const local = barcodeLocalLookup(variants, ean);
@@ -19861,6 +19899,15 @@ function renderMoreTab() {
       'Stash-Sync &amp; Export',
       'Kassenbons an Stash übergeben &amp; CSV/JSON exportieren',
       badge
+    ));
+  }
+
+  if (isModuleEnabled('co2') && typeof co2OpenDashboardModal === 'function') {
+    items.push(card(
+      'co2OpenDashboardModal()',
+      '<span class="text-lg" aria-hidden="true">📊</span>',
+      'CO₂e-Dashboard &amp; Reporting',
+      'Monatsvergleich · Mobilität, Ernährung, Konsum &amp; Innenaufträge'
     ));
   }
 

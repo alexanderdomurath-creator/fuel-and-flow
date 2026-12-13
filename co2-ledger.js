@@ -126,7 +126,7 @@ const co2State = {
   busy: false,
   msg: '',
   msgErr: false,
-  journalView: 'local',     // 'local' | 'remote'
+  journalView: 'local',     // 'dashboard' | 'local' | 'remote'
   journalFilter: 'all',     // 'all' | 'synced' | 'pending' | 'fuel' | 'food' | 'household'
   journalMonth: '',
   journalQ: '',
@@ -137,7 +137,12 @@ const co2State = {
   pullingStash: false,
   remoteRows: null,
   remoteLoading: false,
-  remoteErr: ''
+  remoteErr: '',
+  dashboardMonth: '',
+  dashboardRows: null,
+  dashboardRange: '',
+  dashboardLoading: false,
+  dashboardErr: ''
 };
 
 function co2Cfg() {
@@ -1264,10 +1269,25 @@ function co2OpenJournalModal() {
   co2RenderJournal();
 }
 
+function co2OpenDashboardModal(monthYm) {
+  if (monthYm && /^\d{4}-\d{2}$/.test(monthYm)) co2State.dashboardMonth = monthYm;
+  else if (!co2State.dashboardMonth) co2State.dashboardMonth = co2DefaultMonth();
+  co2State.journalView = 'dashboard';
+  if (typeof flSession === 'function' && flSession()) {
+    if (!co2State.factors && !co2State.loading && !co2State.loadFailed) {
+      co2LoadMeta(true).then(() => co2RenderJournal());
+    }
+    co2LoadDashboardData(co2State.dashboardMonth, false);
+  }
+  co2RenderJournal();
+}
+
 function co2RenderJournal(keepSearchFocus = false) {
   const prevInput = keepSearchFocus ? document.getElementById('co2JournalSearch') : null;
   const selPos = prevInput ? prevInput.selectionStart : null;
-  const isRemote = co2State.journalView === 'remote';
+  const view = co2State.journalView || 'local';
+  const isDashboard = view === 'dashboard';
+  const isRemote = view === 'remote';
   const tabCls = active => active
     ? 'flex-1 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-xs font-semibold'
     : 'flex-1 py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-xs';
@@ -1275,21 +1295,24 @@ function co2RenderJournal(keepSearchFocus = false) {
   const headerHtml = `
     <div class="flex items-start justify-between gap-2">
       <div>
-        <h3 class="text-base font-semibold text-white">🌱 CO₂-Ledger Belegjournal</h3>
-        <p class="text-[11px] text-zinc-400">Alle CO₂e-relevanten Bons, Haushaltsbuchungen &amp; Stash-Einträge</p>
+        <h3 class="text-base font-semibold text-white">🌱 CO₂-Ledger &amp; Dashboard</h3>
+        <p class="text-[11px] text-zinc-400">Monatsauswertung, Belegjournal &amp; Stash-Einträge</p>
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <button type="button" onclick="sfRenderExport()" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white">← Export</button>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
     </div>
-    <div class="flex gap-2">
-      <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isRemote)}">Lokal (Bons &amp; Haushalt)</button>
-      <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger (live)</button>
+    <div class="flex gap-1.5">
+      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)}">📊 Dashboard</button>
+      <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isDashboard && !isRemote)}">Lokal</button>
+      <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger</button>
     </div>`;
 
   let bodyHtml = '';
-  if (isRemote) {
+  if (isDashboard) {
+    bodyHtml = co2RenderDashboardBody();
+  } else if (isRemote) {
     const q = String(co2State.journalQ || '').trim().toLowerCase();
     const months = [...new Set((co2State.remoteRows || []).map(r => String(r.booking_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
     const isWasteRow = r => r && (r.category === 'waste_scope_3_5' || /^waste_/.test(String(r.activity_type || '')));
@@ -1807,4 +1830,570 @@ async function co2ApplyCorrectionRun() {
   co2CloseCorrectionModal();
   render();
   if (typeof showToast === 'function') showToast(`✓ CO₂e-Korrekturlauf: ${selected.length} Datensätze aktualisiert`);
+}
+
+// =====================================================================
+// BL-05: Monatliches CO₂e-Dashboard & Reporting
+// =====================================================================
+const CO2_DASH_CATEGORIES = [
+  { id: 'MOBILITY',    label: 'Mobilität', icon: '🚗', barCls: 'bg-sky-400',     textCls: 'text-sky-300',     dotCls: 'bg-sky-400' },
+  { id: 'FOOD',        label: 'Ernährung', icon: '🥗', barCls: 'bg-emerald-400', textCls: 'text-emerald-300', dotCls: 'bg-emerald-400' },
+  { id: 'CONSUMPTION', label: 'Konsum',    icon: '🏠', barCls: 'bg-amber-400',   textCls: 'text-amber-300',   dotCls: 'bg-amber-400' }
+];
+
+const CO2_DASH_MONTH_NAMES = [
+  'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
+];
+
+function co2DefaultMonth() {
+  if (typeof getTodayStr === 'function') {
+    const t = String(getTodayStr() || '');
+    if (/^\d{4}-\d{2}/.test(t)) return t.slice(0, 7);
+  }
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+function co2ShiftMonth(ym, delta) {
+  const m = String(ym || co2DefaultMonth()).match(/^(\d{4})-(\d{2})$/);
+  if (!m) return co2DefaultMonth();
+  const dt = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1 + Number(delta || 0), 1));
+  return `${dt.getUTCFullYear()}-${String(dt.getUTCMonth() + 1).padStart(2, '0')}`;
+}
+
+function co2FormatMonthDe(ym) {
+  const m = String(ym || '').match(/^(\d{4})-(\d{2})$/);
+  if (!m) return String(ym || '');
+  const idx = Number(m[2]) - 1;
+  return `${CO2_DASH_MONTH_NAMES[idx] || m[2]} ${m[1]}`;
+}
+
+function co2FmtKgOrTon(v) {
+  const n = Number(v) || 0;
+  if (Math.abs(n) >= 1000) {
+    return (n / 1000).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' t CO₂e';
+  }
+  return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg CO₂e';
+}
+
+function co2DashboardCategory(row) {
+  if (!row || typeof row !== 'object') return 'CONSUMPTION';
+  const act = String(row.activity_type || '').toLowerCase().trim();
+  if (act) {
+    if (CO2_ACTIVITIES[act]) return CO2_ACTIVITIES[act].sector === 'MOBILITY' ? 'MOBILITY' : 'FOOD';
+    if (/^(car_|public_transit|train_|flight|cycling|running|walking|bus|tram|rail|bike|mobility_)/.test(act)) return 'MOBILITY';
+    if (/^food_/.test(act)) return 'FOOD';
+    if (/^(household_|waste_|electricity|energy_|nonfood_|consumption_)/.test(act)) return 'CONSUMPTION';
+  }
+  const sec = String(row.sector || '').toUpperCase().trim();
+  if (sec === 'MOBILITY' || sec === 'TRANSPORT' || sec === 'TRAVEL') return 'MOBILITY';
+  if (sec === 'FOOD' || sec === 'NUTRITION') return 'FOOD';
+  if (sec === 'HOUSEHOLD' || sec === 'CONSUMPTION' || sec === 'WASTE' || sec === 'ENERGY' || sec === 'OTHER') return 'CONSUMPTION';
+  const cat = String(row.category || '').toLowerCase().trim();
+  if (cat === 'waste_scope_3_5') return 'CONSUMPTION';
+  return 'CONSUMPTION';
+}
+
+function co2FindCostObjById(id, costObjects) {
+  if (!id || !Array.isArray(costObjects)) return null;
+  const sid = String(id);
+  return costObjects.find(o => o && (String(o.id) === sid || String(o.code || '') === sid)) || null;
+}
+
+function co2ResolveCostCenterLabel(costObjectId, meta, costObjects, category) {
+  const obj = co2FindCostObjById(costObjectId, costObjects);
+  if (obj) return co2CostObjectLabel(obj);
+  if (meta && typeof meta === 'object') {
+    const code = meta.cost_object_code || meta.costCenterCode || '';
+    const name = meta.cost_object_name || meta.costCenterName || '';
+    if (code && name && code !== name) return `${code} · ${name}`;
+    if (code || name) return code || name;
+  }
+  if (costObjectId) {
+    const s = String(costObjectId);
+    if (/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(s)) return `KST (${s.slice(0, 8)}…)`;
+    return s;
+  }
+  return category === 'MOBILITY' ? 'Mobilität (Standard)' : '1100-ALLTAG · Alltag';
+}
+
+function co2ResolveInternalOrder(row, costObjects) {
+  const meta = (row && row.metadata && typeof row.metadata === 'object') ? row.metadata : {};
+  let ioId = (row && row.internal_order_id) ? String(row.internal_order_id) : '';
+  let ioObj = ioId ? co2FindCostObjById(ioId, costObjects) : null;
+
+  // Falls kein explizites internal_order_id gesetzt ist, prüfen ob cost_object_id selbst ein Innenauftrag (IA_*) ist
+  if (!ioId && row && row.cost_object_id) {
+    const coObj = co2FindCostObjById(row.cost_object_id, costObjects);
+    if ((coObj && co2IsInternalOrder(coObj)) || /^IA_/i.test(String(row.cost_object_id))) {
+      ioId = String(row.cost_object_id);
+      ioObj = coObj;
+    }
+  }
+  if (!ioId) return null;
+
+  let label = ioObj ? co2CostObjectLabel(ioObj) : '';
+  if (!label) {
+    const mCode = meta.internal_order_code || '';
+    const mName = meta.internal_order_name || '';
+    if (mCode && mName && mCode !== mName) label = `${mCode} · ${mName}`;
+    else label = mCode || mName || '';
+  }
+  if (!label) {
+    label = /^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(ioId) ? `Innenauftrag (${ioId.slice(0, 8)}…)` : ioId;
+  }
+  return { id: ioId, label };
+}
+
+function co2DashMobilityModeLabel(mode, actType) {
+  if (typeof TM_MODE_LABEL === 'object' && TM_MODE_LABEL[mode]) return TM_MODE_LABEL[mode];
+  const map = {
+    car_trip: 'Pkw', car_petrol: 'Benzin (PKW)', car_diesel: 'Diesel (PKW)',
+    public_transit: 'ÖPNV', train_long: 'Bahn Fernverkehr', flight: 'Flug',
+    cycling: 'Rad', running: 'Laufen', walking: 'Gehen'
+  };
+  return map[actType] || map[mode] || actType || mode || 'Mobilität';
+}
+
+function co2DashCollectNormalizedItems(monthYm, { remoteRows, costObjects, localState }) {
+  const items = [];
+  const hasRemote = Array.isArray(remoteRows);
+  const remoteRefIds = new Set();
+  const remoteMobilityDates = new Set();
+  const remotePurchaseIds = new Set();
+  let remoteCount = 0;
+  let localCount = 0;
+  let dedupedCyclingCount = 0;
+  let dedupedCyclingKm = 0;
+
+  if (hasRemote) {
+    remoteRows.forEach(r => {
+      if (!r || String(r.booking_date || '').slice(0, 7) !== monthYm) return;
+      remoteCount++;
+      if (r.source_ref_id) remoteRefIds.add(String(r.source_ref_id));
+      const src = String(r.source_system || '');
+      const ref = String(r.source_ref_id || '');
+      if (src === 'google_timeline' || src === 'health_connect' || ref.startsWith('amber:tl:')) {
+        remoteMobilityDates.add(String(r.booking_date).slice(0, 10));
+      }
+      if (src === 'amber_inventory' && ref.startsWith('amber:') && !ref.startsWith('amber:tl:') && !ref.startsWith('amber:hh:') && !ref.startsWith('amber:waste:')) {
+        const parts = ref.split(':');
+        if (parts[1]) remotePurchaseIds.add(parts[1]);
+      }
+
+      const sign = r.is_offset_or_feedin ? -1 : 1;
+      // Zero-Emission-Schutz: applied_factor_kg === 0 darf niemals durch Fallback überschrieben werden
+      const rawKg = (r.applied_factor_kg === 0 || Number(r.applied_factor_kg) === 0 && r.applied_factor_kg != null && r.applied_factor_kg !== '')
+        ? 0
+        : (Number(r.co2e_kg) || 0);
+      const kg = sign * rawKg;
+      const cat = co2DashboardCategory(r);
+      const meta = (r.metadata && typeof r.metadata === 'object') ? r.metadata : {};
+      dedupedCyclingCount += Number(meta.deduped_cycling_count) || 0;
+      dedupedCyclingKm += Number(meta.deduped_cycling_km) || 0;
+
+      const io = co2ResolveInternalOrder(r, costObjects);
+      const kstId = r.cost_object_id ? String(r.cost_object_id) : (cat === 'MOBILITY' ? '__mob_std__' : '__food_std__');
+      const kstLabel = co2ResolveCostCenterLabel(r.cost_object_id, meta, costObjects, cat);
+
+      items.push({
+        source: 'remote',
+        date: String(r.booking_date || '').slice(0, 10),
+        category: cat,
+        activityType: String(r.activity_type || ''),
+        activityLabel: CO2_ACTIVITIES[r.activity_type]?.short || co2DashMobilityModeLabel(meta.uba_mode, r.activity_type),
+        kg,
+        costCenterId: kstId,
+        costCenterLabel: kstLabel,
+        internalOrderId: io ? io.id : '__none__',
+        internalOrderLabel: io ? io.label : 'Ohne Innenauftrag / Alltag'
+      });
+    });
+  }
+
+  const st = localState || {};
+  const cfg = (st.settings && st.settings.co2Ledger) || {};
+
+  // 1) Lokale Kassenbons (nur wenn offline/ohne remoteRows ODER noch nicht nach Stash synchronisiert)
+  (st.purchases || []).forEach(p => {
+    if (!p || String(p.date || '').slice(0, 7) !== monthYm) return;
+    if (hasRemote && (p.co2SyncedAt || remotePurchaseIds.has(String(p.id)))) return;
+    if (!co2PurchaseHasRelevantItems(p)) return;
+    const prev = co2JournalPreviewPurchase(p);
+    prev.lines.forEach(l => {
+      const ref = `amber:${p.id}:${l.actId}`;
+      if (hasRemote && remoteRefIds.has(ref)) return;
+      const act = CO2_ACTIVITIES[l.actId];
+      const isFuel = !!(act && act.isFuel);
+      const cat = isFuel ? 'MOBILITY' : 'FOOD';
+      const costObj = co2EffectiveCostObject(p, l.actId, isFuel);
+      const kstId = costObj ? String(costObj.id) : (p.co2CostObjectId || (isFuel ? '__mob_std__' : '__food_std__'));
+      const kstLabel = costObj
+        ? co2CostObjectLabel(costObj)
+        : co2ResolveCostCenterLabel(p.co2CostObjectId, null, costObjects, cat);
+      const io = co2ResolveInternalOrder({ cost_object_id: costObj ? costObj.id : p.co2CostObjectId }, costObjects);
+      localCount++;
+      items.push({
+        source: 'local',
+        date: String(p.date).slice(0, 10),
+        category: cat,
+        activityType: l.actId,
+        activityLabel: act ? act.short : l.actId,
+        kg: Number(l.co2e) || 0,
+        costCenterId: kstId,
+        costCenterLabel: kstLabel,
+        internalOrderId: io ? io.id : '__none__',
+        internalOrderLabel: io ? io.label : 'Ohne Innenauftrag / Alltag'
+      });
+    });
+  });
+
+  // 2) Lokale Mobilität (state.mobilityCo2) – streng gegen remote google_timeline/health_connect dedupliziert
+  const mobMap = (st.mobilityCo2 && typeof st.mobilityCo2 === 'object') ? st.mobilityCo2 : {};
+  Object.keys(mobMap).forEach(date => {
+    if (String(date).slice(0, 7) !== monthYm) return;
+    if (hasRemote && remoteMobilityDates.has(date)) return;
+    const day = mobMap[date];
+    if (!day || typeof day !== 'object') return;
+    if (hasRemote && day.syncedAt) return;
+
+    const meta = (day.meta && typeof day.meta === 'object') ? day.meta : {};
+    dedupedCyclingCount += Number(meta.dedupedCyclingCount) || 0;
+    dedupedCyclingKm += Number(meta.dedupedCyclingKm) || 0;
+
+    const mobCostObj = co2DefaultCostObject(true);
+    const kstId = mobCostObj ? String(mobCostObj.id) : '__mob_std__';
+    const kstLabel = mobCostObj ? co2CostObjectLabel(mobCostObj) : 'Mobilität (Standard)';
+    const rawIoId = day.internalOrderId || meta.internalOrderId || cfg.timelineInternalOrderId || '';
+    const io = rawIoId ? co2ResolveInternalOrder({ internal_order_id: rawIoId }, costObjects) : null;
+
+    const modes = (day.modes && typeof day.modes === 'object') ? day.modes : {};
+    Object.keys(modes).forEach(mode => {
+      const ref = `amber:tl:${date}:${mode}`;
+      if (hasRemote && remoteRefIds.has(ref)) return;
+      const m = modes[mode];
+      if (!m || !(Number(m.km) > 0)) return;
+      const actType = (typeof TM_ACTIVITY === 'object' && TM_ACTIVITY[mode]) || mode;
+      // Zero-Emission-Schutz: appliedFactorKg === 0 (oder factorSource === 'emission_factors' mit g === 0) bleibt exakt 0
+      let kg = 0;
+      if (m.appliedFactorKg === 0 || (Number(m.appliedFactorKg) === 0 && m.appliedFactorKg != null && m.appliedFactorKg !== '')) {
+        kg = 0;
+      } else if (m.g != null) {
+        kg = (Number(m.g) || 0) / 1000;
+      } else if (typeof tmResolveFactor === 'function') {
+        const rf = tmResolveFactor(mode, date);
+        kg = Number(m.km) * (Number(rf.kgPerKm) || 0);
+      }
+      localCount++;
+      items.push({
+        source: 'local',
+        date,
+        category: 'MOBILITY',
+        activityType: actType,
+        activityLabel: co2DashMobilityModeLabel(mode, actType),
+        kg,
+        costCenterId: kstId,
+        costCenterLabel: kstLabel,
+        internalOrderId: io ? io.id : '__none__',
+        internalOrderLabel: io ? io.label : 'Ohne Innenauftrag / Alltag'
+      });
+    });
+  });
+
+  // 3) Lokale Haushalts-Aktionen -> Konsum
+  (st.householdLogs || []).forEach(l => {
+    if (!l || l.isReversed || String(l.date || '').slice(0, 7) !== monthYm) return;
+    if (!(Number(l.co2Kg) > 0)) return;
+    if (hasRemote && (l.co2SyncedAt || remoteRefIds.has(`amber:hh:${l.id}`))) return;
+    const kstId = l.costCenter ? String(l.costCenter) : '__hh_std__';
+    const kstLabel = co2ResolveCostCenterLabel(l.costCenter || '1100-ALLTAG', null, costObjects, 'CONSUMPTION');
+    localCount++;
+    items.push({
+      source: 'local',
+      date: String(l.date).slice(0, 10),
+      category: 'CONSUMPTION',
+      activityType: `household_${l.actionId || 'action'}`,
+      activityLabel: l.label || 'Haushalt',
+      kg: Number(l.co2Kg) || 0,
+      costCenterId: kstId,
+      costCenterLabel: kstLabel,
+      internalOrderId: '__none__',
+      internalOrderLabel: 'Ohne Innenauftrag / Alltag'
+    });
+  });
+
+  // 4) Lokale Abfall-/Entsorgungsbuchungen -> Konsum
+  (st.wasteLogs || []).forEach(l => {
+    if (!l || l.isReversed || String(l.date || '').slice(0, 7) !== monthYm) return;
+    if (!(Number(l.co2Kg) > 0)) return;
+    if (hasRemote && (l.co2SyncedAt || remoteRefIds.has(`amber:waste:${l.id}`))) return;
+    const kstId = l.costCenter ? String(l.costCenter) : '1000';
+    const kstLabel = co2ResolveCostCenterLabel(l.costCenter || '1000', null, costObjects, 'CONSUMPTION');
+    localCount++;
+    items.push({
+      source: 'local',
+      date: String(l.date).slice(0, 10),
+      category: 'CONSUMPTION',
+      activityType: l.fraction ? `waste_${l.fraction}` : 'waste',
+      activityLabel: l.label || 'Entsorgung',
+      kg: Number(l.co2Kg) || 0,
+      costCenterId: kstId,
+      costCenterLabel: kstLabel,
+      internalOrderId: '__none__',
+      internalOrderLabel: 'Ohne Innenauftrag / Alltag'
+    });
+  });
+
+  return {
+    items,
+    mode: hasRemote ? 'remote' : 'offline',
+    remoteCount,
+    localCount,
+    dedupedCyclingCount,
+    dedupedCyclingKm: invRound(dedupedCyclingKm, 2)
+  };
+}
+
+function co2BuildDashboardReport(monthYm, opts = {}) {
+  const ym = /^\d{4}-\d{2}$/.test(String(monthYm || '')) ? String(monthYm) : co2DefaultMonth();
+  const prevYm = co2ShiftMonth(ym, -1);
+  const remoteRows = opts.remoteRows !== undefined ? opts.remoteRows : (co2State.dashboardRows || co2State.remoteRows || null);
+  const costObjects = opts.costObjects !== undefined ? opts.costObjects : (co2State.costObjects || []);
+  const localState = opts.localState !== undefined ? opts.localState : (typeof state !== 'undefined' ? state : {});
+
+  const cur = co2DashCollectNormalizedItems(ym, { remoteRows, costObjects, localState });
+  const prev = co2DashCollectNormalizedItems(prevYm, { remoteRows, costObjects, localState });
+
+  const totalKg = invRound(cur.items.reduce((s, x) => s + (Number(x.kg) || 0), 0), 2);
+  const prevTotalKg = invRound(prev.items.reduce((s, x) => s + (Number(x.kg) || 0), 0), 2);
+  const deltaKg = invRound(totalKg - prevTotalKg, 2);
+  const deltaPct = prevTotalKg > 0 ? invRound((deltaKg / prevTotalKg) * 100, 1) : null;
+
+  const absCatSum = cur.items.reduce((s, x) => s + Math.max(0, Number(x.kg) || 0), 0);
+  const categories = CO2_DASH_CATEGORIES.map(meta => {
+    const catItems = cur.items.filter(x => x.category === meta.id);
+    const kg = invRound(catItems.reduce((s, x) => s + (Number(x.kg) || 0), 0), 2);
+    const pct = absCatSum > 0 ? invRound((Math.max(0, kg) / absCatSum) * 100, 1) : 0;
+    const byAct = new Map();
+    catItems.forEach(x => {
+      const k = x.activityLabel || x.activityType || meta.label;
+      const e = byAct.get(k) || { label: k, kg: 0, count: 0 };
+      e.kg += Number(x.kg) || 0;
+      e.count += 1;
+      byAct.set(k, e);
+    });
+    const topActivities = [...byAct.values()]
+      .map(a => ({ ...a, kg: invRound(a.kg, 2) }))
+      .sort((a, b) => b.kg - a.kg || a.label.localeCompare(b.label));
+    return { ...meta, kg, pct, count: catItems.length, topActivities };
+  });
+
+  const kstMap = new Map();
+  cur.items.forEach(x => {
+    const k = x.costCenterId || '__none__';
+    const prevK = kstMap.get(k) || { id: k, label: x.costCenterLabel || k, kg: 0, count: 0 };
+    prevK.kg += Number(x.kg) || 0;
+    prevK.count += 1;
+    kstMap.set(k, prevK);
+  });
+  const costCenters = [...kstMap.values()]
+    .map(c => ({
+      ...c,
+      kg: invRound(c.kg, 2),
+      pct: absCatSum > 0 ? invRound((Math.max(0, c.kg) / absCatSum) * 100, 1) : 0
+    }))
+    .sort((a, b) => b.kg - a.kg || a.label.localeCompare(b.label));
+
+  const ioMap = new Map();
+  cur.items.forEach(x => {
+    const k = x.internalOrderId || '__none__';
+    const isNone = k === '__none__';
+    const prevIo = ioMap.get(k) || {
+      id: k,
+      label: isNone ? 'Ohne Innenauftrag / Alltag' : (x.internalOrderLabel || k),
+      kg: 0,
+      count: 0,
+      isNone
+    };
+    prevIo.kg += Number(x.kg) || 0;
+    prevIo.count += 1;
+    ioMap.set(k, prevIo);
+  });
+  const internalOrders = [...ioMap.values()]
+    .map(io => ({
+      ...io,
+      kg: invRound(io.kg, 2),
+      pct: absCatSum > 0 ? invRound((Math.max(0, io.kg) / absCatSum) * 100, 1) : 0
+    }))
+    .sort((a, b) => (a.isNone ? 1 : 0) - (b.isNone ? 1 : 0) || b.kg - a.kg || a.label.localeCompare(b.label));
+
+  // Verfügbare Monate sammeln
+  const monthSet = new Set([ym, co2DefaultMonth()]);
+  if (Array.isArray(remoteRows)) {
+    remoteRows.forEach(r => { const d = String(r && r.booking_date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(d)) monthSet.add(d); });
+  }
+  (localState.purchases || []).forEach(p => { const d = String(p && p.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(d)) monthSet.add(d); });
+  Object.keys(localState.mobilityCo2 || {}).forEach(d => { const m = String(d).slice(0, 7); if (/^\d{4}-\d{2}$/.test(m)) monthSet.add(m); });
+  (localState.householdLogs || []).forEach(l => { const d = String(l && l.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(d)) monthSet.add(d); });
+  (localState.wasteLogs || []).forEach(l => { const d = String(l && l.date || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(d)) monthSet.add(d); });
+
+  return {
+    month: ym,
+    prevMonth: prevYm,
+    totalKg,
+    prevTotalKg,
+    deltaKg,
+    deltaPct,
+    categories,
+    costCenters,
+    internalOrders,
+    sources: {
+      mode: cur.mode,
+      remoteCount: cur.remoteCount,
+      localCount: cur.localCount,
+      prevCount: prev.items.length,
+      dedupedCyclingCount: cur.dedupedCyclingCount,
+      dedupedCyclingKm: cur.dedupedCyclingKm
+    },
+    availableMonths: [...monthSet].sort().reverse()
+  };
+}
+
+async function co2LoadDashboardData(monthYm, force = false) {
+  if (typeof flSession !== 'function' || !flSession() || typeof flRest !== 'function') return;
+  if (typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  const ym = /^\d{4}-\d{2}$/.test(String(monthYm || '')) ? String(monthYm) : (co2State.dashboardMonth || co2DefaultMonth());
+  const prevYm = co2ShiftMonth(ym, -1);
+  const rangeKey = `${prevYm}..${ym}`;
+  if (!force && co2State.dashboardRange === rangeKey && Array.isArray(co2State.dashboardRows)) return;
+
+  co2State.dashboardLoading = true;
+  co2State.dashboardErr = '';
+  if (co2State.journalView === 'dashboard') co2RenderJournal();
+  try {
+    const q = `carbon_ledger?select=*&booking_date=gte.${prevYm}-01&booking_date=lte.${ym}-31&order=booking_date.desc,created_at.desc&limit=1000`;
+    const rows = await flRest(q);
+    co2State.dashboardRows = Array.isArray(rows) ? rows : [];
+    co2State.dashboardRange = rangeKey;
+  } catch (e) {
+    co2State.dashboardErr = e.message || String(e);
+  } finally {
+    co2State.dashboardLoading = false;
+    if (co2State.journalView === 'dashboard') co2RenderJournal();
+  }
+}
+
+function co2DashSelectMonth(ym) {
+  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return;
+  co2State.dashboardMonth = ym;
+  co2LoadDashboardData(ym, false);
+  co2RenderJournal();
+}
+
+function co2RenderDashboardBody() {
+  const ym = co2State.dashboardMonth || co2DefaultMonth();
+  co2State.dashboardMonth = ym;
+  const rep = co2BuildDashboardReport(ym);
+  const prevYm = rep.prevMonth;
+  const nextYm = co2ShiftMonth(ym, 1);
+
+  const online = typeof flSession === 'function' && !!flSession()
+    && !(typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false));
+
+  let deltaHtml = '<span class="text-[11px] text-zinc-500">Kein Vormonatswert</span>';
+  if (rep.prevTotalKg > 0 || rep.sources.prevCount > 0) {
+    const sign = rep.deltaKg > 0 ? '+' : '';
+    const pctStr = rep.deltaPct !== null ? ` (${rep.deltaKg > 0 ? '+' : ''}${rep.deltaPct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)` : '';
+    const cls = rep.deltaKg < 0 ? 'text-emerald-300' : (rep.deltaKg > 0 ? 'text-rose-300' : 'text-zinc-300');
+    deltaHtml = `<span class="text-[11px] font-semibold ${cls}">${sign}${co2FmtKg(rep.deltaKg)}${pctStr} vs. ${invEsc(co2FormatMonthDe(prevYm))}</span>`;
+  }
+
+  const srcBadge = rep.sources.mode === 'remote'
+    ? `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px]">Stash-Ledger (${rep.sources.remoteCount})${rep.sources.localCount ? ` + ${rep.sources.localCount} offen` : ''}</span>`
+    : `<span class="px-2 py-0.5 rounded-lg bg-zinc-800 border border-border text-zinc-300 text-[10px]">Lokal / Offline (${rep.sources.localCount})</span>`;
+
+  const stackedBarHtml = rep.totalKg > 0
+    ? `<div class="h-3 w-full rounded-full bg-zinc-800 overflow-hidden flex">${rep.categories.map(c => c.pct > 0 ? `<div class="${c.barCls}" style="width:${c.pct}%" title="${invEsc(c.label)}: ${co2FmtKg(c.kg)} (${c.pct}%)"></div>` : '').join('')}</div>`
+    : `<div class="h-3 w-full rounded-full bg-zinc-800"></div>`;
+
+  const categoriesHtml = rep.categories.map(c => {
+    const acts = c.topActivities.slice(0, 4).map(a =>
+      `<span class="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800 text-[10px] text-zinc-300">${invEsc(a.label)}: <b class="text-white">${co2FmtKg(a.kg)}</b></span>`
+    ).join('');
+    return `
+      <div class="space-y-1">
+        <div class="flex items-center justify-between text-xs">
+          <span class="flex items-center gap-1.5 font-medium text-zinc-200"><span class="w-2 h-2 rounded-full ${c.dotCls}"></span>${c.icon} ${invEsc(c.label)}</span>
+          <span class="font-semibold ${c.textCls}">${co2FmtKg(c.kg)} <span class="text-zinc-500 font-normal">(${c.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+        </div>
+        <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+          <div class="h-full rounded-full ${c.barCls}" style="width:${Math.min(100, Math.max(0, c.pct))}%"></div>
+        </div>
+        ${acts ? `<div class="flex flex-wrap gap-1 pt-0.5">${acts}</div>` : ''}
+      </div>`;
+  }).join('');
+
+  const costCentersHtml = rep.costCenters.length
+    ? rep.costCenters.map(k => `
+      <div class="space-y-1">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="text-zinc-200 truncate">${invEsc(k.label)}</span>
+          <span class="font-semibold text-white shrink-0">${co2FmtKg(k.kg)} <span class="text-zinc-500 font-normal">(${k.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+        </div>
+        <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+          <div class="h-full rounded-full bg-sky-400/80" style="width:${Math.min(100, Math.max(0, k.pct))}%"></div>
+        </div>
+      </div>`).join('')
+    : '<p class="text-[11px] text-zinc-500">Keine Buchungen in diesem Monat.</p>';
+
+  const ioHtml = rep.internalOrders.length
+    ? rep.internalOrders.map(io => `
+      <div class="space-y-1">
+        <div class="flex items-center justify-between gap-2 text-xs">
+          <span class="truncate ${io.isNone ? 'text-zinc-400 italic' : 'text-amber-200 font-medium'}">${io.isNone ? '' : '✈️ '}${invEsc(io.label)}</span>
+          <span class="font-semibold ${io.isNone ? 'text-zinc-300' : 'text-amber-300'} shrink-0">${co2FmtKg(io.kg)} <span class="text-zinc-500 font-normal">(${io.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+        </div>
+        <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
+          <div class="h-full rounded-full ${io.isNone ? 'bg-zinc-500' : 'bg-amber-400'}" style="width:${Math.min(100, Math.max(0, io.pct))}%"></div>
+        </div>
+      </div>`).join('')
+    : '<p class="text-[11px] text-zinc-500">Keine Innenaufträge oder Alltagsbuchungen.</p>';
+
+  return `
+    <div class="flex items-center gap-1.5">
+      <button type="button" onclick="co2DashSelectMonth('${prevYm}')" title="Vorheriger Monat" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800">‹</button>
+      <input type="month" value="${invEsc(ym)}" onchange="co2DashSelectMonth(this.value)" class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white text-center font-semibold focus:outline-none focus:border-amber-400/60" />
+      <button type="button" onclick="co2DashSelectMonth('${nextYm}')" title="Nächster Monat" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800">›</button>
+      ${online ? `<button type="button" onclick="co2LoadDashboardData('${ym}', true)" ${co2State.dashboardLoading ? 'disabled' : ''} title="Stash-Daten aktualisieren" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">${co2State.dashboardLoading ? '…' : '↻'}</button>` : ''}
+    </div>
+    ${co2State.dashboardErr ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2 text-[11px] text-rose-300">Stash-Abruf fehlgeschlagen (Offline-Fallback aktiv): ${invEsc(co2State.dashboardErr)}</div>` : ''}
+    <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <div class="text-[11px] text-zinc-400">${invEsc(co2FormatMonthDe(ym))}</div>
+          <div class="text-xl font-bold text-white leading-tight">${co2FmtKgOrTon(rep.totalKg)}</div>
+          <div class="mt-0.5">${deltaHtml}</div>
+        </div>
+        <div class="flex flex-col items-end gap-1">
+          ${srcBadge}
+          ${rep.sources.dedupedCyclingKm > 0 ? `<span class="text-[10px] text-zinc-400">🚲 ${rep.sources.dedupedCyclingKm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} km via Workout dedupliziert</span>` : ''}
+        </div>
+      </div>
+      ${stackedBarHtml}
+    </div>
+    <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2.5">
+        <div class="text-xs font-semibold text-white">Kategorien (Mobilität · Ernährung · Konsum)</div>
+        ${categoriesHtml}
+      </div>
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
+        <div class="text-xs font-semibold text-white">Kostenstellen</div>
+        ${costCentersHtml}
+      </div>
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
+        <div class="text-xs font-semibold text-white">Reise-Innenaufträge</div>
+        ${ioHtml}
+      </div>
+    </div>`;
 }
