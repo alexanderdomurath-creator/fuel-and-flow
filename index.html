@@ -139,6 +139,11 @@
           </div>
           <span class="text-base font-bold tracking-tight text-white group-hover:text-orange-300 leading-none truncate transition">Ember</span>
         </button>
+        <button type="button" id="headerVersionBtn" onclick="onHeaderVersionClick()" title="Versionsstatus prüfen" aria-label="Versionsstatus"
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0">
+          <span id="headerVersionDot" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+          <span id="headerVersionLabel"></span>
+        </button>
       </div>
 
       <div class="flex items-center gap-2 shrink-0">
@@ -183,10 +188,10 @@
               <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-amber-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
             </button>
             <div class="h-px bg-border my-1"></div>
-            <div class="px-3 py-1.5 flex items-center justify-between text-[11px] text-zinc-500">
+            <button type="button" onclick="closeHeaderMenu(); onHeaderVersionClick(true)" class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] text-zinc-500 hover:text-zinc-300 transition">
               <span>Version</span>
               <span id="appVersionBadge" class="font-mono"></span>
-            </div>
+            </button>
           </div>
         </div>
       </div>
@@ -240,7 +245,7 @@
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="ui-select.js?v=20261208-354"></script>
-  <script src="app.js?v=20261213-397"></script>
+  <script src="app.js?v=20261213-400"></script>
   <script src="sport.js?v=20261213-398"></script>
   <script src="inventory.js?v=20261213-399"></script>
   <script src="lager.js?v=20261208-377"></script>

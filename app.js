@@ -951,15 +951,150 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261206-238';
+const APP_VERSION = 'v20261213-400';
+let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
+let appRemoteVersion = '';
+let appVersionLastCheckMs = 0;
+
+function getShortAppVersion(v) {
+  const m = String(v || '').match(/-(\d+)$/);
+  return m ? `v${m[1]}` : String(v || '');
+}
+
+function updateHeaderVersionUi() {
+  const btn = document.getElementById('headerVersionBtn');
+  const dot = document.getElementById('headerVersionDot');
+  const lbl = document.getElementById('headerVersionLabel');
+  const badge = document.getElementById('appVersionBadge');
+  const shortV = getShortAppVersion(APP_VERSION);
+
+  if (dot && lbl && btn) {
+    if (appVersionStatus === 'current') {
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400/85';
+      lbl.textContent = shortV;
+      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0';
+      btn.title = `Aktuellste Version geladen (${APP_VERSION}) — Tippen zum Prüfen`;
+    } else if (appVersionStatus === 'outdated') {
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-amber-400 animate-pulse';
+      lbl.textContent = 'Update';
+      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-500/15 text-amber-300 border border-amber-500/35 hover:bg-amber-500/25 transition shrink-0';
+      btn.title = `Neue Version verfügbar (${appRemoteVersion || 'neu'}) — Tippen zum Aktualisieren`;
+    } else if (appVersionStatus === 'offline') {
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-600';
+      lbl.textContent = shortV;
+      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-600 hover:text-zinc-400 transition shrink-0';
+      btn.title = `Offline / nicht prüfbar (${APP_VERSION}) — Tippen zum Prüfen`;
+    } else {
+      dot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse';
+      lbl.textContent = shortV;
+      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 transition shrink-0';
+      btn.title = `Prüfe Version (${APP_VERSION})…`;
+    }
+  }
+  if (badge) {
+    const suffix = appVersionStatus === 'current'
+      ? ' · Aktuell'
+      : (appVersionStatus === 'outdated' ? ' · Update!' : (appVersionStatus === 'offline' ? ' · Offline' : ''));
+    badge.textContent = `${APP_VERSION}${suffix}`;
+  }
+}
+
+async function checkAppVersion(manual = false) {
+  if (!manual && Date.now() - appVersionLastCheckMs < 60000 && appVersionStatus !== 'checking') return;
+  appVersionLastCheckMs = Date.now();
+  if (manual) {
+    appVersionStatus = 'checking';
+    updateHeaderVersionUi();
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    appVersionStatus = 'offline';
+    updateHeaderVersionUi();
+    if (manual && typeof showToast === 'function') showToast('Offline – Version konnte nicht geprüft werden');
+    return;
+  }
+  if (location.protocol === 'file:') {
+    appVersionStatus = 'current';
+    updateHeaderVersionUi();
+    return;
+  }
+  try {
+    const res = await fetch(`./sw.js?t=${Date.now()}`, { cache: 'no-store' });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const text = await res.text();
+    const m = text.match(/SHELL_CACHE\s*=\s*['"]ember-shell-([^'"]+)['"]/);
+    if (!m) throw new Error('Version nicht lesbar');
+    appRemoteVersion = m[1];
+    appVersionStatus = (appRemoteVersion === APP_VERSION) ? 'current' : 'outdated';
+    updateHeaderVersionUi();
+    if (manual && typeof showToast === 'function') {
+      showToast(appVersionStatus === 'current'
+        ? `✓ Aktuellste Version (${APP_VERSION})`
+        : `Neue Version verfügbar (${appRemoteVersion})`);
+    }
+  } catch (e) {
+    appVersionStatus = 'offline';
+    updateHeaderVersionUi();
+    if (manual && typeof showToast === 'function') showToast('Versionsprüfung fehlgeschlagen');
+  }
+}
+
+async function applyAppUpdate() {
+  try {
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.update().catch(() => {});
+    }
+  } catch (e) {}
+  window.location.reload();
+}
+
+function onHeaderVersionClick(forceCheck = false) {
+  if (appVersionStatus === 'outdated' && !forceCheck) {
+    if (typeof showConfirmDialog === 'function') {
+      showConfirmDialog({
+        title: 'App aktualisieren?',
+        message: `Es ist eine neuere Version (${appRemoteVersion || 'neu'}) verfügbar. Aktuell geladen: ${APP_VERSION}.`,
+        confirmLabel: 'Jetzt neu laden',
+        cancelLabel: 'Später',
+        icon: '↻',
+        onConfirm: () => applyAppUpdate()
+      });
+    } else {
+      applyAppUpdate();
+    }
+    return;
+  }
+  checkAppVersion(true);
+}
 
 (function initPwaMetadata() {
   try {
-    const vBadge = document.getElementById('appVersionBadge');
-    if (vBadge) vBadge.textContent = APP_VERSION;
+    updateHeaderVersionUi();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('./sw.js').then((reg) => {
+        if (reg && reg.waiting) {
+          appVersionStatus = 'outdated';
+          updateHeaderVersionUi();
+        }
+        if (reg) {
+          reg.addEventListener('updatefound', () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener('statechange', () => {
+              if (nw.state === 'installed' && navigator.serviceWorker.controller) {
+                appVersionStatus = 'outdated';
+                updateHeaderVersionUi();
+              }
+            });
+          });
+        }
+      }).catch(() => {});
     }
+    setTimeout(() => checkAppVersion(false), 1200);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') checkAppVersion(false);
+    });
+    window.addEventListener('online', () => checkAppVersion(false));
   } catch (e) {}
 })();
 
