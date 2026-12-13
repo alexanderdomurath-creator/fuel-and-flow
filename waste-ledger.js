@@ -228,7 +228,7 @@ function wlSelectPreset(fractionId, presetId) {
 }
 
 function wlRefreshQuickModalIfOpen() {
-  if (typeof document !== 'undefined' && document.getElementById('wl-quick-modal')) {
+  if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('wl-quick-modal')) {
     wlOpenQuickModal();
   }
 }

@@ -211,4 +211,44 @@ const mixDirect = mixedItems.find(i => i.account_id === '4510');
 assert.ok(mixStock && mixStock.cost_object_id === 'co-alltag', 'STOCK behält Standard-KST 1100-ALLTAG');
 assert.ok(mixDirect && mixDirect.cost_object_id === undefined, 'DIRECT_FOOD im Mischbon bleibt ohne CO-Kontierung');
 
+// 6. BL-11 Ergänzung: Barcode-Direktverzehr & nachträgliches Umstellen auf OUTSIDE storniert Hausmüll
+const barcodeEntry = ctx.invLogDirectFromBarcode(
+  { name: 'Protein-Riegel', ean: '4001234567890', kcal100: 380, p100: 30, c100: 35, f100: 12 },
+  50,
+  'g',
+  '2026-12-13'
+);
+assert.strictEqual(barcodeEntry.skipHouseholdWaste, true, 'BL-11: Barcode-Direktverzehr setzt skipHouseholdWaste');
+assert.strictEqual(barcodeEntry.isToGo, true, 'BL-11: Barcode-Direktverzehr setzt isToGo');
+const barcodeDoc = ctx.invDocFind(barcodeEntry.dcDocId);
+assert.ok(barcodeDoc && barcodeDoc.items[0].skipHouseholdWaste === true, 'BL-11: Barcode DIRECT_CONSUMPTION-Beleg trägt skipHouseholdWaste');
+
+ctx.eval(`
+  state.recipes = [{ id: 'rec_waste_1', name: 'Salat-Box', wasteGrams: 40, wasteFraction: 'residual', items: [] }];
+  state.logs['2026-12-13'].entries.push({
+    id: 'ent_home_to_out',
+    recipeId: 'rec_waste_1',
+    name: 'Salat-Box',
+    kcal: 350,
+    invItems: [{ name: 'Salat', grams: 200 }]
+  });
+  wlRecordRecipeWaste({ recipe: state.recipes[0], mult: 1, dayEntryId: 'ent_home_to_out', date: '2026-12-13' });
+`);
+assert.strictEqual(
+  ctx.eval(`state.wasteLogs.filter(l => l.dayEntryId === 'ent_home_to_out' && !l.isReversed).length`),
+  1,
+  'Vor Umschalten auf OUTSIDE existiert 1 aktiver recipe_waste-Eintrag'
+);
+ctx.invSetEntryMode('ent_home_to_out', 'OUTSIDE');
+assert.strictEqual(
+  ctx.eval(`state.wasteLogs.filter(l => l.dayEntryId === 'ent_home_to_out' && !l.isReversed).length`),
+  0,
+  'BL-11: Nach Umschalten auf OUTSIDE ist der Hausmüll-Eintrag storniert'
+);
+assert.strictEqual(
+  ctx.eval(`state.logs['2026-12-13'].entries.find(e => e.id === 'ent_home_to_out').skipHouseholdWaste`),
+  true,
+  'BL-11: Eintrag trägt nach OUTSIDE-Wechsel skipHouseholdWaste: true'
+);
+
 console.log('direct-food-stash: alle Tests ok');

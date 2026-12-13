@@ -473,6 +473,8 @@ function invLogDirectFromBarcode(food, amount, unit, dateStr) {
     directKey: key,
     receiptPending: true,
     directGrams: g,
+    skipHouseholdWaste: true,
+    isToGo: true,
     ...(food.ean ? { ean: String(food.ean) } : {})
   };
   log.entries.push(entry);
@@ -909,10 +911,12 @@ function invDirectLines(entry, items) {
       : { name: s.name, unit: 'g' })));
   const lacking = keys.filter(k => state.inventory[k] && !state.inventory[k].nutr);
   if (lacking.length) invNutrLiveFill(lacking);
+  const skipWaste = !!(entry && (entry.outside || entry.isToGo || entry.skipHouseholdWaste));
   return {
     keys,
     lines: list.map((s, i) => ({
       foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
+      ...(skipWaste ? { skipHouseholdWaste: true } : {}),
       kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
     }))
   };
@@ -1176,7 +1180,9 @@ function invToggleEntryOutside(entryId) {
       ? entry.invItems
       : (Array.isArray(entry.inv) ? invEntryItemsFromBookings(entry) : []);
     invRevertEntry(entry);
+    if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(entry.id);
     entry.outside = true;
+    entry.skipHouseholdWaste = true;
     delete entry.payer;
     if (items.length) { entry.invItems = items; invPostEntryDirect(entry, items, 'UNVALUED'); }
     showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht, Beleg ohne Wert');
@@ -1184,9 +1190,18 @@ function invToggleEntryOutside(entryId) {
     const items = entry.invItems || [];
     invRevertEntry(entry); // Direktverzehr-Beleg stornieren, danach normal vom Lager buchen
     delete entry.outside;
+    delete entry.skipHouseholdWaste;
+    delete entry.isToGo;
     delete entry.payer;
     delete entry.invItems;
     if (items.length) invBookConsumption(entry, items, true);
+    if (entry.recipeId && typeof wlRecordRecipeWaste === 'function' && typeof state !== 'undefined' && Array.isArray(state.recipes)) {
+      const rec = state.recipes.find(r => r && r.id === entry.recipeId);
+      if (rec) {
+        if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(entry.id);
+        wlRecordRecipeWaste({ recipe: rec, mult: Number(entry.mult) || 1, dayEntryId: entry.id, date: invEntryDate(entry) });
+      }
+    }
     showToast('Vom Lager abgebucht');
   }
   saveState();
@@ -1333,8 +1348,22 @@ function invSetEntryMode(entryId, mode) {
   invRevertEntry(e);
   delete e.outside;
   delete e.payer;
+  if (mode === 'HOME') {
+    delete e.skipHouseholdWaste;
+    delete e.isToGo;
+  } else {
+    e.skipHouseholdWaste = true;
+    if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(e.id);
+  }
   e.invItems = items;
   invBookConsumption(e, items, mode === 'HOME', mode);
+  if (mode === 'HOME' && e.recipeId && typeof wlRecordRecipeWaste === 'function' && typeof state !== 'undefined' && Array.isArray(state.recipes)) {
+    const rec = state.recipes.find(r => r && r.id === e.recipeId);
+    if (rec) {
+      if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(e.id);
+      wlRecordRecipeWaste({ recipe: rec, mult: Number(e.mult) || 1, dayEntryId: e.id, date: invEntryDate(e) });
+    }
+  }
   if (mode === 'COMPANY') delete e.receiptPending;
   saveState();
   render();
