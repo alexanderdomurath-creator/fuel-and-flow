@@ -4111,7 +4111,7 @@ function toggleSportHistoryChart() {
 }
 
 function setSportHistoryChartTab(tab) {
-  const allowed = ['years', 'months', 'titles', 'categories'];
+  const allowed = ['years', 'months', 'titles', 'categories', 'heatmap', 'yoy', 'weekdays', 'mix', 'prs'];
   sportHistoryChartTab = allowed.includes(tab) ? tab : 'years';
   render();
 }
@@ -4411,11 +4411,465 @@ function fmtSportChartMetricValue(val, metric) {
   return String(Math.round(val));
 }
 
+function sportHistoryWeekMondayMs(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr || ''));
+  if (!m) return null;
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  const day = (d.getUTCDay() + 6) % 7; // 0=Mon..6=Sun
+  d.setUTCDate(d.getUTCDate() - day);
+  return d.getTime();
+}
+
+function computeSportStreakStats(list) {
+  const dateSet = new Set();
+  const weekSet = new Set();
+  (list || []).forEach(w => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(w.date || ''))) return;
+    dateSet.add(w.date);
+    const wm = sportHistoryWeekMondayMs(w.date);
+    if (wm !== null) weekSet.add(wm);
+  });
+
+  const sortedDates = [...dateSet].sort();
+  let longestPauseDays = 0;
+  for (let i = 1; i < sortedDates.length; i++) {
+    const a = Date.parse(sortedDates[i - 1] + 'T00:00:00Z');
+    const b = Date.parse(sortedDates[i] + 'T00:00:00Z');
+    const diff = Math.round((b - a) / 86400000);
+    if (diff > longestPauseDays) longestPauseDays = diff;
+  }
+
+  const sortedWeeks = [...weekSet].sort((a, b) => a - b);
+  let longestWeekStreak = sortedWeeks.length ? 1 : 0;
+  let run = sortedWeeks.length ? 1 : 0;
+  const ONE_WEEK = 7 * 86400000;
+  for (let i = 1; i < sortedWeeks.length; i++) {
+    if (sortedWeeks[i] - sortedWeeks[i - 1] === ONE_WEEK) {
+      run++;
+      if (run > longestWeekStreak) longestWeekStreak = run;
+    } else {
+      run = 1;
+    }
+  }
+
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const thisWeekMs = sportHistoryWeekMondayMs(todayStr);
+  let currentWeekStreak = 0;
+  if (thisWeekMs !== null && weekSet.size > 0) {
+    let cursor = weekSet.has(thisWeekMs) ? thisWeekMs : (weekSet.has(thisWeekMs - ONE_WEEK) ? thisWeekMs - ONE_WEEK : null);
+    while (cursor !== null && weekSet.has(cursor)) {
+      currentWeekStreak++;
+      cursor -= ONE_WEEK;
+    }
+  }
+
+  return { currentWeekStreak, longestWeekStreak, longestPauseDays };
+}
+
+function renderSportHistoryHeatmap(baseList, yearList, metric) {
+  const targetYear = sportHistoryYear !== 'ALL'
+    ? sportHistoryYear
+    : (yearList && yearList.length ? yearList[0][0] : String(new Date().getFullYear()));
+  const yNum = Number(targetYear);
+  if (!yNum) return '<p class="text-[11px] text-zinc-500">Keine Jahresdaten für die Heatmap vorhanden.</p>';
+
+  const byDay = {};
+  (baseList || []).forEach(w => {
+    if (String(w.date || '').slice(0, 4) !== targetYear) return;
+    if (!byDay[w.date]) byDay[w.date] = [];
+    byDay[w.date].push(w);
+  });
+
+  const dayVals = {};
+  let maxVal = 0;
+  let totalYearCount = 0;
+  Object.entries(byDay).forEach(([dt, items]) => {
+    totalYearCount += items.length;
+    const v = getSportChartMetricValue(items, metric);
+    dayVals[dt] = v;
+    if (v > maxVal) maxVal = v;
+  });
+
+  const jan1 = new Date(Date.UTC(yNum, 0, 1));
+  const dec31 = new Date(Date.UTC(yNum, 11, 31));
+  const startOffset = (jan1.getUTCDay() + 6) % 7;
+  const gridStart = new Date(jan1.getTime() - startOffset * 86400000);
+
+  const weeks = [];
+  const monthLabels = [];
+  let cursor = new Date(gridStart.getTime());
+  let lastMonth = -1;
+  while (cursor.getTime() <= dec31.getTime() || weeks.length < 52) {
+    const col = [];
+    let colMonthLabel = '';
+    for (let d = 0; d < 7; d++) {
+      const iso = cursor.toISOString().slice(0, 10);
+      const inYear = cursor.getUTCFullYear() === yNum;
+      if (inYear && d === 0 && cursor.getUTCMonth() !== lastMonth) {
+        lastMonth = cursor.getUTCMonth();
+        colMonthLabel = (SPORT_MONTH_NAMES[lastMonth] || '').slice(0, 3);
+      }
+      const items = inYear ? (byDay[iso] || []) : [];
+      const val = inYear ? (dayVals[iso] || 0) : 0;
+      let lvlCls = 'bg-zinc-900/90 border-zinc-800/60';
+      if (!inYear) {
+        lvlCls = 'bg-transparent border-transparent';
+      } else if (val > 0 && maxVal > 0) {
+        const ratio = val / maxVal;
+        if (ratio >= 0.75) lvlCls = 'bg-amber-400 border-amber-300/60';
+        else if (ratio >= 0.5) lvlCls = 'bg-amber-500/85 border-amber-400/50';
+        else if (ratio >= 0.25) lvlCls = 'bg-amber-600/75 border-amber-500/40';
+        else lvlCls = 'bg-amber-900/75 border-amber-700/40';
+      }
+      col.push({ iso, inYear, count: items.length, val, lvlCls });
+      cursor = new Date(cursor.getTime() + 86400000);
+    }
+    weeks.push(col);
+    monthLabels.push(colMonthLabel);
+    if (cursor.getUTCFullYear() > yNum && weeks.length >= 52) break;
+  }
+
+  return `
+    <div class="space-y-2">
+      <div class="flex items-center justify-between text-[11px]">
+        <span class="text-zinc-300 font-medium">Aktivitäts-Heatmap ${targetYear} <span class="text-zinc-500">(${totalYearCount} Einheiten)</span></span>
+        <div class="flex items-center gap-1 text-[10px] text-zinc-500">
+          <span>Weniger</span>
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-zinc-900 border border-zinc-800/60 inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-amber-900/75 inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-amber-600/75 inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-amber-500/85 inline-block"></span>
+          <span class="w-2.5 h-2.5 rounded-[2px] bg-amber-400 inline-block"></span>
+          <span>Mehr</span>
+        </div>
+      </div>
+      <div class="overflow-x-auto pb-1">
+        <div class="inline-flex flex-col gap-1 min-w-max">
+          <div class="flex gap-[3px] pl-5 text-[9px] text-zinc-500 h-3">
+            ${monthLabels.map(lbl => `<div class="w-[10px] shrink-0 overflow-visible whitespace-nowrap">${lbl}</div>`).join('')}
+          </div>
+          <div class="flex gap-1.5">
+            <div class="grid grid-rows-7 gap-[3px] text-[9px] text-zinc-500 w-3.5 text-right pr-0.5 leading-[10px]">
+              <span>Mo</span><span></span><span>Mi</span><span></span><span>Fr</span><span></span><span>So</span>
+            </div>
+            <div class="flex gap-[3px]">
+              ${weeks.map(col => `
+                <div class="grid grid-rows-7 gap-[3px]">
+                  ${col.map(c => c.inYear
+                    ? `<button type="button" ${c.count > 0 ? `onclick="filterSportHistoryByTitle('${c.iso}')"` : ''}
+                        title="${formatDisplayDate(c.iso)}: ${c.count} ${c.count === 1 ? 'Einheit' : 'Einheiten'}${c.val > 0 ? ` (${fmtSportChartMetricValue(c.val, metric)})` : ''}"
+                        class="w-[10px] h-[10px] rounded-[2px] border ${c.lvlCls} ${c.count > 0 ? 'cursor-pointer hover:ring-1 hover:ring-white' : 'cursor-default'}"></button>`
+                    : `<div class="w-[10px] h-[10px]"></div>`).join('')}
+                </div>`).join('')}
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="text-[10px] text-zinc-500">Klick auf ein aktives Feld filtert auf das jeweilige Datum.</div>
+    </div>`;
+}
+
+function renderSportHistoryYoYChart(baseList, yearList, metric) {
+  const curYear = sportHistoryYear !== 'ALL'
+    ? sportHistoryYear
+    : (yearList && yearList.length ? yearList[0][0] : String(new Date().getFullYear()));
+  const prevYear = String(Number(curYear) - 1);
+
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const nowYear = todayStr.slice(0, 4);
+  const nowMonth = Number(todayStr.slice(5, 7)) || 12;
+  const maxCurMonth = curYear === nowYear ? nowMonth : 12;
+
+  const bucketYear = y => {
+    const arr = Array.from({ length: 12 }, () => []);
+    (baseList || []).forEach(w => {
+      if (String(w.date || '').slice(0, 4) !== y) return;
+      const m = Number(String(w.date || '').slice(5, 7));
+      if (m >= 1 && m <= 12) arr[m - 1].push(w);
+    });
+    let acc = 0;
+    return arr.map(items => {
+      acc += getSportChartMetricValue(items, metric);
+      return Math.round(acc * 10) / 10;
+    });
+  };
+
+  const curCum = bucketYear(curYear);
+  const prevCum = bucketYear(prevYear);
+  const curEnd = curCum[maxCurMonth - 1] || 0;
+  const prevSamePoint = prevCum[maxCurMonth - 1] || 0;
+  const prevEnd = prevCum[11] || 0;
+  const maxY = Math.max(1, curEnd, prevEnd);
+
+  const W = 360, H = 115, padL = 8, padR = 8, padT = 10, padB = 18;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const xAt = idx => padL + (idx / 11) * plotW;
+  const yAt = val => padT + plotH - (val / maxY) * plotH;
+
+  const prevPts = prevCum.map((v, i) => `${xAt(i).toFixed(1)},${yAt(v).toFixed(1)}`).join(' ');
+  const curPtsArr = curCum.slice(0, maxCurMonth).map((v, i) => ({ x: xAt(i), y: yAt(v), v }));
+  const curPts = curPtsArr.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+
+  const delta = prevSamePoint > 0 ? Math.round(((curEnd - prevSamePoint) / prevSamePoint) * 100) : null;
+  const deltaBadge = delta !== null
+    ? `<span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold ${delta >= 0 ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'}">${delta >= 0 ? '+' : ''}${delta}% vs. ${prevYear} (Stichtag)</span>`
+    : '';
+
+  return `
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center gap-1.5 text-amber-300 font-semibold"><span class="w-2.5 h-0.5 bg-amber-400 inline-block"></span>${curYear}: ${fmtSportChartMetricValue(curEnd, metric)}</span>
+          <span class="inline-flex items-center gap-1.5 text-sky-300"><span class="w-2.5 h-0.5 bg-sky-400 inline-block"></span>${prevYear}: ${fmtSportChartMetricValue(prevEnd, metric)}</span>
+        </div>
+        ${deltaBadge}
+      </div>
+      <svg viewBox="0 0 ${W} ${H}" class="w-full h-32 overflow-visible" role="img" aria-label="Jahres-Kumulationsvergleich">
+        ${[0, 0.5, 1].map(f => {
+          const y = padT + plotH * (1 - f);
+          return `<line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#27272a" stroke-width="1" />`;
+        }).join('')}
+        ${prevEnd > 0 ? `<polyline fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-dasharray="4 3" opacity="0.75" points="${prevPts}" />` : ''}
+        ${curPtsArr.length > 1 ? `<polyline fill="none" stroke="#f59e0b" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${curPts}" />` : ''}
+        ${curPtsArr.map(p => `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="2.6" fill="#fbbf24" />`).join('')}
+        ${SPORT_MONTH_NAMES.map((mName, i) => `<text x="${xAt(i).toFixed(1)}" y="${H - 3}" text-anchor="middle" fill="#71717a" font-size="8.5">${mName.slice(0, 1)}</text>`).join('')}
+      </svg>
+    </div>`;
+}
+
+function renderSportHistoryWeekdayChart(list, metric) {
+  const labels = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const buckets = Array.from({ length: 7 }, () => []);
+  const timeBuckets = { morning: 0, noon: 0, afternoon: 0, evening: 0 };
+  let timedCount = 0;
+
+  (list || []).forEach(w => {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(w.date || ''));
+    if (m) {
+      const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+      const idx = (d.getDay() + 6) % 7;
+      buckets[idx].push(w);
+    }
+    const ts = w.startedAt || w.firstStartedAt;
+    if (ts) {
+      const dt = new Date(ts);
+      if (!Number.isNaN(dt.getTime())) {
+        const h = dt.getHours();
+        timedCount++;
+        if (h >= 5 && h < 11) timeBuckets.morning++;
+        else if (h >= 11 && h < 15) timeBuckets.noon++;
+        else if (h >= 15 && h < 19) timeBuckets.afternoon++;
+        else timeBuckets.evening++;
+      }
+    }
+  });
+
+  const entries = buckets.map((items, i) => ({
+    label: labels[i],
+    count: items.length,
+    val: getSportChartMetricValue(items, metric)
+  }));
+  const maxVal = Math.max(1, ...entries.map(e => e.val));
+  const totalVal = Math.max(1, entries.reduce((a, e) => a + e.val, 0));
+
+  return `
+    <div class="space-y-2.5">
+      <div class="grid grid-cols-7 gap-1.5 h-32 pt-4">
+        ${entries.map(e => {
+          const pct = e.val > 0 ? Math.max(6, Math.round((e.val / maxVal) * 100)) : 2;
+          const share = Math.round((e.val / totalVal) * 100);
+          return `
+            <div class="h-full flex flex-col items-center justify-end gap-1" title="${e.label}: ${e.count} Einheiten (${share}%)">
+              <span class="text-[10px] font-semibold ${e.val > 0 ? 'text-zinc-200' : 'text-zinc-600'} leading-none">${e.val > 0 ? fmtSportChartMetricValue(e.val, metric) : '0'}</span>
+              <div class="w-full max-w-[34px] flex items-end justify-center h-[72px]">
+                <div class="w-full rounded-t-lg ${e.val > 0 ? 'bg-amber-500/80' : 'bg-zinc-800/60'}" style="height:${pct}%"></div>
+              </div>
+              <span class="text-[10px] text-zinc-400 font-medium">${e.label}</span>
+            </div>`;
+        }).join('')}
+      </div>
+      ${timedCount >= 3 ? `
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-border/60">
+          ${[
+            ['Morgens (05–11)', timeBuckets.morning],
+            ['Mittags (11–15)', timeBuckets.noon],
+            ['Nachmittags (15–19)', timeBuckets.afternoon],
+            ['Abends (19–05)', timeBuckets.evening]
+          ].map(([lbl, n]) => `
+            <div class="bg-zinc-900/70 rounded-lg px-2 py-1 flex items-center justify-between text-[10px]">
+              <span class="text-zinc-400">${lbl}</span>
+              <span class="font-semibold text-zinc-200">${Math.round((n / timedCount) * 100)}%</span>
+            </div>`).join('')}
+        </div>` : '<div class="text-[10px] text-zinc-500">Verteilung nach Wochentagen in der aktuellen Auswahl.</div>'}
+    </div>`;
+}
+
+function renderSportHistoryMixChart(list, metric) {
+  const byMonth = Array.from({ length: 12 }, () => ({ strength: [], cardio: [] }));
+  let totalStrength = 0;
+  let totalCardio = 0;
+
+  (list || []).forEach(w => {
+    const m = Number(String(w.date || '').slice(5, 7));
+    const isStrength = w.type === 'strength';
+    if (isStrength) totalStrength++;
+    else totalCardio++;
+    if (m >= 1 && m <= 12) {
+      if (isStrength) byMonth[m - 1].strength.push(w);
+      else byMonth[m - 1].cardio.push(w);
+    }
+  });
+
+  const rows = byMonth.map((b, i) => {
+    const sVal = getSportChartMetricValue(b.strength, metric);
+    const cVal = getSportChartMetricValue(b.cardio, metric);
+    return { short: SPORT_MONTH_NAMES[i].slice(0, 3), sVal, cVal, sum: sVal + cVal };
+  });
+  const maxVal = Math.max(1, ...rows.map(r => r.sum));
+  const totalAll = Math.max(1, totalStrength + totalCardio);
+
+  return `
+    <div class="space-y-2">
+      <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
+        <div class="flex items-center gap-3">
+          <span class="inline-flex items-center gap-1.5 text-amber-300 font-medium"><span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span>Kraft (${Math.round((totalStrength / totalAll) * 100)}%)</span>
+          <span class="inline-flex items-center gap-1.5 text-sky-300 font-medium"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 inline-block"></span>Ausdauer (${Math.round((totalCardio / totalAll) * 100)}%)</span>
+        </div>
+        <span class="text-[10px] text-zinc-500">${totalStrength} / ${totalCardio} Einheiten</span>
+      </div>
+      <div class="grid grid-cols-12 gap-1 h-32 pt-3">
+        ${rows.map(r => {
+          const sPct = r.sVal > 0 ? Math.max(4, Math.round((r.sVal / maxVal) * 100)) : 0;
+          const cPct = r.cVal > 0 ? Math.max(4, Math.round((r.cVal / maxVal) * 100)) : 0;
+          return `
+            <div class="h-full flex flex-col items-center justify-end gap-1" title="${r.short}: Kraft ${fmtSportChartMetricValue(r.sVal, metric)} · Ausdauer ${fmtSportChartMetricValue(r.cVal, metric)}">
+              <div class="w-full flex flex-col-reverse items-center justify-start h-[84px] gap-[1px]">
+                ${sPct > 0 ? `<div class="w-full bg-amber-500/85 ${cPct === 0 ? 'rounded-t-md' : 'rounded-b-sm'}" style="height:${sPct}%"></div>` : ''}
+                ${cPct > 0 ? `<div class="w-full bg-sky-400/85 rounded-t-md" style="height:${cPct}%"></div>` : ''}
+                ${sPct === 0 && cPct === 0 ? `<div class="w-full bg-zinc-800/50 rounded-t-md" style="height:2%"></div>` : ''}
+              </div>
+              <span class="text-[9px] text-zinc-400">${r.short}</span>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function renderSportHistoryPrTimeline(list) {
+  const chrono = [...(list || [])].sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  if (!chrono.length) return '<p class="text-[11px] text-zinc-500">Keine Einheiten in der Auswahl.</p>';
+
+  const milestones = [];
+  let bestVol = 0;
+  let bestDist = 0;
+  let bestPace = Infinity;
+  const exBest1Rm = {};
+
+  chrono.forEach(w => {
+    if (w.type === 'strength') {
+      const vol = Math.round(workoutVolume(w));
+      if (vol > bestVol && vol > 0) {
+        bestVol = vol;
+        milestones.push({
+          date: w.date,
+          workoutId: w.id,
+          badge: 'Volumen-PR',
+          cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+          title: getWorkoutHistoryTitle(w),
+          value: `${fmtNum(vol, 0)} kg`
+        });
+      }
+      (w.exercises || []).forEach(ex => {
+        const key = String(ex.name || '').trim().toLowerCase();
+        if (!key) return;
+        let top1Rm = 0;
+        let topKg = 0;
+        let topReps = 0;
+        (ex.sets || []).forEach(s => {
+          const kg = Number(s.kg) || 0;
+          const reps = Number(s.reps) || 0;
+          const rm = typeof epley1RM === 'function' ? epley1RM(kg, reps) : kg * (1 + reps / 30);
+          if (rm > top1Rm) {
+            top1Rm = rm;
+            topKg = kg;
+            topReps = reps;
+          }
+        });
+        if (top1Rm > 0) {
+          const prev = exBest1Rm[key] || 0;
+          if (prev > 0 && top1Rm > prev + 0.5) {
+            milestones.push({
+              date: w.date,
+              workoutId: w.id,
+              badge: 'Kraft-PR',
+              cls: 'bg-orange-500/15 text-orange-300 border-orange-500/35',
+              title: ex.name,
+              value: `${fmtNum(topKg, 1)} kg × ${topReps} (1RM ${fmtNum(top1Rm, 1)} kg)`
+            });
+          }
+          if (top1Rm > prev) exBest1Rm[key] = top1Rm;
+        }
+      });
+    } else if (w.type === 'cardio') {
+      const dist = Number(w.distance) || 0;
+      const dur = Number(w.duration) || 0;
+      if (dist > bestDist && dist > 0) {
+        bestDist = dist;
+        milestones.push({
+          date: w.date,
+          workoutId: w.id,
+          badge: 'Distanz-PR',
+          cls: 'bg-sky-500/15 text-sky-300 border-sky-500/35',
+          title: getWorkoutHistoryTitle(w),
+          value: `${fmtNum(dist, 2)} km`
+        });
+      }
+      if (dist >= 3 && dur > 0) {
+        const pace = dur / dist;
+        if (pace < bestPace) {
+          bestPace = pace;
+          milestones.push({
+            date: w.date,
+            workoutId: w.id,
+            badge: 'Pace-PR',
+            cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35',
+            title: getWorkoutHistoryTitle(w),
+            value: `${fmtPace(pace)} (${fmtNum(dist, 1)} km)`
+          });
+        }
+      }
+    }
+  });
+
+  const recentPrs = milestones.slice(-14).reverse();
+  if (!recentPrs.length) {
+    return '<p class="text-[11px] text-zinc-500">Noch keine PR-Meilensteine in der aktuellen Auswahl erkannt.</p>';
+  }
+
+  return `
+    <div class="space-y-1.5 max-h-56 overflow-y-auto pr-1">
+      ${recentPrs.map(m => `
+        <button type="button" onclick="openWorkoutModal('${m.workoutId}')"
+          class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl bg-zinc-900/75 hover:bg-zinc-800/80 border border-border/70 transition">
+          <div class="min-w-0 flex items-center gap-2">
+            <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-semibold shrink-0 ${m.cls}">${m.badge}</span>
+            <span class="text-[11px] font-medium text-white truncate">${sportEsc(m.title)}</span>
+          </div>
+          <div class="text-right shrink-0">
+            <div class="text-[11px] font-semibold text-amber-300">${sportEsc(m.value)}</div>
+            <div class="text-[9px] text-zinc-500">${formatDisplayDate(m.date)}</div>
+          </div>
+        </button>`).join('')}
+    </div>`;
+}
+
 function renderSportHistoryDashboard(histState) {
-  const { catBase, yearBase, filtered } = histState;
+  const { catBase, yearBase, yearList, filtered } = histState;
   if (!catBase.length) return '';
 
   const stats = summarizeWorkoutList(filtered);
+  const streaks = computeSportStreakStats(filtered);
   const metric = sportHistoryChartMetric;
   const tab = sportHistoryChartTab;
 
@@ -4430,7 +4884,12 @@ function renderSportHistoryDashboard(histState) {
     { key: 'years', label: 'Jahre' },
     { key: 'months', label: 'Monate' },
     { key: 'titles', label: 'Bezeichnungen' },
-    { key: 'categories', label: 'Kategorien' }
+    { key: 'categories', label: 'Kategorien' },
+    { key: 'heatmap', label: 'Heatmap' },
+    { key: 'yoy', label: 'Vergleich' },
+    { key: 'weekdays', label: 'Wochentage' },
+    { key: 'mix', label: 'Mix' },
+    { key: 'prs', label: 'PRs' }
   ];
 
   let chartBodyHtml = '';
@@ -4558,6 +5017,16 @@ function renderSportHistoryDashboard(histState) {
           <div class="text-[10px] text-zinc-500 pt-0.5">Top ${groups.length} Bezeichnungen · Balken antippen zum Filtern</div>
         </div>`;
     }
+  } else if (tab === 'heatmap') {
+    chartBodyHtml = renderSportHistoryHeatmap(sportHistoryQuery.trim() ? filtered : catBase, yearList, metric);
+  } else if (tab === 'yoy') {
+    chartBodyHtml = renderSportHistoryYoYChart(sportHistoryQuery.trim() ? filtered : catBase, yearList, metric);
+  } else if (tab === 'weekdays') {
+    chartBodyHtml = renderSportHistoryWeekdayChart(filtered, metric);
+  } else if (tab === 'mix') {
+    chartBodyHtml = renderSportHistoryMixChart(filtered, metric);
+  } else if (tab === 'prs') {
+    chartBodyHtml = renderSportHistoryPrTimeline(filtered);
   } else {
     const byCat = {};
     filtered.forEach(w => {
@@ -4617,15 +5086,32 @@ function renderSportHistoryDashboard(histState) {
         </div>
       </div>
 
-      <div class="flex flex-wrap items-center justify-between gap-2">
-        <div class="flex gap-1 bg-zinc-900 p-0.5 rounded-xl border border-border">
-          ${chartTabs.map(t => `<button type="button" onclick="setSportHistoryChartTab('${t.key}')"
-            class="px-2 py-1 rounded-lg text-[11px] font-medium transition ${tab === t.key ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'}">${t.label}</button>`).join('')}
+      <div class="grid grid-cols-3 gap-2">
+        <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+          <span class="text-[10px] text-zinc-400 truncate">Aktuelle Streak</span>
+          <span class="text-xs font-bold ${streaks.currentWeekStreak > 0 ? 'text-emerald-300' : 'text-zinc-500'} shrink-0">${streaks.currentWeekStreak} W</span>
         </div>
-        <select onchange="setSportHistoryChartMetric(this.value)" aria-label="Chart-Metrik wählen"
-          class="px-2 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500">
-          ${metricTabs.map(m => `<option value="${m.key}" ${metric === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}
-        </select>
+        <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+          <span class="text-[10px] text-zinc-400 truncate">Längste Streak</span>
+          <span class="text-xs font-bold text-amber-300 shrink-0">${streaks.longestWeekStreak} W</span>
+        </div>
+        <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
+          <span class="text-[10px] text-zinc-400 truncate">Längste Pause</span>
+          <span class="text-xs font-bold text-zinc-200 shrink-0">${streaks.longestPauseDays} T</span>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex gap-1 bg-zinc-900 p-0.5 rounded-xl border border-border overflow-x-auto max-w-full">
+          ${chartTabs.map(t => `<button type="button" onclick="setSportHistoryChartTab('${t.key}')"
+            class="shrink-0 px-2 py-1 rounded-lg text-[11px] font-medium transition ${tab === t.key ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'}">${t.label}</button>`).join('')}
+        </div>
+        ${tab !== 'prs' ? `
+          <select onchange="setSportHistoryChartMetric(this.value)" aria-label="Chart-Metrik wählen"
+            class="px-2 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500">
+            ${metricTabs.map(m => `<option value="${m.key}" ${metric === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}
+          </select>
+        ` : ''}
       </div>
 
       ${chartBodyHtml}
