@@ -192,25 +192,6 @@
       </div>
     </div>
   </header>
-  <!-- Pausen-Fortschrittsbalken (läuft in jedem Tab, solange eine Pause aktiv ist) -->
-  <div id="restBar" class="hidden bg-amber-950/95 backdrop-blur-md border-b border-amber-500/40" role="timer" aria-live="off">
-    <div class="max-w-3xl mx-auto px-4 pt-2 pb-2.5">
-      <div class="flex items-center justify-between gap-3">
-        <div class="flex items-baseline gap-2 min-w-0">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Pause</span>
-          <span id="restBarTime" class="text-2xl font-extrabold tabular-nums text-white leading-none">0:00</span>
-        </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden weniger">−30s</button>
-          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden mehr">+30s</button>
-          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="Pause überspringen">Skip</button>
-        </div>
-      </div>
-      <div class="mt-2 h-2.5 rounded-full bg-amber-900/80 overflow-hidden">
-        <div id="restBarFill" class="h-full rounded-full bg-amber-400" style="width:100%"></div>
-      </div>
-    </div>
-  </div>
   <!-- SAP Fiori Ankerleiste (dynamisch pro Tab) -->
   <nav id="fiori-anchor-bar" aria-label="Abschnittsnavigation" class="hidden bg-bg/95 backdrop-blur-md border-b border-border"></nav>
   </div>
@@ -240,8 +221,7 @@
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="ui-select.js?v=20261208-354"></script>
-  <script src="app.js?v=20261210-388"></script>
-  <script src="sport.js?v=20261208-377"></script>
+  <script src="app.js?v=20261213-389"></script>
   <script src="inventory.js?v=20261208-376"></script>
   <script src="lager.js?v=20261208-377"></script>
   <script src="nonfood.js?v=20261208-360"></script>

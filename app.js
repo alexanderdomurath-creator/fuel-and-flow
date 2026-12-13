@@ -431,12 +431,11 @@ function normalizeHeaderPins(raw) {
 // ---------- ANPASSBARE TABS & HEUTE-KACHELN (state.navConfig, geräteübergreifend per Sync) ----------
 // order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
 // tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
-const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'];
+const NAV_TAB_IDS = ['dashboard', 'food', 'more', 'habits', 'inventory'];
 const NAV_TILE_IDS = ['calories', 'water', 'body'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
   food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
-  sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
   more: { label: 'Mehr', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
   habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
   inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
@@ -446,21 +445,19 @@ const NAV_TAB_DEFS = {
 const APP_MODULE_GROUPS = [
   { id: 'core', title: 'Kern-Tracker', subtitle: 'Alltag & Gesundheit' },
   { id: 'household', title: 'Haushalt, Vorrat & Einkauf', subtitle: 'Küche, Lager & Kassenbons' },
-  { id: 'sport_ext', title: 'Sport-Erweiterungen', subtitle: 'Equipment & Diagnostik' },
+  { id: 'sport_ext', title: 'Körperdaten & Diagnostik', subtitle: 'Laborwerte & Belege' },
   { id: 'power', title: 'Finanzen, Nachhaltigkeit & KI', subtitle: 'Exporte, Ökobilanz & Smart-Tools' }
 ];
 
 const APP_MODULES = [
   { id: 'food', group: 'core', label: 'Ernährung & Rezepte', desc: 'Kalorien, Makros, Schnell-Log, Rezepte & Ernährungsplan', defaultOn: true, requires: [], tabId: 'food' },
-  { id: 'sport', group: 'core', label: 'Sport & Training', desc: 'Workouts, Übungen, Trainingspläne & Pausen-Timer', defaultOn: true, requires: [], tabId: 'sport' },
   { id: 'habits', group: 'core', label: 'Habits & Routinen', desc: 'Tägliche Gewohnheiten, Streaks & Erinnerungen', defaultOn: true, requires: [], tabId: 'habits' },
-  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Trend-Kachel auf Heute', defaultOn: true, requires: [], tileId: 'body' },
+  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Health-Sync-Kachel auf Heute', defaultOn: true, requires: [], tileId: 'body' },
   { id: 'inventory', group: 'household', label: 'Warenwirtschaft & Lager', desc: 'Bestände, Barcode-Zugang, Einkaufslisten-Abgleich & Non-Food', defaultOn: false, requires: ['food'], tabId: 'inventory' },
   { id: 'receipts', group: 'household', label: 'Kassenbon-Scanner & Archiv', desc: 'Bon-OCR per Foto, Einkaufshistorie & Gäste-Aufteilung', defaultOn: false, requires: [] },
   { id: 'recipeCosting', group: 'household', label: 'Rezept-Kalkulation & Vorkochen', desc: 'Stücklisten-Preise, Kochzeit-Bewertung & Portionen vorkochen', defaultOn: false, requires: ['food', 'inventory'] },
   { id: 'reporting', group: 'household', label: 'Lager-Reporting & Analysen', desc: 'Bestandsreichweite, Einkauf-vs.-Verbrauch & Verderb', defaultOn: false, requires: ['inventory'] },
-  { id: 'sportEquipment', group: 'sport_ext', label: 'Equipment & Supplements', desc: 'Schuh-/Rad-Verschleiß je Workout & Auto-Supplement-Verbrauch', defaultOn: false, requires: ['sport'] },
-  { id: 'sportDiagnostics', group: 'sport_ext', label: 'Diagnostik & Sport-Belege', desc: 'Arzt-/Leistungsdiagnostik-PDFs & Sportausgaben', defaultOn: false, requires: ['sport', 'body'] },
+  { id: 'sportDiagnostics', group: 'sport_ext', label: 'Diagnostik & Belege', desc: 'Arzt-/Leistungsdiagnostik-PDFs & Gesundheitsbelege', defaultOn: false, requires: ['body'] },
   { id: 'bioQm', group: 'sport_ext', label: 'Bio-QM & Laborwerte', desc: 'Blutwerte, Biomarker & Verlaufs-Bewertung', defaultOn: false, requires: ['body'] },
   { id: 'finance', group: 'power', label: 'Finanz-Export & Stash-Sync', desc: 'CSV-/JSON-/SQL-Export & direkte Buchung nach Stash', defaultOn: false, requires: [] },
   { id: 'co2', group: 'power', label: 'CO₂-Bilanz (Carbon Ledger)', desc: 'Emissions-Schätzung je Bon/Rezept & Stash-Sync', defaultOn: false, requires: [] },
@@ -534,8 +531,8 @@ function applyModulePreset(presetId) {
   const mods = state.settings.modules;
   mods._v2 = true;
   const presets = {
-    basis: ['food', 'sport', 'habits', 'body', 'ai'],
-    kitchen: ['food', 'sport', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'],
+    basis: ['food', 'habits', 'body', 'ai'],
+    kitchen: ['food', 'habits', 'body', 'ai', 'inventory', 'receipts', 'recipeCosting', 'reporting'],
     all: APP_MODULES.map(m => m.id)
   };
   const activeSet = new Set(presets[presetId] || presets.basis);
@@ -1143,7 +1140,6 @@ function getAvailableHeatmapTabs() {
   const tabs = [];
   if (cfg.categories.alcohol) tabs.push({ id: 'alcohol', label: '🍷 Alkohol', kind: 'builtin' });
   if (cfg.categories.nicotine && !isNicotineHidden()) tabs.push({ id: 'nicotine', label: '💨 Nikotin', kind: 'builtin' });
-  if (cfg.categories.sport) tabs.push({ id: 'sport', label: '⚡ Sport', kind: 'builtin' });
   if (cfg.categories.routine && getEnabledBuiltinRoutines().length > 0) {
     tabs.push({ id: 'routine', label: '✨ Routine', kind: 'builtin' });
   }
@@ -1198,18 +1194,6 @@ function getAllHeatmapHabitItems() {
         return st === 'clean' ? 'good' : (st === 'consumed' ? 'bad' : 'open');
       },
       getLabel: st => (st === 'good' ? 'Clean' : (st === 'bad' ? 'Konsumiert' : 'Offen'))
-    });
-  }
-  if (cfg.categories.sport) {
-    items.push({
-      id: 'sport',
-      icon: '⚡',
-      name: 'Sport',
-      tabId: 'sport',
-      kind: 'sport',
-      readOnly: true,
-      getState: (_log, dateStr) => (hasLoggedWorkoutOn(dateStr) ? 'good' : 'open'),
-      getLabel: st => (st === 'good' ? 'Absolviert' : 'Kein Training')
     });
   }
   if (cfg.categories.routine) {
@@ -1388,6 +1372,7 @@ let state = (() => {
         parsed.sportHabits = Array.isArray(parsed.sportHabits) ? parsed.sportHabits : [];
         parsed.workouts = Array.isArray(parsed.workouts) ? parsed.workouts : [];
         const rawW = Array.isArray(parsed.weightHistory) ? parsed.weightHistory : [];
+        delete parsed.workouts;
         parsed.weightHistory = stripDemoWeightEntries(rawW);
         if (parsed.weightHistory.length < rawW.length) {
           removedDemoWeightsOnLoad = true;
@@ -1655,7 +1640,7 @@ function normalizeLoadedState(obj) {
   { const hp = normalizeHeaderPins(obj.headerPins); if (hp) obj.headerPins = hp; else delete obj.headerPins; }
   { const nc = normalizeNavConfig(obj.navConfig); if (nc) obj.navConfig = nc; else delete obj.navConfig; }
   obj.sportHabits = Array.isArray(obj.sportHabits) ? obj.sportHabits : [];
-  obj.workouts = Array.isArray(obj.workouts) ? obj.workouts : [];
+  delete obj.workouts;
   obj.weightHistory = stripDemoWeightEntries(Array.isArray(obj.weightHistory) ? obj.weightHistory : []);
   obj.logs = obj.logs && typeof obj.logs === 'object' ? obj.logs : {};
   obj.habitConfig = normalizeHabitConfig(obj.habitConfig);
@@ -1834,17 +1819,34 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
   merged._deletedIds = pruneDeletedIds(mergedDeleted);
   merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
-  const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId); // stornierte Import-Batches (Sport-Addon)
-  merged.workouts = mergeByKey((primary.workouts || []).filter(batchLive), (secondary.workouts || []).filter(batchLive), w => w.id)
-    .filter(w => !isDeleted(w.id))
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId);
+  delete merged.workouts;
   merged.weightHistory = mergeByKey((primary.weightHistory || []).filter(batchLive), (secondary.weightHistory || []).filter(batchLive), w => w.date)
     .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
-  const hmMerged = { ...(secondary.healthMetrics || {}) };
+  const hmMerged = {};
+  const projectHm = (r) => {
+    if (!r || typeof r !== 'object' || !r.date) return null;
+    const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
+    const totalCal = r.total_calories ?? r.totalCalories ?? null;
+    return {
+      date: r.date,
+      weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
+      body_fat_pct: r.body_fat_pct != null ? Number(r.body_fat_pct) : null,
+      muscle_mass_kg: r.muscle_mass_kg != null ? Number(r.muscle_mass_kg) : null,
+      active_calories: activeCal != null && Number.isFinite(Number(activeCal)) ? Math.max(0, Math.round(Number(activeCal))) : null,
+      total_calories: totalCal != null && Number.isFinite(Number(totalCal)) ? Math.max(0, Math.round(Number(totalCal))) : null,
+      updated_at: r.updated_at || null
+    };
+  };
+  Object.keys(secondary.healthMetrics || {}).forEach(d => {
+    const p = projectHm(secondary.healthMetrics[d]);
+    if (p) hmMerged[d] = p;
+  });
   Object.keys(primary.healthMetrics || {}).forEach(d => {
-    const p = primary.healthMetrics[d];
+    const p = projectHm(primary.healthMetrics[d]);
+    if (!p) return;
     const s = hmMerged[d];
-    if (!s || parseSyncTs(p?.updated_at) >= parseSyncTs(s?.updated_at)) {
+    if (!s || parseSyncTs(p.updated_at) >= parseSyncTs(s.updated_at)) {
       hmMerged[d] = p;
     }
   });
@@ -2341,7 +2343,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
   const updatedAt = nextMonotonicIsoTs();
   state._updatedAt = updatedAt;
   try { persistStateLocal(); } catch (e) {}
-  const { timelineVisits: _omitTimelineVisits, ...cloudStatePayload } = state;
+  const { timelineVisits: _omitTimelineVisits, workouts: _omitWorkouts, ...cloudStatePayload } = state;
   const bodyStr = JSON.stringify({
     sync_key: cfg.syncKey,
     payload: cloudStatePayload,
@@ -2370,13 +2372,14 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
     setPendingLocalPush(false);
     setLastSyncedRemoteTs(updatedAt);
     const kb = Math.round(bodyStr.length / 1024);
-    const wCount = Array.isArray(state.workouts) ? state.workouts.length : 0;
+    const gCount = Array.isArray(state.weightHistory) ? state.weightHistory.length : 0;
+    const lCount = state.logs ? Object.keys(state.logs).length : 0;
     const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatusText(`Gesendet (${wCount} Wo., ${kb} KB · ${timeStr})`);
+    setSyncStatusText(`Gesendet (${gCount} Gew., ${kb} KB · ${timeStr})`);
     if (wasOfflineQueue && typeof showToast === 'function') {
       showToast('☁️ Offline-Änderungen erfolgreich synchronisiert');
     }
-    if (showAlert) alert(`✅ In Cloud gesichert: ${wCount} Workouts, ${(state.weightHistory || []).length} Gewichtstage, ${(state.recipes || []).length} Rezepte.`);
+    if (showAlert) alert(`✅ In Cloud gesichert: ${gCount} Gewichtstage, ${lCount} Log-Tage, ${(state.recipes || []).length} Rezepte.`);
   } catch (err) {
     setPendingLocalPush(true);
     if (isAppOffline()) {
@@ -2415,7 +2418,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
       if (headRes.ok) {
         const headRows = await headRes.json();
         if (headRows.length && headRows[0].updated_at && parseSyncTs(headRows[0].updated_at) === parseSyncTs(lastRemoteTimestamp)) {
-          setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+          setSyncStatusText(`Synchron (${(state.weightHistory || []).length} Gew. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
           return;
         }
       }
@@ -2450,10 +2453,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
       setPendingLocalPush(true);
     }
 
-    const isEditingNow = !forceOverwrite && (
-      Boolean(editingRecipe) ||
-      (typeof sportLiveOpen !== 'undefined' && sportLiveOpen)
-    );
+    const isEditingNow = !forceOverwrite && Boolean(editingRecipe);
 
     if (forceOverwrite) {
       const keepDate = state.selectedDate || getTodayStr();
@@ -2464,24 +2464,22 @@ async function pullStateFromCloud(forceOverwrite = false) {
       persistStateLocal();
       setLastSyncedRemoteTs(remoteTs);
       render();
-      const wCount = (state.workouts || []).length;
       const gCount = (state.weightHistory || []).length;
+      const lCount = state.logs ? Object.keys(state.logs).length : 0;
       const rCount = (state.recipes || []).length;
-      setSyncStatusText(`Geladen (${wCount} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
-      alert(wCount > 0
-        ? `✅ Aus Cloud geladen: ${wCount} Workouts, ${gCount} Gewichtstage, ${rCount} Rezepte.`
-        : `ℹ️ Aus Cloud geladen (${gCount} Gewichtstage, ${rCount} Rezepte), aber aktuell 0 Workouts in der Cloud.\n\nBitte am Desktop unter „Backup“ einmal auf „↑ Senden“ tippen und dann hier erneut auf „↓ Laden“.`);
+      setSyncStatusText(`Geladen (${gCount} Gew. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+      alert(`✅ Aus Cloud geladen: ${gCount} Gewichtstage, ${lCount} Log-Tage, ${rCount} Rezepte.`);
       return;
     }
 
     const localMs = parseSyncTs(state._updatedAt);
     const remoteMs = parseSyncTs(remoteTs);
-    const localWCount = (state.workouts || []).length;
-    const remoteWCount = (remotePayload.workouts || []).length;
+    const localLogCount = state.logs ? Object.keys(state.logs).length : 0;
+    const remoteLogCount = remotePayload.logs ? Object.keys(remotePayload.logs).length : 0;
     const localWeightCount = (state.weightHistory || []).length;
     const remoteWeightCount = (remotePayload.weightHistory || []).length;
     const remoteLooksWiped =
-      (localWCount > 5 && remoteWCount < Math.floor(localWCount * 0.5)) ||
+      (localLogCount > 5 && remoteLogCount < Math.floor(localLogCount * 0.5)) ||
       (localWeightCount > 10 && remoteWeightCount < Math.floor(localWeightCount * 0.5));
 
     if (!isEditingNow) {
@@ -2494,7 +2492,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
         persistStateLocal();
         setLastSyncedRemoteTs(remoteTs);
         render();
-      } else if (hasPendingLocalPush || remoteLooksWiped || remoteWCount > localWCount || remoteWeightCount > localWeightCount || (localMs > remoteMs && remoteMs > 0)) {
+      } else if (hasPendingLocalPush || remoteLooksWiped || remoteLogCount > localLogCount || remoteWeightCount > localWeightCount || (localMs > remoteMs && remoteMs > 0)) {
         // Parallele / offline gespeicherte Änderungen verlustfrei zusammenführen und hochschicken
         const hadPending = hasPendingLocalPush;
         const merged = mergeCloudStates(state, remotePayload);
@@ -2513,8 +2511,8 @@ async function pullStateFromCloud(forceOverwrite = false) {
       }
     }
 
-    const wCount = (state.workouts || []).length;
-    setSyncStatusText(`Synchron (${wCount} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+    const gCount = (state.weightHistory || []).length;
+    setSyncStatusText(`Synchron (${gCount} Gew. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
   } catch (err) {
     if (isAppOffline()) {
       const cnt = syncMeta.pendingCount;
@@ -2770,9 +2768,6 @@ function getAppViewBackLabel(snap = null) {
     if (s.invTab === 'stats') return 'Reporting';
     return 'Lager';
   }
-  if (s.tab === 'sport') {
-    return s.sportMobilityTab === 'places' ? 'Orte' : 'Sport-Übersicht';
-  }
   if (s.tab === 'habits') return 'Habits';
   if (s.tab === 'more') return 'Mehr';
   return 'Zurück';
@@ -2914,27 +2909,19 @@ function restoreActiveViewState() {
   if (rawHash.startsWith('#food/recipe/')) {
     targetTab = 'food';
     try { targetRecipeId = decodeURIComponent(rawHash.slice('#food/recipe/'.length)); } catch (e) { targetRecipeId = rawHash.slice('#food/recipe/'.length); }
-  } else if (rawHash.startsWith('#sport/exercise/')) {
-    targetTab = 'sport';
-    try { targetExerciseName = decodeURIComponent(rawHash.slice('#sport/exercise/'.length)); } catch (e) { targetExerciseName = rawHash.slice('#sport/exercise/'.length); }
-  } else if (rawHash.startsWith('#inventory/item/')) {
-    targetTab = 'inventory';
-    try { targetInvItem = decodeURIComponent(rawHash.slice('#inventory/item/'.length)); } catch (e) { targetInvItem = rawHash.slice('#inventory/item/'.length); }
-  } else if (['#dashboard', '#food', '#sport', '#habits', '#inventory', '#more'].includes(rawHash)) {
+  } else if (['#dashboard', '#food', '#habits', '#inventory', '#more'].includes(rawHash)) {
     targetTab = rawHash.slice(1);
   } else if (sv && typeof sv === 'object') {
-    if (['dashboard', 'food', 'sport', 'habits', 'inventory', 'more'].includes(sv.tab)) targetTab = sv.tab;
+    if (['dashboard', 'food', 'habits', 'inventory', 'more'].includes(sv.tab)) targetTab = sv.tab;
     if (sv.recipeId) targetRecipeId = String(sv.recipeId);
-    if (sv.exerciseName) targetExerciseName = String(sv.exerciseName);
     if (sv.invItemKey && sv.tab === 'inventory') targetInvItem = String(sv.invItemKey);
   }
 
-  // lager.js/sport.js werden erst nach app.js geladen: Unteransichten dort wiederherstellen
+  // lager.js wird erst nach app.js geladen: Unteransichten dort wiederherstellen
   if (typeof window !== 'undefined') {
     if (targetInvItem && targetTab === 'inventory') window.__pendingInvItemKey = targetInvItem;
     if (targetInvTab) window.__pendingInvTab = targetInvTab;
     if (targetInvRepView) window.__pendingInvRepView = targetInvRepView;
-    if (targetSportMobilityTab) window.__pendingSportMobilityTab = targetSportMobilityTab;
   }
   if (targetTab) {
     currentTab = targetTab;
@@ -2943,14 +2930,12 @@ function restoreActiveViewState() {
   if (targetRecipeId && (state.recipes || []).some(r => r.id === targetRecipeId)) {
     currentTab = 'food';
     viewingRecipeId = targetRecipeId;
-  } else if (targetExerciseName) {
-    currentTab = 'sport';
-    if (typeof window !== 'undefined') window.__pendingViewingExerciseName = targetExerciseName;
   }
   persistActiveViewState('replace');
 }
 
 function switchTab(tab, pushHistory = true) {
+  if (tab === 'sport') tab = 'dashboard';
   if (tab === 'recipes' || tab === 'search') {
     if (tab === 'recipes') foodSegment = 'recipes';
     tab = 'food';
@@ -4437,15 +4422,7 @@ function computeHabitInsights() {
   const alcoholEnabled = habitCfg.categories.alcohol !== false;
   const nicotineEnabled = habitCfg.categories.nicotine !== false && !isNicotineHidden();
 
-  // Workouts & Gewichtsmessungen nach Datum indizieren
-  const workoutDates = new Set();
-  const workoutCountByDate = {};
-  (state.workouts || []).forEach(w => {
-    if (!w || !w.date) return;
-    workoutDates.add(w.date);
-    workoutCountByDate[w.date] = (workoutCountByDate[w.date] || 0) + 1;
-  });
-
+  // Gewichtsmessungen nach Datum indizieren
   const weightByDate = {};
   (state.weightHistory || []).forEach(w => {
     if (w && w.date && Number(w.weight) > 0) weightByDate[w.date] = w;
@@ -4489,8 +4466,7 @@ function computeHabitInsights() {
 
   days30.forEach(d => {
     const log = state.logs[d.dateStr] || null;
-    const hasWorkout = workoutDates.has(d.dateStr);
-    const hasSport = hasWorkout;
+    const hasSport = false;
 
     if (hasSport) {
       totalSportDays30++;
@@ -4603,33 +4579,7 @@ function computeHabitInsights() {
     if (nicStatus === 'consumed') weekdayConsumedCounts[d.weekdayIdx]++;
   });
 
-  // 1) Training (inkl. Sport-Tab Workouts) & Nikotin-Balance (nur wenn Nikotin aktiv)
-  if (nicotineEnabled) {
-    if (sportTracked >= 2 && restTracked >= 2) {
-      const sportPct = Math.round((sportNicClean / sportTracked) * 100);
-      const restPct = Math.round((restNicClean / restTracked) * 100);
-      const diff = sportPct - restPct;
-      insights.push({
-        icon: '🏋️',
-        title: 'Training & Nikotin-Balance',
-        badge: diff > 0 ? `+${diff} %` : `${sportPct} % clean`,
-        badgeTone: diff >= 0 ? 'amber' : 'orange',
-        text: diff >= 0
-          ? `An Trainingstagen (${totalSportDays30} aktiv in 30T) bist du zu <strong>${sportPct} %</strong> nikotinfrei – gegenüber <strong>${restPct} %</strong> an Ruhetagen${diff > 0 ? ` (+${diff} %-Punkte)` : ''}.`
-          : `An Trainingstagen liegt deine nikotinfreie Quote bei <strong>${sportPct} %</strong> (Ruhetage: ${restPct} %).`
-      });
-    } else {
-      insights.push({
-        icon: '🏋️',
-        title: 'Training & Verzicht-Korrelation',
-        badge: `${totalSportDays30} Sporttage`,
-        badgeTone: 'zinc',
-        text: `Inkl. Sport-Tab wurden <strong>${totalSportDays30} Trainingstage</strong> erkannt. Sobald je mind. 2 Trainings- und Ruhetage mit Nikotin-Status erfasst sind, erscheint dein Vergleich (${sportTracked + restTracked}/4).`
-      });
-    }
-  }
-
-  // 2) Training & Protein-Versorgung
+  // 1) Training & Protein-Versorgung (entfällt ohne Workout-Tracking)
   const totalProtDays = sportProteinDays + restProteinDays;
   if (sportProteinDays >= 1 && restProteinDays >= 1) {
     const avgSportP = Math.round(sportProteinSum / sportProteinDays);
@@ -6520,9 +6470,9 @@ function renderWeeklyRecapCard() {
           <div class="text-[10px] text-zinc-500">${r.proteinHitDays}/7 Tage Ziel</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Training</div>
-          <div class="text-sm font-bold text-amber-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
-          <div class="text-[10px] text-zinc-500">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
+          <div class="text-[10px] text-zinc-400">Wasser</div>
+          <div class="text-sm font-bold text-cyan-400 mt-0.5">${r.avgWaterMl > 0 ? `${(r.avgWaterMl / 1000).toFixed(1).replace('.', ',')} L` : '—'}</div>
+          <div class="text-[10px] text-zinc-500">${r.waterHitDays}/7 Tage Ziel</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400">${fourthTileLabel}</div>
@@ -6545,7 +6495,7 @@ function renderWeeklyRecapCard() {
               <span class="text-[10px] font-medium ${isSelected ? 'text-amber-300' : 'text-zinc-400'}">${d.shortDay}</span>
               <div class="flex items-center gap-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-amber-400' : 'bg-zinc-700'}" title="Training"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.kcalInRange ? 'bg-amber-400' : 'bg-zinc-700'}" title="Kalorienziel"></span>
               </div>
             </button>
           `;
@@ -6606,14 +6556,14 @@ function openWeeklyRecapModal(weekOffset = 0) {
               <span class="text-[9px] text-zinc-500">${d.shortDate.slice(0, 5)}</span>
               <div class="flex items-center gap-1 mt-0.5">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}"></span>
-                <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-amber-400' : 'bg-zinc-700'}"></span>
+                <span class="w-1.5 h-1.5 rounded-full ${d.kcalInRange ? 'bg-amber-400' : 'bg-zinc-700'}"></span>
               </div>
             </button>
           `).join('')}
         </div>
         <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-500">
           <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>Protein</span>
-          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Training</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-amber-400"></span>Kalorienziel</span>
         </div>
       </div>
 
@@ -6647,29 +6597,6 @@ function openWeeklyRecapModal(weekOffset = 0) {
             <div class="text-[9px] text-zinc-500">pro Tag</div>
           </div>
         </div>
-      </div>
-
-      <!-- Training & Kraft -->
-      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2">
-        <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-white">Training &amp; Kraft</span>
-          <span class="text-xs font-bold text-amber-400">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</span>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5 text-center">
-          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Aktive Tage</div>
-            <div class="text-xs font-bold text-white mt-0.5">${r.workoutDays} / 7</div>
-          </div>
-          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Sätze</div>
-            <div class="text-xs font-bold text-zinc-100 mt-0.5">${r.totalSets}</div>
-          </div>
-          <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Volumen</div>
-            <div class="text-xs font-bold text-sky-400 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : '—'}</div>
-          </div>
-        </div>
-        ${topMusclesHtml}
       </div>
 
       <!-- Gewicht & Routinen -->
@@ -7548,27 +7475,6 @@ let fioriScrollBound = false;
 function getFioriAnchorsForCurrentView() {
   // In Vollbild-Unteransichten (Editor, Detailseiten, Live-Training) Ankerleiste ausblenden
   if (editingRecipe || viewingRecipeId) return [];
-  if (currentTab === 'sport') {
-    if ((typeof sportLiveOpen !== 'undefined' && sportLiveOpen) || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName)) {
-      return [];
-    }
-    const seg = typeof getSportSegment === 'function' ? getSportSegment() : 'training';
-    if (seg === 'analyse') return [
-      { id: 'sec-sport-kpi', label: 'Leistungen' },
-      { id: 'sec-sport-anatomy', label: 'Muskel-Fokus' },
-      { id: 'sec-sport-progress', label: 'Fortschritt' }
-    ];
-    if (seg === 'bibliothek') return [
-      { id: 'sec-sport-exercises', label: 'Übungen' },
-      { id: 'sec-sport-history', label: 'Verlauf' },
-      { id: 'sec-sport-assets', label: 'Equipment' }
-    ];
-    return [
-      { id: 'sec-sport-start', label: 'Start' },
-      { id: 'sec-sport-goal', label: 'Wochenziel' },
-      { id: 'sec-sport-history', label: 'Letzte Einheiten' }
-    ];
-  }
   if (currentTab === 'dashboard') {
     // Gewicht & Körperwerte ist eine einzelne kompakte Ansicht – dort keine überflüssige Ankerleiste zeigen
     if (dashboardSection !== 'bilanz') return [];
@@ -7773,7 +7679,6 @@ function render() {
   const container = document.getElementById('app-content');
   if (currentTab === 'dashboard') container.innerHTML = renderDashboard();
   else if (currentTab === 'food') container.innerHTML = renderFoodTab();
-  else if (currentTab === 'sport') container.innerHTML = typeof renderSportTab === 'function' ? renderSportTab() : '';
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
   else if (currentTab === 'inventory') container.innerHTML = typeof renderInventoryTab === 'function' ? renderInventoryTab() : '';
   else if (currentTab === 'more') container.innerHTML = renderMoreTab();
@@ -7889,18 +7794,17 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
   const baseTdee = Math.round(bmr * activityFactor);
 
-  // Bonus nur aus echten Workouts des Tages (je Aktivität einmal)
-  const doneIds = [...new Set(
-    (Array.isArray(state.workouts) ? state.workouts : [])
-      .filter(w => w && w.date === dateStr && w.activityId)
-      .map(w => w.activityId)
-  )];
-  let sportBonus = 0;
-
-  doneIds.forEach(id => {
-    const habit = state.sportHabits.find(h => h.id === id);
-    sportBonus += getSportActivityKcal(habit ? habit.name : '', weightKg);
-  });
+  // Aktivitätskalorien aus Google Health (daily_health_metrics) ohne Workout-Detailansicht
+  const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(dateStr) : null;
+  const rawActive = hm && hm.active_calories != null && Number.isFinite(Number(hm.active_calories))
+    ? Math.max(0, Math.round(Number(hm.active_calories)))
+    : 0;
+  const rawTotalBurn = hm && hm.total_calories != null && Number.isFinite(Number(hm.total_calories))
+    ? Math.max(0, Math.round(Number(hm.total_calories)))
+    : 0;
+  const sportBonus = rawActive > 0
+    ? rawActive
+    : (rawTotalBurn > baseTdee ? Math.max(0, rawTotalBurn - baseTdee) : 0);
 
   const offset = Number(state.calorieOffset) || 0;
   const total = Math.max(1200, baseTdee + sportBonus + offset);
@@ -7914,11 +7818,8 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
     activityFactor,
     baseTdee,
     sportBonus,
-    sportDetails: doneIds.map(id => {
-      const habit = state.sportHabits.find(h => h.id === id);
-      const name = habit ? habit.name : 'Sport';
-      return { name, kcal: getSportActivityKcal(name, weightKg) };
-    }),
+    totalBurned: rawTotalBurn > 0 ? rawTotalBurn : (baseTdee + sportBonus),
+    sportDetails: sportBonus > 0 ? [{ name: 'Google Health (Aktivität)', kcal: sportBonus }] : [],
     offset,
     weightKg
   };
@@ -8171,11 +8072,11 @@ function openCalorieInfoModal() {
   const sportRows = t.sportDetails.length
     ? t.sportDetails.map(s => `
         <div class="flex items-center justify-between text-xs py-1">
-          <span class="text-zinc-300">Sport-Bonus: ${escapeHtmlAttr(s.name)}</span>
+          <span class="text-zinc-300">${escapeHtmlAttr(s.name)}</span>
           <span class="font-semibold text-amber-400">+${s.kcal} kcal</span>
         </div>`).join('')
     : `<div class="flex items-center justify-between text-xs py-1">
-         <span class="text-zinc-500">Sport-Bonus (${formatDisplayDate(state.selectedDate)})</span>
+         <span class="text-zinc-500">Aktivitätskalorien (${formatDisplayDate(state.selectedDate)})</span>
          <span class="text-zinc-500">+0 kcal</span>
        </div>`;
 
@@ -8224,7 +8125,7 @@ function openCalorieInfoModal() {
       </div>
 
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Dein Gewicht (${t.weightKg.toFixed(1)} kg) wird automatisch aus dem letzten Messwert übernommen. Abgehakte Sport-Einheiten addieren ihren geschätzten Kalorienverbrauch automatisch oben drauf.
+        Dein Gewicht (${t.weightKg.toFixed(1)} kg) und optionale Aktivitätskalorien werden automatisch über Google Health &amp; deinen Sync Key übernommen.
       </p>
 
       <div class="flex gap-2">
@@ -8589,14 +8490,14 @@ function renderDashboard() {
   const prevW = sortedW.length > 1 ? sortedW[sortedW.length - 2] : latestW;
   const deltaW = Math.round((latestW.weight - prevW.weight) * 10) / 10;
 
-  if (!['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(dashboardSection)) {
+  if (!['overview', 'bilanz', 'koerper'].includes(dashboardSection)) {
     dashboardSection = 'overview';
   }
 
   // Detailansichten bekommen einen Rückweg zur Kachel-Übersicht
   const detailTitle = dashboardSection === 'koerper'
     ? 'Gewicht & Körperwerte'
-    : (dashboardSection === 'mobilitaet' ? 'Mobilität & Zeitachse' : 'Tagesbilanz');
+    : 'Tagesbilanz';
   const dashSwitcherHtml = `
     <div class="flex items-center gap-2">
       <button type="button" onclick="openDashboardHome()" aria-label="Zurück zur Übersicht"
@@ -8775,6 +8676,10 @@ function renderDashboard() {
           ${typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : ''}
         </div>
         <div class="flex gap-1.5 shrink-0">
+          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })" title="Google Health Gewicht &amp; Kalorien aktualisieren" aria-label="Google Health aktualisieren"
+            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-amber-400 transition text-xs">
+            ↻
+          </button>
           <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
             class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
             ${uiIcon('sliders', 'w-3.5 h-3.5')}
@@ -8837,8 +8742,6 @@ function renderDashboard() {
       </button>
     </section>
 
-    ${typeof renderHealthMobilityCard === 'function' ? renderHealthMobilityCard(state.selectedDate) : ''}
-
     ${renderCalorieMacroHistoryCard()}
 
     ${renderWeeklyRecapCard()}
@@ -8854,7 +8757,8 @@ function renderDashboard() {
           <h2 class="text-sm font-semibold text-white">Gewicht &amp; Körperwerte</h2>
           ${renderInfoBtn("openSectionInfoModal('body')", 'Info zu Gewicht & FitDays Import')}
         </div>
-        <div class="flex gap-1.5">
+        <div class="flex gap-1.5 flex-wrap">
+          <button type="button" onclick="syncHealthMetricsFromCloud({ daysBack: 14, force: true })" title="Gewicht aus Google Health aktualisieren" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">↻ Health</button>
           <label class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 cursor-pointer">
             FitDays CSV
             <input type="file" accept=".csv,.xls,.xlsx" onchange="importFitdaysCsv(event)" class="hidden" />
@@ -8902,9 +8806,6 @@ function renderDashboard() {
   if (dashboardSection === 'koerper') {
     return `${dashSwitcherHtml}${koerperSectionHtml}${typeof bioQmRenderCard === 'function' ? bioQmRenderCard() : ''}${typeof sfRenderRecordsCard === 'function' ? sfRenderRecordsCard() : ''}`;
   }
-  if (dashboardSection === 'mobilitaet') {
-    return `${dashSwitcherHtml}${typeof renderSportMobilityAnalysisCard === 'function' ? renderSportMobilityAnalysisCard() : ''}`;
-  }
   if (dashboardSection === 'bilanz') {
     return `${dashSwitcherHtml}${dateSelectorHtml}${bilanzSectionHtml}`;
   }
@@ -8948,38 +8849,7 @@ function renderDashboard() {
         <div class="text-xs text-zinc-500">Noch kein Eintrag</div>
       `}`) });
   }
-  if (isTileEnabled('activity') && typeof renderHealthMobilityTile === 'function') {
-    tiles.push(renderHealthMobilityTile(state.selectedDate, tile, tileHead, miniBar));
-  }
-
-  // Kompakte Tages-Aktion für Training (statt großer Wochenziel-Kachel)
-  let sportTodayBarHtml = '';
-  if (isModuleEnabled('sport') && typeof computeSportWeeklyGoalStats === 'function') {
-    const ws = computeSportWeeklyGoalStats(getTodayStr());
-    const todayDone = (getWorkouts() || []).find(w => w && w.date === state.selectedDate);
-    sportTodayBarHtml = `
-      <button type="button" onclick="switchTab('sport')"
-        class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl px-4 py-3 flex items-center justify-between gap-3 transition">
-        <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-xl ${todayDone ? 'bg-amber-500/15 text-amber-400' : 'bg-sky-500/15 text-sky-400'} flex items-center justify-center shrink-0">
-            ${uiIcon('dumbbell', 'w-4 h-4')}
-          </div>
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-white truncate">
-              ${todayDone ? `✓ ${escapeHtmlAttr(todayDone.title || 'Training erledigt')}` : 'Training heute'}
-            </div>
-            <div class="text-[11px] text-zinc-400 truncate">
-              ${ws.goalReached ? `Wochenziel erreicht (${ws.doneThisWeek}/${ws.goal})` : `Woche: ${ws.doneThisWeek}/${ws.goal} Einheiten · ${ws.remaining} offen`}
-            </div>
-          </div>
-        </div>
-        <span class="px-2.5 py-1 rounded-xl text-[11px] font-semibold shrink-0 ${todayDone ? 'bg-zinc-900 text-zinc-300' : 'bg-amber-500/15 text-amber-300'}">
-          ${todayDone ? 'Ansehen' : 'Starten →'}
-        </span>
-      </button>`;
-  }
-
-  // Dezenter Hinweis-Balken nur bei niedrigem Lagerbestand
+  // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
   let lowStockHintHtml = '';
   if (isModuleEnabled('inventory') && typeof invRenderDashboardTile === 'function') {
     const invTile = invRenderDashboardTile();
@@ -9015,7 +8885,6 @@ function renderDashboard() {
   return `${dateSelectorHtml}
     ${emptyHtml}
     <section id="sec-dash-tiles" class="grid grid-cols-2 gap-3">${tiles.map(t => t.html).join('')}</section>
-    ${sportTodayBarHtml}
     ${quickHabitsHtml}
     ${typeof hhRenderQuickBar === 'function' ? hhRenderQuickBar() : ''}
     ${typeof wlRenderQuickBar === 'function' ? wlRenderQuickBar() : ''}
@@ -17950,7 +17819,7 @@ function openSyncInfoModal() {
       </div>
       <div class="text-xs text-zinc-300 space-y-2 leading-relaxed">
         <p><strong class="text-white">Ohne Key</strong> werden alle Eingaben nur lokal in diesem Browser gespeichert. Browser-Daten löschen, Geräte- oder Browserwechsel = Daten weg.</p>
-        <p><strong class="text-white">Mit Personal Key</strong> (Backup → Sync-Key) werden Workouts, Mahlzeiten, Gewicht und Rezepte automatisch in der Cloud gesichert und auf jedem Gerät geladen, auf dem du denselben Key einträgst.</p>
+        <p><strong class="text-white">Mit Personal Key</strong> (Backup → Sync-Key) werden Mahlzeiten, Kalorien, Gewicht und Rezepte automatisch in der Cloud gesichert und auf jedem Gerät geladen, auf dem du denselben Key einträgst.</p>
         <ul class="list-disc pl-4 space-y-1 text-zinc-400">
           <li>Wähle einen eigenen, schwer zu erratenden Key (z. B. <span class="text-zinc-200">vorname-ff-2026-xyz</span>).</li>
           <li>Der Key ist dein Zugang – kein Konto, kein Passwort-Reset. Notiere ihn dir.</li>
@@ -18097,8 +17966,8 @@ function openBackupModal() {
         <div class="px-3 pb-3 space-y-2">
           <div class="text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 space-y-0.5">
             <div>
-              Auf diesem Gerät: <strong class="text-white">${(state.workouts || []).length}</strong> Workouts ·
-              <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
+              Auf diesem Gerät: <strong class="text-white">${(state.weightHistory || []).length}</strong> Gewichtstage ·
+              <strong class="text-white">${state.logs ? Object.keys(state.logs).length : 0}</strong> Log-Tage ·
               <strong class="text-white">${(state.recipes || []).length}</strong> Rezepte ·
               <strong class="text-white">${(state.snacks || []).length}</strong> Snacks
             </div>
@@ -18200,7 +18069,7 @@ async function saveSyncSettings() {
   updateSyncWarnBanner();
   setSyncStatusText('Verbinde...');
   await pullStateFromCloud(false);
-  if (lastSyncStatusMsg === 'Verbinde...') setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+  if (lastSyncStatusMsg === 'Verbinde...') setSyncStatusText(`Synchron (${(state.weightHistory || []).length} Gew. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
 }
 
 function exportJsonBackup() {
@@ -19549,10 +19418,8 @@ function renderMoreTab() {
 }
 
 function getBottomBarTabs() {
-  const primaries = ['dashboard', 'food', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
-  if (primaries.length === 4) return primaries;
-  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'food', 'sport', 'habits'].filter(id => isTabModuleActive(id));
-  if (primaries.length % 2 === 1) return primaries.filter(id => id !== 'more').slice(0, 2);
+  const primaries = ['dashboard', 'food', 'habits', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
+  if (primaries.length % 2 === 1 && primaries.length > 3) return primaries.filter(id => id !== 'more').slice(0, 2);
   return primaries;
 }
 
@@ -19560,13 +19427,11 @@ function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
   const navEl = grid.closest('nav');
-  const isLiveFocus = currentTab === 'sport' && typeof sportLiveOpen !== 'undefined' && sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft;
-  if (navEl) navEl.classList.toggle('hidden', !!isLiveFocus);
+  if (navEl) navEl.classList.remove('hidden');
   if (typeof document !== 'undefined' && document.body) {
-    document.body.classList.toggle('pb-24', !isLiveFocus);
-    document.body.classList.toggle('pb-6', !!isLiveFocus);
+    document.body.classList.add('pb-24');
+    document.body.classList.remove('pb-6');
   }
-  if (isLiveFocus) return;
   const tabs = getBottomBarTabs();
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
@@ -19898,7 +19763,7 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
   _hcSyncBusy = true;
   try {
     const base = cfg.url.replace(/\/$/, '');
-    let query = `sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=date,weight_kg,body_fat_pct,muscle_mass_kg,steps,walking_km,running_km,cycling_km,updated_at`;
+    let query = `sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=*`;
     if (dateStr) {
       query += `&date=eq.${encodeURIComponent(dateStr)}`;
     } else {
@@ -19912,9 +19777,24 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     });
     if (!res.ok) return false;
 
-    const rows = await res.json();
+    const rawRows = await res.json();
     _hcFetchedAt[cacheKey] = Date.now();
-    if (!Array.isArray(rows)) return false;
+    if (!Array.isArray(rawRows)) return false;
+
+    const rows = rawRows.map(r => {
+      if (!r || !r.date) return null;
+      const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
+      const totalCal = r.total_calories ?? r.totalCalories ?? null;
+      return {
+        date: r.date,
+        weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
+        body_fat_pct: r.body_fat_pct != null ? Number(r.body_fat_pct) : null,
+        muscle_mass_kg: r.muscle_mass_kg != null ? Number(r.muscle_mass_kg) : null,
+        active_calories: activeCal != null && Number.isFinite(Number(activeCal)) ? Math.max(0, Math.round(Number(activeCal))) : null,
+        total_calories: totalCal != null && Number.isFinite(Number(totalCal)) ? Math.max(0, Math.round(Number(totalCal))) : null,
+        updated_at: r.updated_at || null
+      };
+    }).filter(Boolean);
 
     if (!state.healthMetrics || typeof state.healthMetrics !== 'object' || Array.isArray(state.healthMetrics)) {
       state.healthMetrics = {};
@@ -20492,154 +20372,9 @@ function fmtKmDe(val) {
   return `${n.toFixed(1).replace('.', ',')} km`;
 }
 
-function getHealthWeekDates(dateStr) {
-  const parts = String(dateStr || '').split('-').map(Number);
-  const base = (parts.length === 3 && parts.every(Number.isFinite))
-    ? new Date(parts[0], parts[1] - 1, parts[2])
-    : new Date();
-  const dow = (base.getDay() + 6) % 7;
-  const mon = new Date(base.getFullYear(), base.getMonth(), base.getDate() - dow);
-  const labels = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
-  const out = [];
-  for (let i = 0; i < 7; i++) {
-    const dt = new Date(mon.getFullYear(), mon.getMonth(), mon.getDate() + i);
-    const y = dt.getFullYear();
-    const m = String(dt.getMonth() + 1).padStart(2, '0');
-    const d = String(dt.getDate()).padStart(2, '0');
-    out.push({ date: `${y}-${m}-${d}`, label: labels[i] });
-  }
-  return out;
-}
-
-function renderHealthMobilityTile(dateStr, tile, tileHead, miniBar) {
-  const hm = getHealthMetricsForDate(dateStr);
-  const hasDaySteps = hm && hm.steps != null && Number.isFinite(Number(hm.steps));
-  const steps = hasDaySteps ? Math.max(0, Math.round(Number(hm.steps))) : null;
-  const walkKm = Number(hm?.walking_km) || 0;
-  const runKm = Number(hm?.running_km) || 0;
-  const cycleKm = Number(hm?.cycling_km) || 0;
-  const totalKm = walkKm + runKm + cycleKm;
-
-  const weekDays = getHealthWeekDates(dateStr).map(wd => {
-    const dHm = getHealthMetricsForDate(wd.date);
-    const hasS = dHm && dHm.steps != null && Number.isFinite(Number(dHm.steps));
-    const s = hasS ? Math.max(0, Math.round(Number(dHm.steps))) : 0;
-    const km = (Number(dHm?.walking_km) || 0) + (Number(dHm?.running_km) || 0) + (Number(dHm?.cycling_km) || 0);
-    return { ...wd, hasSteps: hasS && s > 0, steps: s, km, isSelected: wd.date === dateStr };
-  });
-  const weekStepsTotal = weekDays.reduce((acc, d) => acc + d.steps, 0);
-  const weekStepsDays = weekDays.filter(d => d.hasSteps).length;
-  const weekKmTotal = weekDays.reduce((acc, d) => acc + d.km, 0);
-  const useKmBars = weekStepsTotal === 0 && weekKmTotal > 0;
-  const weekMax = useKmBars
-    ? Math.max(1, ...weekDays.map(d => d.km))
-    : Math.max(10000, ...weekDays.map(d => d.steps));
-
-  return {
-    span: false,
-    html: tile("openDashboardSection('mobilitaet')", false, 'Mobilität & Zeitachse öffnen', `
-      <div class="flex items-center justify-between gap-1">
-        <span class="inline-flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-zinc-400 font-semibold min-w-0">
-          <span>👟</span><span class="truncate">Aktivität</span>
-        </span>
-        <button type="button" onclick="event.stopPropagation(); syncHealthMetricsFromCloud({ daysBack: 14, force: true })"
-          title="Health Connect aktualisieren" class="text-zinc-400 hover:text-amber-400 text-xs px-1 transition">↻</button>
-      </div>
-      <div class="flex items-baseline justify-between gap-1">
-        <div class="flex items-baseline gap-1 min-w-0">
-          <span class="text-lg font-bold ${steps !== null && steps >= 10000 ? 'text-amber-400' : 'text-white'}">${steps !== null ? steps.toLocaleString('de-DE') : '—'}</span>
-          <span class="text-[10px] text-zinc-400 truncate">${steps !== null ? 'heute' : 'Schritte'}</span>
-        </div>
-        <span class="text-[11px] font-semibold text-orange-300 shrink-0" title="${useKmBars ? 'Wochensumme km (Mo–So)' : 'Wochensumme Schritte (Mo–So)'}">${weekStepsTotal > 0 ? `W: ${weekStepsTotal.toLocaleString('de-DE')}` : (useKmBars ? `W: ${fmtKmDe(weekKmTotal)}` : 'W: —')}</span>
-      </div>
-      <div class="grid grid-cols-7 gap-1 items-end pt-0.5">
-        ${weekDays.map(d => {
-          const val = useKmBars ? d.km : d.steps;
-          const pct = val > 0 ? Math.max(15, Math.round((val / weekMax) * 100)) : 8;
-          const barColor = useKmBars
-            ? (d.km > 0 ? 'bg-sky-400' : 'bg-zinc-800')
-            : (d.steps >= 10000 ? 'bg-amber-400' : (d.steps > 0 ? 'bg-orange-400' : 'bg-zinc-800'));
-          const tip = useKmBars
-            ? `${d.label} (${d.date}): ${fmtKmDe(d.km)} (keine Schritt-Daten)`
-            : `${d.label} (${d.date}): ${d.steps.toLocaleString('de-DE')} Schritte`;
-          return `
-            <div class="flex flex-col items-center gap-0.5" title="${tip}">
-              <div class="w-full h-5 flex items-end justify-center">
-                <div class="w-full rounded-sm ${barColor} ${d.isSelected ? 'ring-1 ring-white/50' : ''}" style="height:${pct}%"></div>
-              </div>
-              <span class="text-[9px] leading-none ${d.isSelected ? 'text-white font-bold' : 'text-zinc-500'}">${d.label}</span>
-            </div>
-          `;
-        }).join('')}
-      </div>
-      <div class="text-[11px] text-zinc-400 truncate">${hm ? `${fmtKmDe(totalKm)}${runKm > 0 ? ` · 🏃 ${fmtKmDe(runKm)}` : ''}${cycleKm > 0 ? ` · 🚴 ${fmtKmDe(cycleKm)}` : ''}` : (weekStepsDays > 0 ? `Ø ${Math.round(weekStepsTotal / weekStepsDays).toLocaleString('de-DE')} / Tag` : (useKmBars ? 'Nur Timeline-km (ohne Schritte)' : 'Noch kein Sync'))}</div>
-    `)
-  };
-}
-
-function renderHealthMobilityCard(dateStr) {
-  const hm = getHealthMetricsForDate(dateStr);
-  const steps = Math.max(0, Math.round(Number(hm?.steps) || 0));
-  const stepsPct = Math.min(100, Math.round((steps / 10000) * 100));
-  const walkKm = Number(hm?.walking_km) || 0;
-  const runKm = Number(hm?.running_km) || 0;
-  const cycleKm = Number(hm?.cycling_km) || 0;
-  const updTime = hm?.updated_at ? new Date(hm.updated_at).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : null;
-
-  return `
-    <section id="sec-dash-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
-      <div class="flex items-center justify-between gap-2">
-        <div class="flex items-center gap-1.5">
-          <span class="text-sm">👟</span>
-          <h2 class="text-sm font-semibold text-white">Mobilität &amp; Schritte</h2>
-          ${updTime ? `<span class="text-[10px] text-zinc-500">· Sync ${updTime}</span>` : ''}
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="openDashboardSection('mobilitaet');"
-            class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-semibold text-amber-300 transition">
-            📊 Dashboard
-          </button>
-          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${dateStr}', force: true })"
-            class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-zinc-200 transition">
-            ↻ Sync
-          </button>
-        </div>
-      </div>
-      ${hm ? `
-        <div class="space-y-1.5">
-          <div class="flex items-baseline justify-between">
-            <span class="text-lg font-bold text-white">${steps.toLocaleString('de-DE')} <span class="text-xs font-normal text-zinc-400">Schritte</span></span>
-            <span class="text-[11px] ${steps >= 10000 ? 'text-amber-400' : 'text-zinc-400'}">${stepsPct}% von 10.000</span>
-          </div>
-          <div class="w-full h-1.5 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${steps >= 10000 ? 'bg-amber-400' : 'bg-orange-400'}" style="width:${stepsPct}%"></div>
-          </div>
-        </div>
-        <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
-            <div class="text-[10px] text-zinc-400">🚶 Gehen</div>
-            <div class="text-xs font-semibold text-white mt-0.5">${fmtKmDe(walkKm)}</div>
-          </div>
-          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
-            <div class="text-[10px] text-zinc-400">🏃 Laufen</div>
-            <div class="text-xs font-semibold text-amber-300 mt-0.5">${fmtKmDe(runKm)}</div>
-          </div>
-          <div class="bg-zinc-900/70 border border-border rounded-2xl p-2">
-            <div class="text-[10px] text-zinc-400">🚴 Rad</div>
-            <div class="text-xs font-semibold text-sky-300 mt-0.5">${fmtKmDe(cycleKm)}</div>
-          </div>
-        </div>
-      ` : `
-        <p class="text-xs text-zinc-500">Für ${formatDisplayDate(dateStr)} liegen noch keine Health-Connect-Daten vor.</p>
-      `}
-    </section>
-  `;
-}
-
 function hasExistingUserData() {
   if (!state || typeof state !== 'object') return false;
   if (Array.isArray(state.recipes) && state.recipes.length > 0) return true;
-  if (Array.isArray(state.workouts) && state.workouts.length > 0) return true;
   if (Array.isArray(state.purchases) && state.purchases.length > 0) return true;
   if (Array.isArray(state.weightHistory) && state.weightHistory.length > 0) return true;
   return Object.values(state.logs || {}).some(l => l && ((Array.isArray(l.entries) && l.entries.length > 0) || Object.keys(l.routines || {}).length > 0));
@@ -20674,7 +20409,7 @@ function openModuleOnboardingModal() {
         <p class="text-xs text-zinc-400">Wähle dein Start-Setup – du kannst später jederzeit jedes Modul unter <b>Mehr → Module anpassen</b> ändern.</p>
       </div>
       <div class="space-y-2.5">
-        ${card('basis', 'Empfohlen', 'Basis', 'Ernährung, Training, Habits, Körperdaten & KI-Unterstützung – maximal aufgeräumt.')}
+        ${card('basis', 'Empfohlen', 'Basis', 'Ernährung, Gewicht & Körperdaten, Habits & KI-Unterstützung – maximal aufgeräumt.')}
         ${card('kitchen', '', '+ Vorrat & Küche', 'Zusätzlich Warenwirtschaft, Kassenbon-Scanner, Einkaufsarchiv & Rezept-Kalkulation.')}
         ${card('all', '', 'Komplett (Power-User)', 'Alle Module inkl. Geräte & Instandhaltung, Diagnostik, Stash-Sync & CO₂-Bilanz.')}
       </div>
@@ -24996,7 +24731,7 @@ function buildAmberContext() {
     ziele: { kcal: kcalGoal, protein_g: Number(state.proteinGoal) || 0, carbs_g: Number(state.carbsGoal) || 0, fett_g: Number(state.fatGoal) || 0 },
     ist_heute: { kcal: coachRound(tot.kcal), protein_g: coachRound(tot.p, 1), carbs_g: coachRound(tot.c, 1), fett_g: coachRound(tot.f, 1) },
     mahlzeiten_heute: ((log && log.entries) || []).slice(-15).map(e => `${e.name} (${coachRound(e.kcal)} kcal)`),
-    sport_heute: [...new Set((state.workouts || []).filter(w => w && w.date === today && w.activityId).map(w => (state.sportHabits || []).find(h => h.id === w.activityId)?.name).filter(Boolean))]
+    aktivitaets_kcal_heute: (() => { try { return getDynamicCalorieTarget(today).sportBonus || 0; } catch (e) { return 0; } })()
   };
 
   // Vorrat (nur Bestand > 0, max. 60 Artikel)
