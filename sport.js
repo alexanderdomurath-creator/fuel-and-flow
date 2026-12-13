@@ -320,6 +320,9 @@ let sportRunChartMode = 'pace'; // 'pace' | 'monthly' | 'weekly'
 let sportHistoryQuery = '';
 let sportHistoryLimit = 25;
 let sportHistoryCategory = 'ALL';
+let sportHistoryYear = 'ALL';
+let sportHistoryMonth = 'ALL';
+const SPORT_MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 let sportSegment = 'training'; // 'training' | 'analyse' | 'mobilitaet' | 'bibliothek'
 const SPORT_SEGMENTS = [
   { key: 'training', label: 'Training' },
@@ -4065,6 +4068,27 @@ function setSportHistoryCategory(val) {
   render();
 }
 
+function setSportHistoryYear(val) {
+  sportHistoryYear = val || 'ALL';
+  sportHistoryLimit = 25;
+  render();
+}
+
+function setSportHistoryMonth(val) {
+  sportHistoryMonth = val || 'ALL';
+  sportHistoryLimit = 25;
+  render();
+}
+
+function resetSportHistoryFilters() {
+  sportHistoryQuery = '';
+  sportHistoryCategory = 'ALL';
+  sportHistoryYear = 'ALL';
+  sportHistoryMonth = 'ALL';
+  sportHistoryLimit = 25;
+  render();
+}
+
 function loadMoreSportHistory() {
   sportHistoryLimit += 30;
   render();
@@ -4130,14 +4154,41 @@ function renderSportTab() {
   if (sportHistoryCategory !== 'ALL' && !catCounts[sportHistoryCategory]) sportHistoryCategory = 'ALL';
   const catList = Object.entries(catCounts).sort((a, b) => b[1] - a[1]);
   const catBase = sportHistoryCategory === 'ALL' ? workouts : workouts.filter(w => getWorkoutHistoryCategory(w) === sportHistoryCategory);
+
+  const yearCounts = {};
+  catBase.forEach(w => {
+    const y = String(w.date || '').slice(0, 4);
+    if (/^\d{4}$/.test(y)) yearCounts[y] = (yearCounts[y] || 0) + 1;
+  });
+  if (sportHistoryYear !== 'ALL' && !yearCounts[sportHistoryYear]) sportHistoryYear = 'ALL';
+  const yearList = Object.entries(yearCounts).sort((a, b) => b[0].localeCompare(a[0]));
+  const yearBase = sportHistoryYear === 'ALL'
+    ? catBase
+    : catBase.filter(w => String(w.date || '').slice(0, 4) === sportHistoryYear);
+
+  const monthCounts = {};
+  yearBase.forEach(w => {
+    const m = String(w.date || '').slice(5, 7);
+    if (/^(0[1-9]|1[0-2])$/.test(m)) monthCounts[m] = (monthCounts[m] || 0) + 1;
+  });
+  if (sportHistoryMonth !== 'ALL' && !monthCounts[sportHistoryMonth]) sportHistoryMonth = 'ALL';
+  const monthList = Object.entries(monthCounts).sort((a, b) => a[0].localeCompare(b[0]));
+  const monthBase = sportHistoryMonth === 'ALL'
+    ? yearBase
+    : yearBase.filter(w => String(w.date || '').slice(5, 7) === sportHistoryMonth);
+
   const filtered = q
-    ? catBase.filter(w => {
+    ? monthBase.filter(w => {
         const title = (w.title || getActivityName(w.activityId) || '').toLowerCase();
+        const actName = (getActivityName(w.activityId) || '').toLowerCase();
         const notes = (w.notes || '').toLowerCase();
+        const location = (w.location || '').toLowerCase();
+        const dispDate = (w.date && typeof formatDisplayDate === 'function' ? formatDisplayDate(w.date) : '').toLowerCase();
         const hasEx = (w.exercises || []).some(ex => String(ex.name || '').toLowerCase().includes(q));
-        return title.includes(q) || notes.includes(q) || hasEx || w.date.includes(q);
+        return title.includes(q) || actName.includes(q) || notes.includes(q) || location.includes(q) || hasEx || String(w.date || '').includes(q) || dispDate.includes(q);
       })
-    : catBase;
+    : monthBase;
+  const hasActiveHistoryFilters = Boolean(q || sportHistoryCategory !== 'ALL' || sportHistoryYear !== 'ALL' || sportHistoryMonth !== 'ALL');
 
   const shown = filtered.slice(0, sportHistoryLimit);
   const seg = getSportSegment();
@@ -4151,7 +4202,7 @@ function renderSportTab() {
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold text-white">Letzte Einheiten</h2>
-        ${workouts.length > recent.length ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-amber-300 hover:text-amber-200 transition">Alle ansehen (${workouts.length}) ›</button>` : ''}
+        ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-amber-300 hover:text-amber-200 transition">${workouts.length > recent.length ? `Alle ansehen (${workouts.length})` : 'Verlauf & Suche'} ›</button>` : ''}
       </div>
       ${recent.length === 0
         ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
@@ -4317,13 +4368,37 @@ function renderSportTab() {
     <!-- Verlauf -->
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white">Verlauf <span class="text-xs font-normal text-zinc-500">(${filtered.length})</span></h2>
-        ${workouts.length > 5 ? `
-          <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportHistoryQuery)}" placeholder="Suche (Übung, Gym…)"
-            onchange="setSportHistoryQuery(this.value)"
-            class="w-44 px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+        <h2 class="text-sm font-semibold text-white">Verlauf <span class="text-xs font-normal text-zinc-500">(${hasActiveHistoryFilters ? `${filtered.length}/${workouts.length}` : filtered.length})</span></h2>
+        ${hasActiveHistoryFilters ? `
+          <button type="button" onclick="resetSportHistoryFilters()" class="text-xs font-medium text-amber-300 hover:text-amber-200 transition">Filter zurücksetzen</button>
         ` : ''}
       </div>
+      ${workouts.length > 0 ? `
+        <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
+          <div class="relative sm:col-span-6">
+            <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportHistoryQuery)}" placeholder="Suche (Übung, Aktivität, Datum, Notiz…)"
+              onchange="setSportHistoryQuery(this.value)"
+              onkeydown="if(event.key==='Enter'){event.preventDefault(); setSportHistoryQuery(this.value);}"
+              class="w-full pl-3 ${sportHistoryQuery ? 'pr-8' : 'pr-3'} py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+            ${sportHistoryQuery ? `<button type="button" onclick="setSportHistoryQuery('')" title="Suche leeren" aria-label="Suche leeren" class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white text-xs px-1">✕</button>` : ''}
+          </div>
+          <div class="grid grid-cols-2 gap-2 sm:col-span-6">
+            <select onchange="setSportHistoryYear(this.value)" aria-label="Nach Jahr filtern"
+              class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500">
+              <option value="ALL" ${sportHistoryYear === 'ALL' ? 'selected' : ''}>Alle Jahre (${catBase.length})</option>
+              ${yearList.map(([y, n]) => `<option value="${y}" ${sportHistoryYear === y ? 'selected' : ''}>${y} (${n})</option>`).join('')}
+            </select>
+            <select onchange="setSportHistoryMonth(this.value)" aria-label="Nach Monat filtern"
+              class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500">
+              <option value="ALL" ${sportHistoryMonth === 'ALL' ? 'selected' : ''}>Alle Monate</option>
+              ${monthList.map(([m, n]) => {
+                const mName = SPORT_MONTH_NAMES[Number(m) - 1] || m;
+                return `<option value="${m}" ${sportHistoryMonth === m ? 'selected' : ''}>${mName} (${n})</option>`;
+              }).join('')}
+            </select>
+          </div>
+        </div>
+      ` : ''}
       ${catList.length > 1 ? `
         <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="group" aria-label="Nach Kategorie filtern">
           ${[['ALL', 'Alle', workouts.length], ...catList.map(([c, n]) => [c, c, n])].map(([key, label, n]) => {
@@ -4334,8 +4409,18 @@ function renderSportTab() {
           }).join('')}
         </div>
       ` : ''}
+      ${hasActiveHistoryFilters && filtered.length > 0 ? (() => {
+        const totalMin = filtered.reduce((acc, w) => acc + (Number(w.duration) || 0), 0);
+        const totalDist = filtered.reduce((acc, w) => acc + (Number(w.distance) || 0), 0);
+        const parts = [`${filtered.length} ${filtered.length === 1 ? 'Einheit' : 'Einheiten'}`];
+        if (totalMin > 0) parts.push(fmtDuration(totalMin));
+        if (totalDist > 0) parts.push(`${fmtNum(totalDist, 1)} km`);
+        return `<div class="text-[11px] text-zinc-400 px-0.5">${parts.join(' · ')}</div>`;
+      })() : ''}
       ${shown.length === 0
-        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
+        ? (workouts.length === 0
+            ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
+            : `<div class="py-4 text-center space-y-2"><p class="text-xs text-zinc-400">Keine Trainings für die aktuellen Filter gefunden.</p><button type="button" onclick="resetSportHistoryFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-amber-300 transition">Filter zurücksetzen</button></div>`)
         : shown.map(renderWorkoutCard).join('')}
       ${filtered.length > shown.length ? `
         <button onclick="loadMoreSportHistory()"
