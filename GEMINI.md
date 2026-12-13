@@ -13,6 +13,7 @@
 ## Hosting & Git
 - **GitHub-Repository:** `alexanderdomurath-creator/fuel-and-flow`, Branch `main`
 - **Hosting / Deployment:** GitHub Pages (automatisches Deployment über GitHub `main`)
+- **Versionsnummer nach Commit & Push:** Nach jedem Commit und Push immer die aktuellste `APP_VERSION` (aus `app.js` / `SHELL_CACHE` in `sw.js`) in der Antwort nennen, damit sie mit der Anzeige im Header neben dem Amber-Schriftzug verglichen werden kann.
 
 ## Shell & Umgebung
 - **Betriebssystem / Shell:** Windows PowerShell 5.1
