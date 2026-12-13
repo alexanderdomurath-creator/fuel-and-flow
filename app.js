@@ -1114,13 +1114,53 @@ function getTodayStr() {
 
 // Zurückliegende Tage: Food-Änderungen nur nach Rückfrage (pro Tag einmal bestätigen, bis ein anderer Tag gewählt wird)
 let pastDayUnlockedDate = null;
-function confirmPastDayEdit(dateStr) {
-  const d = dateStr || state.selectedDate;
-  if (!d || d >= getTodayStr()) return true;
-  if (pastDayUnlockedDate === d) return true;
-  const ok = confirm(`Du änderst einen zurückliegenden Tag (${formatDisplayDate(d)}). Wirklich fortfahren?`);
-  if (ok) pastDayUnlockedDate = d;
-  return ok;
+
+function isPastDayDate(dateStr, todayStr = getTodayStr()) {
+  return Boolean(dateStr && todayStr && dateStr < todayStr);
+}
+
+function switchSelectedDateToToday() {
+  const today = getTodayStr();
+  pastDayUnlockedDate = null;
+  if (typeof state !== 'undefined' && state) {
+    state.selectedDate = today;
+  }
+  return today;
+}
+
+function confirmPastDayEdit(dateStr, onProceed, opts = {}) {
+  const today = getTodayStr();
+  const d = dateStr || (typeof state !== 'undefined' && state ? state.selectedDate : '');
+  if (!isPastDayDate(d, today) || pastDayUnlockedDate === d) {
+    if (typeof onProceed === 'function') onProceed(d);
+    return true;
+  }
+  if (typeof onProceed !== 'function' || typeof showConfirmDialog !== 'function' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+    const ok = typeof confirm === 'function'
+      ? confirm(`Du änderst einen zurückliegenden Tag (${formatDisplayDate(d)}). Wirklich fortfahren?`)
+      : false;
+    if (ok) pastDayUnlockedDate = d;
+    return ok;
+  }
+  const dayLabel = typeof formatDisplayDate === 'function' ? formatDisplayDate(d) : d;
+  const todayLabel = typeof formatDisplayDate === 'function' ? formatDisplayDate(today) : 'Heute';
+  const canSwitch = typeof opts.onSwitchToday === 'function';
+  showConfirmDialog({
+    title: opts.title || `Vergangener Tag (${dayLabel})`,
+    message: opts.message || `Aktuell ist ${dayLabel} ausgewählt. Möchtest du trotzdem auf diesem Tag speichern oder auf ${todayLabel} wechseln?`,
+    cancelLabel: 'Abbrechen',
+    confirmLabel: opts.confirmLabel || `Auf ${dayLabel} belassen`,
+    altLabel: canSwitch ? (opts.switchTodayLabel || 'Auf Heute wechseln & speichern') : '',
+    onAlt: canSwitch ? () => {
+      const nextToday = switchSelectedDateToToday();
+      opts.onSwitchToday(nextToday);
+    } : null,
+    onConfirm: () => {
+      pastDayUnlockedDate = d;
+      onProceed(d);
+    }
+  });
+  return false;
 }
 
 function getPastDateStr(daysAgo) {
@@ -5187,7 +5227,9 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
   if (!rec) return;
   const logDate = (opts && opts.date) || state.selectedDate || getTodayStr();
-  if (!confirmPastDayEdit(logDate)) return;
+  if (!confirmPastDayEdit(logDate, () => logRecipeToDay(recipeId, multiplier, opts), {
+    onSwitchToday: (today) => logRecipeToDay(recipeId, multiplier, { ...opts, date: today })
+  })) return;
   const hasSlots = recipeHasSlots(rec);
   const selectedOptions = (opts && opts.selectedOptions)
     || (hasSlots ? getRecipeDetailSelectedOptions(rec) : null);
@@ -5368,7 +5410,19 @@ function renderFoodTodaySummaryCard() {
 }
 
 function deleteDayEntry(entryId) {
-  if (!confirmPastDayEdit()) return;
+  const prevDate = state.selectedDate;
+  const dayLabel = formatDisplayDate(prevDate);
+  if (!confirmPastDayEdit(prevDate, () => deleteDayEntry(entryId), {
+    title: `Eintrag von ${dayLabel} löschen?`,
+    message: `Du bist auf ${dayLabel}. Möchtest du diesen Eintrag dort löschen oder stattdessen auf Heute wechseln?`,
+    confirmLabel: 'Trotzdem löschen',
+    switchTodayLabel: 'Auf Heute wechseln',
+    onSwitchToday: () => {
+      if (typeof closeModal === 'function') closeModal();
+      render();
+      if (typeof showToast === 'function') showToast('Auf Heute gewechselt');
+    }
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   const removedEntry = log.entries.find(e => e.id === entryId);
   if (removedEntry && typeof invRevertEntry === 'function') invRevertEntry(removedEntry);
@@ -5434,7 +5488,9 @@ function getEntryMacros(e) {
 }
 
 function copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr = state.selectedDate) {
-  if (!confirmPastDayEdit(targetDateStr)) return;
+  if (!confirmPastDayEdit(targetDateStr, () => copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr), {
+    onSwitchToday: (today) => copyFoodEntryToDate(sourceDateStr, entryId, today)
+  })) return;
   const srcLog = state.logs?.[sourceDateStr];
   const src = (srcLog?.entries || []).find(e => e.id === entryId);
   if (!src) return;
@@ -5460,7 +5516,15 @@ function copyFoodEntryToDate(sourceDateStr, entryId, targetDateStr = state.selec
 
 function copyAllFoodFromDate(sourceDateStr, targetDateStr = state.selectedDate) {
   if (!sourceDateStr || sourceDateStr === targetDateStr) return;
-  if (!confirmPastDayEdit(targetDateStr)) return;
+  if (!confirmPastDayEdit(targetDateStr, () => copyAllFoodFromDate(sourceDateStr, targetDateStr), {
+    onSwitchToday: (today) => {
+      if (sourceDateStr === today) {
+        render();
+        return;
+      }
+      copyAllFoodFromDate(sourceDateStr, today);
+    }
+  })) return;
   const srcEntries = (state.logs?.[sourceDateStr]?.entries || []);
   if (!srcEntries.length) {
     if (typeof showToast === 'function') showToast('Keine Einträge an diesem Tag vorhanden');
@@ -5603,7 +5667,17 @@ function scaleDayEntryDetailModal() {
 }
 
 function updateDayEntryFromDetailModal(entryId) {
-  if (!confirmPastDayEdit()) return;
+  const prevDate = state.selectedDate;
+  const dayLabel = formatDisplayDate(prevDate);
+  if (!confirmPastDayEdit(prevDate, () => updateDayEntryFromDetailModal(entryId), {
+    confirmLabel: `Auf ${dayLabel} speichern`,
+    switchTodayLabel: 'Auf Heute wechseln',
+    onSwitchToday: () => {
+      closeModal();
+      render();
+      if (typeof showToast === 'function') showToast('Auf Heute gewechselt');
+    }
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   const entry = (log.entries || []).find(e => e.id === entryId);
   if (!entry) return;
@@ -6139,7 +6213,9 @@ function logRestbudgetMatch(kind, id, multiplier = 1) {
 }
 
 function logRestbudgetCombo(recipeId, multiplier, snackId) {
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => logRestbudgetCombo(recipeId, multiplier, snackId), {
+    onSwitchToday: () => logRestbudgetCombo(recipeId, multiplier, snackId)
+  })) return;
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   const snack = ensureSnacksArray().find(s => s.id === snackId);
   if (!rec && !snack) return;
@@ -12127,7 +12203,13 @@ function confirmSnackActionLog(mode) {
   const targetDate = mode === 'today'
     ? getTodayStr()
     : (document.getElementById('ssa-date')?.value || state.selectedDate || getTodayStr());
-  if (!confirmPastDayEdit(targetDate)) return;
+  if (!confirmPastDayEdit(targetDate, () => confirmSnackActionLog(mode), {
+    onSwitchToday: (today) => {
+      const dateEl = document.getElementById('ssa-date');
+      if (dateEl) dateEl.value = today;
+      confirmSnackActionLog('today');
+    }
+  })) return;
   const unit = isDisc ? u : (u === 'ml' ? 'ml' : 'g');
   const amtLabel = isDisc
     ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${unit}`
@@ -16288,7 +16370,9 @@ async function runGlobalFoodSearch() {
 function logCachedFoodToday(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => logCachedFoodToday(idx), {
+    onSwitchToday: () => logCachedFoodToday(idx)
+  })) return;
   const g = food.defaultGrams || suggestDefaultGrams(food.name);
   const f = g / 100;
   const log = ensureDayLog(state.selectedDate);
@@ -16797,7 +16881,7 @@ function closeConfirmDialog() {
   }
 }
 
-function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'Bestätigen', cancelLabel = 'Abbrechen', icon = '⚠️', danger = false, onConfirm } = {}) {
+function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'Bestätigen', cancelLabel = 'Abbrechen', altLabel = '', icon = '⚠️', danger = false, onConfirm, onAlt } = {}) {
   closeConfirmDialog();
   const overlay = document.createElement('div');
   overlay.id = 'confirmDialog';
@@ -16813,9 +16897,12 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
         <p class="text-xs text-zinc-400 leading-relaxed" data-cd-message></p>
         <div class="hidden mt-2 mx-auto px-3 py-1.5 rounded-xl bg-zinc-900/80 border border-border text-[11px] text-zinc-300" data-cd-detail></div>
       </div>
-      <div class="grid grid-cols-2 gap-2">
-        <button type="button" data-cd-cancel class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition"></button>
-        <button type="button" data-cd-ok class="py-2.5 rounded-2xl text-xs font-bold transition ${danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'}"></button>
+      <div class="space-y-2">
+        <button type="button" data-cd-alt class="hidden w-full py-2.5 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 text-xs font-bold transition"></button>
+        <div class="grid grid-cols-2 gap-2">
+          <button type="button" data-cd-cancel class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition"></button>
+          <button type="button" data-cd-ok class="py-2.5 rounded-2xl text-xs font-bold transition ${danger ? 'bg-rose-500 hover:bg-rose-400 text-white' : 'bg-amber-500 hover:bg-amber-400 text-zinc-950'}"></button>
+        </div>
       </div>
     </div>`;
   const q = sel => overlay.querySelector(sel);
@@ -16828,6 +16915,15 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
     const d = q('[data-cd-detail]');
     d.textContent = detail;
     d.classList.remove('hidden');
+  }
+  const altBtn = q('[data-cd-alt]');
+  if (altLabel) {
+    altBtn.textContent = altLabel;
+    altBtn.classList.remove('hidden');
+    altBtn.onclick = () => {
+      closeConfirmDialog();
+      if (typeof onAlt === 'function') onAlt();
+    };
   }
   q('[data-cd-cancel]').textContent = cancelLabel || '';
   q('[data-cd-ok]').textContent = confirmLabel;
@@ -16926,7 +17022,9 @@ function getTopFrequentMeals(limit = 6) {
 function logQuickSnapshotEntry(snapKey) {
   const item = quickLogSnapshotCache[snapKey];
   if (!item) return;
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => logQuickSnapshotEntry(snapKey), {
+    onSwitchToday: () => logQuickSnapshotEntry(snapKey)
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -16964,7 +17062,9 @@ function copyAllYesterdayEntries() {
   const yStr = getPreviousDateStr(state.selectedDate);
   const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
   if (!yEntries.length) return;
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => copyAllYesterdayEntries(), {
+    onSwitchToday: () => copyAllYesterdayEntries()
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   yEntries.forEach((e, idx) => {
@@ -17171,7 +17271,9 @@ function openQuickLogModal(tabOverride = null) {
 }
 
 function submitQuickManualEntry() {
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => submitQuickManualEntry(), {
+    onSwitchToday: () => submitQuickManualEntry()
+  })) return;
   const name = document.getElementById('ql-name').value.trim() || 'Mahlzeit';
   const kcal = Number(document.getElementById('ql-kcal').value) || 0;
   const p = Number(document.getElementById('ql-p').value) || 0;
@@ -19319,6 +19421,9 @@ function confirmScannedFood(target) {
   }
 
   if (target === 'direct') {
+    if (!confirmPastDayEdit(state.selectedDate, () => confirmScannedFood('direct'), {
+      onSwitchToday: () => confirmScannedFood('direct')
+    })) return;
     // Direktverzehr: sofort mit exakten Barcode-Nährwerten loggen, Beleg (Bon) wird später verknüpft
     const entry = typeof invLogDirectFromBarcode === 'function'
       ? invLogDirectFromBarcode(currentScannedFood, g, unit, state.selectedDate)
@@ -19369,7 +19474,9 @@ function confirmScannedFood(target) {
     return;
   }
 
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => confirmScannedFood(target), {
+    onSwitchToday: () => confirmScannedFood(target)
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   log.entries.push({
     id: 'ent_' + Date.now(),
@@ -21914,7 +22021,9 @@ function saveAiMealAsRecipe() {
 
 function saveAiMealToLog(asSingleEntry) {
   if (!aiParsedMeal || !aiParsedMeal.items.length) return;
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => saveAiMealToLog(asSingleEntry), {
+    onSwitchToday: () => saveAiMealToLog(asSingleEntry)
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   // Mit Preis/Bon: Direktverzehr (Einkaufsbeleg + Materialbeleg ohne Lagerabgang), Einträge verweisen auf den Bon
@@ -22696,7 +22805,9 @@ function renderVoiceQuickLogPreview() {
 
 function applyVoiceQuickLogDraft() {
   if (!vqlDraft) return;
-  if (!confirmPastDayEdit()) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => applyVoiceQuickLogDraft(), {
+    onSwitchToday: () => applyVoiceQuickLogDraft()
+  })) return;
   const log = ensureDayLog(state.selectedDate);
   const now = Date.now();
   let mealCount = 0;
