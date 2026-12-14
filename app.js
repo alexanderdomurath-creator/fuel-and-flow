@@ -20,6 +20,7 @@ const UI_ICONS = {
   user: '<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>',
   trophy: '<path d="M6 9H4.5a2.5 2.5 0 0 1 0-5H6"/><path d="M18 9h1.5a2.5 2.5 0 0 0 0-5H18"/><path d="M4 22h16"/><path d="M10 14.7V17c0 .6-.5 1-1 1.4-.5.4-1 1-1 1.6h8c0-.6-.5-1.2-1-1.6-.5-.4-1-.8-1-1.4v-2.3"/><path d="M18 2H6v7a6 6 0 0 0 12 0Z"/>',
   clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+  timer: '<line x1="10" y1="2" x2="14" y2="2"/><line x1="12" y1="14" x2="15" y2="11"/><circle cx="12" cy="14" r="8"/>',
   gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.01a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h.01a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.01a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/>',
   cloud: '<path d="M17.5 19H9a7 7 0 1 1 6.7-9h1.8a4.5 4.5 0 1 1 0 9Z"/>',
   info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
@@ -30,10 +31,17 @@ const UI_ICONS = {
   box: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>',
   flag: '<path d="M5 21V4"/><path d="M5 4h11l-2 4 2 4H5"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  checkCircle: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>',
   alert: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
   x: '<path d="M6 6l12 12"/><path d="M18 6 6 18"/>',
+  xCircle: '<circle cx="12" cy="12" r="9"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/>',
+  ban: '<circle cx="12" cy="12" r="9"/><path d="m5.6 5.6 12.8 12.8"/>',
   chevron: '<path d="m9 6 6 6-6 6"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronUp: '<path d="m18 15-6-6-6 6"/>',
+  chevronDown: '<path d="m6 9 6 6 6-6"/>',
   wifioff: '<path d="M2 8.8a15 15 0 0 1 4-2.6"/><path d="M10 5.2A15 15 0 0 1 22 8.8"/><path d="M5 12.9a10 10 0 0 1 3-1.9"/><path d="M15 11a10 10 0 0 1 4 1.9"/><path d="M12 20h.01"/><path d="m3 3 18 18"/>',
+  radio: '<path d="M4.9 19.1C1 15.2 1 8.8 4.9 4.9"/><path d="M7.8 16.2c-2.3-2.3-2.3-6.1 0-8.5"/><circle cx="12" cy="12" r="2"/><path d="M16.2 7.8c2.3 2.3 2.3 6.1 0 8.5"/><path d="M19.1 4.9C23 8.8 23 15.1 19.1 19"/>',
   leaf: '<path d="M5 19c0-8 5-14 15-14 0 9-5 15-13 15"/><path d="M5 19 13 11"/>',
   bread: '<path d="M4 11a4 4 0 0 1 3-6.5 5 5 0 0 1 10 0A4 4 0 0 1 20 11v8H4Z"/><path d="M9 14v3"/><path d="M15 14v3"/>',
   milk: '<path d="M8 3h8l1 4v14H7V7Z"/><path d="M7 11h10"/>',
@@ -47,13 +55,106 @@ const UI_ICONS = {
   eyeOff: '<path d="M9.9 4.2A10.9 10.9 0 0 1 12 4c6.4 0 10 8 10 8a18.5 18.5 0 0 1-2.2 3.2"/><path d="M6.6 6.6A18.5 18.5 0 0 0 2 12s3.6 8 10 8a10.9 10.9 0 0 0 5.4-1.4"/><path d="M14.1 14.1a3 3 0 0 1-4.2-4.2"/><path d="m3 3 18 18"/>',
   copy: '<rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>',
   book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"/>',
-  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>'
+  bookOpen: '<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>',
+  layers: '<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>',
+  edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  download: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>',
+  swap: '<path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>',
+  link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"/><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>',
+  paperclip: '<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>',
+  file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  external: '<path d="M7 17 17 7"/><path d="M7 7h10v10"/>',
+  arrowDownRight: '<path d="m7 7 10 10"/><path d="M17 7v10H7"/>',
+  tag: '<path d="M12 2H2v10l9.29 9.29a2.4 2.4 0 0 0 3.4 0l6.6-6.6a2.4 2.4 0 0 0 0-3.4Z"/><circle cx="7.5" cy="7.5" r="1"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+  key: '<circle cx="7.5" cy="15.5" r="4.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  bell: '<path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>',
+  home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+  map: '<polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/>',
+  pin: '<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2"/>',
+  compass: '<circle cx="12" cy="12" r="9"/><polygon points="16 8 14 14 8 16 10 10 16 8"/>',
+  zap: '<path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/>',
+  heart: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  star: '<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>',
+  target: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1"/>',
+  flask: '<path d="M9 3h6"/><path d="M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3"/>',
+  utensils: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+  pot: '<path d="M4 11h16v6a3 3 0 0 1-3 3H7a3 3 0 0 1-3-3v-6Z"/><path d="M2 11h20"/><path d="M9 7V5"/><path d="M12 7V4"/><path d="M15 7V5"/>',
+  wine: '<path d="M8 22h8"/><path d="M12 14v8"/><path d="M7 2h10l-1 6a4 4 0 0 1-8 0Z"/>',
+  wind: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
+  pill: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
+  shower: '<path d="m4 4 2.5 2.5"/><path d="M13.5 6.5a4.95 4.95 0 0 0-7 7"/><path d="M15 5 5 15"/><path d="M14 17v.01"/><path d="M10 19v.01"/><path d="M18 19v.01"/><path d="M14 21v.01"/>',
+  stethoscope: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
+  shirt: '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  car: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  bike: '<circle cx="18.5" cy="17.5" r="3.5"/><circle cx="5.5" cy="17.5" r="3.5"/><circle cx="15" cy="5" r="1"/><path d="M12 17.5V14l-3-3 4-3 2 3h2"/>',
+  train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><path d="M8 17l-2 4"/><path d="M16 17l2 4"/><circle cx="8.5" cy="14" r=".75"/><circle cx="15.5" cy="14" r=".75"/>',
+  plane: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+  footprints: '<path d="M4 16v-2.38C4 11.5 2.97 10.5 3 8c.03-2.72 1.49-6 4.5-6C9.37 2 10 3.8 10 5.5c0 3.11-2 5.66-2 8.68V16a2 2 0 1 1-4 0Z"/><path d="M20 20v-2.38c0-2.12 1.03-3.12 1-5.62-.03-2.72-1.49-6-4.5-6C14.63 6 14 7.8 14 9.5c0 3.11 2 5.66 2 8.68V20a2 2 0 1 0 4 0Z"/>',
+  fuel: '<line x1="3" y1="22" x2="15" y2="22"/><line x1="4" y1="9" x2="14" y2="9"/><path d="M14 22V4a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v18"/><path d="M14 13h2a2 2 0 0 1 2 2v2a2 2 0 0 0 2 2a2 2 0 0 0 2-2V9.83a2 2 0 0 0-.59-1.42L18 5"/>',
+  recycle: '<path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/><path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12"/><path d="m14 16-3 3 3 3"/><path d="M8.293 13.596 7.196 9.5 3.1 10.598"/><path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843"/><path d="m13.378 9.633 4.096 1.098 1.097-4.096"/>',
+  hourglass: '<path d="M5 22h14"/><path d="M5 2h14"/><path d="M17 22v-4.172a2 2 0 0 0-.586-1.414L12 12l-4.414 4.414A2 2 0 0 0 7 17.828V22"/><path d="M7 2v4.172a2 2 0 0 0 .586 1.414L12 12l4.414-4.414A2 2 0 0 0 17 6.172V2"/>',
+  play: '<polygon points="6 4 20 12 6 20 6 4"/>',
+  stop: '<rect x="5" y="5" width="14" height="14" rx="2"/>',
+  list: '<line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>',
+  chart: '<line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/>',
+  lightbulb: '<path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/>',
+  users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  building: '<rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4"/><path d="M8 6h.01"/><path d="M16 6h.01"/><path d="M12 6h.01"/><path d="M12 10h.01"/><path d="M12 14h.01"/><path d="M16 10h.01"/><path d="M16 14h.01"/><path d="M8 10h.01"/><path d="M8 14h.01"/>',
+  store: '<path d="m2 7 4.41-4.41A2 2 0 0 1 7.83 2h8.34a2 2 0 0 1 1.42.59L22 7"/><path d="M4 12v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8"/><path d="M15 22v-4a2 2 0 0 0-2-2h-2a2 2 0 0 0-2 2v4"/><path d="M2 7h20"/>',
+  hash: '<line x1="4" y1="9" x2="20" y2="9"/><line x1="4" y1="15" x2="20" y2="15"/><line x1="10" y1="3" x2="8" y2="21"/><line x1="16" y1="3" x2="14" y2="21"/>',
+  brain: '<path d="M12 5a3 3 0 1 0-5.997.125 4 4 0 0 0-2.526 5.77 4 4 0 0 0 .556 6.588A4 4 0 1 0 12 18Z"/><path d="M12 5a3 3 0 1 1 5.997.125 4 4 0 0 1 2.526 5.77 4 4 0 0 1-.556 6.588A4 4 0 1 1 12 18Z"/>',
+  smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13.5 13.5 0 0 0 0 18"/><path d="M12 3a13.5 13.5 0 0 1 0 18"/>',
+  grip: '<line x1="6" y1="9" x2="18" y2="9"/><line x1="6" y1="15" x2="18" y2="15"/>',
+  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 11v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2"/><path d="M20 18v2"/>'
+};
+
+const EMOJI_TO_UI_ICON = {
+  '💧': 'droplet', '📚': 'book', '🧘': 'sparkles', '😴': 'moon', '🍬': 'cookie',
+  '☕': 'cup', '📱': 'smartphone', '💊': 'pill', '🚶': 'footprints', '🥗': 'leaf',
+  '🧠': 'brain', '✨': 'sparkles', '⭐': 'star', '🧴': 'droplet', '🚿': 'shower',
+  '🍷': 'wine', '💨': 'wind', '🚬': 'wind', '⚡': 'zap', '📊': 'chart',
+  '🗑️': 'trash', '🗑': 'trash', '🪱': 'leaf', '♻️': 'recycle', '♻': 'recycle',
+  '📄': 'file', '🛋️': 'sofa', '🛋': 'sofa', '🍳': 'pot', '🌱': 'leaf',
+  '🚗': 'car', '🚲': 'bike', '🚴': 'bike', '🚆': 'train', '✈️': 'plane', '✈': 'plane',
+  '🏠': 'home', '🍽️': 'utensils', '🍽': 'utensils', '🧽': 'sparkles', '🧺': 'box',
+  '🧪': 'flask', '🩺': 'stethoscope', '🎽': 'shirt', '👟': 'footprints', '🏃': 'activity',
+  '🏋️': 'dumbbell', '🏋': 'dumbbell', '🧾': 'receipt', '🔧': 'wrench', '⚙️': 'gear', '⚙': 'gear',
+  '📷': 'camera', '📸': 'camera', '🖼️': 'image', '🖼': 'image', '📋': 'list',
+  '📒': 'bookOpen', '📖': 'bookOpen', '⚖️': 'scale', '⚖': 'scale', '⏱️': 'timer', '⏱': 'timer',
+  '🕒': 'clock', '⏰': 'clock', '📅': 'calendar', '🗓️': 'calendar', '🗓': 'calendar',
+  '🗺️': 'map', '🗺': 'map', '📍': 'pin', '🧭': 'compass', '🏆': 'trophy',
+  '🎯': 'target', '💡': 'lightbulb', '🔑': 'key', '🔒': 'lock', '🛒': 'cart',
+  '📦': 'box', '💶': 'euro', '🏷️': 'tag', '🏷': 'tag', '📎': 'paperclip',
+  '🔗': 'link', '🔄': 'refresh', '☁️': 'cloud', '☁': 'cloud', '📡': 'radio',
+  '⚠️': 'alert', '⚠': 'alert', 'ℹ️': 'info', 'ℹ': 'info', '✅': 'checkCircle',
+  '✔️': 'check', '✔': 'check', '☑️': 'check', '☑': 'check', '❌': 'xCircle',
+  '⛔': 'ban', '🚫': 'ban', '⏳': 'hourglass', '▶️': 'play', '▶': 'play',
+  '⏹️': 'stop', '⏹': 'stop', '✏️': 'edit', '✏': 'edit', '🔍': 'search',
+  '🛠️': 'wrench', '🛠': 'wrench', '⛽': 'fuel', '🏢': 'building', '🏪': 'store',
+  '🤝': 'users', '📤': 'upload', '↗️': 'external', '↗': 'external', '↘️': 'arrowDownRight', '↘': 'arrowDownRight',
+  '❤️': 'heart', '♥': 'heart', '🎙️': 'mic', '🎙': 'mic', '🔢': 'hash', '🌍': 'globe',
+  '🎛️': 'sliders', '🎛': 'sliders', '👁️': 'eye', '👁': 'eye', '📂': 'folder'
 };
 
 function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
   const path = UI_ICONS[name];
   if (!path) return '';
   return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+function uiIconToken(token, cls = 'w-3.5 h-3.5 shrink-0') {
+  const t = String(token || '').trim();
+  if (!t) return '';
+  if (UI_ICONS[t]) return uiIcon(t, cls);
+  const mapped = EMOJI_TO_UI_ICON[t];
+  if (mapped) return uiIcon(mapped, cls);
+  return typeof esc === 'function' ? esc(t) : t;
 }
 
 // ---------- SMARTE ADAPTIVE ERINNERUNGEN (LOKALE PWA-BENACHRICHTIGUNGEN) ----------
@@ -951,7 +1052,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-415';
+const APP_VERSION = 'v20261214-416';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1186,10 +1287,10 @@ function getCombinedNicotineStatus(log) {
 }
 
 const BUILTIN_ROUTINE_DEFS = [
-  { id: 'creatine', name: 'Kreatin', icon: '💊' },
-  { id: 'skincare', name: 'Skincare', icon: '🧴' },
-  { id: 'sertraline', name: 'Sertralin', icon: '💊' },
-  { id: 'shower', name: 'Duschen', icon: '🚿' }
+  { id: 'creatine', name: 'Kreatin', icon: 'pill' },
+  { id: 'skincare', name: 'Skincare', icon: 'droplet' },
+  { id: 'sertraline', name: 'Sertralin', icon: 'pill' },
+  { id: 'shower', name: 'Duschen', icon: 'shower' }
 ];
 
 function createDefaultHabitConfig() {
@@ -1229,7 +1330,7 @@ function normalizeHabitConfig(raw) {
     customHabits.push({
       id,
       name,
-      icon: String(h.icon || '⭐').trim().slice(0, 4) || '⭐',
+      icon: String(h.icon || 'star').trim().slice(0, 24) || 'star',
       type: h.type === 'avoid' ? 'avoid' : 'positive',
       enabled: h.enabled !== false,
       showInQuickCheck: h.showInQuickCheck !== false
@@ -1315,17 +1416,17 @@ function getCustomHabitValue(log, habit, dateStr) {
 function getAvailableHeatmapTabs() {
   const cfg = getHabitConfig();
   const tabs = [];
-  if (cfg.categories.alcohol) tabs.push({ id: 'alcohol', label: '🍷 Alkohol', kind: 'builtin' });
-  if (cfg.categories.nicotine && !isNicotineHidden()) tabs.push({ id: 'nicotine', label: '💨 Nikotin', kind: 'builtin' });
-  if (cfg.categories.sport) tabs.push({ id: 'sport', label: '⚡ Sport', kind: 'builtin' });
+  if (cfg.categories.alcohol) tabs.push({ id: 'alcohol', icon: 'wine', label: 'Alkohol', kind: 'builtin' });
+  if (cfg.categories.nicotine && !isNicotineHidden()) tabs.push({ id: 'nicotine', icon: 'wind', label: 'Nikotin', kind: 'builtin' });
+  if (cfg.categories.sport) tabs.push({ id: 'sport', icon: 'zap', label: 'Sport', kind: 'builtin' });
   if (cfg.categories.routine && getEnabledBuiltinRoutines().length > 0) {
-    tabs.push({ id: 'routine', label: '✨ Routine', kind: 'builtin' });
+    tabs.push({ id: 'routine', icon: 'sparkles', label: 'Routine', kind: 'builtin' });
   }
   getCustomHabits(true).forEach(h => {
-    tabs.push({ id: `custom:${h.id}`, label: `${h.icon} ${h.name}`, kind: 'custom', customHabit: h });
+    tabs.push({ id: `custom:${h.id}`, icon: h.icon, label: h.name, kind: 'custom', customHabit: h });
   });
   if (tabs.length > 0) {
-    tabs.unshift({ id: 'all', label: '📊 Alle', kind: 'all' });
+    tabs.unshift({ id: 'all', icon: 'chart', label: 'Alle', kind: 'all' });
   }
   return tabs;
 }
@@ -1336,7 +1437,7 @@ function getAllHeatmapHabitItems() {
   if (cfg.categories.alcohol) {
     items.push({
       id: 'alcohol',
-      icon: '🍷',
+      icon: 'wine',
       name: 'Alkohol',
       tabId: 'alcohol',
       kind: 'avoid',
@@ -1351,7 +1452,7 @@ function getAllHeatmapHabitItems() {
   if (cfg.categories.nicotine && !isNicotineHidden()) {
     items.push({
       id: 'cigarettes',
-      icon: '🚬',
+      icon: 'wind',
       name: 'Zigaretten',
       tabId: 'nicotine',
       kind: 'avoid',
@@ -1363,7 +1464,7 @@ function getAllHeatmapHabitItems() {
     });
     items.push({
       id: 'vape',
-      icon: '💨',
+      icon: 'wind',
       name: 'Vape',
       tabId: 'nicotine',
       kind: 'avoid',
@@ -1377,7 +1478,7 @@ function getAllHeatmapHabitItems() {
   if (cfg.categories.sport) {
     items.push({
       id: 'sport',
-      icon: '⚡',
+      icon: 'zap',
       name: 'Sport',
       tabId: 'sport',
       kind: 'sport',
@@ -3441,7 +3542,7 @@ function addCustomHabitFromModal(event) {
     if (nameInput) nameInput.focus();
     return;
   }
-  const icon = (iconInput?.value || '⭐').trim().slice(0, 4) || '⭐';
+  const icon = (iconInput?.value || 'star').trim().slice(0, 24) || 'star';
   const type = typeInput?.value === 'avoid' ? 'avoid' : 'positive';
   const cfg = getHabitConfig();
   const newHabit = {
@@ -3470,7 +3571,7 @@ function deleteCustomHabit(habitId) {
     title: 'Habit löschen?',
     message: 'Das eigene Habit wird dauerhaft entfernt.',
     detail: `${habit.icon} ${habit.name}`,
-    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       cfg.customHabits = cfg.customHabits.filter(h => h.id !== habitId);
       ensureValidSelectedHeatmapMetric();
@@ -3504,7 +3605,7 @@ function openCombinedHabitDayModal(dateStr) {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">📊 Habits am ${labelDate}${dateStr === getTodayStr() ? ' (Heute)' : ''}</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('chart', 'w-4 h-4 text-amber-400')}<span>Habits am ${labelDate}${dateStr === getTodayStr() ? ' (Heute)' : ''}</span></h3>
           <p class="text-[11px] text-zinc-400 mt-0.5">${goodCount}/${items.length} erledigt bzw. clean · Tippen zum Umschalten</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -3528,7 +3629,7 @@ function openCombinedHabitDayModal(dateStr) {
             <button type="button" ${disabled ? 'disabled' : `onclick="toggleCombinedHabitDayItem('${escapeHtmlAttr(it.id)}', '${dateStr}')"`}
               class="w-full p-2.5 rounded-2xl border flex items-center justify-between gap-2 text-left transition ${rowCls} ${disabled ? 'opacity-80 cursor-default' : 'hover:brightness-110'}">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="text-base shrink-0">${escapeHtmlAttr(it.icon)}</span>
+                <span class="shrink-0 text-zinc-300">${uiIconToken(it.icon, 'w-4 h-4')}</span>
                 <span class="text-xs font-medium truncate">${escapeHtmlAttr(it.name)}${it.auto ? ' <span class="text-[10px] text-zinc-400">(auto)</span>' : ''}</span>
               </div>
               <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${badgeCls}">${lbl}</span>
@@ -3543,12 +3644,12 @@ function openCombinedHabitDayModal(dateStr) {
 function openHabitCustomizerModal() {
   const cfg = getHabitConfig();
   const builtInCards = [
-    { id: 'alcohol', icon: '🍷', label: 'Alkohol', desc: 'Verzicht / Konsum (Clean vs. Konsumiert)' },
-    { id: 'nicotine', icon: '💨', label: 'Nikotin', desc: 'Zigaretten & Vape gebündelt' },
-    { id: 'sport', icon: '⚡', label: 'Sport', desc: 'Trainingstage in der Wochen-Heatmap' },
-    { id: 'routine', icon: '✨', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin, Duschen)' }
+    { id: 'alcohol', icon: 'wine', label: 'Alkohol', desc: 'Verzicht / Konsum (Clean vs. Konsumiert)' },
+    { id: 'nicotine', icon: 'wind', label: 'Nikotin', desc: 'Zigaretten & Vape gebündelt' },
+    { id: 'sport', icon: 'zap', label: 'Sport', desc: 'Trainingstage in der Wochen-Heatmap' },
+    { id: 'routine', icon: 'sparkles', label: 'Routine & Supplements', desc: 'Tägliche Basics (Kreatin, Skincare, Sertralin, Duschen)' }
   ].filter(c => c.id !== 'nicotine' || !isNicotineHidden());
-  const emojiPresets = ['💧', '📚', '🧘', '😴', '🍬', '☕', '📱', '💊', '🚶', '🥗', '🧠', '✨'];
+  const emojiPresets = ['droplet', 'book', 'sparkles', 'moon', 'cookie', 'cup', 'smartphone', 'pill', 'footprints', 'leaf', 'brain', 'star'];
 
   const renderTogglePill = (active, onClickJs) => `
     <button type="button" onclick="${onClickJs}"
@@ -3565,7 +3666,7 @@ function openHabitCustomizerModal() {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">⚙️ Habits anpassen</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('gear', 'w-4 h-4 text-amber-400')}<span>Habits anpassen</span></h3>
           <p class="text-[11px] text-zinc-400 mt-0.5">Karten flexibel an-/abwählen oder eigene Habits erstellen. Vorhandene Logs bleiben beim Ausblenden erhalten.</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -3580,7 +3681,7 @@ function openHabitCustomizerModal() {
             <div class="bg-zinc-900/90 border border-border rounded-2xl p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="text-xs font-semibold text-white">${card.icon} ${card.label}</div>
+                  <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIconToken(card.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${card.label}</span></div>
                   <div class="text-[11px] text-zinc-400">${card.desc}</div>
                 </div>
                 ${renderTogglePill(active, `toggleHabitCategory('${card.id}')`)}
@@ -3605,7 +3706,7 @@ function openHabitCustomizerModal() {
                             ? 'bg-amber-500/15 border-amber-500/45 text-amber-300'
                             : 'bg-zinc-950 border-zinc-800 text-zinc-500 line-through hover:text-zinc-300'
                         }">
-                        <span>${escapeHtmlAttr(r.icon)}</span><span>${escapeHtmlAttr(r.name)}</span><span>${rActive ? '✓' : '✕'}</span>
+                        ${uiIconToken(r.icon, 'w-3.5 h-3.5')}<span>${escapeHtmlAttr(r.name)}</span><span>${rActive ? uiIcon('check', 'w-3 h-3') : uiIcon('x', 'w-3 h-3')}</span>
                       </button>
                     `;
                   }).join('')}
@@ -3624,18 +3725,18 @@ function openHabitCustomizerModal() {
             ${cfg.customHabits.map(h => `
               <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5 flex items-center justify-between gap-2">
                 <div class="min-w-0">
-                  <div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}</div>
-                  <div class="text-[10px] text-zinc-400">
-                    ${h.type === 'avoid' ? '🚫 Verzicht (Clean / Konsumiert)' : '✓ Routine (Ja / Nein)'}
+                  <div class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIconToken(h.icon, 'w-3.5 h-3.5 text-amber-400')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></div>
+                  <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">
+                    ${h.type === 'avoid' ? `${uiIcon('ban', 'w-3 h-3 text-rose-400')}<span>Verzicht (Clean / Konsumiert)</span>` : `${uiIcon('check', 'w-3 h-3 text-amber-400')}<span>Routine (Ja / Nein)</span>`}
                   </div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button type="button" onclick="toggleCustomHabitQuickCheck('${h.id}')" title="Im Dashboard Schnell-Check anzeigen"
-                    class="px-2 py-1.5 rounded-xl text-[11px] border transition ${
+                    class="w-7 h-7 flex items-center justify-center rounded-xl border transition ${
                       h.showInQuickCheck !== false
                         ? 'bg-sky-500/15 border-sky-500/40 text-sky-300'
                         : 'bg-zinc-950 border-zinc-800 text-zinc-500'
-                    }">⚡</button>
+                    }">${uiIcon('zap', 'w-3.5 h-3.5')}</button>
                   ${renderTogglePill(h.enabled !== false, `toggleCustomHabitEnabled('${h.id}')`)}
                   <button type="button" onclick="deleteCustomHabit('${h.id}')" title="Löschen"
                     class="px-2 py-1.5 rounded-xl text-[11px] bg-zinc-950 hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 transition">✕</button>
@@ -3652,16 +3753,15 @@ function openHabitCustomizerModal() {
         <div class="flex flex-wrap gap-1.5">
           ${emojiPresets.map((em, idx) => `
             <button type="button" data-emoji="${em}" onclick="pickCustomHabitIcon('${em}')"
-              class="custom-habit-emoji-btn w-7 h-7 rounded-lg border text-sm flex items-center justify-center transition ${
+              class="custom-habit-emoji-btn w-8 h-8 rounded-lg border flex items-center justify-center transition ${
                 idx === 0
-                  ? 'bg-amber-500/20 border-amber-500/60 ring-1 ring-amber-500/40'
-                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800'
-              }">${em}</button>
+                  ? 'bg-amber-500/20 border-amber-500/60 text-amber-300 ring-1 ring-amber-500/40'
+                  : 'bg-zinc-900 hover:bg-zinc-800 border-zinc-800 text-zinc-300'
+              }">${uiIcon(em, 'w-4 h-4')}</button>
           `).join('')}
         </div>
         <div class="flex gap-2 min-w-0">
-          <input id="custom-habit-icon" type="text" value="💧" maxlength="4"
-            class="w-12 shrink-0 text-center bg-zinc-900 border border-border rounded-xl px-2 py-2 text-sm text-white focus:outline-none focus:border-amber-500" />
+          <input id="custom-habit-icon" type="hidden" value="droplet" />
           <input id="custom-habit-name" type="text" placeholder="Name (z. B. 2L Wasser, Zuckerfrei, Lesen)"
             class="flex-1 min-w-0 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
         </div>
@@ -3680,7 +3780,7 @@ function openHabitCustomizerModal() {
             <button type="button" id="custom-habit-type-avoid" onclick="selectCustomHabitType('avoid')"
               class="p-2.5 rounded-xl border text-left transition bg-zinc-900/80 border-zinc-800 text-zinc-400 hover:border-zinc-700 hover:text-zinc-200">
               <div class="flex items-center gap-1.5 text-xs font-semibold">
-                <span class="text-rose-400">🚫</span>
+                <span class="text-rose-400">${uiIcon('ban', 'w-3.5 h-3.5')}</span>
                 <span class="truncate">Verzichten</span>
               </div>
               <div class="text-[10px] text-zinc-400 mt-0.5 leading-snug">Konsum meiden · Clean / Konsum</div>
@@ -8921,10 +9021,10 @@ function renderDashboard() {
   const quickBtns = [];
   if (habitCfg.categories.routine !== false) {
     const routineOrder = [
-      { id: 'sertraline', icon: '💊', label: 'Sertralin' },
-      { id: 'creatine', icon: '💊', label: 'Kreatin' },
-      { id: 'skincare', icon: '🧴', label: 'Skincare' },
-      { id: 'shower', icon: '🚿', label: 'Duschen' }
+      { id: 'sertraline', icon: 'pill', label: 'Sertralin' },
+      { id: 'creatine', icon: 'pill', label: 'Kreatin' },
+      { id: 'skincare', icon: 'droplet', label: 'Skincare' },
+      { id: 'shower', icon: 'shower', label: 'Duschen' }
     ];
     routineOrder.forEach(r => {
       if (habitCfg.routineItems[r.id] !== false) {
@@ -8944,15 +9044,15 @@ function renderDashboard() {
     quickBtns.push(`
       <button onclick="cycleBadHabitDay('alcohol', '${state.selectedDate}')"
         class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${alcCls}">
-        <span class="text-base leading-none">🍷</span><span>Alkohol</span><span class="font-bold ml-0.5">${alcSym}</span>
+        <span class="shrink-0">${uiIcon('wine', 'w-4 h-4')}</span><span>Alkohol</span><span class="font-bold ml-0.5">${alcSym}</span>
       </button>
     `);
   }
 
   if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
     [
-      { key: 'cigarettes', icon: '🚬', label: 'Zigaretten' },
-      { key: 'vape', icon: '💨', label: 'Vape' }
+      { key: 'cigarettes', icon: 'wind', label: 'Zigaretten' },
+      { key: 'vape', icon: 'wind', label: 'Vape' }
     ].forEach(({ key, icon, label }) => {
       const st = log && log.badHabits ? normalizeHabitStatus(log.badHabits[key]) : null;
       const cls = st === 'clean'
@@ -8964,7 +9064,7 @@ function renderDashboard() {
       quickBtns.push(`
         <button onclick="cycleBadHabitDay('${key}', '${state.selectedDate}')"
           class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
-          <span class="text-base leading-none">${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
+          <span class="shrink-0">${uiIconToken(icon, 'w-4 h-4')}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
         </button>
       `);
     });
@@ -8985,7 +9085,7 @@ function renderDashboard() {
     quickBtns.push(`
       <button onclick="cycleCustomHabitDay('${h.id}', '${state.selectedDate}')"
         class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
-        <span class="text-base leading-none">${escapeHtmlAttr(h.icon)}</span><span>${escapeHtmlAttr(h.name)}</span><span class="font-bold ml-0.5">${sym}</span>
+        <span class="shrink-0">${uiIconToken(h.icon, 'w-4 h-4')}</span><span>${escapeHtmlAttr(h.name)}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `);
   });
@@ -9191,7 +9291,8 @@ function renderDashboard() {
     `<div role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" aria-label="${escapeHtmlAttr(label)}" class="${tileBase}${span ? ' col-span-2' : ''}">${inner}</div>`;
 
   const tiles = [];
-  if (isTileEnabled('calories')) {
+  const hasVisualDash = typeof dashRenderHeroKpis === 'function';
+  if (!hasVisualDash && isTileEnabled('calories')) {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
       ${tileHead(uiIcon('flame', 'w-4 h-4 text-amber-400 shrink-0'), 'Tagesbilanz')}
       <div class="flex items-baseline gap-1.5">
@@ -9206,9 +9307,11 @@ function renderDashboard() {
         <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
       </div>`) });
   }
-  if (isTileEnabled('sport')) {
-    const ws = typeof computeSportWeeklyGoalStats === 'function' ? computeSportWeeklyGoalStats(state.selectedDate) : null;
-    const todayDone = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).find(w => w && w.date === state.selectedDate);
+  const wsSport = typeof computeSportWeeklyGoalStats === 'function' ? computeSportWeeklyGoalStats(state.selectedDate) : null;
+  const todayWorkoutDone = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).find(w => w && w.date === state.selectedDate);
+  if (!hasVisualDash && isTileEnabled('sport')) {
+    const ws = wsSport;
+    const todayDone = todayWorkoutDone;
     const weekDots = ws && Array.isArray(ws.weekDays)
       ? ws.weekDays.map(d => `<span class="w-2 h-2 rounded-full ${d.trained ? 'bg-amber-400' : (d.isToday ? 'bg-zinc-500 ring-1 ring-amber-400/50' : 'bg-zinc-700')}" title="${d.shortDay}"></span>`).join('')
       : '';
@@ -9223,7 +9326,7 @@ function renderDashboard() {
         <span class="text-xs ${todayDone ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate ml-auto">${subLine}</span>
       </div>`) });
   }
-  if (isTileEnabled('habits')) {
+  if (!hasVisualDash && isTileEnabled('habits')) {
     const hStats = getHabitPreviewStats(log, state.selectedDate);
     const okCount = hStats.dots.filter(d => d === 'ok').length;
     const dotHtml = hStats.dots.slice(0, 8).map(d =>
@@ -9309,16 +9412,44 @@ function renderDashboard() {
       </button>
     </div>`;
 
-  const emptyHtml = tiles.length === 0 ? `
+  let visualDashHtml = '';
+  if (hasVisualDash) {
+    const co2Dates = dashGet7DayDates(state.selectedDate);
+    const co2Map = dashGet7DayCo2Map(co2Dates);
+    const co2WeekKg = Object.values(co2Map).reduce((s, v) => s + v, 0);
+    const co2TodayKg = co2Map[state.selectedDate] || 0;
+    const dashCtx = {
+      dateStr: state.selectedDate,
+      totals,
+      eatenKcal,
+      effectiveCalorieGoal,
+      kcalDiff,
+      isOverKcal,
+      rawKcalPct,
+      dynTarget,
+      ws: wsSport,
+      todayWorkout: todayWorkoutDone,
+      co2WeekKg,
+      co2TodayKg
+    };
+    const heroHtml = dashRenderHeroKpis(dashCtx);
+    const ringHtml = isTileEnabled('calories') ? dashRenderCalorieMacroVisualCard(dashCtx) : '';
+    const trendHtml = dashRenderSevenDayTrendCard(state.selectedDate);
+    const habitMatrixHtml = dashRenderHabitMatrixCard(state.selectedDate);
+    visualDashHtml = `${heroHtml}${ringHtml}${trendHtml}${habitMatrixHtml}`;
+  }
+
+  const emptyHtml = (!visualDashHtml && tiles.length === 0) ? `
     <div class="bg-card border border-border rounded-2xl p-4 text-center space-y-2">
       <p class="text-sm text-zinc-300">Alle Kacheln sind ausgeblendet.</p>
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `<div class="space-y-2.5">
+  return `<div class="space-y-3">
     ${overviewTopBarHtml}
     ${emptyHtml}
-    <section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>
+    ${visualDashHtml}
+    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>` : ''}
     ${lowStockHintHtml}
   </div>`;
 }
@@ -10129,27 +10260,17 @@ function renderRecipeDetailPage(rec) {
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
             class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-amber-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-              <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-            </svg>
+            ${uiIcon('copy')}
             <span>Vorlage</span>
           </button>
           <button type="button" onclick="editRecipeById('${rec.id}')"
             class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold inline-flex items-center gap-1.5 transition">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
-              <path d="m15 5 4 4"/>
-            </svg>
+            ${uiIcon('edit')}
             <span>Bearbeiten</span>
           </button>
           <button type="button" onclick="deleteRecipeById('${rec.id}')" title="Rezept löschen" aria-label="Rezept löschen"
             class="w-9 h-9 flex items-center justify-center rounded-2xl bg-card hover:bg-rose-500/15 border border-border hover:border-rose-500/35 text-zinc-400 hover:text-rose-400 transition">
-            <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 6h18"/>
-              <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-              <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-            </svg>
+            ${uiIcon('trash')}
           </button>
         </div>
       </div>
@@ -11841,31 +11962,19 @@ function renderRecipeCardsHtml(shownRecipes) {
                 ${typeof recipeFavBtn === 'function' ? recipeFavBtn(rec) : ''}
                 <button onclick="openRecipeLogDialog('${rec.id}', 1)" title="Rezept loggen (Datum wählen)" aria-label="Rezept loggen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-400 transition">
-                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M12 5v14M5 12h14"/>
-                  </svg>
+                  ${uiIcon('plus', 'w-4 h-4')}
                 </button>
                 <button onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-amber-300 transition">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/>
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
-                  </svg>
+                  ${uiIcon('copy')}
                 </button>
                 <button onclick="editRecipeById('${rec.id}')" title="Rezept anpassen" aria-label="Rezept anpassen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white transition">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>
-                    <path d="m15 5 4 4"/>
-                  </svg>
+                  ${uiIcon('edit')}
                 </button>
                 <button onclick="deleteRecipeById('${rec.id}')" title="Rezept löschen" aria-label="Rezept löschen"
                   class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition">
-                  <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                    <path d="M3 6h18"/>
-                    <path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/>
-                    <path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>
-                  </svg>
+                  ${uiIcon('trash')}
                 </button>
               </div>
             </div>
@@ -14882,10 +14991,7 @@ function renderFoodTab() {
       </button>
       <button type="button" onclick="openFoodTabSettingsModal()" title="Küche-Ansicht anpassen" aria-label="Küche-Ansicht anpassen"
         class="w-10 h-10 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white transition">
-        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <circle cx="12" cy="12" r="3"/>
-          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
-        </svg>
+        ${uiIcon('gear', 'w-4 h-4')}
       </button>
     </div>`;
 
@@ -15397,12 +15503,12 @@ function renderHabitsTab() {
           <div class="${metricTabs.length <= 4 ? `grid grid-cols-${Math.max(1, metricTabs.length)} gap-1.5` : 'flex flex-wrap gap-1.5'}">
             ${metricTabs.map(t => `
               <button onclick="setHeatmapMetric('${t.id}')"
-                class="py-2 px-2.5 rounded-xl text-xs font-medium border transition truncate ${
+                class="py-2 px-2.5 rounded-xl text-xs font-medium border transition inline-flex items-center justify-center gap-1.5 min-w-0 ${
                   selectedHeatmapMetric === t.id
                     ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                     : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                 }">
-                ${escapeHtmlAttr(t.label)}
+                ${uiIconToken(t.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(t.label)}</span>
               </button>
             `).join('')}
           </div>
@@ -15439,7 +15545,7 @@ function renderHabitsTab() {
                 return `
                   <button type="button" onclick="setHeatmapMetric('${escapeHtmlAttr(it.tabId)}')"
                     class="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-border flex items-center justify-between gap-1.5 text-left transition">
-                    <span class="text-[11px] text-zinc-200 truncate">${escapeHtmlAttr(it.icon)} ${escapeHtmlAttr(it.name)}</span>
+                    <span class="text-[11px] text-zinc-200 truncate inline-flex items-center gap-1.5 min-w-0">${uiIconToken(it.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(it.name)}</span></span>
                     <span class="text-[10px] font-semibold text-amber-400 shrink-0">${goodWeek}/${activeDayCount}</span>
                   </button>
                 `;
@@ -15451,7 +15557,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'alcohol' ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-2.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-zinc-200">🍷 Alkohol</span>
+              <span class="font-semibold text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('wine', 'w-3.5 h-3.5 text-amber-400')}<span>Alkohol</span></span>
               <span class="text-[11px] text-zinc-400">
                 <span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean ·
                 <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. ·
@@ -15465,7 +15571,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'nicotine' && !isNicotineHidden() ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3.5">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">💨 Nikotin (Woche)</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('wind', 'w-3.5 h-3.5 text-amber-400')}<span>Nikotin (Woche)</span></span>
               <span class="text-[11px] text-zinc-400">
                 Gesamt: <span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean ·
                 <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons.
@@ -15525,7 +15631,7 @@ function renderHabitsTab() {
               return `
                 <div class="space-y-1.5 ${idx > 0 ? 'pt-2 border-t border-zinc-900' : ''}">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-zinc-200">${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}</span>
+                    <span class="font-medium text-zinc-200 inline-flex items-center gap-1.5">${uiIconToken(r.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${escapeHtmlAttr(r.name)}</span></span>
                     <span class="text-[11px] text-zinc-400">
                       <span class="text-amber-400 font-semibold">${rCounts.clean}</span> ja ·
                       <span class="text-rose-400 font-semibold">${rCounts.consumed}</span> nein ·
@@ -15542,7 +15648,7 @@ function renderHabitsTab() {
         ${activeCustomHabit ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-2.5">
             <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-zinc-200 truncate">${escapeHtmlAttr(activeCustomHabit.icon)} ${escapeHtmlAttr(activeCustomHabit.name)}</span>
+              <span class="font-semibold text-zinc-200 truncate inline-flex items-center gap-1.5">${uiIconToken(activeCustomHabit.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(activeCustomHabit.name)}</span></span>
               <span class="text-[11px] text-zinc-400 shrink-0">
                 ${activeCustomHabit.type === 'avoid'
                   ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · ${getCustomHabitStreak(activeCustomHabit.id)}d clean`
@@ -15568,8 +15674,8 @@ function renderHabitsTab() {
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `${escapeHtmlAttr(r.icon)} ${escapeHtmlAttr(r.name)}`, getRoutineValue(todayLog, r.id, state.selectedDate), getRoutineStreak(r.id))).join('')}
-            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}`, getCustomHabitValue(todayLog, h, state.selectedDate), getCustomHabitStreak(h.id))).join('')}
+            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(r.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(r.name)}</span></span>`, getRoutineValue(todayLog, r.id, state.selectedDate), getRoutineStreak(r.id))).join('')}
+            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(h.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></span>`, getCustomHabitValue(todayLog, h, state.selectedDate), getCustomHabitStreak(h.id))).join('')}
           </div>
         </div>
       ` : ''}
@@ -15590,8 +15696,8 @@ function renderHabitsTab() {
                   : 'bg-zinc-800 text-zinc-400 border-zinc-700'));
             return `
               <div class="bg-zinc-900/90 border border-border rounded-2xl p-3 flex items-start gap-3">
-                <div class="w-8 h-8 rounded-xl bg-zinc-800 flex items-center justify-center text-base shrink-0">
-                  ${ins.icon}
+                <div class="w-8 h-8 rounded-xl bg-zinc-800 flex items-center justify-center text-amber-400 shrink-0">
+                  ${uiIconToken(ins.icon, 'w-4 h-4')}
                 </div>
                 <div class="flex-1 min-w-0 space-y-0.5">
                   <div class="flex items-center justify-between gap-2">
@@ -16363,7 +16469,7 @@ function deleteRecipeById(id) {
     title: 'Rezept löschen?',
     message: 'Das Rezept wird dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.',
     detail: rec.name,
-    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       state.recipes = state.recipes.filter(r => r.id !== id);
       if (viewingRecipeId === id) viewingRecipeId = null;
@@ -19850,7 +19956,7 @@ function renderMoreTab() {
     return `
       <div class="space-y-3.5">
         <button type="button" onclick="openMoreHome()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 18-6-6 6-6"/></svg><span>Zurück zu Mehr</span>
+          ${uiIcon('chevronLeft', 'w-4 h-4')}<span>Zurück zu Mehr</span>
         </button>
         ${saRenderAssetsTab()}
       </div>`;
@@ -19877,7 +19983,7 @@ function renderMoreTab() {
     const assets = (state.sportAssets || []).filter(a => a && a.status !== 'retired');
     items.push(card(
       "openMoreSection('assets')",
-      '<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>',
+      uiIcon('wrench', 'w-5 h-5'),
       'Geräte &amp; Instandhaltung',
       assets.length ? `${assets.length} aktive ${assets.length === 1 ? 'Ausrüstung' : 'Geräte'} · Laufleistung &amp; Wartung` : 'Fahrrad, Schuhe &amp; Wartungsintervalle verwalten'
     ));
@@ -19930,7 +20036,7 @@ function renderMoreTab() {
   if (isModuleEnabled('co2') && typeof co2OpenDashboardModal === 'function') {
     items.push(card(
       'co2OpenDashboardModal()',
-      '<span class="text-lg" aria-hidden="true">📊</span>',
+      uiIcon('chart', 'w-5 h-5'),
       'CO₂e-Dashboard &amp; Reporting',
       'Monatsvergleich · Mobilität, Ernährung, Konsum &amp; Innenaufträge'
     ));
@@ -19944,7 +20050,7 @@ function renderMoreTab() {
       : '';
     items.push(card(
       'co2OpenJournalModal()',
-      '<span class="text-lg" aria-hidden="true">🌱</span>',
+      uiIcon('leaf', 'w-5 h-5'),
       'CO₂-Ledger &amp; Belegjournal',
       `${co2Synced} gebucht · Bons, Haushalt &amp; Stash-Ledger`,
       co2Badge
@@ -20001,7 +20107,7 @@ function renderBottomNav() {
     <div class="flex items-center justify-center">
       <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
         class="w-11 h-11 -mt-2 rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 hover:brightness-110 active:scale-95 text-zinc-950 shadow-lg shadow-orange-500/25 flex items-center justify-center transition">
-        <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
+        ${uiIcon('plus', 'w-5 h-5')}
       </button>
     </div>`;
   const items = [

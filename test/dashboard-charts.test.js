@@ -1,0 +1,166 @@
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+
+const chartsSrc = fs.readFileSync(path.join(__dirname, '..', 'dashboard-charts.js'), 'utf8');
+
+function createDashboardSandbox(customState = {}) {
+  const state = {
+    selectedDate: '2026-12-14',
+    proteinGoal: 160,
+    carbsGoal: 240,
+    fatGoal: 70,
+    logs: {},
+    weightHistory: [],
+    workouts: [],
+    healthMetrics: {},
+    inventory: {},
+    ...customState
+  };
+
+  const sandbox = {
+    state,
+    getTodayStr: () => '2026-12-14',
+    getAppLocale: () => 'de-DE',
+    formatDisplayDate: (d) => (d === '2026-12-14' ? 'Heute' : d),
+    escapeHtmlAttr: (s) => String(s ?? '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+    uiIcon: (name, cls) => `<svg data-icon="${name}" class="${cls || ''}"></svg>`,
+    isTileEnabled: () => true,
+    isModuleEnabled: () => true,
+    getDynamicCalorieTarget: (d) => ({
+      total: 2300,
+      baseTdee: 2050,
+      sportBonus: (state.healthMetrics[d] && state.healthMetrics[d].active_calories) || 0,
+      totalBurned: 2050 + ((state.healthMetrics[d] && state.healthMetrics[d].active_calories) || 0)
+    }),
+    getHealthMetricsForDate: (d) => state.healthMetrics[d] || null,
+    getWorkouts: () => state.workouts || [],
+    getHabitConfig: () => ({
+      categories: { routine: true, alcohol: true, nicotine: false },
+      routineItems: { sertraline: true, creatine: true, skincare: true, shower: true }
+    }),
+    getRoutineValue: (log, id) => (log && log.routines ? log.routines[id] : null),
+    getAlcoholHabitValue: (log) => (log && log.badHabits ? log.badHabits.alcohol : null),
+    getCombinedNicotineStatus: () => null,
+    isNicotineHidden: () => true,
+    getCustomHabits: () => [{ id: 'ch_read', icon: '📚', name: 'Lesen', type: 'positive' }],
+    getCustomHabitValue: (log, h) => (log && log.customHabits ? log.customHabits[h.id] : null),
+    matRepConsumptionDocs: () => [],
+    co2EstimateGrams: () => null,
+    document: { getElementById: () => null },
+    render: () => {}
+  };
+
+  vm.runInNewContext(chartsSrc, sandbox);
+  return sandbox;
+}
+
+// 1. Leere Tagesdaten: Keine Abstürze, saubere Empty States für alle 4 Trend-Metriken
+{
+  const sb = createDashboardSandbox();
+  const emptyCtx = {
+    dateStr: '2026-12-14',
+    totals: { kcal: 0, p: 0, c: 0, f: 0 },
+    eatenKcal: 0,
+    effectiveCalorieGoal: 2300,
+    kcalDiff: -2300,
+    isOverKcal: false,
+    rawKcalPct: 0,
+    dynTarget: sb.getDynamicCalorieTarget('2026-12-14'),
+    ws: { doneThisWeek: 0, goal: 3, goalReached: false },
+    todayWorkout: null,
+    co2WeekKg: 0,
+    co2TodayKg: 0
+  };
+
+  const hero = sb.dashRenderHeroKpis(emptyCtx);
+  assert(hero.includes('sec-dash-hero-kpis'), 'Hero KPIs rendered');
+  assert(hero.includes('0 <span class="text-xs font-medium text-zinc-400">kcal</span>'), 'Zero kcal shown cleanly');
+
+  const ring = sb.dashRenderCalorieMacroVisualCard(emptyCtx);
+  assert(ring.includes('sec-dash-cal-ring'), 'Calorie ring rendered');
+  assert(ring.includes('Noch keine Mahlzeiten am Heute'), 'Empty meal state shown');
+
+  for (const metric of ['calories', 'weight', 'activity', 'co2']) {
+    sb.dashSetTrendMetric(metric);
+    const trend = sb.dashRenderSevenDayTrendCard('2026-12-14');
+    assert(trend.includes('sec-dash-trend'), `Trend card rendered for ${metric}`);
+    assert(!trend.includes('NaN') && !trend.includes('undefined'), `No NaN/undefined in empty ${metric} trend`);
+    assert(trend.includes('Keine ') || trend.includes('Noch keine'), `Empty state shown for ${metric}`);
+  }
+
+  const habits = sb.dashRenderHabitMatrixCard('2026-12-14');
+  assert(habits.includes('sec-dash-habit-matrix'), 'Habit matrix rendered for empty state');
+  assert(habits.includes('0/6 heute'), 'Habit count 0/6 rendered');
+}
+
+// 2. Gefüllte Daten (Kalorien, Makros, Gewicht, Aktivität, CO₂e, Habits)
+{
+  const sb = createDashboardSandbox({
+    logs: {
+      '2026-12-12': { entries: [{ kcal: 1900, p: 140, c: 200, f: 55 }], routines: { sertraline: true, creatine: true } },
+      '2026-12-13': { entries: [{ kcal: 2450, p: 170, c: 260, f: 75 }], routines: { sertraline: true, creatine: true, skincare: true } },
+      '2026-12-14': { entries: [{ kcal: 2150, p: 162, c: 210, f: 62 }], routines: { sertraline: true, creatine: true, skincare: true, shower: true }, customHabits: { ch_read: true } }
+    },
+    weightHistory: [
+      { date: '2026-12-10', weight: 75.4 },
+      { date: '2026-12-12', weight: 75.1 },
+      { date: '2026-12-14', weight: 74.8 }
+    ],
+    workouts: [{ date: '2026-12-14', title: 'Oberkörper' }],
+    healthMetrics: {
+      '2026-12-13': { active_calories: 320 },
+      '2026-12-14': { active_calories: 480 }
+    }
+  });
+  sb.matRepConsumptionDocs = () => [
+    { postingDate: '2026-12-13', items: [{ foodName: 'Rindfleisch', quantityGrams: 200, unit: 'g' }] },
+    { postingDate: '2026-12-14', items: [{ foodName: 'Haferflocken', quantityGrams: 100, unit: 'g' }] }
+  ];
+  sb.co2EstimateGrams = (name, _cat, _unit, grams) => ({
+    kg: name === 'Rindfleisch' ? (grams / 1000) * 13.3 : (grams / 1000) * 0.9,
+    activityType: 'food_beef',
+    fromDb: true
+  });
+
+  const co2Dates = sb.dashGet7DayDates('2026-12-14');
+  const co2Map = sb.dashGet7DayCo2Map(co2Dates);
+  const co2WeekKg = Object.values(co2Map).reduce((s, v) => s + v, 0);
+  assert(co2WeekKg > 2.5, 'CO2 week sum computed');
+
+  const ctx = {
+    dateStr: '2026-12-14',
+    totals: { kcal: 2150, p: 162, c: 210, f: 62 },
+    eatenKcal: 2150,
+    effectiveCalorieGoal: 2780,
+    kcalDiff: -630,
+    isOverKcal: false,
+    rawKcalPct: 77,
+    dynTarget: sb.getDynamicCalorieTarget('2026-12-14'),
+    ws: { doneThisWeek: 2, goal: 3, goalReached: false },
+    todayWorkout: { date: '2026-12-14', title: 'Oberkörper' },
+    co2WeekKg,
+    co2TodayKg: co2Map['2026-12-14']
+  };
+
+  const hero = sb.dashRenderHeroKpis(ctx);
+  assert(hero.includes('Oberkörper'), 'Today workout shown in activity KPI');
+  assert(hero.includes('2.150'), 'Formatted calories in hero KPI');
+
+  const ring = sb.dashRenderCalorieMacroVisualCard(ctx);
+  assert(ring.includes('<svg') && ring.includes('emberCalRingGrad'), 'Calorie SVG ring rendered');
+  assert(ring.includes('Protein') && ring.includes('Carbs') && ring.includes('Fette'), 'Macro bars rendered');
+
+  for (const metric of ['calories', 'weight', 'activity', 'co2']) {
+    sb.dashSetTrendMetric(metric);
+    const trend = sb.dashRenderSevenDayTrendCard('2026-12-14');
+    assert(trend.includes('<svg'), `SVG chart rendered for populated ${metric}`);
+    assert(!trend.includes('NaN') && !trend.includes('undefined'), `No NaN/undefined in populated ${metric} trend`);
+  }
+
+  const habits = sb.dashRenderHabitMatrixCard('2026-12-14');
+  assert(habits.includes('🔥3'), '3-day streak badge rendered for sertraline/creatine');
+}
+
+console.log('dashboard-charts: alle Tests ok');
