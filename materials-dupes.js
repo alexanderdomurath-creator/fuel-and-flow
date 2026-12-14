@@ -178,7 +178,15 @@ function mdMergeBlocker(keep, drop, { allowDifferentEan = false } = {}) {
   if (!keep || !drop || keep.id === drop.id) return 'Ungültige Auswahl.';
   if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return 'Nur Rohwaren lassen sich zusammenführen.';
   if (!allowDifferentEan && keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
-  const di = matInvItem(drop), ki = matInvItem(keep);
+  const dropSlug = matSlug(drop.name);
+  const ki = matInvItem(keep);
+  let di = matInvItem(drop);
+  if (!di && state.inventory) {
+    const dropAliasSet = new Set([dropSlug, ...(drop.aliases || [])].filter(Boolean));
+    di = Object.values(state.inventory).find(it =>
+      it && it.foodId && (!ki || it.foodId !== ki.foodId) && dropAliasSet.has(matSlug(it.name || it.foodId))
+    ) || null;
+  }
   if (di && ki && di !== ki && Number(di.currentGrams) > 0 && (di.unit === 'ml') !== (ki.unit === 'ml')) {
     return `„${drop.name}“ wird in ${di.unit === 'ml' ? 'ml' : 'g'}, „${keep.name}“ in ${ki.unit === 'ml' ? 'ml' : 'g'} geführt – der Bestand lässt sich nicht umbuchen.`;
   }
@@ -193,7 +201,15 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
   if (!skipBackup) {
     try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
   }
-  const di = matInvItem(drop), ki = matInvItem(keep);
+  const dropSlug = matSlug(drop.name);
+  const ki = matInvItem(keep);
+  let di = matInvItem(drop);
+  if (!di && state.inventory) {
+    const dropAliasSet = new Set([dropSlug, ...(drop.aliases || [])].filter(Boolean));
+    di = Object.values(state.inventory).find(it =>
+      it && it.foodId && (!ki || it.foodId !== ki.foodId) && dropAliasSet.has(matSlug(it.name || it.foodId))
+    ) || null;
+  }
   let moved = 0;
   if (di && ki && di !== ki && Number(di.currentGrams) > 0) {
     // Beide haben Bestand: Umbuchung als Inventurbeleg (Abgang am alten, Zugang am behaltenen Artikel zum übertragenen Wert → neuer Ø-Preis).
@@ -210,7 +226,11 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     if (!res.ok) return (res.errors || [])[0] || 'Umbuchung des Bestands fehlgeschlagen – nichts geändert.';
     moved = grams;
   }
-  if (di && !ki) keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen
+  if (di && !ki) {
+    keep.invKey = di.foodId;   // Lagerartikel des anderen übernehmen
+    di.name = keep.name;
+    di.lastUpdated = new Date().toISOString();
+  }
   const keepInvKey = keep.invKey || (ki && ki.foodId) || '';
   if (di && keepInvKey && di.foodId !== keepInvKey) {
     if (state.receiptAliases) {
@@ -253,7 +273,18 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     });
     if (state.inventory && !(Number(di.currentGrams) > 0)) {
       delete state.inventory[di.foodId];
+      if (typeof markDeletedId === 'function') markDeletedId('inv:' + di.foodId);
     }
+  }
+  if (state.inventory) {
+    Object.keys(state.inventory).forEach(k => {
+      if (k === keepInvKey) return;
+      const it = state.inventory[k];
+      if (it && !(Number(it.currentGrams) > 0) && matSlug(it.name || k) === dropSlug) {
+        delete state.inventory[k];
+        if (typeof markDeletedId === 'function') markDeletedId('inv:' + k);
+      }
+    });
   }
   if (!keep.barcode && drop.barcode) keep.barcode = drop.barcode;
   const nowEanIso = new Date().toISOString();
@@ -277,7 +308,6 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     if (b.componentMaterialId === dropId) b.componentMaterialId = keepId;
     if (b.parentMaterialId === dropId) b.parentMaterialId = keepId;
   });
-  const dropSlug = matSlug(drop.name);
   (state.recipes || []).forEach(rec => {
     (rec && rec.items || []).forEach(it => {
       if (!it) return;
