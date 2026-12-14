@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-421';
+const APP_VERSION = 'v20261214-422';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11848,6 +11848,19 @@ Aufgabe:
   }
 }
 
+function adoptEditingRecipeItemToCatalog(idx) {
+  if (!editingRecipe || !Array.isArray(editingRecipe.items) || !editingRecipe.items[idx]) return;
+  const res = adoptIngredientToCatalog(editingRecipe.items[idx]);
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`⚠️ ${res.error || 'Übernahme fehlgeschlagen'}`);
+    return;
+  }
+  render();
+  if (typeof showToast === 'function') {
+    showToast(res.alreadyExists ? `✓ „${res.draft.name}“ war bereits im Artikelstamm` : `✓ „${res.draft.name}“ in Artikelstamm übernommen`);
+  }
+}
+
 function adoptRecipeAiSuggestionToCatalog(idx) {
   if (!raProposal || !Array.isArray(raProposal.suggestions) || !raProposal.suggestions[idx]) return;
   const res = adoptIngredientToCatalog(raProposal.suggestions[idx]);
@@ -12163,9 +12176,11 @@ function renderRecipesTab() {
             <div class="bg-zinc-900 border ${posType === 'N' ? 'border-emerald-500/30' : 'border-border'} rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-1.5 min-w-0">
                     <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${posType === 'N' ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'}">${posType === 'N' ? `${uiIcon('sparkles', 'w-3 h-3')}<span>N · Nonfood</span>` : 'L · Food'}</span>
                     <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(it.name)}</div>
+                    ${it.sourceType ? renderIngredientOriginBadge(it) : ''}
+                    ${(posType === 'L' && (it.sourceType === 'ai' || it.sourceType === 'external')) ? `<button type="button" onclick="adoptEditingRecipeItemToCatalog(${idx})" class="px-1.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[9px] font-semibold shrink-0">+ In Stamm</button>` : ''}
                   </div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
                     ? 'Verbrauchsmaterial · keine Makros, optional Lagerabgang & CO₂e'
@@ -23352,18 +23367,24 @@ function buildVoiceQuickLogHabitCatalog() {
   return lines;
 }
 
-function parseVoiceQuickLogResult(data) {
+function parseVoiceQuickLogResult(data, catalogCtx = null) {
   const meals = (Array.isArray(data?.meals) ? data.meals : [])
-    .map((m, idx) => ({
-      id: `vql_m_${idx}`,
-      checked: true,
-      name: String(m?.name || '').trim(),
-      grams: Math.max(1, Math.round(Number(m?.grams) || 100)),
-      kcal: Math.max(0, Math.round(Number(m?.kcal) || 0)),
-      p: Math.max(0, Math.round((Number(m?.p) || 0) * 10) / 10),
-      c: Math.max(0, Math.round((Number(m?.c) || 0) * 10) / 10),
-      f: Math.max(0, Math.round((Number(m?.f) || 0) * 10) / 10)
-    }))
+    .map((m, idx) => {
+      const resolved = resolveAiIngredientAgainstCatalog({
+        name: String(m?.name || '').trim(),
+        grams: Math.max(1, Math.round(Number(m?.grams) || 100)),
+        kcal: m?.kcal,
+        p: m?.p,
+        c: m?.c,
+        f: m?.f,
+        catalogId: m?.catalogId
+      }, catalogCtx, 'portion');
+      return {
+        id: `vql_m_${idx}`,
+        checked: true,
+        ...resolved
+      };
+    })
     .filter(m => m.name);
 
   const validHabitTargets = new Set([
@@ -23460,12 +23481,15 @@ async function submitVoiceQuickLogToGemini(audioBase64, audioMimeType, overrideT
   }
 
   const habitCatalog = buildVoiceQuickLogHabitCatalog();
+  const catalogCtx = await buildAiIngredientCatalogContext(textNote, { maxLocal: 12, skipExternal: !textNote });
   const targetLang = appLang === 'es' ? 'Spanisch (Español)' : 'Deutsch';
   const promptText = `Extrahiere aus ${audioBase64 ? 'der Audio-Aufnahme' : `dem Text ("${textNote}")`} knapp als JSON (${targetLang}):
-- meals: konsumierte Speisen/Snacks mit Portionsgewicht (grams) und Nährwerten für DIESE Portion (kcal, p, c, f). Leer [] falls keine.
+- meals: konsumierte Speisen/Snacks mit Portionsgewicht (grams), Nährwerten für DIESE Portion (kcal, p, c, f), "sourceType" ("local" | "external" | "ai") und optional "catalogId". Leer [] falls keine.
 - habitUpdates: nur explizit genannte Habits mit exakt passender target-ID:
 ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
-- transcript: kurzer verstandener Satz.`;
+- transcript: kurzer verstandener Satz.
+
+${catalogCtx.promptBlock}`;
 
   const parts = [{ text: promptText }];
   if (audioBase64) {
@@ -23562,7 +23586,7 @@ ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
 
     const result = await res.json();
     const rawJson = extractGeminiJsonText(result);
-    const parsed = parseVoiceQuickLogResult(JSON.parse(rawJson));
+    const parsed = parseVoiceQuickLogResult(JSON.parse(rawJson), catalogCtx);
     if (!parsed.transcript && textNote) parsed.transcript = textNote;
     if (!parsed.meals.length && !parsed.habitUpdates.length) {
       throw new Error('Es wurden weder Mahlzeiten noch aktive Habits erkannt. Versuch es etwas konkreter.');
@@ -23596,6 +23620,19 @@ function toggleVqlDraftItem(kind, idx) {
   if (!arr || !arr[idx]) return;
   arr[idx].checked = !arr[idx].checked;
   renderVoiceQuickLogPreview();
+}
+
+function adoptVqlItemToCatalog(idx) {
+  if (!vqlDraft || !Array.isArray(vqlDraft.meals) || !vqlDraft.meals[idx]) return;
+  const res = adoptIngredientToCatalog(vqlDraft.meals[idx]);
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`⚠️ ${res.error || 'Übernahme fehlgeschlagen'}`);
+    return;
+  }
+  renderVoiceQuickLogPreview();
+  if (typeof showToast === 'function') {
+    showToast(res.alreadyExists ? `✓ „${res.draft.name}“ war bereits im Artikelstamm` : `✓ „${res.draft.name}“ in Artikelstamm übernommen`);
+  }
 }
 
 function renderVoiceQuickLogPreview() {
@@ -23639,8 +23676,14 @@ function renderVoiceQuickLogPreview() {
                   : 'bg-zinc-950 border-zinc-800 text-zinc-500 opacity-60'
               }">
               <div class="min-w-0 flex-1">
-                <div class="font-medium truncate">${m.checked ? '☑' : '☐'} ${escapeHtmlAttr(m.name)} (${m.grams}g)</div>
-                <div class="text-[10px] text-zinc-400">${m.kcal} kcal · P ${m.p}g · C ${m.c}g · F ${m.f}g</div>
+                <div class="flex items-center gap-1.5 min-w-0">
+                  <span class="font-medium truncate">${m.checked ? '☑' : '☐'} ${escapeHtmlAttr(m.name)} (${m.grams}g)</span>
+                  ${renderIngredientOriginBadge(m)}
+                </div>
+                <div class="flex items-center justify-between gap-2 mt-0.5">
+                  <span class="text-[10px] text-zinc-400">${m.kcal} kcal · P ${m.p}g · C ${m.c}g · F ${m.f}g</span>
+                  ${m.sourceType !== 'local' ? `<span role="button" tabindex="0" onclick="event.stopPropagation(); adoptVqlItemToCatalog(${idx})" class="px-1.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[9px] font-semibold shrink-0 cursor-pointer">+ In Stamm</span>` : ''}
+                </div>
               </div>
             </button>
           `).join('')}
@@ -23968,13 +24011,17 @@ async function submitVoiceRecipeToGemini(audioBase64, audioMimeType) {
     txtBtn.textContent = appLang === 'es' ? '⏳ Creando receta...' : '⏳ Erstelle Rezept...';
   }
 
+  const catalogCtx = await buildAiIngredientCatalogContext(textNote, { maxLocal: 12, skipExternal: !textNote });
   const targetLang = appLang === 'es' ? 'Spanisch (Español)' : 'Deutsch';
   const promptText = `Du bist ein präziser Rezept-Assistent für eine Ernährungs-App. Extrahiere aus der gesprochenen Aufnahme${textNote ? ` bzw. dem Text ("${textNote}")` : ''} ein vollständiges Rezept mit allen genannten Zutaten.
 WICHTIGE REGELN:
 1. Benenne "recipeName" passend und prägnant auf ${targetLang} (falls kein Rezeptname genannt wurde, leite einen passenden Namen aus den Zutaten ab).
 2. Benenne jede Zutat ("name") klar auf ${targetLang} (bei Stückzahlen z. B. "Eier (2 Stk.)" oder "Banane (1 Stk.)").
 3. "grams" ist das tatsächliche Portionsgewicht dieser Zutat im Rezept in Gramm (wandle Stück, EL, TL, Becher, ml realistisch in Gramm um, z. B. 1 Ei = 55g, 1 EL Öl = 10g, 1 Banane = 120g).
-4. ACHTUNG: "kcal100", "p100", "c100" und "f100" müssen zwingend die realistischen Nährwerte PRO 100 GRAMM des jeweiligen Lebensmittels sein (NICHT auf "grams" hochgerechnet!), da die App selbst mit (grams / 100) multipliziert.`;
+4. ACHTUNG: "kcal100", "p100", "c100" und "f100" müssen zwingend die realistischen Nährwerte PRO 100 GRAMM des jeweiligen Lebensmittels sein (NICHT auf "grams" hochgerechnet!), da die App selbst mit (grams / 100) multipliziert.
+5. Setze "sourceType" ("local" | "external" | "ai") und optional "catalogId" gemäß Artikelstamm-Kontext.
+
+${catalogCtx.promptBlock}`;
 
   const parts = [{ text: promptText }];
   if (audioBase64) {
@@ -24005,7 +24052,9 @@ WICHTIGE REGELN:
                 kcal100: { type: 'number' },
                 p100: { type: 'number' },
                 c100: { type: 'number' },
-                f100: { type: 'number' }
+                f100: { type: 'number' },
+                sourceType: { type: 'string' },
+                catalogId: { type: 'string' }
               },
               required: ['name', 'grams', 'kcal100', 'p100', 'c100', 'f100']
             }
@@ -24056,15 +24105,28 @@ WICHTIGE REGELN:
     const rawJson = extractGeminiJsonText(result);
     const data = JSON.parse(rawJson);
     const now = Date.now();
-    const newItems = (data.items || []).map((it, idx) => ({
-      id: 'it_' + (now + idx),
-      name: String(it.name || 'Zutat').trim(),
-      grams: Math.max(1, Math.round(Number(it.grams) || 100)),
-      kcal100: Math.max(0, Math.round(Number(it.kcal100) || 0)),
-      p100: Math.max(0, Math.round((Number(it.p100) || 0) * 10) / 10),
-      c100: Math.max(0, Math.round((Number(it.c100) || 0) * 10) / 10),
-      f100: Math.max(0, Math.round((Number(it.f100) || 0) * 10) / 10)
-    }));
+    const newItems = (data.items || []).map((it, idx) => {
+      const resolved = resolveAiIngredientAgainstCatalog({
+        name: String(it.name || 'Zutat').trim(),
+        grams: Math.max(1, Math.round(Number(it.grams) || 100)),
+        kcal100: it.kcal100,
+        p100: it.p100,
+        c100: it.c100,
+        f100: it.f100,
+        catalogId: it.catalogId
+      }, catalogCtx, 'per100');
+      return {
+        id: 'it_' + (now + idx),
+        name: resolved.name,
+        grams: resolved.grams,
+        kcal100: resolved.kcal100,
+        p100: resolved.p100,
+        c100: resolved.c100,
+        f100: resolved.f100,
+        sourceType: resolved.sourceType,
+        ...(resolved.materialId ? { materialId: resolved.materialId } : {})
+      };
+    });
 
     if (!newItems.length) {
       throw new Error(appLang === 'es' ? 'No se detectaron ingredientes.' : 'Es wurden keine Zutaten erkannt.');
