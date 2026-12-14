@@ -260,6 +260,105 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
   return rev;
 }
 
+const INV_CREATINE_DEFAULT_GRAMS = 5;
+const INV_CREATINE_RX = /kreatin|creatin/i;
+
+function invIsCreatineHabit(habitId) {
+  if (!habitId) return false;
+  if (habitId === 'creatine') return true;
+  const h = typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null;
+  return !!(h && h.type !== 'avoid' && INV_CREATINE_RX.test(String(h.name || '')));
+}
+
+function invFindCreatineItem(habitId) {
+  const items = Object.values((state && state.inventory) || {}).filter(it => it && !it.nonFood);
+  if (!items.length) return null;
+  const hasExplicitHabitUse = it => it.habitUse && it.habitUse.habitId === habitId && Number(it.habitUse.amount) > 0;
+  const candidates = items.filter(it => !hasExplicitHabitUse(it) && (
+    (it.sportDose && it.sportDose.trigger === 'creatine') ||
+    INV_CREATINE_RX.test(String(it.name || ''))
+  ));
+  if (!candidates.length) return null;
+  candidates.sort((a, b) => {
+    const aDose = a.sportDose && a.sportDose.trigger === 'creatine' && Number(a.sportDose.grams) > 0 ? 1 : 0;
+    const bDose = b.sportDose && b.sportDose.trigger === 'creatine' && Number(b.sportDose.grams) > 0 ? 1 : 0;
+    if (aDose !== bDose) return bDose - aDose;
+    const aStock = (Number(a.currentGrams) || 0) > 0 ? 1 : 0;
+    const bStock = (Number(b.currentGrams) || 0) > 0 ? 1 : 0;
+    return bStock - aStock;
+  });
+  return candidates[0];
+}
+
+// Verbrauchs- & Stornobuchung beim Kreatin-Habit (Builtin 'creatine' oder Custom-Habit mit "Kreatin"/"Creatine")
+function invSyncCreatineHabit(habitId, dateStr) {
+  if (!dateStr || typeof invEnabled !== 'function' || !invEnabled()) return;
+  if (!invIsCreatineHabit(habitId)) return;
+  const day = state.logs && state.logs[dateStr];
+  const isBuiltin = habitId === 'creatine';
+  const done = isBuiltin
+    ? !!(day && day.routines && day.routines.creatine === true)
+    : !!(day && day.customHabits && day.customHabits[habitId] === true);
+  const refId = isBuiltin ? `supr_${dateStr}` : `supr_${habitId}_${dateStr}`;
+  const existing = invDocs().find(d => d.movementType === 'GI_CONSUMPTION' && d.referenceId === refId && !d.isReversed) || null;
+
+  if (!done) {
+    if (!existing) return;
+    const rev = invReverseDocument(existing.docId, {
+      save: false,
+      label: `Storno ${existing.docId}: Kreatin-Routine zurückgenommen`
+    });
+    if (rev && rev.ok && typeof showToast === 'function') {
+      const revGrams = (existing.items || []).reduce((s, l) => s + Math.abs(Number(l.quantityGrams) || 0), 0);
+      showToast(`Kreatin-Verbrauch storniert (+${invRound(revGrams, 1)} g zurückgebucht)`);
+    }
+    return;
+  }
+
+  if (existing) return; // Idempotenz: für dieses Datum bereits gebucht
+
+  const it = invFindCreatineItem(habitId);
+  if (!it) {
+    const viaHabitUse = Object.values((state && state.inventory) || {}).some(x => x && x.habitUse && x.habitUse.habitId === habitId && Number(x.habitUse.amount) > 0);
+    if (!viaHabitUse && typeof showToast === 'function') {
+      showToast('Kreatin abgehakt – kein Kreatin-Artikel im Lager gefunden');
+    }
+    return;
+  }
+
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const dose = (it.sportDose && it.sportDose.trigger === 'creatine' && Number(it.sportDose.grams) > 0)
+    ? Number(it.sportDose.grams)
+    : INV_CREATINE_DEFAULT_GRAMS;
+  const avail = Number(it.currentGrams) || 0;
+  if (avail <= 0) {
+    if (typeof showToast === 'function') showToast(`${it.name} ist leer (0 ${u}) – kein Verbrauch gebucht`);
+    return;
+  }
+
+  const deduct = Math.min(dose, avail);
+  const habitObj = isBuiltin ? null : (typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null);
+  const label = habitObj ? `${habitObj.name} ${dateStr}` : `Kreatin-Routine ${dateStr}`;
+  const res = invPostDoc({
+    movementType: 'GI_CONSUMPTION',
+    postingDate: dateStr,
+    referenceId: refId,
+    referenceLabel: `Supplements: ${label}`,
+    items: [{ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -deduct }],
+    save: false
+  });
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`Kreatin-Verbrauch nicht gebucht: ${res.errors[0]}`);
+    return;
+  }
+  const rest = Math.max(0, avail - deduct);
+  if (typeof showToast === 'function') {
+    showToast(rest <= 0
+      ? `✓ ${invRound(deduct, 1)} ${u} ${it.name} verbraucht (Bestand jetzt leer)`
+      : `✓ ${invRound(deduct, 1)} ${u} ${it.name} verbraucht (Rest: ${invRound(rest, 1)} ${u})`);
+  }
+}
+
 // Buchungsdatum eines Log-Eintrags (Tageslog, in dem er liegt)
 function invEntryDate(entry) {
   const sel = state.selectedDate;

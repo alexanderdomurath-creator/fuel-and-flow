@@ -1052,7 +1052,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-418';
+const APP_VERSION = 'v20261214-419';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2925,12 +2925,14 @@ function toggleRoutine(key) {
   day.routines[key] = nextRoutineState(day.routines[key]);
   if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
   if (typeof nfSyncHabit === 'function') nfSyncHabit(key, state.selectedDate);
+  if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(key, state.selectedDate);
   saveState();
   render();
 }
 
 function toggleHeatmapRoutineDay(key, dateStr) {
   const day = ensureDayLog(dateStr);
+  const touched = [];
   if (key === 'routine') {
     const activeRoutines = getEnabledBuiltinRoutines();
     const keys = activeRoutines.length ? activeRoutines.map(r => r.id) : ['creatine', 'skincare', 'sertraline', 'shower'];
@@ -2941,12 +2943,15 @@ function toggleHeatmapRoutineDay(key, dateStr) {
     keys.forEach(k => {
       day.routines[k] = nextVal;
       if (typeof nfSyncHabit === 'function') nfSyncHabit(k, dateStr);
+      touched.push(k);
     });
   } else {
     day.routines[key] = nextRoutineState(day.routines[key]);
     if (typeof nfSyncHabit === 'function') nfSyncHabit(key, dateStr);
+    touched.push(key);
   }
   if (typeof saSyncRoutine === 'function') saSyncRoutine(dateStr);
+  if (typeof invSyncCreatineHabit === 'function') touched.forEach(k => invSyncCreatineHabit(k, dateStr));
   saveState();
   render();
 }
@@ -2963,6 +2968,7 @@ function cycleCustomHabitDay(habitId, dateStr = state.selectedDate) {
     day.customHabits[habitId] = nextRoutineState(cur);
   }
   if (typeof nfSyncHabit === 'function') nfSyncHabit(habitId, dateStr); // Auto-Verbrauch (z. B. Seife beim Duschen)
+  if (habit.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(habitId, dateStr);
   saveState();
   render();
 }
@@ -23059,7 +23065,9 @@ function applyVoiceQuickLogDraft() {
       const rKey = h.target.slice(8);
       if (Object.prototype.hasOwnProperty.call(log.routines, rKey)) {
         log.routines[rKey] = h.value === 'yes';
+        if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
         if (typeof nfSyncHabit === 'function') nfSyncHabit(rKey, state.selectedDate);
+        if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(rKey, state.selectedDate);
         habitCount++;
       }
     } else if (h.target.startsWith('custom:')) {
@@ -23068,6 +23076,7 @@ function applyVoiceQuickLogDraft() {
       if (ch) {
         log.customHabits[cId] = ch.type === 'avoid' ? h.value : (h.value === 'yes');
         if (ch.type !== 'avoid' && typeof nfSyncHabit === 'function') nfSyncHabit(cId, state.selectedDate);
+        if (ch.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(cId, state.selectedDate);
         habitCount++;
       }
     }
@@ -25689,8 +25698,8 @@ async function coachExecuteTool(name, args) {
     if (!hit) return { result: { ok: false, error: `Routine „${args.routine_name}“ nicht gefunden.`, verfuegbar: defs.map(d => d.name) } };
     const log = ensureDayLog(today);
     const val = args.done !== false;
-    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); }
-    else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); }
+    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
+    else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
     saveState(); render();
     return { result: { ok: true }, summary: `✓ Routine „${hit.name}“ ${val ? 'abgehakt' : 'zurückgesetzt'}` };
   }
