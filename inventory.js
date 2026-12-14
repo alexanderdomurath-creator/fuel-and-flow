@@ -2522,7 +2522,6 @@ function invRenderReview() {
         </label>
       </div>
       <div id="invReviewList" class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
-      <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
       <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
         <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
         <div class="mt-2 space-y-1.5">
@@ -2531,10 +2530,13 @@ function invRenderReview() {
           <button type="button" id="invDisputeAllBtn" onclick="invDisputeWholeReceipt()" class="w-full py-1.5 rounded-lg bg-amber-500/25 hover:bg-amber-500/35 text-amber-100 text-[11px] font-semibold">Bon neu auswerten</button>
         </div>
       </details>
-      <button type="button" onclick="invSaveDraft()"
-        class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-        Einkauf speichern &amp; Bestand buchen
-      </button>
+      <div class="sticky -bottom-5 z-10 -mx-5 px-5 pt-2.5 pb-4 bg-card/95 backdrop-blur-sm border-t border-border space-y-2">
+        <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
+        <button type="button" onclick="invSaveDraft()"
+          class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+          Einkauf speichern &amp; Bestand buchen
+        </button>
+      </div>
     </div>
   `);
   const newList = document.getElementById('invReviewList');
