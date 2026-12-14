@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-425';
+const APP_VERSION = 'v20261214-426';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -23147,6 +23147,7 @@ function openVoiceQuickLogModal(focusMode = 'voice') {
       <div class="space-y-2 pt-1 border-t border-border">
         <label class="text-[11px] text-zinc-400 block">Oder kurz als Text eingeben:</label>
         <textarea id="vqlTextInput" rows="2" placeholder="${isNicotineHidden() ? 'z. B. 1 Snickers gegessen, Skincare erledigt, 2L Wasser' : 'z. B. 1 Snickers gegessen, Skincare erledigt, kein Nikotin'}"
+          onkeydown="if(event.key==='Enter' && !event.shiftKey && !event.isComposing){event.preventDefault(); if(!document.getElementById('vqlTextSubmitBtn')?.disabled) submitVoiceQuickLogToGemini(null, null);}"
           class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"></textarea>
         <button id="vqlTextSubmitBtn" type="button" onclick="submitVoiceQuickLogToGemini(null, null)"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
