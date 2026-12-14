@@ -15,18 +15,24 @@
 // =====================================================================
 
 const CO2_ACTIVITIES = {
-  food_beef:   { label: 'Fleisch & Fisch (Rind/Tierisch)', short: 'Fleisch',   sector: 'FOOD',     isFuel: false },
-  food_dairy:  { label: 'Milchprodukte & Eier',            short: 'Milch',     sector: 'FOOD',     isFuel: false },
-  food_veg:    { label: 'Obst, Gemüse & Pflanzlich',       short: 'Pflanzl.',  sector: 'FOOD',     isFuel: false },
-  food_drinks: { label: 'Getränke',                        short: 'Getränke',  sector: 'FOOD',     isFuel: false },
-  car_petrol:  { label: 'Benzin (PKW)',                    short: 'Benzin',    sector: 'MOBILITY', isFuel: true },
-  car_diesel:  { label: 'Diesel (PKW)',                    short: 'Diesel',    sector: 'MOBILITY', isFuel: true }
+  food_beef:        { label: 'Fleisch (Rind & Lamm)',                   short: 'Rind/Lamm',       sector: 'FOOD',     isFuel: false },
+  food_meat_other:  { label: 'Fleisch & Fisch (Geflügel/Schwein/Fisch)', short: 'Geflügel/Fisch', sector: 'FOOD',     isFuel: false, stashFallback: 'food_beef' },
+  food_dairy:       { label: 'Milchprodukte & Eier',                    short: 'Milch/Eier',      sector: 'FOOD',     isFuel: false },
+  food_plant_alt:   { label: 'Pflanzl. Alternativen (Tofu, Plant-Based)', short: 'Pflanzl. Alt.', sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
+  food_convenience: { label: 'Fertiggerichte, Fast Food & Snacks',      short: 'Snacks/FastFood', sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
+  food_grains:      { label: 'Brot, Backwaren & Getreide',              short: 'Backw./Getr.',    sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
+  food_veg:         { label: 'Obst & Gemüse',                           short: 'Obst/Gemüse',     sector: 'FOOD',     isFuel: false },
+  food_drinks:      { label: 'Getränke',                                short: 'Getränke',        sector: 'FOOD',     isFuel: false },
+  car_petrol:       { label: 'Benzin (PKW)',                            short: 'Benzin',          sector: 'MOBILITY', isFuel: true },
+  car_diesel:       { label: 'Diesel (PKW)',                            short: 'Diesel',          sector: 'MOBILITY', isFuel: true }
 };
 
 const CO2_ACTIVITY_IDS = Object.keys(CO2_ACTIVITIES);
 // Reine Richtwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet); Buchungen ins Ledger nutzen ausschließlich Supabase emission_factors.
 const CO2_REPORT_FALLBACK = {
-  food_beef: 13.3, food_dairy: 1.9, food_veg: 0.7, food_drinks: 0.5, car_petrol: 2.37, car_diesel: 2.65
+  food_beef: 13.3, food_meat_other: 4.5, food_dairy: 1.9, food_plant_alt: 1.8,
+  food_convenience: 2.2, food_grains: 1.0, food_veg: 0.7, food_drinks: 0.5,
+  car_petrol: 2.37, car_diesel: 2.65
 };
 
 function co2ReportFactorVal(actId, dateStr) {
@@ -388,18 +394,30 @@ function co2ClassifyItem(it, store = '') {
   if (tag && tag !== 'FOOD_STOCK' && tag !== 'SUPPLEMENT_STOCK' && tag !== 'DIRECT_FOOD') return '';
 
   const cat = String(it.category || '');
-  // Pflanzliche Alternativen vor Fleisch/Milch erkennen
-  if (/\b(tofu|tempeh|seitan|vegan|veggie|fleischersatz)\b/i.test(txt)) return 'food_veg';
+  // Pflanzliche Milch-Alternativen zuerst als Getränke erkennen
   if (/\b(haferdrink|hafermilch|sojadrink|sojamilch|mandeldrink|mandelmilch|kokosdrink|reisdrink|erbsendrink)\b/i.test(txt)) return 'food_drinks';
+  // Pflanzliche Fleisch-/Käse-Alternativen zwingend VOR Fleisch/Geflügel/Burger erkennen
+  if (/\b(tofu|tempeh|seitan|vegan\w*|veggie|fleischersatz|plant[\s-]*based|pflanzlich\w*|meatless|beyond|impossible|garden\s*gourmet|like\s*(?:meat|chicken|gyros|döner)|vegetarisch\w*)\b/i.test(txt)) {
+    return 'food_plant_alt';
+  }
 
-  if (cat === 'Fleisch & Fisch' || /\b(rind|beef|steak|rinderhack|hackfleisch|kalb|lamm|wurst|salami|schinken|speck|fleisch|hähnchen|haehnchen|huhn|pute|schwein|lachs|thunfisch|fisch|garnele|forelle|bratwurst)\b/i.test(txt)) {
+  if (/\b(rind\w*|beef|steak|entrecôte|entrecote|roastbeef|rinderhack|kalb\w*|lamm\w*|whopper|big\s*mac|cheeseburger|hamburger)\b/i.test(txt)) {
     return 'food_beef';
   }
-  if (cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
+  if (cat === 'Fleisch & Fisch' || /\b(hackfleisch|wurst|salami|schinken|speck|bacon|fleisch|hähnchen|haehnchen|huhn|chicken|nuggets|pute\w*|truthahn|schwein\w*|schnitzel|kotelett|lachs|thunfisch|fisch|garnele\w*|forelle|kabeljau|hering|matjes|bratwurst|currywurst)\b/i.test(txt)) {
+    return 'food_meat_other';
+  }
+  if (cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|cheddar|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
     return 'food_dairy';
   }
-  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|limo|limonade|schorle|bier|wein|sekt|kaffee|espresso|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
+  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|kaffee|cappuccino|latte|espresso|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
     return 'food_drinks';
+  }
+  if (cat === 'Süßes & Snacks' || /\b(pommes|fries|fritten|kroketten|wedges|kartoffelecken|chips|nachos|pizza|tiefkühlpizza|flammkuchen|burger|wrap|döner|doener|falafel|sandwich|hot\s*dog|fertiggericht\w*|schokolade|schoko\w*|keks\w*|kuchen|torte|eis|eiscreme|gummibär\w*|bonbon\w*|riegel|proteinriegel|dip|ketchup|mayo|mayonnaise|sauce|soße)\b/i.test(txt)) {
+    return 'food_convenience';
+  }
+  if (cat === 'Backwaren' || /\b(brot|brötchen|broetchen|toast|baguette|ciabatta|croissant|laugen\w*|brezel|mehl|haferflocken|müsli|muesli|cornflakes|nudel\w*|pasta|spaghetti|penne|reis|basmati|risotto|couscous|bulgur|quinoa|grieß|griess|kartoffel\w*|knödel|knoedel)\b/i.test(txt)) {
+    return 'food_grains';
   }
   return 'food_veg';
 }
@@ -472,19 +490,25 @@ function co2BuildRowsForPurchase(p) {
     const ownShare = act.isFuel ? 1 : (1 - (typeof invGuestPct === 'function' ? invGuestPct(it) : 0) / 100);
     if (ownShare <= 0) return;
 
-    const factor = co2FindFactor(actId, date);
+    let effActId = actId;
+    let factor = co2FindFactor(effActId, date);
+    if (!factor && act.stashFallback) {
+      const fbFactor = co2FindFactor(act.stashFallback, date);
+      if (fbFactor) { effActId = act.stashFallback; factor = fbFactor; }
+    }
     if (!factor) {
       grouped.set(actId + ':missing', { missing: actId });
       return;
     }
-    const targetUnit = factor.unit || (act.isFuel ? 'l' : 'kg');
-    const qty = co2ConvertQty(rawQty * ownShare, it.unit, targetUnit, act.isFuel);
+    const effAct = CO2_ACTIVITIES[effActId] || act;
+    const targetUnit = factor.unit || (effAct.isFuel ? 'l' : 'kg');
+    const qty = co2ConvertQty(rawQty * ownShare, it.unit, targetUnit, effAct.isFuel);
     if (qty <= 0) return;
 
-    const prev = grouped.get(actId) || { actId, act, factor, targetUnit, qty: 0, names: [] };
+    const prev = grouped.get(effActId) || { actId: effActId, act: effAct, factor, targetUnit, qty: 0, names: [] };
     prev.qty += qty;
     if (it.name) prev.names.push(String(it.name));
-    grouped.set(actId, prev);
+    grouped.set(effActId, prev);
   });
 
   const rows = [];
