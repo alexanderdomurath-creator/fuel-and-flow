@@ -3962,7 +3962,7 @@ function renderSportMobilityAnalysisCard() {
 
       ${bestDay ? `
         <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
-          <span>🏆 Rekord-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(bestDay.date) : bestDay.date}</strong></span>
+          <span class="inline-flex items-center gap-1.5">${uiIcon('trophy', 'w-3.5 h-3.5 text-amber-400')}<span>Rekord-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(bestDay.date) : bestDay.date}</strong></span></span>
           <span class="text-amber-300 font-semibold">${bestDayVal.toFixed(1).replace('.', ',')} km</span>
         </div>
       ` : ''}
@@ -3997,8 +3997,8 @@ function renderPerformanceKpis() {
         ? `<div class="space-y-2">
              <p class="text-xs text-zinc-500">Auf diesem Gerät sind aktuell 0 Workouts gespeichert.</p>
              <div class="flex flex-wrap gap-2">
-               <button onclick="pullStateFromCloud(true)" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-semibold transition">
-                 ☁️ Aus Cloud laden
+               <button onclick="pullStateFromCloud(true)" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-semibold inline-flex items-center gap-1.5 transition">
+                 ${uiIcon('cloud', 'w-3.5 h-3.5')}<span>Aus Cloud laden</span>
                </button>
                <button onclick="openRepCountImportModal()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium transition">
                  CSV importieren
@@ -5241,7 +5241,7 @@ function renderSportTab() {
         class="bg-amber-500/15 hover:bg-amber-500/20 active:bg-amber-500/25 border border-amber-500/45 rounded-3xl p-3.5 flex items-center justify-between gap-2 cursor-pointer transition">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-semibold text-amber-300 truncate">🏋️ ${sportEsc(savedDraft.title || 'Laufendes Training')}</span>
+            <span class="text-xs font-semibold text-amber-300 truncate inline-flex items-center gap-1.5">${uiIcon('dumbbell', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${sportEsc(savedDraft.title || 'Laufendes Training')}</span></span>
           </div>
           <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen${savedDraft.firstStartedAt ? ` · gestartet um ${new Date(savedDraft.firstStartedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}</div>
         </div>
@@ -7133,7 +7133,7 @@ function renderTemplatePickerListHtml() {
     <button onclick="closeModal(); startWorkoutFromTemplate('${w.id}')"
       class="w-full text-left p-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-amber-500/40 space-y-1 transition">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-white truncate">🏋️ ${sportEsc(w.title || getActivityName(w.activityId))}</span>
+        <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon('dumbbell', 'w-3.5 h-3.5 text-amber-400 shrink-0')}<span class="truncate">${sportEsc(w.title || getActivityName(w.activityId))}</span></span>
         <span class="text-[10px] text-zinc-500 shrink-0">${formatDisplayDate(w.date)}</span>
       </div>
       <div class="text-[11px] text-zinc-400 truncate">
@@ -8825,7 +8825,7 @@ function deleteWorkout(id) {
     title: 'Einheit löschen?',
     message: 'Die Einheit wird dauerhaft aus deinem Verlauf gelöscht. Das lässt sich nicht rückgängig machen.',
     detail: `${w.title || getActivityName(w.activityId) || 'Einheit'} · ${formatDisplayDate(w.date)}`,
-    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       state.workouts = getWorkouts().filter(x => x.id !== id);
       if (typeof saReverseWorkout === 'function') saReverseWorkout(id);
@@ -9491,7 +9491,7 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.textContent = '✨ Erkennen & eintragen';
+      btn.innerHTML = `${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Erkennen &amp; eintragen</span>`;
     }
   }
 }
@@ -9749,7 +9749,7 @@ function deleteExercisePhoto(exName, photoId) {
     title: 'Foto entfernen?',
     message: 'Das Übungsfoto wird gelöscht.',
     detail: exName,
-    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: '🗑️', danger: true,
+    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       const meta = getExerciseMeta(exName);
       upsertExerciseMeta(exName, { photos: meta.photos.filter(p => p.id !== photoId) });
@@ -9934,7 +9934,7 @@ function renderExerciseLibrarySection() {
                 <div class="text-[10px] text-zinc-400 mt-0.5 flex items-center gap-1.5">
                   <span>${info.label}</span>
                   ${item.count > 0 ? `<span>· ${item.count} Sätze</span>` : ''}
-                  ${meta.photos.length > 0 ? `<span>· 📸 ${meta.photos.length}</span>` : ''}
+                  ${meta.photos.length > 0 ? `<span class="inline-flex items-center gap-1">· ${uiIcon('camera', 'w-3 h-3')}<span>${meta.photos.length}</span></span>` : ''}
                 </div>
               </div>
               <span class="text-xs text-zinc-500 shrink-0">›</span>

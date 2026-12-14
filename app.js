@@ -1052,7 +1052,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-419';
+const APP_VERSION = 'v20261214-420';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -13159,15 +13159,15 @@ function renderRecipeReferenceLinksHtml(name, searchQuery = '') {
     <div class="flex flex-wrap items-center gap-1.5 pt-1">
       <a href="${imgUrl}" target="_blank" rel="noopener noreferrer"
         class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-sky-300 transition inline-flex items-center gap-1">
-        🖼️ Fotos ansehen
+        ${uiIcon('image', 'w-3 h-3')}<span>Fotos ansehen</span>
       </a>
       <a href="${chefkochUrl}" target="_blank" rel="noopener noreferrer"
         class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-amber-300 transition inline-flex items-center gap-1">
-        🍳 Chefkoch
+        ${uiIcon('pot', 'w-3 h-3')}<span>Chefkoch</span>
       </a>
       <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"
         class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-medium text-rose-300 transition inline-flex items-center gap-1">
-        ▶ Video
+        ${uiIcon('play', 'w-3 h-3')}<span>Video</span>
       </a>
     </div>
   `;
@@ -13442,7 +13442,7 @@ function openMealPlanModal(dateOverride = null) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">📅 Personalisierter Ernährungsplan</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('calendar', 'w-4 h-4 text-amber-400')}<span>Personalisierter Ernährungsplan</span></h3>
           <p class="text-[11px] text-zinc-400">Auf deine Ziele abgestimmt · direkt loggbar & Basis für deine Einkaufsliste</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -13600,7 +13600,7 @@ function openMealPlanModal(dateOverride = null) {
             ${ensureSnacksArray().map(s => `
               <button type="button" onclick="addSnackToMealPlan('${activeDate}', '${s.id}')"
                 class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-amber-500/15 border border-border hover:border-amber-500/40 text-[11px] text-amber-200 transition">
-                + 🍫 ${escapeHtmlAttr(s.name)}
+                + ${escapeHtmlAttr(s.name)}
               </button>
             `).join('')}
           </div>
@@ -15523,8 +15523,8 @@ function renderHabitsTab() {
           <div class="border border-dashed border-zinc-700 rounded-2xl p-5 text-center space-y-2.5">
             <p class="text-xs text-zinc-400">Aktuell sind keine Habit-Karten aktiviert.</p>
             <button onclick="openHabitCustomizerModal()"
-              class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-              ⚙️ Habits auswählen oder erstellen
+              class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+              ${uiIcon('gear', 'w-3.5 h-3.5')}<span>Habits auswählen oder erstellen</span>
             </button>
           </div>
         `}
@@ -15532,7 +15532,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'all' && allHabitItems.length > 0 ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3">
             <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-zinc-200">📊 Alle Habits (Woche)</span>
+              <span class="font-semibold text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('chart', 'w-3.5 h-3.5 text-amber-400')}<span>Alle Habits (Woche)</span></span>
               <span class="text-[11px] text-zinc-400">
                 <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} perfekt · Tippen für Details
               </span>
@@ -17577,7 +17577,7 @@ function openBulkWeightModal() {
           <h3 class="text-base font-semibold text-white">30-Tage-Schnellpflege (FitDays)</h3>
           <p class="text-[11px] text-zinc-400">Excel-Bereich kopieren & in beliebige Startzelle einfügen (Strg+V)</p>
           <label class="flex items-center justify-center gap-2 w-full py-2 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 text-xs font-medium cursor-pointer transition">
-        <span>📂 FitDays-Exportdatei direkt importieren (.csv / .xls)</span>
+        <span class="inline-flex items-center gap-1.5">${uiIcon('folder', 'w-3.5 h-3.5')}<span>FitDays-Exportdatei direkt importieren (.csv / .xls)</span></span>
         <input type="file" accept=".csv,.xls,.xlsx" onchange="importFitdaysCsv(event)" class="hidden" />
       </label>
         </div>
@@ -18047,8 +18047,8 @@ function openProfileModal() {
           aria-label="${url ? 'Profilfoto in Großansicht öffnen' : 'Profilfoto'}"
           class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center transition ${url ? 'cursor-zoom-in hover:ring-2 hover:ring-amber-400/60 active:scale-95' : 'cursor-default'}">${profileAvatarHtml(url)}</button>
         <div class="space-y-1.5">
-          <label class="inline-block cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
-            📷 Foto wählen
+          <label class="inline-flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            ${uiIcon('camera')}<span>Foto wählen</span>
             <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="handleProfilePhotoSelect(event)" />
           </label>
           <div class="flex items-center gap-3">
@@ -18262,7 +18262,7 @@ function openOnboardingModal() {
   openModal(`
     <form onsubmit="event.preventDefault(); saveOnboarding();" class="space-y-4">
       <div>
-        <h3 class="text-base font-semibold text-white">Willkommen bei Ember 👋</h3>
+        <h3 class="text-base font-semibold text-white">Willkommen bei Ember</h3>
         <p class="text-[11px] text-zinc-400">Ein paar Angaben, damit Kalorien- &amp; Makroziele zu dir passen. Alles bleibt auf deinem Gerät und lässt sich später unter „Profil &amp; Tagesziele“ ändern.</p>
       </div>
       <div class="grid grid-cols-2 gap-1.5">
@@ -18378,13 +18378,13 @@ function openSyncInfoModal() {
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">ℹ️ Deine Daten sichern</h3>
+        <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('info', 'w-4 h-4 text-amber-400')}<span>Deine Daten sichern</span></h3>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
-      <div class="rounded-xl ${active ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-orange-500/15 border-orange-500/35 text-orange-300'} border px-3 py-2 text-[11px]">
+      <div class="rounded-xl ${active ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-orange-500/15 border-orange-500/35 text-orange-300'} border px-3 py-2 text-[11px] inline-flex items-center gap-1.5 w-full">
         ${active
-          ? '✓ Persönlicher Key hinterlegt – deine Daten werden mit der Cloud abgeglichen.'
-          : '⚠️ Aktuell kein Key hinterlegt – deine Daten liegen nur in diesem Browser.'}
+          ? `${uiIcon('check', 'w-3.5 h-3.5 shrink-0')}<span>Persönlicher Key hinterlegt – deine Daten werden mit der Cloud abgeglichen.</span>`
+          : `${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>Aktuell kein Key hinterlegt – deine Daten liegen nur in diesem Browser.</span>`}
       </div>
       <div class="text-xs text-zinc-300 space-y-2 leading-relaxed">
         <p><strong class="text-white">Ohne Key</strong> werden alle Eingaben nur lokal in diesem Browser gespeichert. Browser-Daten löschen, Geräte- oder Browserwechsel = Daten weg.</p>
@@ -21520,7 +21520,7 @@ function openGeminiQuotaModal(q) {
     <div class="w-full sm:max-w-md bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 space-y-4 max-h-[90vh] overflow-y-auto shadow-2xl">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">⚠️ ${T.title}</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('alert', 'w-4 h-4 text-amber-400')}<span>${T.title}</span></h3>
           <p class="text-[11px] text-zinc-400 mt-0.5">${T.sub}</p>
         </div>
         <button type="button" onclick="closeGeminiQuotaModal()" aria-label="${T.close}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -21599,7 +21599,7 @@ function cancelAiMealAnalysis(silent = false) {
   const btn = document.getElementById('aiAnalyzeBtn');
   if (btn) {
     btn.disabled = false;
-    btn.textContent = '✨ Jetzt analysieren';
+    btn.innerHTML = `${uiIcon('sparkles', 'w-4 h-4')}<span>Jetzt analysieren</span>`;
   }
   if (!silent) {
     const preview = document.getElementById('aiMealPreview');
@@ -21620,12 +21620,12 @@ function openAiMealModal(source) {
     modal.innerHTML = `
       <div style="background:#18181b;color:#f4f4f5;border:1px solid #27272a;border-radius:16px;max-width:480px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,0.6);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <h3 style="margin:0;font-size:1.1rem;">✨ KI-Mahlzeit scannen</h3>
+          <h3 style="margin:0;font-size:1.1rem;display:flex;align-items:center;gap:8px;">${uiIcon('sparkles', 'w-4 h-4 text-violet-400')}<span>KI-Mahlzeit scannen</span></h3>
           <button type="button" onclick="closeAiMealModal()" style="background:none;border:none;color:#a1a1aa;font-size:1.3rem;cursor:pointer;">✕</button>
         </div>
 
         <details id="aiKeyDetails" style="margin-bottom:12px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:8px 12px;">
-          <summary style="cursor:pointer;font-size:0.8rem;color:#a1a1aa;">🔑 Gemini API Key konfigurieren</summary>
+          <summary style="cursor:pointer;font-size:0.8rem;color:#a1a1aa;"><span style="display:inline-flex;align-items:center;gap:6px;">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Gemini API Key konfigurieren</span></span></summary>
           <div style="display:flex;gap:6px;margin-top:8px;">
             <input type="password" id="aiApiKeyInput" name="ff_gemini_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy..."
               style="flex:1;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 8px;font-size:0.8rem;">
@@ -21634,19 +21634,19 @@ function openAiMealModal(source) {
             </button>
           </div>
           <div style="margin-top:8px;">
-            <button type="button" onclick="openGeminiKeyHelpModal()" style="background:none;border:none;padding:0;color:#38bdf8;font-size:0.74rem;cursor:pointer;text-decoration:underline;">
-              ℹ️ Wie bekomme ich einen kostenlosen Gemini API-Key? (Anleitung)
+            <button type="button" onclick="openGeminiKeyHelpModal()" style="background:none;border:none;padding:0;color:#38bdf8;font-size:0.74rem;cursor:pointer;text-decoration:underline;display:inline-flex;align-items:center;gap:4px;">
+              ${uiIcon('info', 'w-3.5 h-3.5')}<span>Wie bekomme ich einen kostenlosen Gemini API-Key? (Anleitung)</span>
             </button>
           </div>
         </details>
 
         <div style="display:flex;gap:8px;margin-bottom:10px;">
           <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
-            <span>📸 Kamera</span>
+            ${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
             <input type="file" id="aiCameraInput" accept="image/*" capture="environment" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
           <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
-            <span>🖼️ Galerie</span>
+            ${uiIcon('image', 'w-4 h-4')}<span>Galerie</span>
             <input type="file" id="aiPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
         </div>
@@ -21660,8 +21660,8 @@ function openAiMealModal(source) {
           style="width:100%;box-sizing:border-box;background:#09090b;color:#e4e4e7;border:1px solid #3f3f46;border-radius:10px;padding:10px;font-size:0.85rem;margin-bottom:10px;">
 
         <button type="button" id="aiAnalyzeBtn" onclick="analyzeMealWithGemini()"
-          style="width:100%;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:10px;padding:11px;font-weight:600;font-size:0.92rem;cursor:pointer;">
-          ✨ Jetzt analysieren
+          style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:10px;padding:11px;font-weight:600;font-size:0.92rem;cursor:pointer;">
+          ${uiIcon('sparkles', 'w-4 h-4')}<span>Jetzt analysieren</span>
         </button>
 
         <div id="aiMealPreview" style="margin-top:14px;"></div>
@@ -21900,7 +21900,7 @@ async function analyzeMealWithGemini() {
     preview.innerHTML = '<div style="color:#a1a1aa;font-size:0.83rem;">⏳ Foto wird noch komprimiert...</div>';
     await aiImagePrepPromise;
     btn.disabled = false;
-    btn.textContent = '✨ Jetzt analysieren';
+    btn.innerHTML = `${uiIcon('sparkles', 'w-4 h-4')}<span>Jetzt analysieren</span>`;
   }
 
   if (!aiSelectedImageBase64 && !hint) {
@@ -22067,7 +22067,7 @@ Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Br
       }
       aiAnalyzeAbortController = null;
       btn.disabled = false;
-      btn.textContent = '✨ Jetzt analysieren';
+      btn.innerHTML = `${uiIcon('sparkles', 'w-4 h-4')}<span>Jetzt analysieren</span>`;
     }
   }
 }
@@ -22138,8 +22138,8 @@ function renderAiMealPreview() {
         </button>
       </div>
       <button type="button" onclick="saveAiMealAsRecipe()"
-        style="width:100%;margin-top:8px;background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
-        ${aiSelectedImageDataUrl ? '📖 Als Rezept speichern (inkl. Foto)' : '📖 Als Rezept speichern'}
+        style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
+        ${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>${aiSelectedImageDataUrl ? 'Als Rezept speichern (inkl. Foto)' : 'Als Rezept speichern'}</span>
       </button>
     </div>
   `;
@@ -22425,7 +22425,7 @@ function openVoiceQuickLogModal(focusMode = 'voice') {
       </div>
 
       <details id="vqlKeyDetails" ${savedKey ? '' : 'open'} class="bg-zinc-950 border border-border rounded-2xl px-3 py-2">
-        <summary class="cursor-pointer text-xs text-zinc-400 select-none">🔑 Gemini API Key konfigurieren</summary>
+        <summary class="cursor-pointer text-xs text-zinc-400 select-none"><span class="inline-flex items-center gap-1.5">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Gemini API Key konfigurieren</span></span></summary>
         <div class="flex gap-2 mt-2">
           <input id="vqlGeminiKeyInput" type="password" value="${savedKey}" placeholder="AIzaSy..."
             class="flex-1 min-w-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
@@ -22452,8 +22452,8 @@ function openVoiceQuickLogModal(focusMode = 'voice') {
         <textarea id="vqlTextInput" rows="2" placeholder="${isNicotineHidden() ? 'z. B. 1 Snickers gegessen, Skincare erledigt, 2L Wasser' : 'z. B. 1 Snickers gegessen, Skincare erledigt, kein Nikotin'}"
           class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500"></textarea>
         <button id="vqlTextSubmitBtn" type="button" onclick="submitVoiceQuickLogToGemini(null, null)"
-          class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs transition">
-          ✨ Aus Text erkennen
+          class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Aus Text erkennen</span>
         </button>
       </div>
 
@@ -22932,7 +22932,7 @@ ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
     }
     if (txtBtn) {
       txtBtn.disabled = false;
-      txtBtn.textContent = '✨ Aus Text erkennen';
+      txtBtn.innerHTML = `${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Aus Text erkennen</span>`;
     }
   }
 }
@@ -22975,7 +22975,7 @@ function renderVoiceQuickLogPreview() {
       ${vqlDraft.meals.length > 0 ? `
         <div class="space-y-1.5">
           <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
-            <span>🍽️ Mahlzeiten (${selectedMeals.length}/${vqlDraft.meals.length})</span>
+            <span class="inline-flex items-center gap-1.5">${uiIcon('utensils', 'w-3.5 h-3.5 text-amber-400')}<span>Mahlzeiten (${selectedMeals.length}/${vqlDraft.meals.length})</span></span>
             <span class="text-amber-400">${totalKcal} kcal</span>
           </div>
           ${vqlDraft.meals.map((m, idx) => `
@@ -22996,7 +22996,7 @@ function renderVoiceQuickLogPreview() {
 
       ${vqlDraft.habitUpdates.length > 0 ? `
         <div class="space-y-1.5">
-          <div class="text-[11px] font-semibold text-zinc-300">⚡ Habits (${selectedHabits.length}/${vqlDraft.habitUpdates.length})</div>
+          <div class="text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-amber-400')}<span>Habits (${selectedHabits.length}/${vqlDraft.habitUpdates.length})</span></div>
           ${vqlDraft.habitUpdates.map((h, idx) => `
             <button type="button" onclick="toggleVqlDraftItem('habit', ${idx})"
               class="w-full text-left flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border text-xs transition ${
@@ -23132,14 +23132,14 @@ function openVoiceRecipeModal(appendToCurrent = false) {
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">🎙️ Rezept per Sprache erfassen</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('mic', 'w-4 h-4 text-violet-400')}<span>Rezept per Sprache erfassen</span></h3>
           <p class="text-[11px] text-zinc-400">Zutaten & Mengen einfach vorlesen – Gemini baut das Rezept</p>
         </div>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       <details id="voiceKeyDetails" ${savedKey ? '' : 'open'} class="bg-zinc-950 border border-border rounded-2xl px-3 py-2">
-        <summary class="cursor-pointer text-xs text-zinc-400 select-none">🔑 Gemini API Key konfigurieren</summary>
+        <summary class="cursor-pointer text-xs text-zinc-400 select-none"><span class="inline-flex items-center gap-1.5">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Gemini API Key konfigurieren</span></span></summary>
         <div class="flex gap-2 mt-2">
           <input id="voiceGeminiKeyInput" type="password" value="${savedKey}" placeholder="AIzaSy..."
             class="flex-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white" />
@@ -23157,7 +23157,7 @@ function openVoiceRecipeModal(appendToCurrent = false) {
         <div id="voiceRecTimerBadge" class="hidden text-lg font-mono font-bold text-rose-400 animate-pulse">00:00</div>
         <button id="voiceRecMainBtn" type="button" onclick="toggleVoiceRecipeRecording()"
           class="w-full py-3.5 rounded-2xl bg-violet-500 hover:bg-violet-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-violet-500/20">
-          <span>🎙️</span><span>Aufnahme starten</span>
+          ${uiIcon('mic', 'w-4 h-4')}<span>Aufnahme starten</span>
         </button>
       </div>
 
@@ -23166,8 +23166,8 @@ function openVoiceRecipeModal(appendToCurrent = false) {
         <textarea id="voiceRecipeTextInput" rows="2" placeholder="z. B. Protein-Pfannkuchen: 80g Haferflocken, 2 Eier, 150g Magerquark, 1 Banane"
           class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-violet-500"></textarea>
         <button id="voiceTextSubmitBtn" type="button" onclick="submitVoiceRecipeToGemini(null, null)"
-          class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs transition">
-          ✨ Aus Text erstellen
+          class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Aus Text erstellen</span>
         </button>
       </div>
 
@@ -23444,11 +23444,11 @@ WICHTIGE REGELN:
     if (mainBtn) {
       mainBtn.disabled = false;
       mainBtn.className = 'w-full py-3.5 rounded-2xl bg-violet-500 hover:bg-violet-400 text-zinc-950 font-bold text-sm transition flex items-center justify-center gap-2 shadow-lg shadow-violet-500/20';
-      mainBtn.innerHTML = `<span>🎙️</span><span>${appLang === 'es' ? 'Iniciar grabación' : 'Aufnahme starten'}</span>`;
+      mainBtn.innerHTML = `${uiIcon('mic', 'w-4 h-4')}<span>${appLang === 'es' ? 'Iniciar grabación' : 'Aufnahme starten'}</span>`;
     }
     if (txtBtn) {
       txtBtn.disabled = false;
-      txtBtn.textContent = appLang === 'es' ? '✨ Crear desde texto' : '✨ Aus Text erstellen';
+      txtBtn.innerHTML = `${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>${appLang === 'es' ? 'Crear desde texto' : 'Aus Text erstellen'}</span>`;
     }
   }
 }
