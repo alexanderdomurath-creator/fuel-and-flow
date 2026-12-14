@@ -307,8 +307,20 @@ function invSignedGrams(g, unit) {
 
 function invRenderDocs() {
   invEnsureState();
+  const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
+  if (invDocFilter === 'purchases' && !hasReceipts) invDocFilter = 'all';
   const chip = (id, label) => `<button type="button" onclick="invDocFilter='${id}'; invDocLimit=40; invDocRefresh(true)"
-    class="px-2.5 py-1.5 rounded-xl border text-[11px] font-medium whitespace-nowrap transition ${invDocFilter === id ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${label}</button>`;
+    class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-card border-border text-zinc-300 hover:text-white'}">${label}</button>`;
+  const chipsBar = `
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        ${chip('all', 'Alle')}${hasReceipts ? chip('purchases', 'Einkäufe') : ''}${chip('waste', 'Verderb')}${chip('in', 'Eingänge')}${chip('out', 'Ausgänge')}${chip('adj', 'Korrekturen')}
+      </div>`;
+  if (invDocFilter === 'purchases' && hasReceipts && typeof invRenderArchive === 'function') {
+    return `<div class="space-y-2.5">${chipsBar}${invRenderArchive()}</div>`;
+  }
+  if (invDocFilter === 'waste' && typeof invRenderWasteList === 'function') {
+    return `<div class="space-y-2.5">${chipsBar}${invRenderWasteList()}</div>`;
+  }
   const plan = state.settings.docsMigratedAt ? null : invDocMigrationPlan();
   const banner = plan && plan.drafts.length ? `
       <div class="rounded-2xl bg-sky-500/10 border border-sky-500/30 p-3 space-y-2">
@@ -318,16 +330,14 @@ function invRenderDocs() {
       </div>` : '';
   return `
     <div class="space-y-2.5">
+      ${chipsBar}
       ${banner}
       <div class="relative">
-        <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-3.5 h-3.5')}</span>
-        <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
-          class="w-full pl-9 pr-9 py-2 rounded-xl bg-card border border-border text-xs text-white placeholder:text-zinc-500" />
+        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+        <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen…" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
+          class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
         <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
-          class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
-      </div>
-      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-        ${chip('all', 'Alle')}${chip('in', 'Wareneingänge')}${chip('out', 'Warenausgänge')}${chip('adj', 'Inventuren/Stornos')}
+          class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
       </div>
       <div id="invDocList">${invDocRowsHtml()}</div>
     </div>`;

@@ -1164,45 +1164,84 @@ function matGuessBrandAndBase(name) {
   };
 }
 
+let matToolsOpen = false;
+
 function matDirRows() {
   matEnsureState();
-  const q = invNormalizeText(matDirQ);
-  return state.materials
-    .map(m => ({ m, it: matInvItem(m) }))
+  const q = typeof invNormalizeText === 'function' ? invNormalizeText(matDirQ) : String(matDirQ || '').toLowerCase();
+  const matchedInvKeys = new Set();
+  const rows = state.materials.map(m => {
+    const it = matInvItem(m);
+    if (it && it.foodId) matchedInvKeys.add(it.foodId);
+    return { m, it };
+  });
+  Object.values(state.inventory || {}).forEach(it => {
+    if (!it || !it.foodId || matchedInvKeys.has(it.foodId)) return;
+    rows.push({
+      m: {
+        id: '',
+        materialType: 'RAW',
+        name: it.name || it.foodId,
+        baseUnit: it.unit === 'ml' ? 'ml' : 'g',
+        yieldQuantity: 100,
+        nonFood: !!it.nonFood,
+        macrosPerYield: it.nutr ? {
+          kcal: Number(it.nutr.kcal100) || 0,
+          protein: Number(it.nutr.p100) || 0,
+          carbs: Number(it.nutr.c100) || 0,
+          fat: Number(it.nutr.f100) || 0
+        } : {}
+      },
+      it
+    });
+  });
+  return rows
     .filter(({ m, it }) => {
       const stock = it ? Number(it.currentGrams) || 0 : 0;
+      const min = it ? Number(it.minThresholdGrams) || 0 : 0;
+      const isLow = m.materialType === 'RAW' && (min > 0 ? stock <= min : stock <= 0);
       if (matDirFilter === 'stock' && !(stock > 0)) return false;
+      if (matDirFilter === 'low' && !isLow) return false;
       if (matDirFilter === 'recipe' && m.materialType !== 'RECIPE') return false;
       if (matDirFilter === 'nonutr' && matHasMacros(m)) return false;
-      const eans = matEansOf(m.id);
+      const eans = m.id ? matEansOf(m.id) : [];
       if (matDirFilter === 'nobarcode' && (m.materialType !== 'RAW' || eans.length > 0)) return false;
       if (matDirFilter === 'noprice' && matHasPrice(m)) return false;
-      return !q || invNormalizeText(m.name + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + eans.join(' ')).includes(q);
+      const catLabel = it && typeof invCategoryById === 'function' && typeof invItemCategory === 'function'
+        ? (invCategoryById(invItemCategory(it)).label || '')
+        : '';
+      const hay = (m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + catLabel + ' ' + eans.join(' ');
+      const normHay = typeof invNormalizeText === 'function' ? invNormalizeText(hay) : hay.toLowerCase();
+      return !q || normHay.includes(q);
     })
-    .sort((a, b) => a.m.name.localeCompare(b.m.name, 'de'));
+    .sort((a, b) => String(a.m.name || '').localeCompare(String(b.m.name || ''), 'de'));
 }
 
 function matDirRowsHtml() {
   const rows = matDirRows();
-  if (!rows.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Stammsätze für diese Auswahl.</p>';
+  if (!rows.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel für diese Auswahl.</p>';
   return rows.map(({ m, it }) => {
     const x = m.macrosPerYield || {};
     const unit = matUnitLabel(m.baseUnit);
+    const kgUnit = unit === 'ml' ? 'l' : 'kg';
     const isRec = m.materialType === 'RECIPE';
     const stock = it ? Number(it.currentGrams) || 0 : 0;
+    const min = it ? Number(it.minThresholdGrams) || 0 : 0;
+    const low = !isRec && it && (min > 0 ? stock <= min : stock <= 0);
+    const bar = !isRec && min > 0 ? Math.max(3, Math.min(100, (stock / (min * 2)) * 100)) : 0;
     let priceHtml = '';
     if (!isRec) {
       if (it && Number(it.avgPricePer100g) > 0) {
-        priceHtml = `<div class="text-[10px] text-zinc-500">${invEur(it.avgPricePer100g)}/100 ${unit}</div>`;
+        priceHtml = `<span class="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-medium">Ø ${invEur(it.avgPricePer100g * 10)}/${kgUnit}</span>`;
       } else {
         let calc = null;
-        try { calc = matCalc(m.id); } catch (e) {}
+        try { if (m.id) calc = matCalc(m.id); } catch (e) {}
         if (calc && calc.complete && calc.cost > 0) {
           const per100 = (calc.cost / (m.yieldQuantity || 1)) * 100;
           const isEst = (calc.estimated || []).length > 0;
-          priceHtml = `<div class="text-[10px] ${isEst ? 'text-zinc-400' : 'text-zinc-500'}"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${isEst ? '≈ ' : ''}${invEur(per100)}/100 ${unit}</div>`;
+          priceHtml = `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border ${isEst ? 'text-zinc-300' : 'text-zinc-400'} text-xs"${isEst && m.estPriceSrc ? ` title="${invEsc(m.estPriceSrc)}"` : ''}>${isEst ? '≈ ' : ''}${invEur(per100 * 10)}/${kgUnit}</span>`;
         } else {
-          priceHtml = '<div class="text-[10px] text-amber-400">ohne Preis</div>';
+          priceHtml = '<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-amber-400 text-xs">ohne Preis</span>';
         }
       }
     }
@@ -1212,49 +1251,52 @@ function matDirRowsHtml() {
       let cost = null;
       try { const c = matCalc(m.id); cost = c.complete ? `${(c.estimated || []).length ? '≈ ' : ''}${invEur(c.cost)}` : `≥ ${invEur(c.cost)}`; } catch (e) {}
       const diff = rec ? Math.round(x.kcal - calcRecipeTotals(rec).kcal) : 0;
-      recInfo = ` · ${matBomOf(m.id).length} Zutaten${cost ? ' · ' + cost + ' je Portion' : ''}${Math.abs(diff) > 10 ? ` · <span class="text-amber-400">Δ ${diff > 0 ? '+' : ''}${diff} kcal zum Rezept</span>` : ''}`;
+      recInfo = `${matBomOf(m.id).length} Zutaten${cost ? ' · ' + cost + ' / Port.' : ''}${Math.abs(diff) > 10 ? ` · <span class="text-amber-400">Δ ${diff > 0 ? '+' : ''}${diff} kcal</span>` : ''}`;
     }
-    const open = isRec ? `onclick="openRecipeDetail('${invEsc(m.recipeId || '')}','inventory')"` : (it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : '');
-    const eans = m.materialType === 'RAW' ? matEansOf(m.id) : [];
+    const open = isRec
+      ? `onclick="openRecipeDetail('${invEsc(m.recipeId || '')}','inventory')"`
+      : (it ? `onclick="invOpenItem('${invEsc(it.foodId)}')"` : (m.id ? `onclick="matEanOpen('${invEsc(m.id)}')"` : ''));
+    const eans = !isRec && m.id ? matEansOf(m.id) : [];
     const eanText = eans.length ? ` · EAN ${invEsc(eans[0])}${eans.length > 1 ? ` (+${eans.length - 1})` : ''}` : '';
-    const eanBtn = m.materialType === 'RAW'
-      ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz bearbeiten" class="shrink-0 px-2 py-1 rounded-lg border text-[10px] font-semibold ${eans.length ? 'border-border text-zinc-300 bg-zinc-800' : 'border-amber-500/40 text-amber-300 bg-amber-500/10'}">${eans.length ? '✎ Bearb.' : '+ EAN'}</button>`
+    const eanBtn = !isRec && m.id
+      ? `<button type="button" onclick="matEanOpen('${invEsc(m.id)}')" title="Stammsatz / EAN bearbeiten" class="shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${eans.length ? 'border-border text-zinc-300 bg-zinc-800 hover:bg-zinc-700' : 'border-amber-500/40 text-amber-300 bg-amber-500/10 hover:bg-amber-500/20'}">${eans.length ? '✎' : '+ EAN'}</button>`
       : '';
-    const toRecBtn = m.materialType === 'RAW' && !m.nonFood && typeof mtrOpen === 'function'
-      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">↳ Rezept</button>`
+    const toRecBtn = !isRec && m.id && !m.nonFood && typeof mtrOpen === 'function'
+      ? `<button type="button" onclick="mtrOpen('${invEsc(m.id)}')" title="In Rezept mit Zutaten umwandeln" aria-label="In Rezept umwandeln" class="shrink-0 px-2.5 py-1.5 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">↳</button>`
       : '';
-    const mergeBtn = m.materialType === 'RAW' && typeof mdOpenHarmonize === 'function'
-      ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Stammsatz zusammenführen" aria-label="Stammsatz zusammenführen" class="shrink-0 px-2 py-1 rounded-lg border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-semibold">⇄</button>`
+    const mergeBtn = !isRec && m.id && typeof mdOpenHarmonize === 'function'
+      ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Artikel zusammenführen" aria-label="Artikel zusammenführen" class="shrink-0 px-2.5 py-1.5 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">⇄</button>`
       : '';
-    const typeBadge = isRec
-      ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">Rezept</span>'
-      : '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[9px] font-semibold">Artikel</span>';
-    const metaTag = !isRec && (m.baseName || m.brand)
-      ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-zinc-800 border border-border text-zinc-300 text-[9px] truncate max-w-[140px]">${invEsc([m.baseName, m.brand].filter(Boolean).join(' · '))}</span>`
+    const stockBadge = isRec
+      ? `<span class="px-2 py-0.5 rounded-lg border ${Number(m.stockQuantity) > 0 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 font-semibold' : 'bg-zinc-900 border-border text-zinc-500'} text-xs">${Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Port.` : 'kein Vorrat'}</span>`
+      : (stock > 0
+        ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-semibold">${invFmtStock(it)}</span>`
+        : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs">Leer</span>`);
+    const valBadge = !isRec && it && Number(it.totalValue) > 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${invEur(it.totalValue)}</span>`
       : '';
+    const iconHtml = !isRec && typeof invItemIcon === 'function'
+      ? `<span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center ${low && stock > 0 ? 'text-amber-400' : 'text-zinc-300'}">${invItemIcon(m.name, 'w-4 h-4')}</span>`
+      : `<span class="w-9 h-9 shrink-0 rounded-xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center text-amber-300 text-xs font-bold">Rez</span>`;
     return `
-      <div class="w-full rounded-2xl bg-zinc-900/90 border border-border p-2.5 flex items-center gap-2">
-        <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center justify-between gap-2 ${(it || isRec) ? '' : 'cursor-default'}">
-          <div class="min-w-0">
-            <div class="flex items-center gap-1.5 min-w-0">
-              <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-              ${typeBadge}
-              ${metaTag}
-            </div>
-            <div class="text-[10px] text-zinc-500">
-              ${isRec ? recInfo.replace(/^ · /, '') : ''}
-              ${isRec && recInfo ? ' · ' : ''}${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat} (je ${m.yieldQuantity} ${unit})` : '<span class="text-amber-400">keine Nährwerte</span>'}
-              ${eanText}
-            </div>
-          </div>
-          <div class="text-right shrink-0">
-            <div class="text-[11px] font-semibold ${(isRec ? Number(m.stockQuantity) > 0 : stock > 0) ? 'text-amber-300' : 'text-zinc-500'}">${isRec ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen` : 'kein Vorrat') : (stock > 0 ? invFmtGrams(stock, unit) : 'kein Bestand')}</div>
-            ${priceHtml}
-          </div>
+      <div class="w-full rounded-2xl bg-card hover:bg-cardHover border ${low && stock > 0 ? 'border-amber-500/35' : 'border-border'} p-3 flex items-center gap-2.5 transition">
+        <button type="button" ${open} class="min-w-0 flex-1 text-left flex items-center gap-2.5 ${(it || isRec || m.id) ? '' : 'cursor-default'}">
+          ${iconHtml}
+          <span class="min-w-0 flex-1 space-y-1">
+            <span class="flex items-center gap-1.5 min-w-0">
+              <span class="text-sm font-semibold text-white truncate leading-snug">${invEsc(m.name)}</span>
+              ${isRec ? '<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">Rezept</span>' : ''}
+            </span>
+            <span class="flex flex-wrap items-center gap-1.5">${stockBadge}${valBadge}${priceHtml}</span>
+            <span class="block text-[11px] text-zinc-400 truncate">
+              ${isRec ? recInfo + (recInfo ? ' · ' : '') : ''}${matHasMacros(m) ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat}` : '<span class="text-amber-400">keine Nährwerte</span>'}${eanText}
+            </span>
+            ${bar > 0 ? `<span class="block h-1 rounded-full bg-zinc-800 overflow-hidden"><span class="block h-full rounded-full ${low ? 'bg-amber-400' : 'bg-amber-400/80'}" style="width:${bar}%"></span></span>` : ''}
+          </span>
         </button>
-        ${toRecBtn}
-        ${mergeBtn}
-        ${eanBtn}
+        <div class="flex items-center gap-1 shrink-0">
+          ${toRecBtn}${mergeBtn}${eanBtn}
+        </div>
       </div>`;
   }).join('');
 }
@@ -1262,6 +1304,19 @@ function matDirRowsHtml() {
 function matDirRefresh() {
   const el = document.getElementById('matDirList');
   if (el) el.innerHTML = matDirRowsHtml();
+  const cnt = document.getElementById('matDirCount');
+  if (cnt) cnt.textContent = matDirCountText();
+  const btn = document.getElementById('matDirClearBtn');
+  if (btn) btn.classList.toggle('hidden', !String(matDirQ || '').trim());
+}
+
+function matDirCountText() {
+  const rows = matDirRows();
+  const total = state.materials ? state.materials.length : rows.length;
+  const withStock = rows.filter(({ it }) => it && Number(it.currentGrams) > 0).length;
+  return rows.length === total
+    ? `${total} Artikel · ${withStock} mit Bestand`
+    : `${rows.length} von ${total} Artikeln · ${withStock} mit Bestand`;
 }
 
 function matDirSetQ(v) { matDirQ = String(v || ''); matDirRefresh(); }
@@ -1270,12 +1325,13 @@ function matDirSetFilter(f) { matDirFilter = f; render(); }
 
 function matRenderDirectory() {
   matEnsureState();
-  const all = state.materials;
-  const withStock = all.filter(m => { const it = matInvItem(m); return it && Number(it.currentGrams) > 0; }).length;
-  const noNutr = all.filter(m => !matHasMacros(m)).length;
-  const noPrice = all.filter(m => m.materialType === 'RAW' && !matHasPrice(m)).length;
-  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-2.5 py-1 rounded-full border text-[11px] font-semibold whitespace-nowrap ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-zinc-900 text-zinc-300 border-border'}">${label}</button>`;
+  const unv = typeof invUnvaluedItems === 'function' ? invUnvaluedItems().length : 0;
+  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
   const tools = [
+    typeof invRenderOverview === 'function' ? invRenderOverview() : '',
+    unv ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">💶 ${unv} unbewertete Artikel bewerten</button>` : '',
+    typeof invLowStockToShoppingList === 'function' ? `<button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">🛒 Niedrigen Bestand auf Einkaufsliste</button>` : '',
+    typeof matStartEanCreate === 'function' ? `<button type="button" onclick="matStartEanCreate()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition">📷 Artikel per EAN anlegen</button>` : '',
     typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : '',
     typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : '',
     typeof matEanBatchButtonHtml === 'function' ? matEanBatchButtonHtml() : '',
@@ -1283,26 +1339,23 @@ function matRenderDirectory() {
     typeof mcButtonHtml === 'function' ? mcButtonHtml() : ''
   ].filter(Boolean);
   return `
-    <div class="space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
-        <div class="text-[11px] text-zinc-400">${all.length} Stammsätze (${all.filter(m => m.materialType === 'RECIPE').length} Rezepte) · ${withStock} mit Bestand · ${noNutr} ohne Nährwerte · ${noPrice} ohne Preis</div>
-      </div>
-      ${typeof matStartEanCreate === 'function' ? `<button type="button" onclick="matStartEanCreate()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition">📷 Artikel per EAN anlegen</button>` : ''}
-      <input type="search" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Name oder EAN suchen…"
-        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
-      <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
-      </div>
-      ${tools.length ? `
-      <details class="group rounded-2xl bg-zinc-900/70 border border-border">
-        <summary class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none text-xs font-semibold text-zinc-200 hover:text-white">
-          <span>🛠️ Werkzeuge &amp; Prüfungen</span>
-          <span class="text-zinc-400 text-[11px] transition-transform group-open:rotate-90">▶</span>
-        </summary>
-        <div class="px-3 pb-3 pt-1.5 space-y-2 border-t border-border/60">
-          ${tools.join('')}
+    <div class="space-y-2">
+      <div class="flex items-center gap-2">
+        <div class="relative flex-1 min-w-0">
+          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
+          <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="Artikel, EAN oder Kategorie suchen…"
+            class="w-full bg-card border border-border rounded-2xl pl-10 pr-9 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+          <button id="matDirClearBtn" type="button" onclick="matDirQ=''; const i=document.getElementById('matDirSearchInput'); if(i){i.value='';i.focus();} matDirRefresh()" aria-label="Suche leeren"
+            class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
-      </details>` : ''}
+        ${tools.length ? `<button type="button" onclick="matToolsOpen = !matToolsOpen; render()" aria-expanded="${matToolsOpen}" title="Kategorien &amp; Werkzeuge"
+          class="shrink-0 px-3 py-2.5 rounded-2xl border text-xs font-semibold transition ${matToolsOpen ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">🛠</button>` : ''}
+      </div>
+      <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
+        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('low', 'Niedrig')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
+      </div>
+      ${matToolsOpen && tools.length ? `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${tools.join('')}</div>` : ''}
+      <div id="matDirCount" class="text-xs text-zinc-400 px-1">${matDirCountText()}</div>
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }

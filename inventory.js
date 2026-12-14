@@ -2962,12 +2962,14 @@ function invComputeKpis() {
 function openInventoryModal(tab, opts = null) {
   if (!invEnabled()) return;
   const captureBack = !!(opts && opts.captureBack);
-  const validTab = (tab === 'archive' || tab === 'stats' || tab === 'waste' || tab === 'stock' || tab === 'docs' || tab === 'materials') ? tab : null;
-  const needsJump = currentTab !== 'inventory' || (validTab && invTab !== validTab) || (typeof invViewKey !== 'undefined' && !!invViewKey) || (typeof viewingRecipeId !== 'undefined' && !!viewingRecipeId);
+  const mappedTab = (tab === 'archive' || tab === 'waste') ? 'docs' : (tab === 'materials' ? 'stock' : (tab === 'stats' || tab === 'stock' || tab === 'docs' ? tab : null));
+  const needsJump = currentTab !== 'inventory' || (mappedTab && invTab !== mappedTab) || (typeof invViewKey !== 'undefined' && !!invViewKey) || (typeof viewingRecipeId !== 'undefined' && !!viewingRecipeId);
   if (captureBack && needsJump && typeof captureAppViewSnapshot === 'function' && typeof invTabBackStack !== 'undefined') {
     invTabBackStack.push(captureAppViewSnapshot());
   }
-  if (validTab) invTab = validTab;
+  if (tab === 'archive' && typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
+  else if (tab === 'waste' && typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
+  if (mappedTab) invTab = mappedTab;
   if (typeof closeModal === 'function') closeModal();
   if (captureBack) {
     if (typeof invViewKey !== 'undefined') invViewKey = null;
@@ -3031,8 +3033,10 @@ function invRenderDashboardTile() {
   if (!invEnabled()) return null;
   invEnsureState();
   const k = invComputeKpis();
-  const low = Object.values(state.inventory).filter(it => Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams).length;
-  return { value: invEur(k.stockValue), perDay: invEur(k.perDay), low };
+  const items = Object.values(state.inventory || {});
+  const low = items.filter(it => Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams).length;
+  const inStock = items.filter(it => Number(it.currentGrams) > 0).length;
+  return { value: invEur(k.stockValue), perDay: invEur(k.perDay), low, inStock, total: items.length };
 }
 
 function invItemHasNoPrice(it) {
@@ -3101,6 +3105,7 @@ function invRefreshStockList() {
   if (el) el.innerHTML = invStockRowsHtml();
   const cnt = document.getElementById('invStockCount');
   if (cnt) cnt.innerHTML = invStockCountHtml();
+  if (typeof matDirRefresh === 'function') matDirRefresh();
 }
 
 function invSetStock(key, value) {

@@ -664,7 +664,17 @@ function invTabKpiHtml() {
 }
 
 function invSetTab(tab) {
-  invTab = tab;
+  if (tab === 'archive') {
+    invTab = 'docs';
+    if (typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
+  } else if (tab === 'waste') {
+    invTab = 'docs';
+    if (typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
+  } else if (tab === 'materials') {
+    invTab = 'stock';
+  } else {
+    invTab = tab;
+  }
   if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   if (invViewKey) { invCloseItem(); }
   render();
@@ -808,13 +818,14 @@ function invQuickJumpFirst() {
 }
 
 function invQuickFilterStock() {
+  if (typeof matDirQ !== 'undefined') matDirQ = invQuickQuery.trim();
   invStockFilter = invQuickQuery.trim();
   invQuickQuery = '';
   invTab = 'stock';
   if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
   setTimeout(() => {
-    const el = document.getElementById('invStockList');
+    const el = document.getElementById('matDirList') || document.getElementById('invStockList');
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, 30);
 }
@@ -831,24 +842,31 @@ function invCloseTabJump() {
 }
 
 function renderInventoryTab() {
-  if (!invEnabled()) return '<p class="text-xs text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
+  if (!invEnabled()) return '<p class="text-sm text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
   invEnsureState();
   if (invViewKey && state.inventory[invViewKey]) return invRenderItemPage();
   invViewKey = null;
   const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
   const hasReporting = typeof isModuleEnabled !== 'function' || isModuleEnabled('reporting');
-  if (invTab === 'assets' || (invTab === 'archive' && !hasReceipts) || (invTab === 'stats' && !hasReporting)) invTab = 'stock';
+  if (invTab === 'archive') {
+    invTab = 'docs';
+    if (hasReceipts && typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
+  } else if (invTab === 'waste') {
+    invTab = 'docs';
+    if (typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
+  } else if (invTab === 'materials') {
+    invTab = 'stock';
+  }
+  if (invTab === 'assets' || (invTab === 'stats' && !hasReporting)) invTab = 'stock';
+  const k = invComputeKpis();
   const tabBtn = (id, label) => `
     <button type="button" onclick="invSetTab('${id}')"
-      class="flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-xl text-xs font-semibold transition ${invTab === id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+      class="flex-1 whitespace-nowrap px-3 py-2 rounded-xl text-sm font-semibold transition ${invTab === id ? 'bg-amber-500 text-zinc-950 shadow-sm' : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   let body;
-  if (invTab === 'archive') body = invRenderArchive();
-  else if (invTab === 'stats') body = invRenderReport();
-  else if (invTab === 'waste') body = invRenderWasteList();
+  if (invTab === 'stats') body = invRenderReport();
   else if (invTab === 'docs') body = invRenderDocs();
-  else if (invTab === 'materials' && typeof matRenderDirectory === 'function') body = matRenderDirectory();
   else if (invTab === 'assets' && typeof saRenderAssetsTab === 'function') body = saRenderAssetsTab();
-  else body = invRenderStock();
+  else body = typeof matRenderDirectory === 'function' ? matRenderDirectory() : invRenderStock();
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   const actionBtns = [
@@ -862,33 +880,27 @@ function renderInventoryTab() {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
-          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-zinc-300')}Lager</h2>
+          <h2 class="text-xl font-bold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-amber-400')}Lager</h2>
         </div>
-        <span class="text-xs text-zinc-400">gleitender Ø-Preis</span>
-      </div>
-      <div class="space-y-1.5">
-        <div class="relative">
-          <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-amber-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
-          <input id="invQuickSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(invQuickQuery)}"
-            placeholder="Artikel schnell finden &amp; öffnen (Name, Kategorie, EAN) …"
-            aria-label="Artikel im Lager suchen"
-            oninput="invQuickSearchInput(this.value)"
-            onkeydown="if(event.key==='Enter'){event.preventDefault();invQuickJumpFirst();}else if(event.key==='Escape'){invQuickClear();}"
-            class="w-full pl-10 pr-10 py-2.5 rounded-2xl bg-card border border-amber-500/35 focus:border-amber-400 focus:outline-none text-sm text-white placeholder:text-zinc-400 shadow-sm transition" />
-          <button id="invQuickClearBtn" type="button" onclick="invQuickClear()" aria-label="Suche leeren"
-            class="${invQuickQuery.trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+        <div class="text-xs text-zinc-400 text-right shrink-0">
+          <span class="font-semibold text-white">${invEur(k.stockValue)}</span> · Ø ${invEur(k.perDay)}/Tag
         </div>
-        <div id="invQuickResults" class="space-y-1.5">${invQuickResultsHtml()}</div>
       </div>
-      ${invTabKpiHtml()}
+      <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1">
+        ${tabBtn('stock', 'Artikel')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
+      </div>
       <div class="grid ${actionBtns.length >= 4 ? 'grid-cols-4' : actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5">
         ${actionBtns.map(([fn, ic, lb]) => `
-        <button type="button" onclick="${fn}" class="inline-flex flex-col sm:flex-row items-center justify-center gap-1 sm:gap-1.5 py-2 px-1 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] sm:text-xs font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0')}<span>${lb}</span></button>`).join('')}
-      </div>
-      <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1 overflow-x-auto">
-        ${tabBtn('stock', 'Bestand')}${tabBtn('materials', 'Stamm')}${hasReceipts ? tabBtn('archive', 'Einkäufe') : ''}${tabBtn('waste', 'Verderb')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
+        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs sm:text-sm font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0 text-amber-400')}<span>${lb}</span></button>`).join('')}
       </div>
       <div id="invBody">${body}</div>
+      <details class="group rounded-2xl bg-card border border-border overflow-hidden">
+        <summary class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none text-xs font-semibold text-zinc-300 hover:text-white">
+          <span>Kennzahlen &amp; Pfandkonto (Monat)</span>
+          <span class="text-zinc-500 text-[11px] transition-transform group-open:rotate-90">▶</span>
+        </summary>
+        <div class="px-3 pb-3 pt-1 border-t border-border/60">${invTabKpiHtml()}</div>
+      </details>
     </div>`;
 }
 
