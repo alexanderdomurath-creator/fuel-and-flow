@@ -230,6 +230,69 @@
     };
   }
 
+  let _dmsPdfJsPromise = null;
+  function dmsEnsurePdfJs() {
+    if (typeof window !== 'undefined' && window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
+    if (_dmsPdfJsPromise) return _dmsPdfJsPromise;
+    _dmsPdfJsPromise = new Promise((resolve, reject) => {
+      if (typeof document === 'undefined') return reject(new Error('Kein DOM verfügbar'));
+      const s = document.createElement('script');
+      s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
+      s.async = true;
+      s.onload = () => {
+        if (window.pdfjsLib) {
+          window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.worker.min.js';
+          resolve(window.pdfjsLib);
+        } else {
+          _dmsPdfJsPromise = null;
+          reject(new Error('PDF.js konnte nicht initialisiert werden'));
+        }
+      };
+      s.onerror = () => { _dmsPdfJsPromise = null; reject(new Error('PDF.js konnte nicht geladen werden')); };
+      document.head.appendChild(s);
+    });
+    return _dmsPdfJsPromise;
+  }
+
+  async function dmsRenderPdfPreview(blobUrl, fileName) {
+    const box = document.getElementById('dmsPdfViewer');
+    if (!box) return;
+    try {
+      const pdfjs = await dmsEnsurePdfJs();
+      const pdf = await pdfjs.getDocument({ url: blobUrl }).promise;
+      if (!document.getElementById('dmsPdfViewer')) return; // Modal inzwischen geschlossen
+      box.innerHTML = '';
+      const dpr = Math.min(2, window.devicePixelRatio || 1);
+      const targetW = Math.max(260, (box.clientWidth || 320) - 12);
+      for (let p = 1; p <= pdf.numPages; p++) {
+        const page = await pdf.getPage(p);
+        const vp0 = page.getViewport({ scale: 1 });
+        const scale = targetW / vp0.width;
+        const vp = page.getViewport({ scale: scale * dpr });
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(vp.width);
+        canvas.height = Math.round(vp.height);
+        canvas.style.width = '100%';
+        canvas.style.height = 'auto';
+        canvas.className = 'rounded-lg bg-white shadow';
+        box.appendChild(canvas);
+        await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
+      }
+    } catch (e) {
+      if (!document.getElementById('dmsPdfViewer')) return;
+      const isAndroid = typeof navigator !== 'undefined' && /Android/i.test(navigator.userAgent || '');
+      if (isAndroid) {
+        box.innerHTML = `<div class="py-8 px-4 text-center space-y-2">
+          <div class="inline-flex px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">PDF</div>
+          <div class="text-xs text-zinc-200 font-medium break-all">${dmsEsc(fileName || 'Originalbeleg.pdf')}</div>
+          <p class="text-[11px] text-zinc-400">Inline-Vorschau nicht verfügbar. Tippe unten auf <b>Herunterladen</b>, um das PDF direkt anzuzeigen.</p>
+        </div>`;
+      } else {
+        box.innerHTML = `<iframe src="${dmsEsc(blobUrl)}" class="w-full h-[63vh] rounded-lg bg-zinc-950" title="${dmsEsc(fileName)}"></iframe>`;
+      }
+    }
+  }
+
   let _dmsActiveRevoke = null;
   function dmsClosePreview() {
     if (_dmsActiveRevoke) { _dmsActiveRevoke(); _dmsActiveRevoke = null; }
@@ -258,7 +321,7 @@
       _dmsActiveRevoke = loaded.revoke;
       const isPdf = loaded.mimeType === 'application/pdf' || /\.pdf$/i.test(loaded.fileName);
       const bodyHtml = isPdf
-        ? `<iframe src="${dmsEsc(loaded.blobUrl)}" class="w-full h-[65vh] rounded-xl bg-zinc-950 border border-border" title="${dmsEsc(loaded.fileName)}"></iframe>`
+        ? `<div id="dmsPdfViewer" class="max-h-[65vh] overflow-y-auto rounded-xl bg-zinc-950 border border-border p-1.5 space-y-2"><div class="py-8 text-center text-xs text-zinc-400">PDF-Vorschau wird gerendert…</div></div>`
         : `<div class="max-h-[65vh] overflow-auto rounded-xl bg-zinc-950 border border-border p-1 flex justify-center"><img src="${dmsEsc(loaded.blobUrl)}" alt="${dmsEsc(loaded.fileName)}" class="max-w-full max-h-[62vh] object-contain rounded-lg" /></div>`;
       openModal(`
         <div class="space-y-3">
@@ -276,6 +339,7 @@
           </div>
         </div>
       `);
+      if (isPdf) dmsRenderPdfPreview(loaded.blobUrl, loaded.fileName);
     } catch (e) {
       openModal(`
         <div class="space-y-3">
