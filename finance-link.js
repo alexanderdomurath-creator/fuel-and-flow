@@ -225,18 +225,27 @@ async function flLogin() {
   flState.email = email.trim();
   if (!flState.email || !pw) return flMsg('Bitte E-Mail und Passwort eingeben.', true);
   flState.busy = true;
+  const btn = document.getElementById('flLoginBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Anmeldung läuft…'; }
+  flSetProgress('Anmeldung bei Stash läuft…');
   try {
     await flAuth({ email: flState.email, password: pw }, 'password');
+    flSetProgress('Stammdaten werden geladen…');
+    await Promise.allSettled([
+      flLoadAccounts(true),
+      typeof co2LoadMeta === 'function' ? co2LoadMeta(true).catch(() => {}) : Promise.resolve()
+    ]);
     flState.msg = '';
-    await flLoadAccounts(true);
-    if (flQueue().length) await flProcessReversals(true).catch(() => {});
-    if (typeof co2LoadMeta === 'function') await co2LoadMeta(true).catch(() => {});
-    if (typeof co2ProcessDeletes === 'function') await co2ProcessDeletes().catch(() => {});
-    if (typeof hhSyncPending === 'function') await hhSyncPending(true).catch(() => {});
-    if (typeof wlSyncPending === 'function') await wlSyncPending(true).catch(() => {});
   } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
   flState.busy = false;
   sfRenderExport();
+  // Nachgelagerte Syncs/Stornos parallel im Hintergrund ausführen, ohne das Login-UI zu blockieren
+  const bg = [];
+  if (flQueue().length) bg.push(flProcessReversals(true).catch(() => {}));
+  if (typeof co2ProcessDeletes === 'function') bg.push(co2ProcessDeletes().catch(() => {}));
+  if (typeof hhSyncPending === 'function') bg.push(hhSyncPending(true).catch(() => {}));
+  if (typeof wlSyncPending === 'function') bg.push(wlSyncPending(true).catch(() => {}));
+  if (bg.length) Promise.allSettled(bg).then(() => { if (flSession() && document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden')) sfRenderExport(); });
 }
 
 function flLogout() { flSaveSession(null); flState.accounts = null; flState.costObjects = null; flState.loadFailed = false; flState.statusLoaded = false; flState.syncingStatus = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
@@ -787,7 +796,7 @@ function flSection(ex) {
       <p class="text-[10px] text-zinc-500">Melde dich mit dem Konto an, das du auch in Stash nutzt. Das Passwort wird nicht gespeichert, nur die Sitzung (nur dieses Gerät).</p>
       <input id="flEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${invEsc(flState.email)}" class="${inp}">
       <input id="flPw" type="password" autocomplete="current-password" placeholder="Passwort" class="${inp}">
-      <button type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">Anmelden</button>
+      <button id="flLoginBtn" type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">${flState.busy ? '⏳ Anmeldung läuft…' : 'Anmelden'}</button>
       ${msg}</div>`;
   }
   if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
