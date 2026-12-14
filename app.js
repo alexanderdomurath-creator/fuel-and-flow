@@ -951,7 +951,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-412';
+const APP_VERSION = 'v20261214-413';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1132,7 +1132,6 @@ function confirmPastDayEdit(dateStr, onProceed, opts = {}) {
   const today = getTodayStr();
   const d = dateStr || (typeof state !== 'undefined' && state ? state.selectedDate : '');
   if (!isPastDayDate(d, today) || pastDayUnlockedDate === d) {
-    if (typeof onProceed === 'function') onProceed(d);
     return true;
   }
   if (typeof onProceed !== 'function' || typeof showConfirmDialog !== 'function' || typeof document === 'undefined' || typeof document.createElement !== 'function') {

@@ -31,15 +31,18 @@ function makeHarness(initialSelectedDate = '2026-12-12', todayStr = '2026-12-13'
   };
 }
 
-// 1. Heute aktiv -> kein Dialog, direkt ausführen
+// 1. Heute aktiv -> kein Dialog, Guard gibt true zurück und onProceed wird nicht doppelt/rekursiv aufgerufen
 {
   const h = makeHarness('2026-12-13', '2026-12-13');
-  let proceeded = false;
-  const ok = h.sandbox.confirmPastDayEdit('2026-12-13', () => { proceeded = true; }, {
-    onSwitchToday: () => { throw new Error('should not switch when already today'); }
-  });
-  assert.strictEqual(ok, true);
-  assert.strictEqual(proceeded, true);
+  let saved = 0;
+  function save() {
+    if (!h.sandbox.confirmPastDayEdit('2026-12-13', () => save(), {
+      onSwitchToday: () => { throw new Error('should not switch when already today'); }
+    })) return;
+    saved += 1;
+  }
+  save();
+  assert.strictEqual(saved, 1);
   assert.strictEqual(h.getLastDialog(), null);
 }
 
@@ -79,13 +82,17 @@ function makeHarness(initialSelectedDate = '2026-12-12', todayStr = '2026-12-13'
   assert.strictEqual(count, 1);
   assert.strictEqual(h.sandbox.state.selectedDate, '2026-12-12');
 
-  // Zweite Änderung am selben entsperrten Tag -> kein erneuter Dialog
+  // Zweite Änderung am selben entsperrten Tag -> kein erneuter Dialog, Guard gibt direkt true zurück
   h.clearDialog();
-  const ok2 = h.sandbox.confirmPastDayEdit('2026-12-12', () => { count += 1; }, {
-    onSwitchToday: () => {}
-  });
-  assert.strictEqual(ok2, true);
-  assert.strictEqual(count, 2);
+  let secondSaved = 0;
+  function saveSecond() {
+    if (!h.sandbox.confirmPastDayEdit('2026-12-12', () => saveSecond(), {
+      onSwitchToday: () => {}
+    })) return;
+    secondSaved += 1;
+  }
+  saveSecond();
+  assert.strictEqual(secondSaved, 1);
   assert.strictEqual(h.getLastDialog(), null);
 
   // Wechsel auf Heute setzt Entsperrung zurück
