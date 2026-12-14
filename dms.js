@@ -539,6 +539,11 @@
     dmsPickAndAttach
   };
 
-  if (typeof window !== 'undefined') Object.assign(window, api);
+  if (typeof window !== 'undefined') {
+    Object.assign(window, api);
+    window.addEventListener('online', () => {
+      if (dmsCanUpload() && dmsPendingQueue().length) dmsFlushQueue({ silent: true }).catch(() => {});
+    });
+  }
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis);

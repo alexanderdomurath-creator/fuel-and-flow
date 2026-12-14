@@ -245,6 +245,7 @@ async function flLogin() {
   if (typeof co2ProcessDeletes === 'function') bg.push(co2ProcessDeletes().catch(() => {}));
   if (typeof hhSyncPending === 'function') bg.push(hhSyncPending(true).catch(() => {}));
   if (typeof wlSyncPending === 'function') bg.push(wlSyncPending(true).catch(() => {}));
+  if (typeof dmsFlushQueue === 'function') bg.push(dmsFlushQueue({ silent: true }).catch(() => {}));
   if (bg.length) Promise.allSettled(bg).then(() => { if (flSession() && document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden')) sfRenderExport(); });
 }
 
