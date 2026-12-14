@@ -14,7 +14,7 @@ function hhDefaultActions() {
     {
       id: 'hh_laundry',
       name: 'Wäsche waschen',
-      icon: '🧺',
+      icon: 'box',
       kind: 'laundry',
       costCenter: '1000',
       expenseAccount: '4200',
@@ -34,7 +34,7 @@ function hhDefaultActions() {
     {
       id: 'hh_dishes',
       name: 'Spülmaschine',
-      icon: '🍽️',
+      icon: 'utensils',
       kind: 'dishes',
       costCenter: '1000',
       expenseAccount: '4200',
@@ -52,7 +52,7 @@ function hhDefaultActions() {
     {
       id: 'hh_handwash',
       name: 'Handspülgang',
-      icon: '🧽',
+      icon: 'sparkles',
       kind: 'handwash',
       costCenter: '1000',
       expenseAccount: '4200',
@@ -525,7 +525,7 @@ function hhOpenQuickModal() {
     <div id="hh-quick-modal" class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-base">🧺</span>
+          <span class="text-amber-400">${uiIcon('home', 'w-4 h-4')}</span>
           <h3 class="text-base font-bold text-white">Haushalt · Quick-Actions</h3>
         </div>
         <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
@@ -603,7 +603,7 @@ function hhRenderQuickBar(opts = {}) {
   const renderActionCard = (action, v, st, fallbackUnit, extraCls = '') => `
         <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${extraCls}">
           <div class="flex items-center justify-between gap-1.5">
-            <span class="text-xs font-semibold text-white truncate">${action.icon} ${invEsc(v.label)}</span>
+            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIconToken(action.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${invEsc(v.label)}</span></span>
             ${st.html}
           </div>
           <div class="flex items-center gap-1.5">
@@ -641,7 +641,7 @@ function hhRenderQuickBar(opts = {}) {
 
       ${lowItems.length ? `
         <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200">
-          <span>⚠ Niedriger Bestand: <b>${lowItems.map(i => invEsc(i.name)).join(', ')}</b></span>
+          <span class="inline-flex items-center gap-1">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>Niedriger Bestand: <b>${lowItems.map(i => invEsc(i.name)).join(', ')}</b></span></span>
           <div class="flex gap-1.5">
             ${lowItems.map(i => `<button type="button" onclick="invItemToShoppingList('${invEsc(i.foodId)}')" class="px-2 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 text-[10px] font-semibold">+ Einkaufsliste</button>`).join('')}
           </div>
@@ -673,7 +673,7 @@ function hhOpenConfigModal(focusActionId = '') {
     return `
       <div class="rounded-2xl bg-zinc-900/70 border ${focusActionId === a.id ? 'border-amber-500/50' : 'border-border'} p-3 space-y-2.5">
         <div class="flex items-center justify-between">
-          <div class="text-sm font-semibold text-white">${a.icon} ${invEsc(a.name)}</div>
+          <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIconToken(a.icon, 'w-4 h-4 text-amber-400')}<span>${invEsc(a.name)}</span></div>
           <span class="text-[10px] text-zinc-500">KST ${invEsc(a.costCenter)} · ${invEsc(a.expenseAccount)}/${invEsc(a.stockAccount)}</span>
         </div>
 
@@ -827,7 +827,7 @@ function hhOpenHistoryModal() {
             <span>CO₂e: <b class="text-amber-300">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg</b></span>
           </div>
           <div class="flex items-center justify-between text-[10px]">
-            <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht' : (l.finStatus === 'pending' ? '⏳ ausstehend' : '–')} · CO₂: ${l.co2SyncedAt ? '✓ synced' : '⏳ lokal'}</span>
+            <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht' : (l.finStatus === 'pending' ? 'ausstehend' : '–')} · CO₂: ${l.co2SyncedAt ? '✓ synced' : 'lokal'}</span>
             ${!l.isReversed ? `<button type="button" onclick="hhReverseLog('${invEsc(l.id)}'); hhOpenHistoryModal();" class="text-violet-300 underline">↺ Stornieren</button>` : ''}
           </div>
         </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Haushalts-Aktionen gebucht.</p>'}

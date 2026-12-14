@@ -262,8 +262,8 @@ function flPurchaseStatusInfo(p) {
   if (st === 'reversed') return { status: 'reversed', label: '↺ Storniert (Stash)', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', overdue: false };
   if (st === 'open') {
     const age = flAgeDays(p.date);
-    if (age > 14) return { status: 'open', label: `⚠ ${age}T offen (1900)`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30', overdue: true, age };
-    return { status: 'open', label: '⏳ Offen (1900)', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30', overdue: false, age };
+    if (age > 14) return { status: 'open', label: `${age}T offen (1900)`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35', overdue: true, age };
+    return { status: 'open', label: 'Offen (1900)', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30', overdue: false, age };
   }
   return { status: 'unknown', label: '✓ Gebucht (Stash)', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700', overdue: false };
 }
@@ -291,7 +291,7 @@ function flShowStatusHelp(focusStatus = '') {
     },
     {
       key: 'open',
-      badge: '⏳ Offen (1900)',
+      badge: 'Offen (1900)',
       cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
       why: 'Der Beleg ist in Stash gebucht (Aufwand an 1900 Verrechnung Ember), aber noch mit keiner Bankabbuchung verknüpft. Nach > 14 Tagen erscheint „⚠ …T offen (1900)“.',
       next: 'In Stash den Bank-Import durchführen bzw. den Umsatz zuordnen. Stash gleicht passende Abbuchungen (Betrag ±0,05 €, Datum ±4 Tage) automatisch gegen 1900 aus (bei Barzahlung in Stash gegen Kasse ausgleichen).'
@@ -805,12 +805,12 @@ function flSection(ex) {
   });
   const statusSummary = done ? [
     stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
-    stCounts.open ? `<span class="text-sky-300">⏳ ${stCounts.open} offen (1900)</span>` : '',
+    stCounts.open ? `<span class="text-sky-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${stCounts.open} offen (1900)</span></span>` : '',
     stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
     stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
   ].filter(Boolean).join(' · ') : '';
   const overdueHtml = overdueList.length ? `<div class="rounded-xl bg-zinc-950/70 border border-amber-500/30 p-2 space-y-1">
-    <div class="text-[11px] font-semibold text-amber-300">⚠ ${overdueList.length} Bon${overdueList.length > 1 ? 's' : ''} seit &gt; 14 Tagen offen auf 1900</div>
+    <div class="text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>${overdueList.length} Bon${overdueList.length > 1 ? 's' : ''} seit &gt; 14 Tagen offen auf 1900</span></div>
     <p class="text-[10px] text-zinc-400">Barzahlung oder Bank-CSV in Stash noch nicht importiert?</p>
     ${overdueList.slice(0, 5).map(({ p, age }) => `<div class="flex justify-between gap-2 text-[10px] text-zinc-300"><span class="truncate">${invEsc(p.date)} · ${invEsc(p.store || '')} (${age}T)</span><span class="shrink-0 font-semibold">${invEur(p.totalAmount)}</span></div>`).join('')}
     ${overdueList.length > 5 ? `<div class="text-[10px] text-zinc-500">… und ${overdueList.length - 5} weitere</div>` : ''}
@@ -843,7 +843,7 @@ function flSection(ex) {
   const dmsHtml = `<div class="${box}">
     <div class="flex items-center justify-between gap-2">
       <div class="text-xs font-semibold text-white">DMS-Belegarchiv (Originalbelege)</div>
-      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-300">⏳ ${dmsQueueLen} nachladen</button>` : '<span class="text-[10px] text-emerald-400">✓ Synchron</span>'}
+      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${dmsQueueLen} nachladen</span></button>` : '<span class="text-[10px] text-emerald-400">✓ Synchron</span>'}
     </div>
     <div class="grid grid-cols-2 gap-1.5 text-[11px]">
       <select onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-1.5">

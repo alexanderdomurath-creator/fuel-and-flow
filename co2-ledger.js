@@ -735,8 +735,8 @@ function co2Section(ex) {
       ${tlIaHtml}
       <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
         <span>${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv</span>
-        ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 font-semibold">
-          ⚖ Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} ✓` : ''}
+        ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 font-semibold inline-flex items-center gap-1">
+          ${uiIcon('scale', 'w-3 h-3')}<span>Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} ✓` : ''}</span>
         </button>` : ''}
       </div>`;
   }
@@ -745,7 +745,7 @@ function co2Section(ex) {
 
   return `<div class="rounded-2xl bg-zinc-900/90 border border-amber-500/30 p-3 space-y-2">
     <div class="flex items-center justify-between gap-2">
-      <div class="text-xs font-semibold text-white">🌱 CO₂-Ledger (Stash)</div>
+      <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('leaf', 'w-3.5 h-3.5 text-emerald-400')}<span>CO₂-Ledger (Stash)</span></div>
       <span class="text-[10px] text-zinc-400">${pending.length} offen · ${syncedCount} gebucht</span>
     </div>
     ${metaHtml}
@@ -755,20 +755,20 @@ function co2Section(ex) {
         ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
       </button>
       ${typeof tmPendingDays === 'function' && tmPendingDays().length ? `<button type="button" onclick="tmSyncButton()" ${co2State.busy || !co2State.costObjects ? 'disabled' : ''}
-        class="px-2.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40" title="Timeline-Mobilität (UBA) ins CO₂-Ledger senden">
-        🚆 ${tmPendingDays().length} Tage
+        class="px-2.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 inline-flex items-center gap-1 disabled:opacity-40" title="Timeline-Mobilität (UBA) ins CO₂-Ledger senden">
+        ${uiIcon('train', 'w-3.5 h-3.5')}<span>${tmPendingDays().length} Tage</span>
       </button>` : ''}
-      <label class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0 cursor-pointer" title="Google Timeline.json importieren (UBA-Emissionen, Rad-Dedup gegen Workouts)">
-        📍 Timeline
+      <label class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0 inline-flex items-center gap-1 cursor-pointer" title="Google Timeline.json importieren (UBA-Emissionen, Rad-Dedup gegen Workouts)">
+        ${uiIcon('pin', 'w-3.5 h-3.5')}<span>Timeline</span>
         <input type="file" accept=".json,application/json" class="hidden" onchange="importGoogleTimelineJson(event)" />
       </label>
       <button type="button" onclick="co2OpenJournalModal()"
-        class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0">
-        📒 Journal
+        class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold shrink-0 inline-flex items-center gap-1">
+        ${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>Journal</span>
       </button>
       <button type="button" onclick="co2OpenCorrectionModal()"
-        class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 text-xs font-semibold shrink-0" title="CO₂e-Korrekturlauf mit Vorschau">
-        🔧 Korrekturlauf
+        class="px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 text-xs font-semibold shrink-0 inline-flex items-center gap-1" title="CO₂e-Korrekturlauf mit Vorschau">
+        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>Korrekturlauf</span>
       </button>
     </div>
     ${msg}
@@ -1295,7 +1295,7 @@ function co2RenderJournal(keepSearchFocus = false) {
   const headerHtml = `
     <div class="flex items-start justify-between gap-2">
       <div>
-        <h3 class="text-base font-semibold text-white">🌱 CO₂-Ledger &amp; Dashboard</h3>
+        <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('leaf', 'w-4 h-4 text-emerald-400')}<span>CO₂-Ledger &amp; Dashboard</span></h3>
         <p class="text-[11px] text-zinc-400">Monatsauswertung, Belegjournal &amp; Stash-Einträge</p>
       </div>
       <div class="flex items-center gap-1 shrink-0">
@@ -1304,7 +1304,7 @@ function co2RenderJournal(keepSearchFocus = false) {
       </div>
     </div>
     <div class="flex gap-1.5">
-      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)}">📊 Dashboard</button>
+      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)} inline-flex items-center justify-center gap-1">${uiIcon('chart', 'w-3.5 h-3.5')}<span>Dashboard</span></button>
       <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isDashboard && !isRemote)}">Lokal</button>
       <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger</button>
     </div>`;
@@ -1836,9 +1836,9 @@ async function co2ApplyCorrectionRun() {
 // BL-05: Monatliches CO₂e-Dashboard & Reporting
 // =====================================================================
 const CO2_DASH_CATEGORIES = [
-  { id: 'MOBILITY',    label: 'Mobilität', icon: '🚗', barCls: 'bg-sky-400',     textCls: 'text-sky-300',     dotCls: 'bg-sky-400' },
-  { id: 'FOOD',        label: 'Ernährung', icon: '🥗', barCls: 'bg-emerald-400', textCls: 'text-emerald-300', dotCls: 'bg-emerald-400' },
-  { id: 'CONSUMPTION', label: 'Konsum',    icon: '🏠', barCls: 'bg-amber-400',   textCls: 'text-amber-300',   dotCls: 'bg-amber-400' }
+  { id: 'MOBILITY',    label: 'Mobilität', icon: 'car',  barCls: 'bg-sky-400',     textCls: 'text-sky-300',     dotCls: 'bg-sky-400' },
+  { id: 'FOOD',        label: 'Ernährung', icon: 'leaf', barCls: 'bg-emerald-400', textCls: 'text-emerald-300', dotCls: 'bg-emerald-400' },
+  { id: 'CONSUMPTION', label: 'Konsum',    icon: 'home', barCls: 'bg-amber-400',   textCls: 'text-amber-300',   dotCls: 'bg-amber-400' }
 ];
 
 const CO2_DASH_MONTH_NAMES = [
@@ -2324,7 +2324,7 @@ function co2RenderDashboardBody() {
     return `
       <div class="space-y-1">
         <div class="flex items-center justify-between text-xs">
-          <span class="flex items-center gap-1.5 font-medium text-zinc-200"><span class="w-2 h-2 rounded-full ${c.dotCls}"></span>${c.icon} ${invEsc(c.label)}</span>
+          <span class="flex items-center gap-1.5 font-medium text-zinc-200"><span class="w-2 h-2 rounded-full ${c.dotCls}"></span>${uiIconToken(c.icon, 'w-3.5 h-3.5 text-zinc-400')}<span>${invEsc(c.label)}</span></span>
           <span class="font-semibold ${c.textCls}">${co2FmtKg(c.kg)} <span class="text-zinc-500 font-normal">(${c.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
         </div>
         <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
@@ -2351,7 +2351,7 @@ function co2RenderDashboardBody() {
     ? rep.internalOrders.map(io => `
       <div class="space-y-1">
         <div class="flex items-center justify-between gap-2 text-xs">
-          <span class="truncate ${io.isNone ? 'text-zinc-400 italic' : 'text-amber-200 font-medium'}">${io.isNone ? '' : '✈️ '}${invEsc(io.label)}</span>
+          <span class="truncate inline-flex items-center gap-1 ${io.isNone ? 'text-zinc-400 italic' : 'text-amber-200 font-medium'}">${io.isNone ? '' : uiIcon('plane', 'w-3 h-3 shrink-0')}<span class="truncate">${invEsc(io.label)}</span></span>
           <span class="font-semibold ${io.isNone ? 'text-zinc-300' : 'text-amber-300'} shrink-0">${co2FmtKg(io.kg)} <span class="text-zinc-500 font-normal">(${io.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
         </div>
         <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
@@ -2377,7 +2377,7 @@ function co2RenderDashboardBody() {
         </div>
         <div class="flex flex-col items-end gap-1">
           ${srcBadge}
-          ${rep.sources.dedupedCyclingKm > 0 ? `<span class="text-[10px] text-zinc-400">🚲 ${rep.sources.dedupedCyclingKm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} km via Workout dedupliziert</span>` : ''}
+          ${rep.sources.dedupedCyclingKm > 0 ? `<span class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3')}<span>${rep.sources.dedupedCyclingKm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} km via Workout dedupliziert</span></span>` : ''}
         </div>
       </div>
       ${stackedBarHtml}

@@ -22,7 +22,7 @@ const WL_FRACTIONS = {
     id: 'residual',
     label: 'Restmüll',
     short: 'Restmüll',
-    icon: '🗑️',
+    icon: 'trash',
     activityType: 'waste_residual',
     defaultFactor: 0.35, // kg CO2e/kg (Müllverbrennung, ~1,2 kg pro 35L-Beutel)
     accountId: '4350',
@@ -37,7 +37,7 @@ const WL_FRACTIONS = {
     id: 'worm',
     label: 'Wurmkiste',
     short: 'Wurmkiste',
-    icon: '🪱',
+    icon: 'leaf',
     activityType: 'waste_worm',
     defaultFactor: 0.03, // kg CO2e/kg (aerobe Wurmkompostierung ohne Abtransport)
     accountId: '4900',
@@ -52,7 +52,7 @@ const WL_FRACTIONS = {
     id: 'recycling',
     label: 'Gelber Sack / Glas',
     short: 'Gelber/Glas',
-    icon: '♻️',
+    icon: 'recycle',
     activityType: 'waste_recycling',
     defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung, 0,02–0,05)
     accountId: '4350',
@@ -67,7 +67,7 @@ const WL_FRACTIONS = {
     id: 'paper',
     label: 'Altpapier',
     short: 'Altpapier',
-    icon: '📄',
+    icon: 'file',
     activityType: 'waste_paper',
     defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung)
     accountId: '4350',
@@ -82,7 +82,7 @@ const WL_FRACTIONS = {
     id: 'bulky',
     label: 'Sperrmüll / E-Schrott',
     short: 'Sperrmüll',
-    icon: '🛋️',
+    icon: 'sofa',
     activityType: 'waste_bulky',
     defaultFactor: 0.50, // kg CO2e/kg (Pauschale 0,35–0,80)
     accountId: '4350',
@@ -241,7 +241,7 @@ function wlOpenQuickModal() {
     <div id="wl-quick-modal" class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-base">🗑️</span>
+          <span class="text-amber-400">${uiIcon('trash', 'w-4 h-4')}</span>
           <h3 class="text-base font-bold text-white">Müll &amp; Abfall</h3>
         </div>
         <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
@@ -947,7 +947,7 @@ function wlRenderQuickBar(opts = {}) {
       <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs font-semibold text-white truncate">${def.icon} ${invEsc(def.label)}</span>
+            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${invEsc(def.label)}</span></span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
           <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${offsetKg > 0 ? `Beutel ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : ''}</span>
@@ -1010,7 +1010,7 @@ function wlOpenConfigModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🗑️ Müll &amp; Abfall · Konfiguration</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-amber-400')}<span>Müll &amp; Abfall · Konfiguration</span></h3>
           <p class="text-[11px] text-zinc-400">Volumen-zu-Gewicht-Heuristik, Faktoren (Scope 3.5) &amp; Stash-Kontierung</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1023,7 +1023,7 @@ function wlOpenConfigModal() {
           return `
             <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-white">${def.icon} ${invEsc(def.label)}</span>
+                <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${invEsc(def.label)}</span></span>
                 <span class="text-[10px] text-zinc-400">Kto ${def.accountId} · KST ${def.costCenter}</span>
               </div>
               <div class="grid grid-cols-2 gap-2 text-[11px]">
@@ -1099,7 +1099,7 @@ function wlOpenPaperHintModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">📄 Altpapier-Gewicht schätzen</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('file', 'w-4 h-4 text-amber-400')}<span>Altpapier-Gewicht schätzen</span></h3>
           <p class="text-[11px] text-zinc-400">Faustregeln ohne Waage (Faktor 0,03 kg CO₂e/kg)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1138,7 +1138,7 @@ function wlOpenHistoryModal() {
     <div class="space-y-3 wl-history">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🗑️ Abfall- &amp; Entsorgungs-Verlauf</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-amber-400')}<span>Abfall- &amp; Entsorgungs-Verlauf</span></h3>
           <p class="text-[11px] text-zinc-400">Monat: ${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e (Scope 3.5)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1165,7 +1165,7 @@ function wlOpenHistoryModal() {
             ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500 text-[9px]">Storniert</span>'
             : (l.co2SyncedAt
               ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">✓ Ledger</span>'
-              : '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">⏳ Offen</span>');
+              : `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] inline-flex items-center gap-1">${uiIcon('hourglass', 'w-2.5 h-2.5')}<span>Offen</span></span>`);
           const b551 = l.kind === 'spoilage_551'
             ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">551 · 4900</span>'
             : (l.kind === 'recipe_waste'
@@ -1178,7 +1178,7 @@ function wlOpenHistoryModal() {
             <div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1 ${l.isReversed ? 'opacity-50' : ''}">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span>${def.icon}</span>
+                  <span class="text-zinc-400">${uiIcon(def.icon, 'w-3.5 h-3.5')}</span>
                   <span class="font-semibold text-white truncate">${invEsc(l.label)}</span>
                   ${b551}${syncBadge}
                 </div>

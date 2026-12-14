@@ -352,17 +352,17 @@ let sportExLibQuery = '';
 let sportExLibGroup = 'ALL';
 let sportExLibLimit = 12;
 
-const ICON_EDIT = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>';
-const ICON_TRASH = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg>';
-const ICON_PLUS = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>';
-const ICON_CHECK = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>';
-const ICON_X = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg>';
-const ICON_UPLOAD = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>';
-const ICON_COPY = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="14" height="14" x="8" y="8" rx="2" ry="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/></svg>';
-const ICON_SWAP = '<svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m16 3 4 4-4 4"/><path d="M20 7H4"/><path d="m8 21-4-4 4-4"/><path d="M4 17h16"/></svg>';
-const ICON_GRIP = '<svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="9" cy="6" r="1.5"/><circle cx="15" cy="6" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="18" r="1.5"/><circle cx="15" cy="18" r="1.5"/></svg>';
-const ICON_MIC = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2"/><line x1="12" y1="19" x2="12" y2="22"/><line x1="8" y1="22" x2="16" y2="22"/></svg>';
-const ICON_TEMPLATE = '<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><line x1="8" y1="8" x2="16" y2="8"/><line x1="8" y1="12" x2="16" y2="12"/><line x1="8" y1="16" x2="12" y2="16"/></svg>';
+const ICON_EDIT = uiIcon('edit');
+const ICON_TRASH = uiIcon('trash');
+const ICON_PLUS = uiIcon('plus', 'w-4 h-4');
+const ICON_CHECK = uiIcon('check', 'w-4 h-4');
+const ICON_X = uiIcon('x');
+const ICON_UPLOAD = uiIcon('upload', 'w-4 h-4');
+const ICON_COPY = uiIcon('copy');
+const ICON_SWAP = uiIcon('swap');
+const ICON_GRIP = uiIcon('grip', 'w-4 h-4');
+const ICON_MIC = uiIcon('mic');
+const ICON_TEMPLATE = uiIcon('file');
 
 const SPORT_ICON_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white transition';
 const SPORT_DEL_BTN = 'w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-400 hover:text-rose-400 transition';
@@ -3028,8 +3028,8 @@ function renderSportPlacesPanel(visitDates) {
           <div class="text-xs font-medium text-white truncate mt-0.5">${sportEsc(label)}</div>
         </div>
         <div class="flex items-center gap-1 shrink-0">
-          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" title="In Google Maps öffnen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 transition">🗺️</a>` : ''}
-          ${key ? `<button type="button" onclick="renameTimelinePlace('${sportEsc(key).replace(/'/g, "\\'")}', '${sportEsc(label).replace(/'/g, "\\'")}')" title="Ort benennen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 transition">✏️</button>` : ''}
+          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" title="In Google Maps öffnen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 inline-flex items-center justify-center transition">${uiIcon('map')}</a>` : ''}
+          ${key ? `<button type="button" onclick="renameTimelinePlace('${sportEsc(key).replace(/'/g, "\\'")}', '${sportEsc(label).replace(/'/g, "\\'")}')" title="Ort benennen" class="px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-300 hover:text-white hover:border-zinc-700 inline-flex items-center justify-center transition">${uiIcon('edit')}</button>` : ''}
         </div>
       </div>
     `;
@@ -3105,26 +3105,26 @@ function renderSportPlacesPanel(visitDates) {
           placeholder="Ort oder Datum suchen (z. B. FitX, Arbeit, 2025-11)…"
           class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
         <button type="button" onclick="syncSportPlacesNow()" title="Orte in Supabase (timeline_visits) sichern"
-          class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">☁️ Sync</button>
+          class="shrink-0 px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Sync</span></button>
       </div>
       <div class="flex items-center gap-1.5 flex-wrap">
         ${sportPlacesResolving ? `
           <button type="button" onclick="stopTimelinePlaceResolve()"
-            class="px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-[11px] font-medium text-rose-300 transition">⏹ Stopp</button>
+            class="px-2.5 py-1 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-[11px] font-medium text-rose-300 inline-flex items-center gap-1 transition">${uiIcon('stop')}<span>Stopp</span></button>
         ` : `
           ${q ? `
             <button type="button" onclick="resolveTimelinePlacesBatch('search')" title="Unbenannte Orte aus den aktuellen Suchtreffern per OpenStreetMap erkennen"
-              class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-medium text-amber-300 transition">✨ Treffer erkennen</button>
+              class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-medium text-amber-300 inline-flex items-center gap-1 transition">${uiIcon('sparkles')}<span>Treffer erkennen</span></button>
           ` : `
             <button type="button" onclick="resolveTimelinePlacesBatch('day')" title="Unbenannte Orte des gewählten Tages per OpenStreetMap erkennen"
-              class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-medium text-amber-300 transition">✨ Tag erkennen</button>
+              class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[11px] font-medium text-amber-300 inline-flex items-center gap-1 transition">${uiIcon('sparkles')}<span>Tag erkennen</span></button>
           `}
           <button type="button" onclick="resolveTimelinePlacesBatch('month')" title="Unbenannte Orte des gewählten Monats per OpenStreetMap erkennen"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Monat erkennen</button>
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 transition">${uiIcon('sparkles')}<span>Monat erkennen</span></button>
           <button type="button" onclick="resolveTimelinePlacesBatch('top')" title="Die 25 häufigsten unbenannten Orte per OpenStreetMap erkennen"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Top 25</button>
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 transition">${uiIcon('sparkles')}<span>Top 25</span></button>
           <button type="button" onclick="resolveTimelinePlacesBatch('all')" title="Alle unbenannten Orte nacheinander erkennen (speichert laufend zwischen, jederzeit fortsetzbar)"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 transition">✨ Alle erkennen</button>
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-300 inline-flex items-center gap-1 transition">${uiIcon('sparkles')}<span>Alle erkennen</span></button>
         `}
       </div>
       ${sportPlacesSyncNotice === 'MISSING_TABLE' ? `
@@ -3476,7 +3476,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
         <!-- Wochentags-Muster -->
         <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2.5">
           <div class="flex items-center justify-between gap-2 text-[11px]">
-            <span class="text-zinc-200 font-semibold">📅 Wochentags-Muster (Ø km/Tag)</span>
+            <span class="text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('calendar', 'w-3.5 h-3.5 text-amber-400')}<span>Wochentags-Muster (Ø km/Tag)</span></span>
             ${ins.bestWeekday && ins.bestWeekday.avgKm > 0 ? `<span class="text-amber-300 font-medium">Peak: ${ins.bestWeekday.name} (${fmtKm1(ins.bestWeekday.avgKm)} km)</span>` : ''}
           </div>
           <div class="flex items-end gap-1.5 h-24 pt-2">
@@ -3514,7 +3514,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
           <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between text-[11px]">
-              <span class="text-zinc-200 font-semibold">🏠 Zuhause vs. Unterwegs</span>
+              <span class="text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('home', 'w-3.5 h-3.5 text-amber-400')}<span>Zuhause vs. Unterwegs</span></span>
               <span class="text-zinc-400">${ins.awayDays} ausw. / ${ins.homeOnlyDays} Home-Tage</span>
             </div>
             ${totalRoleMin > 0 ? `
@@ -3539,7 +3539,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
 
           <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between text-[11px]">
-              <span class="text-zinc-200 font-semibold">🕒 Tageszeit-Rhythmus</span>
+              <span class="text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('clock', 'w-3.5 h-3.5 text-amber-400')}<span>Tageszeit-Rhythmus</span></span>
               ${ins.avgFirstDepart && ins.avgLastReturn ? `<span class="text-zinc-400 font-mono text-[10px]">Ø ${ins.avgFirstDepart}–${ins.avgLastReturn}</span>` : ''}
             </div>
             ${totalSlotVisits > 0 ? `
@@ -3565,7 +3565,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
           <!-- Geografischer Aktionsradius -->
           <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
-              <span class="text-zinc-200 font-semibold">🧭 Entfernungs-Profil ab Zuhause</span>
+              <span class="text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('compass', 'w-3.5 h-3.5 text-amber-400')}<span>Entfernungs-Profil ab Zuhause</span></span>
               ${ins.maxDistPlace ? `<span class="text-sky-300">Weitester Punkt: <strong>${sportEsc(ins.maxDistPlace)}</strong> (${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km${ins.maxDistDate ? ` · ${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxDistDate) : ins.maxDistDate}` : ''})</span>` : ''}
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
@@ -3591,7 +3591,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
           <!-- Top-Orte nach Aufenthaltszeit -->
           <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
             <div class="flex items-center justify-between gap-2">
-              <span class="text-[11px] text-zinc-200 font-semibold">🏆 Top-Orte nach Aufenthaltszeit</span>
+              <span class="text-[11px] text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('trophy', 'w-3.5 h-3.5 text-amber-400')}<span>Top-Orte nach Aufenthaltszeit</span></span>
               <button type="button" onclick="toggleSportMobilityHideHome()"
                 class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300 transition">
                 ${sportMobilityHideHomeInTop ? 'Zuhause einblenden' : 'Zuhause ausblenden'}
@@ -3625,7 +3625,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
 
         ${ins.maxVisitsDay ? `
           <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/50 border border-border rounded-2xl px-3 py-2">
-            <span>🗺️ Aktivster Orte-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxVisitsDay.date) : ins.maxVisitsDay.date}</strong></span>
+            <span class="inline-flex items-center gap-1.5">${uiIcon('map', 'w-3.5 h-3.5 text-amber-400')}<span>Aktivster Orte-Tag: <strong class="text-white">${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxVisitsDay.date) : ins.maxVisitsDay.date}</strong></span></span>
             <button type="button" onclick="openSportPlacesFromDashboard({ query: '', date: '${ins.maxVisitsDay.date}' })"
               class="text-amber-300 font-semibold hover:underline">${ins.maxVisitsDay.count} verschiedene Orte ansehen →</button>
           </div>
@@ -3679,7 +3679,7 @@ function renderSportMobilityAnalysisCard() {
     return `
       <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
+          <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('footprints', 'w-4 h-4 text-amber-400')}<span>Mobilität &amp; Zeitachse</span></h2>
           <button type="button" onclick="openBackupModal()"
             class="px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[11px] font-semibold transition">
             Timeline importieren
@@ -3703,15 +3703,15 @@ function renderSportMobilityAnalysisCard() {
                 class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← Zurück</button>
             ` : ''}
             <div class="min-w-0">
-              <h2 class="text-sm font-semibold text-white">📍 Zeitachse &amp; Orte</h2>
+              <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-4 h-4 text-amber-400')}<span>Zeitachse &amp; Orte</span></h2>
               <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
             </div>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             <button type="button" onclick="setSportMobilityTab('dashboard')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📊 Dashboard</button>
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 border border-transparent">${uiIcon('chart', 'w-3 h-3')}<span>Dashboard</span></button>
             <button type="button" onclick="setSportMobilityTab('places')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-amber-500/20 text-amber-300 border border-amber-500/40">📍 Orte</button>
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 bg-amber-500/20 text-amber-300 border border-amber-500/40">${uiIcon('pin', 'w-3 h-3')}<span>Orte</span></button>
           </div>
         </div>
         ${renderSportPlacesPanel(visitDates)}
@@ -3839,10 +3839,10 @@ function renderSportMobilityAnalysisCard() {
     ['all', 'Gesamt']
   ];
   const modeBtns = [
-    ['all', 'Alle'],
-    ['walk', '🚶 Gehen'],
-    ['cycle', '🚴 Rad'],
-    ['run', '🏃 Laufen']
+    ['all', 'Alle', null],
+    ['walk', 'Gehen', 'footprints'],
+    ['cycle', 'Rad', 'bike'],
+    ['run', 'Laufen', 'activity']
   ];
 
   const pctWalk = sumTotal > 0 ? Math.round((sumWalk / sumTotal) * 100) : 0;
@@ -3857,15 +3857,15 @@ function renderSportMobilityAnalysisCard() {
     <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
-          <h2 class="text-sm font-semibold text-white">👟 Mobilität &amp; Zeitachse</h2>
+          <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('footprints', 'w-4 h-4 text-amber-400')}<span>Mobilität &amp; Zeitachse</span></h2>
           <p class="text-[11px] text-zinc-400">${subtitleText}</p>
         </div>
         <div class="flex items-center gap-1.5 flex-wrap">
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             <button type="button" onclick="setSportMobilityTab('dashboard')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition bg-amber-500/20 text-amber-300 border border-amber-500/40">📊 Dashboard</button>
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 bg-amber-500/20 text-amber-300 border border-amber-500/40">${uiIcon('chart', 'w-3 h-3')}<span>Dashboard</span></button>
             <button type="button" onclick="setSportMobilityTab('places')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition text-zinc-400 hover:text-zinc-200 border border-transparent">📍 Orte${visitDates.length ? ` (${visitDates.length})` : ''}</button>
+              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition inline-flex items-center gap-1 text-zinc-400 hover:text-zinc-200 border border-transparent">${uiIcon('pin', 'w-3 h-3')}<span>Orte${visitDates.length ? ` (${visitDates.length})` : ''}</span></button>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
             ${rangeBtns.map(([k, lbl]) => `
@@ -3878,9 +3878,9 @@ function renderSportMobilityAnalysisCard() {
 
       ${allEntries.length > 0 ? `
         <div class="flex gap-1.5 overflow-x-auto pb-0.5">
-          ${modeBtns.map(([k, lbl]) => `
+          ${modeBtns.map(([k, lbl, ic]) => `
             <button type="button" onclick="setSportMobilityMode('${k}')"
-              class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium transition ${sportMobilityMode === k ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${lbl}</button>
+              class="shrink-0 px-2.5 py-1 rounded-full border text-[11px] font-medium inline-flex items-center gap-1 transition ${sportMobilityMode === k ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'}">${ic ? uiIcon(ic, 'w-3 h-3') : ''}<span>${lbl}</span></button>
           `).join('')}
         </div>
       ` : ''}
@@ -3893,22 +3893,22 @@ function renderSportMobilityAnalysisCard() {
           <div class="text-[10px] text-zinc-500">${kmDays} aktive Tage · Ø ${avgPerKmDay.toFixed(1).replace('.', ',')} km</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">🚶 Gehen</div>
+          <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-orange-300')}<span>Gehen</span></div>
           <div class="text-base font-bold text-orange-300 mt-0.5">${Math.round(sumWalk).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
           <div class="text-[10px] text-zinc-500">${pctWalk}% Anteil</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">🚴 Rad</div>
+          <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3 text-sky-300')}<span>Rad</span></div>
           <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumCycle).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
           <div class="text-[10px] text-zinc-500">${pctCycle}% Anteil</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           ${sumRun > 0 || sportMobilityMode === 'run' ? `
-            <div class="text-[10px] text-zinc-400">🏃 Laufen</div>
+            <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-amber-300')}<span>Laufen</span></div>
             <div class="text-base font-bold text-amber-300 mt-0.5">${Math.round(sumRun).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
             <div class="text-[10px] text-zinc-500">${pctRun}% Anteil</div>
           ` : `
-            <div class="text-[10px] text-zinc-400">👟 Schritte</div>
+            <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-zinc-300')}<span>Schritte</span></div>
             <div class="text-base font-bold text-white mt-0.5">${stepDays > 0 ? Math.round(sumSteps / stepDays).toLocaleString('de-DE') : '—'}</div>
             <div class="text-[10px] text-zinc-500">${stepDays > 0 ? `Ø/Tag (${stepDays} Tage)` : 'Nur Timeline-km'}</div>
           `}
@@ -6983,12 +6983,12 @@ function renderSportProgress() {
       series = [{ key: 'sec', color: '#14b8a6', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxSec })) }];
       controlsLine = `
         <span class="flex items-center gap-1.5 text-orange-300"><span class="w-2 h-2 rounded-full bg-orange-400"></span>Max. Dauer (s)</span>
-        <span class="ml-auto text-amber-300">🏆 PR ${prSec} s</span>`;
+        <span class="ml-auto text-amber-300 inline-flex items-center gap-1">${uiIcon('trophy', 'w-3.5 h-3.5')}<span>PR ${prSec} s</span></span>`;
     } else if (isBodyweightOnly) {
       series = [{ key: 'reps', color: '#fbbf24', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxReps })) }];
       controlsLine = `
         <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Max. Wdh.</span>
-        <span class="ml-auto text-amber-300">🏆 PR ${prReps} Wdh.</span>`;
+        <span class="ml-auto text-amber-300 inline-flex items-center gap-1">${uiIcon('trophy', 'w-3.5 h-3.5')}<span>PR ${prReps} Wdh.</span></span>`;
     } else {
       series = SPORT_CHART_LINES
         .filter(l => activeChartLines.includes(l.key))
@@ -7012,7 +7012,7 @@ function renderSportProgress() {
               </button>`;
           }).join('')}
         </div>
-        <span class="ml-auto text-[11px] text-amber-300 shrink-0">🏆 ${fmtNum(prKg, 1)} kg · Vol. ${Math.round(prVol)} kg</span>`;
+        <span class="ml-auto text-[11px] text-amber-300 shrink-0 inline-flex items-center gap-1">${uiIcon('trophy', 'w-3.5 h-3.5')}<span>${fmtNum(prKg, 1)} kg · Vol. ${Math.round(prVol)} kg</span></span>`;
     }
 
     const fmtDateLbl = d => dates.length > 20 ? `${d.slice(5, 7)}.${d.slice(2, 4)}` : d.slice(5).split('-').reverse().join('.');
@@ -8139,7 +8139,7 @@ function renderLiveWorkoutView() {
       <section class="bg-card border border-border rounded-3xl p-3.5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="text-sm">⏱</span>
+            ${uiIcon('timer', 'w-4 h-4 text-amber-400')}
             <span id="sport-rest-display" class="text-xs font-medium text-zinc-400 tabular-nums truncate">Pausen-Timer</span>
             ${totalSets > 0 ? `<span class="text-[11px] text-zinc-500 shrink-0">· ${doneSets}/${totalSets} ✓</span>` : ''}
           </div>
@@ -8160,7 +8160,7 @@ function renderLiveWorkoutView() {
         <div class="flex items-stretch gap-2">
           <button type="button" onclick="startSportRestTimer(${autoRest.seconds})"
             class="flex-1 py-4 rounded-2xl bg-amber-500 hover:bg-amber-400 shadow-amber-500/25 text-zinc-950 font-bold text-lg shadow-lg active:scale-[0.98] transition flex items-center justify-center gap-2">
-            <span aria-hidden="true">⏱</span>
+            ${uiIcon('timer', 'w-5 h-5')}
             <span>Pause</span>
           </button>
           ${sportRestEndMs ? '<button type="button" onclick="stopSportRestTimer()" title="Timer zurücksetzen" aria-label="Pause abbrechen" class="w-14 shrink-0 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-base font-bold">✕</button>' : ''}
@@ -8229,8 +8229,8 @@ function renderLiveWorkoutView() {
                 ${MUSCLE_GROUPS.map(g => `<option value="${g.id}" ${g.id === ex.category ? 'selected' : ''}>${g.label}</option>`).join('')}
               </select>
               <button type="button" onclick="sportToggleExTimed(${i})"
-                class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
-                ${timed ? '⏱ Zeit (Sek.)' : '🔢 Gewicht × Wdh.'}
+                class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
+                ${timed ? `${uiIcon('timer', 'w-3 h-3')}<span>Zeit (Sek.)</span>` : `${uiIcon('hash', 'w-3 h-3')}<span>Gewicht × Wdh.</span>`}
               </button>
             </div>
 
@@ -8240,7 +8240,7 @@ function renderLiveWorkoutView() {
               return `<div class="flex items-stretch gap-1.5">
                 <div class="flex-1 min-w-0 text-[11px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 truncate">Letztes Mal: ${prev.sets.map(fmtSetCompact).join(' · ')}</div>
                 ${sugHtml ? `<button type="button" onclick="sportToggleSuggestion('${safeExName}')" aria-expanded="${sugOpen ? 'true' : 'false'}" title="${sugOpen ? 'Vorschlag einklappen' : 'Vorschlag anzeigen'}"
-                  class="shrink-0 px-2.5 rounded-xl border text-[11px] font-semibold transition ${sugOpen ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-950/70 border-border text-zinc-400 hover:text-amber-300'}">💡 ${sugOpen ? '▴' : '▾'}</button>` : ''}
+                  class="shrink-0 px-2.5 rounded-xl border text-[11px] font-semibold inline-flex items-center gap-1 transition ${sugOpen ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-950/70 border-border text-zinc-400 hover:text-amber-300'}">${uiIcon('lightbulb', 'w-3 h-3')}<span>${sugOpen ? '▴' : '▾'}</span></button>` : ''}
               </div>${sugOpen ? sugHtml : ''}`;
             })() : ''}
 
@@ -8415,7 +8415,7 @@ function renderLiveWorkoutView() {
       </div>
 
       <div class="flex gap-1.5">
-        ${typeBtn('strength', '🏋️', 'Kraft')}${typeBtn('cardio', '🏃', 'Ausdauer')}${typeBtn('other', '⚡', 'Sonstiges')}
+        ${typeBtn('strength', uiIcon('dumbbell', 'w-3.5 h-3.5'), 'Kraft')}${typeBtn('cardio', uiIcon('activity', 'w-3.5 h-3.5'), 'Ausdauer')}${typeBtn('other', uiIcon('zap', 'w-3.5 h-3.5'), 'Sonstiges')}
       </div>
 
       ${d.type === 'strength' && (d.exercises || []).length > 0 ? (() => {
@@ -8496,7 +8496,7 @@ function renderLiveWorkoutView() {
         `}
         <button onclick="saveWorkout()"
           class="flex-1 py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition">
-          ${ICON_CHECK} ${isEdit ? 'Änderungen speichern' : '🏁 Training beendet & speichern'}
+          ${ICON_CHECK} <span>${isEdit ? 'Änderungen speichern' : 'Training beendet & speichern'}</span>
         </button>
       </div>
     </section>
@@ -8571,7 +8571,7 @@ function renderWorkoutSummaryCard(w) {
       </div>` : ''}
       ${deltaHtml ? `<div class="text-[11px]">${deltaHtml}</div>` : ''}
       ${(sm.muscles || []).length ? `<div class="flex flex-wrap gap-1">${sm.muscles.map(([g, n]) => `<span class="px-2 py-0.5 rounded-full bg-zinc-950 border border-border text-[10px] text-zinc-200">${sportEsc(muscleGroupInfo(g).label)} · ${n} S.</span>`).join('')}</div>` : ''}
-      ${(sm.prHits || []).length ? `<div class="flex flex-wrap gap-1">${sm.prHits.map(p => `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-200">🏆 ${sportEsc(p.exercise)} · ${sportEsc(p.label)}${p.deltaText ? ' (' + sportEsc(p.deltaText) + ')' : ''}</span>`).join('')}</div>` : ''}
+      ${(sm.prHits || []).length ? `<div class="flex flex-wrap gap-1">${sm.prHits.map(p => `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-200 inline-flex items-center gap-1">${uiIcon('trophy', 'w-3 h-3')}<span>${sportEsc(p.exercise)} · ${sportEsc(p.label)}${p.deltaText ? ' (' + sportEsc(p.deltaText) + ')' : ''}</span></span>`).join('')}</div>` : ''}
       ${sm.text ? `<p class="text-[11px] text-zinc-300 leading-snug">${sportEsc(sm.text)}</p>` : ''}
     </section>`;
 }
@@ -8881,7 +8881,7 @@ function resetSportVoiceBtnUi() {
   const btn = document.getElementById('sportVoiceMicBtn');
   if (!btn) return;
   btn.className = 'w-full py-3 px-4 rounded-2xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-sm flex items-center justify-center gap-2 transition';
-  btn.innerHTML = '<span>🎙️</span><span>Aufnahme starten</span>';
+  btn.innerHTML = `${uiIcon('mic', 'w-4 h-4')}<span>Aufnahme starten</span>`;
 }
 
 function startSportVoiceRecUi(statusMsg) {
@@ -8890,7 +8890,7 @@ function startSportVoiceRecUi(statusMsg) {
   const statusEl = document.getElementById('sportVoiceStatus');
   if (btn) {
     btn.className = 'w-full py-3 px-4 rounded-2xl bg-rose-500 hover:bg-rose-400 text-white font-semibold text-sm flex items-center justify-center gap-2 animate-pulse transition';
-    btn.innerHTML = '<span>⏹</span><span id="sportVoiceTimerLbl">Stopp &amp; Auswerten (00:00)</span>';
+    btn.innerHTML = `${uiIcon('stop', 'w-4 h-4')}<span id="sportVoiceTimerLbl">Stopp &amp; Auswerten (00:00)</span>`;
   }
   if (statusEl) {
     statusEl.textContent = statusMsg;
@@ -8922,7 +8922,7 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🎙️ Training diktieren</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('mic', 'w-4 h-4 text-violet-400')}<span>Training diktieren</span></h3>
           <p class="text-[11px] text-zinc-400">Übungen, Gewichte, Sätze, Wiederholungen oder Zeiten einfach einsprechen</p>
         </div>
         <button type="button" onclick="stopSportVoiceStreamOnly(); closeModal();" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -8930,7 +8930,7 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
 
       <button type="button" id="sportVoiceMicBtn" onclick="toggleSportVoiceRecording()"
         class="w-full py-3 px-4 rounded-2xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-sm flex items-center justify-center gap-2 transition">
-        <span>🎙️</span><span>Aufnahme starten</span>
+        ${uiIcon('mic', 'w-4 h-4')}<span>Aufnahme starten</span>
       </button>
 
       <div class="space-y-1.5">
@@ -8961,8 +8961,8 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
           Abbrechen
         </button>
         <button type="button" id="sportVoiceAnalyzeBtn" onclick="analyzeSportVoiceDictation()"
-          class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">
-          ✨ Erkennen &amp; eintragen
+          class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Erkennen &amp; eintragen</span>
         </button>
       </div>
     </div>
@@ -10048,8 +10048,8 @@ function renderExerciseDetailPage(rawName) {
             ${isPinned ? '★ Favorit' : '☆ Favorit'}
           </button>
           <button type="button" onclick="startOrAddExerciseToWorkout('${safeName}')"
-            class="px-3 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">
-            ${sportDraft ? '+ Ins Training' : '▶ Trainieren'}
+            class="px-3 py-2 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1 transition">
+            ${sportDraft ? '<span>+ Ins Training</span>' : `${uiIcon('play', 'w-3 h-3')}<span>Trainieren</span>`}
           </button>
         </div>
       </div>
@@ -10076,8 +10076,8 @@ function renderExerciseDetailPage(rawName) {
             ` : ''}
           </div>
           <button type="button" onclick="toggleExerciseTimedMeta('${safeName}')"
-            class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
-            ${meta.timed ? '⏱ Zeit (Sek.)' : '🔢 Gewicht × Wdh.'}
+            class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
+            ${meta.timed ? `${uiIcon('timer', 'w-3 h-3')}<span>Zeit (Sek.)</span>` : `${uiIcon('hash', 'w-3 h-3')}<span>Gewicht × Wdh.</span>`}
           </button>
         </div>
 
@@ -10189,11 +10189,11 @@ function renderExerciseDetailPage(rawName) {
         <div class="flex flex-wrap gap-1.5 pt-1 border-t border-border">
           <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-rose-300 inline-flex items-center gap-1 transition">
-            ▶ Technik-Video
+            ${uiIcon('play', 'w-3 h-3')}<span>Technik-Video</span>
           </a>
           <a href="${imgUrl}" target="_blank" rel="noopener noreferrer"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-sky-300 inline-flex items-center gap-1 transition">
-            🖼️ Ausführung ansehen
+            ${uiIcon('image', 'w-3 h-3')}<span>Ausführung ansehen</span>
           </a>
         </div>
       </section>

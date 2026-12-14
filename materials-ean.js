@@ -21,7 +21,7 @@ function matEanMissing() {
 function matEanBatchButtonHtml() {
   const n = matEanMissing().length;
   if (!n) return '';
-  return `<button type="button" onclick="matEanOpenBatch()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">🏷️ Fehlende EANs suchen (${n} ohne Barcode)</button>`;
+  return `<button type="button" onclick="matEanOpenBatch()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('tag')}<span>Fehlende EANs suchen (${n} ohne Barcode)</span></button>`;
 }
 
 function matEanBatchClose() {
@@ -188,7 +188,7 @@ function meRenderModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">🏷️ Fehlende EANs suchen</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('tag', 'w-4 h-4 text-amber-400')}<span>Fehlende EANs suchen</span></h3>
           <p class="text-[11px] text-zinc-400">Vorschläge von Open Food / Beauty / Products Facts (max. ${ME_BATCH_LIMIT} Artikel je Durchlauf). Nur passende Produkte antippen und übernehmen.</p>
         </div>
         <button type="button" onclick="matEanBatchClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -407,7 +407,7 @@ function matOpenNewFromEanModal(draft) {
       <div id="matNewNutrBox" class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2 ${d.nonFood ? 'hidden' : ''}">
         <div class="flex items-center justify-between gap-2">
           <div class="text-[11px] font-semibold text-white">Nährwerte je 100 g / 100 ml</div>
-          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-amber-400 hover:text-amber-300">✨ KI schätzen</button>` : ''}
+          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-amber-400 hover:text-amber-300 inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3 h-3')}<span>KI schätzen</span></button>` : ''}
         </div>
         <div class="grid grid-cols-4 gap-1.5">
           <label class="text-[10px] text-zinc-400">kcal
@@ -429,11 +429,11 @@ function matOpenNewFromEanModal(draft) {
         </div>
         <div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            📷 Nährwerttabelle (OCR)
+            ${uiIcon('camera')}<span>Nährwerttabelle (OCR)</span>
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            🖼️ Foto wählen
+            ${uiIcon('image')}<span>Foto wählen</span>
             <input type="file" accept="image/*" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
         </div>

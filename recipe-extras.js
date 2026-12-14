@@ -10,7 +10,7 @@
 // 1) Favoriten
 // ---------------------------------------------------------------------
 function recipeStarSvg(filled, cls = 'w-4 h-4') {
-  return `<svg class="${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.8 2.78 5.63 6.22.9-4.5 4.39 1.06 6.2L12 17.0l-5.56 2.92 1.06-6.2L3 9.33l6.22-.9z"/></svg>`;
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="${filled ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 2.8 2.78 5.63 6.22.9-4.5 4.39 1.06 6.2L12 17.0l-5.56 2.92 1.06-6.2L3 9.33l6.22-.9z"/></svg>`;
 }
 
 function recipeFavBtn(rec) {
@@ -103,7 +103,7 @@ function openFavQuickSelect(recipeId) {
       ${typeof hhLogHandwashForMeal === 'function' ? `
       <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
         <input id="fav-log-handwash" type="checkbox" class="accent-amber-500" />
-        <span>🧽 Handspülen mitbuchen</span>
+        <span class="inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3.5 h-3.5 text-amber-400')}<span>Handspülen mitbuchen</span></span>
       </label>` : ''}
       <div class="grid grid-cols-4 gap-2">
         ${[0.5, 1, 1.5, 2].map(m => `
@@ -225,8 +225,8 @@ function recipeStockToolbarHtml() {
         ${recipeStockOnly ? '✓ ' : ''}Mit Vorräten kochbar
       </button>
       <button type="button" onclick="openRecipeFromStockModal()"
-        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/35 text-violet-300">
-        ✨ KI-Rezept aus Vorräten
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/35 text-violet-300 inline-flex items-center justify-center gap-1.5">
+        ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI-Rezept aus Vorräten</span>
       </button>
     </div>
     ${recipeStockOnly && !recipeStockAvailable() ? '<p class="text-[11px] text-zinc-500">Keine Vorräte im Lager – der Filter zeigt dann alle Rezepte.</p>' : ''}`;
@@ -291,7 +291,7 @@ function rsAiRender() {
       <div class="space-y-3">
         <div>
           <h3 class="text-base font-semibold text-white">${escapeHtmlAttr(r.name)}</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">${r.prepMinutes ? `⏱️ ${r.prepMinutes} Min. · ` : ''}${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)} g · KH ${Math.round(tot.c)} g · F ${Math.round(tot.f)} g</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${r.prepMinutes ? `<span class="inline-flex items-center gap-1 mr-1">${uiIcon('timer', 'w-3 h-3')}<span>${r.prepMinutes} Min.</span></span>· ` : ''}${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)} g · KH ${Math.round(tot.c)} g · F ${Math.round(tot.f)} g</p>
           ${r.summary ? `<p class="text-xs text-zinc-300 mt-1.5">${escapeHtmlAttr(r.summary)}</p>` : ''}
         </div>
         <div class="space-y-1">
@@ -314,7 +314,7 @@ function rsAiRender() {
       <div class="space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-base font-semibold text-white">✨ KI-Rezept aus Vorräten</h3>
+            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('sparkles', 'w-4 h-4 text-violet-400')}<span>KI-Rezept aus Vorräten</span></h3>
             <p class="text-[11px] text-zinc-400">Gemini schlägt ein Gericht aus deinem aktuellen Bestand vor (${stock.length} Artikel, Mengen passend zum Lager).</p>
           </div>
           <button type="button" onclick="rsAi.run++; closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -331,7 +331,7 @@ function rsAiRender() {
         </div>
         ${rsAi.error ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">${escapeHtmlAttr(rsAi.error)}</div>` : ''}
         ${!hasKey ? `<button type="button" onclick="openGeminiKeyHelpModal()" class="w-full py-2 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 text-xs font-semibold">Gemini API Key hinterlegen</button>` : ''}
-        <button type="button" onclick="rsAiGenerate()" ${rsAi.busy ? 'disabled' : ''} class="w-full py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-zinc-950 font-bold text-sm transition">${rsAi.busy ? '⏳ Rezept wird erstellt …' : 'Rezept generieren'}</button>
+        <button type="button" onclick="rsAiGenerate()" ${rsAi.busy ? 'disabled' : ''} class="w-full py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-zinc-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 transition">${rsAi.busy ? `${uiIcon('hourglass', 'w-4 h-4')}<span>Rezept wird erstellt …</span>` : 'Rezept generieren'}</button>
         <p class="text-[10px] text-zinc-600">Es werden nur Artikelnamen und Mengen aus deinem Lager an Gemini gesendet.</p>
       </div>`;
   }

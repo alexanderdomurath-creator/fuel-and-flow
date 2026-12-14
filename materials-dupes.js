@@ -323,8 +323,8 @@ async function mdHarmonize(keepId, dropIds) {
 function mdButtonHtml() {
   return `
     <div class="grid grid-cols-2 gap-2">
-      <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">🔍 Dubletten prüfen</button>
-      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold">🔗 Artikel harmonisieren</button>
+      <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('search')}<span>Dubletten prüfen</span></button>
+      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('link')}<span>Artikel harmonisieren</span></button>
     </div>`;
 }
 
@@ -1033,7 +1033,7 @@ function mdHarmRender(msg = '') {
       <div class="space-y-3.5">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-base font-semibold text-white">🔗 Artikel harmonisieren</h3>
+            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-amber-400')}<span>Artikel harmonisieren</span></h3>
             <p class="text-xs text-zinc-400 mt-0.5">Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder markiere sie als unterschiedlich.</p>
           </div>
           <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1155,7 +1155,7 @@ function mdHarmRender(msg = '') {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">🔗 Artikel harmonisieren</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-amber-400')}<span>Artikel harmonisieren</span></h3>
           <p class="text-xs text-zinc-400 mt-0.5">Führe doppelte oder ähnlich benannte Artikel auf einen Master-Artikel zusammen. Bestände, MAP, Belege, Rezepte, Bon-Aliase &amp; Einkaufsliste werden umgebucht.</p>
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1184,8 +1184,8 @@ function mdHarmRender(msg = '') {
         </div>
       ` : ''}
       <button type="button" onclick="mdHarmExecute()" ${!keep || !mdHarmState.dropIds.length ? 'disabled' : ''}
-        class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm transition">
-        🔗 ${mdHarmState.dropIds.length} Artikel in Master zusammenführen
+        class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('link', 'w-4 h-4')}<span>${mdHarmState.dropIds.length} Artikel in Master zusammenführen</span>
       </button>
     </div>`);
 }

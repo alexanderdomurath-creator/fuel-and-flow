@@ -1001,13 +1001,13 @@ function invRenderModePills(afterExpr = '') {
   const btn = (m, label, activeCls) => {
     const on = cur === m;
     return `<button type="button" onclick="invSetConsumptionMode('${m}'${cb})" aria-pressed="${on}"
-      class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${on ? activeCls : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+      class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition ${on ? activeCls : 'text-zinc-400 hover:text-white'}">${label}</button>`;
   };
   return `
     <div class="flex gap-1 p-1 rounded-xl bg-zinc-950 border border-border" role="group" aria-label="Verzehr-Modus">
-      ${btn('OUTSIDE', '🍽️ Auswärts essen', 'bg-amber-500 text-zinc-950')}
-      ${btn('COMPANY', '🏢 Firma zahlt', 'bg-sky-500 text-zinc-950')}
-      ${btn('HOME', '🏠 Zuhause', 'bg-emerald-500 text-zinc-950')}
+      ${btn('OUTSIDE', `${uiIcon('utensils', 'w-3.5 h-3.5')}<span>Auswärts essen</span>`, 'bg-amber-500 text-zinc-950')}
+      ${btn('COMPANY', `${uiIcon('building', 'w-3.5 h-3.5')}<span>Firma zahlt</span>`, 'bg-sky-500 text-zinc-950')}
+      ${btn('HOME', `${uiIcon('home', 'w-3.5 h-3.5')}<span>Zuhause</span>`, 'bg-emerald-500 text-zinc-950')}
     </div>`;
 }
 
@@ -1271,18 +1271,18 @@ function invRenderDayCostChip(dateStr) {
       ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
       <button type="button" onclick="invSetConsumptionMode('OUTSIDE')"
         title="Auswärts essen (Standard): neue Einträge buchen nichts vom Lager ab"
-        class="px-2 py-0.5 rounded-lg border transition ${mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        🍽️ Auswärts
+        class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        ${uiIcon('utensils', 'w-3 h-3')}<span>Auswärts</span>
       </button>
       <button type="button" onclick="invSetConsumptionMode('COMPANY')"
         title="Firma zahlt: neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €"
-        class="px-2 py-0.5 rounded-lg border transition ${mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        🏢 Firma zahlt${cHhmm ? ` · bis ${cHhmm}` : ''}
+        class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        ${uiIcon('building', 'w-3 h-3')}<span>Firma zahlt${cHhmm ? ` · bis ${cHhmm}` : ''}</span>
       </button>
       <button type="button" onclick="invSetConsumptionMode('HOME')"
         title="Zuhause: neue Einträge buchen Verbrauch direkt vom Lager ab"
-        class="px-2 py-0.5 rounded-lg border transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        🏠 Zuhause${hHhmm ? ` · bis ${hHhmm}` : ''}
+        class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        ${uiIcon('home', 'w-3 h-3')}<span>Zuhause${hHhmm ? ` · bis ${hHhmm}` : ''}</span>
       </button>
     </div>`;
 }
@@ -1518,9 +1518,9 @@ function invOpenEntryModeModal(entryId) {
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="shrink-0 text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${opt('HOME', '🏠', 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-amber-500/15 border-amber-500/40')}
-      ${opt('OUTSIDE', '🍽️', 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-amber-500/15 border-amber-500/40')}
-      ${opt('COMPANY', '🏢', 'Firma zahlt', 'Kein Lagerabgang, Beleg mit ausdrücklich 0 €. Kein Bon nötig.', 'bg-sky-500/15 border-sky-500/40')}
+      ${opt('HOME', uiIcon('home', 'w-4 h-4 text-amber-400'), 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-amber-500/15 border-amber-500/40')}
+      ${opt('OUTSIDE', uiIcon('utensils', 'w-4 h-4 text-amber-400'), 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-amber-500/15 border-amber-500/40')}
+      ${opt('COMPANY', uiIcon('building', 'w-4 h-4 text-sky-400'), 'Firma zahlt', 'Kein Lagerabgang, Beleg mit ausdrücklich 0 €. Kein Bon nötig.', 'bg-sky-500/15 border-sky-500/40')}
     </div>`);
 }
 
@@ -1528,7 +1528,7 @@ function invOpenEntryModeModal(entryId) {
 function invRenderRowOutsideBtn(entry) {
   if (!invEnabled() || !entry) return '';
   const mode = invEntryModeOf(entry);
-  const icon = mode === 'COMPANY' ? '🏢' : '🍽️';
+  const icon = mode === 'COMPANY' ? uiIcon('building', 'w-3.5 h-3.5') : uiIcon('utensils', 'w-3.5 h-3.5');
   const title = mode === 'COMPANY' ? 'Firma zahlt – tippen zum Ändern' : mode === 'OUTSIDE' ? 'Außer Haus – tippen zum Ändern' : 'Verzehrtyp wählen: Privat, Außer Haus oder Firma zahlt';
   const cls = mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50' : mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50' : 'border-transparent opacity-50 hover:opacity-100 hover:bg-zinc-800';
   return `<button type="button" onclick="invOpenEntryModeModal('${invEsc(entry.id)}')"
@@ -1542,8 +1542,8 @@ function invRenderEntryOutsideBtn(entry, safeId) {
   const docLink = entry.docId ? `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(entry.docId)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">Materialbeleg ${invEsc(entry.docId)} ansehen</button>` : '';
   return `${docLink}
     <button type="button" onclick="invToggleEntryOutside('${safeId}')"
-      class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold transition ${out ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">
-      ${out ? '🍽️ Auswärts gegessen – jetzt doch vom Lager abbuchen' : '🍽️ Auswärts gegessen (Lagerabgang zurückbuchen)'}
+      class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${out ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">
+      ${uiIcon('utensils', 'w-3.5 h-3.5')}<span>${out ? 'Auswärts gegessen – jetzt doch vom Lager abbuchen' : 'Auswärts gegessen (Lagerabgang zurückbuchen)'}</span>
     </button>`;
 }
 
@@ -1570,7 +1570,7 @@ function invRenderFoodActions() {
 function invOpenGuideModal() {
   const sec = (icon, title, body) => `
     <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-1">
-      <div class="text-xs font-semibold text-white">${icon} ${title}</div>
+      <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${icon}<span>${title}</span></div>
       <div class="text-[11px] text-zinc-400 leading-relaxed">${body}</div>
     </div>`;
   openModal(`
@@ -1582,13 +1582,13 @@ function invOpenGuideModal() {
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${sec('🏠', 'Zuhause aus dem Vorrat', 'Normal loggen (Suche, Rezept, Snack mit „+“). Der Verbrauch wird vom Lager abgebucht und mit dem Durchschnittspreis bewertet. Ist ein Artikel nicht im Lager, entsteht ein Beleg „unbewertet“.')}
-      ${sec('🍽️', 'Außer Haus (Kosten offen oder privat)', 'Vor dem Loggen oben im Tag <b>🍽️ Auswärts</b> einschalten (6 Stunden) oder am Eintrag den 🍽️-Button tippen und „Außer Haus“ wählen. Kein Lagerabgang, Beleg „unbewertet“. Du verlierst nichts: Kalorien sind erfasst, der Preis kann später folgen.')}
-      ${sec('🧾', 'Bon später zuordnen', '<b>Bon scannen</b>, Position als „Direkt“ lassen und im Feld „Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen“ den Eintrag wählen (wird bei ähnlichem Namen vorgewählt). Der Bon ersetzt den unbewerteten Beleg, es entsteht kein zweiter Log-Eintrag. Ohne Foto: <b>Beleg nachbuchen / ändern</b> → „Mit Preis“ und je Eintrag den Preis eintragen.')}
-      ${sec('🏢', 'Firma zahlt', 'Vor dem Loggen <b>🏢 Firma zahlt</b> einschalten (6 Stunden) oder am Eintrag „Firma zahlt“ wählen. Kein Lagerabgang, Beleg mit ausdrücklich 0 €, kein Bon nötig. Der Unterschied zu „Außer Haus“: Die Kosten sind hier endgültig null und werden nie nachbewertet.')}
-      ${sec('🤝', 'Jemand eingeladen / geteilt', '<b>Bon scannen</b>, bei den Positionen der anderen Person (Position auf „Direkt“) <b>Für Dritte / eingeladen</b> ankreuzen. Anteil 100 % = alles der andere, 50 % = geteilt. Nur dein Anteil geht ins Daily Log (Kalorien/Makros) und wird als Verbrauch bewertet; der Rest erscheint als „Dritte“ im Bon-Split. Der Bon bleibt in voller Höhe gespeichert.')}
-      ${sec('📷', 'Barcode-Snack', 'Per Scan loggen. Der Eintrag erscheint unter „Offene Snacks“, bis ein Bon ihn bewertet. Dort kannst du ihn auch direkt als „Firma zahlt“ buchen oder „ohne Beleg“ abschließen.')}
-      ${sec('🛠️', 'Falsch gebucht? Korrigieren', 'Am Eintrag den 🍽️/🏢-Button tippen und den richtigen Typ wählen. Der alte Beleg wird storniert und ersetzt. Für ältere Tage: „Erfassen“ → <b>Beleg nachbuchen / ändern</b>. Findet die App danach einen übrig gebliebenen wertlosen Beleg zum selben Artikel, fragt sie, ob er mitstorniert werden soll. Einträge, die an einem echten Bon mit Preis hängen, sind gesperrt (Einkauf im Archiv löschen, um sie freizugeben).')}
+      ${sec(uiIcon('home', 'w-3.5 h-3.5 text-amber-400'), 'Zuhause aus dem Vorrat', 'Normal loggen (Suche, Rezept, Snack mit „+“). Der Verbrauch wird vom Lager abgebucht und mit dem Durchschnittspreis bewertet. Ist ein Artikel nicht im Lager, entsteht ein Beleg „unbewertet“.')}
+      ${sec(uiIcon('utensils', 'w-3.5 h-3.5 text-amber-400'), 'Außer Haus (Kosten offen oder privat)', 'Vor dem Loggen oben im Tag <b>Auswärts</b> einschalten (6 Stunden) oder am Eintrag den Auswärts-Button tippen und „Außer Haus“ wählen. Kein Lagerabgang, Beleg „unbewertet“. Du verlierst nichts: Kalorien sind erfasst, der Preis kann später folgen.')}
+      ${sec(uiIcon('receipt', 'w-3.5 h-3.5 text-amber-400'), 'Bon später zuordnen', '<b>Bon scannen</b>, Position als „Direkt“ lassen und im Feld „Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen“ den Eintrag wählen (wird bei ähnlichem Namen vorgewählt). Der Bon ersetzt den unbewerteten Beleg, es entsteht kein zweiter Log-Eintrag. Ohne Foto: <b>Beleg nachbuchen / ändern</b> → „Mit Preis“ und je Eintrag den Preis eintragen.')}
+      ${sec(uiIcon('building', 'w-3.5 h-3.5 text-sky-400'), 'Firma zahlt', 'Vor dem Loggen <b>Firma zahlt</b> einschalten (6 Stunden) oder am Eintrag „Firma zahlt“ wählen. Kein Lagerabgang, Beleg mit ausdrücklich 0 €, kein Bon nötig. Der Unterschied zu „Außer Haus“: Die Kosten sind hier endgültig null und werden nie nachbewertet.')}
+      ${sec(uiIcon('users', 'w-3.5 h-3.5 text-sky-400'), 'Jemand eingeladen / geteilt', '<b>Bon scannen</b>, bei den Positionen der anderen Person (Position auf „Direkt“) <b>Für Dritte / eingeladen</b> ankreuzen. Anteil 100 % = alles der andere, 50 % = geteilt. Nur dein Anteil geht ins Daily Log (Kalorien/Makros) und wird als Verbrauch bewertet; der Rest erscheint als „Dritte“ im Bon-Split. Der Bon bleibt in voller Höhe gespeichert.')}
+      ${sec(uiIcon('camera', 'w-3.5 h-3.5 text-amber-400'), 'Barcode-Snack', 'Per Scan loggen. Der Eintrag erscheint unter „Offene Snacks“, bis ein Bon ihn bewertet. Dort kannst du ihn auch direkt als „Firma zahlt“ buchen oder „ohne Beleg“ abschließen.')}
+      ${sec(uiIcon('wrench', 'w-3.5 h-3.5 text-amber-400'), 'Falsch gebucht? Korrigieren', 'Am Eintrag den Typ-Button tippen und den richtigen Typ wählen. Der alte Beleg wird storniert und ersetzt. Für ältere Tage: „Erfassen“ → <b>Beleg nachbuchen / ändern</b>. Findet die App danach einen übrig gebliebenen wertlosen Beleg zum selben Artikel, fragt sie, ob er mitstorniert werden soll. Einträge, die an einem echten Bon mit Preis hängen, sind gesperrt (Einkauf im Archiv löschen, um sie freizugeben).')}
     </div>`);
 }
 
@@ -1988,11 +1988,11 @@ function openReceiptScanModal(mode = 'stock') {
         </div>`}
       <div class="grid grid-cols-2 gap-2">
         <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
-          📸 Kamera
+          ${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
           <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invHandleReceiptFile(event)">
         </label>
         <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
-          📄 Foto / PDF
+          ${uiIcon('file', 'w-4 h-4')}<span>Foto / PDF</span>
           <input type="file" accept="${INV_RECEIPT_ACCEPT}" class="hidden" onchange="invHandleReceiptFile(event)">
         </label>
       </div>
@@ -2004,7 +2004,7 @@ function openReceiptScanModal(mode = 'stock') {
           <button type="button" onclick="invUndoLastSnackAction(true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[11px] text-amber-300 font-semibold">↺ Rückgängig</button>
         </div>` : ''}
       <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
-      <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">⛽ Tankquittung manuell erfassen</button>
+      <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 inline-flex items-center justify-center gap-1.5 transition">${uiIcon('fuel', 'w-3.5 h-3.5')}<span>Tankquittung manuell erfassen</span></button>
     </div>
   `);
 }
@@ -2444,7 +2444,7 @@ function invRenderReview() {
         ${typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l') ? (() => {
           const curAct = it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : '');
           return `<label class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
-            <span class="shrink-0">🌱 CO₂-Kategorie</span>
+            <span class="shrink-0 inline-flex items-center gap-1">${uiIcon('leaf', 'w-3 h-3 text-emerald-400')}<span>CO₂-Kategorie</span></span>
             <select onchange="invDraftSet(${i}, 'activityType', this.value)" class="flex-1 min-w-0 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-800 text-[11px] text-zinc-200 focus:outline-none focus:border-amber-500">
               <option value="">– keine CO₂-Buchung –</option>
               ${CO2_ACTIVITY_IDS.map(id => `<option value="${id}" ${curAct === id ? 'selected' : ''}>${invEsc(CO2_ACTIVITIES[id].label)}</option>`).join('')}
@@ -3237,10 +3237,10 @@ function invArchiveRowsHtml() {
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
               ${p.dmsRef && typeof dmsOpenPreview === 'function'
-                ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300">📄 Originalbeleg öffnen</button>`
+                ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Originalbeleg öffnen</span></button>`
                 : (typeof dmsIsQueuedForPurchase === 'function' && dmsIsQueuedForPurchase(p.id)
-                  ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-300" title="Offline vorgemerkt – zum Hochladen tippen">⏳ DMS-Upload ausstehend</button>`
-                  : (typeof dmsPickAndAttach === 'function' ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(p.id)}', docIds: ${invEsc(JSON.stringify(p.materialDocIds || (p.docId ? [p.docId] : [])))}, dateStr: '${invEsc(p.date || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300">📎 Beleg anhängen</button>` : ''))}
+                  ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-300 inline-flex items-center gap-1" title="Offline vorgemerkt – zum Hochladen tippen">${uiIcon('hourglass', 'w-3 h-3')}<span>DMS-Upload ausstehend</span></button>`
+                  : (typeof dmsPickAndAttach === 'function' ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(p.id)}', docIds: ${invEsc(JSON.stringify(p.materialDocIds || (p.docId ? [p.docId] : [])))}, dateStr: '${invEsc(p.date || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('paperclip', 'w-3 h-3')}<span>Beleg anhängen</span></button>` : ''))}
             </div>
             <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${((typeof invDocFind === 'function' ? invDocFind(id) : null) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
           </div>
@@ -4514,10 +4514,10 @@ function invAiDirectHtml() {
       ${sel}
       <div style="margin-top:8px;font-size:0.72rem;color:#a1a1aa;">${d.busy ? '⏳ Bon wird ausgelesen …' : (d.items.length ? 'Anderen Bon scannen (füllt Preis & Markt)' : 'Bon scannen (füllt Preis & Markt)')}</div>
       <div style="display:flex;gap:6px;margin-top:4px;${d.busy ? 'opacity:.6;pointer-events:none;' : ''}">
-        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">📸 Kamera
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
           <input type="file" accept="image/*" capture="environment" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
-        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">📄 Foto / PDF
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('file', 'w-4 h-4')}<span>Foto / PDF</span>
           <input type="file" accept="${INV_RECEIPT_ACCEPT}" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
       </div>

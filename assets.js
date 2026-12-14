@@ -81,7 +81,7 @@ function saRenderSportSection() {
     <section id="sec-sport-assets" class="bg-card border border-border rounded-3xl p-4">
       <button type="button" onclick="saToggleEnabled()" class="w-full flex items-center justify-between gap-3 text-left">
         <div class="min-w-0">
-          <div class="text-sm font-semibold text-white">🎽 Sport-Belege &amp; Equipment</div>
+          <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('shirt', 'w-4 h-4 text-sky-400')}<span>Sport-Belege &amp; Equipment</span></div>
           <div class="text-[11px] text-zinc-400 mt-0.5">Equipment mit Laufleistung, Konto-Tags je Bon-Position, Supplement-Verbrauch, Import-Storno</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">Aus</span>
@@ -101,7 +101,7 @@ function saRenderSportSection() {
     return `
       <button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="w-full text-left rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border ${maint.due ? 'border-amber-500/50' : 'border-border'} p-3 space-y-1.5 transition">
         <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0 text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary ? ' <span class="text-[10px] text-sky-300">★</span>' : ''}${a.receiptId ? ' <span class="text-[10px] text-zinc-500">🧾</span>' : ''}${maint.due ? ' <span class="text-[10px] text-amber-300">🔧</span>' : ''}</div>
+          <div class="min-w-0 text-sm font-semibold text-white truncate inline-flex items-center gap-1.5"><span class="truncate">${invEsc(a.name)}</span>${a.isPrimary ? ' <span class="text-[10px] text-sky-300 shrink-0">★</span>' : ''}${a.receiptId ? ` <span class="text-zinc-500 shrink-0">${uiIcon('receipt', 'w-3 h-3')}</span>` : ''}${maint.due ? ` <span class="text-amber-300 shrink-0">${uiIcon('wrench', 'w-3 h-3')}</span>` : ''}</div>
           <div class="text-xs font-bold text-white shrink-0">${saFmtUnits(a, a.currentUnits)}</div>
         </div>
         ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
@@ -111,12 +111,12 @@ function saRenderSportSection() {
   return `
     <section id="sec-sport-assets" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white whitespace-nowrap">🎽 Sport-Equipment</h2>
+        <h2 class="text-sm font-semibold text-white whitespace-nowrap inline-flex items-center gap-1.5">${uiIcon('shirt', 'w-4 h-4 text-sky-400')}<span>Sport-Equipment</span></h2>
         <button type="button" onclick="saOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition shrink-0">Alle verwalten${state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : ''}</button>
       </div>
       ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Gear-Positionen oder lege es manuell an.</p>'}
       <div class="grid ${canScan ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
-        ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">🧾 Bon scannen</button>` : ''}
+        ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5">${uiIcon('receipt')}<span>Bon scannen</span></button>` : ''}
         <button type="button" onclick="saView = { mode: 'form', id: null }; saTab = 'assets'; saRender()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">+ Equipment</button>
       </div>
       <button type="button" onclick="saToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300">Modul deaktivieren (Daten bleiben erhalten)</button>
@@ -548,8 +548,8 @@ function saRenderAssetsTab() {
           <p class="text-[11px] text-zinc-400">${afaSum > 0 ? `AfA: ${invEur(afaSum)}/Monat` : 'Nutzung, Wartung (PM) &amp; AfA (FI-AA)'}${dueCount ? ` · <span class="text-amber-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">🔄 Rad-km</button>` : ''}
-          ${hasAfa ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Anlagen nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold transition">☁️ Stash</button>` : ''}
+          ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>Rad-km</span></button>` : ''}
+          ${hasAfa ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Anlagen nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
           <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
         </div>
       </div>
@@ -582,7 +582,7 @@ function saAssetCardHtml(a, inline = false) {
         </div>
       </div>
       ${saReceiptLinkHtml(a)}
-      ${maint.configured ? `<div class="flex items-center justify-between gap-2 text-[10px] ${maint.due ? 'text-amber-300 font-semibold' : 'text-zinc-400'}"><span>🔧 ${invEsc(maint.reason)}${a.lastMaintDate ? ' · zuletzt ' + invEsc(a.lastMaintDate) : ''}</span>${!retired ? `<button type="button" onclick="saLogMaintenance('${id}', ${inline})" class="px-2 py-0.5 rounded-lg ${maint.due ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'} font-semibold shrink-0">Wartung erledigt</button>` : ''}</div>` : ''}
+      ${maint.configured ? `<div class="flex items-center justify-between gap-2 text-[10px] ${maint.due ? 'text-amber-300 font-semibold' : 'text-zinc-400'}"><span class="inline-flex items-center gap-1">${uiIcon('wrench', 'w-3 h-3 shrink-0')}<span>${invEsc(maint.reason)}${a.lastMaintDate ? ' · zuletzt ' + invEsc(a.lastMaintDate) : ''}</span></span>${!retired ? `<button type="button" onclick="saLogMaintenance('${id}', ${inline})" class="px-2 py-0.5 rounded-lg ${maint.due ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'} font-semibold shrink-0">Wartung erledigt</button>` : ''}</div>` : ''}
       ${a.targetLifeUnits > 0 ? `
         <div>
           <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>
@@ -947,7 +947,7 @@ function saReceiptLinkHtml(a) {
   const p = saPurchase(a.receiptId);
   if (!p) return '<div class="text-[10px] text-zinc-600">Bon nicht mehr vorhanden</div>';
   const gear = saGearAmount(p);
-  return `<button type="button" onclick="saOpenReceipt('${invEsc(p.id)}')" class="text-left text-[11px] text-sky-300 underline">🧾 ${invEsc(p.store)} · ${invEsc(p.date)} · ${invEur(p.totalAmount)}${gear !== null ? ' (Gear ' + invEur(gear) + ')' : ''}</button>`;
+  return `<button type="button" onclick="saOpenReceipt('${invEsc(p.id)}')" class="text-left text-[11px] text-sky-300 underline inline-flex items-center gap-1">${uiIcon('receipt', 'w-3 h-3 shrink-0')}<span>${invEsc(p.store)} · ${invEsc(p.date)} · ${invEur(p.totalAmount)}${gear !== null ? ' (Gear ' + invEur(gear) + ')' : ''}</span></button>`;
 }
 
 // Bon im Einkaufsarchiv öffnen (aufgeklappt)
@@ -977,7 +977,7 @@ function saPurchaseFinanceHtml(p) {
   return `
     <div class="mt-2 rounded-xl bg-zinc-950/70 border border-sky-500/20 p-2 space-y-1">
       ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split</div>${split}` : ''}
-      ${assets.length || recs.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🎽 ${invEsc(a.name)}</button>`).join('')}${recs.map(r => `<button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold">🩺 ${invEsc(r.title)}</button>`).join('')}</div>` : ''}
+      ${assets.length || recs.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold inline-flex items-center gap-1">${uiIcon('shirt', 'w-3 h-3')}<span>${invEsc(a.name)}</span></button>`).join('')}${recs.map(r => `<button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold inline-flex items-center gap-1">${uiIcon('stethoscope', 'w-3 h-3')}<span>${invEsc(r.title)}</span></button>`).join('')}</div>` : ''}
     </div>`;
 }
 

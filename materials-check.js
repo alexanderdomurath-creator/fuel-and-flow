@@ -61,7 +61,7 @@ function mcCreate(gap) {
 
 // ---------- Oberfläche ----------
 function mcButtonHtml() {
-  return `<button type="button" onclick="mcOpen()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">🧾 Rezepte auf fehlende Stammsätze prüfen</button>`;
+  return `<button type="button" onclick="mcOpen()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('receipt', 'w-3.5 h-3.5')}<span>Rezepte auf fehlende Stammsätze prüfen</span></button>`;
 }
 
 function mcOpen(msg = '') {

@@ -31,7 +31,7 @@ function nfEnsureShowerHabit() {
     cfg.routineItems.shower = true;
     return BUILTIN_ROUTINE_DEFS.find(r => r.id === 'shower');
   }
-  h = { id: 'ch_shower', name: 'Duschen', icon: '🚿', type: 'positive', enabled: true, showInQuickCheck: true };
+  h = { id: 'ch_shower', name: 'Duschen', icon: 'shower', type: 'positive', enabled: true, showInQuickCheck: true };
   if (cfg.customHabits.some(x => x.id === h.id)) h.id = 'ch_' + Date.now();
   cfg.customHabits.push(h);
   return h;
@@ -123,9 +123,9 @@ function nfItemCardHtml(it, card) {
       <label class="text-[10px] text-zinc-500">Verbrauch je Abhaken (${u})
         <input type="text" inputmode="decimal" value="${amount > 0 ? String(amount).replace('.', ',') : ''}" placeholder="z. B. 5" onchange="nfSetHabitUse('${key}', 'amount', this.value)" class="${inp}"></label>
     </div>
-    ${uses !== null ? `<div class="text-[11px] text-zinc-400">Bestand reicht für ca. <b class="text-white">${uses}×</b> ${invEsc(cur.icon)} ${invEsc(cur.name)}. Jedes Abhaken bucht ${invFmtGrams(amount, u)} ab, Zurücknehmen storniert den Beleg.</div>`
+    ${uses !== null ? `<div class="text-[11px] text-zinc-400">Bestand reicht für ca. <b class="text-white">${uses}×</b> ${invEsc(cur.name)}. Jedes Abhaken bucht ${invFmtGrams(amount, u)} ab, Zurücknehmen storniert den Beleg.</div>`
       : '<div class="text-[11px] text-zinc-500">Habit und Menge wählen – dann wird der Bestand beim Abhaken automatisch gebucht.</div>'}
-    ${nfFindShowerHabit() ? '' : `<button type="button" onclick="nfCreateShowerHabit('${key}')" class="text-[11px] text-sky-300 underline">🚿 Habit „Duschen“ anlegen und verknüpfen</button>`}`);
+    ${nfFindShowerHabit() ? '' : `<button type="button" onclick="nfCreateShowerHabit('${key}')" class="text-[11px] text-sky-300 underline inline-flex items-center gap-1">${uiIcon('shower', 'w-3.5 h-3.5')}<span>Habit „Duschen“ anlegen und verknüpfen</span></button>`}`);
 }
 
 function nfSetNonFood(key, on) {

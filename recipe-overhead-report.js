@@ -167,7 +167,7 @@ function rorRenderCard() {
     <div class="rounded-2xl bg-card border border-border p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <div class="text-xs font-semibold text-white">⚡💧 Monats-Gemeinkosten</div>
+          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-amber-400')}${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400')}<span>Monats-Gemeinkosten</span></div>
           <div class="text-[10px] text-zinc-500">${agg.mealCount} ${agg.mealCount === 1 ? 'geloggte Mahlzeit' : 'geloggte Mahlzeiten'} mit Kostensplit</div>
         </div>
         <div class="inline-flex items-center gap-1 bg-zinc-950 border border-border rounded-xl p-0.5">

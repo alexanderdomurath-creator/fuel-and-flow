@@ -1016,7 +1016,7 @@ function matRenderProdButton(rec) {
   return `
     <button type="button" onclick="matProdOpen('${invEsc(rec.id)}')"
       class="w-full py-2.5 px-3.5 rounded-2xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/40 text-orange-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
-      <span>🍳 Vorkochen / auf Bestand buchen</span>
+      <span class="inline-flex items-center gap-1.5">${uiIcon('pot', 'w-4 h-4')}<span>Vorkochen / auf Bestand buchen</span></span>
       ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-orange-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
     </button>`;
 }
@@ -1329,9 +1329,9 @@ function matRenderDirectory() {
   const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
   const tools = [
     typeof invRenderOverview === 'function' ? invRenderOverview() : '',
-    unv ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">💶 ${unv} unbewertete Artikel bewerten</button>` : '',
-    typeof invLowStockToShoppingList === 'function' ? `<button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">🛒 Niedrigen Bestand auf Einkaufsliste</button>` : '',
-    typeof matStartEanCreate === 'function' ? `<button type="button" onclick="matStartEanCreate()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition">📷 Artikel per EAN anlegen</button>` : '',
+    unv ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro')}<span>${unv} unbewertete Artikel bewerten</span></button>` : '',
+    typeof invLowStockToShoppingList === 'function' ? `<button type="button" onclick="invLowStockToShoppingList()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('cart')}<span>Niedrigen Bestand auf Einkaufsliste</span></button>` : '',
+    typeof matStartEanCreate === 'function' ? `<button type="button" onclick="matStartEanCreate()" class="w-full py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition">${uiIcon('camera')}<span>Artikel per EAN anlegen</span></button>` : '',
     typeof matPriceButtonHtml === 'function' ? matPriceButtonHtml() : '',
     typeof matNutrButtonHtml === 'function' ? matNutrButtonHtml() : '',
     typeof matEanBatchButtonHtml === 'function' ? matEanBatchButtonHtml() : '',
@@ -1349,7 +1349,7 @@ function matRenderDirectory() {
             class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
         ${tools.length ? `<button type="button" onclick="matToolsOpen = !matToolsOpen; render()" aria-expanded="${matToolsOpen}" title="Kategorien &amp; Werkzeuge"
-          class="shrink-0 px-3 py-2.5 rounded-2xl border text-xs font-semibold transition ${matToolsOpen ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">🛠</button>` : ''}
+          class="shrink-0 px-3 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-center transition ${matToolsOpen ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
       </div>
       <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('low', 'Niedrig')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
@@ -1665,13 +1665,13 @@ function matEanOpen(id, opts) {
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <button type="button" onclick="matNutrLookupBarcode('${invEsc(refUnit)}')"
-            class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold transition">🏷️ Per Barcode</button>
+            class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition">${uiIcon('tag')}<span>Per Barcode</span></button>
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            📷 Foto (Tabelle)
+            ${uiIcon('camera')}<span>Foto (Tabelle)</span>
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
           </label>
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            🖼️ Galerie
+            ${uiIcon('image')}<span>Galerie</span>
             <input type="file" accept="image/*" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
           </label>
         </div>
@@ -1881,7 +1881,7 @@ function matNutrMissing() {
 function matNutrButtonHtml() {
   const n = matNutrMissing().length;
   if (!n) return '';
-  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `✨ Fehlende Nährwerte per KI ergänzen (${n})`}</button>`;
+  return `<button type="button" onclick="matNutrFillRun(false)" ${matNutrBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${matNutrBusy ? 'Nährwerte werden per KI ergänzt …' : `${uiIcon('sparkles')}<span>Fehlende Nährwerte per KI ergänzen (${n})</span>`}</button>`;
 }
 
 async function matNutrFillRun(silent = false) {

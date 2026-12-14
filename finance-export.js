@@ -152,13 +152,13 @@ function sfRenderRecordsCard() {
         <div class="min-w-0 text-xs font-semibold text-white truncate">${invEsc(r.title)}</div>
         <div class="text-[10px] text-zinc-500 shrink-0">${invEsc(r.date)}</div>
       </div>
-      <div class="text-[10px] text-sky-300">${SF_TYPES[r.type] || SF_TYPES.OTHER}${(r.photos || []).length ? ' · 📎 ' + r.photos.length : ''}${r.receiptId ? ' · 🧾' : ''}</div>
+      <div class="text-[10px] text-sky-300 inline-flex items-center gap-1">${SF_TYPES[r.type] || SF_TYPES.OTHER}${(r.photos || []).length ? ` · ${uiIcon('paperclip', 'w-3 h-3')}<span>${r.photos.length}</span>` : ''}${r.receiptId ? ` · ${uiIcon('receipt', 'w-3 h-3')}` : ''}</div>
       ${sfBodyLine(r.date) ? `<div class="text-[10px] text-zinc-400 mt-0.5">${sfBodyLine(r.date)}</div>` : ''}
     </button>`).join('');
   return `
     <section id="sec-dash-records" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white">🩺 Diagnostik &amp; Check-ups</h2>
+        <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('stethoscope', 'w-4 h-4 text-sky-400')}<span>Diagnostik &amp; Check-ups</span></h2>
         <div class="flex gap-1.5">
           ${list.length > 4 ? `<button type="button" onclick="sfOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">Alle (${list.length})</button>` : ''}
           <button type="button" onclick="sfOpenForm()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold">+ Beleg</button>
@@ -218,7 +218,7 @@ function sfRender() {
         <div>
           <div class="text-[10px] text-zinc-500 mb-1">Anhänge</div>
           <div class="flex flex-wrap gap-1.5">${sfDraftFiles.map((p, i) => `
-            <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? '📄' : '🖼️'} ${invEsc(p.name || 'Anhang')}
+            <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')} ${invEsc(p.name || 'Anhang')}
               <button type="button" onclick="sfCaptureForm(); sfDraftFiles.splice(${i}, 1); sfRender()" class="text-zinc-500 hover:text-rose-300">✕</button></span>`).join('')}
             <label class="px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">+ Foto / PDF
               <input type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" onchange="sfHandleFiles(event)"></label>
@@ -242,11 +242,11 @@ function sfRender() {
               <div class="text-[10px] text-zinc-500">${invEsc(r.date)} · <span class="text-sky-300">${SF_TYPES[r.type] || SF_TYPES.OTHER}</span>${r.provider ? ' · ' + invEsc(r.provider) : ''}</div></div>
             ${Number(r.amount) > 0 ? `<div class="text-xs font-bold text-white shrink-0">${invEur(r.amount)}</div>` : ''}
           </div>
-          ${sfBodyLine(r.date) ? `<div class="text-[11px] text-zinc-300">⚖ ${sfBodyLine(r.date)}</div>` : '<div class="text-[10px] text-zinc-600">Keine Körperdaten in ±' + SF_BODY_WINDOW_DAYS + ' Tagen</div>'}
+          ${sfBodyLine(r.date) ? `<div class="text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('scale', 'w-3.5 h-3.5 text-zinc-400')}<span>${sfBodyLine(r.date)}</span></div>` : '<div class="text-[10px] text-zinc-600">Keine Körperdaten in ±' + SF_BODY_WINDOW_DAYS + ' Tagen</div>'}
           ${r.notes ? `<div class="text-[11px] text-zinc-400 whitespace-pre-line">${invEsc(r.notes)}</div>` : ''}
           ${bon}
           <div class="flex flex-wrap gap-1.5">
-            ${(r.photos || []).map(p => `<button type="button" onclick="sfOpenFile('${invEsc(r.id)}', '${invEsc(p.id)}')" class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 text-[11px]">${p.mime === 'application/pdf' ? '📄' : '🖼️'} ${invEsc(p.name || 'Anhang')}</button>`).join('')}
+            ${(r.photos || []).map(p => `<button type="button" onclick="sfOpenFile('${invEsc(r.id)}', '${invEsc(p.id)}')" class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 text-[11px] inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')}<span>${invEsc(p.name || 'Anhang')}</span></button>`).join('')}
             <button type="button" onclick="sfOpenForm('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">Bearbeiten</button>
             <button type="button" onclick="sfDelete('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">Löschen</button>
           </div>
@@ -677,8 +677,8 @@ function sfRenderExport() {
       }).join('') || '<p class="text-xs text-zinc-500">Keine Bons.</p>'}</div>`}
       ${typeof flSection === 'function' ? flSection(ex) : ''}
       ${typeof co2OpenCorrectionModal === 'function' ? `
-      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold">
-        🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)
+      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau / Dry-Run)</span>
       </button>` : ''}
       <div class="grid grid-cols-3 gap-2">
         <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>

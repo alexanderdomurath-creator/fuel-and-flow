@@ -897,7 +897,7 @@ function renderInventoryTab() {
       <details class="group rounded-2xl bg-card border border-border overflow-hidden">
         <summary class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none text-xs font-semibold text-zinc-300 hover:text-white">
           <span>Kennzahlen &amp; Pfandkonto (Monat)</span>
-          <span class="text-zinc-500 text-[11px] transition-transform group-open:rotate-90">▶</span>
+          <span class="text-zinc-500 transition-transform group-open:rotate-90">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
         </summary>
         <div class="px-3 pb-3 pt-1 border-t border-border/60">${invTabKpiHtml()}</div>
       </details>

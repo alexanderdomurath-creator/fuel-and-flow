@@ -366,7 +366,7 @@ function bioQmRenderCard() {
       <section id="sec-dash-bioqm" class="bg-card border border-border rounded-3xl p-4">
         <button type="button" onclick="bioQmToggleEnabled()" class="w-full flex items-center justify-between gap-3 text-left">
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-white">🧪 Bio-QM · Prüfpunkte</div>
+            <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-amber-400')}<span>Bio-QM · Prüfpunkte</span></div>
             <div class="text-[11px] text-zinc-400 mt-0.5">SAP-QM-Auswertung: Supplements, Defizit, Trainingslast &amp; Aktivität (mit Mindest-N)</div>
           </div>
           <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">Aus</span>
@@ -390,7 +390,7 @@ function bioQmRenderCard() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h2 class="text-sm font-semibold text-white">🧪 Bio-QM · Prüfpunkte</h2>
+            <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-amber-400')}<span>Bio-QM · Prüfpunkte</span></h2>
             <span class="text-[10px] px-2 py-0.5 rounded-full border ${warnCount > 0 ? 'bg-amber-500/15 text-amber-300 border-amber-500/35' : 'bg-amber-500/15 text-amber-300 border-amber-500/35'}">
               ${okCount} OK${warnCount ? ` · ${warnCount} Auffällig` : ''}${pendCount ? ` · ${pendCount} offen` : ''}
             </span>

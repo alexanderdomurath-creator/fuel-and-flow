@@ -306,20 +306,20 @@ function matRepSections(card, balanceSince, balanceLabel) {
       + co2.rows.map(r => `<div class="flex items-center justify-between py-1 border-t border-zinc-800 text-[11px]"><span class="text-zinc-300">${invEsc(r.label)}</span><span class="text-white font-semibold">${fmtNum(r.kg, 2)} kg <span class="text-[10px] font-normal text-zinc-500">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
       + `<div class="text-[10px] text-zinc-500">${co2.allFromDb ? 'Berechnet mit Stash-Emissionsfaktoren.' : 'Berechnet mit Richtwerten (bei Stash-Login automatisch mit emission_factors).'}</div>`
       + (typeof isModuleEnabled === 'function' && isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function'
-        ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 text-[11px] font-semibold">📒 CO₂-Belegjournal öffnen</button>`
+        ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>CO₂-Belegjournal öffnen</span></button>`
         : '')
       + (typeof co2OpenCorrectionModal === 'function'
-        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold">🔧 CO₂e-Korrekturlauf (Vorschau)</button>`
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
         : '')
     : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>'
       + (typeof co2OpenCorrectionModal === 'function'
-        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full mt-2 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold">🔧 CO₂e-Korrekturlauf (Vorschau)</button>`
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full mt-2 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
         : '');
 
   return {
     period: `<div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg(7)}${seg(30)}${seg(90)}</div>`,
     daily: card('Verbrauch je Tag', dailyHtml, perLabel),
-    co2: co2 ? card('🌱 CO₂-Fußabdruck (Verbrauch)', co2Html, perLabel) : '',
+    co2: co2 ? card(`<span class="inline-flex items-center gap-1.5">${uiIcon('leaf', 'w-3.5 h-3.5 text-emerald-400')}<span>CO₂-Fußabdruck (Verbrauch)</span></span>`, co2Html, perLabel) : '',
     top: card('Top-Zutaten nach Kosten', topHtml, perLabel),
     stock: card(`Lagerwert ${invEur(stock.total)}`, stockHtml, 'aktuell'),
     recipes: priceBar + card('Rezeptkosten', recHtml, 'aktueller Preis'),
