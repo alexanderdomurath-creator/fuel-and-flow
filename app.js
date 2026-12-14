@@ -687,7 +687,7 @@ function showRestAlarmOverlay() {
   el.innerHTML = `
     <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-amber-500 text-zinc-950 shadow-2xl shadow-amber-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
       <div class="min-w-0">
-        <div class="text-sm font-bold">⏰ Pause vorbei!</div>
+        <div class="text-sm font-bold inline-flex items-center gap-1.5">${uiIcon('clock', 'w-4 h-4')}<span>Pause vorbei!</span></div>
         <div class="text-xs font-medium opacity-80" data-rest-next></div>
       </div>
       <button type="button" onclick="dismissRestAlarm()" class="shrink-0 px-4 py-2 rounded-2xl bg-zinc-950 text-amber-300 text-xs font-bold">Alarm aus</button>
@@ -1052,7 +1052,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-416';
+const APP_VERSION = 'v20261214-417';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2479,7 +2479,7 @@ function updateOfflineBanner() {
     ? `${syncMeta.pendingCount} Änderung${syncMeta.pendingCount === 1 ? '' : 'en'} lokal vorgemerkt`
     : 'Alle Eingaben werden lokal gespeichert';
   const tone = noKey ? 'rose' : 'amber';
-  const icon = noKey ? '⚠️' : (offline ? '📡' : '☁️');
+  const icon = noKey ? uiIcon('alert', 'w-3.5 h-3.5 shrink-0') : (offline ? uiIcon('radio', 'w-3.5 h-3.5 shrink-0') : uiIcon('cloud', 'w-3.5 h-3.5 shrink-0'));
   const badgeTxt = noKey ? 'Kein Sync' : (offline ? 'Offline' : (syncMeta.pendingCount > 0 ? String(syncMeta.pendingCount) : '!'));
   let detail;
   if (noKey) {
@@ -2494,7 +2494,7 @@ function updateOfflineBanner() {
   }
   banner.innerHTML = `
     <button type="button" onclick="toggleSyncPopover()" aria-label="Sync-Status"
-      class="px-2 py-0.5 rounded-full bg-${tone}-500/20 border border-${tone}-500/40 text-${tone}-200 text-[11px] font-semibold shadow">${icon} ${badgeTxt}</button>
+      class="px-2 py-0.5 rounded-full bg-${tone}-500/20 border border-${tone}-500/40 text-${tone}-200 text-[11px] font-semibold shadow inline-flex items-center gap-1">${icon}<span>${badgeTxt}</span></button>
     ${syncPopoverOpen ? `<div class="max-w-[16rem] rounded-2xl bg-zinc-900 border border-${tone}-500/40 px-3 py-2 text-[11px] text-${tone}-200 shadow-xl">${detail}</div>` : ''}
   `;
 }
@@ -4926,7 +4926,7 @@ function computeHabitInsights() {
       const restPct = Math.round((restNicClean / restTracked) * 100);
       const diff = sportPct - restPct;
       insights.push({
-        icon: '🏋️',
+        icon: 'dumbbell',
         title: 'Training & Nikotin-Balance',
         badge: diff > 0 ? `+${diff} %` : `${sportPct} % clean`,
         badgeTone: diff >= 0 ? 'amber' : 'orange',
@@ -4936,7 +4936,7 @@ function computeHabitInsights() {
       });
     } else {
       insights.push({
-        icon: '🏋️',
+        icon: 'dumbbell',
         title: 'Training & Verzicht-Korrelation',
         badge: `${totalSportDays30} Sporttage`,
         badgeTone: 'zinc',
@@ -4953,7 +4953,7 @@ function computeHabitInsights() {
     const goalP = Number(state.proteinGoal) || 160;
     const hitPct = Math.round((avgSportP / goalP) * 100);
     insights.push({
-      icon: '🥩',
+      icon: 'meat',
       title: 'Protein an Trainingstagen',
       badge: `${hitPct} % Ziel`,
       badgeTone: hitPct >= 90 ? 'amber' : 'orange',
@@ -4964,7 +4964,7 @@ function computeHabitInsights() {
     const goalP = Number(state.proteinGoal) || 160;
     const hitPct = Math.round((avgP / goalP) * 100);
     insights.push({
-      icon: '🥩',
+      icon: 'meat',
       title: 'Protein-Versorgung',
       badge: `Ø ${avgP} g`,
       badgeTone: hitPct >= 90 ? 'amber' : 'orange',
@@ -4972,7 +4972,7 @@ function computeHabitInsights() {
     });
   } else {
     insights.push({
-      icon: '🥩',
+      icon: 'meat',
       title: 'Protein & Trainings-Korrelation',
       badge: 'Wartet auf Logs',
       badgeTone: 'zinc',
@@ -5002,7 +5002,7 @@ function computeHabitInsights() {
       parts.push(`Trage Mahlzeiten ein, um den 30T-Gewichtstrend direkt mit deinem täglichen Kaloriendefizit abzugleichen.`);
     }
     insights.push({
-      icon: '⚖️',
+      icon: 'scale',
       title: 'Kalorienbilanz & Körpertrend',
       badge: wDelta30 !== null ? `${wDelta30 > 0 ? '+' : ''}${wDelta30.toFixed(1)} kg` : `${kcalLoggedDays}T Bilanz`,
       badgeTone: wDelta30 !== null && wDelta30 <= 0 ? 'amber' : 'orange',
@@ -5031,7 +5031,7 @@ function computeHabitInsights() {
         parts.push(`Waage am Folgetag: <strong>${avgAlcW > 0 ? '+' : ''}${avgAlcW.toFixed(1)} kg</strong> nach Alkohol vs. <strong>${avgCleanW > 0 ? '+' : ''}${avgCleanW.toFixed(1)} kg</strong> nach Clean-Tagen.`);
       }
       insights.push({
-        icon: '🍷',
+        icon: 'wine',
         title: 'Alkohol-Effekt (Kalorien & Waage)',
         badge,
         badgeTone: tone,
@@ -5039,7 +5039,7 @@ function computeHabitInsights() {
       });
     } else {
       insights.push({
-        icon: '🍷',
+        icon: 'wine',
         title: 'Alkohol-Effekt (Kalorien & Waage)',
         badge: 'Sammelt Daten',
         badgeTone: 'zinc',
@@ -5064,7 +5064,7 @@ function computeHabitInsights() {
         corrNote = `An ${rCount}/${rCount}-Routine-Tagen bist du zu <strong>${fCleanPct} %</strong> komplett clean (vs. ${pCleanPct} % an unvollständigen Tagen). Stärkste Routine: <strong>${rList[0].name}</strong> (${rList[0].c}/30T).`;
       }
       insights.push({
-        icon: '💊',
+        icon: 'pill',
         title: `Routine-Konstanz (${rNamesJoined})`,
         badge: `${routineFullDays}/30T ${rCount}/${rCount}`,
         badgeTone: fullPct >= 60 ? 'amber' : 'orange',
@@ -5072,7 +5072,7 @@ function computeHabitInsights() {
       });
     } else {
       insights.push({
-        icon: '💊',
+        icon: 'pill',
         title: 'Routine-Konstanz',
         badge: `${routineAnyTracked}/3 Tage`,
         badgeTone: 'zinc',
@@ -5089,10 +5089,10 @@ function computeHabitInsights() {
       const best = sortedCustom[0];
       const bestPct = Math.round((best.good / best.tracked) * 100);
       const summary = sortedCustom.slice(0, 3)
-        .map(s => `<strong>${escapeHtmlAttr(s.habit.icon)} ${escapeHtmlAttr(s.habit.name)}</strong> (${s.good}/${s.tracked}T)`)
+        .map(s => `<strong>${escapeHtmlAttr(s.habit.name)}</strong> (${s.good}/${s.tracked}T)`)
         .join(', ');
       insights.push({
-        icon: '⭐',
+        icon: 'star',
         title: 'Eigene Habits (30T)',
         badge: `${bestPct} % Top`,
         badgeTone: bestPct >= 70 ? 'amber' : 'orange',
@@ -5115,7 +5115,7 @@ function computeHabitInsights() {
       wdParts.push(`Konsum trat am häufigsten am <strong>${weekdayNames[peakIdx]}</strong> auf (${maxConsumed} Ereignisse).`);
     }
     insights.push({
-      icon: '📅',
+      icon: 'calendar',
       title: 'Wochentags-Muster',
       badge: '30T-Rhythmus',
       badgeTone: 'zinc',
@@ -5177,7 +5177,7 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
       ${typeof hhLogHandwashForMeal === 'function' ? `
       <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
         <input id="rld-handwash" type="checkbox" class="accent-amber-500 rounded" />
-        <span>🧽 Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span>
+        <span class="inline-flex items-center gap-1.5">${uiIcon('sparkles', 'w-3.5 h-3.5 text-amber-400 shrink-0')}<span>Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span></span>
       </label>` : ''}
       <div class="space-y-1.5">
         <div class="text-xs font-semibold text-zinc-300">Portionsgröße wählen &amp; loggen</div>
@@ -8646,7 +8646,7 @@ function openSectionInfoModal(key) {
         <div><span class="text-zinc-400 font-bold">· / Grau:</span> Für diesen Tag noch offen</div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Jedes Antippen schaltet den Status für das aktuell gewählte Datum weiter. Über <strong>⚙️ Anpassen</strong> legst du fest, welche Habits hier erscheinen.
+        Jedes Antippen schaltet den Status für das aktuell gewählte Datum weiter. Über <strong>Anpassen</strong> legst du fest, welche Habits hier erscheinen.
       </p>
     `;
   } else if (key === 'body') {
@@ -8661,14 +8661,14 @@ function openSectionInfoModal(key) {
       </div>
     `;
   } else if (key === 'snacks') {
-    title = '🍫 Schnellerfassung';
+    title = 'Schnellerfassung';
     subtitle = 'Favoriten für zwischendurch';
     bodyHtml = `
       <p class="text-xs text-zinc-300 leading-relaxed">
         Hier gespeicherte Snacks werden noch <strong>nicht</strong> automatisch gezählt. Tippe auf das grüne <strong>+</strong> neben einem Snack, sobald du ihn gegessen hast – er landet dann sofort in deiner Tagesbilanz.
       </p>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Über <strong>📷 Barcode</strong> oder die Suche kannst du neue Produkte hinzufügen und die Standard-Portion in Gramm jederzeit anpassen.
+        Über <strong>Barcode</strong> oder die Suche kannst du neue Produkte hinzufügen und die Standard-Portion in Gramm jederzeit anpassen.
       </p>
     `;
   } else if (key === 'recipes') {
@@ -8689,7 +8689,7 @@ function openSectionInfoModal(key) {
         <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-500"></span><span><strong>Grün:</strong> Erledigt / Clean / Sport absolviert</span></div>
         <div class="flex items-center gap-2 text-rose-300"><span class="w-2.5 h-2.5 rounded-full bg-rose-500"></span><span><strong>Rot:</strong> Ausgelassen / Konsumiert</span></div>
         <div class="flex items-center gap-2 text-amber-300"><span class="w-2.5 h-2.5 rounded-full bg-amber-400"></span><span><strong>Gelb (?):</strong> Teilweise / Noch nicht erfasst</span></div>
-        <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>📊 Alle</strong> zeigen die Punkte pro Tag jedes einzelne Habit. Fahre mit der Maus über einen Punkt, um das zugehörige Habit zu sehen, oder tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
+        <p class="text-[11px] text-zinc-400 pt-1">In der Ansicht <strong>Alle</strong> zeigen die Punkte pro Tag jedes einzelne Habit. Fahre mit der Maus über einen Punkt, um das zugehörige Habit zu sehen, oder tippe einen Tag an, um alle Habits direkt umzuschalten.</p>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
         Über die Wochen-Navigation kannst du zwischen den Wochen wechseln und auf jeden vergangenen Tag tippen, um den Status umzuschalten.
@@ -8718,7 +8718,7 @@ function openSectionInfoModal(key) {
     subtitle = 'Deine angepinnten ★ Favoriten';
     bodyHtml = `
       <p class="text-xs text-zinc-300 leading-relaxed">
-        Hier siehst du auf einen Blick die letzte Leistung und Bestmarke (🏆 PR) deiner angepinnten Favoriten-Übungen. Tippe auf eine Kachel für die Übungs-Detailseite oder passe deine Auswahl über <strong>⚙ Auswahl</strong> bzw. <strong>★ Favorit</strong> an.
+        Hier siehst du auf einen Blick die letzte Leistung und Bestmarke (PR) deiner angepinnten Favoriten-Übungen. Tippe auf eine Kachel für die Übungs-Detailseite oder passe deine Auswahl über <strong>Auswahl</strong> bzw. <strong>Favorit</strong> an.
       </p>
     `;
   } else if (key === 'sportExercises') {
@@ -8836,7 +8836,7 @@ function openWaterGoalModal() {
     <form onsubmit="event.preventDefault(); setWaterGoalMl(document.getElementById('water-goal-input').value);" class="space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">💧 Wasser-Tagesziel</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('droplet', 'w-4 h-4 text-sky-400')}<span>Wasser-Tagesziel</span></h3>
           <p class="text-[11px] text-zinc-400">Wähle dein tägliches Flüssigkeitsziel</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -8888,7 +8888,7 @@ function openWaterCustomModal() {
   openModal(`
     <form onsubmit="event.preventDefault(); addWaterMl(parseInt(document.getElementById('water-custom-input').value, 10) || 0); closeModal();" class="space-y-4">
       <div class="flex items-center justify-between">
-        <h3 class="text-base font-semibold text-white">💧 Getrunkene Menge</h3>
+        <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('droplet', 'w-4 h-4 text-sky-400')}<span>Getrunkene Menge</span></h3>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="flex items-center gap-2 bg-zinc-900 border border-zinc-700 focus-within:border-sky-500 rounded-2xl px-3.5 py-2.5">
@@ -9280,7 +9280,10 @@ function renderDashboard() {
   }
 
   // ---- Kachel-Übersicht: nur aktive Module/Tracker (kompakt ohne Scrollen, gut lesbar) ----
-  const tileBase = 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-3.5 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+  const hasVisualDash = typeof dashRenderHeroKpis === 'function';
+  const tileBase = hasVisualDash
+    ? 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-2.5 space-y-1 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60'
+    : 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-3.5 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
   const tileHead = (icon, label) => `
     <div class="flex items-center justify-between gap-1.5">
       <span class="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
@@ -9291,7 +9294,6 @@ function renderDashboard() {
     `<div role="button" tabindex="0" onclick="${onclick}" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();this.click();}" aria-label="${escapeHtmlAttr(label)}" class="${tileBase}${span ? ' col-span-2' : ''}">${inner}</div>`;
 
   const tiles = [];
-  const hasVisualDash = typeof dashRenderHeroKpis === 'function';
   if (!hasVisualDash && isTileEnabled('calories')) {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
       ${tileHead(uiIcon('flame', 'w-4 h-4 text-amber-400 shrink-0'), 'Tagesbilanz')}
@@ -9344,7 +9346,7 @@ function renderDashboard() {
     const invTile = invRenderDashboardTile();
     if (invTile) {
       const subText = invTile.low > 0
-        ? `⚠ ${invTile.low} fast leer`
+        ? `<span class="inline-flex items-center gap-1">${uiIcon('alert', 'w-3 h-3 shrink-0')}<span>${invTile.low} fast leer</span></span>`
         : (invTile.inStock > 0 ? `${invTile.inStock} im Vorrat` : 'Vorrat öffnen');
       tiles.push({ span: false, html: tile("if(typeof invViewKey!=='undefined')invViewKey=null;if(typeof invTab!=='undefined')invTab='stock';switchTab('inventory')", false, 'Lager & Vorrat öffnen', `
         ${tileHead(uiIcon('box', 'w-4 h-4 text-amber-400 shrink-0'), 'Lager')}
@@ -9368,7 +9370,7 @@ function renderDashboard() {
       tiles.push({ span: false, html: tile("hhOpenQuickModal()", false, 'Haushalt öffnen', `
         ${tileHead(uiIcon('sparkles', 'w-4 h-4 text-amber-400 shrink-0'), 'Haushalt')}
         <div class="text-2xl font-bold text-white leading-tight">${hhSum.count}× <span class="text-xs font-medium text-zinc-400">Monat</span></div>
-        <div class="text-xs ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `⚠ ${hhSum.lowCount}× niedriger Bestand` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
+        <div class="text-xs ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `<span class="inline-flex items-center gap-1">${uiIcon('alert', 'w-3 h-3 shrink-0')}<span>${hhSum.lowCount}× niedriger Bestand</span></span>` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
     }
   }
   if (isTileEnabled('waste')) {
@@ -9388,7 +9390,7 @@ function renderDashboard() {
       lowStockHintHtml = `
         <button type="button" onclick="if(typeof invViewKey!=='undefined')invViewKey=null;if(typeof invTab!=='undefined')invTab='stock';switchTab('inventory')"
           class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2 transition">
-          <span class="text-xs font-medium text-amber-300 truncate">⚠️ ${invTile.low} Artikel im Vorrat fast leer</span>
+          <span class="text-xs font-medium text-amber-300 truncate inline-flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${invTile.low} Artikel im Vorrat fast leer</span></span>
           <span class="text-xs font-semibold text-amber-200 shrink-0">Lager ›</span>
         </button>`;
     }
@@ -9435,8 +9437,7 @@ function renderDashboard() {
     const heroHtml = dashRenderHeroKpis(dashCtx);
     const ringHtml = isTileEnabled('calories') ? dashRenderCalorieMacroVisualCard(dashCtx) : '';
     const trendHtml = dashRenderSevenDayTrendCard(state.selectedDate);
-    const habitMatrixHtml = dashRenderHabitMatrixCard(state.selectedDate);
-    visualDashHtml = `${heroHtml}${ringHtml}${trendHtml}${habitMatrixHtml}`;
+    visualDashHtml = `${ringHtml}${heroHtml}${trendHtml}`;
   }
 
   const emptyHtml = (!visualDashHtml && tiles.length === 0) ? `
@@ -9445,11 +9446,11 @@ function renderDashboard() {
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `<div class="space-y-3">
+  return `<div class="space-y-2">
     ${overviewTopBarHtml}
     ${emptyHtml}
     ${visualDashHtml}
-    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>` : ''}
+    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2">${tiles.map(t => t.html).join('')}</section>` : ''}
     ${lowStockHintHtml}
   </div>`;
 }
@@ -9538,7 +9539,7 @@ function isDrinkRecipe(rec) {
 }
 
 function getRecipeConsumedLabel(rec) {
-  return isDrinkRecipe(rec) ? { icon: '🥤', verb: 'getrunken' } : { icon: '🍽️', verb: 'gegessen' };
+  return isDrinkRecipe(rec) ? { icon: 'cup', verb: 'getrunken' } : { icon: 'utensils', verb: 'gegessen' };
 }
 
 function rateRecipeById(recipeId, stars) {
@@ -9624,7 +9625,7 @@ function openQuickRecipeTagModal(recipeId) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white truncate">🏷️ Tags für ${escapeHtmlAttr(rec.name)}</h3>
+          <h3 class="text-base font-semibold text-white truncate inline-flex items-center gap-2">${uiIcon('tag', 'w-4 h-4 text-amber-400 shrink-0')}<span class="truncate">Tags für ${escapeHtmlAttr(rec.name)}</span></h3>
           <p class="text-[11px] text-zinc-400">Tippe Tags an oder ergänze eigene Kategorien</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -10283,13 +10284,13 @@ function renderRecipeDetailPage(rec) {
         <div class="space-y-2">
           <div class="flex items-start justify-between gap-2">
             <h2 class="text-lg font-bold text-white leading-snug">${escapeHtmlAttr(rec.name)}</h2>
-            ${rec.prepMinutes ? `<span class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300">⏱️ ${rec.prepMinutes} Min.</span>` : ''}
+            ${rec.prepMinutes ? `<span class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">${uiIcon('timer', 'w-3.5 h-3.5 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
           </div>
           ${rec.summary ? `<p class="text-xs text-zinc-300 leading-relaxed">${escapeHtmlAttr(rec.summary)}</p>` : ''}
           <div class="flex items-center flex-wrap gap-2 pt-0.5">
             ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
             <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
-              ${(() => { const cm = getRecipeConsumedLabel(rec); return `${cm.icon} ${eatenCount}× ${cm.verb}`; })()}
+              ${(() => { const cm = getRecipeConsumedLabel(rec); return `<span class="inline-flex items-center gap-1">${uiIconToken(cm.icon, 'w-3.5 h-3.5')}<span>${eatenCount}× ${cm.verb}</span></span>`; })()}
             </span>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 pt-1">
@@ -10333,7 +10334,7 @@ function renderRecipeDetailPage(rec) {
         ${slotItems.length > 0 ? `
           <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
             <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-              <span>🎛️</span><span>Variante wählen</span>
+              ${uiIcon('sliders', 'w-3.5 h-3.5 text-amber-400')}<span>Variante wählen</span>
             </div>
             ${slotItems.map(({ it, idx }) => {
               const slotKey = it.id || ('slot_' + idx);
@@ -10395,9 +10396,9 @@ function renderRecipeDetailPage(rec) {
           const wasteG = rw ? rw.totalGrams : 0;
           if (!(kwh > 0) && !(totalCo2Kg > 0) && !(wasteG > 0)) return '';
           const parts = [];
-          if (kwh > 0) parts.push(`⚡ ${(kwh * scale).toFixed(2)} kWh`);
-          if (totalCo2Kg > 0) parts.push(`🌍 ${totalCo2Kg.toFixed(3)} kg CO₂e`);
-          if (wasteG > 0) parts.push(`🗑️ ${wasteG.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)`);
+          if (kwh > 0) parts.push(`<span class="inline-flex items-center gap-1">${uiIcon('zap', 'w-3.5 h-3.5 text-amber-400')}<span>${(kwh * scale).toFixed(2)} kWh</span></span>`);
+          if (totalCo2Kg > 0) parts.push(`<span class="inline-flex items-center gap-1">${uiIcon('globe', 'w-3.5 h-3.5 text-emerald-400')}<span>${totalCo2Kg.toFixed(3)} kg CO₂e</span></span>`);
+          if (wasteG > 0) parts.push(`<span class="inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5 text-zinc-400')}<span>${wasteG.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)</span></span>`);
           return `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${parts.join(' · ')}</div>`;
         })()}
 
@@ -10466,8 +10467,8 @@ function renderRecipeDetailPage(rec) {
               class="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-black/65 hover:bg-rose-500/85 text-zinc-200 hover:text-white flex items-center justify-center text-xs backdrop-blur-sm transition">
               ✕
             </button>
-            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200">
-              📸 ${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}
+            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200 inline-flex items-center gap-1.5">
+              ${uiIcon('camera', 'w-3.5 h-3.5')}<span>${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}</span>
             </div>
           </div>
           ${photos.length > 1 ? `
@@ -10487,7 +10488,7 @@ function renderRecipeDetailPage(rec) {
           ` : ''}
         ` : `
           <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
-            <div class="text-xs font-medium text-zinc-300">📸 Eigene Fotos hinzufügen</div>
+            <div class="text-xs font-medium text-zinc-300 inline-flex items-center justify-center gap-1.5">${uiIcon('camera', 'w-4 h-4 text-zinc-400')}<span>Eigene Fotos hinzufügen</span></div>
             <p class="text-[11px] text-zinc-500">Halte dein selbst gekochtes Gericht direkt in diesem Rezept fest.</p>
           </div>
         `}
@@ -10941,7 +10942,7 @@ function renderRecipeAiAssistantModal() {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">✨ KI-Rezept-Assistent</h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('sparkles', 'w-4 h-4 text-violet-400')}<span>KI-Rezept-Assistent</span></h3>
           <p class="text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(rec.name)} · ${(rec.items || []).length} Zutaten</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -10950,7 +10951,7 @@ function renderRecipeAiAssistantModal() {
       ${!savedKey ? `
         <div class="rounded-2xl bg-zinc-950/80 border border-amber-500/35 p-3 space-y-2">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="text-xs font-semibold text-amber-300">🔑 Gemini API Key hinterlegen</div>
+            <div class="text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5">${uiIcon('key', 'w-3.5 h-3.5')}<span>Gemini API Key hinterlegen</span></div>
             ${renderGeminiKeyGuideTrigger('Woher bekomme ich den Key?')}
           </div>
           <div class="flex gap-1.5">
@@ -10990,8 +10991,8 @@ function renderRecipeAiAssistantModal() {
             placeholder="z. B. Passt Avocado dazu? Was passt noch?"
             class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-violet-400" />
           <button id="recipeAiAskBtn" type="submit"
-            class="px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs shrink-0 transition">
-            ✨ Fragen
+            class="px-3.5 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-white font-semibold text-xs shrink-0 inline-flex items-center gap-1.5 transition">
+            ${uiIcon('sparkles')}<span>Fragen</span>
           </button>
         </form>
         <div id="recipeAiStatus" class="text-[11px] text-zinc-400 empty:hidden"></div>
@@ -11550,7 +11551,7 @@ function renderRecipesTab() {
               <div class="flex items-start justify-between gap-2">
                 <div class="min-w-0 flex-1">
                   <div class="flex items-center gap-1.5">
-                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 ${posType === 'N' ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'}">${posType === 'N' ? '🧽 N · Nonfood' : 'L · Food'}</span>
+                    <span class="px-1.5 py-0.5 rounded text-[10px] font-bold shrink-0 inline-flex items-center gap-1 ${posType === 'N' ? 'bg-emerald-500/15 border border-emerald-500/35 text-emerald-300' : 'bg-amber-500/15 border border-amber-500/30 text-amber-300'}">${posType === 'N' ? `${uiIcon('sparkles', 'w-3 h-3')}<span>N · Nonfood</span>` : 'L · Food'}</span>
                     <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(it.name)}</div>
                   </div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
@@ -11559,8 +11560,8 @@ function renderRecipesTab() {
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${posType === 'L' ? `<button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
-                    class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-amber-300 transition">
-                    🎛️ Slot
+                    class="px-2 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-[10px] font-semibold text-zinc-300 hover:text-amber-300 inline-flex items-center gap-1 transition">
+                    ${uiIcon('sliders', 'w-3 h-3')}<span>Slot</span>
                   </button>` : ''}
                   <button onclick="removeRecipeItem(${idx})" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-400" title="Entfernen">
                     ${uiIcon('trash')}
@@ -11606,15 +11607,15 @@ function renderRecipesTab() {
               </button>
               <button type="button" onclick="addNonfoodRecipeItem()"
                 class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold flex items-center gap-1 transition">
-                <span>🧽</span><span>+ Nonfood</span>
+                ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>+ Nonfood</span>
               </button>
               <button type="button" onclick="addEnergyRecipeItem()"
                 class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold flex items-center gap-1 transition">
-                <span>⚡</span><span>+ Strom</span>
+                ${uiIcon('zap', 'w-3.5 h-3.5')}<span>+ Strom</span>
               </button>
               <button type="button" onclick="addEmptyRecipeSlot()"
                 class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold flex items-center gap-1 transition">
-                <span>🎛️</span><span>+ Slot</span>
+                ${uiIcon('sliders', 'w-3.5 h-3.5')}<span>+ Slot</span>
               </button>
               <button type="button" onclick="openVoiceRecipeModal(true)"
                 class="px-2.5 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-xs font-semibold flex items-center gap-1 transition">
@@ -11628,7 +11629,7 @@ function renderRecipesTab() {
           </div>
           ${builderSlotTargetIdx !== null && editingRecipe.items[builderSlotTargetIdx]?.type === 'slot' ? `
             <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-amber-500/15 border border-amber-500/40 text-xs text-amber-200">
-              <span>🎯 Nächster Treffer wird als Option zu <strong>${escapeHtmlAttr(editingRecipe.items[builderSlotTargetIdx].slotName || 'Variante')}</strong> hinzugefügt</span>
+              <span class="inline-flex items-center gap-1.5">${uiIcon('target', 'w-3.5 h-3.5 shrink-0')}<span>Nächster Treffer wird als Option zu <strong>${escapeHtmlAttr(editingRecipe.items[builderSlotTargetIdx].slotName || 'Variante')}</strong> hinzugefügt</span></span>
               <button type="button" onclick="setBuilderSlotTarget(null)" class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white shrink-0">Beenden</button>
             </div>
           ` : ''}
@@ -11656,16 +11657,16 @@ function renderRecipesTab() {
                 </div>
                 <div class="flex items-center gap-1.5 flex-wrap">
                   <button type="button" onclick="applyRecipeActivityPreset('coffee')"
-                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
-                    ☕ Kaffee-Setup
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
+                    ${uiIcon('cup', 'w-3 h-3')}<span>Kaffee-Setup</span>
                   </button>
                   <button type="button" onclick="applyRecipeActivityPreset('water')"
-                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
-                    💧 + Leitungswasser (0,005 €/l)
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
+                    ${uiIcon('droplet', 'w-3 h-3')}<span>+ Leitungswasser (0,005 €/l)</span>
                   </button>
                   <button type="button" onclick="applyRecipeActivityPreset('stove')"
-                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 transition">
-                    🍳 Herd/Ofen
+                    class="px-2 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
+                    ${uiIcon('pot', 'w-3 h-3')}<span>Herd/Ofen</span>
                   </button>
                 </div>
               </div>
@@ -11718,7 +11719,7 @@ function renderRecipesTab() {
                           <input type="checkbox" ${act.countsAsHydration ? 'checked' : ''}
                             onchange="updateRecipeActivityField(${idx}, 'countsAsHydration', this.checked, true)"
                             class="accent-sky-500" />
-                          <span>💧 Als Flüssigkeitsaufnahme zählen</span>
+                          <span class="inline-flex items-center gap-1">${uiIcon('droplet', 'w-3 h-3 text-sky-400')}<span>Als Flüssigkeitsaufnahme zählen</span></span>
                         </label>` : ''}
                       </div>`;
                   }).join('')}
@@ -11741,11 +11742,11 @@ function renderRecipesTab() {
                   <div class="text-xs font-semibold text-zinc-300">Direkter Abfall (z. B. Kaffeesatz)</div>
                   <div class="text-[10px] text-zinc-500">Optional · wird beim Loggen direkt zugeordnet &amp; vom Müllbeutel abgezogen</div>
                 </div>
-                ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0">🗑️ ${rw.totalGrams.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g</span>` : ''}
+                ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0 inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5')}<span>${rw.totalGrams.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g</span></span>` : ''}
               </div>
               <button type="button" onclick="wlAiSuggestRecipeWaste()"
-                class="w-full py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-xs font-semibold text-violet-300 transition">
-                ✨ KI-Vorschlag für Zubereitungsabfall
+                class="w-full py-2 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-xs font-semibold text-violet-300 inline-flex items-center justify-center gap-1.5 transition">
+                ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI-Vorschlag für Zubereitungsabfall</span>
               </button>
               <div class="grid grid-cols-2 gap-1.5">
                 <label class="text-[10px] text-zinc-500">Zubereitungsabfall (g / Portion)
@@ -12254,14 +12255,14 @@ function openSnackSearchActionModal(idx) {
           <input id="ssa-date" type="date" value="${otherDefaultDate}"
             class="flex-1 min-w-0 px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
           <button type="button" onclick="confirmSnackActionLog('date')"
-            class="shrink-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 font-semibold text-xs transition">
-            📅 Für Tag loggen
+            class="shrink-0 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-100 font-semibold text-xs inline-flex items-center gap-1.5 transition">
+            ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Für Tag loggen</span>
           </button>
         </div>
 
         ${invOn ? `
           <div class="rounded-2xl bg-amber-950/25 border border-amber-500/30 p-3 space-y-2">
-            <div class="text-xs font-semibold text-amber-300">📦 ${isStock ? 'Bestand aufstocken' : 'In den Bestand aufnehmen'}</div>
+            <div class="text-xs font-semibold text-amber-300 inline-flex items-center gap-1.5">${uiIcon('box', 'w-3.5 h-3.5')}<span>${isStock ? 'Bestand aufstocken' : 'In den Bestand aufnehmen'}</span></div>
             <div class="grid grid-cols-2 gap-2">
               <div>
                 <label for="ssa-stock-grams" class="block text-[10px] text-zinc-400 mb-1">Menge (${unit})</label>
@@ -12275,8 +12276,8 @@ function openSnackSearchActionModal(idx) {
               </div>
             </div>
             <button type="button" onclick="confirmSnackActionStock()"
-              class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-xs transition">
-              📦 In den Bestand buchen
+              class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+              ${uiIcon('box', 'w-3.5 h-3.5')}<span>In den Bestand buchen</span>
             </button>
           </div>
         ` : ''}
@@ -13495,17 +13496,17 @@ function openMealPlanModal(dateOverride = null) {
           class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500">${escapeHtmlAttr(mpPrefDraft)}</textarea>
         <div class="grid grid-cols-2 gap-2">
           <button id="mealPlanAiWeekBtn" type="button" onclick="generateAiWeekPlan('${activeDate}')"
-            class="py-2.5 px-2.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-400 hover:to-indigo-400 text-white font-semibold text-xs transition">
-            🗓️ KI-Woche (7T)
+            class="py-2.5 px-2.5 rounded-xl bg-gradient-to-r from-violet-500 to-indigo-500 hover:from-violet-400 hover:to-indigo-400 text-white font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>KI-Woche (7T)</span>
           </button>
           <button id="mealPlanAiBtn" type="button" onclick="generateAiDayPlan('${activeDate}')"
-            class="py-2.5 px-2.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-300 font-semibold text-xs transition">
-            ✨ KI-Vorschlag
+            class="py-2.5 px-2.5 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/40 text-violet-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+            ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI-Vorschlag</span>
           </button>
         </div>
         <button type="button" onclick="generateSmartDayPlan('${activeDate}')"
-          class="w-full py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">
-          ⚡ Tag aus meinen bestehenden Rezepten füllen
+          class="w-full py-2 px-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('zap', 'w-3.5 h-3.5')}<span>Tag aus meinen bestehenden Rezepten füllen</span>
         </button>
         <div class="flex items-center justify-between gap-2 pt-0.5">
           ${renderGeminiKeyGuideTrigger(hasSavedGeminiKey() ? 'Gemini Key eingerichtet · Info' : 'Gemini Key benötigt · So geht’s')}
@@ -13517,8 +13518,8 @@ function openMealPlanModal(dateOverride = null) {
         <div class="rounded-2xl bg-amber-500/15 border border-amber-500/40 px-3 py-2.5 flex items-center justify-between gap-2">
           <span class="text-xs text-amber-200 truncate">✓ <strong>${escapeHtmlAttr(mpLastSavedRecipe.name)}</strong> gespeichert</span>
           <button type="button" onclick="jumpToRecipeFromMealPlan('${mpLastSavedRecipe.id}')"
-            class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0 transition">
-            📖 Zum Rezept →
+            class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px] shrink-0 inline-flex items-center gap-1 transition">
+            ${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>Zum Rezept →</span>
           </button>
         </div>
       ` : ''}
@@ -13536,12 +13537,12 @@ function openMealPlanModal(dateOverride = null) {
               <div class="flex items-center gap-1 shrink-0">
                 ${m.kind === 'ai' ? `
                   <button type="button" onclick="savePlannedMealAsRecipe('${activeDate}', '${m.id}')" title="${m.savedRecipeId ? 'Direkt zum gespeicherten Rezept springen' : 'Als eigenes Rezept speichern'}"
-                    class="px-2 py-1.5 rounded-xl text-[11px] font-semibold border transition ${
+                    class="px-2 py-1.5 rounded-xl text-[11px] font-semibold border inline-flex items-center gap-1 transition ${
                       m.savedAsRecipe
                         ? 'bg-sky-500/20 hover:bg-sky-500/30 border-sky-500/50 text-sky-300'
                         : 'bg-zinc-950 hover:bg-sky-500/15 border-zinc-800 hover:border-sky-500/35 text-zinc-300 hover:text-sky-300'
                     }">
-                    ${m.savedAsRecipe ? '📖 Öffnen →' : '📖'}
+                    ${uiIcon('bookOpen', 'w-3.5 h-3.5')}${m.savedAsRecipe ? '<span>Öffnen →</span>' : ''}
                   </button>
                 ` : ''}
                 <button type="button" onclick="logMealPlanItemToDay('${activeDate}', '${m.id}')" title="In Tagesbilanz loggen"
@@ -13558,7 +13559,7 @@ function openMealPlanModal(dateOverride = null) {
             </div>
             ${m.summary || m.prepMinutes ? `
               <div class="text-[11px] text-zinc-300 leading-snug">
-                ${m.prepMinutes ? `<span class="inline-block px-1.5 py-0.5 mr-1 rounded-md bg-zinc-800 text-zinc-200 text-[10px] font-semibold">⏱️ ${m.prepMinutes} Min.</span>` : ''}${escapeHtmlAttr(m.summary || '')}
+                ${m.prepMinutes ? `<span class="inline-flex items-center gap-1 px-1.5 py-0.5 mr-1 rounded-md bg-zinc-800 text-zinc-200 text-[10px] font-semibold">${uiIcon('timer', 'w-3 h-3')}<span>${m.prepMinutes} Min.</span></span>` : ''}${escapeHtmlAttr(m.summary || '')}
               </div>
             ` : ''}
             ${Array.isArray(m.items) && m.items.length ? `
@@ -13568,7 +13569,7 @@ function openMealPlanModal(dateOverride = null) {
             ` : ''}
             ${Array.isArray(m.steps) && m.steps.length ? `
               <details class="pt-0.5">
-                <summary class="cursor-pointer text-[11px] text-zinc-400 hover:text-zinc-200 select-none">📝 Zubereitung (${m.steps.length} Schritte)</summary>
+                <summary class="cursor-pointer text-[11px] text-zinc-400 hover:text-zinc-200 select-none inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Zubereitung (${m.steps.length} Schritte)</span></summary>
                 <ol class="list-decimal list-inside space-y-0.5 mt-1 text-[11px] text-zinc-300 pl-1">
                   ${m.steps.map(st => `<li>${escapeHtmlAttr(st)}</li>`).join('')}
                 </ol>
@@ -13601,8 +13602,8 @@ function openMealPlanModal(dateOverride = null) {
       ` : ''}
 
       <button type="button" onclick="buildShoppingListFromPlan(7)"
-        class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
-        🛒 Einkaufsliste aus Wochenplan (7T) erstellen
+        class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('cart', 'w-4 h-4')}<span>Einkaufsliste aus Wochenplan (7T) erstellen</span>
       </button>
     </div>
   `);
@@ -14644,7 +14645,7 @@ function openFoodTabSettingsModal() {
             : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
         }">
         <div class="text-left min-w-0">
-          <div class="text-xs font-semibold">📅 Ernährungsplan-Button</div>
+          <div class="text-xs font-semibold inline-flex items-center gap-1.5">${uiIcon('calendar', 'w-3.5 h-3.5 text-amber-400')}<span>Ernährungsplan-Button</span></div>
           <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben Einkauf</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${
@@ -14659,13 +14660,13 @@ function openFoodTabSettingsModal() {
       ${typeof matMirrorRenderCard === 'function' ? matMirrorRenderCard() : ''}
 
       <button type="button" onclick="closeModal(); openMealPlanModal();"
-        class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs transition">
-        📅 Ernährungsplan jetzt direkt öffnen
+        class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Ernährungsplan jetzt direkt öffnen</span>
       </button>
 
       <button type="button" onclick="closeModal(); openNavSettingsModal('modules');"
-        class="w-full py-2 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-medium transition">
-        ⚙️ Alle Module &amp; Ansicht verwalten →
+        class="w-full py-2 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('gear', 'w-3.5 h-3.5')}<span>Alle Module &amp; Ansicht verwalten →</span>
       </button>
 
       <button type="button" onclick="closeModal()"
@@ -15392,7 +15393,7 @@ function renderHabitsTab() {
   if (habitCfg.categories.alcohol !== false) {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
-        <div class="text-[11px] text-zinc-400">🍷 Alkohol</div>
+        <div class="text-[11px] text-zinc-400 inline-flex items-center gap-1.5">${uiIcon('wine', 'w-3.5 h-3.5 text-amber-400')}<span>Alkohol</span></div>
         <div class="text-base font-bold text-amber-400 mt-0.5">${calcCleanStreak('alcohol')}d clean</div>
       </div>
     `);
@@ -15400,7 +15401,7 @@ function renderHabitsTab() {
   if (habitCfg.categories.nicotine !== false && !isNicotineHidden()) {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
-        <div class="text-[11px] text-zinc-400">💨 Nikotin (Gesamt)</div>
+        <div class="text-[11px] text-zinc-400 inline-flex items-center gap-1.5">${uiIcon('wind', 'w-3.5 h-3.5 text-amber-400')}<span>Nikotin (Gesamt)</span></div>
         <div class="text-base font-bold text-amber-400 mt-0.5">${calcCleanStreak('nicotine')}d clean</div>
         <div class="text-[10px] text-zinc-500 mt-0.5">Zigaretten: ${calcCleanStreak('cigarettes')}d · Vape: ${calcCleanStreak('vape')}d</div>
       </div>
@@ -15409,7 +15410,7 @@ function renderHabitsTab() {
   enabledAvoidCustom.forEach(h => {
     avoidSummaryCards.push(`
       <div class="bg-zinc-900 border border-border rounded-2xl p-3">
-        <div class="text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(h.icon)} ${escapeHtmlAttr(h.name)}</div>
+        <div class="text-[11px] text-zinc-400 truncate inline-flex items-center gap-1.5">${uiIconToken(h.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></div>
         <div class="text-base font-bold text-amber-400 mt-0.5">${getCustomHabitStreak(h.id)}d clean</div>
       </div>
     `);
@@ -15580,7 +15581,7 @@ function renderHabitsTab() {
 
             <div class="space-y-1.5">
               <div class="flex items-center justify-between text-xs">
-                <span class="font-medium text-zinc-200">🚬 Zigaretten</span>
+                <span class="font-medium text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('wind', 'w-3.5 h-3.5 text-amber-400')}<span>Zigaretten</span></span>
                 <span class="text-[11px] text-zinc-400">
                   <span class="text-amber-400 font-semibold">${cigCounts.clean}</span> clean ·
                   <span class="text-rose-400 font-semibold">${cigCounts.consumed}</span> kons. ·
@@ -15592,7 +15593,7 @@ function renderHabitsTab() {
 
             <div class="space-y-1.5 pt-2 border-t border-zinc-900">
               <div class="flex items-center justify-between text-xs">
-                <span class="font-medium text-zinc-200">💨 Vape</span>
+                <span class="font-medium text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('wind', 'w-3.5 h-3.5 text-amber-400')}<span>Vape</span></span>
                 <span class="text-[11px] text-zinc-400">
                   <span class="text-amber-400 font-semibold">${vapeCounts.clean}</span> clean ·
                   <span class="text-rose-400 font-semibold">${vapeCounts.consumed}</span> kons. ·
@@ -15607,7 +15608,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'sport' ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-2.5">
             <div class="flex items-center justify-between text-xs">
-              <span class="font-semibold text-zinc-200">⚡ Sport</span>
+              <span class="font-semibold text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-amber-400')}<span>Sport</span></span>
               <span class="text-[11px] text-zinc-400">
                 <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount} aktiv
               </span>
@@ -15619,7 +15620,7 @@ function renderHabitsTab() {
         ${selectedHeatmapMetric === 'routine' && enabledRoutines.length > 0 ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-3.5">
             <div class="flex items-center justify-between">
-              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300">✨ Routine & Supplements (Woche)</span>
+              <span class="text-[11px] font-semibold uppercase tracking-wider text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('sparkles', 'w-3.5 h-3.5 text-amber-400')}<span>Routine &amp; Supplements (Woche)</span></span>
               <span class="text-[11px] text-zinc-400">
                 Komplett: <span class="text-amber-400 font-semibold">${mainCounts.clean}</span>/${activeDayCount}
               </span>
@@ -18452,7 +18453,7 @@ function openBackupModal() {
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white">☁️ Sync-Key</span>
+          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('cloud', 'w-3.5 h-3.5 text-amber-400')}<span>Sync-Key</span></span>
           <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-amber-400' : 'text-zinc-400')}">
             ${lastSyncStatusMsg || (cfg.syncKey ? 'Aktiv' : 'Nicht eingerichtet')}
           </span>
@@ -18461,9 +18462,9 @@ function openBackupModal() {
           <input id="sync-secret" type="password" value="${cfg.syncKey}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
             onkeydown="if(event.key==='Enter') saveSyncSettings()"
             class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 focus:outline-none text-xs text-white" />
-          <button type="button" title="Key anzeigen / verbergen"
+          <button type="button" title="Key anzeigen / verbergen" aria-label="Key anzeigen oder verbergen"
             onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
-            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
+            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
         </div>
         <button onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-amber-500 text-zinc-950 font-semibold text-xs">
           Sync starten
@@ -18491,7 +18492,7 @@ function openBackupModal() {
         return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white">🔑 Zentrale Zugangsdaten &amp; KI</span>
+          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Zentrale Zugangsdaten &amp; KI</span></span>
           <span id="centralGeminiStatus" class="text-[11px] ${gKey ? 'text-amber-400' : 'text-amber-300'}">
             ${gKey ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt'}
           </span>
@@ -18500,9 +18501,9 @@ function openBackupModal() {
           <input id="centralGeminiKeyInput" type="password" value="${escapeHtmlAttr(gKey)}" placeholder="Gemini API-Key (AIza...)"
             onkeydown="if(event.key==='Enter') saveCentralGeminiKey()"
             class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 focus:outline-none text-xs text-white" />
-          <button type="button" title="Key anzeigen / verbergen"
+          <button type="button" title="Key anzeigen / verbergen" aria-label="Key anzeigen oder verbergen"
             onclick="const i=document.getElementById('centralGeminiKeyInput'); i.type = i.type==='password' ? 'text' : 'password'"
-            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs">👁</button>
+            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
           <button type="button" title="Anleitung öffnen" onclick="openGeminiKeyHelpModal()"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">?</button>
         </div>
@@ -18524,7 +18525,7 @@ function openBackupModal() {
       ${status.isDue ? badgeHtml : ''}
 
       <details class="rounded-2xl bg-zinc-900/60 border border-zinc-800">
-        <summary class="cursor-pointer select-none px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200">⚙ Erweitert & Datei-Backup</summary>
+        <summary class="cursor-pointer select-none px-3 py-2.5 text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1.5">${uiIcon('gear', 'w-3.5 h-3.5')}<span>Erweitert &amp; Datei-Backup</span></summary>
         <div class="px-3 pb-3 space-y-2">
           <div class="text-[10px] text-zinc-400 bg-zinc-950/80 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 space-y-0.5">
             <div>
@@ -18567,18 +18568,18 @@ function openBackupModal() {
           </label>
           <div class="rounded-2xl bg-zinc-950/70 border border-zinc-800/80 p-3 space-y-2">
             <div>
-              <div class="text-xs font-semibold text-white">📍 Google-Zeitachse importieren (Timeline.json)</div>
+              <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-3.5 h-3.5 text-amber-400')}<span>Google-Zeitachse importieren (Timeline.json)</span></div>
               <p class="text-[10px] text-zinc-400 mt-0.5 leading-relaxed">
                 Importiert Tages-km (<code class="text-zinc-300">WALKING</code>, <code class="text-zinc-300">CYCLING</code>) in Mobilität &amp; <code class="text-zinc-300">daily_health_metrics</code> sowie optional besuchte Orte in den Cloud-Sync.
               </p>
             </div>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
               <input id="tlIncludeVisits" type="checkbox" checked class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
-              <span>📍 Besuchte Orte &amp; Standorte mit importieren</span>
+              <span class="inline-flex items-center gap-1">${uiIcon('pin', 'w-3 h-3 text-zinc-400')}<span>Besuchte Orte &amp; Standorte mit importieren</span></span>
             </label>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
               <input id="tlIncludeRunning" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
-              <span>🏃 Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span>
+              <span class="inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-zinc-400')}<span>Laufen (<code class="text-zinc-300">RUNNING</code>) mit importieren</span></span>
             </label>
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
               <input id="tlOverwriteExisting" type="checkbox" class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
@@ -18591,7 +18592,7 @@ function openBackupModal() {
             <div id="tlImportStatus" class="hidden text-[11px] rounded-xl px-2.5 py-2"></div>
           </div>
           <details>
-            <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none">⚙ Server-Verbindung (fest hinterlegt)</summary>
+            <summary class="cursor-pointer text-[10px] text-zinc-500 hover:text-zinc-300 select-none inline-flex items-center gap-1">${uiIcon('gear', 'w-3 h-3')}<span>Server-Verbindung (fest hinterlegt)</span></summary>
             <div class="space-y-1.5 mt-1.5">
               <input id="sync-url" type="url" value="${cfg.url}" placeholder="Project URL (https://....supabase.co)"
                 class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />

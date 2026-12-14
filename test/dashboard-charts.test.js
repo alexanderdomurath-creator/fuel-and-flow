@@ -76,11 +76,11 @@ function createDashboardSandbox(customState = {}) {
 
   const hero = sb.dashRenderHeroKpis(emptyCtx);
   assert(hero.includes('sec-dash-hero-kpis'), 'Hero KPIs rendered');
-  assert(hero.includes('0 <span class="text-xs font-medium text-zinc-400">kcal</span>'), 'Zero kcal shown cleanly');
+  assert(hero.includes('0 kcal'), 'Zero activity kcal shown cleanly');
 
   const ring = sb.dashRenderCalorieMacroVisualCard(emptyCtx);
   assert(ring.includes('sec-dash-cal-ring'), 'Calorie ring rendered');
-  assert(ring.includes('Noch keine Mahlzeiten am Heute'), 'Empty meal state shown');
+  assert(ring.includes('+ Meal'), 'Quick meal button shown when 0 kcal');
 
   for (const metric of ['calories', 'weight', 'activity', 'co2']) {
     sb.dashSetTrendMetric(metric);
@@ -90,9 +90,10 @@ function createDashboardSandbox(customState = {}) {
     assert(trend.includes('Keine ') || trend.includes('Noch keine'), `Empty state shown for ${metric}`);
   }
 
-  const habits = sb.dashRenderHabitMatrixCard('2026-12-14');
-  assert(habits.includes('sec-dash-habit-matrix'), 'Habit matrix rendered for empty state');
-  assert(habits.includes('0/6 heute'), 'Habit count 0/6 rendered');
+  sb.dashSetTrendMetric('habits');
+  const habitsTrend = sb.dashRenderSevenDayTrendCard('2026-12-14');
+  assert(habitsTrend.includes('sec-dash-habit-matrix'), 'Habit matrix rendered inside trend card for empty state');
+  assert(habitsTrend.includes('0/5 heute'), 'Compact habit count 0/5 rendered');
 }
 
 // 2. Gefüllte Daten (Kalorien, Makros, Gewicht, Aktivität, CO₂e, Habits)
@@ -145,10 +146,10 @@ function createDashboardSandbox(customState = {}) {
   };
 
   const hero = sb.dashRenderHeroKpis(ctx);
-  assert(hero.includes('Oberkörper'), 'Today workout shown in activity KPI');
-  assert(hero.includes('2.150'), 'Formatted calories in hero KPI');
+  assert(hero.includes('Aktivität') && hero.includes('CO₂e') && hero.includes('Habits'), 'Compact hero KPIs rendered');
 
   const ring = sb.dashRenderCalorieMacroVisualCard(ctx);
+  assert(ring.includes('2.150'), 'Formatted calories in hero energy ring');
   assert(ring.includes('<svg') && ring.includes('emberCalRingGrad'), 'Calorie SVG ring rendered');
   assert(ring.includes('Protein') && ring.includes('Carbs') && ring.includes('Fette'), 'Macro bars rendered');
 
