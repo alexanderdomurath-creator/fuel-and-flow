@@ -576,7 +576,7 @@ function invNbRows(date) {
 function invNbOpen(date) {
   if (!invEnabled()) return;
   const prevDate = invNb && invNb.date;
-  invNb = { date: date || prevDate || state.selectedDate || getTodayStr(), mode: (invNb && invNb.mode) || 'free', sel: {}, price: {}, store: (invNb && invNb.store) || '' };
+  invNb = { date: date || prevDate || state.selectedDate || getTodayStr(), mode: (invNb && invNb.mode) || 'unvalued', sel: {}, price: {}, store: (invNb && invNb.store) || '' };
   invNbRender();
 }
 
@@ -840,24 +840,18 @@ function invRemoveStock(key, grams, value) {
 
 // ---------- Abgänge beim Loggen ----------
 // items: [{ name, grams }] – bucht Verbrauch auf entry.inv (nur wenn Modul aktiv und Bestand vorhanden)
-// Auswärts-Modus: solange aktiv, wird nichts vom Lager abgezogen. Läuft automatisch nach 6 h ab (Schutz vor Vergessen).
-const INV_OUTSIDE_KEY = 'fuel_and_flow_inv_outside_until';
+// Verzehrtyp beim Loggen: OUTSIDE (Auswärts essen, Default), COMPANY (Firma zahlt, 0 €), HOME (Zuhause, Lagerabgang bewertet).
+// Firma zahlt und Zuhause sind zeitlich begrenzte Modi (6 h) und fallen danach automatisch auf Auswärts essen zurück.
 const INV_OUTSIDE_HOURS = 6;
+const INV_HOME_KEY = 'fuel_and_flow_inv_home_until';
+const INV_COMPANY_KEY = 'fuel_and_flow_inv_company_until';
 
-function invOutsideUntil() {
+function invHomeUntil() {
   try {
-    const t = Number(localStorage.getItem(INV_OUTSIDE_KEY)) || 0;
+    const t = Number(localStorage.getItem(INV_HOME_KEY)) || 0;
     return t > Date.now() ? t : 0;
   } catch (e) { return 0; }
 }
-
-function invOutsideMode() {
-  return invOutsideUntil() > 0;
-}
-
-// Verzehrtyp beim Loggen: HOME (Lagerabgang, bewertet), OUTSIDE (außer Haus, unbewertet), COMPANY (Firma zahlt, 0 €)
-// Auswärts und Firma zahlt sind zeitlich begrenzte Modi (6 h) und schließen sich gegenseitig aus.
-const INV_COMPANY_KEY = 'fuel_and_flow_inv_company_until';
 
 function invCompanyUntil() {
   try {
@@ -868,36 +862,62 @@ function invCompanyUntil() {
 
 function invConsumptionMode() {
   if (invCompanyUntil() > 0) return 'COMPANY';
-  if (invOutsideMode()) return 'OUTSIDE';
-  return 'HOME';
+  if (invHomeUntil() > 0) return 'HOME';
+  return 'OUTSIDE';
+}
+
+function invOutsideMode() {
+  return invConsumptionMode() === 'OUTSIDE';
+}
+
+function invSetConsumptionMode(mode, afterFn) {
+  const m = ['OUTSIDE', 'COMPANY', 'HOME'].includes(mode) ? mode : 'OUTSIDE';
+  try {
+    const until = String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000);
+    if (m === 'COMPANY') {
+      localStorage.setItem(INV_COMPANY_KEY, until);
+      localStorage.removeItem(INV_HOME_KEY);
+    } else if (m === 'HOME') {
+      localStorage.setItem(INV_HOME_KEY, until);
+      localStorage.removeItem(INV_COMPANY_KEY);
+    } else {
+      localStorage.removeItem(INV_COMPANY_KEY);
+      localStorage.removeItem(INV_HOME_KEY);
+    }
+  } catch (e) {}
+  const msg = m === 'COMPANY'
+    ? `🏢 Firma-zahlt-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
+    : (m === 'HOME'
+      ? `🏠 Zuhause-Modus (${INV_OUTSIDE_HOURS} h) – Verbrauch wird vom Lager gebucht`
+      : '🍽️ Auswärts essen (Standard) – kein Lagerabgang, Belege ohne Wert');
+  if (typeof showToast === 'function') showToast(msg);
+  if (typeof render === 'function') render();
+  if (typeof afterFn === 'function') afterFn();
+}
+
+function invRenderModePills(afterExpr = '') {
+  if (!invEnabled()) return '';
+  const cur = invConsumptionMode();
+  const cb = afterExpr ? `, () => { ${afterExpr} }` : '';
+  const btn = (m, label, activeCls) => {
+    const on = cur === m;
+    return `<button type="button" onclick="invSetConsumptionMode('${m}'${cb})" aria-pressed="${on}"
+      class="flex-1 px-2 py-1.5 rounded-lg text-[11px] font-semibold transition ${on ? activeCls : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+  };
+  return `
+    <div class="flex gap-1 p-1 rounded-xl bg-zinc-950 border border-border" role="group" aria-label="Verzehr-Modus">
+      ${btn('OUTSIDE', '🍽️ Auswärts essen', 'bg-amber-500 text-zinc-950')}
+      ${btn('COMPANY', '🏢 Firma zahlt', 'bg-sky-500 text-zinc-950')}
+      ${btn('HOME', '🏠 Zuhause', 'bg-emerald-500 text-zinc-950')}
+    </div>`;
 }
 
 function invToggleOutside() {
-  try {
-    if (invOutsideMode()) localStorage.removeItem(INV_OUTSIDE_KEY);
-    else {
-      localStorage.setItem(INV_OUTSIDE_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
-      localStorage.removeItem(INV_COMPANY_KEY);
-    }
-  } catch (e) {}
-  showToast(invOutsideMode()
-    ? `🍽️ Auswärts-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege ohne Wert`
-    : 'Auswärts-Modus aus – Verbrauch wird wieder vom Lager gebucht');
-  render();
+  invSetConsumptionMode(invConsumptionMode() === 'OUTSIDE' ? 'HOME' : 'OUTSIDE');
 }
 
 function invToggleCompany() {
-  try {
-    if (invCompanyUntil() > 0) localStorage.removeItem(INV_COMPANY_KEY);
-    else {
-      localStorage.setItem(INV_COMPANY_KEY, String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000));
-      localStorage.removeItem(INV_OUTSIDE_KEY);
-    }
-  } catch (e) {}
-  showToast(invCompanyUntil() > 0
-    ? `🏢 Firma-zahlt-Modus an (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
-    : 'Firma-zahlt-Modus aus');
-  render();
+  invSetConsumptionMode(invConsumptionMode() === 'COMPANY' ? 'OUTSIDE' : 'COMPANY');
 }
 
 // Positionen (ohne Bestandswirkung, 0 €) für Zutaten ohne Lagerbestand; Rückgabe { keys, lines } oder null
@@ -1142,24 +1162,28 @@ function invDayCost(dateStr) {
 function invRenderDayCostChip(dateStr) {
   if (!invEnabled()) return '';
   const d = invDayCost(dateStr);
-  const until = invOutsideUntil();
-  const on = until > 0;
-  const hhmm = on ? new Date(until).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const mode = invConsumptionMode();
+  const hUntil = invHomeUntil();
   const cUntil = invCompanyUntil();
-  const cOn = cUntil > 0;
-  const cHhmm = cOn ? new Date(cUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const hHhmm = hUntil > 0 ? new Date(hUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const cHhmm = cUntil > 0 ? new Date(cUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
   return `
-    <div class="mt-1 flex items-center gap-2 flex-wrap text-[11px]">
+    <div class="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
       ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
-      <button type="button" onclick="invToggleOutside()"
-        title="${on ? 'Auswärts-Modus beenden' : 'Auswärts essen/trinken: neue Einträge buchen nichts vom Lager ab'}"
-        class="px-2 py-0.5 rounded-lg border transition ${on ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        🍽️ Auswärts${on ? ` · an bis ${hhmm}` : ''}
+      <button type="button" onclick="invSetConsumptionMode('OUTSIDE')"
+        title="Auswärts essen (Standard): neue Einträge buchen nichts vom Lager ab"
+        class="px-2 py-0.5 rounded-lg border transition ${mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        🍽️ Auswärts
       </button>
-      <button type="button" onclick="invToggleCompany()"
-        title="${cOn ? 'Firma-zahlt-Modus beenden' : 'Firma zahlt: neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €'}"
-        class="px-2 py-0.5 rounded-lg border transition ${cOn ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        🏢 Firma zahlt${cOn ? ` · an bis ${cHhmm}` : ''}
+      <button type="button" onclick="invSetConsumptionMode('COMPANY')"
+        title="Firma zahlt: neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €"
+        class="px-2 py-0.5 rounded-lg border transition ${mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        🏢 Firma zahlt${cHhmm ? ` · bis ${cHhmm}` : ''}
+      </button>
+      <button type="button" onclick="invSetConsumptionMode('HOME')"
+        title="Zuhause: neue Einträge buchen Verbrauch direkt vom Lager ab"
+        class="px-2 py-0.5 rounded-lg border transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        🏠 Zuhause${hHhmm ? ` · bis ${hHhmm}` : ''}
       </button>
     </div>`;
 }
@@ -1740,7 +1764,7 @@ No inventes líneas. Omite las líneas de totales, pago e IVA.`;
 
 async function invCallGeminiReceipt(apiKey, base64, mimeType, signal, hint = '') {
   const es = invIsEs();
-  const awayAddendum = invOutsideMode()
+  const awayAddendum = invReceiptScanContext !== 'stock' && invConsumptionMode() !== 'HOME'
     ? (es
       ? '\n\nMODO FUERA DE CASA ACTIVO (awayMode=true): Clasifica todas las comidas y bebidas obligatoriamente como "DIRECT_FOOD" (no "STOCK").'
       : '\n\nAUSWÄRTSMODUS AKTIV (awayMode=true): Klassifiziere alle Speisen und Getränke zwingend als "DIRECT_FOOD" (nicht "STOCK").')
@@ -1827,21 +1851,33 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
 
 // ---------- Scan-Modal ----------
 let invScanAbort = null;
+let invReceiptScanContext = 'stock'; // 'stock' | 'direct' | 'link'
 
-function openReceiptScanModal() {
+function openReceiptScanModal(mode = 'stock') {
   if (!invEnabled()) return;
+  invReceiptScanContext = ['direct', 'link', 'stock'].includes(mode) ? mode : 'stock';
   invDraft = null;
   invClearLastReceipt();
   const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  const openCount = invReceiptScanContext === 'link' ? invOpenReceiptEntries().length : 0;
+  const title = invReceiptScanContext === 'direct'
+    ? 'Bonerfassung (Direktverzehr)'
+    : (invReceiptScanContext === 'link' ? 'Bon nacherfassen' : 'Bon für Wareneingang');
+  const subtitle = invReceiptScanContext === 'direct'
+    ? 'Foto oder PDF-Beleg (z. B. eBon, Rechnung) für den Direktverzehr. Die Datei wird nicht gespeichert.'
+    : (invReceiptScanContext === 'link'
+      ? 'Bild oder PDF-Beleg für bereits geloggte Einträge nacherfassen. Die Datei wird nicht gespeichert.'
+      : 'Foto oder PDF-Beleg (z. B. eBon, Rechnung) – Positionen gehen ins Lager. Die Datei wird nicht gespeichert.');
   openModal(`
     <div class="space-y-3" ondragover="event.preventDefault()" ondrop="invHandleReceiptDrop(event)">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Beleg scannen</h3>
-          <p class="text-[11px] text-zinc-400">Foto oder PDF-Beleg (z. B. eBon, Rechnung) wird per Gemini in Positionen umgewandelt. Die Datei wird nicht gespeichert.</p>
+          <h3 class="text-base font-semibold text-white">${title}</h3>
+          <p class="text-[11px] text-zinc-400">${subtitle}</p>
         </div>
         <button type="button" onclick="invCancelScan(); invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      ${invReceiptScanContext !== 'stock' ? invRenderModePills(`openReceiptScanModal('${invReceiptScanContext}')`) : ''}
       ${savedKey ? '' : `
         <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 space-y-2">
           <div class="text-[11px] text-amber-300">Gemini API-Key fehlt (derselbe Key wie bei „KI-Mahlzeit scannen“).</div>
@@ -1862,6 +1898,7 @@ function openReceiptScanModal() {
         </label>
       </div>
       <div class="text-[10px] text-zinc-500 text-center">Unterstützt Fotos (JPG, PNG, WebP, HEIC) und PDF-Belege (max. 12 MB) · Drag &amp; Drop möglich</div>
+      ${openCount > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-orange-300 font-medium transition">Offene Einträge ohne Beleg anzeigen (${openCount})</button>` : ''}
       <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
       <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">⛽ Tankquittung manuell erfassen</button>
     </div>
@@ -1901,7 +1938,7 @@ function invSaveApiKey() {
   if (!v) return;
   try { localStorage.setItem(GEMINI_KEY_STORAGE, v); } catch (e) {}
   showToast('🔑 API-Key gespeichert');
-  openReceiptScanModal();
+  openReceiptScanModal(invReceiptScanContext);
 }
 
 // ---------- Einspruch gegen KI-Ergebnisse ----------
@@ -2108,7 +2145,7 @@ async function invProcessReceiptFile(file) {
   const started = Date.now();
   const timer = setInterval(() => {
     if (runId !== invScanRunId) return clearInterval(timer);
-    setStatus(`Beleg wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal()" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
+    setStatus(`Beleg wird ausgelesen … ${Math.round((Date.now() - started) / 1000)} s <button type="button" onclick="invCancelScan(); openReceiptScanModal(invReceiptScanContext)" class="ml-2 underline text-zinc-300">Abbrechen</button>`);
   }, 500);
   setStatus(invIsPdfFile(file) ? 'PDF wird vorbereitet …' : 'Foto wird vorbereitet …');
   try {
@@ -2140,7 +2177,7 @@ function invBuildDraft(data) {
   invEnsureState();
   const today = getTodayStr();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : today;
-  const forceDirectFood = invOutsideMode() || invIsGastroStore(data.store);
+  const forceDirectFood = (invReceiptScanContext !== 'stock' && invConsumptionMode() !== 'HOME') || invIsGastroStore(data.store);
   const items = (Array.isArray(data.items) ? data.items : []).map(raw => {
     const rawName = String(raw.rawName || '').trim();
     const name = String(raw.normalizedName || rawName).trim();
@@ -4322,7 +4359,7 @@ let aiDirect = null; // { price, store, date, total, items:[{name, totalPrice, c
 function invAiDirectReset() { aiDirect = null; }
 
 function invAiDirectEnsure() {
-  if (!aiDirect) aiDirect = { price: 0, free: false, store: '', date: '', total: 0, items: [], sel: 0, busy: false, error: '' };
+  if (!aiDirect) aiDirect = { price: 0, free: invConsumptionMode() === 'COMPANY', store: '', date: '', total: 0, items: [], sel: 0, busy: false, error: '' };
   return aiDirect;
 }
 

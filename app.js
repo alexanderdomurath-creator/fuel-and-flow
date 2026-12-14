@@ -464,7 +464,7 @@ const APP_MODULES = [
   { id: 'bioQm', group: 'sport_ext', label: 'Bio-QM & Laborwerte', desc: 'Blutwerte, Biomarker & Verlaufs-Bewertung', defaultOn: false, requires: ['body'] },
   { id: 'finance', group: 'power', label: 'Finanz-Export & Stash-Sync', desc: 'CSV-/JSON-/SQL-Export & direkte Buchung nach Stash', defaultOn: false, requires: [] },
   { id: 'co2', group: 'power', label: 'CO₂-Bilanz (Carbon Ledger)', desc: 'Emissions-Schätzung je Bon/Rezept & Stash-Sync', defaultOn: false, requires: [] },
-  { id: 'ai', group: 'power', label: 'KI-Assistent & Smart-Eingabe', desc: 'Amber Coach, Foto-/Sprach-Analyse & KI-Preisschätzung', defaultOn: true, requires: [] }
+  { id: 'ai', group: 'power', label: 'KI-Assistent & Smart-Eingabe', desc: 'Ember Coach, Foto-/Sprach-Analyse & KI-Preisschätzung', defaultOn: true, requires: [] }
 ];
 
 const APP_MODULE_MAP = Object.fromEntries(APP_MODULES.map(m => [m.id, m]));
@@ -951,7 +951,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261213-411';
+const APP_VERSION = 'v20261214-412';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -22201,11 +22201,9 @@ function saveVqlGeminiKey() {
 }
 
 // ---------- ZENTRALER ERFASSEN-EINSTIEG ----------
-// Ein Einstieg, getrennt nach Situation. Die Einträge leiten nur in die bestehenden Abläufe weiter.
-function openCaptureHub() {
-  const inv = typeof invEnabled === 'function' && invEnabled();
-  const open = inv && typeof invOpenReceiptEntries === 'function' ? invOpenReceiptEntries().length : 0;
-  const opt = (icon, title, sub, fn, badge = 0) => `
+// Entschlacktes +-Menü mit 4 Hauptoptionen: Direktverzehr, Bon nacherfassen, Ember Coach, Bon für Wareneingang.
+function captureHubOptionBtn(icon, title, sub, fn, badge = 0) {
+  return `
     <button type="button" onclick="${fn}"
       class="w-full flex items-center gap-3 text-left rounded-xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-border px-3.5 py-2.5 transition">
       <span class="text-zinc-400 shrink-0">${uiIcon(icon, 'w-5 h-5')}</span>
@@ -22216,6 +22214,16 @@ function openCaptureHub() {
       ${badge > 0 ? `<span class="shrink-0 text-[10px] font-semibold text-orange-300 border border-orange-500/40 rounded-full px-1.5 py-0.5">${badge} offen</span>` : ''}
       <span class="text-zinc-600 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
     </button>`;
+}
+
+function openCaptureHub() {
+  const inv = typeof invEnabled === 'function' && invEnabled();
+  const open = inv && typeof invOpenReceiptEntries === 'function' ? invOpenReceiptEntries().length : 0;
+  const aiOn = isModuleEnabled('ai');
+  const receiptsOn = inv && isModuleEnabled('receipts');
+  const modeLabel = inv && typeof invConsumptionMode === 'function'
+    ? ({ OUTSIDE: 'Auswärts essen', COMPANY: 'Firma zahlt', HOME: 'Zuhause' }[invConsumptionMode()] || 'Auswärts essen')
+    : '';
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
@@ -22226,42 +22234,59 @@ function openCaptureHub() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="space-y-2">
-        ${isModuleEnabled('food') ? opt('plus', 'Mahlzeit / Lebensmittel loggen', 'Suchen, Rezepte oder manuell eintragen', "captureHubGo('quicklog')") : ''}
-        ${isModuleEnabled('body') ? opt('scale', 'Gewicht eintragen', 'Aktuelles Gewicht &amp; Körperwerte erfassen', "captureHubGo('weight')") : ''}
-        ${isModuleEnabled('sport') ? opt('dumbbell', 'Workout starten', 'Training erfassen oder Plan fortsetzen', "captureHubGo('workout')") : ''}
-        ${inv && isModuleEnabled('receipts') ? opt('cart', 'Einkauf (Vorrat)', 'Kassenbon scannen, Ware ins Lager', "captureHubGo('receipt')") : ''}
-        ${opt('barcode', 'Snack gegessen', inv ? 'Barcode scannen und loggen, Bon später' : 'Barcode scannen und loggen', "captureHubGo('direct')")}
-        ${inv && isModuleEnabled('receipts') ? opt('receipt', 'Bon zu Direktverzehr', 'Kassenbon scannen, offene Snacks verknüpfen', "captureHubGo('receipt')", open) : ''}
-        ${open > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full text-left text-[11px] text-zinc-500 hover:text-zinc-300 px-1 py-0.5 transition">Offene Snacks ohne Beleg abschließen (${open})</button>` : ''}
-        ${inv ? opt('receipt', 'Beleg nachbuchen / ändern', 'Ausnahme: Beleg für ältere Einträge nachholen oder umstellen', 'invNbOpen()') : ''}
-        ${isModuleEnabled('ai') ? opt('camera', 'Auswärts essen', 'Foto der Mahlzeit, optional mit Bon', "captureHubGo('meal')") : ''}
-        ${isModuleEnabled('ai') ? opt('mic', 'Per Sprache', 'Mahlzeiten und Habits einsprechen', "captureHubGo('voice')") : ''}
-        ${isModuleEnabled('ai') ? opt('sparkles', 'Amber Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')") : ''}
+        ${(aiOn || receiptsOn) ? captureHubOptionBtn('camera', 'Direktverzehr', `Bon, KI-Foto, Sprache oder Texteingabe${modeLabel ? ` · ${modeLabel}` : ''}`, 'openCaptureDirectHub()') : ''}
+        ${receiptsOn ? captureHubOptionBtn('receipt', 'Bon nacherfassen', 'Bild oder Dokumente wie PDF', "captureHubGo('linkReceipt')", open) : ''}
+        ${aiOn ? captureHubOptionBtn('sparkles', 'Ember Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')") : ''}
+        ${receiptsOn ? captureHubOptionBtn('cart', 'Bon für Wareneingang erfassen', 'Bild oder PDF scannen, Ware ins Lager', "captureHubGo('stockReceipt')") : ''}
+      </div>
+    </div>`);
+}
+
+function openCaptureDirectHub() {
+  const inv = typeof invEnabled === 'function' && invEnabled();
+  const aiOn = isModuleEnabled('ai');
+  const receiptsOn = inv && isModuleEnabled('receipts');
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="openCaptureHub()" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
+          <div>
+            <h3 class="text-base font-semibold text-white">Direktverzehr</h3>
+            <p class="text-[11px] text-zinc-400">Erfassungsart wählen</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      ${inv && typeof invRenderModePills === 'function' ? invRenderModePills('openCaptureDirectHub()') : ''}
+      <div class="space-y-2">
+        ${receiptsOn ? captureHubOptionBtn('receipt', 'Bonerfassung', 'Bild oder Dokumente wie PDF', "captureHubGo('directReceipt')") : ''}
+        ${aiOn ? captureHubOptionBtn('camera', 'Bildanalyse per KI', 'Kamera oder Galerie', "captureHubGo('meal')") : ''}
+        ${aiOn ? captureHubOptionBtn('mic', 'Einsprechen', 'Mahlzeiten und Habits per Sprache', "captureHubGo('voice')") : ''}
+        ${aiOn ? captureHubOptionBtn('plus', 'Texteingabe', 'Freitext mit KI-Analyse', "captureHubGo('text')") : ''}
       </div>
     </div>`);
 }
 
 function captureHubGo(kind) {
-  if (kind === 'receipt') {
-    openReceiptScanModal(); // ersetzt den Hub-Inhalt im selben Modal
-    return;
-  }
+  if (kind === 'directReceipt') { openReceiptScanModal('direct'); return; }
+  if (kind === 'linkReceipt') { openReceiptScanModal('link'); return; }
+  if (kind === 'stockReceipt') { openReceiptScanModal('stock'); return; }
+  if (kind === 'receipt') { openReceiptScanModal('stock'); return; }
   closeModal();
-  if (kind === 'quicklog') openQuickLogModal();
-  else if (kind === 'weight') openWeightModal();
-  else if (kind === 'workout') switchTab('sport');
-  else if (kind === 'direct') openBarcodeModal(typeof invEnabled === 'function' && invEnabled() ? 'direct' : 'auto');
-  else if (kind === 'meal') openAiMealModal();
-  else if (kind === 'voice') openVoiceQuickLogModal();
+  if (kind === 'meal') openAiMealModal();
+  else if (kind === 'voice') openVoiceQuickLogModal('voice');
+  else if (kind === 'text') openVoiceQuickLogModal('text');
   else if (kind === 'coach') openCoachModal();
 }
 
-function openVoiceQuickLogModal() {
+function openVoiceQuickLogModal(focusMode = 'voice') {
   stopVoiceQuickLogStreamOnly();
   vqlDraft = null;
   vqlSpeechFinalText = '';
   vqlSpeechInterimText = '';
   const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  const isTextMode = focusMode === 'text';
 
   openModal(`
     <div class="space-y-4">
@@ -22269,9 +22294,9 @@ function openVoiceQuickLogModal() {
         <div>
           <h3 class="text-base font-semibold text-white flex items-center gap-2">
             <span class="w-7 h-7 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-400 inline-flex items-center justify-center">${VQL_MIC_SVG}</span>
-            <span>Sprach-Quick-Log</span>
+            <span>${isTextMode ? 'Texteingabe (KI-Analyse)' : 'Sprach-Quick-Log'}</span>
           </h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Mahlzeiten & Habits für <strong class="text-zinc-200">${formatDisplayDate(state.selectedDate)}</strong> einsprechen</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Mahlzeiten & Habits für <strong class="text-zinc-200">${formatDisplayDate(state.selectedDate)}</strong> ${isTextMode ? 'als Freitext eingeben' : 'einsprechen'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -22313,6 +22338,9 @@ function openVoiceQuickLogModal() {
       <div id="vqlPreview" class="space-y-3"></div>
     </div>
   `);
+  if (isTextMode) {
+    setTimeout(() => { const inp = document.getElementById('vqlTextInput'); if (inp) inp.focus(); }, 60);
+  }
 }
 
 function getSpeechRecognitionCtor() {
@@ -25379,7 +25407,7 @@ function buildAmberContext() {
 function coachSystemInstruction() {
   return {
     parts: [{
-      text: 'Du bist „Amber Coach“, der KI-Assistent für Ernährung, Training, Lager/BOM, Haushalts-Verbräuche und CO₂e in der App Amber. Antworte kurz, konkret und auf Deutsch. ' +
+      text: 'Du bist „Ember Coach“, der KI-Assistent für Ernährung, Training, Lager/BOM, Haushalts-Verbräuche und CO₂e in der App Ember. Antworte kurz, konkret und auf Deutsch. ' +
         'Nutze den folgenden Daten-Snapshot (inkl. app_manifest zu Datenmodell, Supabase-Tabellen, BOM-Positionsarten L/N/E, Belegen und CO₂e-Logik) als Faktenbasis und erfinde keine Werte; fehlen Details, nutze die Inspektions-Tools (get_recipe_details, get_material_documents, get_co2_summary). ' +
         'Du gibst keine medizinische Diagnose. Wenn der Nutzer etwas erfassen, buchen oder abhaken will, rufe das passende Tool auf ' +
         '(log_meal, log_recipe, post_goods_movement, set_routine) und bestätige danach in einem Satz, was ausgeführt wurde. ' +
@@ -25574,7 +25602,7 @@ async function coachExecuteTool(name, args) {
     toCreate.forEach(c => invGetOrCreateItem(c.key, c.name, 'g'));
     const res = postMaterialDocument({
       movementType: type, postingDate: today, referenceId: 'coach_' + Date.now(),
-      referenceLabel: 'Amber Coach', items, strictStock: type === 'GI_CONSUMPTION'
+      referenceLabel: 'Ember Coach', items, strictStock: type === 'GI_CONSUMPTION'
     });
     if (!res.ok) return { result: { ok: false, error: (res.errors || [])[0] || 'Buchung fehlgeschlagen.' } };
     render();
@@ -25768,7 +25796,7 @@ function openCoachModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Amber Coach</h3>
+          <h3 class="text-base font-semibold text-white">Ember Coach</h3>
           <p class="text-[11px] text-zinc-400">Kennt deinen Tag, Vorrat und Verlauf. Der Chat wird nicht gespeichert.</p>
         </div>
         <div class="flex items-center gap-1">
