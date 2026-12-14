@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-434';
+const APP_VERSION = 'v20261215-435';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1149,12 +1149,66 @@ async function checkAppVersion(manual = false) {
   }
 }
 
+let appUpdateInProgress = false;
 async function applyAppUpdate() {
+  if (appUpdateInProgress) return;
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (typeof showToast === 'function') showToast('Offline – Update nicht möglich');
+    return;
+  }
+  appUpdateInProgress = true;
+  if (typeof showToast === 'function') showToast('Aktualisiere auf neueste Version…');
   try {
-    if ('serviceWorker' in navigator) {
-      const reg = await navigator.serviceWorker.getRegistration();
-      if (reg) await reg.update().catch(() => {});
+    if ('caches' in window) {
+      const keys = await caches.keys().catch(() => []);
+      await Promise.all(keys.map((k) => caches.delete(k).catch(() => {})));
     }
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).catch(() => null)
+        || await navigator.serviceWorker.getRegistration().catch(() => null);
+      if (reg) {
+        await new Promise((resolve) => {
+          let settled = false;
+          const finish = () => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve();
+          };
+          const timer = setTimeout(finish, 8000);
+          navigator.serviceWorker.addEventListener('controllerchange', finish, { once: true });
+          const watchWorker = (worker) => {
+            if (!worker) return;
+            if (worker.state === 'activated') {
+              finish();
+              return;
+            }
+            worker.addEventListener('statechange', () => {
+              if (worker.state === 'activated' || worker.state === 'redundant') finish();
+            });
+          };
+          reg.addEventListener('updatefound', () => watchWorker(reg.installing), { once: true });
+          if (reg.waiting) {
+            watchWorker(reg.waiting);
+            try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+          }
+          if (reg.installing) {
+            watchWorker(reg.installing);
+          }
+          reg.update().then(() => {
+            if (reg.waiting) {
+              watchWorker(reg.waiting);
+              try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) {}
+            } else if (reg.installing) {
+              watchWorker(reg.installing);
+            } else if (!navigator.serviceWorker.controller || (reg.active && !reg.installing && !reg.waiting)) {
+              setTimeout(finish, 150);
+            }
+          }).catch(finish);
+        });
+      }
+    }
+    await fetch('./index.html', { cache: 'reload' }).catch(() => {});
   } catch (e) {}
   window.location.reload();
 }
@@ -1182,7 +1236,7 @@ function onHeaderVersionClick(forceCheck = false) {
   try {
     updateHeaderVersionUi();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-      navigator.serviceWorker.register('./sw.js').then((reg) => {
+      navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         if (reg && reg.waiting) {
           appVersionStatus = 'outdated';
           updateHeaderVersionUi();

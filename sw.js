@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'ember-shell-v20261214-434';
+const SHELL_CACHE = 'ember-shell-v20261215-435';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -56,7 +56,11 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE).then((cache) =>
       Promise.allSettled([
-        ...SHELL_ASSETS.map((url) => cache.add(url)),
+        ...SHELL_ASSETS.map((url) =>
+          fetch(url, { cache: 'reload' }).then((res) => {
+            if (res && res.ok) return cache.put(url, res);
+          })
+        ),
         ...CDN_ASSETS.map((url) =>
           fetch(url, { mode: 'no-cors' }).then((res) => {
             if (isCacheableResponse(res)) return cache.put(url, res);
@@ -65,6 +69,12 @@ self.addEventListener('install', (event) => {
       ])
     )
   );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
+  }
 });
 
 self.addEventListener('activate', (event) => {
