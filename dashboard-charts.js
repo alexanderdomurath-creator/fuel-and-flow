@@ -130,18 +130,22 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const tipId = 'dashCalRingTip';
 
   return `
-    <section id="sec-dash-cal-ring" class="relative bg-card bg-gradient-to-br ${heroAccent} border rounded-2xl p-3 space-y-2">
+    <section id="sec-dash-cal-ring" role="button" tabindex="0"
+      onclick="openDashboardSection('bilanz')"
+      onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardSection('bilanz');}"
+      aria-label="Tagesbilanz öffnen"
+      class="relative bg-card bg-gradient-to-br ${heroAccent} border rounded-2xl p-3 space-y-2 cursor-pointer hover:brightness-110 active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="openDashboardSection('bilanz')" class="inline-flex items-center gap-1.5 text-left min-w-0 group">
+        <div class="inline-flex items-center gap-1.5 text-left min-w-0 group">
           <span class="w-5 h-5 rounded-md ${isOverKcal ? 'bg-rose-500/20 text-rose-400' : (hitGoal ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400')} flex items-center justify-center shrink-0">${uiIcon('flame', 'w-3 h-3')}</span>
           <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold group-hover:text-white transition">Energie &amp; Makros</span>
           <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isOverKcal ? 'bg-rose-500/15 text-rose-400' : (hitGoal ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400')}">
             ${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')} drüber` : `${Math.abs(kcalDiff).toLocaleString('de-DE')} übrig`}
           </span>
-        </button>
+        </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${eatenKcal === 0 ? `<button type="button" onclick="openQuickLogModal()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Meal</button>` : ''}
-          <button type="button" onclick="openDashboardSection('bilanz')" class="text-[11px] text-amber-400 hover:text-amber-300 font-semibold transition">Bilanz ›</button>
+          ${eatenKcal === 0 ? `<button type="button" onclick="event.stopPropagation(); openQuickLogModal()" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Meal</button>` : ''}
+          <span class="text-[11px] text-amber-400 font-semibold">Bilanz ›</span>
         </div>
       </div>
 
@@ -149,10 +153,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
       <div class="flex items-center gap-3">
         <!-- Kompakter SVG Radial Gauge -->
-        <div class="relative w-20 h-20 shrink-0 cursor-pointer select-none"
+        <div class="relative w-20 h-20 shrink-0 select-none"
           onmouseenter="dashShowChartTip('${tipId}', 'Kalorien-Bilanz', '${escapeHtmlAttr(ringTipHtml)}', event)"
-          onmouseleave="dashHideChartTip('${tipId}')"
-          onclick="openDashboardSection('bilanz')">
+          onmouseleave="dashHideChartTip('${tipId}')">
           <svg viewBox="0 0 92 92" class="w-full h-full -rotate-90" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
             <defs>
               <linearGradient id="emberCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -472,6 +475,9 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     const dayLog = state.logs ? state.logs[d] : null;
     const entries = Array.isArray(dayLog?.entries) ? dayLog.entries : [];
     const kcal = Math.round(entries.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
+    const p = Math.round(entries.reduce((s, e) => s + (Number(e.p) || 0), 0));
+    const c = Math.round(entries.reduce((s, e) => s + (Number(e.c) || 0), 0));
+    const f = Math.round(entries.reduce((s, e) => s + (Number(e.f) || 0), 0));
     const dyn = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(d) : { total: 2200, sportBonus: 0 };
     const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(d) : null;
     const wEntry = Array.isArray(state.weightHistory) ? state.weightHistory.find(w => w && w.date === d) : null;
@@ -479,7 +485,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     const workoutsDay = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).filter(w => w && w.date === d);
     const activityKcal = Math.round(dyn.sportBonus || 0);
     const co2Kg = co2Map ? Math.round((co2Map[d] || 0) * 100) / 100 : 0;
-    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, goal: dyn.total, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
+    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, p, c, f, goal: dyn.total, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
   });
 
   if (dashTrendMetric === 'calories') {
@@ -501,33 +507,65 @@ function dashRenderSevenDayTrendCard(endDateStr) {
                 <text x="${padL - 5}" y="${y + 3}" text-anchor="end" font-size="8.5" fill="currentColor" class="text-zinc-500">${v}</text>`;
       }).join('');
 
+      const clipDefs = [];
       const barsSvg = series.map((s, i) => {
         const cx = padL + slotW * (i + 0.5);
         const x = cx - barW / 2;
         const y = yOf(s.kcal);
-        const h = Math.max(s.kcal > 0 ? 3 : 0, padT + plotH - y);
+        const baseY = padT + plotH;
+        const h = Math.max(s.kcal > 0 ? 3 : 0, baseY - y);
         const isSel = i === activeIdx;
-        const over = s.kcal > s.goal;
-        const near = s.kcal > 0 && !over && s.kcal >= s.goal * 0.9;
-        const fill = s.kcal === 0 ? '#27272a' : (over ? '#f43f5e' : (near ? '#10b981' : '#f59e0b'));
-        const tip = `${s.kcal.toLocaleString('de-DE')} / ${s.goal.toLocaleString('de-DE')} kcal`;
+        const barOp = isSel ? '1' : '0.84';
+
+        const pKcal = s.p * 4;
+        const cKcal = s.c * 4;
+        const fKcal = s.f * 9;
+        const macroKcalSum = pKcal + cKcal + fKcal;
+
+        let barContent = '';
+        if (s.kcal > 0) {
+          if (macroKcalSum > 0) {
+            const clipId = `dashTrendCalClip-${i}`;
+            clipDefs.push(`<clipPath id="${clipId}"><rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" /></clipPath>`);
+            const pH = h * (pKcal / macroKcalSum);
+            const cH = h * (cKcal / macroKcalSum);
+            const fH = Math.max(0, h - pH - cH);
+            const pY = baseY - pH;
+            const cY = pY - cH;
+            const fY = y;
+            barContent = `
+              <g clip-path="url(#${clipId})" opacity="${barOp}">
+                ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#38bdf8" />` : ''}
+                ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#fbbf24" />` : ''}
+                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#a78bfa" />` : ''}
+              </g>`;
+          } else {
+            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#f59e0b" opacity="${barOp}" />`;
+          }
+        }
+
+        const tip = `${s.kcal.toLocaleString('de-DE')} / ${s.goal.toLocaleString('de-DE')} kcal · P ${s.p}g · C ${s.c}g · F ${s.f}g`;
         return `
           <g class="cursor-pointer"
             onmouseenter="dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)"
             onmouseleave="dashHideChartTip('dashTrendTip')"
             onclick="dashSelectTrendDay(${i}); dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)">
             <rect x="${cx - slotW / 2}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent" />
-            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${fill}" opacity="${isSel ? '1' : '0.82'}"
-              ${isSel ? 'stroke="#ffffff" stroke-width="1.1"' : ''} />
+            ${barContent}
+            ${isSel && s.kcal > 0 ? `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="none" stroke="#ffffff" stroke-width="1.2" />` : ''}
             <text x="${cx}" y="${H - 4}" text-anchor="middle" font-size="9" font-weight="${isSel ? '700' : '500'}" fill="currentColor"
               class="${isSel ? 'text-white' : 'text-zinc-400'}">${s.wd}</text>
           </g>`;
       }).join('');
 
-      svgInner = `${gridSvg}<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />${barsSvg}`;
+      svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />${barsSvg}`;
       const sel = series[activeIdx];
       const diff = sel.kcal - sel.goal;
+      const macroReadout = sel.kcal > 0
+        ? `<span class="inline-flex items-center gap-1.5 font-medium"><span class="text-sky-400">P ${sel.p}g</span><span class="text-zinc-600">·</span><span class="text-amber-400">C ${sel.c}g</span><span class="text-zinc-600">·</span><span class="text-violet-300">F ${sel.f}g</span></span>`
+        : '';
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.kcal > 0 ? `${sel.kcal.toLocaleString('de-DE')} kcal` : '—'}</span>
+        ${macroReadout}
         <span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'} font-semibold">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>`;
     }
   } else if (dashTrendMetric === 'weight') {
