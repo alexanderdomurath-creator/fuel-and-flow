@@ -395,12 +395,15 @@
     }
     let ok = 0;
     let fail = 0;
+    let otherDevice = 0;
     const remaining = [];
     for (const entry of [...q]) {
       try {
         const rec = await dmsIdbGet(entry.id);
         if (!rec || !rec.base64) {
-          // Binärdaten nicht mehr vorhanden (z. B. anderes Gerät): Eintrag entfernen
+          // Binärdaten liegen lokal auf einem anderen Gerät (IndexedDB ist geräte-lokal) -> Eintrag NICHT löschen!
+          otherDevice++;
+          remaining.push(entry);
           continue;
         }
         const ref = await dmsUploadDocument({
@@ -428,11 +431,16 @@
       if (typeof saveState === 'function') saveState();
     }
     if (!silent && typeof showToast === 'function') {
-      if (ok > 0) showToast(`✓ ${ok} vorgemerkte(r) Beleg(e) ins DMS hochgeladen${fail ? ` · ${fail} offen` : ''}`);
-      else if (fail > 0) showToast(`DMS-Upload fehlgeschlagen (${fail} offen)`);
+      if (ok > 0) showToast(`✓ ${ok} vorgemerkte(r) Beleg(e) ins DMS hochgeladen${fail ? ` · ${fail} offen` : ''}${otherDevice ? ` · ${otherDevice} auf anderem Gerät` : ''}`);
+      else if (fail > 0) {
+        const err = remaining.find(r => r.lastError)?.lastError;
+        showToast(`DMS-Upload fehlgeschlagen (${fail} offen)${err ? ': ' + err : ''}`);
+      } else if (otherDevice > 0) {
+        showToast(`⏳ ${otherDevice} Beleg(e) liegen lokal auf einem anderen Gerät – bitte dort hochladen.`);
+      }
     }
     if (ok > 0 && typeof render === 'function') render();
-    return { ok, fail, remaining: remaining.length };
+    return { ok, fail, otherDevice, remaining: remaining.length };
   }
 
   async function dmsArchiveReceipt({ purchaseId = '', docIds = [], docKey, dateStr, receipt }) {
