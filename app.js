@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-422';
+const APP_VERSION = 'v20261214-424';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1851,6 +1851,10 @@ function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
   obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
+  const rawLookback = Number(obj.settings.nutritionLookbackDays);
+  obj.settings.nutritionLookbackDays = (Number.isFinite(rawLookback) && rawLookback >= 1)
+    ? Math.min(365, Math.max(1, Math.round(rawLookback)))
+    : 7;
   obj.purchases = Array.isArray(obj.purchases) ? obj.purchases.filter(p => p && p.id).map(p => {
     if (p.dmsRef && typeof dmsNormalizeRef === 'function') {
       const norm = dmsNormalizeRef(p.dmsRef);
@@ -4475,6 +4479,13 @@ function stripIngredientQtyHints(raw) {
     .trim();
 }
 
+function normalizeIngredientStemToken(tok) {
+  let s = String(tok || '').replace(/ae/g, 'a').replace(/oe/g, 'o').replace(/ue/g, 'u');
+  if (s.length > 4) s = s.replace(/(?:ern|er|en|es|e|n|s)$/, '');
+  else if (s.length > 3) s = s.replace(/(?:e|n|s)$/, '');
+  return s;
+}
+
 function scoreIngredientCatalogMatch(queryRaw, candidateName, aliases = []) {
   const qClean = normalizeIngredientLookupText(stripIngredientQtyHints(queryRaw) || queryRaw);
   const cClean = normalizeIngredientLookupText(stripIngredientQtyHints(candidateName) || candidateName);
@@ -4497,12 +4508,28 @@ function scoreIngredientCatalogMatch(queryRaw, candidateName, aliases = []) {
   let inter = 0;
   qSet.forEach(t => { if (cSet.has(t)) inter++; });
 
+  const qStems = new Set(qTokens.map(normalizeIngredientStemToken));
+  const cStems = new Set(cTokens.map(normalizeIngredientStemToken));
+  let stemInter = 0;
+  qStems.forEach(t => { if (cStems.has(t)) stemInter++; });
+
   const containment = inter / Math.min(qSet.size, cSet.size);
   const jaccard = inter / (qSet.size + cSet.size - inter);
-  let score = 0.62 * containment + 0.38 * jaccard;
+  const stemContainment = stemInter / Math.min(qStems.size, cStems.size);
+  const stemJaccard = stemInter / (qStems.size + cStems.size - stemInter);
+  let score = Math.max(
+    0.62 * containment + 0.38 * jaccard,
+    (0.62 * stemContainment + 0.38 * stemJaccard) * 0.92
+  );
 
   if (cClean.includes(qClean) || qClean.includes(cClean)) {
-    score = Math.max(score, 0.8);
+    score = Math.max(score, 0.85);
+  } else {
+    const qStemPhrase = qTokens.map(normalizeIngredientStemToken).join(' ');
+    const cStemPhrase = cTokens.map(normalizeIngredientStemToken).join(' ');
+    if (qStemPhrase && cStemPhrase && (cStemPhrase.includes(qStemPhrase) || qStemPhrase.includes(cStemPhrase))) {
+      score = Math.max(score, 0.83);
+    }
   }
   return Math.round(score * 1000) / 1000;
 }
@@ -4627,7 +4654,10 @@ function extractIngredientSearchTerms(queryText, maxTerms = 3) {
     'gramm', 'liter', 'portion', 'portionen', 'rezept', 'mahlzeit', 'fruehstueck',
     'mittagessen', 'abendessen', 'snack', 'heute', 'gestern', 'etwas', 'mehr', 'weniger'
   ]);
-  const rawParts = cleaned.split(/[,;+\n/]+/).map(s => s.trim()).filter(Boolean);
+  const rawParts = cleaned
+    .split(/[,;+&\n/]+|\b(?:und|mit|oder|dazu|sowie|con|y)\b/i)
+    .map(s => s.trim())
+    .filter(Boolean);
   const terms = [];
   const seen = new Set();
 
@@ -4757,7 +4787,8 @@ function resolveAiIngredientAgainstCatalog(rawItem, catalogCtx = null, mode = 'p
     let bestScore = 0;
     combinedLocal.forEach(c => {
       const sc = scoreIngredientCatalogMatch(name, c.name, c.aliases);
-      if (sc > bestScore) { bestScore = sc; localMatch = c; }
+      const stockTieBreak = sc > 0 && bestScore > 0 && Math.abs(sc - bestScore) <= 0.03 && (c.currentGrams > 0) && !(localMatch && localMatch.currentGrams > 0);
+      if (sc > bestScore || stockTieBreak) { bestScore = Math.max(bestScore, sc); localMatch = c; }
     });
     if (bestScore < AI_CATALOG_LOCAL_MATCH_THRESHOLD) localMatch = null;
   }

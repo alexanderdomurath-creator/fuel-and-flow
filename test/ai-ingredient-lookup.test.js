@@ -195,3 +195,63 @@ test('Strukturierte Übernahme KI-geschätzter Zutaten in Artikelstamm inkl. Dub
   assert.equal(res2.alreadyExists, true);
   assert.equal(ctx.state.materials.length, 1);
 });
+
+test('Mehrteilige Phrasen ("Apfel mit Erdnussmus") und Umlaut-/Plural-Stämme treffen lokale Bestandsartikel', async () => {
+  const ctx = loadLookupSandbox({
+    materials: [
+      {
+        id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa',
+        key: 'bio-aepfel',
+        invKey: 'bio-aepfel',
+        name: 'Bio-Äpfel',
+        materialType: 'RAW',
+        baseUnit: 'g',
+        yieldQuantity: 100,
+        macrosPerYield: { kcal: 54, protein: 0.3, carbs: 12.1, fat: 0.2 }
+      },
+      {
+        id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+        key: 'koro-erdnussmus',
+        invKey: 'koro-erdnussmus',
+        name: 'KoRo Erdnussmus',
+        materialType: 'RAW',
+        baseUnit: 'g',
+        yieldQuantity: 100,
+        macrosPerYield: { kcal: 615, protein: 26, carbs: 10, fat: 50 }
+      }
+    ],
+    inventory: {
+      'bio-aepfel': {
+        foodId: 'bio-aepfel',
+        name: 'Bio-Äpfel',
+        unit: 'g',
+        currentGrams: 600,
+        nutr: { kcal100: 54, p100: 0.3, c100: 12.1, f100: 0.2 }
+      },
+      'koro-erdnussmus': {
+        foodId: 'koro-erdnussmus',
+        name: 'KoRo Erdnussmus',
+        unit: 'g',
+        currentGrams: 350,
+        nutr: { kcal100: 615, p100: 26, c100: 10, f100: 50 }
+      }
+    }
+  });
+
+  const terms = Array.from(ctx.extractIngredientSearchTerms('Apfel mit Erdnussmus', 4));
+  assert.deepEqual(terms, ['Apfel', 'Erdnussmus']);
+
+  const catalogCtx = await ctx.buildAiIngredientCatalogContext('Apfel mit Erdnussmus', { skipExternal: true });
+  assert.equal(catalogCtx.localCandidates.length, 2);
+
+  const r1 = ctx.resolveAiIngredientAgainstCatalog({ name: 'Apfel', grams: 150, kcal: 78, p: 0.4, c: 14.4, f: 0.2 }, catalogCtx, 'portion');
+  const r2 = ctx.resolveAiIngredientAgainstCatalog({ name: 'Erdnussmus', grams: 30, kcal: 188, p: 8.5, c: 3.6, f: 16 }, catalogCtx, 'portion');
+
+  assert.equal(r1.sourceType, 'local');
+  assert.equal(r1.name, 'Bio-Äpfel');
+  assert.equal(r1.kcal, 81);
+
+  assert.equal(r2.sourceType, 'local');
+  assert.equal(r2.name, 'KoRo Erdnussmus');
+  assert.equal(r2.kcal, 185);
+});
