@@ -154,7 +154,17 @@ function uiIconToken(token, cls = 'w-3.5 h-3.5 shrink-0') {
   if (UI_ICONS[t]) return uiIcon(t, cls);
   const mapped = EMOJI_TO_UI_ICON[t];
   if (mapped) return uiIcon(mapped, cls);
-  return typeof esc === 'function' ? esc(t) : t;
+  return escapeHtmlAttr(t);
+}
+
+function renderHabitIcon(token, cls = 'w-3.5 h-3.5 shrink-0', fallback = 'star') {
+  const t = String(token || '').trim();
+  if (!t) return uiIcon(fallback, cls);
+  if (UI_ICONS[t]) return uiIcon(t, cls);
+  const mapped = EMOJI_TO_UI_ICON[t];
+  if (mapped) return uiIcon(mapped, cls);
+  if (/^[a-z0-9_-]+$/i.test(t)) return uiIcon(fallback, cls);
+  return escapeHtmlAttr(t);
 }
 
 // ---------- SMARTE ADAPTIVE ERINNERUNGEN (LOKALE PWA-BENACHRICHTIGUNGEN) ----------
@@ -1052,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261214-420';
+const APP_VERSION = 'v20261214-421';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3417,7 +3427,7 @@ function showHabitDotTooltip(el) {
     : (st === 'bad' ? 'text-rose-400' : 'text-zinc-400');
 
   tip.innerHTML = `
-    <span>${escapeHtmlAttr(icon)}</span>
+    <span class="inline-flex items-center justify-center shrink-0 text-amber-400">${renderHabitIcon(icon, 'w-3.5 h-3.5 shrink-0')}</span>
     <span class="font-medium text-white">${escapeHtmlAttr(name)}</span>
     <span class="text-zinc-500">·</span>
     <span class="font-semibold ${stateCls}">${escapeHtmlAttr(label)}</span>
@@ -3565,7 +3575,7 @@ function addCustomHabitFromModal(event) {
   render();
   openHabitCustomizerModal();
   if (typeof showToast === 'function') {
-    showToast(`✓ Habit „${icon} ${name}“ hinzugefügt`);
+    showToast(`✓ Habit „${name}“ hinzugefügt`);
   }
 }
 
@@ -3576,7 +3586,7 @@ function deleteCustomHabit(habitId) {
   showConfirmDialog({
     title: 'Habit löschen?',
     message: 'Das eigene Habit wird dauerhaft entfernt.',
-    detail: `${habit.icon} ${habit.name}`,
+    detail: habit.name,
     confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       cfg.customHabits = cfg.customHabits.filter(h => h.id !== habitId);
@@ -3635,7 +3645,7 @@ function openCombinedHabitDayModal(dateStr) {
             <button type="button" ${disabled ? 'disabled' : `onclick="toggleCombinedHabitDayItem('${escapeHtmlAttr(it.id)}', '${dateStr}')"`}
               class="w-full p-2.5 rounded-2xl border flex items-center justify-between gap-2 text-left transition ${rowCls} ${disabled ? 'opacity-80 cursor-default' : 'hover:brightness-110'}">
               <div class="flex items-center gap-2 min-w-0">
-                <span class="shrink-0 text-zinc-300">${uiIconToken(it.icon, 'w-4 h-4')}</span>
+                <span class="shrink-0 text-zinc-300">${renderHabitIcon(it.icon, 'w-4 h-4')}</span>
                 <span class="text-xs font-medium truncate">${escapeHtmlAttr(it.name)}${it.auto ? ' <span class="text-[10px] text-zinc-400">(auto)</span>' : ''}</span>
               </div>
               <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${badgeCls}">${lbl}</span>
@@ -4440,6 +4450,572 @@ async function searchFoodsLive(query, signal = null) {
   }
   searchResultsCache = finalList;
   return searchResultsCache;
+}
+
+// ---------- ZENTRALER ZUTATEN-LOOKUP & ARTIKELSTAMM-ÜBERNAHME ----------
+const AI_CATALOG_MAX_PROMPT_ITEMS = 15;
+const AI_CATALOG_LOCAL_MATCH_THRESHOLD = 0.78;
+const AI_CATALOG_EXTERNAL_MATCH_THRESHOLD = 0.82;
+
+function normalizeIngredientLookupText(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function stripIngredientQtyHints(raw) {
+  return String(raw || '')
+    .replace(/\(\s*\d+(?:[.,]\d+)?\s*(?:g|kg|mg|ml|l|stk\.?|stück|stueck|el|tl|becher|tasse|tassen|scheibe|scheiben|prise|pck\.?|packung)\s*\)/gi, ' ')
+    .replace(/^\s*\d+(?:[.,]\d+)?\s*(?:g|kg|mg|ml|l|stk\.?|stück|stueck|el|tl|becher|tasse|tassen|scheibe|scheiben|prise|pck\.?|packung|x)?\s+/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function scoreIngredientCatalogMatch(queryRaw, candidateName, aliases = []) {
+  const qClean = normalizeIngredientLookupText(stripIngredientQtyHints(queryRaw) || queryRaw);
+  const cClean = normalizeIngredientLookupText(stripIngredientQtyHints(candidateName) || candidateName);
+  if (!qClean || !cClean) return 0;
+  if (qClean === cClean) return 1.0;
+
+  if (Array.isArray(aliases)) {
+    for (const al of aliases) {
+      const aClean = normalizeIngredientLookupText(al);
+      if (aClean && aClean === qClean) return 0.98;
+    }
+  }
+
+  const qTokens = qClean.split(' ').filter(t => t.length >= 2);
+  const cTokens = cClean.split(' ').filter(t => t.length >= 2);
+  if (!qTokens.length || !cTokens.length) return 0;
+
+  const qSet = new Set(qTokens);
+  const cSet = new Set(cTokens);
+  let inter = 0;
+  qSet.forEach(t => { if (cSet.has(t)) inter++; });
+
+  const containment = inter / Math.min(qSet.size, cSet.size);
+  const jaccard = inter / (qSet.size + cSet.size - inter);
+  let score = 0.62 * containment + 0.38 * jaccard;
+
+  if (cClean.includes(qClean) || qClean.includes(cClean)) {
+    score = Math.max(score, 0.8);
+  }
+  return Math.round(score * 1000) / 1000;
+}
+
+function collectLocalCatalogCandidates(queryHint = '', maxItems = AI_CATALOG_MAX_PROMPT_ITEMS) {
+  const seenKeys = new Set();
+  const entries = [];
+  const invMap = (typeof state !== 'undefined' && state && state.inventory) ? state.inventory : {};
+  const materials = (typeof state !== 'undefined' && state && Array.isArray(state.materials)) ? state.materials : [];
+  const qTerms = extractIngredientSearchTerms(queryHint, 6);
+
+  const pushEntry = (cand) => {
+    if (!cand || !cand.name) return;
+    const normKey = normalizeIngredientLookupText(cand.name);
+    if (!normKey || seenKeys.has(normKey)) return;
+    const hasMacros = (Number(cand.kcal100) || 0) > 0
+      || (Number(cand.p100) || 0) > 0
+      || (Number(cand.c100) || 0) > 0
+      || (Number(cand.f100) || 0) > 0;
+    if (!hasMacros) return;
+    seenKeys.add(normKey);
+
+    let relevance = 0;
+    if (queryHint) {
+      relevance = Math.max(
+        scoreIngredientCatalogMatch(queryHint, cand.name, cand.aliases),
+        ...qTerms.map(t => scoreIngredientCatalogMatch(t, cand.name, cand.aliases))
+      );
+    }
+    entries.push({ ...cand, _relevance: relevance });
+  };
+
+  // 1a. Primär: Lokaler Materialstamm (state.materials, RAW, Food)
+  materials.forEach(m => {
+    if (!m || m.materialType !== 'RAW' || m.nonFood) return;
+    const invItem = (m.invKey && invMap[m.invKey]) ? invMap[m.invKey] : (invMap[m.key] || null);
+    if (invItem && invItem.nonFood) return;
+    const y = Number(m.yieldQuantity) > 0 ? Number(m.yieldQuantity) : 100;
+    const mac = m.macrosPerYield || {};
+    const factor = 100 / y;
+    const unit = m.baseUnit === 'ml' ? 'ml' : 'g';
+    pushEntry({
+      catalogId: m.id,
+      materialId: m.id,
+      invKey: (invItem && invItem.foodId) || m.invKey || m.key || null,
+      name: String(m.name).trim(),
+      aliases: Array.isArray(m.aliases) ? m.aliases : [],
+      unit,
+      defaultGrams: Math.max(1, Math.round(Number(invItem && invItem.defaultServingSize) || suggestDefaultGrams(m.name))),
+      kcal100: Math.round((Number(mac.kcal) || 0) * factor),
+      p100: Math.round((Number(mac.protein) || 0) * factor * 10) / 10,
+      c100: Math.round((Number(mac.carbs) || 0) * factor * 10) / 10,
+      f100: Math.round((Number(mac.fat) || 0) * factor * 10) / 10,
+      currentGrams: Math.max(0, Number(invItem ? invItem.currentGrams : m.stockQuantity) || 0),
+      sourceType: 'local',
+      sourceLabel: 'Artikelstamm (Lokal)',
+      _priority: 3
+    });
+  });
+
+  // 1b. Ergänzend: Lagerartikel in state.inventory ohne Materialstamm-Eintrag
+  Object.values(invMap).forEach(it => {
+    if (!it || !it.name || it.nonFood) return;
+    const n = it.nutr || {};
+    const unit = it.unit === 'ml' ? 'ml' : 'g';
+    pushEntry({
+      catalogId: it.foodId || null,
+      materialId: null,
+      invKey: it.foodId || null,
+      name: String(it.name).trim(),
+      aliases: [],
+      unit,
+      defaultGrams: Math.max(1, Math.round(Number(it.defaultServingSize) || suggestDefaultGrams(it.name))),
+      kcal100: Math.round(Number(n.kcal100) || 0),
+      p100: Math.round((Number(n.p100) || 0) * 10) / 10,
+      c100: Math.round((Number(n.c100) || 0) * 10) / 10,
+      f100: Math.round((Number(n.f100) || 0) * 10) / 10,
+      currentGrams: Math.max(0, Number(it.currentGrams) || 0),
+      sourceType: 'local',
+      sourceLabel: 'Lagerbestand (Lokal)',
+      _priority: 2
+    });
+  });
+
+  // 1c. Sekundär lokal: Gespeicherte Snacks & Rezeptzutaten (nur falls noch Platz/Treffer)
+  ((typeof state !== 'undefined' && state && Array.isArray(state.snacks)) ? state.snacks : []).forEach(s => {
+    pushEntry({
+      catalogId: s.id || null,
+      materialId: null,
+      invKey: null,
+      name: String(s.name || '').trim(),
+      aliases: [],
+      unit: 'g',
+      defaultGrams: Math.max(1, Math.round(Number(s.grams) || suggestDefaultGrams(s.name))),
+      kcal100: Math.round(Number(s.kcal100) || 0),
+      p100: Math.round((Number(s.p100) || 0) * 10) / 10,
+      c100: Math.round((Number(s.c100) || 0) * 10) / 10,
+      f100: Math.round((Number(s.f100) || 0) * 10) / 10,
+      currentGrams: 0,
+      sourceType: 'local',
+      sourceLabel: 'Eigene Snacks (Lokal)',
+      _priority: 1
+    });
+  });
+
+  entries.sort((a, b) => {
+    if (Math.abs(b._relevance - a._relevance) > 0.05) return b._relevance - a._relevance;
+    if (b._priority !== a._priority) return b._priority - a._priority;
+    return (b.currentGrams > 0 ? 1 : 0) - (a.currentGrams > 0 ? 1 : 0);
+  });
+
+  return entries.slice(0, maxItems);
+}
+
+function extractIngredientSearchTerms(queryText, maxTerms = 3) {
+  const cleaned = stripIngredientQtyHints(queryText);
+  if (!cleaned) return [];
+  const stopWords = new Set([
+    'und', 'mit', 'oder', 'fuer', 'für', 'von', 'aus', 'ein', 'eine', 'einen', 'einem',
+    'zum', 'zur', 'der', 'die', 'das', 'den', 'dem', 'des', 'ich', 'habe', 'hatte',
+    'gegessen', 'getrunken', 'bitte', 'noch', 'dazu', 'passt', 'was', 'wie', 'viel',
+    'gramm', 'liter', 'portion', 'portionen', 'rezept', 'mahlzeit', 'fruehstueck',
+    'mittagessen', 'abendessen', 'snack', 'heute', 'gestern', 'etwas', 'mehr', 'weniger'
+  ]);
+  const rawParts = cleaned.split(/[,;+\n/]+/).map(s => s.trim()).filter(Boolean);
+  const terms = [];
+  const seen = new Set();
+
+  rawParts.forEach(part => {
+    const words = part.split(/\s+/).filter(w => {
+      const nw = normalizeIngredientLookupText(w);
+      return nw.length >= 3 && !stopWords.has(nw) && !/^\d+$/.test(nw);
+    });
+    if (!words.length) return;
+    const candidate = words.slice(0, 3).join(' ');
+    const key = normalizeIngredientLookupText(candidate);
+    if (key && !seen.has(key)) {
+      seen.add(key);
+      terms.push(candidate);
+    }
+  });
+  return terms.slice(0, maxTerms);
+}
+
+async function searchExternalFoodCatalog(queryText, localCandidates = [], signal = null) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return [];
+  if (typeof searchFoodsLive !== 'function') return [];
+  const terms = extractIngredientSearchTerms(queryText, 3);
+  if (!terms.length) return [];
+
+  // Nur Begriffe extern nachschlagen, für die es keinen starken lokalen Treffer gibt
+  const unresolvedTerms = terms.filter(term => {
+    const bestLocal = localCandidates.reduce((mx, c) => Math.max(mx, scoreIngredientCatalogMatch(term, c.name, c.aliases)), 0);
+    return bestLocal < AI_CATALOG_LOCAL_MATCH_THRESHOLD;
+  });
+  if (!unresolvedTerms.length) return [];
+
+  const localNorms = new Set(localCandidates.map(c => normalizeIngredientLookupText(c.name)));
+  const extResults = [];
+  const seenExt = new Set();
+
+  const ctrl = new AbortController();
+  const tid = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 2500);
+  if (signal) {
+    if (signal.aborted) { clearTimeout(tid); return []; }
+    signal.addEventListener('abort', () => { try { ctrl.abort(); } catch (e) {} }, { once: true });
+  }
+
+  try {
+    const batches = await Promise.all(
+      unresolvedTerms.slice(0, 2).map(term => searchFoodsLive(term, ctrl.signal).catch(() => []))
+    );
+    batches.flat().forEach(item => {
+      if (!item || !item.name || item.inStock || item.source === 'Artikelstamm') return;
+      if (item.source === 'Gespeichert' || item.source === 'Deine Zutaten') return;
+      const norm = normalizeIngredientLookupText(item.name);
+      if (!norm || localNorms.has(norm) || seenExt.has(norm)) return;
+      if (!(Number(item.kcal100) > 0)) return;
+      seenExt.add(norm);
+      extResults.push({
+        catalogId: null,
+        materialId: null,
+        invKey: null,
+        name: String(item.name).trim(),
+        unit: item.unit === 'ml' ? 'ml' : 'g',
+        defaultGrams: Math.max(1, Math.round(Number(item.defaultGrams) || suggestDefaultGrams(item.name))),
+        kcal100: Math.round(Number(item.kcal100) || 0),
+        p100: Math.round((Number(item.p100) || 0) * 10) / 10,
+        c100: Math.round((Number(item.c100) || 0) * 10) / 10,
+        f100: Math.round((Number(item.f100) || 0) * 10) / 10,
+        sourceType: 'external',
+        sourceLabel: item.source || 'Externer Katalog'
+      });
+    });
+  } catch (e) {
+    return [];
+  } finally {
+    clearTimeout(tid);
+  }
+  return extResults.slice(0, 6);
+}
+
+async function buildAiIngredientCatalogContext(queryText = '', opts = {}) {
+  const maxLocal = Number(opts.maxLocal) > 0 ? Number(opts.maxLocal) : 12;
+  const localCandidates = collectLocalCatalogCandidates(queryText, maxLocal);
+  const externalCandidates = opts.skipExternal
+    ? []
+    : await searchExternalFoodCatalog(queryText, localCandidates, opts.signal || null);
+
+  const lines = [];
+  localCandidates.forEach(c => {
+    lines.push(`[LOKAL | id=${c.catalogId || c.invKey || '-'} | ${c.name} | Einheit=${c.unit} | Std=${c.defaultGrams}${c.unit} | pro 100${c.unit}: ${c.kcal100} kcal, P ${c.p100}g, KH ${c.c100}g, F ${c.f100}g]`);
+  });
+  externalCandidates.forEach(c => {
+    lines.push(`[EXTERN | Quelle=${c.sourceLabel} | ${c.name} | Einheit=${c.unit} | Std=${c.defaultGrams}${c.unit} | pro 100${c.unit}: ${c.kcal100} kcal, P ${c.p100}g, KH ${c.c100}g, F ${c.f100}g]`);
+  });
+
+  const promptBlock = lines.length
+    ? `ARTIKELSTAMM-KONTEXT (Priorität: 1. LOKAL vor 2. EXTERN vor 3. KI-Schätzung):
+${lines.join('\n')}
+REGELN ZUM ARTIKELSTAMM:
+- Prüfe für jede erkannte Zutat ZUERST die [LOKAL]-Einträge. Bei passendem Treffer übernimm exakt dessen Namen, die Werte aus dessen 100g/ml-Angaben (bei Portionsangaben skaliert auf "grams") und setze sourceType="local" sowie catalogId auf die id.
+- Nur wenn kein [LOKAL]-Eintrag passt, prüfe die [EXTERN]-Einträge (sourceType="external", Namen und 100g/ml-Werte übernehmen).
+- Nur wenn weder [LOKAL] noch [EXTERN] passt, schätze selbst und setze sourceType="ai".`
+    : 'ARTIKELSTAMM-KONTEXT: Keine passenden lokalen oder externen Stammeinträge vorhanden. Schätze realistisch und setze sourceType="ai".';
+
+  return { localCandidates, externalCandidates, promptBlock };
+}
+
+function resolveAiIngredientAgainstCatalog(rawItem, catalogCtx = null, mode = 'portion') {
+  const name = String(rawItem?.name || '').trim();
+  const grams = Math.max(1, Math.round(Number(rawItem?.grams) || 100));
+  const localPool = (catalogCtx && Array.isArray(catalogCtx.localCandidates) && catalogCtx.localCandidates.length)
+    ? catalogCtx.localCandidates
+    : collectLocalCatalogCandidates(name, 30);
+  const fullLocalPool = collectLocalCatalogCandidates(name, 60);
+  const combinedLocal = [...localPool];
+  const seenLocal = new Set(combinedLocal.map(c => normalizeIngredientLookupText(c.name)));
+  fullLocalPool.forEach(c => {
+    const k = normalizeIngredientLookupText(c.name);
+    if (k && !seenLocal.has(k)) { seenLocal.add(k); combinedLocal.push(c); }
+  });
+
+  const extPool = (catalogCtx && Array.isArray(catalogCtx.externalCandidates)) ? catalogCtx.externalCandidates : [];
+  const requestedId = String(rawItem?.catalogId || '').trim();
+
+  // 1. Lokaler Treffer über explizite catalogId oder Namens-/Alias-Scoring
+  let localMatch = requestedId
+    ? combinedLocal.find(c => c.catalogId === requestedId || c.materialId === requestedId || c.invKey === requestedId)
+    : null;
+  if (!localMatch && name) {
+    let bestScore = 0;
+    combinedLocal.forEach(c => {
+      const sc = scoreIngredientCatalogMatch(name, c.name, c.aliases);
+      if (sc > bestScore) { bestScore = sc; localMatch = c; }
+    });
+    if (bestScore < AI_CATALOG_LOCAL_MATCH_THRESHOLD) localMatch = null;
+  }
+
+  if (localMatch) {
+    const factor = grams / 100;
+    const base = {
+      name: localMatch.name,
+      grams,
+      unit: localMatch.unit || 'g',
+      sourceType: 'local',
+      sourceLabel: localMatch.sourceLabel || 'Artikelstamm (Lokal)',
+      catalogId: localMatch.catalogId || null,
+      materialId: localMatch.materialId || null,
+      invKey: localMatch.invKey || null,
+      adoptedToCatalog: true
+    };
+    if (mode === 'per100') {
+      return {
+        ...base,
+        kcal100: localMatch.kcal100,
+        p100: localMatch.p100,
+        c100: localMatch.c100,
+        f100: localMatch.f100
+      };
+    }
+    return {
+      ...base,
+      baseGrams: grams,
+      kcal100: localMatch.kcal100,
+      p100: localMatch.p100,
+      c100: localMatch.c100,
+      f100: localMatch.f100,
+      kcal: Math.round(localMatch.kcal100 * factor),
+      p: Math.round(localMatch.p100 * factor * 10) / 10,
+      c: Math.round(localMatch.c100 * factor * 10) / 10,
+      f: Math.round(localMatch.f100 * factor * 10) / 10
+    };
+  }
+
+  // 2. Externer Treffer
+  let extMatch = null;
+  if (name && extPool.length) {
+    let bestExt = 0;
+    extPool.forEach(c => {
+      const sc = scoreIngredientCatalogMatch(name, c.name);
+      if (sc > bestExt) { bestExt = sc; extMatch = c; }
+    });
+    if (bestExt < AI_CATALOG_EXTERNAL_MATCH_THRESHOLD) extMatch = null;
+  }
+
+  if (extMatch) {
+    const factor = grams / 100;
+    const base = {
+      name: extMatch.name,
+      grams,
+      unit: extMatch.unit || 'g',
+      sourceType: 'external',
+      sourceLabel: extMatch.sourceLabel || 'Externer Katalog',
+      catalogId: null,
+      materialId: null,
+      invKey: null,
+      adoptedToCatalog: false
+    };
+    if (mode === 'per100') {
+      return {
+        ...base,
+        kcal100: extMatch.kcal100,
+        p100: extMatch.p100,
+        c100: extMatch.c100,
+        f100: extMatch.f100
+      };
+    }
+    return {
+      ...base,
+      baseGrams: grams,
+      kcal100: extMatch.kcal100,
+      p100: extMatch.p100,
+      c100: extMatch.c100,
+      f100: extMatch.f100,
+      kcal: Math.round(extMatch.kcal100 * factor),
+      p: Math.round(extMatch.p100 * factor * 10) / 10,
+      c: Math.round(extMatch.c100 * factor * 10) / 10,
+      f: Math.round(extMatch.f100 * factor * 10) / 10
+    };
+  }
+
+  // 3. KI-Fallback (kein Treffer im Stamm)
+  const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
+  if (mode === 'per100') {
+    const p100 = Math.max(0, r1(rawItem?.p100));
+    const c100 = Math.max(0, r1(rawItem?.c100));
+    const f100 = Math.max(0, r1(rawItem?.f100));
+    let kcal100 = Math.max(0, Math.round(Number(rawItem?.kcal100) || 0));
+    if (kcal100 <= 0 && (p100 > 0 || c100 > 0 || f100 > 0)) {
+      kcal100 = Math.round(p100 * 4 + c100 * 4 + f100 * 9);
+    }
+    return {
+      name: name || 'Zutat',
+      grams,
+      unit: rawItem?.unit === 'ml' ? 'ml' : 'g',
+      sourceType: 'ai',
+      sourceLabel: 'KI-Schätzung',
+      catalogId: null,
+      materialId: null,
+      invKey: null,
+      adoptedToCatalog: false,
+      kcal100, p100, c100, f100
+    };
+  }
+
+  const p = Math.max(0, r1(rawItem?.p));
+  const c = Math.max(0, r1(rawItem?.c));
+  const f = Math.max(0, r1(rawItem?.f));
+  let kcal = Math.max(0, Math.round(Number(rawItem?.kcal) || 0));
+  if (kcal <= 0 && (p > 0 || c > 0 || f > 0)) {
+    kcal = Math.round(p * 4 + c * 4 + f * 9);
+  }
+  const to100 = grams > 0 ? 100 / grams : 1;
+  return {
+    name: name || 'Zutat',
+    grams,
+    baseGrams: grams,
+    unit: rawItem?.unit === 'ml' ? 'ml' : 'g',
+    sourceType: 'ai',
+    sourceLabel: 'KI-Schätzung',
+    catalogId: null,
+    materialId: null,
+    invKey: null,
+    adoptedToCatalog: false,
+    kcal, p, c, f,
+    kcal100: Math.round(kcal * to100),
+    p100: r1(p * to100),
+    c100: r1(c * to100),
+    f100: r1(f * to100)
+  };
+}
+
+function mapAiIngredientToMaterialDraft(item) {
+  if (!item) return null;
+  const cleanName = stripIngredientQtyHints(item.name || '').slice(0, 80) || String(item.name || '').trim().slice(0, 80);
+  if (!cleanName) return null;
+
+  const grams = Math.max(1, Math.round(Number(item.grams) || 100));
+  const unit = item.unit === 'ml' ? 'ml' : 'g';
+  const r1 = v => Math.max(0, Math.round((Number(v) || 0) * 10) / 10);
+
+  let kcal100 = Math.max(0, Math.round(Number(item.kcal100) || 0));
+  let p100 = r1(item.p100);
+  let c100 = r1(item.c100);
+  let f100 = r1(item.f100);
+
+  if (kcal100 <= 0 && (Number(item.kcal) > 0 || Number(item.p) > 0 || Number(item.c) > 0 || Number(item.f) > 0)) {
+    const to100 = 100 / grams;
+    kcal100 = Math.max(0, Math.round((Number(item.kcal) || 0) * to100));
+    p100 = r1((Number(item.p) || 0) * to100);
+    c100 = r1((Number(item.c) || 0) * to100);
+    f100 = r1((Number(item.f) || 0) * to100);
+  }
+  if (kcal100 <= 0 && (p100 > 0 || c100 > 0 || f100 > 0)) {
+    kcal100 = Math.round(p100 * 4 + c100 * 4 + f100 * 9);
+  }
+
+  return {
+    name: cleanName,
+    unit,
+    defaultServingSize: grams,
+    kcal100,
+    p100,
+    c100,
+    f100,
+    source: item.sourceType === 'external' ? (item.sourceLabel || 'Externer Katalog') : 'KI-Schätzung'
+  };
+}
+
+function adoptIngredientToCatalog(item, opts = {}) {
+  const draft = mapAiIngredientToMaterialDraft(item);
+  if (!draft) return { ok: false, error: 'Ungültiger Zutatenname.' };
+  if (draft.kcal100 <= 0 && draft.p100 <= 0 && draft.c100 <= 0 && draft.f100 <= 0) {
+    return { ok: false, error: 'Keine verwertbaren Nährwerte vorhanden.' };
+  }
+
+  const slug = typeof matSlug === 'function' ? matSlug(draft.name) : normalizeIngredientLookupText(draft.name).replace(/\s+/g, '-');
+  const existingMat = (typeof state !== 'undefined' && Array.isArray(state.materials))
+    ? state.materials.find(m => m && m.materialType === 'RAW' && (
+      (typeof matSlug === 'function' ? matSlug(m.name) : normalizeIngredientLookupText(m.name).replace(/\s+/g, '-')) === slug
+      || (Array.isArray(m.aliases) && m.aliases.includes(slug))
+    ))
+    : null;
+
+  if (existingMat) {
+    item.sourceType = 'local';
+    item.sourceLabel = 'Artikelstamm (Lokal)';
+    item.catalogId = existingMat.id;
+    item.materialId = existingMat.id;
+    item.invKey = existingMat.invKey || existingMat.key || null;
+    item.adoptedToCatalog = true;
+    return { ok: true, alreadyExists: true, material: existingMat, draft };
+  }
+
+  let material = null;
+  if (typeof resolveOrCreateMaterial === 'function') {
+    material = resolveOrCreateMaterial({
+      name: draft.name,
+      unit: draft.unit,
+      per100: { kcal100: draft.kcal100, p100: draft.p100, c100: draft.c100, f100: draft.f100 },
+      baseName: draft.name
+    });
+    if (material) {
+      material.source = draft.source;
+      material.updatedAt = new Date().toISOString();
+    }
+  }
+
+  let invKey = material ? (material.invKey || material.key) : slug;
+  if (typeof invEnsureDirectItem === 'function') {
+    invKey = invEnsureDirectItem({
+      name: draft.name,
+      key: invKey,
+      unit: draft.unit,
+      grams: 100,
+      kcal: draft.kcal100,
+      p: draft.p100,
+      c: draft.c100,
+      f: draft.f100,
+      est: item.sourceType !== 'external'
+    });
+    if (state.inventory && state.inventory[invKey]) {
+      if (!state.inventory[invKey].defaultServingSize) {
+        state.inventory[invKey].defaultServingSize = draft.defaultServingSize;
+      }
+      if (material && !material.invKey) material.invKey = invKey;
+    }
+  }
+
+  item.sourceType = 'local';
+  item.sourceLabel = 'Artikelstamm (Lokal)';
+  item.catalogId = material ? material.id : invKey;
+  item.materialId = material ? material.id : null;
+  item.invKey = invKey;
+  item.adoptedToCatalog = true;
+
+  if (!opts.skipSave && typeof saveState === 'function') {
+    saveState();
+  }
+  return { ok: true, alreadyExists: false, material, invKey, draft };
+}
+
+function renderIngredientOriginBadge(item) {
+  if (!item) return '';
+  const st = item.sourceType || 'ai';
+  if (st === 'local') {
+    return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/35 text-[9px] font-semibold shrink-0">Lokal</span>`;
+  }
+  if (st === 'external') {
+    return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/35 text-[9px] font-semibold shrink-0">${escapeHtmlAttr(item.sourceLabel || 'Extern')}</span>`;
+  }
+  return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-violet-500/15 text-violet-300 border border-violet-500/35 text-[9px] font-semibold shrink-0">KI-Schätzung</span>`;
 }
 
 // ---------- HELPERS ----------
@@ -9018,7 +9594,7 @@ function renderDashboard() {
     return `
       <button onclick="toggleRoutine('${key}')"
         class="min-h-[48px] px-3.5 py-2 rounded-2xl text-sm font-medium border transition inline-flex items-center gap-2 ${cls}">
-        <span class="text-base leading-none">${icon}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
+        <span class="shrink-0">${renderHabitIcon(icon, 'w-4 h-4')}</span><span>${label}</span><span class="font-bold ml-0.5">${sym}</span>
       </button>
     `;
   };
@@ -11035,10 +11611,16 @@ function renderRecipeAiAssistantModal() {
                       }">${s.selected ? '✓' : ''}</span>
                       <div class="min-w-0 flex-1">
                         <div class="flex items-center justify-between gap-2">
-                          <span class="text-xs font-semibold truncate">${escapeHtmlAttr(s.name)}</span>
+                          <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-xs font-semibold truncate">${escapeHtmlAttr(s.name)}</span>
+                            ${renderIngredientOriginBadge(s)}
+                          </div>
                           <span class="text-[11px] font-bold text-amber-300 shrink-0">+${s.grams}g</span>
                         </div>
-                        <div class="text-[10px] text-zinc-400 mt-0.5">+${kcalAdd} kcal · P ${pAdd}g${s.reason ? ` · ${escapeHtmlAttr(s.reason)}` : ''}</div>
+                        <div class="flex items-center justify-between gap-2 mt-0.5">
+                          <div class="text-[10px] text-zinc-400 truncate">+${kcalAdd} kcal · P ${pAdd}g${s.reason ? ` · ${escapeHtmlAttr(s.reason)}` : ''}</div>
+                          ${s.sourceType !== 'local' ? `<span role="button" tabindex="0" onclick="event.stopPropagation(); adoptRecipeAiSuggestionToCatalog(${idx})" class="px-1.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[9px] font-semibold shrink-0 cursor-pointer">+ In Stamm</span>` : ''}
+                        </div>
                       </div>
                     </button>
                   `;
@@ -11122,6 +11704,8 @@ async function askRecipeAiAssistant() {
     .map(h => `${h.role === 'user' ? 'Nutzer' : 'KI'}: ${h.text}`)
     .join('\n');
 
+  const catalogCtx = await buildAiIngredientCatalogContext(question, { maxLocal: 12, skipExternal: !question });
+
   const promptText = `Du bist ein erfahrener Koch- und Ernährungs-Assistent (Antwortsprache: ${langLabel}).
 Der Nutzer kocht gerade folgendes Rezept in seiner App:
 Rezeptname: "${rec.name}"
@@ -11132,9 +11716,11 @@ ${stepsSummary}
 ${historySummary ? `\nBisheriger Gesprächsverlauf:\n${historySummary}` : ''}
 ${question ? `\nFrage / Wunsch des Nutzers: "${question}"` : '\nDer Nutzer hat eine Sprachfrage angehängt – höre sie dir genau an und beantworte sie.'}
 
+${catalogCtx.promptBlock}
+
 Aufgabe:
 1. Beantworte in "answer" konkret, freundlich und praxisnah (2–4 Sätze), ob bzw. welche Zutaten gut zu diesem Rezept passen und warum.
-2. Schlage in "suggestions" 1 bis 4 konkrete, realistische Zusatz-Zutaten für 1 Portion vor (mit exakter Gramm-Angabe "grams", realistischen Nährwerten pro 100g "kcal100", "p100", "c100", "f100" und einer kurzen Begründung "reason"). Wenn der Nutzer nach einer bestimmten Zutat fragt (z. B. Avocado) und sie gut passt, nenne diese Zutat an erster Stelle.
+2. Schlage in "suggestions" 1 bis 4 konkrete, realistische Zusatz-Zutaten für 1 Portion vor (mit exakter Gramm-Angabe "grams", realistischen Nährwerten pro 100g "kcal100", "p100", "c100", "f100", einer kurzen Begründung "reason", sowie "sourceType" ("local" | "external" | "ai") und optional "catalogId"). Wenn der Nutzer nach einer bestimmten Zutat fragt (z. B. Avocado) und sie gut passt, nenne diese Zutat an erster Stelle.
 3. Erstelle in "updatedSteps" die vollständige, sauber formulierte Schritt-für-Schritt-Zubereitung (Array aus 3–7 kurzen Schritten), in der die bestehenden Schritte erhalten bleiben UND die vorgeschlagenen neuen Zutaten an der kulinarisch sinnvollsten Stelle nahtlos integriert sind.`;
 
   const parts = [{ text: promptText }];
@@ -11168,7 +11754,9 @@ Aufgabe:
                 p100: { type: 'number' },
                 c100: { type: 'number' },
                 f100: { type: 'number' },
-                reason: { type: 'string' }
+                reason: { type: 'string' },
+                sourceType: { type: 'string' },
+                catalogId: { type: 'string' }
               },
               required: ['name', 'grams', 'kcal100', 'p100', 'c100', 'f100', 'reason']
             }
@@ -11222,16 +11810,22 @@ Aufgabe:
     raRecordedAudioMime = null;
 
     const suggestions = (Array.isArray(data?.suggestions) ? data.suggestions : [])
-      .map(s => ({
-        name: String(s?.name || '').trim(),
-        grams: Math.max(1, Math.round(Number(s?.grams) || 50)),
-        kcal100: Math.max(0, Math.round(Number(s?.kcal100) || 0)),
-        p100: Math.max(0, Math.round((Number(s?.p100) || 0) * 10) / 10),
-        c100: Math.max(0, Math.round((Number(s?.c100) || 0) * 10) / 10),
-        f100: Math.max(0, Math.round((Number(s?.f100) || 0) * 10) / 10),
-        reason: String(s?.reason || '').trim(),
-        selected: true
-      }))
+      .map(s => {
+        const resolved = resolveAiIngredientAgainstCatalog({
+          name: s?.name,
+          grams: Math.max(1, Math.round(Number(s?.grams) || 50)),
+          kcal100: s?.kcal100,
+          p100: s?.p100,
+          c100: s?.c100,
+          f100: s?.f100,
+          catalogId: s?.catalogId
+        }, catalogCtx, 'per100');
+        return {
+          ...resolved,
+          reason: String(s?.reason || '').trim(),
+          selected: true
+        };
+      })
       .filter(s => s.name);
 
     const updatedSteps = (Array.isArray(data?.updatedSteps) ? data.updatedSteps : [])
@@ -11251,6 +11845,19 @@ Aufgabe:
       statusEl.className = 'text-[11px] text-rose-400';
     }
     if (askBtn) { askBtn.disabled = false; askBtn.textContent = '✨ Fragen'; }
+  }
+}
+
+function adoptRecipeAiSuggestionToCatalog(idx) {
+  if (!raProposal || !Array.isArray(raProposal.suggestions) || !raProposal.suggestions[idx]) return;
+  const res = adoptIngredientToCatalog(raProposal.suggestions[idx]);
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`⚠️ ${res.error || 'Übernahme fehlgeschlagen'}`);
+    return;
+  }
+  renderRecipeAiAssistantModal();
+  if (typeof showToast === 'function') {
+    showToast(res.alreadyExists ? `✓ „${res.draft.name}“ war bereits im Artikelstamm` : `✓ „${res.draft.name}“ in Artikelstamm übernommen`);
   }
 }
 
@@ -15216,7 +15823,7 @@ function renderHabitsTab() {
                 data-tip-name="${escapeHtmlAttr(x.it.name)}"
                 data-tip-label="${escapeHtmlAttr(tipLabel)}"
                 data-tip-state="${x.st}"
-                title="${escapeHtmlAttr(x.it.icon)} ${escapeHtmlAttr(x.it.name)}: ${escapeHtmlAttr(tipLabel)}"
+                title="${escapeHtmlAttr(x.it.name)}: ${escapeHtmlAttr(tipLabel)}"
                 onmouseenter="showHabitDotTooltip(this)"
                 onmouseleave="hideHabitDotTooltip()"
                 class="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full ${dotCls} transition-transform hover:scale-125 hover:ring-2 hover:ring-white/60 cursor-help"></span>`;
@@ -15478,7 +16085,7 @@ function renderHabitsTab() {
               ${allHabitItems.map(it => `
                 <div class="grid grid-cols-[minmax(96px,1fr)_repeat(7,28px)] items-center gap-1">
                   <div class="flex items-center gap-1.5 min-w-0 pr-1">
-                    <span class="text-xs leading-none shrink-0">${it.icon}</span>
+                    <span class="inline-flex items-center justify-center w-3.5 h-3.5 shrink-0 text-amber-400 text-xs leading-none">${renderHabitIcon(it.icon, 'w-3.5 h-3.5 shrink-0')}</span>
                     <span class="text-xs text-zinc-200 truncate">${escapeHtmlAttr(it.name)}</span>
                   </div>
                   ${weekDays.map(d => {
@@ -15515,7 +16122,7 @@ function renderHabitsTab() {
                     ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
                     : 'bg-zinc-900 border-border text-zinc-400 hover:text-zinc-200'
                 }">
-                ${uiIconToken(t.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(t.label)}</span>
+                ${renderHabitIcon(t.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(t.label)}</span>
               </button>
             `).join('')}
           </div>
@@ -15552,7 +16159,7 @@ function renderHabitsTab() {
                 return `
                   <button type="button" onclick="setHeatmapMetric('${escapeHtmlAttr(it.tabId)}')"
                     class="px-2.5 py-1.5 rounded-xl bg-zinc-900/90 hover:bg-zinc-800 border border-border flex items-center justify-between gap-1.5 text-left transition">
-                    <span class="text-[11px] text-zinc-200 truncate inline-flex items-center gap-1.5 min-w-0">${uiIconToken(it.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(it.name)}</span></span>
+                    <span class="text-[11px] text-zinc-200 truncate inline-flex items-center gap-1.5 min-w-0">${renderHabitIcon(it.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(it.name)}</span></span>
                     <span class="text-[10px] font-semibold text-amber-400 shrink-0">${goodWeek}/${activeDayCount}</span>
                   </button>
                 `;
@@ -15638,7 +16245,7 @@ function renderHabitsTab() {
               return `
                 <div class="space-y-1.5 ${idx > 0 ? 'pt-2 border-t border-zinc-900' : ''}">
                   <div class="flex items-center justify-between text-xs">
-                    <span class="font-medium text-zinc-200 inline-flex items-center gap-1.5">${uiIconToken(r.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${escapeHtmlAttr(r.name)}</span></span>
+                    <span class="font-medium text-zinc-200 inline-flex items-center gap-1.5">${renderHabitIcon(r.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${escapeHtmlAttr(r.name)}</span></span>
                     <span class="text-[11px] text-zinc-400">
                       <span class="text-amber-400 font-semibold">${rCounts.clean}</span> ja ·
                       <span class="text-rose-400 font-semibold">${rCounts.consumed}</span> nein ·
@@ -15655,7 +16262,7 @@ function renderHabitsTab() {
         ${activeCustomHabit ? `
           <div class="border border-border rounded-2xl p-3 bg-zinc-950/60 space-y-2.5">
             <div class="flex items-center justify-between text-xs gap-2">
-              <span class="font-semibold text-zinc-200 truncate inline-flex items-center gap-1.5">${uiIconToken(activeCustomHabit.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(activeCustomHabit.name)}</span></span>
+              <span class="font-semibold text-zinc-200 truncate inline-flex items-center gap-1.5">${renderHabitIcon(activeCustomHabit.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${escapeHtmlAttr(activeCustomHabit.name)}</span></span>
               <span class="text-[11px] text-zinc-400 shrink-0">
                 ${activeCustomHabit.type === 'avoid'
                   ? `<span class="text-amber-400 font-semibold">${mainCounts.clean}</span> clean · <span class="text-rose-400 font-semibold">${mainCounts.consumed}</span> kons. · ${getCustomHabitStreak(activeCustomHabit.id)}d clean`
@@ -21936,8 +22543,11 @@ async function analyzeMealWithGemini() {
   preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   aiAnalyzeTimerInterval = setInterval(renderProgress, 1000);
 
+  const catalogCtx = await buildAiIngredientCatalogContext(hint, { maxLocal: 12, skipExternal: !hint });
   const promptText = `Du bist ein präziser Ernährungs-Tracker. Analysiere diese Mahlzeit${hint ? ` (Hinweis des Nutzers: "${hint}")` : ''}.
-Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Bratöl, Sauce, Dressing) mit ungefährem Gewicht in Gramm sowie Kalorien (kcal), Protein (p), Kohlenhydraten (c) und Fett (f) für diese Portionsgröße. ${appLang === 'es' ? 'Responde en español.' : 'Antworte auf Deutsch.'}`;
+Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Bratöl, Sauce, Dressing) mit ungefährem Gewicht in Gramm sowie Kalorien (kcal), Protein (p), Kohlenhydraten (c) und Fett (f) für diese Portionsgröße. ${appLang === 'es' ? 'Responde en español.' : 'Antworte auf Deutsch.'}
+
+${catalogCtx.promptBlock}`;
 
   const parts = [{ text: promptText }];
   if (aiSelectedImageBase64) {
@@ -21967,7 +22577,9 @@ Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Br
                 kcal: { type: 'number' },
                 p: { type: 'number' },
                 c: { type: 'number' },
-                f: { type: 'number' }
+                f: { type: 'number' },
+                sourceType: { type: 'string' },
+                catalogId: { type: 'string' }
               },
               required: ['name', 'grams', 'kcal', 'p', 'c', 'f']
             }
@@ -22042,15 +22654,7 @@ Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Br
 
     aiParsedMeal = {
       mealName: data.mealName || 'KI-Mahlzeit',
-      items: (data.items || []).map(it => ({
-        name: it.name || 'Zutat',
-        grams: Math.round(Number(it.grams) || 100),
-        baseGrams: Math.round(Number(it.grams) || 100),
-        kcal: Math.round(Number(it.kcal) || 0),
-        p: Math.round((Number(it.p) || 0) * 10) / 10,
-        c: Math.round((Number(it.c) || 0) * 10) / 10,
-        f: Math.round((Number(it.f) || 0) * 10) / 10
-      }))
+      items: (data.items || []).map(it => resolveAiIngredientAgainstCatalog(it, catalogCtx, 'portion'))
     };
 
     renderAiMealPreview();
@@ -22103,11 +22707,18 @@ function renderAiMealPreview() {
     f: acc.f + it.f
   }), { kcal: 0, p: 0, c: 0, f: 0 });
 
+  const missingCatalogCount = aiParsedMeal.items.filter(it => it.sourceType !== 'local').length;
   const rowsHtml = aiParsedMeal.items.map((it, idx) => `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #27272a;font-size:0.84rem;">
       <div style="flex:1;min-width:0;">
-        <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(it.name)}</div>
-        <div style="color:#a1a1aa;font-size:0.76rem;">${it.kcal} kcal · P ${it.p}g · C ${it.c}g · F ${it.f}g</div>
+        <div style="display:flex;align-items:center;gap:6px;min-width:0;">
+          <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(it.name)}</span>
+          ${renderIngredientOriginBadge(it)}
+        </div>
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#a1a1aa;font-size:0.76rem;margin-top:2px;">
+          <span>${it.kcal} kcal · P ${it.p}g · C ${it.c}g · F ${it.f}g</span>
+          ${it.sourceType !== 'local' ? `<button type="button" onclick="adoptAiMealItemToCatalog(${idx})" style="background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:5px;padding:1px 6px;font-size:0.68rem;font-weight:600;cursor:pointer;">+ In Stamm</button>` : ''}
+        </div>
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
         <input type="number" value="${it.grams}" onchange="updateAiItemGrams(${idx}, this.value)"
@@ -22125,6 +22736,12 @@ function renderAiMealPreview() {
         oninput="aiParsedMeal.mealName = this.value"
         style="width:100%;box-sizing:border-box;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:8px;padding:6px 8px;font-weight:700;font-size:0.9rem;margin-bottom:8px;" />
       ${rowsHtml || '<div style="color:#71717a;font-size:0.8rem;padding:6px 0;">Keine Zutaten mehr in der Liste.</div>'}
+      ${missingCatalogCount > 0 ? `
+        <button type="button" onclick="adoptAllAiMealItemsToCatalog()"
+          style="width:100%;margin-top:8px;background:rgba(245,158,11,0.12);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);border-radius:7px;padding:6px 8px;font-size:0.75rem;font-weight:600;cursor:pointer;">
+          + Alle neuen Zutaten in Artikelstamm übernehmen (${missingCatalogCount})
+        </button>
+      ` : ''}
       <div style="margin-top:10px;font-size:0.85rem;font-weight:600;color:#a5b4fc;">
         Gesamt: ${Math.round(totals.kcal)} kcal · P ${totals.p.toFixed(1)}g · C ${totals.c.toFixed(1)}g · F ${totals.f.toFixed(1)}g
       </div>
@@ -22143,6 +22760,40 @@ function renderAiMealPreview() {
       </button>
     </div>
   `;
+}
+
+function adoptAiMealItemToCatalog(idx) {
+  if (!aiParsedMeal || !aiParsedMeal.items[idx]) return;
+  const res = adoptIngredientToCatalog(aiParsedMeal.items[idx]);
+  if (!res.ok) {
+    if (typeof showToast === 'function') showToast(`⚠️ ${res.error || 'Übernahme fehlgeschlagen'}`);
+    return;
+  }
+  renderAiMealPreview();
+  if (typeof showToast === 'function') {
+    showToast(res.alreadyExists ? `✓ „${res.draft.name}“ war bereits im Artikelstamm` : `✓ „${res.draft.name}“ in Artikelstamm übernommen`);
+  }
+}
+
+function adoptAllAiMealItemsToCatalog() {
+  if (!aiParsedMeal || !Array.isArray(aiParsedMeal.items)) return;
+  let added = 0;
+  let existing = 0;
+  aiParsedMeal.items.forEach(it => {
+    if (it.sourceType === 'local') return;
+    const res = adoptIngredientToCatalog(it, { skipSave: true });
+    if (res.ok) {
+      if (res.alreadyExists) existing++;
+      else added++;
+    }
+  });
+  if (added > 0 && typeof saveState === 'function') saveState();
+  renderAiMealPreview();
+  if (typeof showToast === 'function') {
+    showToast(added > 0
+      ? `✓ ${added} neue Zutat(en) in den Artikelstamm übernommen${existing ? ` (${existing} bereits vorhanden)` : ''}`
+      : 'Alle Zutaten sind bereits im Artikelstamm.');
+  }
 }
 
 function saveAiMealAsRecipe() {
@@ -22846,7 +23497,9 @@ ${habitCatalog.length ? habitCatalog.join('\n') : '(keine)'}
                 kcal: { type: 'number' },
                 p: { type: 'number' },
                 c: { type: 'number' },
-                f: { type: 'number' }
+                f: { type: 'number' },
+                sourceType: { type: 'string' },
+                catalogId: { type: 'string' }
               },
               required: ['name', 'grams', 'kcal', 'p', 'c', 'f']
             }
