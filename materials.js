@@ -307,10 +307,39 @@ function matDedupeNames(st = state) {
 }
 
 // ID-Umstellung + Dubletten-Bereinigung (Start, Migration, saveState, nach Cloud-Merge)
+function matCleanupOrphanInv(st = state) {
+  const inv = st && st.inventory;
+  if (!inv || typeof inv !== 'object') return false;
+  const usedKeys = new Set();
+  const mergedSlugs = new Set();
+  (st.materials || []).forEach(m => {
+    if (!m) return;
+    if (m.invKey) usedKeys.add(m.invKey);
+    if (m.materialType === 'RAW' && m.name) {
+      usedKeys.add(matSlug(m.name));
+      (m.aliases || []).forEach(a => { if (a) mergedSlugs.add(a); });
+    }
+  });
+  let changed = false;
+  const nowIso = new Date().toISOString();
+  Object.keys(inv).forEach(k => {
+    if (usedKeys.has(k)) return;
+    const it = inv[k];
+    if (!it || Number(it.currentGrams) > 0) return;
+    if (!mergedSlugs.has(matSlug(it.name || k))) return;
+    delete inv[k];
+    st._deletedIds = st._deletedIds || {};
+    st._deletedIds['inv:' + k] = nowIso;
+    changed = true;
+  });
+  return changed;
+}
+
 function matNormalizeMaterials(st = state) {
   const a = matUpgradeIds(st);
   const b = matDedupeNames(st);
-  return a || b > 0;
+  const c = matCleanupOrphanInv(st);
+  return a || b > 0 || c;
 }
 
 function matById(id) {
@@ -1575,11 +1604,7 @@ function matEanOpen(id, opts) {
   const canDelete = m.materialType === 'RAW' && !hasStock && !usedInBom;
   const isFoodRaw = m.materialType === 'RAW' && !m.nonFood && !(it && it.nonFood);
   const refUnit = m.baseUnit === 'ml' ? 'ml' : 'g';
-  const k = 100 / (Number(m.yieldQuantity) || 100);
-  const rawMac = matHasMacros(m)
-    ? { kcal100: (Number(m.macrosPerYield.kcal) || 0) * k, p100: (Number(m.macrosPerYield.protein) || 0) * k, c100: (Number(m.macrosPerYield.carbs) || 0) * k, f100: (Number(m.macrosPerYield.fat) || 0) * k }
-    : (it && it.nutr ? it.nutr : {});
-  const curNutr = matSanitizePer100(rawMac);
+  const curNutr = matGetPer100(m);
   const hasCurNutr = curNutr.kcal100 > 0 || curNutr.p100 > 0 || curNutr.c100 > 0 || curNutr.f100 > 0;
   matNutrDraft = { src: '', changed: false, init: curNutr };
   const nv = v => (v > 0 ? String(v).replace('.', ',') : '');
@@ -1761,11 +1786,17 @@ function matEanSave(id) {
       c100: (document.getElementById('matCInput') || {}).value,
       f100: (document.getElementById('matFInput') || {}).value
     });
-    const init = matNutrDraft.init || {};
-    const differs = nextNutr.kcal100 !== init.kcal100 || nextNutr.p100 !== init.p100 || nextNutr.c100 !== init.c100 || nextNutr.f100 !== init.f100;
+    const init = matNutrDraft.init || matGetPer100(m);
+    const differs = matNutrDiffers(init, nextNutr);
     if (matNutrDraft.changed || differs) {
-      matApplyNutrition(m, nextNutr, matNutrDraft.src || 'manuell');
-      touched = false; // matApplyNutrition hat updatedAt bereits gesetzt
+      matPrepareNutritionUpdate(m, init, nextNutr, matNutrDraft.src || 'manuell', {
+        onAfterCommit: info => {
+          closeModal();
+          render();
+          if (typeof showToast === 'function') showToast(matBuildRetroToast(m.name, info));
+        }
+      });
+      return;
     }
   }
   if (touched) m.updatedAt = new Date().toISOString();
@@ -1935,6 +1966,658 @@ async function matNutrFillRun(silent = false) {
     showToast(count ? `✨ Nährwerte für ${count} Stammsatz${count === 1 ? '' : 'ätze'} per KI ergänzt` : 'Keine Nährwerte per KI ermittelt');
   }
   return count;
+}
+
+// ---------- RÜCKWIRKENDE NÄHRWERT-AKTUALISIERUNG (Verzehre & direkte Rezepte/BOM) ----------
+const MAT_NUTR_LOOKBACK_DEFAULT = 7;
+const MAT_NUTR_LOOKBACK_CHIPS = [3, 7, 14, 30];
+let matRetroModalState = null;
+
+function matSafeNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+
+function matRoundMacro(v) {
+  return Math.round(matSafeNum(v) * 10) / 10;
+}
+
+function matFmtKcalVal(v) {
+  return `${Math.round(matSafeNum(v))} kcal`;
+}
+
+function matFmtMacroVal(v) {
+  return `${matRoundMacro(v).toFixed(1).replace('.', ',')} g`;
+}
+
+function matFmtKcalDelta(before, after) {
+  const d = Math.round(matSafeNum(after)) - Math.round(matSafeNum(before));
+  if (d === 0) return '±0 kcal';
+  return `${d > 0 ? '+' : ''}${d} kcal`;
+}
+
+function matFmtMacroDelta(before, after) {
+  const d = matRoundMacro(matRoundMacro(after) - matRoundMacro(before));
+  if (d === 0) return '±0,0 g';
+  return `${d > 0 ? '+' : ''}${d.toFixed(1).replace('.', ',')} g`;
+}
+
+function matNormalizeLookbackDays(val) {
+  const raw = typeof val === 'string' ? val.trim().replace(',', '.') : val;
+  if (raw === '' || raw === null || raw === undefined) return MAT_NUTR_LOOKBACK_DEFAULT;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n < 1) return MAT_NUTR_LOOKBACK_DEFAULT;
+  return Math.min(365, Math.max(1, Math.round(n)));
+}
+
+function matGetNutritionLookbackDays() {
+  return matNormalizeLookbackDays(typeof state !== 'undefined' && state && state.settings && state.settings.nutritionLookbackDays);
+}
+
+function matLocalDateStr(d) {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+}
+
+function matPastDateStr(daysAgo, baseDateStr = null) {
+  const d = baseDateStr ? new Date(baseDateStr + 'T12:00:00') : new Date();
+  d.setHours(12, 0, 0, 0);
+  d.setDate(d.getDate() - Math.max(0, Math.round(Number(daysAgo) || 0)));
+  return matLocalDateStr(d);
+}
+
+function matGetPer100(m) {
+  if (!m) return matSanitizePer100({});
+  const it = matInvItem(m);
+  const k = 100 / (Number(m.yieldQuantity) || 100);
+  const rawMac = matHasMacros(m)
+    ? { kcal100: (Number(m.macrosPerYield.kcal) || 0) * k, p100: (Number(m.macrosPerYield.protein) || 0) * k, c100: (Number(m.macrosPerYield.carbs) || 0) * k, f100: (Number(m.macrosPerYield.fat) || 0) * k }
+    : (it && it.nutr ? it.nutr : {});
+  return matSanitizePer100(rawMac);
+}
+
+function matNutrDiffers(a, b) {
+  const x = matSanitizePer100(a);
+  const y = matSanitizePer100(b);
+  return x.kcal100 !== y.kcal100 || x.p100 !== y.p100 || x.c100 !== y.c100 || x.f100 !== y.f100;
+}
+
+function matMatchIngredientToMaterial(it, m) {
+  if (!it || !m) return false;
+  if (it.materialId && it.materialId === m.id) return true;
+  const slug = matSlug(it.name);
+  if (!slug) return false;
+  if (slug === matSlug(m.name)) return true;
+  if (Array.isArray(m.aliases) && m.aliases.some(a => a === slug || matSlug(a) === slug)) return true;
+  const invIt = matInvItem(m);
+  if (invIt && (matSlug(invIt.name) === slug || slug === invIt.foodId)) return true;
+  if (m.key && slug === m.key) return true;
+  return false;
+}
+
+function matIsNestedRecipe(rec) {
+  if (!rec || !rec.id) return false;
+  const items = Array.isArray(rec.items) ? rec.items : [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it) continue;
+    if (it.type === 'slot' && Array.isArray(it.options)) {
+      if (it.options.some(o => o && (o.recipeId || o.type === 'recipe' || (o.materialId && (matById(o.materialId) || {}).materialType === 'RECIPE')))) return true;
+      continue;
+    }
+    if (it.recipeId || it.type === 'recipe') return true;
+    if (it.materialId && (matById(it.materialId) || {}).materialType === 'RECIPE') return true;
+  }
+  const pid = matUuid('material:R-' + rec.id);
+  return matBomOf(pid).some(b => {
+    const comp = matById(b.componentMaterialId);
+    return comp && comp.materialType === 'RECIPE';
+  });
+}
+
+function matRecipeContainsMaterialTransitive(rec, m) {
+  if (!rec || !m) return false;
+  const items = Array.isArray(rec.items) ? rec.items : [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (!it) continue;
+    if (it.type === 'slot' && Array.isArray(it.options)) {
+      if (it.options.some(o => matMatchIngredientToMaterial(o, m))) return true;
+    } else if (matMatchIngredientToMaterial(it, m)) {
+      return true;
+    }
+  }
+  const pid = matUuid('material:R-' + rec.id);
+  const seen = new Set();
+  const stack = matBomOf(pid).map(b => b.componentMaterialId);
+  items.forEach(it => {
+    if (!it) return;
+    if (it.type === 'slot' && Array.isArray(it.options)) {
+      it.options.forEach(o => {
+        if (o && o.materialId) stack.push(o.materialId);
+        if (o && o.recipeId) stack.push(matUuid('material:R-' + o.recipeId));
+      });
+      return;
+    }
+    if (it.materialId) stack.push(it.materialId);
+    if (it.recipeId) stack.push(matUuid('material:R-' + it.recipeId));
+  });
+  while (stack.length) {
+    const cid = stack.pop();
+    if (!cid || seen.has(cid)) continue;
+    seen.add(cid);
+    if (cid === m.id) return true;
+    const comp = matById(cid);
+    if (comp && comp.materialType === 'RECIPE') {
+      matBomOf(cid).forEach(b => stack.push(b.componentMaterialId));
+    }
+  }
+  return false;
+}
+
+function matItemHasClearQty(it, m, invIt) {
+  const qty = Number(it && (it.grams ?? it.amount)) || 0;
+  if (!(qty > 0)) return false;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : String(it.unit || 'g').trim().toLowerCase();
+  if (matIsDiscrete(u)) {
+    const us = Number(it.unitSize) || (m && Number(m.unitSize)) || (invIt && Number(invIt.unitSize)) || 0;
+    return us > 0;
+  }
+  return true;
+}
+
+function matAnalyzeAffectedRecipes(m) {
+  const directRecipes = [];
+  const nestedSkippedRecipes = [];
+  if (!m || m.materialType !== 'RAW') return { directRecipes, nestedSkippedRecipes };
+  const invIt = matInvItem(m);
+  (state.recipes || []).forEach(rec => {
+    if (!rec || !rec.id) return;
+    if (matIsNestedRecipe(rec)) {
+      if (matRecipeContainsMaterialTransitive(rec, m)) nestedSkippedRecipes.push(rec);
+      return;
+    }
+    const items = Array.isArray(rec.items) ? rec.items : [];
+    let matched = false;
+    let clearQty = true;
+    items.forEach(it => {
+      if (!it) return;
+      const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || 'L');
+      if (pt === 'E' || pt === 'N') return;
+      if (it.type === 'slot' && Array.isArray(it.options)) {
+        it.options.forEach(opt => {
+          if (matMatchIngredientToMaterial(opt, m)) {
+            matched = true;
+            if (!matItemHasClearQty(opt, m, invIt)) clearQty = false;
+          }
+        });
+        return;
+      }
+      if (matMatchIngredientToMaterial(it, m)) {
+        matched = true;
+        if (!matItemHasClearQty(it, m, invIt)) clearQty = false;
+      }
+    });
+    if (matched && clearQty) directRecipes.push(rec);
+  });
+  return { directRecipes, nestedSkippedRecipes };
+}
+
+function matEffectiveItemGrams(it, m, invIt) {
+  const qty = Number(it && (it.grams ?? it.amount)) || 0;
+  if (!(qty > 0)) return 0;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : String(it.unit || 'g').trim().toLowerCase();
+  if (matIsDiscrete(u)) {
+    const us = Number(it.unitSize) || (m && Number(m.unitSize)) || (invIt && Number(invIt.unitSize)) || 0;
+    return us > 0 ? qty * us : 0;
+  }
+  if (u === 'kg' || u === 'l') return qty * 1000;
+  return qty;
+}
+
+function matCalcRecipeTotalsWithMaterial(rec, m, overridePer100) {
+  const invIt = matInvItem(m);
+  const cloneItems = (Array.isArray(rec.items) ? rec.items : []).map(it => {
+    if (!it) return it;
+    if (it.type === 'slot' && Array.isArray(it.options)) {
+      return {
+        ...it,
+        options: it.options.map(opt => matMatchIngredientToMaterial(opt, m)
+          ? { ...opt, kcal100: overridePer100.kcal100, p100: overridePer100.p100, c100: overridePer100.c100, f100: overridePer100.f100 }
+          : opt)
+      };
+    }
+    const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || 'L');
+    if (pt !== 'E' && pt !== 'N' && matMatchIngredientToMaterial(it, m)) {
+      return { ...it, kcal100: overridePer100.kcal100, p100: overridePer100.p100, c100: overridePer100.c100, f100: overridePer100.f100 };
+    }
+    return it;
+  });
+  const simRec = { ...rec, items: cloneItems };
+  if (typeof calcRecipeTotals === 'function') {
+    return calcRecipeTotals(simRec, null);
+  }
+  return cloneItems.reduce((acc, it) => {
+    if (!it || it.posType === 'E' || it.posType === 'N') return acc;
+    const effG = matEffectiveItemGrams(it, m, invIt);
+    const factor = effG / 100;
+    acc.kcal += (Number(it.kcal100) || 0) * factor;
+    acc.p += (Number(it.p100) || 0) * factor;
+    acc.c += (Number(it.c100) || 0) * factor;
+    acc.f += (Number(it.f100) || 0) * factor;
+    return acc;
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+}
+
+function matApplyNutritionToDirectRecipes(directRecipes, m, newPer100) {
+  if (!Array.isArray(directRecipes) || !directRecipes.length) return 0;
+  let updated = 0;
+  directRecipes.forEach(rec => {
+    let changed = false;
+    (rec.items || []).forEach(it => {
+      if (!it) return;
+      const pt = typeof recipePosType === 'function' ? recipePosType(it) : (it.posType || 'L');
+      if (pt === 'E' || pt === 'N') return;
+      if (it.type === 'slot' && Array.isArray(it.options)) {
+        it.options.forEach(opt => {
+          if (matMatchIngredientToMaterial(opt, m)) {
+            opt.kcal100 = newPer100.kcal100;
+            opt.p100 = newPer100.p100;
+            opt.c100 = newPer100.c100;
+            opt.f100 = newPer100.f100;
+            changed = true;
+          }
+        });
+        return;
+      }
+      if (matMatchIngredientToMaterial(it, m)) {
+        it.kcal100 = newPer100.kcal100;
+        it.p100 = newPer100.p100;
+        it.c100 = newPer100.c100;
+        it.f100 = newPer100.f100;
+        changed = true;
+      }
+    });
+    if (changed) updated++;
+  });
+  return updated;
+}
+
+function matConvertEntryQtyTo100Factor(qty, unit, m, invIt, itemUnitSize) {
+  const n = Number(qty);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(unit) : String(unit || 'g').trim().toLowerCase();
+  if (matIsDiscrete(u)) {
+    const us = Number(itemUnitSize) || (m && Number(m.unitSize)) || (invIt && Number(invIt.unitSize)) || 0;
+    return us > 0 ? (n * us) / 100 : 0;
+  }
+  if (u === 'kg' || u === 'l') return (n * 1000) / 100;
+  return n / 100;
+}
+
+function matParseDirectEntryMatch(entry, m, invIt) {
+  if (!entry || entry.recipeId) return null;
+  if (Array.isArray(entry.invItems) && entry.invItems.length) {
+    let factor = 0;
+    entry.invItems.forEach(item => {
+      if (matMatchIngredientToMaterial(item, m)) {
+        factor += matConvertEntryQtyTo100Factor(item.grams, item.unit || 'g', m, invIt, item.unitSize);
+      }
+    });
+    if (factor > 0) return { factor, isSingle: entry.invItems.length === 1 };
+    return null;
+  }
+  const directMatch = Boolean(entry.directKey && ((invIt && entry.directKey === invIt.foodId) || (m.key && entry.directKey === m.key)));
+  const nameMatch = String(entry.name || '').match(/^(.*?)\s*\(([\d.,]+)\s*([a-zA-ZäöüÄÖÜ]+)\)\s*$/);
+  if (nameMatch) {
+    const baseName = nameMatch[1].trim();
+    const qty = Number(String(nameMatch[2]).replace(',', '.'));
+    const unit = nameMatch[3].trim();
+    if (directMatch || matMatchIngredientToMaterial({ name: baseName }, m)) {
+      const factor = matConvertEntryQtyTo100Factor(qty, unit, m, invIt, 0);
+      if (factor > 0) return { factor, isSingle: true };
+    }
+  }
+  if (directMatch && Array.isArray(entry.inv) && invIt) {
+    const b = entry.inv.find(x => x && x.k === invIt.foodId);
+    if (b && Number(b.g) > 0) return { factor: Number(b.g) / 100, isSingle: entry.inv.length === 1 };
+  }
+  return null;
+}
+
+function matFindRetroLogHits(m, oldPer100, newPer100, analysis, lookbackDays, todayOverride = null) {
+  const days = matNormalizeLookbackDays(lookbackDays);
+  const todayStr = todayOverride || (typeof getTodayStr === 'function' ? getTodayStr() : matLocalDateStr(new Date()));
+  const minDateStr = matPastDateStr(days - 1, todayStr);
+  const invIt = matInvItem(m);
+  const directMap = new Map((analysis && analysis.directRecipes || []).map(r => [r.id, r]));
+  const nestedSet = new Set((analysis && analysis.nestedSkippedRecipes || []).map(r => r.id));
+  const hits = [];
+
+  Object.keys(state.logs || {}).sort().reverse().forEach(dateStr => {
+    if (dateStr < minDateStr || dateStr > todayStr) return;
+    const entries = (state.logs[dateStr] && Array.isArray(state.logs[dateStr].entries)) ? state.logs[dateStr].entries : [];
+    entries.forEach(entry => {
+      if (!entry || !entry.id) return;
+      const before = {
+        kcal: matSafeNum(entry.kcal),
+        p: matSafeNum(entry.p),
+        c: matSafeNum(entry.c),
+        f: matSafeNum(entry.f)
+      };
+      if (entry.recipeId) {
+        if (nestedSet.has(entry.recipeId)) return;
+        const rec = directMap.get(entry.recipeId);
+        if (!rec) return;
+        const mult = Number(entry.mult) > 0 ? Number(entry.mult) : 1;
+        let after;
+        const hasSlots = typeof recipeHasSlots === 'function' && recipeHasSlots(rec);
+        if (hasSlots && Array.isArray(entry.invItems) && entry.invItems.length) {
+          let factor = 0;
+          entry.invItems.forEach(item => {
+            if (matMatchIngredientToMaterial(item, m)) {
+              factor += matConvertEntryQtyTo100Factor(item.grams, item.unit || 'g', m, invIt, item.unitSize);
+            }
+          });
+          if (!(factor > 0)) return;
+          after = {
+            kcal: Math.max(0, before.kcal + (newPer100.kcal100 - oldPer100.kcal100) * factor),
+            p: Math.max(0, before.p + (newPer100.p100 - oldPer100.p100) * factor),
+            c: Math.max(0, before.c + (newPer100.c100 - oldPer100.c100) * factor),
+            f: Math.max(0, before.f + (newPer100.f100 - oldPer100.f100) * factor)
+          };
+        } else {
+          const tot = matCalcRecipeTotalsWithMaterial(rec, m, newPer100);
+          after = {
+            kcal: matSafeNum(tot.kcal) * mult,
+            p: matSafeNum(tot.p) * mult,
+            c: matSafeNum(tot.c) * mult,
+            f: matSafeNum(tot.f) * mult
+          };
+        }
+        hits.push({
+          key: `${dateStr}|${entry.id}`,
+          dateStr,
+          entryId: entry.id,
+          entryName: entry.name || rec.name,
+          originType: 'recipe',
+          originLabel: `Rezept: ${rec.name}`,
+          before,
+          after
+        });
+        return;
+      }
+
+      const match = matParseDirectEntryMatch(entry, m, invIt);
+      if (!match || !(match.factor > 0)) return;
+      const after = match.isSingle
+        ? {
+            kcal: newPer100.kcal100 * match.factor,
+            p: newPer100.p100 * match.factor,
+            c: newPer100.c100 * match.factor,
+            f: newPer100.f100 * match.factor
+          }
+        : {
+            kcal: Math.max(0, before.kcal + (newPer100.kcal100 - oldPer100.kcal100) * match.factor),
+            p: Math.max(0, before.p + (newPer100.p100 - oldPer100.p100) * match.factor),
+            c: Math.max(0, before.c + (newPer100.c100 - oldPer100.c100) * match.factor),
+            f: Math.max(0, before.f + (newPer100.f100 - oldPer100.f100) * match.factor)
+          };
+      hits.push({
+        key: `${dateStr}|${entry.id}`,
+        dateStr,
+        entryId: entry.id,
+        entryName: entry.name || m.name,
+        originType: 'direct',
+        originLabel: 'Direktverzehr',
+        before,
+        after
+      });
+    });
+  });
+
+  return hits;
+}
+
+function matApplyRetroLogUpdates(hits, selectedKeysSet) {
+  if (!Array.isArray(hits) || !selectedKeysSet || !selectedKeysSet.size) return 0;
+  let updated = 0;
+  hits.forEach(hit => {
+    if (!selectedKeysSet.has(hit.key)) return;
+    const dayLog = state.logs && state.logs[hit.dateStr];
+    if (!dayLog || !Array.isArray(dayLog.entries)) return;
+    const entry = dayLog.entries.find(e => e && e.id === hit.entryId);
+    if (!entry) return;
+    entry.kcal = Math.round(matSafeNum(hit.after.kcal));
+    entry.p = matRoundMacro(hit.after.p);
+    entry.c = matRoundMacro(hit.after.c);
+    entry.f = matRoundMacro(hit.after.f);
+    updated++;
+  });
+  return updated;
+}
+
+function matBuildRetroToast(name, info) {
+  const parts = [`✓ „${name}“ gespeichert`];
+  if (info && info.updatedLogs > 0) parts.push(`${info.updatedLogs} Verzehr${info.updatedLogs === 1 ? '' : 'e'} aktualisiert`);
+  if (info && info.updatedRecipes > 0) parts.push(`${info.updatedRecipes} Rezept${info.updatedRecipes === 1 ? '' : 'e'} neu berechnet`);
+  if (info && info.skippedNested > 0) parts.push(`${info.skippedNested} verschachtelte${info.skippedNested === 1 ? 's Rezept' : ' Rezepte'} übersprungen`);
+  return parts.join(' · ');
+}
+
+function matPrepareNutritionUpdate(m, oldPer100, newPer100, src, opts = {}) {
+  if (!m || m.materialType !== 'RAW') return { openedModal: false, updatedLogs: 0, updatedRecipes: 0, skippedNested: 0 };
+  const cleanOld = matSanitizePer100(oldPer100);
+  const cleanNew = matSanitizePer100(newPer100);
+  if (!matNutrDiffers(cleanOld, cleanNew)) {
+    if (typeof opts.onBeforeCommit === 'function') opts.onBeforeCommit();
+    matApplyNutrition(m, cleanNew, src);
+    if (typeof saveState === 'function') saveState();
+    const info = { updatedLogs: 0, updatedRecipes: 0, skippedNested: 0 };
+    if (typeof opts.onAfterCommit === 'function') opts.onAfterCommit(info);
+    return { openedModal: false, ...info };
+  }
+  const analysis = matAnalyzeAffectedRecipes(m);
+  const initialDays = matGetNutritionLookbackDays();
+  const initialHits = matFindRetroLogHits(m, cleanOld, cleanNew, analysis, initialDays);
+  if (!initialHits.length || typeof document === 'undefined') {
+    if (typeof opts.onBeforeCommit === 'function') opts.onBeforeCommit();
+    const updatedRecipes = matApplyNutritionToDirectRecipes(analysis.directRecipes, m, cleanNew);
+    matApplyNutrition(m, cleanNew, src);
+    if (typeof saveState === 'function') saveState();
+    const info = { updatedLogs: 0, updatedRecipes, skippedNested: analysis.nestedSkippedRecipes.length };
+    if (typeof opts.onAfterCommit === 'function') opts.onAfterCommit(info);
+    else if (typeof showToast === 'function') showToast(matBuildRetroToast(m.name, info));
+    return { openedModal: false, ...info };
+  }
+  matOpenRetroNutrModal({ m, oldPer100: cleanOld, newPer100: cleanNew, src, analysis, initialDays, opts });
+  return { openedModal: true, hits: initialHits };
+}
+
+function matCloseRetroNutrModal(cancelled = true) {
+  const onCancel = cancelled && matRetroModalState && matRetroModalState.opts && typeof matRetroModalState.opts.onCancel === 'function'
+    ? matRetroModalState.opts.onCancel
+    : null;
+  const el = document.getElementById('matRetroNutrModal');
+  if (el) el.remove();
+  matRetroModalState = null;
+  if (onCancel) onCancel();
+}
+
+function matRetroSelectedHits() {
+  if (!matRetroModalState) return [];
+  return matRetroModalState.hits.filter(h => !matRetroModalState.deselected.has(h.key));
+}
+
+function matRetroRenderBody() {
+  const st = matRetroModalState;
+  if (!st) return;
+  const listEl = document.getElementById('matRetroHitList');
+  const summaryEl = document.getElementById('matRetroSummary');
+  const countEl = document.getElementById('matRetroSelCount');
+  const toggleBtn = document.getElementById('matRetroToggleAllBtn');
+  if (!listEl || !summaryEl) return;
+
+  const hits = st.hits;
+  const selected = matRetroSelectedHits();
+  if (countEl) countEl.textContent = `${selected.length} von ${hits.length} ausgewählt`;
+  if (toggleBtn) toggleBtn.textContent = selected.length === hits.length && hits.length > 0 ? 'Alle abwählen' : 'Alle anwählen';
+
+  document.querySelectorAll('[data-retro-chip]').forEach(btn => {
+    const d = Number(btn.getAttribute('data-retro-chip'));
+    const active = d === st.days;
+    btn.className = `px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition ${active ? 'bg-amber-500 text-zinc-950 border-amber-400' : 'bg-zinc-900 text-zinc-300 border-border hover:bg-zinc-800'}`;
+  });
+
+  if (!hits.length) {
+    listEl.innerHTML = `<div class="rounded-xl bg-zinc-900/70 border border-border p-4 text-center text-xs text-zinc-400">Keine betroffenen Verzehre in den letzten ${st.days} Tag${st.days === 1 ? '' : 'en'}.</div>`;
+    summaryEl.innerHTML = `<div class="text-[11px] text-zinc-400">Keine Verzehre ausgewählt – es werden nur der Artikelstamm${st.analysis.directRecipes.length ? ' und direkte Rezepte' : ''} gespeichert.</div>`;
+    return;
+  }
+
+  listEl.innerHTML = hits.map(h => {
+    const checked = !st.deselected.has(h.key);
+    const dateLbl = typeof formatDisplayDate === 'function' ? formatDisplayDate(h.dateStr) : h.dateStr;
+    return `
+      <label class="flex items-start gap-2.5 p-2.5 rounded-xl bg-zinc-900/80 border ${checked ? 'border-amber-500/40' : 'border-border opacity-60'} cursor-pointer">
+        <input type="checkbox" ${checked ? 'checked' : ''} onchange="matRetroToggleHit('${invEsc(h.key)}', this.checked)"
+          class="mt-0.5 rounded border-zinc-600 bg-zinc-950 text-amber-500 focus:ring-amber-500" />
+        <div class="min-w-0 flex-1 space-y-1">
+          <div class="flex flex-wrap items-center justify-between gap-1.5">
+            <span class="text-xs font-medium text-white truncate">${invEsc(h.entryName)}</span>
+            <span class="text-[10px] px-1.5 py-0.5 rounded-md ${h.originType === 'recipe' ? 'bg-sky-500/15 text-sky-300' : 'bg-zinc-800 text-zinc-300'} shrink-0">${invEsc(h.originLabel)}</span>
+          </div>
+          <div class="text-[10px] text-zinc-400">${invEsc(dateLbl)} · <b class="text-zinc-200">${matFmtKcalVal(h.before.kcal)} → ${matFmtKcalVal(h.after.kcal)}</b> <span class="text-amber-300">(${matFmtKcalDelta(h.before.kcal, h.after.kcal)})</span></div>
+          <div class="text-[10px] text-zinc-400">P ${matFmtMacroVal(h.before.p)} → ${matFmtMacroVal(h.after.p)} (${matFmtMacroDelta(h.before.p, h.after.p)}) · KH ${matFmtMacroVal(h.before.c)} → ${matFmtMacroVal(h.after.c)} (${matFmtMacroDelta(h.before.c, h.after.c)}) · F ${matFmtMacroVal(h.before.f)} → ${matFmtMacroVal(h.after.f)} (${matFmtMacroDelta(h.before.f, h.after.f)})</div>
+        </div>
+      </label>`;
+  }).join('');
+
+  const sumBefore = selected.reduce((a, h) => ({ kcal: a.kcal + h.before.kcal, p: a.p + h.before.p, c: a.c + h.before.c, f: a.f + h.before.f }), { kcal: 0, p: 0, c: 0, f: 0 });
+  const sumAfter = selected.reduce((a, h) => ({ kcal: a.kcal + h.after.kcal, p: a.p + h.after.p, c: a.c + h.after.c, f: a.f + h.after.f }), { kcal: 0, p: 0, c: 0, f: 0 });
+  summaryEl.innerHTML = selected.length
+    ? `<div class="text-[11px] font-semibold text-white">Summenvorschau (${selected.length} ausgewählte${selected.length === 1 ? 'r Verzehr' : ' Verzehre'})</div>
+       <div class="text-[11px] text-zinc-300 mt-0.5">${matFmtKcalVal(sumBefore.kcal)} → <b class="text-white">${matFmtKcalVal(sumAfter.kcal)}</b> <span class="text-amber-300">(${matFmtKcalDelta(sumBefore.kcal, sumAfter.kcal)})</span></div>
+       <div class="text-[10px] text-zinc-400 mt-0.5">P ${matFmtMacroVal(sumBefore.p)} → ${matFmtMacroVal(sumAfter.p)} (${matFmtMacroDelta(sumBefore.p, sumAfter.p)}) · KH ${matFmtMacroVal(sumBefore.c)} → ${matFmtMacroVal(sumAfter.c)} (${matFmtMacroDelta(sumBefore.c, sumAfter.c)}) · F ${matFmtMacroVal(sumBefore.f)} → ${matFmtMacroVal(sumAfter.f)} (${matFmtMacroDelta(sumBefore.f, sumAfter.f)})</div>`
+    : `<div class="text-[11px] text-zinc-400">Keine Verzehre ausgewählt – es werden nur der Artikelstamm${st.analysis.directRecipes.length ? ' und direkte Rezepte' : ''} gespeichert.</div>`;
+}
+
+function matRetroSetDays(rawVal, syncInput = false) {
+  const st = matRetroModalState;
+  if (!st) return;
+  const days = matNormalizeLookbackDays(rawVal);
+  st.days = days;
+  st.hits = matFindRetroLogHits(st.m, st.oldPer100, st.newPer100, st.analysis, days);
+  if (syncInput) {
+    const inp = document.getElementById('matRetroDaysInput');
+    if (inp) inp.value = String(days);
+  }
+  matRetroRenderBody();
+}
+
+function matRetroToggleHit(key, checked) {
+  if (!matRetroModalState) return;
+  if (checked) matRetroModalState.deselected.delete(key);
+  else matRetroModalState.deselected.add(key);
+  matRetroRenderBody();
+}
+
+function matRetroToggleAll() {
+  const st = matRetroModalState;
+  if (!st) return;
+  const allSelected = st.hits.length > 0 && st.hits.every(h => !st.deselected.has(h.key));
+  if (allSelected) st.hits.forEach(h => st.deselected.add(h.key));
+  else st.hits.forEach(h => st.deselected.delete(h.key));
+  matRetroRenderBody();
+}
+
+function matRetroCommit(applyLogs) {
+  const st = matRetroModalState;
+  if (!st) return;
+  const saveAsDefault = Boolean((document.getElementById('matRetroSaveDefault') || {}).checked);
+  const selectedKeys = applyLogs ? new Set(matRetroSelectedHits().map(h => h.key)) : new Set();
+  const days = matNormalizeLookbackDays(st.days);
+  const { m, newPer100, src, analysis, hits, opts } = st;
+
+  if (typeof opts.onBeforeCommit === 'function') opts.onBeforeCommit();
+  const updatedRecipes = matApplyNutritionToDirectRecipes(analysis.directRecipes, m, newPer100);
+  matApplyNutrition(m, newPer100, src);
+  const updatedLogs = applyLogs ? matApplyRetroLogUpdates(hits, selectedKeys) : 0;
+  if (saveAsDefault) {
+    state.settings = state.settings || {};
+    state.settings.nutritionLookbackDays = days;
+  }
+  if (typeof saveState === 'function') saveState();
+  matCloseRetroNutrModal(false);
+  const info = { updatedLogs, updatedRecipes, skippedNested: analysis.nestedSkippedRecipes.length };
+  if (typeof opts.onAfterCommit === 'function') {
+    opts.onAfterCommit(info);
+  } else {
+    if (typeof render === 'function') render();
+    if (typeof showToast === 'function') showToast(matBuildRetroToast(m.name, info));
+  }
+}
+
+function matOpenRetroNutrModal({ m, oldPer100, newPer100, src, analysis, initialDays, opts }) {
+  matCloseRetroNutrModal();
+  const days = matNormalizeLookbackDays(initialDays);
+  const hits = matFindRetroLogHits(m, oldPer100, newPer100, analysis, days);
+  matRetroModalState = { m, oldPer100, newPer100, src, analysis, days, hits, deselected: new Set(), opts: opts || {} };
+
+  const nestedNames = analysis.nestedSkippedRecipes.slice(0, 3).map(r => r.name).join(', ');
+  const nestedNote = analysis.nestedSkippedRecipes.length
+    ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200">Hinweis: ${analysis.nestedSkippedRecipes.length} verschachtelte${analysis.nestedSkippedRecipes.length === 1 ? 's Rezept' : ' Rezepte'} (${invEsc(nestedNames)}${analysis.nestedSkippedRecipes.length > 3 ? ' …' : ''}) wird nicht automatisch neu berechnet.</div>`
+    : '';
+  const directNote = analysis.directRecipes.length
+    ? `<div class="text-[11px] text-sky-300">${analysis.directRecipes.length} direkt betroffene${analysis.directRecipes.length === 1 ? 's Rezept wird' : ' Rezepte werden'} mit aktualisiert.</div>`
+    : '';
+
+  const overlay = document.createElement('div');
+  overlay.id = 'matRetroNutrModal';
+  overlay.className = 'fixed inset-0 z-[10075] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-4';
+  overlay.innerHTML = `
+    <div class="w-full max-w-lg bg-card border border-border rounded-3xl p-5 shadow-2xl space-y-3.5 max-h-[90vh] flex flex-col">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h3 class="text-base font-semibold text-white">Rückwirkende Nährwert-Korrektur</h3>
+          <p class="text-[11px] text-zinc-400 truncate">${invEsc(m.name)} · ${matFmtKcalVal(oldPer100.kcal100)} → ${matFmtKcalVal(newPer100.kcal100)} / 100 ${m.baseUnit === 'ml' ? 'ml' : 'g'}</p>
+        </div>
+        <button type="button" onclick="matCloseRetroNutrModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      ${directNote}
+      ${nestedNote}
+      <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <label class="text-[11px] text-zinc-300 flex items-center gap-2">
+            <span>Rückwirkungsfenster (Tage):</span>
+            <input id="matRetroDaysInput" type="number" min="1" max="365" value="${days}"
+              oninput="matRetroSetDays(this.value, false)" onblur="matRetroSetDays(this.value, true)"
+              class="w-16 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-center focus:outline-none focus:border-amber-500" />
+          </label>
+          <div class="flex gap-1">${MAT_NUTR_LOOKBACK_CHIPS.map(d => `<button type="button" data-retro-chip="${d}" onclick="matRetroSetDays(${d}, true)">${d}T</button>`).join('')}</div>
+        </div>
+        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
+          <input id="matRetroSaveDefault" type="checkbox" class="rounded border-zinc-600 bg-zinc-950 text-amber-500 focus:ring-amber-500" />
+          <span>Als neuen Standard speichern</span>
+        </label>
+      </div>
+      <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
+        <span id="matRetroSelCount"></span>
+        <button id="matRetroToggleAllBtn" type="button" onclick="matRetroToggleAll()" class="text-amber-300 hover:text-amber-200 font-medium"></button>
+      </div>
+      <div id="matRetroHitList" class="overflow-y-auto space-y-2 pr-1 flex-1 min-h-[120px] max-h-[38vh]"></div>
+      <div id="matRetroSummary" class="rounded-2xl bg-zinc-900/90 border border-border p-3"></div>
+      <div class="flex flex-wrap gap-2 pt-1">
+        <button type="button" onclick="matRetroCommit(true)" class="flex-1 py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">Auswahl aktualisieren</button>
+        <button type="button" onclick="matRetroCommit(false)" class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs">Nur Artikel speichern</button>
+        <button type="button" onclick="matCloseRetroNutrModal()" class="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 text-xs">Abbrechen</button>
+      </div>
+    </div>
+  `;
+  document.body.appendChild(overlay);
+  matRetroRenderBody();
 }
 
 document.addEventListener('DOMContentLoaded', () => {

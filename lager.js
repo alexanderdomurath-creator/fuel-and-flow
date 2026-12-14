@@ -1265,13 +1265,31 @@ function invNutrSet(key, field, value) {
   const it = state.inventory[key];
   if (!it) return;
   const v = Math.max(0, invNum(value, 0));
-  it.nutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}), [field]: v, src: 'manuell', auto: false };
-  delete it.nutr.est; delete it.nutr.estScore; // manuell gepflegte Werte sind keine Näherung mehr und werden nie überschrieben
-  it.lastUpdated = new Date().toISOString();
-  if (typeof matForInvKey === 'function' && typeof matApplyNutrition === 'function') {
-    const m = matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
-    if (m && m.materialType === 'RAW') matApplyNutrition(m, it.nutr, 'manuell');
+  const oldNutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}) };
+  const nextNutr = { ...oldNutr, [field]: v, src: 'manuell', auto: false };
+  delete nextNutr.est; delete nextNutr.estScore; // manuell gepflegte Werte sind keine Näherung mehr und werden nie überschrieben
+  const m = typeof matForInvKey === 'function'
+    ? matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'))
+    : null;
+  if (m && m.materialType === 'RAW' && typeof matPrepareNutritionUpdate === 'function') {
+    matPrepareNutritionUpdate(m, oldNutr, nextNutr, 'manuell', {
+      onBeforeCommit: () => {
+        it.nutr = nextNutr;
+        it.lastUpdated = new Date().toISOString();
+      },
+      onAfterCommit: info => {
+        render();
+        if (typeof showToast === 'function' && info && (info.updatedLogs > 0 || info.updatedRecipes > 0 || info.skippedNested > 0)) {
+          showToast(matBuildRetroToast(it.name, info));
+        }
+      },
+      onCancel: () => render()
+    });
+    return;
   }
+  it.nutr = nextNutr;
+  it.lastUpdated = new Date().toISOString();
+  if (m && m.materialType === 'RAW' && typeof matApplyNutrition === 'function') matApplyNutrition(m, it.nutr, 'manuell');
   saveState();
   render();
 }
@@ -1294,13 +1312,32 @@ function invNutrPick(i) {
   const it = invViewKey && state.inventory[invViewKey];
   if (!r || !it) return;
   const src = `${r.source || 'Datenbank'}: ${r.name}`;
-  it.nutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src, auto: false };
+  const oldNutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}) };
+  const nextNutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src, auto: false };
+  const m = typeof matForInvKey === 'function'
+    ? matForInvKey(invViewKey, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'))
+    : null;
+  if (m && m.materialType === 'RAW' && typeof matPrepareNutritionUpdate === 'function') {
+    matPrepareNutritionUpdate(m, oldNutr, nextNutr, src, {
+      onBeforeCommit: () => {
+        it.nutr = nextNutr;
+        if (r.image) it.img = r.image;
+        it.lastUpdated = new Date().toISOString();
+      },
+      onAfterCommit: info => {
+        render();
+        if (typeof showToast === 'function' && info && (info.updatedLogs > 0 || info.updatedRecipes > 0 || info.skippedNested > 0)) {
+          showToast(matBuildRetroToast(it.name, info));
+        }
+      },
+      onCancel: () => render()
+    });
+    return;
+  }
+  it.nutr = nextNutr;
   if (r.image) it.img = r.image;
   it.lastUpdated = new Date().toISOString();
-  if (typeof matForInvKey === 'function' && typeof matApplyNutrition === 'function') {
-    const m = matForInvKey(invViewKey, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
-    if (m && m.materialType === 'RAW') matApplyNutrition(m, it.nutr, src);
-  }
+  if (m && m.materialType === 'RAW' && typeof matApplyNutrition === 'function') matApplyNutrition(m, it.nutr, src);
   saveState();
   render();
 }
