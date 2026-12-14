@@ -1825,7 +1825,8 @@ Regeln:
 - date: Kaufdatum als YYYY-MM-DD (leerer String, falls nicht lesbar).
 - totalAmount: Gesamtbetrag (Summe) in Euro.
 - items: jede Artikelposition einzeln.
-  - rawName: Text exakt wie auf dem Bon.
+  - Menüs / Combos / Bundles (z. B. Fast-Food-Menüs wie „King Menü“, „McMenü“, Mittagsmenüs mit EINEM Gesamtpreis und darunter aufgelisteten Bestandteilen ohne Einzelpreis): Zerlege das Menü in seine einzelnen verzehrbaren Bestandteile (z. B. Burger/Hauptgericht, Pommes/Beilage, Getränk) als separate items. Reine Verpackungs- oder Zubereitungshinweise ohne eigenen Preis (z. B. „Einwegbecher“, „Ohne Sauce“, „mit Eis“) weglassen. Teile den Menüpreis realistisch und anteilig auf die Bestandteile auf, sodass deren Summe exakt dem Menüpreis entspricht, und gib jedem Bestandteil eigene unit/packSizeGrams/category/nutritionEstimate.
+  - rawName: Text exakt wie auf dem Bon (bei aufgeteilten Menü-Bestandteilen den jeweiligen Unterpunkt, ggf. mit Menü-Hinweis in Klammern).
   - normalizedName: lesbarer deutscher Produktname ohne Marke und ohne Mengenangabe (z. B. "JA! HAFERFL. ZART 500G" -> "Haferflocken").
   - consumptionType: "STOCK" für Vorratsware, die zu Hause gelagert wird (Haferflocken, Öl, TK-Beeren, Eier, Packungen); "DIRECT_FOOD" für Direktverzehr bzw. To-go-Artikel und Gastronomie, die sofort verzehrt werden (Bäcker, Café, Restaurant, Mensa, Takeaway, Kaffee, belegte Brötchen, Einzelriegel, To-Go-Getränke, einzelne Snacks); "NON_FOOD" für alles Nicht-Essbare und Sonstiges (Pfand, Tüten, Drogerie, Haushalt, Tierfutter usw.).
   - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
@@ -1849,7 +1850,8 @@ Reglas:
 - date: fecha de compra como YYYY-MM-DD (cadena vacía si no es legible). Las fechas en tickets españoles suelen ser DD/MM/AAAA.
 - totalAmount: importe total en euros. Los tickets españoles usan coma decimal ("1,98" = 1.98).
 - items: cada línea de artículo por separado.
-  - rawName: texto exactamente como en el ticket.
+  - Menús / combos / ofertas (p. ej. menús de comida rápida con UN precio total y componentes listados debajo sin precio individual): divide el menú en sus componentes comestibles/bebibles individuales (p. ej. hamburguesa/plato principal, patatas/guarnición, bebida) como items separados. Omite notas de envase o preparación sin precio propio (p. ej. «vaso desechable», «sin salsa», «con hielo»). Reparte el precio total del menú de forma realista y proporcional entre los componentes para que su suma coincida exactamente con el precio del menú, y asigna a cada uno su unit/packSizeGrams/category/nutritionEstimate.
+  - rawName: texto exactamente como en el ticket (en componentes de un menú dividido, la sublínea correspondiente).
   - normalizedName: nombre de producto legible en español, sin marca ni cantidad (p. ej. "AVENA COPOS 500G" -> "Copos de avena").
   - consumptionType: "STOCK" para productos de despensa que se guardan en casa (copos de avena, aceite, frutos rojos congelados, huevos, envases); "DIRECT_FOOD" para consumo inmediato o comida para llevar (café, bocadillos, barritas sueltas, artículos de panadería/bar/cafetería, snacks sueltos); "NON_FOOD" para todo lo no comestible y otros (envases retornables, bolsas, droguería, hogar, comida para mascotas, etc.).
   - quantity: número de envases/unidades compradas (en productos a peso como fruta/verdura/carne: 1).
