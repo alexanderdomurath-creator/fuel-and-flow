@@ -509,15 +509,70 @@ function invOpenReceiptEntries(days = 14) {
   return out.sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
+let invLastSnackUndo = null;
+
+function invFindEntryById(id) {
+  const logs = (state && state.logs) || {};
+  for (const date of Object.keys(logs)) {
+    const e = ((logs[date] && logs[date].entries) || []).find(x => x && x.id === id);
+    if (e) return e;
+  }
+  return null;
+}
+
+function invShowSnackUndoToast() {
+  if (!invLastSnackUndo || !invLastSnackUndo.entries.length) return;
+  if (typeof showUndoToast === 'function') {
+    showUndoToast(invLastSnackUndo.label, 'invUndoLastSnackAction()');
+  } else if (typeof showToast === 'function') {
+    showToast(`✓ ${invLastSnackUndo.label}`);
+  }
+}
+
+function invUndoLastSnackAction(reopenModal = false) {
+  if (typeof hideUndoToast === 'function') hideUndoToast();
+  if (!invLastSnackUndo || !Array.isArray(invLastSnackUndo.entries) || !invLastSnackUndo.entries.length) return;
+  const snackModalOpen = !!document.querySelector('[data-snacks-modal="1"]');
+  const linkModalOpen = !!document.querySelector('[data-link-receipt-modal="1"]');
+  let restored = 0;
+  invLastSnackUndo.entries.forEach(item => {
+    const e = invFindEntryById(item.id);
+    if (!e) return;
+    if (item.kind === 'company') {
+      invRevertEntry(e);
+      if (item.hadPayer) e.payer = item.hadPayer; else delete e.payer;
+      if (item.hadDcDocId && Array.isArray(item.items) && item.items.length) {
+        invPostEntryDirect(e, item.items, 'UNVALUED');
+      }
+    }
+    if (item.hadNoReceipt) e.noReceipt = true; else delete e.noReceipt;
+    e.receiptPending = true;
+    restored++;
+  });
+  invLastSnackUndo = null;
+  if (restored) saveState();
+  if (typeof render === 'function') render();
+  if (reopenModal || snackModalOpen) invOpenSnacksModal();
+  else if (linkModalOpen) openReceiptScanModal('link');
+  if (typeof showToast === 'function') {
+    showToast(restored ? '↺ Rückgängig gemacht' : 'Nichts zum Zurücknehmen');
+  }
+}
+
 // „Ohne Beleg abschließen“: Eintrag und Kalorien bleiben, der Beleg wird nicht mehr erwartet.
 // Der unbewertete Direktverzehr-Beleg vom Scan bleibt bestehen, es wird nur kein Bon mehr erwartet.
 function invCloseWithoutReceipt(id) {
   const e = invFindOpenEntry(id);
   if (!e) return;
+  invLastSnackUndo = {
+    label: `„${e.name || 'Eintrag'}“ ohne Beleg abgeschlossen`,
+    entries: [{ id: e.id, kind: 'noReceipt', hadNoReceipt: !!e.noReceipt }]
+  };
   delete e.receiptPending;
   e.noReceipt = true;
   saveState();
   invOpenSnacksModal();
+  invShowSnackUndoToast();
 }
 
 // „Firma zahlt“ für offene Barcode-Einträge: der unbewertete Beleg wird storniert, ein Firma-zahlt-Beleg (0 €) ersetzt ihn.
@@ -525,18 +580,42 @@ function invBookFreeEntries(ids) {
   invEnsureState();
   let n = 0;
   const pairs = [];
+  const undoEntries = [];
+  let lastName = '';
   (ids || []).forEach(id => {
     const e = invFindOpenEntry(id);
     if (!e) return;
     const items = Array.isArray(e.invItems) && e.invItems.length
       ? e.invItems
       : [{ name: String(e.name || '').replace(/\s*\([^)]*\)\s*$/, ''), grams: Number(e.directGrams) || 0 }];
+    const snap = {
+      id: e.id,
+      kind: 'company',
+      hadNoReceipt: !!e.noReceipt,
+      hadPayer: e.payer || null,
+      hadDcDocId: e.dcDocId || null,
+      items: items.map(it => ({ ...it }))
+    };
     invRevertEntry(e);
-    if (invPostEntryDirect(e, items, 'COMPANY')) { e.payer = 'company'; delete e.receiptPending; n++; pairs.push({ entry: e, items }); }
+    if (invPostEntryDirect(e, items, 'COMPANY')) {
+      e.payer = 'company';
+      delete e.receiptPending;
+      n++;
+      lastName = e.name || 'Eintrag';
+      pairs.push({ entry: e, items });
+      undoEntries.push(snap);
+    }
   });
-  if (n) saveState();
-  if (typeof showToast === 'function') showToast(n ? `✓ ${n} ${n === 1 ? 'Eintrag' : 'Einträge'} als „Firma zahlt“ gebucht` : 'Nichts zu buchen');
+  if (n) {
+    invLastSnackUndo = {
+      label: n === 1 ? `„${lastName}“ als Firma zahlt gebucht` : `${n} Einträge als Firma zahlt gebucht`,
+      entries: undoEntries
+    };
+    saveState();
+  }
   invOpenSnacksModal();
+  if (n) invShowSnackUndoToast();
+  else if (typeof showToast === 'function') showToast('Nichts zu buchen');
   invOfferOrphanCleanup(pairs);
 }
 
@@ -705,9 +784,23 @@ function invNbBook() {
 
 function invCloseAllWithoutReceipt() {
   const open = invOpenReceiptEntries(3650);
-  open.forEach(o => { const e = invFindOpenEntry(o.id); if (e) { delete e.receiptPending; e.noReceipt = true; } });
-  if (open.length) saveState();
+  const undoEntries = [];
+  open.forEach(o => {
+    const e = invFindOpenEntry(o.id);
+    if (!e) return;
+    undoEntries.push({ id: e.id, kind: 'noReceipt', hadNoReceipt: !!e.noReceipt });
+    delete e.receiptPending;
+    e.noReceipt = true;
+  });
+  if (undoEntries.length) {
+    invLastSnackUndo = {
+      label: undoEntries.length === 1 ? '1 Eintrag ohne Beleg abgeschlossen' : `${undoEntries.length} Einträge ohne Beleg abgeschlossen`,
+      entries: undoEntries
+    };
+    saveState();
+  }
   invOpenSnacksModal();
+  if (undoEntries.length) invShowSnackUndoToast();
 }
 
 function invOpenSnacksModal() {
@@ -715,7 +808,7 @@ function invOpenSnacksModal() {
   if (!open.length) {
     closeModal();
     if (typeof render === 'function') render();
-    if (typeof showToast === 'function') showToast('Keine offenen Snacks mehr');
+    if (!invLastSnackUndo && typeof showToast === 'function') showToast('Keine offenen Snacks mehr');
     return;
   }
   const rows = open.map(o => `
@@ -727,8 +820,13 @@ function invOpenSnacksModal() {
       <button type="button" onclick="invBookFreeEntries(['${invEsc(o.id)}'])" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-[11px] text-orange-300 font-semibold">Firma zahlt</button>
       <button type="button" onclick="invCloseWithoutReceipt('${invEsc(o.id)}')" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-200 font-semibold">Ohne Beleg</button>
     </div>`).join('');
+  const undoBar = invLastSnackUndo && invLastSnackUndo.entries.length ? `
+    <div class="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2">
+      <span class="text-[11px] text-amber-200 truncate">${invEsc(invLastSnackUndo.label)}</span>
+      <button type="button" onclick="invUndoLastSnackAction(true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[11px] text-amber-300 font-semibold">↺ Rückgängig</button>
+    </div>` : '';
   openModal(`
-    <div class="space-y-3">
+    <div class="space-y-3" data-snacks-modal="1">
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Offene Snacks</h3>
@@ -736,6 +834,7 @@ function invOpenSnacksModal() {
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
+      ${undoBar}
       <div class="space-y-1.5">${rows}</div>
       <button type="button" onclick="invBookFreeEntries(invOpenReceiptEntries(3650).map(o => o.id))" class="w-full py-2 rounded-xl bg-orange-500/15 hover:bg-orange-500/25 border border-orange-500/35 text-xs text-orange-300 font-semibold">Alle als „Firma zahlt“ buchen</button>
       <button type="button" onclick="invCloseAllWithoutReceipt()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300 font-semibold">Alle ohne Beleg abschließen</button>
@@ -1869,7 +1968,7 @@ function openReceiptScanModal(mode = 'stock') {
       ? 'Bild oder PDF-Beleg für bereits geloggte Einträge nacherfassen. Die Datei wird nicht gespeichert.'
       : 'Foto oder PDF-Beleg (z. B. eBon, Rechnung) – Positionen gehen ins Lager. Die Datei wird nicht gespeichert.');
   openModal(`
-    <div class="space-y-3" ondragover="event.preventDefault()" ondrop="invHandleReceiptDrop(event)">
+    <div class="space-y-3" ${invReceiptScanContext === 'link' ? 'data-link-receipt-modal="1"' : ''} ondragover="event.preventDefault()" ondrop="invHandleReceiptDrop(event)">
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">${title}</h3>
@@ -1899,6 +1998,11 @@ function openReceiptScanModal(mode = 'stock') {
       </div>
       <div class="text-[10px] text-zinc-500 text-center">Unterstützt Fotos (JPG, PNG, WebP, HEIC) und PDF-Belege (max. 12 MB) · Drag &amp; Drop möglich</div>
       ${openCount > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-orange-300 font-medium transition">Offene Einträge ohne Beleg anzeigen (${openCount})</button>` : ''}
+      ${invReceiptScanContext === 'link' && invLastSnackUndo && invLastSnackUndo.entries.length ? `
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2">
+          <span class="text-[11px] text-amber-200 truncate">${invEsc(invLastSnackUndo.label)}</span>
+          <button type="button" onclick="invUndoLastSnackAction(true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-[11px] text-amber-300 font-semibold">↺ Rückgängig</button>
+        </div>` : ''}
       <div id="invScanStatus" class="text-xs text-zinc-400 text-center"></div>
       <button type="button" onclick="invOpenFuelDraft()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">⛽ Tankquittung manuell erfassen</button>
     </div>
