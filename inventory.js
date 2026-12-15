@@ -1885,6 +1885,8 @@ const INV_RECEIPT_SCHEMA = {
           quantity: { type: 'number' },
           unit: { type: 'string', enum: ['g', 'ml', 'l'] },
           packSizeGrams: { type: 'number' },
+          estimatedPieces: { type: 'number' },
+          unitWeightG: { type: 'number' },
           totalPrice: { type: 'number' },
           category: { type: 'string' },
           estKcal: { type: 'number' },
@@ -1926,6 +1928,7 @@ Regeln:
   - quantity: Anzahl gekaufter Packungen/Stück (bei Gewichtsware wie Obst/Gemüse/Fleisch: 1).
   - unit: "g" für feste Ware, "ml" für Flüssigkeiten (Lebensmittel), "l" für Kraftstoff auf Tankquittungen (Benzin, Super E5/E10, Diesel).
   - packSizeGrams: Inhalt EINER Einheit in g bzw. ml (bei Gewichtsware das Gesamtgewicht der Position; Eier 10er = ca. 600; Zitrone ca. 100; bei Tankquittungen die getankten Liter als Zahl, z. B. 42.5 mit quantity 1). Wenn unbekannt, schätze einen typischen Wert; nur wenn völlig unmöglich 0.
+  - estimatedPieces & unitWeightG: Nur bei stückbasierten Lebensmitteln (Obst, Gemüse, Eier, Brötchen/Gebäck – z. B. Waage-Bon "Bananen 0,600 kg" oder "Eier 10er"): geschätzte Stückzahl (estimatedPieces, z. B. 5) und abgeleitetes Stückgewicht in Gramm (unitWeightG = packSizeGrams / estimatedPieces, z. B. 120). Bei Schüttgut/Flüssigkeiten (Mehl, Haferflocken, Milch, Öl) weglassen oder 0.
   - totalPrice: Gesamtpreis der Position in Euro nach Rabatt (bei "2 x 0,99" = 1,98). Pfand-Rückgabe und Rabatte sind negativ.
   - accountTag: bei Pfand-Auslage (z. B. +0,25 €) und Leergut-/Pfand-Rückgabe (negativer Betrag) immer "DEPOSIT" setzen (consumptionType dann "NON_FOOD"). Sonst weglassen, falls nicht weiter spezifiziert.
   - nutritionEstimate: Pflicht bei DIRECT_FOOD — geschätzte Nährwerte für die GESAMTE Position anhand von Artikelbezeichnung, Portionsgröße/Gewicht, Preisniveau und Händlerkontext: { estimatedGrams, kcal, protein, carbs, fat, confidence ("high"|"medium"|"low") }. Zusätzlich estKcal, estProtein, estCarbs, estFat (oder weglassen bei STOCK/NON_FOOD).
@@ -1951,6 +1954,7 @@ Reglas:
   - quantity: número de envases/unidades compradas (en productos a peso como fruta/verdura/carne: 1).
   - unit: "g" para productos sólidos, "ml" para líquidos (alimentos), "l" para combustible en tickets de gasolinera (gasolina, diésel).
   - packSizeGrams: contenido de UNA unidad en g, ml o l (en productos a peso, el peso total de la línea; huevos docena = aprox. 720; un limón aprox. 100; en combustible, los litros repostados como número, p. ej. 42.5 con quantity 1). Si se desconoce, estima un valor típico; solo si es imposible, 0.
+  - estimatedPieces & unitWeightG: Solo en alimentos contables (fruta, verdura, huevos, panecillos/bollería — p. ej. fruta pesada en báscula): número estimado de piezas (estimatedPieces) y peso unitario derivado en gramos (unitWeightG = packSizeGrams / estimatedPieces). En productos a granel o líquidos (harina, avena, leche, aceite), omitir o poner 0.
   - totalPrice: precio total de la línea en euros tras descuento (con "2 x 0,99" = 1,98). Las devoluciones de envases y los descuentos son negativos.
   - accountTag: en envases retornables / fianza (+0,25 €) y devoluciones de envases (importe negativo) pon siempre "DEPOSIT" (con consumptionType "NON_FOOD"). En el resto, omitir salvo indicación.
   - nutritionEstimate: obligatorio en DIRECT_FOOD — valores nutricionales estimados de TODA la línea según nombre, tamaño de porción/peso, precio y contexto del comercio: { estimatedGrams, kcal, protein, carbs, fat, confidence ("high"|"medium"|"low") }. También estKcal, estProtein, estCarbs, estFat (omitir en STOCK/NON_FOOD).
@@ -2388,6 +2392,10 @@ function invBuildDraft(data) {
     if (!match) match = invFindMatch(name);
     const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
+    const estPieces = Math.max(0, invNum(raw.estimatedPieces, 0));
+    let unitWeightG = Math.max(0, invNum(raw.unitWeightG || raw.unit_weight_g, 0));
+    if (!unitWeightG && match && Number(match.unit_weight_g || match.unitSize) > 0) unitWeightG = Number(match.unit_weight_g || match.unitSize);
+    if (!pack && estPieces > 0 && unitWeightG > 0) pack = invRound(estPieces * unitWeightG, 1);
     if (!pack && alias && alias.packSizeGrams) pack = alias.packSizeGrams;
     if (!pack && match && Number(match.unitSize) > 0) pack = Number(match.unitSize);
     let consumptionType = invConsType(raw);
@@ -2463,6 +2471,8 @@ function invBuildDraft(data) {
       quantity: qty,
       unit,
       packSizeGrams: pack,
+      ...(unitWeightG > 0 ? { unitWeightG } : {}),
+      ...(estPieces > 0 ? { estimatedPieces: estPieces } : {}),
       totalPrice: invRound(invNum(raw.totalPrice, 0), 2),
       category: String(raw.category || 'Sonstiges'),
       invKey: match ? match.foodId : invSlug(name),
@@ -2508,6 +2518,12 @@ function invRenderReview() {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const type = it.consumptionType;
     const warn = type === 'STOCK' && grams <= 0;
+    const uwRes = (type !== 'NON_FOOD' && grams > 0 && typeof uwResolveUnitWeight === 'function')
+      ? uwResolveUnitWeight({ item: { name: it.name, unit: it.unit, unit_weight_g: it.unitWeightG }, name: it.name, unit: it.unit })
+      : null;
+    const uwConv = (uwRes && uwRes.eligible && typeof uwGramsToPieces === 'function')
+      ? uwGramsToPieces(grams, uwRes.unit_weight_g, { mode: 'stock' })
+      : null;
     const seg = INV_CONS_TYPES.map(t => `<button type="button" onclick="invDraftSet(${i}, 'consumptionType', '${t}')" aria-pressed="${type === t}"
         class="flex-1 px-1.5 py-1 text-[10px] font-semibold transition ${type === t ? (t === 'STOCK' ? 'bg-amber-500 text-zinc-950' : t === 'DIRECT_FOOD' ? 'bg-orange-400 text-zinc-950' : 'bg-zinc-600 text-white') : 'bg-zinc-950 text-zinc-400 hover:text-white'}">${INV_CONS_LABELS[t]}</button>`).join('');
     return `
@@ -2516,7 +2532,7 @@ function invRenderReview() {
           <div class="min-w-0 flex-1">
             <input type="text" value="${invEsc(it.name)}" onchange="invDraftSet(${i}, 'name', this.value)"
               class="w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
-            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-amber-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}</div>
+            <div class="mt-0.5 text-[10px] text-zinc-500 truncate">${invEsc(it.rawName)} · ${invEsc(it.category)}${it.known ? ' · <span class="text-amber-400">' + (it.aliasKnown ? 'bekannt' : 'Lager-Treffer') + '</span>' : ' · <span class="text-sky-400">neu</span>'}${uwConv ? ` · <span class="text-emerald-400">${uwConv.approx ? '~' : ''}${uwFmtPieces(uwConv.pieces)} Stk (à ${Math.round(uwRes.unit_weight_g)} g)</span>` : ''}</div>
           </div>
           <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
@@ -4584,15 +4600,22 @@ function invSsPreview() {
       ? `Lager-Treffer: <span class="text-amber-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
       : (r.name ? 'Neuer Lagerartikel' : '');
   }
+  const uwRes = typeof uwResolveUnitWeight === 'function'
+    ? uwResolveUnitWeight({ invItem: match, name: r.name, unit: r.unit })
+    : null;
+  const effUnitW = invHasUnits(match)
+    ? Number(match.unit_weight_g || match.unitSize)
+    : (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0);
+  const effLabel = invHasUnits(match) ? invUnitLabel(match, 2) : 'Stück';
   const uEl = document.getElementById('invSsUnits');
   if (uEl) {
-    uEl.innerHTML = invHasUnits(match) ? `
+    uEl.innerHTML = effUnitW > 0 ? `
       <div class="flex items-center gap-2 mt-1">
-        <span class="text-[10px] text-zinc-500">${invEsc(invUnitLabel(match, 2))}:</span>
+        <span class="text-[10px] text-zinc-500">${invEsc(effLabel)}:</span>
         <button type="button" onclick="invSsStepUnits(-1)" class="w-8 h-8 rounded-lg bg-zinc-900 border border-border text-white">−</button>
-        <b class="text-sm text-white min-w-[2rem] text-center">${r.grams > 0 ? Math.round((r.grams / match.unitSize) * 10) / 10 : 0}</b>
+        <b class="text-sm text-white min-w-[2rem] text-center">${r.grams > 0 ? Math.round((r.grams / effUnitW) * 10) / 10 : 0}</b>
         <button type="button" onclick="invSsStepUnits(1)" class="w-8 h-8 rounded-lg bg-zinc-900 border border-border text-white">+</button>
-        <span class="text-[10px] text-zinc-500">à ${invFmtGrams(match.unitSize, match.unit)}</span>
+        <span class="text-[10px] text-zinc-500">à ${invFmtGrams(effUnitW, match ? match.unit : r.unit)}</span>
       </div>` : '';
   }
   if (!el) return;
@@ -4600,19 +4623,30 @@ function invSsPreview() {
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
   const hint = r.price !== null ? '' : (avg > 0 ? ' (zum bisherigen Ø-Preis)' : ' (ohne Preis – Bewertung folgt beim nächsten Bon)');
-  el.textContent = `Zugang: ${invFmtGrams(r.grams, r.unit)} · Wert ${invEur(value)}${hint}`;
+  const pieceConv = effUnitW > 0 && typeof uwGramsToPieces === 'function'
+    ? uwGramsToPieces(r.grams, effUnitW, { mode: 'stock' })
+    : null;
+  const pieceHint = pieceConv ? ` (${pieceConv.approx ? '~' : ''}${uwFmtPieces(pieceConv.pieces)} Stk)` : '';
+  el.textContent = `Zugang: ${invFmtGrams(r.grams, r.unit)}${pieceHint} · Wert ${invEur(value)}${hint}`;
 }
 
 // Stück-Stepper: rechnet Stückzahl * Inhalt in die Basiseinheit um und trägt sie in Menge/Einheit ein
 function invSsStepUnits(dir) {
   const r = invSsRead();
   const m = r.name ? invFindMatch(r.name) : null;
-  if (!invHasUnits(m)) return;
-  const count = Math.max(0, Math.round(r.grams / m.unitSize) + dir);
+  const uwRes = typeof uwResolveUnitWeight === 'function'
+    ? uwResolveUnitWeight({ invItem: m, name: r.name, unit: r.unit })
+    : null;
+  const effUnitW = invHasUnits(m)
+    ? Number(m.unit_weight_g || m.unitSize)
+    : (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0);
+  if (!(effUnitW > 0)) return;
+  const count = Math.max(0, Math.round(r.grams / effUnitW) + dir);
   const amt = document.getElementById('invSsAmount');
   const unit = document.getElementById('invSsUnit');
-  if (unit) unit.value = m.unit === 'ml' ? 'ml' : 'g';
-  if (amt) amt.value = count > 0 ? String(count * m.unitSize) : '';
+  const baseUnit = m && m.unit === 'ml' ? 'ml' : 'g';
+  if (unit) unit.value = baseUnit;
+  if (amt) amt.value = count > 0 ? String(Math.round(count * effUnitW * 10) / 10) : '';
   invSsPreview();
 }
 

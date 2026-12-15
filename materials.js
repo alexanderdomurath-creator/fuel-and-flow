@@ -377,7 +377,11 @@ function matCreate(fields) {
     brand: fields.brand ? String(fields.brand).trim() : null,
     baseName: fields.baseName ? String(fields.baseName).trim() : null,
     ...(fields.nonFood ? { nonFood: true } : {}),
-    ...(Number(fields.unitSize) > 0 ? { unitSize: Number(fields.unitSize) } : {}),
+    ...(fields.isPieceFood === false ? { isPieceFood: false } : (fields.isPieceFood === true ? { isPieceFood: true } : {})),
+    ...(Number(fields.unit_weight_g || fields.unitSize) > 0 ? {
+      unitSize: Number(fields.unit_weight_g || fields.unitSize),
+      unit_weight_g: Number(fields.unit_weight_g || fields.unitSize)
+    } : {}),
     ...(fields.invKey ? { invKey: fields.invKey } : {}),
     createdAt: nowIso,
     updatedAt: nowIso
@@ -393,7 +397,7 @@ function matCreate(fields) {
 // Findet das RAW-Material zu Barcode oder normalisiertem Namen (exakt, kein Fuzzy-Match) oder legt es an.
 // Bestehende Werte werden nur angereichert (fehlender Barcode, fehlende Nährwerte), nie überschrieben.
 // args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey?, brand?, baseName? } → Material | null
-function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName, unitSize } = {}) {
+function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName, unitSize, unit_weight_g, isPieceFood } = {}) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return null;
   matEnsureState();
@@ -419,7 +423,11 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, b
       baseUnit: typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit === 'ml' ? 'ml' : 'g'), yieldQuantity: 100,
       macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null,
       brand: brand || null, baseName: baseName || null,
-      ...(Number(unitSize) > 0 ? { unitSize: Number(unitSize) } : {})
+      ...(isPieceFood === false ? { isPieceFood: false } : (isPieceFood === true ? { isPieceFood: true } : {})),
+      ...(Number(unit_weight_g || unitSize) > 0 ? {
+        unitSize: Number(unit_weight_g || unitSize),
+        unit_weight_g: Number(unit_weight_g || unitSize)
+      } : {})
     });
     return m;
   }
@@ -428,7 +436,13 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, b
   if (invKey && !m.invKey) { m.invKey = invKey; touched = true; }
   if (brand && !m.brand) { m.brand = String(brand).trim(); touched = true; }
   if (baseName && !m.baseName) { m.baseName = String(baseName).trim(); touched = true; }
-  if (Number(unitSize) > 0 && !(Number(m.unitSize) > 0)) { m.unitSize = Number(unitSize); touched = true; }
+  const effUnitW = Number(unit_weight_g || unitSize) || 0;
+  if (effUnitW > 0 && !(Number(m.unit_weight_g || m.unitSize) > 0)) {
+    m.unitSize = effUnitW;
+    m.unit_weight_g = effUnitW;
+    touched = true;
+  }
+  if (typeof isPieceFood === 'boolean' && m.isPieceFood === undefined) { m.isPieceFood = isPieceFood; touched = true; }
   if (!matHasMacros(m) && per100 && Number(per100.kcal100) > 0) { m.macrosPerYield = matMacros(per100); touched = true; }
   if (touched) m.updatedAt = new Date().toISOString();
   return m;
@@ -586,7 +600,15 @@ function matUnitLabel(u) {
 }
 function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : ((u === 'Stk' || u === 'PIECE') ? 'PIECE' : u); } // g und ml gelten als gleichwertig (wie im Rest der App)
 function matIsDiscrete(u) { return matUnitClass(u) !== 'MASS' && u !== 'PORTION'; }
-function matUnitSize(m, invItem) { return Number((invItem && invItem.unitSize) || (m && m.unitSize)) || 0; }
+function matUnitSize(m, invItem) {
+  const direct = Number((invItem && (invItem.unit_weight_g || invItem.unitSize)) || (m && (m.unit_weight_g || m.unitSize))) || 0;
+  if (direct > 0) return direct;
+  if (typeof uwResolveUnitWeight === 'function') {
+    const res = uwResolveUnitWeight({ material: m, invItem });
+    if (res && res.eligible && res.unit_weight_g > 0) return res.unit_weight_g;
+  }
+  return 0;
+}
 function matConvertQty(qty, fromUnit, toUnit, unitSize = 0) {
   const q = Number(qty) || 0;
   const f = fromUnit || 'g', t = toUnit || 'g';

@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-438';
+const APP_VERSION = 'v20261215-439';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -5198,19 +5198,32 @@ function recipeItemUnit(it) {
 
 function recipeItemUnitSize(it) {
   if (!it) return 0;
-  if (Number(it.unitSize) > 0) return Number(it.unitSize);
+  const direct = Number(it.unit_weight_g || it.unitSize) || 0;
+  if (direct > 0) return direct;
+  let mat = null;
   if (typeof matById === 'function' && it.materialId) {
-    const m = matById(it.materialId);
-    if (m && Number(m.unitSize) > 0) return Number(m.unitSize);
+    mat = matById(it.materialId);
+    const mw = Number(mat && (mat.unit_weight_g || mat.unitSize)) || 0;
+    if (mw > 0) return mw;
   }
   const clean = String(it.name || '').trim();
-  if (clean && typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function') {
+  if (!mat && clean && typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function') {
     const sl = matSlug(clean);
-    const m = state.materials.find(x => x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
-    if (m && Number(m.unitSize) > 0) return Number(m.unitSize);
+    mat = state.materials.find(x => x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
+    const mw = Number(mat && (mat.unit_weight_g || mat.unitSize)) || 0;
+    if (mw > 0) return mw;
   }
+  let inv = null;
   if (clean && typeof invFindMatch === 'function') {
-    try { const inv = invFindMatch(clean); if (inv && Number(inv.unitSize) > 0) return Number(inv.unitSize); } catch (e) {}
+    try {
+      inv = invFindMatch(clean);
+      const iw = Number(inv && (inv.unit_weight_g || inv.unitSize)) || 0;
+      if (iw > 0) return iw;
+    } catch (e) {}
+  }
+  if (typeof uwResolveUnitWeight === 'function') {
+    const res = uwResolveUnitWeight({ item: it, material: mat, invItem: inv, name: clean, unit: it.unit || 'g' });
+    if (res && res.eligible && res.unit_weight_g > 0) return res.unit_weight_g;
   }
   return 0;
 }
@@ -12308,7 +12321,17 @@ function renderRecipesTab() {
                   </div>
                   <div class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
                     ? 'Verbrauchsmaterial · keine Makros, optional Lagerabgang & CO₂e'
-                    : (isDiscrete && us <= 0 ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>' : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g`)}</div>
+                    : (isDiscrete && us <= 0
+                      ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>'
+                      : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g${(() => {
+                          if (isDiscrete && us > 0) return ` · <span class="text-emerald-400">${Math.round(effG)} g</span>`;
+                          if (!isDiscrete && itUnit === 'g' && us > 0 && typeof uwGramsToPieces === 'function') {
+                            const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ item: it, name: it.name, unit: itUnit }) : null;
+                            const conv = uwGramsToPieces(it.grams, us, { mode: 'recipe', roundStep: uwRes ? uwRes.round_step : 0.5 });
+                            if (conv) return ` · <span class="text-emerald-400">${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk</span>`;
+                          }
+                          return '';
+                        })()}`)}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${posType === 'L' ? `<button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
@@ -12933,11 +12956,18 @@ function openSnackSearchActionModal(idx) {
   const baseUnit = typeof invNormUnit === 'function'
     ? invNormUnit((invMatch && invMatch.unit) || food.unit || 'g')
     : ((invMatch && invMatch.unit) || (food.unit === 'ml' ? 'ml' : 'g'));
-  const unitSize = Number(food.unitSize) || Number(invMatch && invMatch.unitSize) || 0;
+  const uwRes = typeof uwResolveUnitWeight === 'function'
+    ? uwResolveUnitWeight({ item: food, invItem: invMatch, name: food.name, unit: baseUnit })
+    : null;
+  const unitSize = Number(food.unit_weight_g || food.unitSize)
+    || Number(invMatch && (invMatch.unit_weight_g || invMatch.unitSize))
+    || (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0);
   const isDiscreteDefault = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(baseUnit) : baseUnit === 'Stk';
   const unit = isDiscreteDefault ? baseUnit : (baseUnit === 'ml' ? 'ml' : 'g');
   snackSearchActionFood._unitSize = unitSize;
   snackSearchActionFood._baseUnit = unit;
+  snackSearchActionFood._uwEligible = Boolean(uwRes && uwRes.eligible);
+  snackSearchActionFood._roundStep = uwRes ? uwRes.round_step : 0.5;
   const defG = isDiscreteDefault
     ? 1
     : Math.max(1, Math.round(Number(food.defaultGrams) || suggestDefaultGrams(food.name)));
@@ -13081,7 +13111,14 @@ function updateSnackActionPreview() {
   const p = Math.round((Number(food.p100) || 0) * f * 10) / 10;
   const c = Math.round((Number(food.c100) || 0) * f * 10) / 10;
   const fat = Math.round((Number(food.f100) || 0) * f * 10) / 10;
-  el.textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${fat}g`;
+  let extra = '';
+  if (isDisc && us > 0) {
+    extra = ` · ${Math.round(effG)} g`;
+  } else if (!isDisc && u === 'g' && us > 0 && food._uwEligible && typeof uwGramsToPieces === 'function') {
+    const conv = uwGramsToPieces(effG, us, { mode: 'recipe', roundStep: food._roundStep || 0.5 });
+    if (conv) extra = ` · ${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk`;
+  }
+  el.textContent = `${kcal} kcal · P ${p}g · C ${c}g · F ${fat}g${extra}`;
 }
 
 function confirmSnackActionLog(mode) {
@@ -16776,8 +16813,14 @@ function updateRecipeItemUnit(idx, newUnit) {
 function updateRecipeItemUnitSize(idx, val) {
   if (!editingRecipe || !editingRecipe.items[idx]) return;
   const num = Number(String(val ?? '').replace(',', '.'));
-  if (Number.isFinite(num) && num > 0) editingRecipe.items[idx].unitSize = Math.round(num * 10) / 10;
-  else delete editingRecipe.items[idx].unitSize;
+  if (Number.isFinite(num) && num > 0) {
+    const rounded = Math.round(num * 10) / 10;
+    editingRecipe.items[idx].unitSize = rounded;
+    editingRecipe.items[idx].unit_weight_g = rounded;
+  } else {
+    delete editingRecipe.items[idx].unitSize;
+    delete editingRecipe.items[idx].unit_weight_g;
+  }
   render();
 }
 
@@ -23216,7 +23259,8 @@ async function analyzeMealWithGemini() {
 
   const catalogCtx = await buildAiIngredientCatalogContext(hint, { maxLocal: 12, skipExternal: !hint });
   const promptText = `Du bist ein präziser Ernährungs-Tracker. Analysiere diese Mahlzeit${hint ? ` (Hinweis des Nutzers: "${hint}")` : ''}.
-Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Bratöl, Sauce, Dressing) mit ungefährem Gewicht in Gramm sowie Kalorien (kcal), Protein (p), Kohlenhydraten (c) und Fett (f) für diese Portionsgröße. ${appLang === 'es' ? 'Responde en español.' : 'Antworte auf Deutsch.'}
+Schätze realistisch alle sichtbaren und typischen versteckten Zutaten (z. B. Bratöl, Sauce, Dressing) mit ungefährem Gewicht in Gramm sowie Kalorien (kcal), Protein (p), Kohlenhydraten (c) und Fett (f) für diese Portionsgröße.
+Bei stückbasierten Lebensmitteln (z. B. Obst, Gemüse, Eier, Brötchen, Gebäck) gib zusätzlich "estimatedPieces" (geschätzte Stückzahl) und "unitWeightG" (geschätztes Gewicht pro Stück in g) an; bei Schüttgut oder Flüssigkeiten (z. B. Reis, Haferflocken, Milch, Öl, Sauce) weglassen oder 0 setzen. ${appLang === 'es' ? 'Responde en español.' : 'Antworte auf Deutsch.'}
 
 ${catalogCtx.promptBlock}`;
 
@@ -23245,6 +23289,8 @@ ${catalogCtx.promptBlock}`;
               properties: {
                 name: { type: 'string' },
                 grams: { type: 'number' },
+                estimatedPieces: { type: 'number' },
+                unitWeightG: { type: 'number' },
                 kcal: { type: 'number' },
                 p: { type: 'number' },
                 c: { type: 'number' },
@@ -23325,7 +23371,14 @@ ${catalogCtx.promptBlock}`;
 
     aiParsedMeal = {
       mealName: data.mealName || 'KI-Mahlzeit',
-      items: (data.items || []).map(it => resolveAiIngredientAgainstCatalog(it, catalogCtx, 'portion'))
+      items: (data.items || []).map(it => {
+        const resolved = resolveAiIngredientAgainstCatalog(it, catalogCtx, 'portion');
+        const uw = Number(it.unitWeightG || it.unit_weight_g) || 0;
+        if (uw > 0 && !(Number(resolved.unit_weight_g || resolved.unitSize) > 0)) {
+          resolved.unit_weight_g = uw;
+        }
+        return resolved;
+      })
     };
 
     renderAiMealPreview();
@@ -23361,6 +23414,19 @@ function updateAiItemGrams(idx, newGrams) {
   renderAiMealPreview();
 }
 
+function updateAiItemPieces(idx, newPieces) {
+  if (!aiParsedMeal || !aiParsedMeal.items[idx]) return;
+  const item = aiParsedMeal.items[idx];
+  const uwRes = typeof uwResolveUnitWeight === 'function'
+    ? uwResolveUnitWeight({ item, name: item.name, unit: 'g' })
+    : null;
+  const uw = (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0) || Number(item.unit_weight_g || item.unitSize) || 0;
+  if (!(uw > 0)) return;
+  const p = Math.max(0, Number(String(newPieces ?? '').replace(',', '.')) || 0);
+  const g = typeof uwPiecesToGrams === 'function' ? uwPiecesToGrams(p, uw) : Math.round(p * uw);
+  updateAiItemGrams(idx, g);
+}
+
 function removeAiMealItem(idx) {
   if (!aiParsedMeal || !aiParsedMeal.items[idx]) return;
   aiParsedMeal.items.splice(idx, 1);
@@ -23379,7 +23445,15 @@ function renderAiMealPreview() {
   }), { kcal: 0, p: 0, c: 0, f: 0 });
 
   const missingCatalogCount = aiParsedMeal.items.filter(it => it.sourceType !== 'local').length;
-  const rowsHtml = aiParsedMeal.items.map((it, idx) => `
+  const rowsHtml = aiParsedMeal.items.map((it, idx) => {
+    const uwRes = typeof uwResolveUnitWeight === 'function'
+      ? uwResolveUnitWeight({ item: it, name: it.name, unit: 'g' })
+      : null;
+    const uw = uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0;
+    const conv = uw > 0 && typeof uwGramsToPieces === 'function'
+      ? uwGramsToPieces(it.grams, uw, { mode: 'recipe', roundStep: uwRes.round_step })
+      : null;
+    return `
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #27272a;font-size:0.84rem;">
       <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:6px;min-width:0;">
@@ -23388,10 +23462,14 @@ function renderAiMealPreview() {
         </div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#a1a1aa;font-size:0.76rem;margin-top:2px;">
           <span>${it.kcal} kcal · P ${it.p}g · C ${it.c}g · F ${it.f}g</span>
+          ${conv ? `<span style="color:#34d399;">· ${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk (à ${Math.round(uw)} g)</span>` : ''}
           ${it.sourceType !== 'local' ? `<button type="button" onclick="adoptAiMealItemToCatalog(${idx})" style="background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:5px;padding:1px 6px;font-size:0.68rem;font-weight:600;cursor:pointer;">+ In Stamm</button>` : ''}
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
+        ${conv ? `<input type="number" step="${uwRes.round_step || 0.5}" min="0" value="${conv.pieces}" onchange="updateAiItemPieces(${idx}, this.value)" title="Stückzahl bearbeiten"
+          style="width:46px;background:#09090b;color:#34d399;border:1px solid #065f46;border-radius:6px;padding:4px 4px;text-align:right;font-size:0.78rem;">
+        <span style="color:#34d399;font-size:0.72rem;margin-right:2px;">Stk</span>` : ''}
         <input type="number" value="${it.grams}" onchange="updateAiItemGrams(${idx}, this.value)"
           style="width:58px;background:#09090b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:4px 6px;text-align:right;font-size:0.82rem;">
         <span style="color:#a1a1aa;font-size:0.78rem;">g</span>
@@ -23399,7 +23477,8 @@ function renderAiMealPreview() {
           style="background:none;border:none;color:#f87171;cursor:pointer;padding:2px 4px;font-size:0.85rem;">✕</button>
       </div>
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   preview.innerHTML = `
     <div style="background:#09090b;border:1px solid #27272a;border-radius:10px;padding:12px;">
