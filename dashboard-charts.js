@@ -261,17 +261,17 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
       <div class="flex items-center gap-3">
         <!-- Google-Health-inspirierter SVG Radial Gauge -->
-        <div class="relative w-[88px] h-[88px] shrink-0 select-none"
+        <div class="relative shrink-0 select-none" style="width:88px;height:88px"
           onmouseenter="dashShowChartTip('${tipId}', 'Kalorien-Bilanz', '${escapeHtmlAttr(ringTipHtml)}', event)"
           onmouseleave="dashHideChartTip('${tipId}')">
-          <svg viewBox="0 0 96 96" class="w-full h-full -rotate-90" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
+          <svg viewBox="0 0 96 96" width="88" height="88" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
             <defs>
               <linearGradient id="emberCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                 <stop offset="0%" stop-color="${gradColors[0]}" />
                 <stop offset="100%" stop-color="${gradColors[1]}" />
               </linearGradient>
             </defs>
-            <circle cx="48" cy="48" r="${r}" fill="none" stroke="currentColor" stroke-width="10.5" class="text-zinc-800/95 ember-ring-track" />
+            <circle cx="48" cy="48" r="${r}" fill="none" stroke="currentColor" stroke-width="10.5" class="text-zinc-700/85 ember-ring-track" />
             ${expectedArcSvg}
             ${ringPct > 0 ? `<circle cx="48" cy="48" r="${r}" fill="none" stroke="url(#emberCalRingGrad)" stroke-width="10.5" stroke-linecap="round"
               stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
