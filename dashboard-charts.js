@@ -87,22 +87,37 @@ function dashHideChartTip(containerId) {
 
 // 1. Kompakte Hero Energie- & Makro-Karte (SVG-Ring + Makro-Verteilung in einer Karte)
 function dashRenderCalorieMacroVisualCard(ctx) {
-  const { eatenKcal, effectiveCalorieGoal, kcalDiff, isOverKcal, rawKcalPct, totals, dynTarget } = ctx;
-  const hitGoal = eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
+  const { dateStr, eatenKcal, effectiveCalorieGoal, kcalDiff, isOverKcal, rawKcalPct, totals, dynTarget } = ctx;
+  const hasHealth = !!(dynTarget && (dynTarget.hasHealthCalories === true || (dynTarget.hasHealthCalories === undefined && effectiveCalorieGoal > 0)));
+  const hitGoal = hasHealth && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
+  const expectedBurn = (hasHealth && typeof getExpectedCalorieBurn === 'function')
+    ? getExpectedCalorieBurn(dateStr, dynTarget)
+    : null;
 
   const r = 36;
   const circ = 2 * Math.PI * r; // ~226.19
-  const ringPct = Math.min(100, Math.max(0, rawKcalPct));
+  const ringPct = hasHealth ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
   const dashOffset = circ * (1 - ringPct / 100);
+
+  let expectedMarkerSvg = '';
+  if (hasHealth && expectedBurn && expectedBurn.hasHealthCalories && effectiveCalorieGoal > 0) {
+    const expPct = Math.min(100, Math.max(0, (expectedBurn.expectedTotal / effectiveCalorieGoal) * 100));
+    const angleRad = (expPct / 100) * 2 * Math.PI;
+    const mx = 46 + r * Math.cos(angleRad);
+    const my = 46 + r * Math.sin(angleRad);
+    expectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="3.4" fill="#38bdf8" stroke="#09090b" stroke-width="1.4" />`;
+  }
 
   const gradColors = isOverKcal
     ? ['#f97316', '#f43f5e']
     : (hitGoal ? ['#10b981', '#34d399'] : ['#f59e0b', '#fb923c']);
-  const heroAccent = isOverKcal
-    ? 'from-rose-500/14 via-orange-500/6 to-transparent border-rose-500/35'
-    : (hitGoal
-      ? 'from-emerald-500/14 via-teal-500/6 to-transparent border-emerald-500/35'
-      : 'from-amber-500/14 via-orange-500/6 to-transparent border-amber-500/30');
+  const heroAccent = !hasHealth
+    ? 'from-zinc-800/30 via-zinc-900/10 to-transparent border-border'
+    : (isOverKcal
+      ? 'from-rose-500/14 via-orange-500/6 to-transparent border-rose-500/35'
+      : (hitGoal
+        ? 'from-emerald-500/14 via-teal-500/6 to-transparent border-emerald-500/35'
+        : 'from-amber-500/14 via-orange-500/6 to-transparent border-amber-500/30'));
 
   const pGoal = Math.max(1, state.proteinGoal || 150);
   const cGoal = Math.max(1, state.carbsGoal || 250);
@@ -126,8 +141,35 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
   const baseTdee = dynTarget ? Math.round(dynTarget.baseTdee || 0) : 0;
   const sportBonus = dynTarget ? Math.round(dynTarget.sportBonus || 0) : 0;
-  const ringTipHtml = `Aufgenommen: <b>${eatenKcal.toLocaleString('de-DE')} kcal</b> · Grundbedarf: ${baseTdee.toLocaleString('de-DE')} · Sport: +${sportBonus.toLocaleString('de-DE')}`;
+  const totalBurned = dynTarget ? Math.round(dynTarget.totalBurned || (baseTdee + sportBonus)) : 0;
+  const ringTipHtml = hasHealth
+    ? `Aufgenommen: <b>${eatenKcal.toLocaleString('de-DE')} kcal</b> · Health: ${totalBurned.toLocaleString('de-DE')} (Grund ${baseTdee.toLocaleString('de-DE')} + Aktiv ${sportBonus.toLocaleString('de-DE')})${expectedBurn ? ` · Kurve: ${expectedBurn.expectedTotal.toLocaleString('de-DE')}` : ''}`
+    : `Aufgenommen: <b>${eatenKcal.toLocaleString('de-DE')} kcal</b> · Health-Kalorien ausstehend`;
   const tipId = 'dashCalRingTip';
+  const infoBtnHtml = `<button type="button" onclick="event.stopPropagation(); if(typeof openCalorieInfoModal==='function')openCalorieInfoModal();" onkeydown="event.stopPropagation()" title="Erläuterung zu Health-Verbrauch &amp; Tageskurve" aria-label="Erläuterung zu Health-Verbrauch &amp; Tageskurve" class="w-4 h-4 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 hover:text-white text-[10px] font-bold inline-flex items-center justify-center shrink-0 transition">i</button>`;
+  const statusBadgeHtml = !hasHealth
+    ? `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-zinc-800 text-zinc-400">Health ausstehend</span>`
+    : `<span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isOverKcal ? 'bg-rose-500/15 text-rose-400' : (hitGoal ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400')}">
+         ${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')} drüber` : `${Math.abs(kcalDiff).toLocaleString('de-DE')} übrig`}
+       </span>`;
+  const compareRowHtml = hasHealth && expectedBurn && expectedBurn.hasHealthCalories
+    ? `<div class="pt-1.5 border-t border-zinc-800/70 flex items-center justify-between gap-2 flex-wrap text-[10px]">
+         <span class="inline-flex items-center gap-1 text-zinc-400">
+           <span class="w-2 h-2 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+           <span>${expectedBurn.isToday ? 'Angenommen bis jetzt' : 'Tageskurve'}:</span>
+           <strong class="text-sky-300">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
+         </span>
+         <span class="text-zinc-400">
+           Health: <strong class="text-zinc-200">${totalBurned.toLocaleString('de-DE')}</strong>
+           <span class="text-zinc-500">(${baseTdee.toLocaleString('de-DE')} + ${sportBonus.toLocaleString('de-DE')})</span>
+         </span>
+       </div>`
+    : (!hasHealth
+      ? `<div class="pt-1.5 border-t border-zinc-800/70 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
+           <span>Keine Health-Kaloriendaten für diesen Tag</span>
+           <button type="button" onclick="event.stopPropagation(); if(typeof syncHealthMetricsFromCloud==='function')syncHealthMetricsFromCloud({ dateStr: '${dateStr || ''}', force: true });" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">↻ Sync</button>
+         </div>`
+      : '');
 
   return `
     <section id="sec-dash-cal-ring" role="button" tabindex="0"
@@ -136,12 +178,11 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       aria-label="Tagesbilanz öffnen"
       class="relative bg-card bg-gradient-to-br ${heroAccent} border rounded-2xl p-3 space-y-2 cursor-pointer hover:brightness-110 active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
       <div class="flex items-center justify-between gap-2">
-        <div class="inline-flex items-center gap-1.5 text-left min-w-0 group">
+        <div class="inline-flex items-center gap-1.5 text-left min-w-0 group flex-wrap">
           <span class="w-5 h-5 rounded-md ${isOverKcal ? 'bg-rose-500/20 text-rose-400' : (hitGoal ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400')} flex items-center justify-center shrink-0">${uiIcon('flame', 'w-3 h-3')}</span>
           <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold group-hover:text-white transition">Energie &amp; Makros</span>
-          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${isOverKcal ? 'bg-rose-500/15 text-rose-400' : (hitGoal ? 'bg-emerald-500/15 text-emerald-400' : 'bg-amber-500/15 text-amber-400')}">
-            ${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')} drüber` : `${Math.abs(kcalDiff).toLocaleString('de-DE')} übrig`}
-          </span>
+          ${infoBtnHtml}
+          ${statusBadgeHtml}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${eatenKcal === 0 ? `<button type="button" onclick="event.stopPropagation(); openQuickLogModal()" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Meal</button>` : ''}
@@ -167,10 +208,11 @@ function dashRenderCalorieMacroVisualCard(ctx) {
             <circle cx="46" cy="46" r="${r}" fill="none" stroke="url(#emberCalRingGrad)" stroke-width="8" stroke-linecap="round"
               stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
               class="ember-ring-arc transition-all duration-700 ease-out" />
+            ${expectedMarkerSvg}
           </svg>
           <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
             <span class="text-sm font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none">${eatenKcal.toLocaleString('de-DE')}</span>
-            <span class="text-[9px] text-zinc-400 mt-0.5">/ ${effectiveCalorieGoal.toLocaleString('de-DE')}</span>
+            <span class="text-[9px] text-zinc-400 mt-0.5">${hasHealth ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')}` : '/ —'}</span>
           </div>
         </div>
 
@@ -209,6 +251,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           </div>
         </div>
       </div>
+      ${compareRowHtml}
     </section>
   `;
 }
@@ -483,10 +526,14 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     const wEntry = Array.isArray(state.weightHistory) ? state.weightHistory.find(w => w && w.date === d) : null;
     const weight = wEntry && wEntry.weight != null ? Number(wEntry.weight) : (hm && hm.weight_kg != null ? Number(hm.weight_kg) : null);
     const workoutsDay = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).filter(w => w && w.date === d);
-    const hasHealth = !!(dyn && dyn.hasHealthCalories);
+    const hasHealth = !!(dyn && (dyn.hasHealthCalories === true || (dyn.hasHealthCalories === undefined && Number(dyn.total) > 0)));
     const activityKcal = hasHealth ? Math.round(dyn.sportBonus || 0) : 0;
+    const expectedBurnDay = (hasHealth && typeof getExpectedCalorieBurn === 'function')
+      ? getExpectedCalorieBurn(d, dyn)
+      : null;
+    const expectedKcal = expectedBurnDay && expectedBurnDay.hasHealthCalories ? expectedBurnDay.expectedTotal : 0;
     const co2Kg = co2Map ? Math.round((co2Map[d] || 0) * 100) / 100 : 0;
-    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, p, c, f, hasHealth, goal: hasHealth ? dyn.total : 0, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
+    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, p, c, f, hasHealth, goal: hasHealth ? dyn.total : 0, expectedKcal, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
   });
 
   if (dashTrendMetric === 'calories') {
@@ -496,7 +543,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     emptyBtn = `<button type="button" onclick="openQuickLogModal()" class="px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Mahlzeit erfassen</button>`;
 
     if (hasData) {
-      const maxY = Math.ceil(Math.max(2400, ...series.map(s => Math.max(s.kcal, s.goal))) / 400) * 400;
+      const maxY = Math.ceil(Math.max(2400, ...series.map(s => Math.max(s.kcal, s.goal, s.expectedKcal || 0))) / 400) * 400;
       const yOf = v => padT + plotH - (Math.max(0, v) / maxY) * plotH;
       const healthGoals = series.filter(x => x.hasHealth && x.goal > 0);
       const avgGoal = healthGoals.length ? Math.round(healthGoals.reduce((s, x) => s + x.goal, 0) / healthGoals.length) : 0;
@@ -547,7 +594,8 @@ function dashRenderSevenDayTrendCard(endDateStr) {
         }
 
         const goalTxt = s.hasHealth && s.goal > 0 ? `${s.goal.toLocaleString('de-DE')} kcal` : 'Health ausstehend';
-        const tip = `${s.kcal.toLocaleString('de-DE')} / ${goalTxt} · P ${s.p}g · C ${s.c}g · F ${s.f}g`;
+        const curveTxt = s.hasHealth && s.expectedKcal > 0 ? ` · Kurve: ${s.expectedKcal.toLocaleString('de-DE')}` : '';
+        const tip = `${s.kcal.toLocaleString('de-DE')} / ${goalTxt}${curveTxt} · P ${s.p}g · C ${s.c}g · F ${s.f}g`;
         return `
           <g class="cursor-pointer"
             onmouseenter="dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)"
@@ -561,7 +609,23 @@ function dashRenderSevenDayTrendCard(endDateStr) {
           </g>`;
       }).join('');
 
-      svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}${avgGoal > 0 ? `<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />` : ''}${barsSvg}`;
+      const expectedCurveParts = [];
+      let expectedOpen = false;
+      series.forEach((s, i) => {
+        if (s.hasHealth && s.expectedKcal > 0) {
+          const cx = padL + slotW * (i + 0.5);
+          const ey = yOf(s.expectedKcal);
+          expectedCurveParts.push(`${expectedOpen ? 'L' : 'M'}${cx.toFixed(1)},${ey.toFixed(1)}`);
+          expectedOpen = true;
+        } else {
+          expectedOpen = false;
+        }
+      });
+      const expectedLineSvg = expectedCurveParts.length
+        ? `<path fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.9" d="${expectedCurveParts.join(' ')}" />`
+        : '';
+
+      svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}${avgGoal > 0 ? `<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />` : ''}${barsSvg}${expectedLineSvg}`;
       const sel = series[activeIdx];
       const diff = sel.hasHealth && sel.goal > 0 ? (sel.kcal - sel.goal) : null;
       const macroReadout = sel.kcal > 0
@@ -570,7 +634,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.kcal > 0 ? `${sel.kcal.toLocaleString('de-DE')} kcal` : '—'}</span>
         ${macroReadout}
         ${sel.hasHealth && sel.goal > 0
-          ? `<span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'} font-semibold">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>`
+          ? `<span class="inline-flex items-center gap-1.5 font-semibold"><span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'}">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>${sel.expectedKcal > 0 ? `<span class="text-sky-300">· Kurve: ${sel.expectedKcal.toLocaleString('de-DE')}</span>` : ''}</span>`
           : `<span class="text-zinc-500">Health ausstehend</span>`}`;
     }
   } else if (dashTrendMetric === 'weight') {

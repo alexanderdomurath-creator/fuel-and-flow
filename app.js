@@ -1064,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-443';
+const APP_VERSION = 'v20261215-444';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -9547,10 +9547,37 @@ function openCalorieInfoModal() {
 
       ${bodyCardHtml}
 
-      <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Alle Verbrauchsdaten stammen direkt aus Google Health (<code class="text-zinc-300">total_calories</code> &amp; <code class="text-zinc-300">active_calories</code>).
-        Die blaue Soll-Markierung im Fortschrittsbalken zeigt den angenommenen Tageskurven-Verbrauch bis zur aktuellen Uhrzeit.
-      </p>
+      <div class="bg-zinc-900/60 border border-border rounded-2xl p-3.5 space-y-3 text-[11px] leading-relaxed text-zinc-300 max-h-[42vh] overflow-y-auto">
+        <div class="space-y-1">
+          <div class="text-xs font-semibold text-white">Tatsächlicher Verbrauch (Google Health)</div>
+          <p class="text-zinc-400">Alle Kalorienwerte stammen ausschließlich aus Google Health (<code class="text-zinc-200">daily_health_metrics</code> über deinen <code class="text-zinc-200">sync_key</code>); eigene Formel- oder Workout-Schätzungen werden dafür nicht mehr herangezogen.</p>
+          <ul class="list-disc pl-4 space-y-0.5 text-zinc-400">
+            <li><strong class="text-zinc-200">Gesamtverbrauch (total_calories):</strong> Zeigt deinen gesamten bis zum aktuellen Stand erfassten Tagesverbrauch aus Google Health.</li>
+            <li><strong class="text-zinc-200">Sport- / Aktivitätsumsatz (active_calories):</strong> Entspricht den in Google Health erfassten Aktivitätskalorien.</li>
+            <li><strong class="text-zinc-200">Grundumsatz (Differenz):</strong> Ergibt sich aus Gesamtverbrauch − Aktivitätsumsatz (<code class="text-zinc-200">Math.max(0, total_calories − active_calories)</code>), sofern beide Werte vorliegen. Liegt nur einer der beiden Werte vor, wird der jeweils vorhandene Wert ohne eigene Schätzung verwendet.</li>
+            <li><strong class="text-zinc-200">Tage ohne Health-Daten:</strong> Sind für ein Datum weder <code class="text-zinc-200">total_calories</code> noch <code class="text-zinc-200">active_calories</code> vorhanden, wird kein geschätzter Verbrauch oder Ersatzbedarf berechnet – der Wert bleibt als fehlend bzw. 0 markiert.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-1 pt-2 border-t border-zinc-800/80">
+          <div class="text-xs font-semibold text-sky-300">Angenommener Verbrauch (Tageskurve)</div>
+          <p class="text-zinc-400">Zeigt über den Tag hinweg, welcher Verbrauch zum aktuellen Zeitpunkt im Tagesrhythmus erwartet wird – als Vergleichsmarke zu deinem bisherigen Health-Verbrauch und deiner Kalorienaufnahme.</p>
+          <ul class="list-disc pl-4 space-y-0.5 text-zinc-400">
+            <li><strong class="text-zinc-200">Grundumsatz-Anteil (24 Stunden):</strong> Läuft gleichmäßig über den gesamten Tag (00:00 bis 24:00 Uhr).</li>
+            <li><strong class="text-zinc-200">Aktivitäts- / Wachzeit-Anteil (tagsüber gewichtet):</strong> Wird stärker auf die wachen Stunden des Tages (07:00 bis 23:00 Uhr) verteilt statt nachts gleichmäßig anzusteigen.</li>
+            <li><strong class="text-zinc-200">Tagesfortschritt:</strong> Für <strong>Heute</strong> wird der aktuelle Tagesanteil (geclamped zwischen 0 % am Tagesanfang und 100 % am Tagesende) auf Grundumsatz- und Aktivitätsanteil angewendet; für <strong>vergangene Tage</strong> mit Health-Daten entspricht der angenommene Tagesendwert 100 % des Tageswerts.</li>
+          </ul>
+        </div>
+
+        <div class="space-y-1 pt-2 border-t border-zinc-800/80">
+          <div class="text-xs font-semibold text-white">Darstellung in der App</div>
+          <ul class="list-disc pl-4 space-y-0.5 text-zinc-400">
+            <li><strong class="text-zinc-200">Fortschrittsbalken:</strong> Die blaue Markierung zeigt den aktuellen angenommenen Verbrauch auf der Skala im Verhältnis zu deinem Tagesziel/Verbrauch.</li>
+            <li><strong class="text-zinc-200">Vergleichszeile:</strong> Stellt den angenommenen Verbrauch bis jetzt dem aktuellen Health-Verbrauch sowie der Aufteilung in Grundumsatz und Aktivität gegenüber.</li>
+            <li><strong class="text-zinc-200">Verlauf (gestrichelte Kurve):</strong> Zeigt den angenommenen Verbrauch über den gewählten Zeitraum als gestrichelte Linie und blendet ihn im Readout/Tooltip mit ein.</li>
+          </ul>
+        </div>
+      </div>
 
       <div class="flex gap-2">
         <button type="button" onclick="openGoalModal()" class="flex-1 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
@@ -10156,7 +10183,7 @@ function renderDashboard() {
           </div>
           ${hasHealthCalories ? `
             <!-- Soll-Markierung: angenommener Verbrauch laut Tageskurve -->
-            <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-sky-400 rounded-full shadow-[0_0_6px_rgba(56,189,248,0.75)]"
+            <div class="pointer-events-none absolute -top-0.5 -bottom-0.5 w-1 -translate-x-1/2 bg-sky-400 rounded-full shadow-[0_0_8px_rgba(56,189,248,0.85)]"
               style="left:${expectedMarkerPct}%" title="Angenommener Verbrauch (Tageskurve): ${expectedBurn.expectedTotal} kcal"></div>
           ` : ''}
           ${(hasHealthCalories && effectiveCalorieGoal > 0) ? `
