@@ -132,23 +132,34 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     ? getExpectedCalorieBurn(dateStr, dynTarget)
     : null;
 
-  const r = 37;
-  const circ = 2 * Math.PI * r; // ~232.48
+  const r = 70;
+  const circ = 2 * Math.PI * r; // ~439.82
   const ringPct = hasHealth ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
   const dashOffset = circ * (1 - ringPct / 100);
 
-  let expectedArcSvg = '';
+  const baseTdee = dynTarget ? Math.round(dynTarget.baseTdee || 0) : 0;
+  const sportBonus = dynTarget ? Math.round(dynTarget.sportBonus || 0) : 0;
+  const totalBurned = dynTarget ? Math.round(dynTarget.totalBurned || (baseTdee + sportBonus)) : 0;
+  const activeKcal = hasHealth ? Math.max(0, sportBonus) : 0;
+  const activeDenom = effectiveCalorieGoal > 0 ? effectiveCalorieGoal : totalBurned;
+  const activeSharePct = (hasHealth && activeKcal > 0 && activeDenom > 0)
+    ? Math.min(100, Math.max(2, (activeKcal / activeDenom) * 100))
+    : 0;
+  const activeDashOffset = circ * (1 - activeSharePct / 100);
+  const activeRotateDeg = ((100 - activeSharePct) / 100) * 360;
+  const activeArcSvg = activeSharePct > 0
+    ? `<circle cx="90" cy="90" r="${r}" fill="none" stroke="url(#emberActiveRingGrad)" stroke-width="18" stroke-linecap="round"
+        stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${activeDashOffset.toFixed(2)}"
+        transform="rotate(${activeRotateDeg.toFixed(2)} 90 90)" />`
+    : '';
+
   let expectedMarkerSvg = '';
   if (hasHealth && expectedBurn && expectedBurn.hasHealthCalories && effectiveCalorieGoal > 0) {
     const expPct = Math.min(100, Math.max(0, (expectedBurn.expectedTotal / effectiveCalorieGoal) * 100));
-    const expDashOffset = circ * (1 - expPct / 100);
-    if (expPct > 0) {
-      expectedArcSvg = `<circle cx="48" cy="48" r="${r}" fill="none" stroke="#38bdf8" stroke-opacity="0.22" stroke-width="10.5" stroke-linecap="round" stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${expDashOffset.toFixed(2)}" />`;
-    }
     const angleRad = (expPct / 100) * 2 * Math.PI;
-    const mx = 48 + r * Math.cos(angleRad);
-    const my = 48 + r * Math.sin(angleRad);
-    expectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="3.6" fill="#38bdf8" stroke="#09090b" stroke-width="1.5" />`;
+    const mx = 90 + r * Math.cos(angleRad);
+    const my = 90 + r * Math.sin(angleRad);
+    expectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5.5" fill="#38bdf8" stroke="#09090b" stroke-width="2.5" />`;
   }
 
   const gradColors = isOverKcal
@@ -182,9 +193,6 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const cShare = macroKcalSum > 0 ? Math.round((cKcal / macroKcalSum) * 100) : 0;
   const fShare = macroKcalSum > 0 ? Math.max(0, 100 - pShare - cShare) : 0;
 
-  const baseTdee = dynTarget ? Math.round(dynTarget.baseTdee || 0) : 0;
-  const sportBonus = dynTarget ? Math.round(dynTarget.sportBonus || 0) : 0;
-  const totalBurned = dynTarget ? Math.round(dynTarget.totalBurned || (baseTdee + sportBonus)) : 0;
   const ringTipHtml = hasHealth
     ? `Aufgenommen: <b>${eatenKcal.toLocaleString('de-DE')} kcal</b> · Health: ${totalBurned.toLocaleString('de-DE')} (Grund ${baseTdee.toLocaleString('de-DE')} + Aktiv ${sportBonus.toLocaleString('de-DE')})${expectedBurn ? ` · Kurve: ${expectedBurn.expectedTotal.toLocaleString('de-DE')}` : ''}`
     : `Aufgenommen: <b>${eatenKcal.toLocaleString('de-DE')} kcal</b> · Health-Kalorien ausstehend`;
@@ -260,29 +268,36 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       <div id="${tipId}" class="hidden pointer-events-none absolute top-1 z-20 px-2.5 py-1.5 rounded-xl bg-zinc-950/95 border border-zinc-700 shadow-xl max-w-[240px] text-center"></div>
 
       <div class="flex items-center gap-3">
-        <!-- Google-Health-inspirierter SVG Radial Gauge -->
-        <div class="relative shrink-0 select-none" style="width:88px;height:88px"
-          onmouseenter="dashShowChartTip('${tipId}', 'Kalorien-Bilanz', '${escapeHtmlAttr(ringTipHtml)}', event)"
-          onmouseleave="dashHideChartTip('${tipId}')">
-          <svg viewBox="0 0 96 96" width="88" height="88" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
-            <defs>
-              <linearGradient id="emberCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                <stop offset="0%" stop-color="${gradColors[0]}" />
-                <stop offset="100%" stop-color="${gradColors[1]}" />
-              </linearGradient>
-            </defs>
-            <circle cx="48" cy="48" r="${r}" fill="none" stroke="currentColor" stroke-width="10.5" class="text-zinc-700/85 ember-ring-track" />
-            ${expectedArcSvg}
-            ${ringPct > 0 ? `<circle cx="48" cy="48" r="${r}" fill="none" stroke="url(#emberCalRingGrad)" stroke-width="10.5" stroke-linecap="round"
-              stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
-              class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
-            ${expectedMarkerSvg}
-          </svg>
-          <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
-            <span class="text-[15px] font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight">${eatenKcal.toLocaleString('de-DE')}</span>
-            <span class="text-[9px] text-zinc-400 mt-0.5 leading-none">${hasHealth ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')}` : '/ —'}</span>
-            <span class="text-[9px] font-semibold mt-0.5 leading-none ${hasHealth ? (isOverKcal ? 'text-rose-400' : (hitGoal ? 'text-emerald-400' : 'text-amber-400')) : 'text-zinc-500'}">${hasHealth ? `${rawKcalPct}%` : 'kcal'}</span>
+        <!-- Google-Health-inspirierter SVG Radial Gauge (180x180) + Health-Aktivkalorien-Pill -->
+        <div class="flex flex-col items-center gap-1.5 shrink-0">
+          <div class="relative shrink-0 select-none" style="width:102px;height:102px"
+            onmouseenter="dashShowChartTip('${tipId}', 'Kalorien-Bilanz', '${escapeHtmlAttr(ringTipHtml)}', event)"
+            onmouseleave="dashHideChartTip('${tipId}')">
+            <svg viewBox="0 0 180 180" width="102" height="102" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
+              <defs>
+                <linearGradient id="emberCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="${gradColors[0]}" />
+                  <stop offset="100%" stop-color="${gradColors[1]}" />
+                </linearGradient>
+                <linearGradient id="emberActiveRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#2dd4bf" />
+                  <stop offset="100%" stop-color="#38bdf8" />
+                </linearGradient>
+              </defs>
+              <circle cx="90" cy="90" r="${r}" fill="none" stroke="currentColor" stroke-width="18" class="text-zinc-700/85 ember-ring-track" />
+              ${activeArcSvg}
+              ${ringPct > 0 ? `<circle cx="90" cy="90" r="${r}" fill="none" stroke="url(#emberCalRingGrad)" stroke-width="18" stroke-linecap="round"
+                stroke-dasharray="${circ.toFixed(2)}" stroke-dashoffset="${dashOffset.toFixed(2)}"
+                class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
+              ${expectedMarkerSvg}
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+              <span class="text-base font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight">${eatenKcal.toLocaleString('de-DE')}</span>
+              <span class="text-[9.5px] text-zinc-400 mt-1 leading-none">${hasHealth ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')}` : '/ —'}</span>
+              <span class="text-[9.5px] font-semibold mt-0.5 leading-none ${hasHealth ? (isOverKcal ? 'text-rose-400' : (hitGoal ? 'text-emerald-400' : 'text-amber-400')) : 'text-zinc-500'}">${hasHealth ? `${rawKcalPct}%` : 'kcal'}</span>
+            </div>
           </div>
+          ${(hasHealth && activeKcal > 0) ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/35 text-teal-300 text-[10px] font-semibold leading-none whitespace-nowrap" title="Aktiv verbrannte Kalorien (Google Health)"><span class="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" aria-hidden="true"></span><span>+${activeKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
         </div>
 
         <!-- Kompakte Makro-Verteilung -->
