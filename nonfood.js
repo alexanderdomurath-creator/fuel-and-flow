@@ -41,6 +41,33 @@ function nfFindDoc(refId) {
   return (typeof invDocs === 'function' ? invDocs() : []).find(d => d.movementType === 'GI_CONSUMPTION' && d.referenceId === refId && !d.isReversed) || null;
 }
 
+function nfParseAmount(val) {
+  const n = parseFloat(String(val ?? '').replace(',', '.'));
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function nfResolveEffectiveHabitId(configuredHabitId) {
+  const id = String(configuredHabitId || '').trim();
+  if (!id) return '';
+  if (id === 'shower') return 'shower';
+  if (id === 'ch_shower') {
+    const custom = typeof getCustomHabitById === 'function' ? getCustomHabitById(id) : null;
+    if (custom && custom.enabled !== false) return id;
+    if (typeof BUILTIN_ROUTINE_DEFS !== 'undefined' && BUILTIN_ROUTINE_DEFS.some(r => r.id === 'shower')) return 'shower';
+  }
+  const custom = typeof getCustomHabitById === 'function' ? getCustomHabitById(id) : null;
+  if ((!custom || custom.enabled === false) && NF_SHOWER_RX.test(id) && typeof BUILTIN_ROUTINE_DEFS !== 'undefined' && BUILTIN_ROUTINE_DEFS.some(r => r.id === 'shower')) {
+    return 'shower';
+  }
+  return id;
+}
+
+function nfMatchesHabit(configuredHabitId, triggeredHabitId) {
+  if (!configuredHabitId || !triggeredHabitId) return false;
+  if (configuredHabitId === triggeredHabitId) return true;
+  return nfResolveEffectiveHabitId(configuredHabitId) === triggeredHabitId;
+}
+
 // Nach jeder Änderung eines Habits aufrufen (vor saveState). done = Habit an diesem Tag explizit auf „erledigt“.
 function nfSyncHabit(habitId, dateStr) {
   if (!habitId || !dateStr || typeof invEnabled !== 'function' || !invEnabled()) return;
@@ -50,26 +77,48 @@ function nfSyncHabit(habitId, dateStr) {
     ? !!(day && day.routines && day.routines[habitId] === true)
     : !!(day && day.customHabits && day.customHabits[habitId] === true);
   const habit = builtin || (typeof getCustomHabitById === 'function' ? getCustomHabitById(habitId) : null);
+  const fmtQty = x => typeof invRound === 'function' ? invRound(x, 2) : x;
   Object.values(state.inventory || {}).forEach(it => {
     const hu = it && it.habitUse;
-    if (!hu || hu.habitId !== habitId || !(Number(hu.amount) > 0)) return;
+    const amount = nfParseAmount(hu && hu.amount);
+    if (!hu || !nfMatchesHabit(hu.habitId, habitId) || !(amount > 0)) return;
     const refId = `habit_${habitId}_${it.foodId}_${dateStr}`;
-    const existing = nfFindDoc(refId);
+    let existing = nfFindDoc(refId);
+    if (!existing && hu.habitId && hu.habitId !== habitId) {
+      existing = nfFindDoc(`habit_${hu.habitId}_${it.foodId}_${dateStr}`);
+    }
+    const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
     if (!done) {
-      if (existing) invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${habit ? habit.name : 'Habit'} zurückgenommen` });
+      if (existing) {
+        const rev = invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${habit ? habit.name : 'Habit'} zurückgenommen` });
+        if (rev && rev.ok && typeof showToast === 'function') {
+          const revQty = (existing.items || []).reduce((s, l) => s + Math.abs(Number(l.quantityGrams) || 0), 0);
+          showToast(`${habit ? habit.name : 'Habit'}-Verbrauch storniert (+${fmtQty(revQty)} ${u} zurückgebucht)`);
+        }
+      }
       return;
     }
     if (existing) return;
     if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
     const avail = Number(it.currentGrams) || 0;
-    if (avail <= 0) { if (typeof showToast === 'function') showToast(`${it.name} ist leer – Verbrauch nicht gebucht`); return; }
+    if (avail <= 0) { if (typeof showToast === 'function') showToast(`${it.name} ist leer (0 ${u}) – Verbrauch nicht gebucht`); return; }
+    const deduct = Math.min(amount, avail);
     const res = invPostDoc({
       movementType: 'GI_CONSUMPTION', postingDate: dateStr, referenceId: refId,
       referenceLabel: `${habit ? habit.name : 'Habit'}: ${it.name}`,
-      items: [{ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -Math.min(Number(hu.amount), avail) }],
+      items: [{ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -deduct }],
       save: false
     });
-    if (!res.ok && typeof showToast === 'function') showToast(`Verbrauch nicht gebucht: ${res.errors[0]}`);
+    if (!res.ok) {
+      if (typeof showToast === 'function') showToast(`Verbrauch nicht gebucht: ${res.errors[0]}`);
+      return;
+    }
+    const rest = Math.max(0, avail - deduct);
+    if (typeof showToast === 'function') {
+      showToast(rest <= 0
+        ? `✓ ${fmtQty(deduct)} ${u} ${it.name} verbraucht (Bestand jetzt leer)`
+        : `✓ ${fmtQty(deduct)} ${u} ${it.name} verbraucht (Rest: ${fmtQty(rest)} ${u})`);
+    }
   });
 }
 
@@ -88,9 +137,10 @@ function nfItemCardHtml(it, card) {
       <span>Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting</span></label>`;
   if (!it.nonFood) return card('Non-Food', chk);
   const hu = it.habitUse || { habitId: '', amount: 0 };
+  const selectedHabitId = nfResolveEffectiveHabitId(hu.habitId);
   const habits = nfPositiveHabits();
-  const cur = habits.find(h => h.id === hu.habitId);
-  const amount = Number(hu.amount) || 0;
+  const cur = habits.find(h => h.id === selectedHabitId);
+  const amount = nfParseAmount(hu.amount);
   const uses = cur && amount > 0 ? Math.floor((Number(it.currentGrams) || 0) / amount) : null;
   const inp = 'mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500';
   const unitOpts = ['g', 'ml', 'Stk', 'Blatt', 'Spritzer', 'Tabs', 'Gänge', 'Pauschale'];
@@ -119,7 +169,7 @@ function nfItemCardHtml(it, card) {
       <label class="text-[10px] text-zinc-500">Habit (Auslöser)
         <select onchange="nfSetHabitUse('${key}', 'habitId', this.value)" class="${inp}">
           <option value="">– kein Habit –</option>
-          ${habits.map(h => `<option value="${invEsc(h.id)}" ${h.id === hu.habitId ? 'selected' : ''}>${invEsc(h.icon)} ${invEsc(h.name)}</option>`).join('')}
+          ${habits.map(h => `<option value="${invEsc(h.id)}" ${h.id === selectedHabitId ? 'selected' : ''}>${invEsc(h.icon)} ${invEsc(h.name)}</option>`).join('')}
         </select></label>
       <label class="text-[10px] text-zinc-500">Verbrauch je Abhaken (${u})
         <input type="text" inputmode="decimal" value="${amount > 0 ? String(amount).replace('.', ',') : ''}" placeholder="z. B. 5" onchange="nfSetHabitUse('${key}', 'amount', this.value)" class="${inp}"></label>
