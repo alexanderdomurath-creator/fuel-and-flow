@@ -940,6 +940,8 @@ let invViewKey = null;
 let invItemHistPushed = false;
 let invMovesShowAll = false;
 let invNutrResults = [];
+let invNutrEditKey = null;
+let invNutrDraft = null;
 
 const INV_MOVE_LABELS = {
   in_receipt: ['Bon-Zugang', 'text-amber-400'],
@@ -963,6 +965,8 @@ function invOpenItem(key, returnView = null) {
   invViewKey = key;
   invMovesShowAll = false;
   invNutrResults = [];
+  invNutrEditKey = null;
+  invNutrDraft = null;
   try {
     if (!invItemHistPushed && window.history && window.history.pushState) {
       window.history.pushState({ ffView: 'invItem', tab: 'inventory' }, '', String(window.location.href || '').split('#')[0] + '#inventory/item/' + encodeURIComponent(key));
@@ -981,6 +985,8 @@ function invCloseItem(fromPop = false) {
   const ret = invItemBackStack.pop() || null;
   invViewKey = null;
   invItemHistPushed = false;
+  invNutrEditKey = null;
+  invNutrDraft = null;
   if (ret && typeof restoreAppViewSnapshot === 'function') {
     restoreAppViewSnapshot(ret);
   }
@@ -1078,16 +1084,9 @@ function invRenderItemPage() {
       <div class="text-[9px] text-zinc-400">${byMonth[m] > 0 ? invFmtGrams(byMonth[m], u) : '–'}</div>
     </div>`).join('');
 
-  // Nährwerte
-  const n = it.nutr || null;
-  const nIn = (field, label, val) => `
-    <label class="text-[10px] text-zinc-500">${label}
-      <input type="text" inputmode="decimal" value="${val === undefined || val === null ? '' : String(val).replace('.', ',')}" placeholder="–" onchange="invNutrSet('${key}', '${field}', this.value)"
-        class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
-    </label>`;
-  const stockFactor = (Number(it.currentGrams) || 0) / 100;
-  const nutrStock = n && n.kcal100 > 0
-    ? `Im Bestand: <b class="text-white">${Math.round(n.kcal100 * stockFactor).toLocaleString('de-DE')} kcal</b> · Protein ${fmtNum((n.p100 || 0) * stockFactor, 0)} g · KH ${fmtNum((n.c100 || 0) * stockFactor, 0)} g · Fett ${fmtNum((n.f100 || 0) * stockFactor, 0)} g` : '';
+  // Nährwerte (Lese- vs. Editiermodus)
+  const jsKey = typeof invEscJsArg === 'function' ? invEscJsArg(it.foodId) : key;
+  const nutrCardHtml = invNutrRenderCard(it, mat, u, key, jsKey);
 
   // Bewegungen
   const shown = invMovesShowAll ? moves : moves.slice(0, 12);
@@ -1121,7 +1120,6 @@ function invRenderItemPage() {
       ${inner}
     </section>`;
 
-  const jsKey = typeof invEscJsArg === 'function' ? invEscJsArg(it.foodId) : key;
   const statusBanner = it.is_deleted
     ? `<div class="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs text-rose-200">
@@ -1170,6 +1168,7 @@ function invRenderItemPage() {
           ? `<button type="button" onclick="invOpenItemEan('${key}')" title="EAN bearbeiten" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-mono">EAN ${invEsc(mat.barcode)} <span class="text-zinc-400 font-sans">✎</span></button>`
           : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-300 font-semibold">+ EAN hinzufügen</button>`) : ''}
       </div>
+      ${nutrCardHtml}
       <div class="grid grid-cols-2 gap-2.5">
         ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
         ${kpi('Lagerwert', invEur(it.totalValue), isDisc ? `Ø ${invEur((it.avgPricePer100g || 0) / 100)} / ${u}` : `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
@@ -1296,19 +1295,6 @@ function invRenderItemPage() {
 
       ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
 
-      ${it.nonFood ? '' : card('Nährwerte je 100 ' + u, `
-        ${n && n.kcal100 > 0 ? invDonutHtml(n) : ''}
-        <div class="grid grid-cols-4 gap-1.5">
-          ${nIn('kcal100', 'kcal', n && n.kcal100)}${nIn('p100', 'Protein', n && n.p100)}${nIn('c100', 'KH', n && n.c100)}${nIn('f100', 'Fett', n && n.f100)}
-        </div>
-        ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
-        <div class="text-[10px] text-zinc-500">${n && n.src ? 'Quelle: ' + invEsc(n.src) + (n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : '') : 'Noch keine Nährwerte hinterlegt.'}</div>
-        <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
-        <div class="flex flex-wrap items-center gap-3">
-          <button type="button" onclick="invNutrSearch('${key}', false)" class="text-[11px] text-sky-300 underline">Nährwerte suchen / anderen Treffer wählen</button>
-          ${mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function' ? `<button type="button" onclick="invOpenItemEan('${key}')" class="text-[11px] text-amber-300 underline">Per Barcode / Foto aktualisieren</button>` : ''}
-        </div>`)}
-
       ${card('Preisverlauf', prices.length ? `
         ${sparkHtml}
         <div class="text-[11px] text-zinc-400">Zuletzt <b class="text-white">${invEur(lastP.p)} / ${kgUnit}</b> (${invEsc(lastP.store || 'Bon')}, ${lastP.date}) · min ${invEur(Math.min(...prices.map(x => x.p)))} · max ${invEur(Math.max(...prices.map(x => x.p)))}</div>`
@@ -1327,11 +1313,271 @@ function invRenderItemPage() {
     </div>`;
 }
 
-function invOpenItemEan(key) {
+function invOpenItemEan(key, opts) {
   const it = (state.inventory || {})[key];
   if (!it || typeof matForInvKey !== 'function' || typeof matEanOpen !== 'function') return;
   const m = matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'));
-  if (m) matEanOpen(m.id);
+  if (m) matEanOpen(m.id, opts);
+}
+
+// Nährwert-Parsing mit sauberer Trennung zwischen leer (null), expliziter 0 und ungültig (NaN)
+function invNutrOptNum(v, decimals = 1) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v < 0) return NaN;
+    return decimals === 0 ? Math.round(v) : Math.round(v * 10) / 10;
+  }
+  const s = String(v).trim().replace(',', '.');
+  if (!s) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return NaN;
+  return decimals === 0 ? Math.round(n) : Math.round(n * 10) / 10;
+}
+
+function invNutrReadFields(n) {
+  const safe = (v, dec) => {
+    const p = invNutrOptNum(v, dec);
+    return Number.isFinite(p) ? p : null;
+  };
+  const kcal100 = safe(n && n.kcal100, 0);
+  const p100 = safe(n && n.p100, 1);
+  const c100 = safe(n && n.c100, 1);
+  const f100 = safe(n && n.f100, 1);
+  const hasAny = kcal100 !== null || p100 !== null || c100 !== null || f100 !== null;
+  return { kcal100, p100, c100, f100, hasAny };
+}
+
+function invNutrFmtVal(v, unitSuffix = '', decimals = 1) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '–';
+  const numStr = decimals === 0 ? Math.round(v).toLocaleString('de-DE') : fmtNum(v, decimals);
+  return unitSuffix ? `${numStr} ${unitSuffix}` : numStr;
+}
+
+function invNutrInputVal(v) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '';
+  return String(v).replace('.', ',');
+}
+
+function invNutrStartEdit(key) {
+  const it = state.inventory && state.inventory[key];
+  if (!it || it.nonFood) return;
+  const fields = invNutrReadFields(it.nutr || null);
+  invNutrEditKey = key;
+  invNutrDraft = {
+    kcal100: invNutrInputVal(fields.kcal100),
+    p100: invNutrInputVal(fields.p100),
+    c100: invNutrInputVal(fields.c100),
+    f100: invNutrInputVal(fields.f100),
+    src: (it.nutr && it.nutr.src) || '',
+    image: null
+  };
+  render();
+}
+
+function invNutrCancelEdit() {
+  invNutrEditKey = null;
+  invNutrDraft = null;
+  render();
+}
+
+function invNutrDraftField(field, value) {
+  if (!invNutrDraft) return;
+  invNutrDraft[field] = String(value == null ? '' : value);
+  if (!invNutrDraft.src || invNutrDraft.src.indexOf('Datenbank') === 0 || invNutrDraft.src.indexOf('Open Food Facts') === 0) {
+    // Bei manueller Änderung Quelle zurücksetzen, sofern Nutzer einen Tippwert anpasst
+    invNutrDraft.src = 'manuell';
+  }
+  const errEl = document.getElementById('invNutrEditError');
+  if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
+}
+
+function invNutrSaveEdit(key) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const getVal = (id, field) => {
+    const el = document.getElementById(id);
+    if (el) return el.value;
+    return invNutrDraft ? invNutrDraft[field] : '';
+  };
+  const kcal = invNutrOptNum(getVal('invNutrEditKcal', 'kcal100'), 0);
+  const p = invNutrOptNum(getVal('invNutrEditP', 'p100'), 1);
+  const c = invNutrOptNum(getVal('invNutrEditC', 'c100'), 1);
+  const f = invNutrOptNum(getVal('invNutrEditF', 'f100'), 1);
+  if (Number.isNaN(kcal) || Number.isNaN(p) || Number.isNaN(c) || Number.isNaN(f)) {
+    const errEl = document.getElementById('invNutrEditError');
+    if (errEl) {
+      errEl.textContent = 'Bitte nur gültige positive Zahlen (z. B. 0 oder 12,5) eingeben oder Feld leer lassen.';
+      errEl.classList.remove('hidden');
+    }
+    return;
+  }
+
+  const allEmpty = kcal === null && p === null && c === null && f === null;
+  const oldNutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}) };
+  const m = typeof matForInvKey === 'function'
+    ? matForInvKey(key, it.name, typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'))
+    : null;
+
+  if (allEmpty) {
+    delete it.nutr;
+    it.lastUpdated = new Date().toISOString();
+    if (m && m.materialType === 'RAW') {
+      delete m.macrosPerYield;
+      delete m.macrosEst;
+      delete m.nutrSrc;
+      m.updatedAt = it.lastUpdated;
+      if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) {} }
+    }
+    invNutrEditKey = null;
+    invNutrDraft = null;
+    saveState();
+    render();
+    if (typeof showToast === 'function') showToast('Nährwerte geleert');
+    return;
+  }
+
+  let finalKcal = kcal;
+  if (finalKcal === null && ((p || 0) > 0 || (c || 0) > 0 || (f || 0) > 0)) {
+    finalKcal = Math.round((p || 0) * 4 + (c || 0) * 4 + (f || 0) * 9);
+  }
+  const src = (invNutrDraft && invNutrDraft.src) ? invNutrDraft.src : 'manuell';
+  const pickedImg = invNutrDraft && invNutrDraft.image ? invNutrDraft.image : null;
+  const nextNutr = { kcal100: finalKcal, p100: p, c100: c, f100: f, src, auto: false };
+
+  const finishCommit = () => {
+    invNutrEditKey = null;
+    invNutrDraft = null;
+  };
+
+  if (m && m.materialType === 'RAW' && typeof matPrepareNutritionUpdate === 'function') {
+    matPrepareNutritionUpdate(m, oldNutr, {
+      kcal100: finalKcal ?? 0,
+      p100: p ?? 0,
+      c100: c ?? 0,
+      f100: f ?? 0
+    }, src, {
+      onBeforeCommit: () => {
+        it.nutr = nextNutr;
+        if (pickedImg) it.img = pickedImg;
+        it.lastUpdated = new Date().toISOString();
+      },
+      onAfterCommit: info => {
+        it.nutr = nextNutr;
+        finishCommit();
+        render();
+        if (typeof showToast === 'function') {
+          showToast(info && (info.updatedLogs > 0 || info.updatedRecipes > 0 || info.skippedNested > 0)
+            ? matBuildRetroToast(it.name, info)
+            : '✓ Nährwerte gespeichert');
+        }
+      },
+      onCancel: () => {
+        render();
+      }
+    });
+    return;
+  }
+
+  it.nutr = nextNutr;
+  if (pickedImg) it.img = pickedImg;
+  it.lastUpdated = new Date().toISOString();
+  if (m && m.materialType === 'RAW' && typeof matApplyNutrition === 'function') {
+    matApplyNutrition(m, { kcal100: finalKcal, p100: p, c100: c, f100: f }, src);
+  }
+  finishCommit();
+  saveState();
+  render();
+  if (typeof showToast === 'function') showToast('✓ Nährwerte gespeichert');
+}
+
+function invNutrRenderCard(it, mat, u, key, jsKey) {
+  if (!it || it.nonFood) return '';
+  const isEditing = invNutrEditKey === it.foodId && invNutrDraft;
+  const n = it.nutr || null;
+
+  if (isEditing) {
+    const d = invNutrDraft;
+    const editInput = (id, field, label, val) => `
+      <label class="text-[10px] text-zinc-400">${label}
+        <input id="${id}" type="text" inputmode="decimal" value="${invEsc(val)}" placeholder="–"
+          oninput="invNutrDraftField('${field}', this.value)"
+          class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-950 border border-border text-xs text-white placeholder-zinc-600 focus:outline-none focus:border-amber-500" />
+      </label>`;
+    return `
+      <section class="rounded-2xl bg-card border border-amber-500/40 p-4 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-white">Nährwerte bearbeiten</div>
+            <div class="text-[11px] text-zinc-400">Angaben je 100 ${invEsc(u)} · leere Felder bleiben ungepflegt (–)</div>
+          </div>
+          <span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300">Editiermodus</span>
+        </div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          ${editInput('invNutrEditKcal', 'kcal100', 'kcal', d.kcal100)}
+          ${editInput('invNutrEditP', 'p100', 'Protein (g)', d.p100)}
+          ${editInput('invNutrEditC', 'c100', 'Kohlenhydrate (g)', d.c100)}
+          ${editInput('invNutrEditF', 'f100', 'Fett (g)', d.f100)}
+        </div>
+        <div id="invNutrEditError" class="hidden text-[11px] text-rose-300"></div>
+        <div class="space-y-2 pt-1 border-t border-zinc-800/80">
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" onclick="invNutrSearch('${jsKey}', false)" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-200 transition">Nährwerte suchen</button>
+            ${mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function' ? `<button type="button" onclick="invOpenItemEan('${jsKey}', { editNutr: true })" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-amber-300 transition">Per Barcode / Foto</button>` : ''}
+          </div>
+          <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
+        </div>
+        <div class="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-zinc-800/80">
+          <button type="button" onclick="invNutrCancelEdit()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">Abbrechen</button>
+          <button type="button" onclick="invNutrSaveEdit('${jsKey}')" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950 transition">✓ Speichern</button>
+        </div>
+      </section>`;
+  }
+
+  // Lesemodus (reine Kennzahlen-Ansicht ohne Formular-Inputs)
+  const fields = invNutrReadFields(n);
+  const stockFactor = (Number(it.currentGrams) || 0) / 100;
+  const nutrStock = fields.kcal100 !== null && Number(it.currentGrams) > 0
+    ? `Im Bestand: <b class="text-white">${Math.round(fields.kcal100 * stockFactor).toLocaleString('de-DE')} kcal</b> · Protein ${fmtNum((fields.p100 || 0) * stockFactor, 0)} g · KH ${fmtNum((fields.c100 || 0) * stockFactor, 0)} g · Fett ${fmtNum((fields.f100 || 0) * stockFactor, 0)} g`
+    : '';
+  const statusBadge = !fields.hasAny
+    ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-[10px] text-zinc-400">Nicht gepflegt</span>'
+    : (n && n.est
+      ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[10px] text-sky-300">≈ Geschätzt</span>'
+      : (n && n.auto
+        ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-300">Automatisch</span>'
+        : ''));
+  const readTile = (label, valStr, accent = 'text-white') => `
+    <div class="rounded-xl bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-2 min-w-0">
+      <div class="text-[10px] uppercase tracking-wide text-zinc-500 truncate">${label}</div>
+      <div class="text-sm font-bold ${accent} mt-0.5 truncate">${valStr}</div>
+    </div>`;
+
+  const hasPositiveMacroOrKcal = (fields.kcal100 || 0) > 0 || (fields.p100 || 0) > 0 || (fields.c100 || 0) > 0 || (fields.f100 || 0) > 0;
+  const srcText = fields.hasAny
+    ? (n && n.src
+      ? `Quelle: ${invEsc(n.src)}${n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : ''}`
+      : 'Manuell gepflegt')
+    : 'Noch keine Nährwerte hinterlegt. Über „Bearbeiten“ manuell eintragen, online suchen oder per Barcode/Foto übernehmen.';
+
+  return `
+    <section class="rounded-2xl bg-card border border-border p-4 space-y-2.5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center gap-2 min-w-0">
+          <span class="text-sm font-semibold text-white">Nährwerte je 100 ${invEsc(u)}</span>
+          ${statusBadge}
+        </div>
+        <button type="button" onclick="invNutrStartEdit('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 shrink-0 transition">✎ Bearbeiten</button>
+      </div>
+      ${hasPositiveMacroOrKcal ? invDonutHtml({ kcal100: fields.kcal100 ?? 0, p100: fields.p100 ?? 0, c100: fields.c100 ?? 0, f100: fields.f100 ?? 0 }) : ''}
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+        ${readTile('Kalorien', fields.kcal100 !== null ? invNutrFmtVal(fields.kcal100, 'kcal', 0) : '–', fields.kcal100 !== null ? 'text-white' : 'text-zinc-500')}
+        ${readTile('Protein', fields.p100 !== null ? invNutrFmtVal(fields.p100, 'g', 1) : '–', fields.p100 !== null ? 'text-sky-300' : 'text-zinc-500')}
+        ${readTile('Kohlenhydrate', fields.c100 !== null ? invNutrFmtVal(fields.c100, 'g', 1) : '–', fields.c100 !== null ? 'text-amber-300' : 'text-zinc-500')}
+        ${readTile('Fett', fields.f100 !== null ? invNutrFmtVal(fields.f100, 'g', 1) : '–', fields.f100 !== null ? 'text-rose-300' : 'text-zinc-500')}
+      </div>
+      ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
+      <div class="text-[11px] text-zinc-500">${srcText}</div>
+    </section>`;
 }
 
 function invNutrChipsHtml() {
@@ -1389,6 +1635,17 @@ function invNutrPick(i) {
   const it = invViewKey && state.inventory[invViewKey];
   if (!r || !it) return;
   const src = `${r.source || 'Datenbank'}: ${r.name}`;
+  if (invNutrEditKey === it.foodId && invNutrDraft) {
+    invNutrDraft.kcal100 = invNutrInputVal(invNutrOptNum(r.kcal100, 0));
+    invNutrDraft.p100 = invNutrInputVal(invNutrOptNum(r.p100, 1));
+    invNutrDraft.c100 = invNutrInputVal(invNutrOptNum(r.c100, 1));
+    invNutrDraft.f100 = invNutrInputVal(invNutrOptNum(r.f100, 1));
+    invNutrDraft.src = src;
+    if (r.image) invNutrDraft.image = r.image;
+    render();
+    if (typeof showToast === 'function') showToast('Werte in Entwurf übernommen – mit „Speichern“ sichern');
+    return;
+  }
   const oldNutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}) };
   const nextNutr = { kcal100: r.kcal100, p100: r.p100, c100: r.c100, f100: r.f100, src, auto: false };
   const m = typeof matForInvKey === 'function'
@@ -1416,19 +1673,6 @@ function invNutrPick(i) {
   it.lastUpdated = new Date().toISOString();
   if (m && m.materialType === 'RAW' && typeof matApplyNutrition === 'function') matApplyNutrition(m, it.nutr, src);
   saveState();
-  render();
-}
-
-// Artikelstamm explizit sichern (übernimmt ggf. noch fokussierte Eingabe und bestätigt per Toast)
-function invSaveItemMaster(key) {
-  const act = document.activeElement;
-  if (act && typeof act.blur === 'function' && act.tagName && /^(INPUT|SELECT|TEXTAREA)$/.test(act.tagName)) {
-    act.blur();
-  }
-  const it = state.inventory && state.inventory[key];
-  if (it) it.lastUpdated = new Date().toISOString();
-  saveState();
-  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
   render();
 }
 

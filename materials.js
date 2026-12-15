@@ -1521,7 +1521,48 @@ function matEanValid(code) {
 
 let matEanStream = null;
 let matEanRaf = null;
-let matNutrDraft = { src: '', changed: false, init: null };
+let matNutrDraft = { src: '', changed: false, init: null, editing: false, values: null, savedValues: null, materialId: null, refUnit: 'g' };
+
+function matParseOptNum(v, decimals = 1) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === 'number') {
+    if (!Number.isFinite(v) || v < 0) return NaN;
+    return decimals === 0 ? Math.round(v) : Math.round(v * 10) / 10;
+  }
+  const s = String(v).trim().replace(',', '.');
+  if (!s) return null;
+  const n = Number(s);
+  if (!Number.isFinite(n) || n < 0) return NaN;
+  return decimals === 0 ? Math.round(n) : Math.round(n * 10) / 10;
+}
+
+function matGetRawPer100(m) {
+  const empty = { kcal100: null, p100: null, c100: null, f100: null };
+  if (!m) return empty;
+  const it = matInvItem(m);
+  const safe = (v, dec) => {
+    const p = matParseOptNum(v, dec);
+    return Number.isFinite(p) ? p : null;
+  };
+  if (it && it.nutr && (it.nutr.kcal100 !== undefined || it.nutr.p100 !== undefined || it.nutr.c100 !== undefined || it.nutr.f100 !== undefined)) {
+    return {
+      kcal100: safe(it.nutr.kcal100, 0),
+      p100: safe(it.nutr.p100, 1),
+      c100: safe(it.nutr.c100, 1),
+      f100: safe(it.nutr.f100, 1)
+    };
+  }
+  if (m.macrosPerYield && (m.macrosPerYield.kcal !== undefined || m.macrosPerYield.protein !== undefined || m.macrosPerYield.carbs !== undefined || m.macrosPerYield.fat !== undefined)) {
+    const k = 100 / (Number(m.yieldQuantity) || 100);
+    return {
+      kcal100: m.macrosPerYield.kcal === null || m.macrosPerYield.kcal === undefined ? null : safe(Number(m.macrosPerYield.kcal) * k, 0),
+      p100: m.macrosPerYield.protein === null || m.macrosPerYield.protein === undefined ? null : safe(Number(m.macrosPerYield.protein) * k, 1),
+      c100: m.macrosPerYield.carbs === null || m.macrosPerYield.carbs === undefined ? null : safe(Number(m.macrosPerYield.carbs) * k, 1),
+      f100: m.macrosPerYield.fat === null || m.macrosPerYield.fat === undefined ? null : safe(Number(m.macrosPerYield.fat) * k, 1)
+    };
+  }
+  return empty;
+}
 
 function matParseNum(v) {
   if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : 0;
@@ -1562,11 +1603,12 @@ function matApplyNutrition(m, per100, src) {
 
   const it = matInvItem(m);
   if (it && !it.nonFood) {
+    const raw = per100 || {};
     it.nutr = {
-      kcal100: s.kcal100,
-      p100: s.p100,
-      c100: s.c100,
-      f100: s.f100,
+      kcal100: raw.kcal100 === null ? null : s.kcal100,
+      p100: raw.p100 === null ? null : s.p100,
+      c100: raw.c100 === null ? null : s.c100,
+      f100: raw.f100 === null ? null : s.f100,
       src: m.nutrSrc,
       auto: false
     };
@@ -1636,19 +1678,148 @@ function matEanStop() {
 
 function matEanCancel() { matEanStop(); closeModal(); }
 
-function matNutrMarkManual() {
+function matNutrMarkManual(field, value) {
   matNutrDraft.changed = true;
+  if (matNutrDraft.values && field) matNutrDraft.values[field] = String(value == null ? '' : value);
   if (!matNutrDraft.src) matNutrDraft.src = 'manuell';
 }
 
+function matNutrInputStr(v) {
+  if (v === null || v === undefined || !Number.isFinite(v)) return '';
+  return String(v).replace('.', ',');
+}
+
+function matNutrRenderSection() {
+  const host = document.getElementById('matNutrSection');
+  if (!host) return;
+  const m = matNutrDraft.materialId ? matById(matNutrDraft.materialId) : null;
+  const it = m ? matInvItem(m) : null;
+  const refUnit = matNutrDraft.refUnit || 'g';
+  const vals = matNutrDraft.values || { kcal100: '', p100: '', c100: '', f100: '' };
+
+  if (matNutrDraft.editing) {
+    host.innerHTML = `
+      <div class="rounded-2xl bg-zinc-900/70 border border-amber-500/40 p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-[11px] font-semibold text-white">Nährwerte je 100 ${invEsc(refUnit)}</div>
+          <button type="button" onclick="matNutrCancelEdit()" class="text-[11px] text-zinc-400 hover:text-white underline">Abbrechen</button>
+        </div>
+        <div class="grid grid-cols-4 gap-1.5">
+          <label class="text-[10px] text-zinc-400">kcal
+            <input id="matKcalInput" type="text" inputmode="decimal" value="${invEsc(vals.kcal100)}" placeholder="–" oninput="matNutrMarkManual('kcal100', this.value)"
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+          </label>
+          <label class="text-[10px] text-zinc-400">Protein
+            <input id="matPInput" type="text" inputmode="decimal" value="${invEsc(vals.p100)}" placeholder="–" oninput="matNutrMarkManual('p100', this.value)"
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+          </label>
+          <label class="text-[10px] text-zinc-400">KH
+            <input id="matCInput" type="text" inputmode="decimal" value="${invEsc(vals.c100)}" placeholder="–" oninput="matNutrMarkManual('c100', this.value)"
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+          </label>
+          <label class="text-[10px] text-zinc-400">Fett
+            <input id="matFInput" type="text" inputmode="decimal" value="${invEsc(vals.f100)}" placeholder="–" oninput="matNutrMarkManual('f100', this.value)"
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+          </label>
+        </div>
+        <div class="grid grid-cols-3 gap-1.5">
+          <button type="button" onclick="matNutrLookupBarcode('${invEsc(refUnit)}')"
+            class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition">${uiIcon('tag')}<span>Per Barcode</span></button>
+          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold cursor-pointer transition text-center">
+            ${uiIcon('camera')}<span>Foto (Tabelle)</span>
+            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
+          </label>
+          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
+            ${uiIcon('image')}<span>Galerie</span>
+            <input type="file" accept="image/*" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
+          </label>
+        </div>
+        <div id="matNutrStatus" class="text-[10px] text-zinc-400">${invEsc(matNutrDraft.statusHint || '')}</div>
+      </div>`;
+    return;
+  }
+
+  const sv = matNutrDraft.savedValues || { kcal100: null, p100: null, c100: null, f100: null };
+  const hasAny = sv.kcal100 !== null || sv.p100 !== null || sv.c100 !== null || sv.f100 !== null;
+  const fmtTile = (val, suffix, dec) => {
+    if (val === null || val === undefined || !Number.isFinite(val)) return '–';
+    const str = dec === 0 ? Math.round(val).toLocaleString('de-DE') : String(val).replace('.', ',');
+    return suffix ? `${str} ${suffix}` : str;
+  };
+  const tile = (label, text, cls) => `
+    <div class="rounded-lg bg-zinc-950/80 border border-zinc-800 px-2 py-1.5 min-w-0">
+      <div class="text-[9px] uppercase tracking-wide text-zinc-500 truncate">${label}</div>
+      <div class="text-xs font-semibold ${cls} truncate mt-0.5">${text}</div>
+    </div>`;
+  const srcLine = hasAny
+    ? (m && m.macrosEst ? '≈ Geschätzt – kann per Barcode oder Foto aktualisiert werden.' : `Quelle: ${invEsc((m && m.nutrSrc) || (it && it.nutr && it.nutr.src) || 'gepflegt')}`)
+    : 'Noch keine Nährwerte hinterlegt.';
+
+  host.innerHTML = `
+    <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-[11px] font-semibold text-white">Nährwerte je 100 ${invEsc(refUnit)}</div>
+        <button type="button" onclick="matNutrStartEdit()" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] font-semibold text-zinc-200 transition">✎ Bearbeiten</button>
+      </div>
+      <div class="grid grid-cols-4 gap-1.5">
+        ${tile('kcal', fmtTile(sv.kcal100, '', 0), sv.kcal100 !== null ? 'text-white' : 'text-zinc-500')}
+        ${tile('Protein', fmtTile(sv.p100, 'g', 1), sv.p100 !== null ? 'text-sky-300' : 'text-zinc-500')}
+        ${tile('KH', fmtTile(sv.c100, 'g', 1), sv.c100 !== null ? 'text-amber-300' : 'text-zinc-500')}
+        ${tile('Fett', fmtTile(sv.f100, 'g', 1), sv.f100 !== null ? 'text-rose-300' : 'text-zinc-500')}
+      </div>
+      <div id="matNutrStatus" class="text-[10px] text-zinc-400">${srcLine}</div>
+    </div>`;
+}
+
+function matNutrStartEdit() {
+  const sv = matNutrDraft.savedValues || { kcal100: null, p100: null, c100: null, f100: null };
+  matNutrDraft.values = {
+    kcal100: matNutrInputStr(sv.kcal100),
+    p100: matNutrInputStr(sv.p100),
+    c100: matNutrInputStr(sv.c100),
+    f100: matNutrInputStr(sv.f100)
+  };
+  matNutrDraft.editing = true;
+  matNutrRenderSection();
+}
+
+function matNutrCancelEdit() {
+  const sv = matNutrDraft.savedValues || { kcal100: null, p100: null, c100: null, f100: null };
+  matNutrDraft.values = {
+    kcal100: matNutrInputStr(sv.kcal100),
+    p100: matNutrInputStr(sv.p100),
+    c100: matNutrInputStr(sv.c100),
+    f100: matNutrInputStr(sv.f100)
+  };
+  matNutrDraft.changed = false;
+  matNutrDraft.src = '';
+  matNutrDraft.editing = false;
+  matNutrRenderSection();
+}
+
 function matNutrFillInputs(per100) {
-  const s = matSanitizePer100(per100);
-  const fmt = v => (v > 0 ? String(v).replace('.', ',') : '0');
+  const p = per100 || {};
+  const k = matParseOptNum(p.kcal100 ?? p.kcal, 0);
+  const pr = matParseOptNum(p.p100 ?? p.protein, 1);
+  const ca = matParseOptNum(p.c100 ?? p.carbs, 1);
+  const fa = matParseOptNum(p.f100 ?? p.fat, 1);
+  const values = {
+    kcal100: Number.isFinite(k) ? matNutrInputStr(k) : '',
+    p100: Number.isFinite(pr) ? matNutrInputStr(pr) : '',
+    c100: Number.isFinite(ca) ? matNutrInputStr(ca) : '',
+    f100: Number.isFinite(fa) ? matNutrInputStr(fa) : ''
+  };
+  matNutrDraft.values = values;
+  if (!matNutrDraft.editing) {
+    matNutrDraft.editing = true;
+    matNutrRenderSection();
+    return;
+  }
   const set = (id, val) => { const el = document.getElementById(id); if (el) el.value = val; };
-  set('matKcalInput', String(s.kcal100));
-  set('matPInput', fmt(s.p100));
-  set('matCInput', fmt(s.c100));
-  set('matFInput', fmt(s.f100));
+  set('matKcalInput', values.kcal100);
+  set('matPInput', values.p100);
+  set('matCInput', values.c100);
+  set('matFInput', values.f100);
 }
 
 async function matNutrLookupBarcode(materialUnit) {
@@ -1724,12 +1895,28 @@ function matEanOpen(id, opts) {
   const isFoodRaw = m.materialType === 'RAW' && !m.nonFood && !(it && it.nonFood);
   const refUnit = m.baseUnit === 'ml' ? 'ml' : 'g';
   const curNutr = matGetPer100(m);
-  const hasCurNutr = curNutr.kcal100 > 0 || curNutr.p100 > 0 || curNutr.c100 > 0 || curNutr.f100 > 0;
-  matNutrDraft = { src: '', changed: false, init: curNutr };
-  const nv = v => (v > 0 ? String(v).replace('.', ',') : '');
+  const rawNutr = matGetRawPer100(m);
+  const hasCurNutr = rawNutr.kcal100 !== null || rawNutr.p100 !== null || rawNutr.c100 !== null || rawNutr.f100 !== null;
+  const startEditing = !!(opts && (opts.autoLookup || opts.editNutr));
   const curSrcLabel = hasCurNutr
-    ? (m.macrosEst ? '≈ Geschätzt – kann per Barcode oder Foto aktualisiert werden.' : `Quelle: ${invEsc(m.nutrSrc || (it && it.nutr && it.nutr.src) || 'gepflegt')}`)
+    ? (m.macrosEst ? '≈ Geschätzt – kann per Barcode oder Foto aktualisiert werden.' : `Quelle: ${m.nutrSrc || (it && it.nutr && it.nutr.src) || 'gepflegt'}`)
     : 'Noch keine Nährwerte hinterlegt.';
+  matNutrDraft = {
+    src: '',
+    changed: false,
+    init: curNutr,
+    editing: startEditing,
+    savedValues: rawNutr,
+    values: {
+      kcal100: matNutrInputStr(rawNutr.kcal100),
+      p100: matNutrInputStr(rawNutr.p100),
+      c100: matNutrInputStr(rawNutr.c100),
+      f100: matNutrInputStr(rawNutr.f100)
+    },
+    materialId: m.id,
+    refUnit,
+    statusHint: curSrcLabel
+  };
 
   openModal(`
     <div class="space-y-3">
@@ -1784,44 +1971,9 @@ function matEanOpen(id, opts) {
         <video id="matEanVideo" class="w-full max-h-56 object-cover" playsinline muted></video>
       </div>
       <button type="button" onclick="matEanScan(false, '${invEsc(refUnit)}')" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">Mit Kamera scannen</button>
-      ${isFoodRaw ? `
-      <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
-        <div class="flex items-center justify-between gap-2">
-          <div class="text-[11px] font-semibold text-white">Nährwerte je 100 ${invEsc(refUnit)}</div>
-        </div>
-        <div class="grid grid-cols-4 gap-1.5">
-          <label class="text-[10px] text-zinc-400">kcal
-            <input id="matKcalInput" type="text" inputmode="decimal" value="${hasCurNutr ? curNutr.kcal100 : ''}" placeholder="–" oninput="matNutrMarkManual()"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
-          </label>
-          <label class="text-[10px] text-zinc-400">Protein
-            <input id="matPInput" type="text" inputmode="decimal" value="${nv(curNutr.p100)}" placeholder="–" oninput="matNutrMarkManual()"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
-          </label>
-          <label class="text-[10px] text-zinc-400">KH
-            <input id="matCInput" type="text" inputmode="decimal" value="${nv(curNutr.c100)}" placeholder="–" oninput="matNutrMarkManual()"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
-          </label>
-          <label class="text-[10px] text-zinc-400">Fett
-            <input id="matFInput" type="text" inputmode="decimal" value="${nv(curNutr.f100)}" placeholder="–" oninput="matNutrMarkManual()"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
-          </label>
-        </div>
-        <div class="grid grid-cols-3 gap-1.5">
-          <button type="button" onclick="matNutrLookupBarcode('${invEsc(refUnit)}')"
-            class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition">${uiIcon('tag')}<span>Per Barcode</span></button>
-          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('camera')}<span>Foto (Tabelle)</span>
-            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
-          </label>
-          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('image')}<span>Galerie</span>
-            <input type="file" accept="image/*" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
-          </label>
-        </div>
-        <div id="matNutrStatus" class="text-[10px] text-zinc-400">${curSrcLabel}</div>
-      </div>` : ''}
+      ${isFoodRaw ? '<div id="matNutrSection"></div>' : ''}
     </div>`);
+  if (isFoodRaw) matNutrRenderSection();
   if (isFoodRaw && opts && opts.autoLookup && m.barcode) {
     matNutrLookupBarcode(refUnit);
   }
@@ -1899,23 +2051,59 @@ function matEanSave(id) {
   }
   const kcalEl = document.getElementById('matKcalInput');
   if (m.materialType === 'RAW' && kcalEl) {
-    const nextNutr = matSanitizePer100({
-      kcal100: kcalEl.value,
-      p100: (document.getElementById('matPInput') || {}).value,
-      c100: (document.getElementById('matCInput') || {}).value,
-      f100: (document.getElementById('matFInput') || {}).value
-    });
-    const init = matNutrDraft.init || matGetPer100(m);
-    const differs = matNutrDiffers(init, nextNutr);
-    if (matNutrDraft.changed || differs) {
-      matPrepareNutritionUpdate(m, init, nextNutr, matNutrDraft.src || 'manuell', {
-        onAfterCommit: info => {
-          closeModal();
-          render();
-          if (typeof showToast === 'function') showToast(matBuildRetroToast(m.name, info));
-        }
-      });
+    const kOpt = matParseOptNum(kcalEl.value, 0);
+    const pOpt = matParseOptNum((document.getElementById('matPInput') || {}).value, 1);
+    const cOpt = matParseOptNum((document.getElementById('matCInput') || {}).value, 1);
+    const fOpt = matParseOptNum((document.getElementById('matFInput') || {}).value, 1);
+    if (Number.isNaN(kOpt) || Number.isNaN(pOpt) || Number.isNaN(cOpt) || Number.isNaN(fOpt)) {
+      const nStat = document.getElementById('matNutrStatus');
+      if (nStat) nStat.innerHTML = '<span class="text-rose-300">Bitte nur gültige positive Zahlen (z. B. 0 oder 12,5) eingeben oder Feld leer lassen.</span>';
       return;
+    }
+    const allEmpty = kOpt === null && pOpt === null && cOpt === null && fOpt === null;
+    const init = matNutrDraft.init || matGetPer100(m);
+    if (allEmpty) {
+      if (matNutrDraft.changed || matHasMacros(m) || (matInvItem(m) && matInvItem(m).nutr)) {
+        delete m.macrosPerYield;
+        delete m.macrosEst;
+        delete m.nutrSrc;
+        const it = matInvItem(m);
+        if (it && it.nutr) { delete it.nutr; it.lastUpdated = new Date().toISOString(); }
+        if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) {} }
+        touched = true;
+      }
+    } else {
+      let finalK = kOpt;
+      if (finalK === null && ((pOpt || 0) > 0 || (cOpt || 0) > 0 || (fOpt || 0) > 0)) {
+        finalK = Math.round((pOpt || 0) * 4 + (cOpt || 0) * 4 + (fOpt || 0) * 9);
+      }
+      const nextRaw = { kcal100: finalK, p100: pOpt, c100: cOpt, f100: fOpt };
+      const nextNutr = matSanitizePer100({ kcal100: finalK ?? 0, p100: pOpt ?? 0, c100: cOpt ?? 0, f100: fOpt ?? 0 });
+      const differs = matNutrDiffers(init, nextNutr) || JSON.stringify(matNutrDraft.savedValues) !== JSON.stringify(nextRaw);
+      if (matNutrDraft.changed || differs) {
+        matPrepareNutritionUpdate(m, init, nextNutr, matNutrDraft.src || 'manuell', {
+          onBeforeCommit: () => {
+            const invIt = matInvItem(m);
+            if (invIt && !invIt.nonFood) {
+              invIt.nutr = {
+                kcal100: nextRaw.kcal100,
+                p100: nextRaw.p100,
+                c100: nextRaw.c100,
+                f100: nextRaw.f100,
+                src: matNutrDraft.src || 'manuell',
+                auto: false
+              };
+              invIt.lastUpdated = new Date().toISOString();
+            }
+          },
+          onAfterCommit: info => {
+            closeModal();
+            render();
+            if (typeof showToast === 'function') showToast(matBuildRetroToast(m.name, info));
+          }
+        });
+        return;
+      }
     }
   }
   if (touched) m.updatedAt = new Date().toISOString();
