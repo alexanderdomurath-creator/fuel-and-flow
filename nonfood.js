@@ -60,6 +60,7 @@ function nfSyncHabit(habitId, dateStr) {
       return;
     }
     if (existing) return;
+    if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
     const avail = Number(it.currentGrams) || 0;
     if (avail <= 0) { if (typeof showToast === 'function') showToast(`${it.name} ist leer – Verbrauch nicht gebucht`); return; }
     const res = invPostDoc({

@@ -267,7 +267,7 @@ function invOpenCategoryModal(msg) {
   invEnsureState();
   invSyncCategories();
   const custom = invCustomCategories();
-  const usage = id => Object.values(state.inventory).filter(it => it.category === id).length;
+  const usage = id => Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && it.category === id).length;
   const rows = custom.length ? custom.map((c, i) => `
     <div class="flex items-center gap-2">
       <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#a1a1aa'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="Farbe" />
@@ -291,7 +291,7 @@ function invOpenCategoryModal(msg) {
         <div class="flex items-center gap-2">
           <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="Farbe" />
           <input type="text" value="${invEsc(c.label)}" maxlength="30" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
-          <span class="text-[10px] text-zinc-500 shrink-0">${Object.values(state.inventory).filter(it => invItemCategory(it) === c.id).length} Art.</span>
+          <span class="text-[10px] text-zinc-500 shrink-0">${Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length} Art.</span>
           ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1">Standard</button>` : '<span class="w-[3.2rem]"></span>'}
         </div>`).join('')}
         <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-1">Eigene</p>
@@ -727,6 +727,7 @@ function invQuickMatches(query) {
   }
   const scored = [];
   Object.values(state.inventory || {}).forEach(it => {
+    if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
     const cat = invCategoryById(invItemCategory(it));
     const m = matByKey[it.foodId];
     const hay = invNormalizeText([
@@ -1094,8 +1095,30 @@ function invRenderItemPage() {
       ${inner}
     </section>`;
 
+  const jsKey = typeof invEscJsArg === 'function' ? invEscJsArg(it.foodId) : key;
+  const statusBanner = it.is_deleted
+    ? `<div class="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
+        <div class="text-xs text-rose-200">
+          <b>Im Papierkorb</b>${it.deleted_at && typeof invFormatDeletedAt === 'function' ? ` · gelöscht am ${invEsc(invFormatDeletedAt(it.deleted_at))}` : ''}
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">Wiederherstellen</button>
+          <button type="button" onclick="invPurgeItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition">Endgültig löschen</button>
+        </div>
+      </div>`
+    : (it.archived
+      ? `<div class="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
+          <div class="text-xs text-amber-200"><b>Archiviert</b> · in der regulären Vorratsliste ausgeblendet</div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-semibold transition">Wiederherstellen</button>
+            <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 border border-border text-zinc-300 hover:text-rose-300 text-xs font-semibold transition">In den Papierkorb</button>
+          </div>
+        </div>`
+      : '');
+
   return `
     <div class="space-y-3.5">
+      ${statusBanner}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück"
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager')}</button>
@@ -1217,7 +1240,16 @@ function invRenderItemPage() {
             </label>
           </div>
         </div>
-        <button type="button" onclick="invDeleteItem('${key}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">Artikel aus dem Lager entfernen</button>`)}
+        <div class="pt-2 border-t border-zinc-800/80 flex flex-wrap items-center gap-3">
+          ${it.is_deleted
+            ? `<button type="button" onclick="invRestoreItem('${jsKey}')" class="text-xs text-emerald-300 hover:text-emerald-200 underline">Wiederherstellen</button>
+               <button type="button" onclick="invPurgeItem('${jsKey}')" class="text-xs text-rose-400 hover:text-rose-300 underline">Endgültig löschen</button>`
+            : (it.archived
+              ? `<button type="button" onclick="invRestoreItem('${jsKey}')" class="text-xs text-amber-300 hover:text-amber-200 underline">Wiederherstellen</button>
+                 <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">In den Papierkorb</button>`
+              : `<button type="button" onclick="invArchiveItem('${jsKey}')" class="text-xs text-zinc-400 hover:text-amber-300 underline">Archivieren</button>
+                 <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">In den Papierkorb</button>`)}
+        </div>`)}
 
       ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
 

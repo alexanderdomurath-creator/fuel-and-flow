@@ -1165,6 +1165,7 @@ function matFindSubstituteInvItem(materialId) {
     if (!!x.nonFood !== !!m.nonFood || (x.baseUnit === 'ml') !== isMl) return;
     if (matSlug(x.baseName) !== baseSlug) return;
     const it = matInvItem(x);
+    if (it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
     const grams = it ? Number(it.currentGrams) || 0 : 0;
     if (grams > bestGrams) { best = it; bestGrams = grams; }
   });
@@ -1195,37 +1196,57 @@ function matGuessBrandAndBase(name) {
 
 let matToolsOpen = false;
 
+function matDirBuildRowFromInv(it) {
+  return {
+    id: '',
+    materialType: 'RAW',
+    name: it.name || it.foodId,
+    baseUnit: it.unit === 'ml' ? 'ml' : 'g',
+    yieldQuantity: 100,
+    nonFood: !!it.nonFood,
+    macrosPerYield: it.nutr ? {
+      kcal: Number(it.nutr.kcal100) || 0,
+      protein: Number(it.nutr.p100) || 0,
+      carbs: Number(it.nutr.c100) || 0,
+      fat: Number(it.nutr.f100) || 0
+    } : {}
+  };
+}
+
 function matDirRows() {
   matEnsureState();
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(matDirQ) : String(matDirQ || '').toLowerCase();
   const matchedInvKeys = new Set();
-  const rows = state.materials.map(m => {
+  const allRows = state.materials.map(m => {
     const it = matInvItem(m);
     if (it && it.foodId) matchedInvKeys.add(it.foodId);
     return { m, it };
   });
   Object.values(state.inventory || {}).forEach(it => {
     if (!it || !it.foodId || matchedInvKeys.has(it.foodId)) return;
-    rows.push({
-      m: {
-        id: '',
-        materialType: 'RAW',
-        name: it.name || it.foodId,
-        baseUnit: it.unit === 'ml' ? 'ml' : 'g',
-        yieldQuantity: 100,
-        nonFood: !!it.nonFood,
-        macrosPerYield: it.nutr ? {
-          kcal: Number(it.nutr.kcal100) || 0,
-          protein: Number(it.nutr.p100) || 0,
-          carbs: Number(it.nutr.c100) || 0,
-          fat: Number(it.nutr.f100) || 0
-        } : {}
-      },
-      it
-    });
+    allRows.push({ m: matDirBuildRowFromInv(it), it });
   });
-  return rows
+
+  if (matDirFilter === 'trash' || matDirFilter === 'archived') {
+    const wantDeleted = matDirFilter === 'trash';
+    const filtered = allRows
+      .filter(({ it }) => it && (wantDeleted ? it.is_deleted === true : (it.archived === true && it.is_deleted !== true)))
+      .filter(({ m, it }) => {
+        if (!q) return true;
+        const eans = m.id ? matEansOf(m.id) : [];
+        const hay = (it.name || m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + eans.join(' ');
+        const normHay = typeof invNormalizeText === 'function' ? invNormalizeText(hay) : hay.toLowerCase();
+        return normHay.includes(q);
+      });
+    if (wantDeleted) {
+      return filtered.sort((a, b) => String(b.it.deleted_at || '').localeCompare(String(a.it.deleted_at || '')) || String(a.it.name || '').localeCompare(String(b.it.name || ''), 'de'));
+    }
+    return filtered.sort((a, b) => String(a.it.name || '').localeCompare(String(b.it.name || ''), 'de'));
+  }
+
+  return allRows
     .filter(({ m, it }) => {
+      if (it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return false;
       const stock = it ? Number(it.currentGrams) || 0 : 0;
       const min = it ? Number(it.minThresholdGrams) || 0 : 0;
       const isLow = m.materialType === 'RAW' && (min > 0 ? stock <= min : stock <= 0);
@@ -1248,6 +1269,54 @@ function matDirRows() {
 
 function matDirRowsHtml() {
   const rows = matDirRows();
+  if (matDirFilter === 'trash') {
+    if (!rows.length) return '<p class="text-sm text-zinc-500 text-center py-8">Der Papierkorb ist leer.</p>';
+    return `
+      <div class="rounded-xl bg-zinc-900/70 border border-border px-3 py-2 text-[11px] text-zinc-400">
+        Artikel im Papierkorb sind aus Vorrat, Suche und Zutaten-Auswahlen ausgeblendet. Rezepte und Buchungshistorie bleiben erhalten.
+      </div>` + rows.map(({ it }) => {
+      const key = invEsc(it.foodId);
+      const jsKey = typeof invEscJsArg === 'function' ? invEscJsArg(it.foodId) : key;
+      const stockTxt = Number(it.currentGrams) > 0 && typeof invFmtStock === 'function' ? invFmtStock(it) : 'Leer';
+      const delTxt = typeof invFormatDeletedAt === 'function' && it.deleted_at ? invFormatDeletedAt(it.deleted_at) : '';
+      return `
+        <div class="w-full rounded-2xl bg-card border border-rose-500/25 p-3 flex items-center justify-between gap-2.5">
+          <button type="button" onclick="invOpenItem('${key}')" class="min-w-0 flex-1 text-left flex items-center gap-2.5">
+            <span class="w-9 h-9 shrink-0 rounded-xl bg-rose-500/10 border border-rose-500/25 flex items-center justify-center text-rose-300">${typeof invItemIcon === 'function' ? invItemIcon(it.name, 'w-4 h-4') : ''}</span>
+            <span class="min-w-0 flex-1 space-y-0.5">
+              <span class="block text-sm font-semibold text-white truncate">${invEsc(it.name)}</span>
+              <span class="block text-[11px] text-zinc-400 truncate">Bestand: ${invEsc(stockTxt)}${delTxt ? ` · Gelöscht ${invEsc(delTxt)}` : ''}</span>
+            </span>
+          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="event.stopPropagation(); invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition">Wiederherstellen</button>
+            <button type="button" onclick="event.stopPropagation(); invPurgeItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition">Endgültig löschen</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
+  if (matDirFilter === 'archived') {
+    if (!rows.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine archivierten Artikel.</p>';
+    return rows.map(({ it }) => {
+      const key = invEsc(it.foodId);
+      const jsKey = typeof invEscJsArg === 'function' ? invEscJsArg(it.foodId) : key;
+      const stockTxt = Number(it.currentGrams) > 0 && typeof invFmtStock === 'function' ? invFmtStock(it) : 'Leer';
+      return `
+        <div class="w-full rounded-2xl bg-card border border-border p-3 flex items-center justify-between gap-2.5">
+          <button type="button" onclick="invOpenItem('${key}')" class="min-w-0 flex-1 text-left flex items-center gap-2.5">
+            <span class="w-9 h-9 shrink-0 rounded-xl bg-zinc-900 border border-border flex items-center justify-center text-zinc-400">${typeof invItemIcon === 'function' ? invItemIcon(it.name, 'w-4 h-4') : ''}</span>
+            <span class="min-w-0 flex-1 space-y-0.5">
+              <span class="block text-sm font-semibold text-white truncate">${invEsc(it.name)}</span>
+              <span class="block text-[11px] text-zinc-400 truncate">Archiviert · Bestand: ${invEsc(stockTxt)}</span>
+            </span>
+          </button>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="event.stopPropagation(); invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">Aktivieren</button>
+            <button type="button" onclick="event.stopPropagation(); invSoftDeleteItem('${jsKey}')" title="In den Papierkorb" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 border border-border hover:border-rose-500/35 text-zinc-300 hover:text-rose-300 text-xs font-semibold transition">Papierkorb</button>
+          </div>
+        </div>`;
+    }).join('');
+  }
   if (!rows.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel für diese Auswahl.</p>';
   return rows.map(({ m, it }) => {
     const x = m.macrosPerYield || {};
@@ -1341,11 +1410,27 @@ function matDirRefresh() {
 
 function matDirCountText() {
   const rows = matDirRows();
-  const total = state.materials ? state.materials.length : rows.length;
+  if (matDirFilter === 'trash') return `${rows.length} Artikel im Papierkorb`;
+  if (matDirFilter === 'archived') return `${rows.length} archivierte Artikel`;
+  const activeInvKeys = new Set();
+  const hiddenInvCount = Object.values(state.inventory || {}).filter(it => {
+    if (!it) return false;
+    if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return true;
+    activeInvKeys.add(it.foodId);
+    return false;
+  }).length;
+  const rawTotal = state.materials
+    ? state.materials.filter(m => {
+        const it = matInvItem(m);
+        return !(it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it));
+      }).length
+    : rows.length;
+  const total = Math.max(rows.length, rawTotal);
   const withStock = rows.filter(({ it }) => it && Number(it.currentGrams) > 0).length;
-  return rows.length === total
+  const base = rows.length === total
     ? `${total} Artikel · ${withStock} mit Bestand`
     : `${rows.length} von ${total} Artikeln · ${withStock} mit Bestand`;
+  return hiddenInvCount > 0 ? base : base;
 }
 
 function matDirSetQ(v) { matDirQ = String(v || ''); matDirRefresh(); }
@@ -1355,7 +1440,10 @@ function matDirSetFilter(f) { matDirFilter = f; render(); }
 function matRenderDirectory() {
   matEnsureState();
   const unv = typeof invUnvaluedItems === 'function' ? invUnvaluedItems().length : 0;
-  const chip = (id, label) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
+  const invList = Object.values(state.inventory || {});
+  const archivedCnt = invList.filter(it => it && it.archived === true && it.is_deleted !== true).length;
+  const trashCnt = invList.filter(it => it && it.is_deleted === true).length;
+  const chip = (id, label, danger = false) => `<button type="button" onclick="matDirSetFilter('${id}')" class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${matDirFilter === id ? (danger ? 'bg-rose-500 text-white border-rose-500' : 'bg-amber-500 text-zinc-950 border-amber-500') : 'bg-card text-zinc-300 border-border hover:text-white'}">${label}</button>`;
   const tools = [
     typeof invRenderOverview === 'function' ? invRenderOverview() : '',
     unv ? `<button type="button" onclick="invOpenBackfill()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro')}<span>${unv} unbewertete Artikel bewerten</span></button>` : '',
@@ -1381,7 +1469,7 @@ function matRenderDirectory() {
           class="shrink-0 px-3 py-2.5 rounded-2xl border text-xs font-semibold flex items-center justify-center transition ${matToolsOpen ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${uiIcon('wrench', 'w-4 h-4')}</button>` : ''}
       </div>
       <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
-        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('low', 'Niedrig')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}
+        ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('low', 'Niedrig')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}${chip('archived', archivedCnt ? `Archiv (${archivedCnt})` : 'Archiv')}${chip('trash', trashCnt ? `Papierkorb (${trashCnt})` : 'Papierkorb', true)}
       </div>
       ${matToolsOpen && tools.length ? `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${tools.join('')}</div>` : ''}
       <div id="matDirCount" class="text-xs text-zinc-400 px-1">${matDirCountText()}</div>

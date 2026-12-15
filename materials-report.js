@@ -79,7 +79,7 @@ function matRepStockValue() {
   }));
   let total = 0;
   const rows = Object.values(state.inventory || {})
-    .filter(it => it && Number(it.currentGrams) > 0)
+    .filter(it => it && (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && Number(it.currentGrams) > 0)
     .map(it => {
       const value = Number(it.totalValue) || 0;
       const perDay = (cons.get(it.foodId) || 0) / 30;

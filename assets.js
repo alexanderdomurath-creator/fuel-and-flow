@@ -470,7 +470,7 @@ function saSyncCyclingNow() {
 // ---------- Supplements (SUPPLEMENT_STOCK): Auto-Verbrauch über die Food-Bestandslogik ----------
 // Dosis je Artikel: state.inventory[key].sportDose = { grams, trigger: 'workout' | 'creatine' }
 function saSupplementItems() {
-  return Object.values(state.inventory || {}).filter(it => it && (it.supplement === true || it.sportDose));
+  return Object.values(state.inventory || {}).filter(it => it && (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && (it.supplement === true || it.sportDose));
 }
 
 function saSupplementLow(it) {

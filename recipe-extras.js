@@ -165,7 +165,7 @@ let recipeCoverageCache = new Map();
 
 function recipeStockAvailable() {
   return typeof invEnabled === 'function' && invEnabled() && state.inventory
-    && Object.values(state.inventory).some(it => Number(it.currentGrams) > 0);
+    && Object.values(state.inventory).some(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && Number(it.currentGrams) > 0);
 }
 
 function recipeCleanName(n) {
@@ -266,7 +266,7 @@ let rsAi = { hint: '', servings: 1, busy: false, result: null, error: '', run: 0
 
 function rsStockList() {
   return Object.values(state.inventory || {})
-    .filter(it => Number(it.currentGrams) > 0)
+    .filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && Number(it.currentGrams) > 0)
     .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'))
     .slice(0, 150);
 }

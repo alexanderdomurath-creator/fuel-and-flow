@@ -1062,7 +1062,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-435';
+const APP_VERSION = 'v20261215-438';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1900,6 +1900,33 @@ function mergeDirectConsumptionDocs(obj) {
   return removed.size;
 }
 
+// Vorrats-Artikel Status-Schema (Soft-Delete & Archiv): konsistente Normalisierung & Aktiv-Prüfung
+function invNormalizeItemStatus(it) {
+  if (!it || typeof it !== 'object') return it;
+  const rawStatus = it.status;
+  if (it.is_deleted === true || rawStatus === 'deleted') {
+    it.status = 'deleted';
+    it.archived = false;
+    it.is_deleted = true;
+    it.deleted_at = (typeof it.deleted_at === 'string' && it.deleted_at.trim()) ? it.deleted_at : new Date().toISOString();
+  } else if (it.archived === true || rawStatus === 'archived') {
+    it.status = 'archived';
+    it.archived = true;
+    it.is_deleted = false;
+    it.deleted_at = null;
+  } else {
+    it.status = 'active';
+    it.archived = false;
+    it.is_deleted = false;
+    it.deleted_at = null;
+  }
+  return it;
+}
+
+function invIsActiveItem(it) {
+  return !!(it && it.is_deleted !== true && it.archived !== true && (it.status === undefined || it.status === 'active'));
+}
+
 // Warenwirtschaft: neue Felder defensiv initialisieren (ältere Stände / Cloud-Stände ohne diese Felder)
 function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
@@ -1917,6 +1944,7 @@ function normalizeInventoryState(obj) {
     return p;
   }) : [];
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
+  Object.values(obj.inventory).forEach(it => invNormalizeItemStatus(it));
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
@@ -2915,12 +2943,13 @@ async function pullStateFromCloud(forceOverwrite = false) {
 }
 
 // Warenwirtschaft-Shims: buchen Verbrauch auf den zuletzt geloggten Eintrag (no-op, wenn Modul aus/nicht geladen)
-function invHook(log, items) {
+function invHook(log, items, force = false) {
   try { alcAutoSync(log); } catch (e) {}
   if (typeof matResolveForItems === 'function') matResolveForItems(items); // Materialstamm immer, auch ohne Inventar-Modul
   if (typeof invBookConsumption === 'function' && log && Array.isArray(log.entries) && log.entries.length) {
-    invBookConsumption(log.entries[log.entries.length - 1], items);
+    return invBookConsumption(log.entries[log.entries.length - 1], items, force);
   }
+  return null;
 }
 function invRecipeItems(rec, mult, selectedOptions = null) {
   return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult, selectedOptions) : [];
@@ -4219,7 +4248,7 @@ function getLocalFoodMatches(rawQuery) {
   const norm = typeof invNormalizeText === 'function' ? invNormalizeText : (s => String(s || '').toLowerCase());
   const qn = norm(q);
   Object.values(state.inventory || {}).forEach(it => {
-    if (!it || !it.name || it.nonFood) return;
+    if (!it || !it.name || it.nonFood || !invIsActiveItem(it)) return;
     const name = String(it.name).trim();
     const key = name.toLowerCase();
     if (!name || seen.has(key)) return;
@@ -4620,7 +4649,7 @@ function collectLocalCatalogCandidates(queryHint = '', maxItems = AI_CATALOG_MAX
   materials.forEach(m => {
     if (!m || m.materialType !== 'RAW' || m.nonFood) return;
     const invItem = (m.invKey && invMap[m.invKey]) ? invMap[m.invKey] : (invMap[m.key] || null);
-    if (invItem && invItem.nonFood) return;
+    if (invItem && (invItem.nonFood || !invIsActiveItem(invItem))) return;
     const y = Number(m.yieldQuantity) > 0 ? Number(m.yieldQuantity) : 100;
     const mac = m.macrosPerYield || {};
     const factor = 100 / y;
@@ -4646,7 +4675,7 @@ function collectLocalCatalogCandidates(queryHint = '', maxItems = AI_CATALOG_MAX
 
   // 1b. Ergänzend: Lagerartikel in state.inventory ohne Materialstamm-Eintrag
   Object.values(invMap).forEach(it => {
-    if (!it || !it.name || it.nonFood) return;
+    if (!it || !it.name || it.nonFood || !invIsActiveItem(it)) return;
     const n = it.nutr || {};
     const unit = it.unit === 'ml' ? 'ml' : 'g';
     pushEntry({
@@ -6013,11 +6042,14 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
 
 function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const rec = state.recipes.find(r => r.id === recipeId);
-  if (!rec) return;
+  if (!rec) return null;
+  const rawMult = Number(multiplier);
+  if (!Number.isFinite(rawMult) || rawMult <= 0) return null;
+  multiplier = Math.round(rawMult * 1000) / 1000;
   const logDate = (opts && opts.date) || state.selectedDate || getTodayStr();
   if (!confirmPastDayEdit(logDate, () => logRecipeToDay(recipeId, multiplier, opts), {
     onSwitchToday: (today) => logRecipeToDay(recipeId, multiplier, { ...opts, date: today })
-  })) return;
+  })) return null;
   const hasSlots = recipeHasSlots(rec);
   const selectedOptions = (opts && opts.selectedOptions)
     || (hasSlots ? getRecipeDetailSelectedOptions(rec) : null);
@@ -6039,6 +6071,7 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     id: newEntryId,
     recipeId: rec.id,
     ...(multiplier !== 1 ? { mult: multiplier } : {}),
+    ...(opts && opts.meal && MEAL_GROUPS.some(g => g.id === opts.meal) ? { meal: opts.meal } : {}),
     name: entryName,
     kcal: Math.round(tot.kcal * multiplier),
     p: Math.round(tot.p * multiplier * 10) / 10,
@@ -6048,7 +6081,9 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     ...(co2 && co2.totalKg > 0 ? { co2Kg: co2.totalKg, co2Breakdown: { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg } } : {})
   };
   log.entries.push(logEntry);
-  invHook(log, invRecipeItems(rec, multiplier, selectedOptions));
+  const invReport = (opts && opts.skipInventory)
+    ? null
+    : invHook(log, invRecipeItems(rec, multiplier, selectedOptions), !!(opts && opts.forceInventory));
   if (typeof wlRecordRecipeWaste === 'function' && !logEntry.outside && !logEntry.isToGo && !logEntry.skipHouseholdWaste) {
     wlRecordRecipeWaste({ recipe: rec, mult: multiplier, selectedOptions, dayEntryId: newEntryId, date: logDate });
   }
@@ -6100,10 +6135,14 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     // 1-Klick-Quick-Logging (Favoriten): Toast mit „Rückgängig“ (storniert auch den Lagerabgang)
     const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
     showUndoToast(`✓ „${entryName}“ (${formatDisplayDate(logDate)}) geloggt`, `undoRecipeLog('${q(newEntryId)}','${q(rec.id)}','${q(logDate)}')`);
-    return;
+    return { entry: logEntry, invReport };
   }
   const consumeMeta = typeof getRecipeConsumedLabel === 'function' ? getRecipeConsumedLabel(rec) : { icon: '🍽️', verb: 'gegessen' };
-  showToast(`✓ „${entryName}“ für ${formatDisplayDate(logDate)} hinzugefügt (${rec.eatenCount}× ${consumeMeta.verb})`);
+  const shortageNote = invReport && Array.isArray(invReport.shortages) && invReport.shortages.length
+    ? ` · Unterdeckung gedeckelt: ${invReport.shortages.map(s => `${s.name} (${s.booked}/${s.required} ${s.unit})`).join(', ')}`
+    : '';
+  showToast(`✓ „${entryName}“ für ${formatDisplayDate(logDate)} hinzugefügt (${rec.eatenCount}× ${consumeMeta.verb})${shortageNote}`);
+  return { entry: logEntry, invReport };
 }
 
 const MEAL_GROUPS = [
@@ -16770,7 +16809,7 @@ function openRecipeItemValueHelp() {
   const seen = new Set();
   const items = [];
   Object.values(inv).forEach(it => {
-    if (!it || !it.name) return;
+    if (!it || !it.name || !invIsActiveItem(it)) return;
     const isNf = !!(it.nonFood || it.itemType === 'CONSUMABLE');
     const key = String(it.name).toLowerCase();
     seen.add(key);
@@ -16848,7 +16887,7 @@ function addNonfoodRecipeItem() {
   if (!editingRecipe || typeof openValueHelp !== 'function') return;
   const inv = state.inventory || {};
   const items = Object.values(inv)
-    .filter(it => it && (it.nonFood || it.itemType === 'CONSUMABLE'))
+    .filter(it => it && invIsActiveItem(it) && (it.nonFood || it.itemType === 'CONSUMABLE'))
     .map(it => ({
       value: it.foodId,
       label: it.name,
@@ -17827,6 +17866,538 @@ function getPreviousDateStr(dateStr = state.selectedDate) {
   const d = new Date(parts[0], (parts[1] || 1) - 1, parts[2] || 1);
   d.setDate(d.getDate() - 1);
   return formatDateStr(d);
+}
+
+function parseEntryTimestamp(entry, dateStr, idx = 0) {
+  const m = entry && typeof entry.id === 'string' && entry.id.match(/^ent_(\d{10,})/);
+  if (m) return Number(m[1]) || 0;
+  const dMs = dateStr ? Date.parse(dateStr + 'T12:00:00') : 0;
+  return (Number.isFinite(dMs) ? dMs : 0) + idx;
+}
+
+function parseEntryMultiplier(entry) {
+  const explicit = Number(entry && entry.mult);
+  if (Number.isFinite(explicit) && explicit > 0) return Math.round(explicit * 1000) / 1000;
+  const m = /\((\d+(?:[.,]\d+)?)x\)\s*$/.exec(String((entry && entry.name) || ''));
+  if (m) {
+    const parsed = Number(m[1].replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed > 0) return Math.round(parsed * 1000) / 1000;
+  }
+  return 1;
+}
+
+function getRecentLoggedRecipes(limit = 8) {
+  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
+  const byId = new Map(recipes.map(r => [r.id, r]));
+  const byName = new Map(recipes.map(r => [String(r.name || '').trim().toLowerCase(), r]));
+  const seen = new Map();
+
+  const days = Object.entries(state.logs || {})
+    .filter(([ds, l]) => ds && l && Array.isArray(l.entries) && l.entries.length > 0)
+    .sort((a, b) => b[0].localeCompare(a[0]));
+
+  days.forEach(([dateStr, dayLog]) => {
+    const entries = dayLog.entries || [];
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const e = entries[i];
+      if (!e || !e.name) continue;
+      const rawName = String(e.name).trim();
+      if (!rawName) continue;
+      const baseName = rawName.replace(/\s*\([^)]*\)\s*$/, '').trim() || rawName;
+      const matchedRec = (e.recipeId && byId.get(e.recipeId))
+        || (!e.recipeId && byName.get(baseName.toLowerCase()))
+        || null;
+      if (!e.recipeId && !matchedRec) continue;
+
+      const dedupeKey = matchedRec
+        ? `rec:${matchedRec.id}`
+        : (e.recipeId ? `rec:${e.recipeId}` : `name:${baseName.toLowerCase()}`);
+      const ts = parseEntryTimestamp(e, dateStr, i);
+      const prev = seen.get(dedupeKey);
+      if (prev && (prev.lastDate > dateStr || (prev.lastDate === dateStr && prev.ts >= ts))) continue;
+
+      const lastMult = parseEntryMultiplier(e);
+      const baseTotals = matchedRec
+        ? calcRecipeTotals(matchedRec)
+        : {
+            grams: 0,
+            kcal: (Number(e.kcal) || 0) / lastMult,
+            p: (Number(e.p) || 0) / lastMult,
+            c: (Number(e.c) || 0) / lastMult,
+            f: (Number(e.f) || 0) / lastMult
+          };
+
+      seen.set(dedupeKey, {
+        key: dedupeKey,
+        recipeId: matchedRec ? matchedRec.id : (e.recipeId || null),
+        recipe: matchedRec,
+        name: matchedRec ? matchedRec.name : baseName,
+        lastDate: dateStr,
+        ts,
+        lastMult,
+        kcal: Math.round(Number(baseTotals.kcal) || 0),
+        p: Math.round((Number(baseTotals.p) || 0) * 10) / 10,
+        c: Math.round((Number(baseTotals.c) || 0) * 10) / 10,
+        f: Math.round((Number(baseTotals.f) || 0) * 10) / 10,
+        lastKcal: Math.round(Number(e.kcal) || 0)
+      });
+    }
+  });
+
+  return [...seen.values()]
+    .sort((a, b) => b.lastDate.localeCompare(a.lastDate) || b.ts - a.ts)
+    .slice(0, limit);
+}
+
+let mealLogState = {
+  tab: 'recent', // 'recent' | 'manual'
+  search: '',
+  selectedRecipeId: null,
+  fallbackSnap: null,
+  multiplier: 1,
+  deductInventory: true,
+  mealGroup: ''
+};
+
+function openMealLogModal(opts = {}) {
+  const invOn = typeof invEnabled === 'function' && invEnabled();
+  const defaultDeduct = invOn && (typeof invConsumptionMode !== 'function' || invConsumptionMode() === 'HOME');
+  if (opts && opts.reset !== false) {
+    mealLogState = {
+      tab: (opts.tab === 'manual' ? 'manual' : 'recent'),
+      search: '',
+      selectedRecipeId: opts.recipeId || null,
+      fallbackSnap: null,
+      multiplier: Number(opts.multiplier) > 0 ? Number(opts.multiplier) : 1,
+      deductInventory: opts.deductInventory !== undefined ? !!opts.deductInventory : defaultDeduct,
+      mealGroup: opts.mealGroup || ''
+    };
+  }
+  renderMealLogModal();
+}
+
+function mealLogSelectRecipe(recipeId, defaultMult = 1) {
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return;
+  const invOn = typeof invEnabled === 'function' && invEnabled();
+  mealLogState.selectedRecipeId = rec.id;
+  mealLogState.fallbackSnap = null;
+  mealLogState.multiplier = Number(defaultMult) > 0 ? Math.round(Number(defaultMult) * 1000) / 1000 : 1;
+  mealLogState.deductInventory = invOn && (typeof invConsumptionMode !== 'function' || invConsumptionMode() === 'HOME');
+  renderMealLogModal();
+}
+
+function mealLogSelectFallback(key) {
+  const item = getRecentLoggedRecipes(20).find(r => r.key === key);
+  if (!item) return;
+  if (item.recipe) {
+    mealLogSelectRecipe(item.recipe.id, item.lastMult || 1);
+    return;
+  }
+  mealLogState.selectedRecipeId = null;
+  mealLogState.fallbackSnap = item;
+  mealLogState.multiplier = item.lastMult || 1;
+  renderMealLogModal();
+}
+
+function mealLogBackToList() {
+  mealLogState.selectedRecipeId = null;
+  mealLogState.fallbackSnap = null;
+  renderMealLogModal();
+}
+
+function mealLogSetTab(tab) {
+  mealLogState.tab = tab === 'manual' ? 'manual' : 'recent';
+  mealLogState.selectedRecipeId = null;
+  mealLogState.fallbackSnap = null;
+  renderMealLogModal();
+}
+
+function mealLogSetSearch(val) {
+  mealLogState.search = String(val || '');
+  const listEl = document.getElementById('ml-recipe-list');
+  if (listEl) listEl.innerHTML = renderMealLogRecipeListHtml();
+}
+
+function mealLogSetMultiplier(val, fromInput = false) {
+  const num = Number(String(val).replace(',', '.'));
+  mealLogState.multiplier = Number.isFinite(num) ? num : 0;
+  if (!fromInput) {
+    const inp = document.getElementById('ml-mult-input');
+    if (inp) inp.value = mealLogState.multiplier > 0 ? String(mealLogState.multiplier) : '';
+  }
+  document.querySelectorAll('[data-ml-mult-pill]').forEach(btn => {
+    const pv = Number(btn.getAttribute('data-ml-mult-pill'));
+    const active = Math.abs(pv - mealLogState.multiplier) < 0.001;
+    btn.className = `py-1.5 rounded-xl text-xs font-semibold border transition ${
+      active
+        ? 'bg-amber-500 text-zinc-950 border-amber-400'
+        : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+    }`;
+  });
+  updateMealLogDetailPreview();
+}
+
+function mealLogSetDeduct(checked) {
+  mealLogState.deductInventory = !!checked;
+  updateMealLogDetailPreview();
+}
+
+function renderMealLogStockPreviewHtml(rec, mult) {
+  const invOn = typeof invEnabled === 'function' && invEnabled();
+  if (!invOn) {
+    return `<div class="rounded-xl bg-zinc-900/60 border border-border px-3 py-2 text-[11px] text-zinc-400">Warenwirtschaft ist deaktiviert — es werden nur Kalorien &amp; Makros geloggt.</div>`;
+  }
+  if (!mealLogState.deductInventory) {
+    return `<div class="rounded-xl bg-zinc-900/60 border border-border px-3 py-2 text-[11px] text-zinc-400">Lagerabgang deaktiviert — Bestand bleibt unverändert.</div>`;
+  }
+  if (typeof invPreviewRecipeDeduction !== 'function') return '';
+  const prev = invPreviewRecipeDeduction(rec, mult);
+  if (!prev.rows.length) {
+    return `<div class="rounded-xl bg-zinc-900/60 border border-border px-3 py-2 text-[11px] text-zinc-400">Dieses Rezept hat keine lagerfähigen Zutaten.</div>`;
+  }
+  const shortageBanner = prev.shortages.length > 0 ? `
+    <div class="rounded-xl bg-amber-500/12 border border-amber-500/40 px-3 py-2.5 text-[11px] text-amber-200 space-y-1">
+      <div class="font-semibold text-amber-300 flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>Unterdeckung im Lager — Abgang wird gedeckelt</span></div>
+      <div class="text-amber-200/90">Das Loggen wird nicht blockiert. Folgende Zutaten werden auf den verfügbaren Bestand gedeckelt (Restbestand 0):</div>
+      <ul class="list-disc list-inside space-y-0.5 text-amber-100">
+        ${prev.shortages.map(s => `<li><strong>${escapeHtmlAttr(s.name)}</strong>: Soll ${s.required} ${escapeHtmlAttr(s.unit)} → abgebucht <strong>${s.booked} ${escapeHtmlAttr(s.unit)}</strong></li>`).join('')}
+      </ul>
+    </div>` : '';
+  return `
+    ${shortageBanner}
+    <div class="rounded-2xl bg-zinc-900/70 border border-border p-2.5 space-y-1.5">
+      <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300 px-1">
+        <span>Zutaten-Abgang (Soll vs. Ist)</span>
+        <span class="text-[10px] text-zinc-500 font-normal">${prev.rows.length} Pos.</span>
+      </div>
+      <div class="space-y-1 max-h-40 overflow-y-auto pr-0.5">
+        ${prev.rows.map(r => {
+          const badge = r.status === 'ok'
+            ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">OK · −${r.booked} ${escapeHtmlAttr(r.unit)}</span>`
+            : (r.status === 'capped'
+              ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/35">Gedeckelt · ${r.booked}/${r.required} ${escapeHtmlAttr(r.unit)}</span>`
+              : `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-zinc-800 text-zinc-400 border border-border">Nicht im Lager</span>`);
+          return `
+            <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/60 rounded-xl px-2.5 py-1.5">
+              <div class="min-w-0">
+                <div class="text-zinc-200 truncate">${escapeHtmlAttr(r.name)}</div>
+                <div class="text-[10px] text-zinc-500">Soll ${r.required} ${escapeHtmlAttr(r.unit)} · Ist ${r.available} ${escapeHtmlAttr(r.unit)}</div>
+              </div>
+              <div class="shrink-0">${badge}</div>
+            </div>`;
+        }).join('')}
+      </div>
+    </div>`;
+}
+
+function updateMealLogDetailPreview() {
+  const mult = Number(mealLogState.multiplier);
+  const valid = Number.isFinite(mult) && mult > 0;
+  const errEl = document.getElementById('ml-mult-error');
+  const submitBtn = document.getElementById('ml-submit-btn');
+  if (errEl) errEl.classList.toggle('hidden', valid);
+  if (submitBtn) submitBtn.disabled = !valid;
+
+  const rec = mealLogState.selectedRecipeId
+    ? (state.recipes || []).find(r => r.id === mealLogState.selectedRecipeId)
+    : null;
+  const base = rec ? calcRecipeTotals(rec) : mealLogState.fallbackSnap;
+  if (!base) return;
+  const m = valid ? mult : 0;
+  const kcalEl = document.getElementById('ml-prev-kcal');
+  const pEl = document.getElementById('ml-prev-p');
+  const cEl = document.getElementById('ml-prev-c');
+  const fEl = document.getElementById('ml-prev-f');
+  const gEl = document.getElementById('ml-prev-g');
+  if (kcalEl) kcalEl.textContent = `${Math.round((base.kcal || 0) * m)} kcal`;
+  if (pEl) pEl.textContent = `${Math.round((base.p || 0) * m * 10) / 10}g`;
+  if (cEl) cEl.textContent = `${Math.round((base.c || 0) * m * 10) / 10}g`;
+  if (fEl) fEl.textContent = `${Math.round((base.f || 0) * m * 10) / 10}g`;
+  if (gEl) gEl.textContent = base.grams > 0 ? `${Math.round(base.grams * m)} g` : '—';
+
+  const stockEl = document.getElementById('ml-stock-preview');
+  if (stockEl && rec) {
+    stockEl.innerHTML = valid ? renderMealLogStockPreviewHtml(rec, m) : '';
+  }
+}
+
+function confirmMealLogRecipe() {
+  const mult = Number(mealLogState.multiplier);
+  if (!Number.isFinite(mult) || mult <= 0) return;
+  const roundedMult = Math.round(mult * 1000) / 1000;
+  const rec = mealLogState.selectedRecipeId
+    ? (state.recipes || []).find(r => r.id === mealLogState.selectedRecipeId)
+    : null;
+  if (rec) {
+    logRecipeToDay(rec.id, roundedMult, {
+      date: state.selectedDate,
+      skipInventory: !mealLogState.deductInventory,
+      forceInventory: !!mealLogState.deductInventory,
+      meal: mealLogState.mealGroup || undefined
+    });
+    return;
+  }
+  const snap = mealLogState.fallbackSnap;
+  if (!snap) return;
+  if (!confirmPastDayEdit(state.selectedDate, () => confirmMealLogRecipe(), {
+    onSwitchToday: () => confirmMealLogRecipe()
+  })) return;
+  const log = ensureDayLog(state.selectedDate);
+  const entryName = roundedMult !== 1 ? `${snap.name} (${roundedMult}x)` : snap.name;
+  log.entries.push({
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    ...(mealLogState.mealGroup && MEAL_GROUPS.some(g => g.id === mealLogState.mealGroup) ? { meal: mealLogState.mealGroup } : {}),
+    name: entryName,
+    kcal: Math.round((snap.kcal || 0) * roundedMult),
+    p: Math.round((snap.p || 0) * roundedMult * 10) / 10,
+    c: Math.round((snap.c || 0) * roundedMult * 10) / 10,
+    f: Math.round((snap.f || 0) * roundedMult * 10) / 10
+  });
+  saveState();
+  closeModal();
+  render();
+  showToast(`✓ „${entryName}“ für ${formatDisplayDate(state.selectedDate)} hinzugefügt`);
+}
+
+function submitMealLogManual() {
+  if (!confirmPastDayEdit(state.selectedDate, () => submitMealLogManual(), {
+    onSwitchToday: () => submitMealLogManual()
+  })) return;
+  const name = (document.getElementById('ml-man-name')?.value || '').trim() || 'Mahlzeit';
+  const kcal = Math.max(0, Number(document.getElementById('ml-man-kcal')?.value) || 0);
+  const p = Math.max(0, Number(document.getElementById('ml-man-p')?.value) || 0);
+  const c = Math.max(0, Number(document.getElementById('ml-man-c')?.value) || 0);
+  const f = Math.max(0, Number(document.getElementById('ml-man-f')?.value) || 0);
+  const meal = document.getElementById('ml-man-meal')?.value || '';
+  const log = ensureDayLog(state.selectedDate);
+  log.entries.push({
+    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    ...(meal && MEAL_GROUPS.some(g => g.id === meal) ? { meal } : {}),
+    name,
+    kcal: Math.round(kcal),
+    p: Math.round(p * 10) / 10,
+    c: Math.round(c * 10) / 10,
+    f: Math.round(f * 10) / 10
+  });
+  saveState();
+  closeModal();
+  render();
+  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
+  showToast(`✓ „${name}“ gespeichert`);
+}
+
+function renderMealLogRecipeListHtml() {
+  const q = String(mealLogState.search || '').trim().toLowerCase();
+  const recentAll = getRecentLoggedRecipes(8);
+  const recent = q
+    ? recentAll.filter(r => r.name.toLowerCase().includes(q))
+    : recentAll;
+  const recipes = (Array.isArray(state.recipes) ? state.recipes : [])
+    .filter(r => !q || String(r.name || '').toLowerCase().includes(q));
+
+  const recentHtml = recent.length > 0 ? `
+    <div class="space-y-1.5">
+      <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Zuletzt geloggte Rezepte</div>
+      <div class="space-y-1.5">
+        ${recent.map(r => `
+          <button type="button" onclick="mealLogSelectFallback('${escapeHtmlAttr(r.key)}')"
+            class="w-full flex items-center justify-between gap-2 text-left bg-zinc-900/90 hover:bg-zinc-800/90 border border-border rounded-2xl px-3 py-2.5 text-xs transition">
+            <div class="min-w-0">
+              <div class="flex items-center gap-1.5">
+                <span class="font-medium text-white truncate">${escapeHtmlAttr(r.name)}</span>
+                ${r.lastMult !== 1 ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 text-[10px] font-semibold shrink-0">${r.lastMult}×</span>` : ''}
+              </div>
+              <div class="text-[11px] text-zinc-400 mt-0.5">${r.kcal} kcal · P ${r.p}g · C ${r.c}g · F ${r.f}g</div>
+            </div>
+            <div class="text-right shrink-0">
+              <span class="block text-[10px] text-zinc-500">${formatDisplayDate(r.lastDate)}</span>
+              <span class="text-zinc-500 inline-block mt-0.5">${uiIcon('chevron', 'w-4 h-4')}</span>
+            </div>
+          </button>
+        `).join('')}
+      </div>
+    </div>` : (!q ? `
+    <div class="rounded-2xl bg-zinc-900/60 border border-border px-3.5 py-3 text-xs text-zinc-400 space-y-1">
+      <div class="font-medium text-zinc-200">Noch keine zuletzt geloggten Rezepte</div>
+      <p class="text-[11px] text-zinc-500">Wähle unten eines deiner Rezepte aus oder erfasse eine Mahlzeit über <strong>Manuell</strong>.</p>
+    </div>` : '');
+
+  const allRecipesHtml = recipes.length > 0 ? `
+    <div class="space-y-1.5">
+      <div class="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">Alle Rezepte (${recipes.length})</div>
+      <div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">
+        ${recipes.map(rec => {
+          const tot = calcRecipeTotals(rec);
+          return `
+            <button type="button" onclick="mealLogSelectRecipe('${escapeHtmlAttr(rec.id)}', 1)"
+              class="w-full flex items-center justify-between gap-2 text-left bg-zinc-900/60 hover:bg-zinc-800/80 border border-border rounded-2xl px-3 py-2 text-xs transition">
+              <div class="min-w-0">
+                <div class="font-medium text-white truncate">${escapeHtmlAttr(rec.name)}</div>
+                <div class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p * 10) / 10}g · C ${Math.round(tot.c * 10) / 10}g · F ${Math.round(tot.f * 10) / 10}g</div>
+              </div>
+              <span class="text-zinc-500 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+            </button>`;
+        }).join('')}
+      </div>
+    </div>` : `
+    <div class="rounded-2xl bg-zinc-900/40 border border-border p-3 text-center text-[11px] text-zinc-500">
+      ${q ? 'Kein Rezept gefunden.' : 'Noch keine eigenen Rezepte angelegt.'}
+    </div>`;
+
+  return `<div class="space-y-3.5">${recentHtml}${allRecipesHtml}</div>`;
+}
+
+function renderMealLogModal() {
+  const rec = mealLogState.selectedRecipeId
+    ? (state.recipes || []).find(r => r.id === mealLogState.selectedRecipeId)
+    : null;
+  const activeItem = rec || mealLogState.fallbackSnap;
+
+  if (activeItem) {
+    const base = rec ? calcRecipeTotals(rec) : mealLogState.fallbackSnap;
+    const mult = Number(mealLogState.multiplier) > 0 ? Number(mealLogState.multiplier) : 1;
+    const invOn = typeof invEnabled === 'function' && invEnabled();
+    openModal(`
+      <div class="space-y-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <button type="button" onclick="mealLogBackToList()" aria-label="Zurück"
+              class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs shrink-0">←</button>
+            <div class="min-w-0">
+              <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(activeItem.name)}</h3>
+              <p class="text-[11px] text-zinc-400">${formatDisplayDate(state.selectedDate)} · Portion &amp; Bestand prüfen</p>
+            </div>
+          </div>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        </div>
+
+        <div class="space-y-2">
+          <div class="flex items-center justify-between text-xs">
+            <span class="text-zinc-300 font-medium">Portionsfaktor</span>
+            <span class="text-[11px] text-zinc-500" id="ml-prev-g">${base.grams > 0 ? `${Math.round(base.grams * mult)} g` : '—'}</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            ${[0.5, 1, 1.5, 2].map(f => {
+              const active = Math.abs(f - mult) < 0.001;
+              return `<button type="button" data-ml-mult-pill="${f}" onclick="mealLogSetMultiplier(${f})"
+                class="py-1.5 rounded-xl text-xs font-semibold border transition ${
+                  active ? 'bg-amber-500 text-zinc-950 border-amber-400' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                }">${f}×</button>`;
+            }).join('')}
+          </div>
+          <div class="flex items-center gap-2">
+            <input id="ml-mult-input" type="number" inputmode="decimal" step="0.1" min="0.1" max="20" value="${mult}"
+              oninput="mealLogSetMultiplier(this.value, true)"
+              class="w-28 px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center focus:outline-none focus:border-amber-500" />
+            <span class="text-[11px] text-zinc-400">Eigener Faktor (z. B. 0.75 oder 1.25)</span>
+          </div>
+          <div id="ml-mult-error" class="hidden text-[11px] text-rose-400">Bitte einen gültigen Portionsfaktor größer als 0 eingeben.</div>
+        </div>
+
+        <div class="grid grid-cols-4 gap-2 rounded-2xl bg-zinc-900/90 border border-border p-3 text-center">
+          <div>
+            <div class="text-[10px] text-zinc-500">Kalorien</div>
+            <div id="ml-prev-kcal" class="text-xs font-bold text-amber-300 mt-0.5">${Math.round((base.kcal || 0) * mult)} kcal</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-zinc-500">Protein</div>
+            <div id="ml-prev-p" class="text-xs font-semibold text-white mt-0.5">${Math.round((base.p || 0) * mult * 10) / 10}g</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-zinc-500">Carbs</div>
+            <div id="ml-prev-c" class="text-xs font-semibold text-white mt-0.5">${Math.round((base.c || 0) * mult * 10) / 10}g</div>
+          </div>
+          <div>
+            <div class="text-[10px] text-zinc-500">Fett</div>
+            <div id="ml-prev-f" class="text-xs font-semibold text-white mt-0.5">${Math.round((base.f || 0) * mult * 10) / 10}g</div>
+          </div>
+        </div>
+
+        ${rec ? `
+          <div class="space-y-2">
+            <label class="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/70 border border-border px-3 py-2 cursor-pointer">
+              <div>
+                <span class="text-xs font-medium text-white block">Lagerabgang buchen</span>
+                <span class="text-[10px] text-zinc-400 block">${invOn ? 'Skalierte Zutaten vom Lagerbestand abbuchen' : 'Warenwirtschaft deaktiviert'}</span>
+              </div>
+              <input id="ml-deduct-inv" type="checkbox" ${mealLogState.deductInventory && invOn ? 'checked' : ''} ${invOn ? '' : 'disabled'}
+                onchange="mealLogSetDeduct(this.checked)"
+                class="w-4 h-4 accent-amber-500 rounded" />
+            </label>
+            <div id="ml-stock-preview">${renderMealLogStockPreviewHtml(rec, mult)}</div>
+          </div>
+        ` : ''}
+
+        <button id="ml-submit-btn" type="button" onclick="confirmMealLogRecipe()"
+          class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-bold text-xs transition">
+          ✓ Mahlzeit loggen
+        </button>
+      </div>
+    `);
+    return;
+  }
+
+  const bodyHtml = mealLogState.tab === 'manual' ? `
+    <form onsubmit="event.preventDefault(); submitMealLogManual();" class="space-y-2.5">
+      <input id="ml-man-name" type="text" autocomplete="off" data-lpignore="true" placeholder="Bezeichnung (z. B. Skyr mit Beeren)"
+        class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+      <div class="grid grid-cols-4 gap-2">
+        <input id="ml-man-kcal" type="number" inputmode="numeric" min="0" placeholder="kcal" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+        <input id="ml-man-p" type="number" inputmode="decimal" step="0.1" min="0" placeholder="P (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+        <input id="ml-man-c" type="number" inputmode="decimal" step="0.1" min="0" placeholder="C (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+        <input id="ml-man-f" type="number" inputmode="decimal" step="0.1" min="0" placeholder="F (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
+      </div>
+      <select id="ml-man-meal" class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 focus:outline-none focus:border-amber-500">
+        <option value="">Mahlzeit automatisch zuordnen</option>
+        ${MEAL_GROUPS.map(g => `<option value="${g.id}">${escapeHtmlAttr(g.label)}</option>`).join('')}
+      </select>
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+        ✓ Eintrag speichern
+      </button>
+    </form>
+  ` : `
+    <div class="space-y-3">
+      <div class="relative">
+        <input id="ml-search-input" type="search" value="${escapeHtmlAttr(mealLogState.search)}"
+          oninput="mealLogSetSearch(this.value)" placeholder="Rezept suchen…"
+          class="w-full pl-8 pr-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+        <span class="absolute left-2.5 top-2.5 text-zinc-500">${uiIcon('search', 'w-3.5 h-3.5')}</span>
+      </div>
+      <div id="ml-recipe-list">${renderMealLogRecipeListHtml()}</div>
+    </div>
+  `;
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Mahlzeit loggen</h3>
+          <p class="text-[11px] text-zinc-400">${formatDisplayDate(state.selectedDate)}</p>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="closeModal(); openBarcodeModal('log');" title="Barcode scannen"
+            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition">
+            ${uiIcon('barcode', 'w-3.5 h-3.5')}<span>Scan</span>
+          </button>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-2 gap-1 bg-zinc-900 border border-border rounded-xl p-1">
+        <button type="button" onclick="mealLogSetTab('recent')"
+          class="py-1.5 rounded-lg text-[11px] font-semibold transition ${mealLogState.tab === 'recent' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          Rezepte &amp; Verlauf
+        </button>
+        <button type="button" onclick="mealLogSetTab('manual')"
+          class="py-1.5 rounded-lg text-[11px] font-semibold transition ${mealLogState.tab === 'manual' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          Manuell
+        </button>
+      </div>
+
+      ${bodyHtml}
+    </div>
+  `);
 }
 
 function getTopFrequentMeals(limit = 6) {
@@ -20714,7 +21285,7 @@ function renderMoreTab() {
   }
 
   if (isModuleEnabled('inventory') || isModuleEnabled('receipts')) {
-    const stockCount = Object.keys(state.inventory || {}).length;
+    const stockCount = Object.values(state.inventory || {}).filter(invIsActiveItem).length;
     const purCount = (state.purchases || []).length;
     const onclick = isModuleEnabled('inventory') ? "switchTab('inventory')" : "openReceiptScanModal()";
     items.push(card(
@@ -23108,6 +23679,7 @@ function openCaptureHub() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       <div class="space-y-2">
+        ${captureHubOptionBtn('flame', 'Mahlzeit loggen', 'Zuletzt geloggte Rezepte, Portion & Lagerabgang', "captureHubGo('mealLog')")}
         ${(aiOn || receiptsOn) ? captureHubOptionBtn('camera', 'Direktverzehr', `Bon, KI-Foto, Sprache oder Texteingabe${modeLabel ? ` · ${modeLabel}` : ''}`, 'openCaptureDirectHub()') : ''}
         ${receiptsOn ? captureHubOptionBtn('receipt', 'Bon nacherfassen', 'Bild oder Dokumente wie PDF', "captureHubGo('linkReceipt')", open) : ''}
         ${aiOn ? captureHubOptionBtn('sparkles', 'Ember Coach', 'Fragen stellen, per Chat erfassen und buchen', "captureHubGo('coach')") : ''}
@@ -23143,6 +23715,7 @@ function openCaptureDirectHub() {
 }
 
 function captureHubGo(kind) {
+  if (kind === 'mealLog') { openMealLogModal(); return; }
   if (kind === 'directReceipt') { openReceiptScanModal('direct'); return; }
   if (kind === 'linkReceipt') { openReceiptScanModal('link'); return; }
   if (kind === 'stockReceipt') { openReceiptScanModal('stock'); return; }
@@ -26255,7 +26828,7 @@ function buildAmberContext() {
   // Vorrat (nur Bestand > 0, max. 60 Artikel)
   if (typeof invEnabled === 'function' && invEnabled() && state.inventory) {
     ctx.vorrat = Object.values(state.inventory)
-      .filter(it => Number(it.currentGrams) > 0)
+      .filter(it => invIsActiveItem(it) && Number(it.currentGrams) > 0)
       .sort((a, b) => String(a.name).localeCompare(String(b.name), 'de'))
       .slice(0, 60)
       .map(it => `${it.name}: ${coachRound(it.currentGrams)} ${it.unit === 'ml' ? 'ml' : 'g'}`);
@@ -26304,7 +26877,7 @@ function buildAmberContext() {
 
   if (typeof invEnabled === 'function' && invEnabled() && state.inventory) {
     ctx.vorrat_nonfood = Object.values(state.inventory)
-      .filter(it => it && (it.nonFood || it.itemType === 'CONSUMABLE'))
+      .filter(it => it && invIsActiveItem(it) && (it.nonFood || it.itemType === 'CONSUMABLE'))
       .slice(0, 30)
       .map(it => `${it.name}: ${coachRound(it.currentGrams, 1)} ${it.unit || 'Stk'}${it.co2PerUnitKg ? ` (${it.co2PerUnitKg} kg CO2e/${it.unit || 'Stk'})` : ''}`);
   }
