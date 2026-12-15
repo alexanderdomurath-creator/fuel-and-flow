@@ -10433,10 +10433,10 @@ function renderDashboard() {
     }
   }
 
+  const showOverviewDateBar = !hasVisualDash || !isTileEnabled('calories');
   const overviewTopBarHtml = `
-    <div class="flex items-center justify-between gap-2">
-      <div class="w-8 shrink-0"></div>
-      <div class="flex-1 flex justify-center min-w-0">${dateSelectorHtml}</div>
+    <div class="flex items-center ${showOverviewDateBar ? 'justify-between' : 'justify-end'} gap-2">
+      ${showOverviewDateBar ? `<div class="w-8 shrink-0"></div><div class="flex-1 flex justify-center min-w-0">${dateSelectorHtml}</div>` : ''}
       <button type="button" onclick="openNavSettingsModal('layout')" title="Kacheln anpassen" aria-label="Kacheln anpassen"
         class="w-8 h-8 shrink-0 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
         ${uiIcon('sliders', 'w-3.5 h-3.5')}
