@@ -85,9 +85,32 @@ function dashHideChartTip(containerId) {
   if (box) box.classList.add('hidden');
 }
 
+// Tageswechsel direkt aus der Energie-&-Makros-Karte (ohne Bilanz-Navigation auszulösen)
+function dashStepCalorieCardDate(offsetDays, ev) {
+  if (ev) {
+    ev.preventDefault();
+    ev.stopPropagation();
+  }
+  const current = (typeof state !== 'undefined' && state && state.selectedDate)
+    ? state.selectedDate
+    : (typeof getTodayStr === 'function' ? getTodayStr() : '');
+  if (offsetDays > 0 && typeof getTodayStr === 'function' && current >= getTodayStr()) {
+    return;
+  }
+  if (typeof changeSelectedDate === 'function') {
+    changeSelectedDate(offsetDays);
+  }
+}
+
 // 1. Kompakte Hero Energie- & Makro-Karte (SVG-Ring + Makro-Verteilung in einer Karte)
 function dashRenderCalorieMacroVisualCard(ctx) {
   const { dateStr, eatenKcal, effectiveCalorieGoal, kcalDiff, isOverKcal, rawKcalPct, totals, dynTarget } = ctx;
+  const activeDateStr = dateStr || (typeof state !== 'undefined' && state && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : '';
+  const canGoNext = !todayStr || activeDateStr < todayStr;
+  const dateLabel = activeDateStr
+    ? (typeof formatDisplayDate === 'function' ? formatDisplayDate(activeDateStr) : activeDateStr)
+    : 'Heute';
   const hasHealth = !!(dynTarget && (dynTarget.hasHealthCalories === true || (dynTarget.hasHealthCalories === undefined && effectiveCalorieGoal > 0)));
   const hitGoal = hasHealth && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
   const expectedBurn = (hasHealth && typeof getExpectedCalorieBurn === 'function')
@@ -167,9 +190,32 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     : (!hasHealth
       ? `<div class="pt-1.5 border-t border-zinc-800/70 flex items-center justify-between gap-2 text-[10px] text-zinc-400">
            <span>Keine Health-Kaloriendaten für diesen Tag</span>
-           <button type="button" onclick="event.stopPropagation(); if(typeof syncHealthMetricsFromCloud==='function')syncHealthMetricsFromCloud({ dateStr: '${dateStr || ''}', force: true });" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">↻ Sync</button>
+           <button type="button" onclick="event.stopPropagation(); if(typeof syncHealthMetricsFromCloud==='function')syncHealthMetricsFromCloud({ dateStr: '${activeDateStr}', force: true });" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">↻ Sync</button>
          </div>`
       : '');
+
+  const dateNavHtml = `
+    <div class="inline-flex items-center rounded-full bg-zinc-900/90 border border-zinc-800 p-0.5 shrink-0"
+      onclick="event.stopPropagation()" onkeydown="event.stopPropagation()">
+      <button type="button"
+        onclick="dashStepCalorieCardDate(-1, event)"
+        onkeydown="event.stopPropagation()"
+        title="Vorheriger Tag"
+        aria-label="Vorheriger Tag"
+        class="w-6 h-6 rounded-full flex items-center justify-center text-zinc-400 hover:text-white hover:bg-zinc-800 active:scale-95 transition touch-manipulation">
+        <svg viewBox="0 0 16 16" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3.5 5.5 8 10 12.5"/></svg>
+      </button>
+      <span class="px-1.5 text-[11px] font-semibold text-zinc-200 whitespace-nowrap select-none">${escapeHtmlAttr(dateLabel)}</span>
+      <button type="button"
+        ${canGoNext ? '' : 'disabled aria-disabled="true"'}
+        onclick="dashStepCalorieCardDate(1, event)"
+        onkeydown="event.stopPropagation()"
+        title="${canGoNext ? 'Nächster Tag' : 'Zukunftstage deaktiviert'}"
+        aria-label="Nächster Tag"
+        class="w-6 h-6 rounded-full flex items-center justify-center transition touch-manipulation ${canGoNext ? 'text-zinc-400 hover:text-white hover:bg-zinc-800 active:scale-95' : 'text-zinc-600 opacity-40 cursor-not-allowed'}">
+        <svg viewBox="0 0 16 16" class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3.5 10.5 8 6 12.5"/></svg>
+      </button>
+    </div>`;
 
   return `
     <section id="sec-dash-cal-ring" role="button" tabindex="0"
@@ -177,14 +223,15 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openDashboardSection('bilanz');}"
       aria-label="Tagesbilanz öffnen"
       class="relative bg-card bg-gradient-to-br ${heroAccent} border rounded-2xl p-3 space-y-2 cursor-pointer hover:brightness-110 active:scale-[0.99] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="inline-flex items-center gap-1.5 text-left min-w-0 group flex-wrap">
           <span class="w-5 h-5 rounded-md ${isOverKcal ? 'bg-rose-500/20 text-rose-400' : (hitGoal ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400')} flex items-center justify-center shrink-0">${uiIcon('flame', 'w-3 h-3')}</span>
           <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold group-hover:text-white transition">Energie &amp; Makros</span>
           ${infoBtnHtml}
           ${statusBadgeHtml}
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0 ml-auto">
+          ${dateNavHtml}
           ${eatenKcal === 0 ? `<button type="button" onclick="event.stopPropagation(); openQuickLogModal()" onkeydown="event.stopPropagation()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Meal</button>` : ''}
           <span class="text-[11px] text-amber-400 font-semibold">Bilanz ›</span>
         </div>
