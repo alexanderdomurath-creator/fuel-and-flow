@@ -108,32 +108,75 @@ function invDefaultServing(name) {
   } catch (e) { return null; }
 }
 
+// Wendet die zentrale Stückzahl-Heuristik auf einen Artikel an, solange kein manuelles Override vorliegt.
+function invApplyAutoPieceTracking(it, { force = false } = {}) {
+  if (!it || typeof resolvePieceTracking !== 'function') return false;
+  if (it.pieceCountManualOverride === true && !force) return !!it.trackDiscreteUnits;
+  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
+  const cat = typeof invItemCategory === 'function' ? invItemCategory(it) : (it.category || '');
+  const evalItem = { ...it, category: cat };
+  delete evalItem.trackDiscreteUnits;
+  delete evalItem.pieceCountManualOverride;
+  const res = resolvePieceTracking({ item: evalItem, material: mat, category: cat });
+  if (res.track) {
+    it.trackDiscreteUnits = true;
+    it.pieceCountAuto = true;
+    if (!(Number(it.unit_weight_g || it.unitSize) > 0) && res.suggestedUnitSize > 0) {
+      it.unitSize = res.suggestedUnitSize;
+      it.unit_weight_g = res.suggestedUnitSize;
+    }
+    if (!it.unitLabel && res.suggestedUnitLabel && res.suggestedUnitLabel !== 'Stück') {
+      it.unitLabel = res.suggestedUnitLabel;
+    }
+  } else {
+    delete it.trackDiscreteUnits;
+    delete it.pieceCountAuto;
+  }
+  return res.track;
+}
+
 // Stammdaten-Feld setzen (leer / 0 = Feld entfernen)
 function invSetMaster(key, field, value) {
   const it = state.inventory[key];
   if (!it) return;
   if (field === 'trackDiscreteUnits') {
-    if (value) it.trackDiscreteUnits = true; else delete it.trackDiscreteUnits;
+    it.pieceCountManualOverride = true;
+    delete it.pieceCountAuto;
+    it.trackDiscreteUnits = !!value;
+  } else if (field === 'trackDiscreteUnitsAuto') {
+    delete it.pieceCountManualOverride;
+    invApplyAutoPieceTracking(it, { force: true });
+  } else if (field === 'unit') {
+    it.unit = typeof invNormUnit === 'function' ? invNormUnit(value) : String(value || 'g');
+    invApplyAutoPieceTracking(it);
   } else if (field === 'isPieceFood') {
     if (value === false) it.isPieceFood = false;
     else if (value === true) it.isPieceFood = true;
     else delete it.isPieceFood;
+    invApplyAutoPieceTracking(it);
   } else if (field === 'unit_weight_g' || field === 'unitSize') {
     const n = Math.max(0, invNum(value, 0));
     if (n > 0) { it.unitSize = n; it.unit_weight_g = n; }
     else { delete it.unitSize; delete it.unit_weight_g; }
+    invApplyAutoPieceTracking(it);
   } else if (field === 'itemType') {
     if (value === 'CONSUMABLE') it.itemType = 'CONSUMABLE'; else delete it.itemType;
+    invApplyAutoPieceTracking(it);
   } else if (field === 'servingLabel' || field === 'unitLabel' || field === 'packWasteFraction' || field === 'prepWasteFraction') {
     const t = String(value || '').trim().slice(0, 30);
     if (t) it[field] = t; else delete it[field];
   } else {
     const n = Math.max(0, invNum(value, 0));
     if (n > 0) it[field] = n; else delete it[field];
+    if (field === 'defaultPackSize') invApplyAutoPieceTracking(it);
   }
   const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
-  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight' || field === 'packWasteGrams' || field === 'packWasteFraction' || field === 'prepWastePct' || field === 'prepWasteFraction' || field === 'isPieceFood')) {
-    if (it[field] !== undefined) mat[field] = it[field]; else delete mat[field];
+  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight' || field === 'packWasteGrams' || field === 'packWasteFraction' || field === 'prepWastePct' || field === 'prepWasteFraction' || field === 'isPieceFood' || field === 'trackDiscreteUnits' || field === 'trackDiscreteUnitsAuto' || field === 'unit')) {
+    if (it[field] !== undefined && field !== 'trackDiscreteUnitsAuto') mat[field] = it[field];
+    else if (field !== 'trackDiscreteUnitsAuto') delete mat[field];
+    if (field === 'unit') mat.baseUnit = it.unit;
+    if (it.trackDiscreteUnits) mat.trackDiscreteUnits = true; else delete mat.trackDiscreteUnits;
+    if (it.pieceCountManualOverride) mat.pieceCountManualOverride = true; else delete mat.pieceCountManualOverride;
     mat.updatedAt = new Date().toISOString();
   }
   if (mat && (field === 'unit_weight_g' || field === 'unitSize')) {
@@ -419,6 +462,7 @@ function invSetCategory(key, value) {
   if (!it) return;
   invSyncCategories();
   if (value && INV_CATEGORIES.some(c => c.id === value)) it.category = value; else delete it.category;
+  invApplyAutoPieceTracking(it);
   it.lastUpdated = new Date().toISOString();
   saveState();
   render();
@@ -1221,8 +1265,21 @@ function invRenderItemPage() {
         <label class="flex items-center gap-2 text-[11px] text-zinc-400">
           <input type="checkbox" class="accent-amber-500" ${it.itemType === 'CONSUMABLE' ? 'checked' : ''} onchange="invSetMaster('${key}', 'itemType', this.checked ? 'CONSUMABLE' : 'FOOD')"> Hilfsstoff / Verbrauchsmaterial im Rezept (0 kcal, wird beim Kochen abgebucht)
         </label>
-        <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-          <input type="checkbox" class="accent-amber-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)"> Stückzahl mitführen (z. B. Flaschen, Dosen, Obst)
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
+            <input type="checkbox" class="accent-amber-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)">
+            <span>Stückzahl mitführen (z. B. Flaschen, Dosen, Obst)</span>
+          </label>
+          ${it.trackDiscreteUnits && !it.pieceCountManualOverride
+            ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Automatisch aktiv</span>'
+            : (it.pieceCountManualOverride
+              ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invSetMaster('${key}', 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
+              : '')}
+        </div>
+        <label class="block text-[10px] text-zinc-500">Einheit
+          <select onchange="invSetMaster('${key}', 'unit', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500">
+            ${['g', 'ml', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${u === un ? 'selected' : ''}>${un}</option>`).join('')}
+          </select>
         </label>
         ${(() => {
           const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ invItem: it }) : null;

@@ -531,14 +531,48 @@ async function flResolveMerchants(names) {
   return map;
 }
 
+function flResolveLinePieceTracking(it) {
+  if (!it) return { track: false, quantity: null, unit: null };
+  const invKey = it.invKey || it.directKey || '';
+  const invMap = (typeof state !== 'undefined' && state && state.inventory) ? state.inventory : {};
+  const invItem = (invKey && invMap[invKey]) || (typeof invFindMatch === 'function' && it.name ? invFindMatch(it.name) : null) || null;
+  const mat = (invItem && typeof matForInvKey === 'function') ? matForInvKey(invItem.foodId, invItem.name, invItem.unit) : null;
+  let track;
+  let pt = null;
+  if (typeof it.trackDiscreteUnits === 'boolean') {
+    track = it.trackDiscreteUnits;
+  } else if (typeof resolvePieceTracking === 'function') {
+    pt = resolvePieceTracking({ item: it, invItem, material: mat });
+    track = pt.track;
+  } else {
+    track = !!(invItem && invItem.trackDiscreteUnits);
+  }
+  if (!track) return { track: false, quantity: null, unit: null };
+  const q = Number(it.quantity);
+  const qty = Number.isFinite(q) && q > 0 ? q : 1;
+  const unit = String(
+    it.unitLabel ||
+    (invItem && invItem.unitLabel) ||
+    (pt && pt.suggestedUnitLabel && pt.suggestedUnitLabel !== 'Stück' ? pt.suggestedUnitLabel : '') ||
+    (it.accountTag === 'DEPOSIT' ? 'Pfand' : '') ||
+    it.unit ||
+    'Stk'
+  ).trim() || 'Stk';
+  return { track: true, quantity: qty, unit };
+}
+
 function flBuildLineRows(docId, p) {
-  return (p.items || []).map((it, i) => ({
-    document_id: docId, line_no: i + 1,
-    raw_name: String(it.rawName || it.name || ''), name: String(it.name || it.rawName || ''),
-    quantity: Number.isFinite(Number(it.quantity)) ? Number(it.quantity) : null, unit: it.unit || null,
-    total_price: Math.round((Number(it.totalPrice) || 0) * 100) / 100,
-    category: it.category || null, consumption_type: it.consumptionType || null
-  }));
+  return (p.items || []).map((it, i) => {
+    const piece = flResolveLinePieceTracking(it);
+    return {
+      document_id: docId, line_no: i + 1,
+      raw_name: String(it.rawName || it.name || ''), name: String(it.name || it.rawName || ''),
+      quantity: piece.track ? piece.quantity : null,
+      unit: piece.track ? piece.unit : null,
+      total_price: Math.round((Number(it.totalPrice) || 0) * 100) / 100,
+      category: it.category || null, consumption_type: it.consumptionType || null
+    };
+  });
 }
 
 // Artikelzeilen des Bons nach Stash schreiben (fin_receipt_lines, nur Anzeige in Stash). Nicht kritisch: Fehler brechen das Buchen nie ab.

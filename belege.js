@@ -124,6 +124,9 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
         noStock: true,
         ...(src.skipHouseholdWaste ? { skipHouseholdWaste: true } : {}),
         ...(src.free ? { free: true } : {}),
+        ...(typeof src.trackDiscreteUnits === 'boolean' ? { trackDiscreteUnits: src.trackDiscreteUnits } : {}),
+        ...(src.trackDiscreteUnits && Number(src.discreteQuantity) > 0 ? { discreteQuantity: Number(src.discreteQuantity) } : {}),
+        ...(src.trackDiscreteUnits && src.unitLabel ? { unitLabel: String(src.unitLabel) } : {}),
         ...(Number(src.kcal) ? { kcal: Math.round(Number(src.kcal)) } : {}),
         ...(typeof matLineExtras === 'function' ? matLineExtras(key, src.foodName || key, src.unit, q, v, src.kcal) : {})
       };
@@ -187,6 +190,9 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
       unitPricePer100g: invRound(unitPrice, 4),
       totalValue: invRound(value, 4),
       stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, 1),
+      ...(typeof src.trackDiscreteUnits === 'boolean' ? { trackDiscreteUnits: src.trackDiscreteUnits } : {}),
+      ...(src.trackDiscreteUnits && Number(src.discreteQuantity) > 0 ? { discreteQuantity: Number(src.discreteQuantity) } : {}),
+      ...(src.trackDiscreteUnits && src.unitLabel ? { unitLabel: String(src.unitLabel) } : {}),
       ...(typeof matLineExtras === 'function' ? matLineExtras(key, String(src.foodName || (it && it.name) || key), (it && it.unit) || src.unit, moved, value, 0) : {})
     };
     lines.push(line);

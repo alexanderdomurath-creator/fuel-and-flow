@@ -229,7 +229,7 @@ function invGetOrCreateItem(key, name, unit) {
   invEnsureState();
   if (!state.inventory[key]) {
     if (state._deletedIds) delete state._deletedIds['inv:' + key]; // früher gelöschten Artikel wieder zulassen
-    state.inventory[key] = {
+    const item = {
       foodId: key,
       name: String(name || key).trim(),
       unit: invNormUnit(unit),
@@ -243,6 +243,21 @@ function invGetOrCreateItem(key, name, unit) {
       deleted_at: null,
       lastUpdated: new Date().toISOString()
     };
+    if (typeof resolvePieceTracking === 'function') {
+      const pt = resolvePieceTracking({ item, unit: item.unit });
+      if (pt.track) {
+        item.trackDiscreteUnits = true;
+        item.pieceCountAuto = true;
+        if (pt.suggestedUnitSize > 0) {
+          item.unitSize = pt.suggestedUnitSize;
+          item.unit_weight_g = pt.suggestedUnitSize;
+        }
+        if (pt.suggestedUnitLabel && pt.suggestedUnitLabel !== 'Stück') {
+          item.unitLabel = pt.suggestedUnitLabel;
+        }
+      }
+    }
+    state.inventory[key] = item;
   } else if (typeof invIsActiveItem === 'function' && !invIsActiveItem(state.inventory[key])) {
     invSetItemStatus(state.inventory[key], 'active');
   }
@@ -2395,6 +2410,26 @@ function invIsGastroStore(storeName) {
   return /\b(bäcker|bäckerei|backwerk|kamps|steiskal|dat backhus|caf[eé]|kaffee|espresso|starbucks|costa|restaurant|bistro|mensa|kantine|imbiss|döner|kebab|pizza|pizzeria|sushi|burger|mcdonald|burger\s*king|kfc|subway|nordsee|dean\s*&?\s*david|hans\s*im\s*glück|l'osteria|vapiano|wirtshaus|gasthaus|brauhaus|trattoria|osteria|taverna|takeaway|to\s*go|curry|eisdiele|gelateria|panader[ií]a|cafeter[ií]a|restaurante)\b/i.test(s);
 }
 
+function invApplyDraftPieceTracking(it, invMatch = null) {
+  if (!it || typeof resolvePieceTracking !== 'function') return false;
+  if (it.pieceCountManualOverride === true) return !!it.trackDiscreteUnits;
+  const match = invMatch || (it.invKey && state.inventory ? state.inventory[it.invKey] : null) || invFindMatch(it.name);
+  const evalItem = { ...it };
+  delete evalItem.trackDiscreteUnits;
+  delete evalItem.pieceCountManualOverride;
+  const pt = resolvePieceTracking({ item: evalItem, invItem: match });
+  if (pt.track) {
+    it.trackDiscreteUnits = true;
+    it.pieceCountAuto = true;
+    if (!(Number(it.unitWeightG) > 0) && pt.suggestedUnitSize > 0) it.unitWeightG = pt.suggestedUnitSize;
+    if (!it.unitLabel && pt.suggestedUnitLabel && pt.suggestedUnitLabel !== 'Stück') it.unitLabel = pt.suggestedUnitLabel;
+  } else {
+    it.trackDiscreteUnits = false;
+    delete it.pieceCountAuto;
+  }
+  return pt.track;
+}
+
 function invBuildDraft(data) {
   invEnsureState();
   const today = getTodayStr();
@@ -2408,8 +2443,13 @@ function invBuildDraft(data) {
     let match = alias && state.inventory[alias.foodId] ? state.inventory[alias.foodId] : null;
     const aliasKnown = !!match;
     if (!match) match = invFindMatch(name);
-    const qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
+    const parsedPiece = typeof parsePieceQuantityAndSize === 'function'
+      ? parsePieceQuantityAndSize(`${rawName} ${name}`, { unit: raw.unit || (match && match.unit) || '' })
+      : { quantity: null, unitSize: 0, unit: '', unitLabel: '' };
+    let qty = Math.max(0, invNum(raw.quantity, 1)) || 1;
+    if (qty <= 1 && parsedPiece.quantity && parsedPiece.quantity > 1) qty = parsedPiece.quantity;
     let pack = Math.max(0, invNum(raw.packSizeGrams, 0));
+    if (!pack && parsedPiece.unitSize > 0) pack = parsedPiece.unitSize;
     const estPieces = Math.max(0, invNum(raw.estimatedPieces, 0));
     let unitWeightG = Math.max(0, invNum(raw.unitWeightG || raw.unit_weight_g, 0));
     if (!unitWeightG && match && Number(match.unit_weight_g || match.unitSize) > 0) unitWeightG = Number(match.unit_weight_g || match.unitSize);
@@ -2497,9 +2537,26 @@ function invBuildDraft(data) {
       known: !!match,
       aliasKnown
     };
+    if (match && match.pieceCountManualOverride === true) {
+      draftItem.trackDiscreteUnits = !!match.trackDiscreteUnits;
+      draftItem.pieceCountManualOverride = true;
+      if (match.unitLabel) draftItem.unitLabel = match.unitLabel;
+    } else {
+      invApplyDraftPieceTracking(draftItem, match);
+    }
     if (typeof co2ClassifyItem === 'function') draftItem.activityType = co2ClassifyItem(draftItem, data.store);
     return draftItem;
   });
+  // Pfand-Positionen (1320) mit vorheriger Getränke-Stückzahl synchronisieren, wenn Scanner 1x gemeldet hat
+  for (let idx = 1; idx < items.length; idx++) {
+    const prev = items[idx - 1], cur = items[idx];
+    if (cur && cur.accountTag === 'DEPOSIT' && Number(cur.quantity) <= 1 && prev && Number(prev.quantity) > 1) {
+      const tp = Math.abs(Number(cur.totalPrice) || 0);
+      const q = Number(prev.quantity);
+      const isDepMatch = [0.25, 0.15, 0.08].some(rate => Math.abs(tp - q * rate) < 0.02);
+      if (isDepMatch || tp === 0) cur.quantity = q;
+    }
+  }
   invDraft = {
     store: String(data.store || '').trim() || 'Unbekannt',
     date,
@@ -2570,6 +2627,17 @@ function invRenderReview() {
             <input type="text" inputmode="decimal" value="${it.totalPrice}" onchange="invDraftSet(${i}, 'totalPrice', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
           </label>
+        </div>
+        <div class="flex items-center justify-between gap-2 flex-wrap">
+          <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer select-none">
+            <input type="checkbox" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invDraftSet(${i}, 'trackDiscreteUnits', this.checked)" class="accent-amber-500">
+            <span>Stückzahl mitführen${it.unitLabel && it.trackDiscreteUnits ? ` (${invEsc(it.unitLabel)})` : ''}</span>
+          </label>
+          ${it.trackDiscreteUnits && !it.pieceCountManualOverride
+            ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Automatisch aktiv</span>'
+            : (it.pieceCountManualOverride
+              ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invDraftSet(${i}, 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
+              : '')}
         </div>
         ${typeof CO2_ACTIVITIES !== 'undefined' && (it.activityType || type !== 'NON_FOOD' || it.accountTag === 'FUEL' || it.unit === 'l') ? (() => {
           const curAct = it.activityType !== undefined ? it.activityType : (typeof co2ClassifyItem === 'function' ? co2ClassifyItem(it, invDraft.store) : '');
@@ -2695,12 +2763,26 @@ function invDraftToggleDeposit(i) {
     it.linkEntryId = '';
     it.guestPct = 0;
   }
+  invApplyDraftPieceTracking(it);
   invRenderReview();
 }
 
 function invDraftSet(i, field, value) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
+  if (field === 'trackDiscreteUnits') {
+    it.pieceCountManualOverride = true;
+    delete it.pieceCountAuto;
+    it.trackDiscreteUnits = !!value;
+    invRenderReview();
+    return;
+  }
+  if (field === 'trackDiscreteUnitsAuto') {
+    delete it.pieceCountManualOverride;
+    invApplyDraftPieceTracking(it);
+    invRenderReview();
+    return;
+  }
   if (field === 'consumptionType') {
     if (!INV_CONS_TYPES.includes(value)) return;
     const wasDirect = it.consumptionType === 'DIRECT_FOOD';
@@ -2713,6 +2795,7 @@ function invDraftSet(i, field, value) {
       delete it.activityType;
       it.activityType = co2ClassifyItem(it, invDraft.store);
     }
+    invApplyDraftPieceTracking(it);
     invRenderReview();
     return;
   }
@@ -2727,6 +2810,7 @@ function invDraftSet(i, field, value) {
       delete it.activityType;
       it.activityType = co2ClassifyItem(it, invDraft.store);
     }
+    invApplyDraftPieceTracking(it);
     invRenderReview();
     return;
   }
@@ -2770,12 +2854,28 @@ function invDraftSet(i, field, value) {
     it.known = !!m;
     it.aliasKnown = false;
     it.invKey = m ? m.foodId : invSlug(name);
+    if (m && m.pieceCountManualOverride === true && !it.pieceCountManualOverride) {
+      it.trackDiscreteUnits = !!m.trackDiscreteUnits;
+      it.pieceCountManualOverride = true;
+    } else {
+      invApplyDraftPieceTracking(it, m);
+    }
     invRenderReview();
     return;
   }
+  const prevQty = Number(it.quantity) || 1;
   const n = invNum(value, 0);
   it[field] = field === 'totalPrice' ? invRound(n, 2) : Math.max(0, n);
   if (field === 'quantity' && !it.quantity) it.quantity = 1;
+  if (field === 'quantity' || field === 'packSizeGrams') {
+    if (field === 'quantity' && invDraft && Array.isArray(invDraft.items)) {
+      const next = invDraft.items[i + 1];
+      if (next && next.accountTag === 'DEPOSIT' && Number(next.quantity) === prevQty && !next.pieceCountManualOverride) {
+        next.quantity = it.quantity;
+      }
+    }
+    invApplyDraftPieceTracking(it);
+  }
   if (['estKcal', 'estProtein', 'estCarbs', 'estFat'].includes(field) && it.nutritionEstimate) {
     const keyMap = { estKcal: 'kcal', estProtein: 'protein', estCarbs: 'carbs', estFat: 'fat' };
     it.nutritionEstimate[keyMap[field]] = it[field];
@@ -2811,6 +2911,7 @@ function invSaveDraft(force = false) {
   const purchasedKeys = invPurchasedKeys();
   const docCats = {};
   const docTags = {};
+  const docPieceMeta = {};
   d.items.forEach(it => {
     const grams = (Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0);
     const asFood = it.consumptionType === 'STOCK';
@@ -2856,10 +2957,16 @@ function invSaveDraft(force = false) {
         invRevalue(prev, (Number(it.totalPrice) / stockGrams) * 100, `Bon ${d.store} ${d.date}`);
         revalued++;
       }
-      docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: stockGrams, totalValue: Math.max(0, Number(it.totalPrice) || 0) });
+      docItems.push({ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: stockGrams, totalValue: Math.max(0, Number(it.totalPrice) || 0), ...(it.trackDiscreteUnits ? { trackDiscreteUnits: true, discreteQuantity: Number(it.quantity) || 1, ...(it.unitLabel ? { unitLabel: it.unitLabel } : {}) } : { trackDiscreteUnits: false }) });
       purchasedKeys.add(key);
       docCats[key] = it.category;
       if (it.accountTag) docTags[key] = it.accountTag;
+      docPieceMeta[key] = {
+        trackDiscreteUnits: !!it.trackDiscreteUnits,
+        manualOverride: !!it.pieceCountManualOverride,
+        unitLabel: it.unitLabel || '',
+        unitWeightG: Number(it.unitWeightG) || Number(it.packSizeGrams) || 0
+      };
       const aliasKey = invNormalizeText(it.rawName);
       if (aliasKey) state.receiptAliases[aliasKey] = { foodId: key, packSizeGrams: Number(it.packSizeGrams) || 0, consType: 'STOCK' };
       bookedKey = key;
@@ -2883,6 +2990,10 @@ function invSaveDraft(force = false) {
       quantity: it.quantity,
       unit: it.unit,
       packSizeGrams: it.packSizeGrams,
+      trackDiscreteUnits: !!it.trackDiscreteUnits,
+      ...(it.pieceCountManualOverride ? { pieceCountManualOverride: true } : {}),
+      ...(it.unitLabel ? { unitLabel: it.unitLabel } : {}),
+      ...(Number(it.unitWeightG) > 0 ? { unitWeightG: Number(it.unitWeightG) } : {}),
       totalPrice: it.totalPrice,
       category: it.category,
       ...(it.activityType ? { activityType: it.activityType } : (typeof co2ClassifyItem === 'function' && co2ClassifyItem(it, d.store) ? { activityType: co2ClassifyItem(it, d.store) } : {})),
@@ -2911,6 +3022,28 @@ function invSaveDraft(force = false) {
     if (docTags[di.foodId] === 'SUPPLEMENT_STOCK') inv.supplement = true;
     // Bon-Kategorie nur übernehmen, wenn am Artikel noch keine gesetzt ist
     if (!inv.category && typeof INV_CATEGORIES !== 'undefined' && INV_CATEGORIES.some(c => c.id === docCats[di.foodId])) inv.category = docCats[di.foodId];
+    const pm = docPieceMeta[di.foodId];
+    if (pm) {
+      if (pm.manualOverride) {
+        inv.trackDiscreteUnits = !!pm.trackDiscreteUnits;
+        inv.pieceCountManualOverride = true;
+        delete inv.pieceCountAuto;
+      } else if (inv.pieceCountManualOverride !== true) {
+        if (pm.trackDiscreteUnits) {
+          inv.trackDiscreteUnits = true;
+          inv.pieceCountAuto = true;
+        } else if (typeof invApplyAutoPieceTracking === 'function') {
+          invApplyAutoPieceTracking(inv);
+        }
+      }
+      if (inv.trackDiscreteUnits) {
+        if (!inv.unitLabel && pm.unitLabel) inv.unitLabel = pm.unitLabel;
+        if (!(Number(inv.unit_weight_g || inv.unitSize) > 0) && pm.unitWeightG > 0) {
+          inv.unitSize = pm.unitWeightG;
+          inv.unit_weight_g = pm.unitWeightG;
+        }
+      }
+    }
   });
   // Ein zweiter Beleg (DIRECT_CONSUMPTION) für Direktverzehr: Verbrauchswert ohne Bestandsänderung, gleiche referenceId
   const dcRes = invPostDoc({
@@ -3617,6 +3750,7 @@ function invOpenStockAddForm(prefill) {
   invSsAiCands = [];
   invSsPackGrams = Number(pf.packGrams) || 0;
   invSsPriceAuto = false;
+  invSsTrackManual = false;
   const unit = invNormUnit(pf.unit);
   openModal(`
     <div class="space-y-3">
@@ -3696,6 +3830,12 @@ function invOpenStockAddForm(prefill) {
       <label class="flex items-center gap-2 text-[11px] text-zinc-400">
         <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-amber-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
       </label>
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
+          <input type="checkbox" id="invSsTrackDiscreteChk" onchange="invSsTrackChanged()" class="accent-amber-500"> Stückzahl mitführen
+        </label>
+        <span id="invSsTrackBadge" class="text-[10px]"></span>
+      </div>
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <details id="invSsNutrBox" class="rounded-2xl bg-zinc-900/60 border border-border p-2.5 ${pf.nonFood ? 'hidden' : ''}" ${pf.kcal100 ? 'open' : ''}>
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
@@ -3731,6 +3871,17 @@ let invSsAiCands = [];
 let invSsAiAmount = 0;
 let invSsPackGrams = 0;
 let invSsPriceAuto = false;
+let invSsTrackManual = false;
+
+function invSsTrackChanged() {
+  invSsTrackManual = true;
+  const chk = document.getElementById('invSsTrackDiscreteChk');
+  const badge = document.getElementById('invSsTrackBadge');
+  if (badge) {
+    badge.className = 'text-[10px] text-zinc-500';
+    badge.innerHTML = 'Manuell · <button type="button" onclick="invSsTrackManual = false; invSsPreview()" class="text-sky-300 hover:text-sky-200 underline">Auto</button>';
+  }
+}
 let invSsPriceTimer = null;
 let invSsPriceRun = 0;
 const invPriceCache = {};
@@ -4618,6 +4769,30 @@ function invSsPreview() {
       ? `Lager-Treffer: <span class="text-amber-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
       : (r.name ? 'Neuer Lagerartikel' : '');
   }
+  const nonFood = document.getElementById('invSsNonFoodChk')?.checked === true;
+  const trackChk = document.getElementById('invSsTrackDiscreteChk');
+  const trackBadge = document.getElementById('invSsTrackBadge');
+  if (trackChk && !invSsTrackManual) {
+    if (match && match.pieceCountManualOverride === true) {
+      trackChk.checked = !!match.trackDiscreteUnits;
+      if (trackBadge) { trackBadge.className = 'text-[10px] text-zinc-500'; trackBadge.textContent = 'Aus Artikelstamm (Manuell)'; }
+    } else if (typeof resolvePieceTracking === 'function') {
+      const pt = resolvePieceTracking({
+        item: { name: r.name, unit: r.unit, nonFood, defaultPackSize: invSsPackGrams || 0 },
+        invItem: match
+      });
+      trackChk.checked = !!pt.track;
+      if (trackBadge) {
+        if (pt.track) {
+          trackBadge.className = 'px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]';
+          trackBadge.textContent = 'Automatisch aktiv';
+        } else {
+          trackBadge.className = 'text-[10px]';
+          trackBadge.textContent = '';
+        }
+      }
+    }
+  }
   const uwRes = typeof uwResolveUnitWeight === 'function'
     ? uwResolveUnitWeight({ invItem: match, name: r.name, unit: r.unit })
     : null;
@@ -4652,6 +4827,30 @@ function invSsPreview() {
 function invSsStepUnits(dir) {
   const r = invSsRead();
   const m = r.name ? invFindMatch(r.name) : null;
+  const nonFood = document.getElementById('invSsNonFoodChk')?.checked === true;
+  const trackChk = document.getElementById('invSsTrackDiscreteChk');
+  const trackBadge = document.getElementById('invSsTrackBadge');
+  if (trackChk && !invSsTrackManual) {
+    if (match && match.pieceCountManualOverride === true) {
+      trackChk.checked = !!match.trackDiscreteUnits;
+      if (trackBadge) { trackBadge.className = 'text-[10px] text-zinc-500'; trackBadge.textContent = 'Aus Artikelstamm (Manuell)'; }
+    } else if (typeof resolvePieceTracking === 'function') {
+      const pt = resolvePieceTracking({
+        item: { name: r.name, unit: r.unit, nonFood, defaultPackSize: invSsPackGrams || 0 },
+        invItem: match
+      });
+      trackChk.checked = !!pt.track;
+      if (trackBadge) {
+        if (pt.track) {
+          trackBadge.className = 'px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]';
+          trackBadge.textContent = 'Automatisch aktiv';
+        } else {
+          trackBadge.className = 'text-[10px]';
+          trackBadge.textContent = '';
+        }
+      }
+    }
+  }
   const uwRes = typeof uwResolveUnitWeight === 'function'
     ? uwResolveUnitWeight({ invItem: m, name: r.name, unit: r.unit })
     : null;
@@ -4748,6 +4947,19 @@ function invSsSave() {
     it.nonFood = true;
     if (!it.category) it.category = 'Haushalt & Hygiene';
     if (it.nutr && (it.nutr.est || it.nutr.auto)) delete it.nutr;
+  }
+  const trackChkEl = document.getElementById('invSsTrackDiscreteChk');
+  if (invSsTrackManual && trackChkEl) {
+    it.trackDiscreteUnits = !!trackChkEl.checked;
+    it.pieceCountManualOverride = true;
+    delete it.pieceCountAuto;
+  } else if (it.pieceCountManualOverride !== true) {
+    if (typeof invApplyAutoPieceTracking === 'function') invApplyAutoPieceTracking(it);
+    else if (typeof shouldTrackPieceCount === 'function') {
+      const tr = shouldTrackPieceCount({ item: it, invItem: it });
+      if (tr) { it.trackDiscreteUnits = true; it.pieceCountAuto = true; }
+      else { delete it.trackDiscreteUnits; delete it.pieceCountAuto; }
+    }
   }
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
   invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');

@@ -360,10 +360,242 @@ function uwResolvePieceWeight({ item = null, material = null, invItem = null, na
   };
 }
 
+// =====================================================================
+// Zentrale Sinnhaftigkeits-Heuristik für „Stückzahl mitführen“
+// Wird von Artikelstamm (lager.js), Erfassung/Bon-Parser (inventory.js),
+// Materialstamm (materials.js) und Stash-Sync (finance-link.js) gemeinsam genutzt.
+// =====================================================================
+const PIECE_TRACKING_RULES = {
+  discreteUnits: ['stk', 'stk.', 'stück', 'stueck', 'piece', 'pieces', 'blatt', 'blätter', 'blaetter', 'sheet', 'wl', 'tabs', 'tab', 'gänge', 'gaenge', 'gang', 'flasche', 'flaschen', 'fl', 'dose', 'dosen', 'packung', 'packungen', 'pck', 'pkg', 'beutel', 'glas', 'gläser', 'glaeser', 'becher', 'kapsel', 'kapseln', 'tablette', 'tabletten', 'portion', 'portionen', 'riegel', 'rolle', 'rollen', 'tube', 'tuben', 'kartusche', 'kartuschen', 'paar', 'set'],
+  positiveCategories: ['Haushalt & Hygiene', 'Getränke', 'Backwaren'],
+  packagedCategories: ['Tiefkühl', 'Süßes & Snacks', 'Milchprodukte'],
+  positiveAccountTags: ['DEPOSIT', 'SPORT_GEAR', 'SUPPLEMENT_STOCK'],
+  assetAccountPattern: /^14[1-9]\d$/,
+  discountOrFeePattern: /\b(rabatt|gutschein|coupon|nachlass|skonto|bonuspunkt|bonuspunkte|payback|treuepunkt|treuepunkte|pauschale|verbrauchspauschale|liefergebuehr|liefergebühr|versandkosten|trinkgeld|servicegebuehr|servicegebühr|sammelposition|mindermengenzuschlag)\b/i,
+  looseBulkPattern: /\b(lose|unverpackt|schuettware|schüttware|abgewogen|waage|literware|tankstelle|zapfsaeule|zapfsäule|offen)\b/i,
+  fuelPattern: /\b(benzin|diesel|super\s*e5|super\s*e10|kraftstoff|sprit|e5|e10|adblue)\b/i,
+  containerKeywords: [
+    { re: /(?:flasche|flaschen)\b|\b(?:fl\.?|pet|einweg|mehrweg)\b/i, label: 'Flasche' },
+    { re: /(?:dose|dosen)\b|\bcan\b/i, label: 'Dose' },
+    { re: /(?:packung|packungen|beutel|karton|kiste|kasten|tetrapak)\b|\b(?:pck\.?|pkg\.?|pack|tuete|tüte|tray|tetra)\b/i, label: 'Packung' },
+    { re: /\b(?:glas|glaeser|gläser)\b/i, label: 'Glas' },
+    { re: /(?:becher)\b/i, label: 'Becher' },
+    { re: /(?:kapsel|kapseln|tablette|tabletten)\b|\b(?:tab|tabs|cap|caps|softgel|pille|pillen)\b/i, label: 'Kapsel' },
+    { re: /(?:riegel)\b|\bbar\b/i, label: 'Riegel' },
+    { re: /(?:rolle|rollen)\b/i, label: 'Rolle' },
+    { re: /(?:tube|tuben)\b|\b(?:tiegel|spender|spray|flakon)\b/i, label: 'Stück' },
+    { re: /(?:kartusche|kartuschen|patrone|patronen|batterie|batterien|gluehbirne|glühbirne|ersatzteil|laufschuh|laufschuhe)\b|\b(?:akku|lampe|filter|schlauch|reifen|kette|schuh)\b/i, label: 'Stück' },
+    { re: /(?:portion|portionen|ampulle|ampullen)\b|\b(?:sachet|stick|sticks)\b/i, label: 'Portion' }
+  ]
+};
+
+function _ptToNum(v) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : 0;
+  const s = String(v === undefined || v === null ? '' : v).trim().replace(',', '.');
+  const n = Number(s);
+  return Number.isFinite(n) ? n : 0;
+}
+
+// Erkennt Doppelangaben und Stückzahlen aus Artikel-/Bon-Texten:
+// z. B. "6 x 0,5 l" -> { quantity: 6, unitSize: 500, unit: 'ml', unitLabel: 'Flasche' }
+//       "500 g Packung" -> { quantity: 1, unitSize: 500, unit: 'g', unitLabel: 'Packung' }
+//       "3x Proteinriegel" -> { quantity: 3, unitSize: 0, unit: '', unitLabel: 'Riegel' }
+function parsePieceQuantityAndSize(text, opts = {}) {
+  const raw = String(text || '').trim();
+  const out = { quantity: null, unitSize: 0, unit: '', unitLabel: '', hasMultipack: false };
+  if (!raw) return out;
+
+  // 1. Multipack: "6 x 0,5 l", "6x500ml", "4 x 125 g"
+  const multi = raw.match(/(?:^|\s)(\d{1,3})\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|cl|dl)\b/i);
+  if (multi) {
+    const q = parseInt(multi[1], 10);
+    let sz = _ptToNum(multi[2]);
+    const uRaw = multi[3].toLowerCase();
+    let u = 'g';
+    if (uRaw === 'kg') { sz = Math.round(sz * 1000 * 10) / 10; u = 'g'; }
+    else if (uRaw === 'l') { sz = Math.round(sz * 1000 * 10) / 10; u = 'ml'; }
+    else if (uRaw === 'dl') { sz = Math.round(sz * 100 * 10) / 10; u = 'ml'; }
+    else if (uRaw === 'cl') { sz = Math.round(sz * 10 * 10) / 10; u = 'ml'; }
+    else if (uRaw === 'ml') { u = 'ml'; }
+    if (q > 0) out.quantity = q;
+    if (sz > 0) out.unitSize = sz;
+    out.unit = u;
+    out.hasMultipack = true;
+  } else {
+    // 2. Führende oder nachgestellte Stückzahl: "3x Apfel", "3 x Cola", "Apfel 3x"
+    const lead = raw.match(/^\s*(\d{1,3})\s*[x×*]\s+\S/i) || raw.match(/(?:^|\s)(\d{1,3})\s*[x×*](?:\s|$)/i);
+    if (lead) {
+      const q = parseInt(lead[1], 10);
+      if (q > 0) out.quantity = q;
+    }
+    // 3. Einzelgebinde mit Größe: "500 g Packung", "1,5 l Flasche", "250 ml"
+    const single = raw.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b/i);
+    if (single) {
+      let sz = _ptToNum(single[1]);
+      const uRaw = single[2].toLowerCase();
+      let u = 'g';
+      if (uRaw === 'kg') { sz = Math.round(sz * 1000 * 10) / 10; u = 'g'; }
+      else if (uRaw === 'l') { sz = Math.round(sz * 1000 * 10) / 10; u = 'ml'; }
+      else if (uRaw === 'ml') { u = 'ml'; }
+      if (sz > 0) out.unitSize = sz;
+      out.unit = u;
+      if (out.quantity === null) out.quantity = 1;
+    }
+  }
+
+  for (const kw of PIECE_TRACKING_RULES.containerKeywords) {
+    if (kw.re.test(raw)) {
+      out.unitLabel = kw.label;
+      break;
+    }
+  }
+  if (!out.unitLabel && out.hasMultipack && (out.unit === 'ml' || opts.unit === 'ml')) {
+    out.unitLabel = 'Flasche';
+  }
+  return out;
+}
+
+function _ptIsDiscreteRawUnit(u) {
+  const s = String(u || '').trim().toLowerCase();
+  if (!s) return false;
+  return PIECE_TRACKING_RULES.discreteUnits.includes(s) || uwIsDiscreteUnit(u);
+}
+
+function _ptInferUnitLabel(name, rawUnit, category, accountTag) {
+  if (accountTag === 'DEPOSIT') return 'Pfand';
+  const rawU = String(rawUnit || '').trim();
+  if (rawU && !/^(g|kg|ml|l|stk|stk\.|stück|stueck|piece|pieces)$/i.test(rawU)) {
+    return rawU;
+  }
+  for (const kw of PIECE_TRACKING_RULES.containerKeywords) {
+    if (kw.re.test(name)) return kw.label;
+  }
+  if (category === 'Getränke') return 'Flasche';
+  return 'Stück';
+}
+
+// Zentrale Bewertung, ob „Stückzahl mitführen“ fachlich und technisch sinnvoll ist.
+function resolvePieceTracking(itemOrContext) {
+  const ctx = (itemOrContext && typeof itemOrContext === 'object') ? itemOrContext : {};
+  const item = ctx.item || ctx;
+  const invItem = ctx.invItem || null;
+  const material = ctx.material || null;
+
+  const manualOverride = Boolean(
+    ctx.pieceCountManualOverride === true ||
+    item.pieceCountManualOverride === true ||
+    (invItem && invItem.pieceCountManualOverride === true) ||
+    (material && material.pieceCountManualOverride === true)
+  );
+  const explicitTrack =
+    (typeof item.trackDiscreteUnits === 'boolean' ? item.trackDiscreteUnits : null) ??
+    (invItem && typeof invItem.trackDiscreteUnits === 'boolean' ? invItem.trackDiscreteUnits : null) ??
+    (material && typeof material.trackDiscreteUnits === 'boolean' ? material.trackDiscreteUnits : null);
+
+  const name = String(ctx.name || item.name || item.rawName || (invItem && invItem.name) || (material && material.name) || '').trim();
+  const rawName = String(ctx.rawName || item.rawName || name).trim();
+  const rawUnit = String(ctx.unit || item.unit || (invItem && invItem.unit) || (material && (material.baseUnit || material.unit)) || '').trim();
+  const normUnit = rawUnit ? uwNormalizeUnit(rawUnit) : 'g';
+  const category = String(ctx.category || item.category || (invItem && invItem.category) || '').trim();
+  const accountTag = String(ctx.accountTag || item.accountTag || '').trim().toUpperCase();
+  const accountId = String(ctx.accountId || item.accountId || item.assetAccount || '').trim();
+  const consumptionType = String(ctx.consumptionType || item.consumptionType || '').trim().toUpperCase();
+  const isNonFood = Boolean(ctx.nonFood || item.nonFood || (invItem && invItem.nonFood) || (material && material.nonFood));
+  const isSupplement = Boolean(ctx.supplement || item.supplement || (invItem && invItem.supplement) || accountTag === 'SUPPLEMENT_STOCK');
+  const quantity = _ptToNum(ctx.quantity !== undefined ? ctx.quantity : item.quantity);
+  const packSize = _ptToNum(ctx.packSizeGrams !== undefined ? ctx.packSizeGrams : (item.packSizeGrams ?? item.defaultPackSize ?? (invItem && invItem.defaultPackSize)));
+  const unitSize = _ptToNum(ctx.unitSize !== undefined ? ctx.unitSize : (item.unit_weight_g || item.unitSize || (invItem && (invItem.unit_weight_g || invItem.unitSize)) || (material && (material.unit_weight_g || material.unitSize))));
+  const parsed = parsePieceQuantityAndSize(`${rawName} ${name}`, { unit: normUnit });
+  const suggestedUnitSize = unitSize > 0 ? unitSize : (parsed.unitSize > 0 ? parsed.unitSize : (packSize > 0 ? packSize : 0));
+  const derivedQuantity = quantity > 0 ? quantity : parsed.quantity;
+  const suggestedUnitLabel = String(
+    item.unitLabel || (invItem && invItem.unitLabel) || parsed.unitLabel || _ptInferUnitLabel(`${rawName} ${name}`, rawUnit, category, accountTag)
+  ).trim() || 'Stück';
+
+  if (manualOverride && explicitTrack !== null) {
+    return {
+      track: explicitTrack,
+      manualOverride: true,
+      reason: 'manual_override',
+      suggestedUnitLabel,
+      suggestedUnitSize,
+      derivedQuantity,
+      unit: rawUnit || normUnit
+    };
+  }
+
+  // 1. Explizite Ausschlüsse (Rabatte, Gutscheine, Pauschalen, Kraftstoff, lose Schüttware)
+  const combinedText = `${rawName} ${name}`.trim();
+  if (PIECE_TRACKING_RULES.discountOrFeePattern.test(combinedText)) {
+    return { track: false, manualOverride: false, reason: 'discount_or_fee', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (accountTag === 'FUEL' || PIECE_TRACKING_RULES.fuelPattern.test(combinedText)) {
+    return { track: false, manualOverride: false, reason: 'fuel_liquid', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (PIECE_TRACKING_RULES.looseBulkPattern.test(combinedText) && !_ptIsDiscreteRawUnit(rawUnit)) {
+    return { track: false, manualOverride: false, reason: 'bulk_or_loose', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (item.isPieceFood === false || (invItem && invItem.isPieceFood === false) || (material && material.isPieceFood === false)) {
+    return { track: false, manualOverride: false, reason: 'piece_disabled', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+
+  // 2. Positive Kriterien
+  if (_ptIsDiscreteRawUnit(rawUnit)) {
+    return { track: true, manualOverride: false, reason: 'discrete_unit', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (PIECE_TRACKING_RULES.positiveAccountTags.includes(accountTag) || PIECE_TRACKING_RULES.assetAccountPattern.test(accountId)) {
+    return { track: true, manualOverride: false, reason: accountTag === 'DEPOSIT' ? 'deposit' : 'account_or_asset', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (isSupplement) {
+    return { track: true, manualOverride: false, reason: 'supplement', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (derivedQuantity !== null && derivedQuantity > 1) {
+    return { track: true, manualOverride: false, reason: 'quantity_gt_1', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (parsed.hasMultipack || parsed.unitLabel) {
+    return { track: true, manualOverride: false, reason: 'container_or_multipack', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (consumptionType === 'DIRECT_FOOD') {
+    // Reine Außer-Haus-/Verbrauchspauschale (1x ohne Gebinde/Stückeinheit) -> false
+    return { track: false, manualOverride: false, reason: 'direct_consumption_flat', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (isNonFood || category === 'Haushalt & Hygiene') {
+    return { track: true, manualOverride: false, reason: 'household_or_nonfood', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (category === 'Getränke' && (normUnit === 'ml' || suggestedUnitSize > 0) && String(rawUnit).toLowerCase() !== 'l') {
+    return { track: true, manualOverride: false, reason: 'beverage_container', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (unitSize > 0 || (invItem && Number(invItem.defaultPackSize) > 0) || (item && Number(item.defaultPackSize) > 0)) {
+    return { track: true, manualOverride: false, reason: 'has_unit_or_pack_size', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  const catHit = uwFindDefault(name, normUnit);
+  if (catHit && catHit.unit_weight_g > 0) {
+    return { track: true, manualOverride: false, reason: 'piece_catalog', suggestedUnitLabel, suggestedUnitSize: catHit.unit_weight_g, derivedQuantity, unit: rawUnit || normUnit };
+  }
+  if (PIECE_TRACKING_RULES.packagedCategories.includes(category) && packSize > 0) {
+    return { track: true, manualOverride: false, reason: 'packaged_category', suggestedUnitLabel, suggestedUnitSize, derivedQuantity, unit: rawUnit || normUnit };
+  }
+
+  return {
+    track: false,
+    manualOverride: false,
+    reason: 'weight_or_bulk_default',
+    suggestedUnitLabel,
+    suggestedUnitSize,
+    derivedQuantity,
+    unit: rawUnit || normUnit
+  };
+}
+
+function shouldTrackPieceCount(itemOrContext) {
+  return resolvePieceTracking(itemOrContext).track;
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     UNIT_WEIGHT_CATALOG,
     UW_DISCRETE_UNITS,
+    PIECE_TRACKING_RULES,
     uwFindDefault,
     uwNormalizeUnit,
     uwIsDiscreteUnit,
@@ -376,6 +608,9 @@ if (typeof module !== 'undefined' && module.exports) {
     uwGramsToPieces,
     uwPiecesToGrams,
     uwFmtPieces,
-    uwFormatWithPieces
+    uwFormatWithPieces,
+    parsePieceQuantityAndSize,
+    resolvePieceTracking,
+    shouldTrackPieceCount
   };
 }

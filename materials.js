@@ -928,6 +928,10 @@ function matSyncStock() {
       const wantsDisc = !!it.trackDiscreteUnits;
       if (wantsDisc && !m.trackDiscreteUnits) { m.trackDiscreteUnits = true; m.updatedAt = nowIso; }
       else if (!wantsDisc && m.trackDiscreteUnits) { delete m.trackDiscreteUnits; m.updatedAt = nowIso; }
+      const wantsOv = it.pieceCountManualOverride === true;
+      if (wantsOv && !m.pieceCountManualOverride) { m.pieceCountManualOverride = true; m.updatedAt = nowIso; }
+      else if (!wantsOv && m.pieceCountManualOverride) { delete m.pieceCountManualOverride; m.updatedAt = nowIso; }
+      if (it.unitLabel && m.unitLabel !== it.unitLabel) { m.unitLabel = it.unitLabel; m.updatedAt = nowIso; }
     }
     const stock = it ? Math.round((Number(it.currentGrams) || 0) * 100) / 100 : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
