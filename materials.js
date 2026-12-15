@@ -923,7 +923,12 @@ function matSyncStock() {
     }
     if (m.materialType !== 'RAW') return;
     const it = matInvItem(m);
-    if (it && Number(it.unitSize) > 0 && Number(m.unitSize) !== Number(it.unitSize)) { m.unitSize = Number(it.unitSize); m.updatedAt = nowIso; }
+    if (it && Number(it.unitSize) > 0 && Number(m.unitSize) !== Number(it.unitSize)) { m.unitSize = Number(it.unitSize); m.unit_weight_g = Number(it.unitSize); m.updatedAt = nowIso; }
+    if (it) {
+      const wantsDisc = !!it.trackDiscreteUnits;
+      if (wantsDisc && !m.trackDiscreteUnits) { m.trackDiscreteUnits = true; m.updatedAt = nowIso; }
+      else if (!wantsDisc && m.trackDiscreteUnits) { delete m.trackDiscreteUnits; m.updatedAt = nowIso; }
+    }
     const stock = it ? Math.round((Number(it.currentGrams) || 0) * 100) / 100 : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
     if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }

@@ -457,40 +457,44 @@ document.addEventListener('DOMContentLoaded', () => { setTimeout(() => { try { i
 // ---------- Direktverzehr: erst Barcode, dann Bon ----------
 // Barcode-Scan loggt sofort mit exakten Nährwerten (Eintrag mit receiptPending). Der Bon verknüpft später per
 // invSaveDraft: Beleg + Direktverzehr-Materialbeleg, ohne zweiten Log-Eintrag.
-function invLogDirectFromBarcode(food, amount, unit, dateStr) {
+function invLogDirectFromBarcode(food, amount, unit, dateStr, unitSize = 0) {
   if (!invEnabled() || !food || typeof ensureDayLog !== 'function') return null;
   invEnsureState();
-  const u = unit === 'ml' ? 'ml' : 'g';
-  const g = Math.max(1, Number(amount) || 0);
-  const f = g / 100;
+  const u = invNormUnit(unit);
+  const isDisc = invIsDiscreteUnit(u);
+  const qty = Math.max(isDisc ? 0.01 : 1, Number(amount) || 0);
+  const us = Number(unitSize) || Number(food.unit_weight_g || food.unitSize) || 0;
+  const effG = isDisc ? (us > 0 ? qty * us : qty * 100) : qty;
+  const f = effG / 100;
   const kcal = Math.round((Number(food.kcal100) || 0) * f);
   const p = Math.round((Number(food.p100) || 0) * f * 10) / 10;
   const c = Math.round((Number(food.c100) || 0) * f * 10) / 10;
   const fat = Math.round((Number(food.f100) || 0) * f * 10) / 10;
-  const key = invEnsureDirectItem({ name: food.name, unit: u, grams: 100, kcal: food.kcal100, p: food.p100, c: food.c100, f: food.f100 });
+  const key = invEnsureDirectItem({ name: food.name, unit: u, grams: isDisc ? 1 : 100, ...(us > 0 ? { unitSize: us } : {}), kcal: food.kcal100, p: food.p100, c: food.c100, f: food.f100 });
   const it = state.inventory[key];
   if (typeof resolveOrCreateMaterial === 'function') {
-    try { resolveOrCreateMaterial({ name: food.name, barcode: food.ean, unit: u, invKey: key, per100: food }); } catch (e) {}
+    try { resolveOrCreateMaterial({ name: food.name, barcode: food.ean, unit: u, ...(us > 0 ? { unitSize: us } : {}), invKey: key, per100: food }); } catch (e) {}
   }
   // exakte Barcode-Werte ersetzen eine reine Schätzung, überschreiben aber keine gepflegten Werte
   if (it && (!it.nutr || it.nutr.auto)) {
     it.nutr = { kcal100: Math.round(Number(food.kcal100) || 0), p100: Number(food.p100) || 0, c100: Number(food.c100) || 0, f100: Number(food.f100) || 0, src: 'Barcode', auto: true };
   }
   const log = ensureDayLog(dateStr || getTodayStr());
+  const amtLabel = isDisc ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u}` : `${qty}${u}`;
   const entry = {
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-    name: `${food.name} (${g}${u})`,
+    name: `${food.name} (${amtLabel})`,
     kcal, p, c, f: fat,
     directKey: key,
     receiptPending: true,
-    directGrams: g,
+    directGrams: effG,
     skipHouseholdWaste: true,
     isToGo: true,
     ...(food.ean ? { ean: String(food.ean) } : {})
   };
   log.entries.push(entry);
   // Beleg sofort: unbewertet (Bon folgt) bzw. Firma zahlt (kein Bon erwartet); der Bon ersetzt ihn später durch einen bewerteten Beleg
-  entry.invItems = [{ name: food.name, grams: g }];
+  entry.invItems = [{ name: food.name, grams: qty, unit: u, ...(us > 0 ? { unitSize: us } : {}) }];
   if (invConsumptionMode() === 'COMPANY') {
     entry.payer = 'company';
     delete entry.receiptPending;
@@ -1234,7 +1238,20 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
     const itUnit = it.unit || 'g';
     const us = Number(it.unitSize) || Number(src.unitSize) || (src.materialId && typeof matById === 'function' && typeof matUnitSize === 'function' ? matUnitSize(matById(src.materialId), it) : 0);
     const convQty = typeof matConvertQty === 'function' ? matConvertQty(grams, srcUnit, itUnit, us) : grams;
-    const needQty = (convQty !== null && convQty > 0) ? convQty : grams;
+    if (convQty === null || !(convQty > 0)) {
+      rows.push({
+        foodId: it.foodId,
+        name: `${it.name} (Stückgewicht fehlt)`,
+        unit: srcUnit,
+        required: invRound(grams, invIsDiscreteUnit(srcUnit) ? 2 : 1),
+        available: 0,
+        booked: 0,
+        rest: 0,
+        status: 'missing'
+      });
+      return;
+    }
+    const needQty = convQty;
     const discrete = invIsDiscreteUnit(itUnit);
     const dec = discrete ? 2 : 1;
     if (remAvail[it.foodId] === undefined) {

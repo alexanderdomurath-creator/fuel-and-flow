@@ -98,4 +98,69 @@ const uw = require('../unit-weights.js');
   assert.strictEqual(ctx.matConvertQty(360, 'g', 'Stk', ctx.matUnitSize(matBanane)), 3);
 }
 
+// 3. Stückware-Erkennung, Einheitensperre & strikte Auflösung
+{
+  assert.strictEqual(uw.uwIsPieceGood({ unit: 'Stk' }), true);
+  assert.strictEqual(uw.uwIsPieceGood({ invItem: { unit: 'g', trackDiscreteUnits: true } }), true);
+  assert.strictEqual(uw.uwIsPieceGood({ invItem: { unit: 'g' } }), false);
+  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'g', trackDiscreteUnits: true } }), ['Stk']);
+  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'Blatt' } }), ['Blatt']);
+  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'g' } }), ['g', 'ml', 'Stk']);
+
+  const missingW = uw.uwResolvePieceWeight({ invItem: { name: 'Spezial-Riegel', unit: 'Stk' } });
+  assert.strictEqual(missingW.isPieceGood, true);
+  assert.strictEqual(missingW.unitWeightG, 0);
+  assert.strictEqual(missingW.hasValidWeight, false);
+}
+
+// 4. Integration: Bestandsabbuchung & Storno für Stückware (Stk-Bestand & g-Bestand mit Stückgewicht, inkl. 0.75 Stk)
+{
+  const ctx = createEmberContext(['unit-weights.js', 'materials.js', 'belege.js', 'inventory.js', 'lager.js'], {
+    settings: { inventoryEnabled: true },
+    inventory: {
+      riegel: {
+        foodId: 'riegel', name: 'Proteinriegel', unit: 'Stk',
+        trackDiscreteUnits: true, unitSize: 50, unit_weight_g: 50,
+        currentGrams: 5, totalValue: 10, avgPricePer100g: 200
+      },
+      apfel: {
+        foodId: 'apfel', name: 'Elstar Apfel', unit: 'g',
+        trackDiscreteUnits: true, unitSize: 150, unit_weight_g: 150,
+        currentGrams: 600, totalValue: 2.4, avgPricePer100g: 0.4
+      },
+      ohne_gew: {
+        foodId: 'ohne_gew', name: 'Unbekannt-Stück', unit: 'g',
+        trackDiscreteUnits: true,
+        currentGrams: 500, totalValue: 1, avgPricePer100g: 0.2
+      }
+    }
+  });
+  ctx.invConsumptionMode = () => 'HOME';
+  ctx.invIsActiveItem = () => true;
+
+  // 4a. Direkter Verzehr: 0.75 Stk vom Stk-Bestand + 0.5 Stk vom g-Bestand (über 0.5 * 150 = 75 g)
+  const entry = { id: 'ent_test_1', name: 'Test-Bowl', date: '2026-12-15' };
+  const res = ctx.invBookConsumption(entry, [
+    { name: 'Proteinriegel', grams: 0.75, unit: 'Stk', unitSize: 50 },
+    { name: 'Elstar Apfel', grams: 0.5, unit: 'Stk', unitSize: 150 }
+  ], true, 'HOME');
+  assert.strictEqual(res.ok, true);
+  assert.strictEqual(ctx.state.inventory.riegel.currentGrams, 4.25);
+  assert.strictEqual(ctx.state.inventory.apfel.currentGrams, 525);
+
+  // Storno stellt exakte Mengen wieder her
+  ctx.invRevertEntry(entry);
+  assert.strictEqual(ctx.state.inventory.riegel.currentGrams, 5);
+  assert.strictEqual(ctx.state.inventory.apfel.currentGrams, 600);
+
+  // 4b. Rezeptvorschau bei fehlendem Stückgewicht: nicht still 1 Stk = 1 g rechnen, sondern als missing melden
+  const preview = ctx.invPreviewRecipeDeduction({
+    id: 'rec_missing',
+    name: 'Testrezept',
+    items: [{ name: 'Unbekannt-Stück', grams: 2, unit: 'Stk' }]
+  }, 1);
+  assert.strictEqual(preview.missing.length, 1);
+  assert.ok(preview.missing[0].name.includes('Stückgewicht fehlt'));
+}
+
 console.log('unit-weights: alle Tests ok');

@@ -277,10 +277,100 @@ function uwFormatWithPieces(grams, resolvedOrWeight, opts = {}) {
   return `${gLabel} (${prefix}${uwFmtPieces(conv.pieces)} Stk)`;
 }
 
+const UW_DISCRETE_UNITS = ['Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'];
+
+function uwNormalizeUnit(u) {
+  const s = String(u || '').trim().toLowerCase();
+  if (s === 'ml' || s === 'l' || s === 'liter') return 'ml';
+  if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet') return 'Blatt';
+  if (s === 'wl') return 'WL';
+  if (s === 'tabs' || s === 'tab') return 'Tabs';
+  if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
+  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'stück' || s === 'stueck') return 'Stk';
+  return 'g';
+}
+
+function uwIsDiscreteUnit(u) {
+  return UW_DISCRETE_UNITS.includes(uwNormalizeUnit(u));
+}
+
+// Prüft, ob ein Artikel explizit als Stückware geführt wird (diskrete Einheit, trackDiscreteUnits oder isPieceFood === true)
+function uwIsPieceGood({ item = null, material = null, invItem = null, unit = '' } = {}) {
+  const candidates = [
+    unit,
+    item && item.unit,
+    invItem && invItem.unit,
+    material && (material.baseUnit || material.unit)
+  ];
+  if (candidates.some(u => u && uwIsDiscreteUnit(u))) return true;
+  if ((invItem && invItem.trackDiscreteUnits === true) ||
+      (material && material.trackDiscreteUnits === true) ||
+      (item && item.trackDiscreteUnits === true)) return true;
+  if ((item && item.isPieceFood === true) ||
+      (material && material.isPieceFood === true) ||
+      (invItem && invItem.isPieceFood === true)) return true;
+  return false;
+}
+
+// Ermittelt die maßgebliche Stück-Einheit eines Stückware-Artikels (z. B. 'Stk', 'Blatt', 'Tabs')
+function uwPieceUnit({ item = null, material = null, invItem = null, unit = '' } = {}) {
+  const candidates = [
+    invItem && invItem.unit,
+    material && (material.baseUnit || material.unit),
+    item && item.unit,
+    unit
+  ];
+  for (const c of candidates) {
+    if (c && uwIsDiscreteUnit(c)) return uwNormalizeUnit(c);
+  }
+  return 'Stk';
+}
+
+// Zulässige Eingabeeinheiten für Rezept und Verzehr (Stückware wird auf [pieceUnit] gesperrt)
+function uwAllowedUnits({ item = null, material = null, invItem = null, unit = '', baseUnits = ['g', 'ml', 'Stk'] } = {}) {
+  if (uwIsPieceGood({ item, material, invItem, unit })) {
+    return [uwPieceUnit({ item, material, invItem, unit })];
+  }
+  return Array.isArray(baseUnits) && baseUnits.length ? baseUnits.slice() : ['g', 'ml', 'Stk'];
+}
+
+// Löst Stückware-Status und Stückgewicht strikt auf (ohne stilles 0-Ergebnis zu maskieren)
+function uwResolvePieceWeight({ item = null, material = null, invItem = null, name = '', unit = '' } = {}) {
+  const pieceGood = uwIsPieceGood({ item, material, invItem, unit });
+  const pieceUnit = uwPieceUnit({ item, material, invItem, unit });
+  const explicitDisabled = (item && item.isPieceFood === false) ||
+    (material && material.isPieceFood === false) ||
+    (invItem && invItem.isPieceFood === false);
+  const direct = [
+    item && (item.unit_weight_g || item.unitSize),
+    invItem && (invItem.unit_weight_g || invItem.unitSize),
+    material && (material.unit_weight_g || material.unitSize)
+  ].map(Number).find(v => Number.isFinite(v) && v > 0) || 0;
+  let unitWeightG = direct;
+  if (!(unitWeightG > 0) && !explicitDisabled) {
+    const effName = String(name || (item && item.name) || (invItem && invItem.name) || (material && material.name) || '').trim();
+    const cat = uwFindDefault(effName, pieceGood ? 'g' : (unit || 'g'));
+    if (cat && Number(cat.unit_weight_g) > 0) unitWeightG = Number(cat.unit_weight_g);
+  }
+  return {
+    isPieceGood: pieceGood,
+    pieceUnit,
+    unitWeightG: Number.isFinite(unitWeightG) && unitWeightG > 0 ? unitWeightG : 0,
+    hasValidWeight: Number.isFinite(unitWeightG) && unitWeightG > 0
+  };
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     UNIT_WEIGHT_CATALOG,
+    UW_DISCRETE_UNITS,
     uwFindDefault,
+    uwNormalizeUnit,
+    uwIsDiscreteUnit,
+    uwIsPieceGood,
+    uwPieceUnit,
+    uwAllowedUnits,
+    uwResolvePieceWeight,
     uwResolveUnitWeight,
     uwIsPieceEligible,
     uwGramsToPieces,
