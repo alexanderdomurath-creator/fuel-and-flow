@@ -405,9 +405,12 @@ function mdOpen(msg = '') {
 
 // Zurück ins Verzeichnis oder auf die geöffnete Artikelseite
 function mdClose() {
-  if (mdHarmState && mdHarmState.aiAbortCtrl) {
-    try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
-    mdHarmState.aiAbortCtrl = null;
+  if (mdHarmState) {
+    if (mdHarmState.aiAbortCtrl) {
+      try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
+      mdHarmState.aiAbortCtrl = null;
+    }
+    mdHarmState.aiLoading = false;
   }
   closeModal();
   if (typeof invViewKey !== 'undefined' && invViewKey && state.inventory && state.inventory[invViewKey]) {
@@ -460,10 +463,15 @@ const MD_HARM_AI_SCHEMA = {
   required: ['matches']
 };
 
+const MD_HARM_AI_BATCH_SIZE = 50;
+const MD_HARM_AI_CONCURRENCY = 2;
+const MD_HARM_AI_TIMEOUT_MS = 10000;
+
 let mdHarmState = {
   mode: 'groups', sourceId: '', keepId: '', dropIds: [], groupIds: [], filter: '',
   fromItem: false, showAllKeep: false, showAllDrops: false,
-  aiLoading: false, aiError: '', aiDone: false, aiSimilar: [], aiAbortCtrl: null, userTouched: false
+  aiLoading: false, aiError: '', aiDone: false, aiCancelled: false, aiSummary: '',
+  aiProgress: null, aiSimilar: [], aiAbortCtrl: null, userTouched: false
 };
 
 function mdHarmApiKey() {
@@ -493,10 +501,106 @@ function mdHarmCombinedSimilar(sourceId) {
 
 const mdHarmAiCache = new Map();
 
+function mdHarmHash(str) {
+  let h = 2166136261;
+  for (let i = 0; i < str.length; i++) {
+    h ^= str.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(36);
+}
+
+function mdHarmChunk(list, size) {
+  const out = [];
+  for (let i = 0; i < list.length; i += size) out.push(list.slice(i, i + size));
+  return out;
+}
+
+function mdHarmIs429(err) {
+  const msg = String((err && err.message) || err || '');
+  return /\b429\b|rate.?limit|quota|resource.?exhausted|too many requests/i.test(msg);
+}
+
+function mdHarmSleep(ms, signal) {
+  return new Promise((resolve) => {
+    if (signal && signal.aborted) { resolve(); return; }
+    const t = setTimeout(() => {
+      if (signal) signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    function onAbort() {
+      clearTimeout(t);
+      resolve();
+    }
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function mdHarmAiStatusHtml() {
+  if (!mdHarmState || !mdHarmState.fromItem || !mdHarmState.sourceId) return '';
+  const srcEsc = invEsc(mdHarmState.sourceId);
+  if (mdHarmState.aiLoading) {
+    const p = mdHarmState.aiProgress || { doneItems: 0, totalItems: 0, doneBatches: 0, totalBatches: 0, currentLabel: '' };
+    const total = Math.max(0, Number(p.totalItems) || 0);
+    const done = Math.min(total, Math.max(0, Number(p.doneItems) || 0));
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    const batchInfo = p.totalBatches > 1 ? ` · Batch ${Math.min(p.doneBatches + 1, p.totalBatches)}/${p.totalBatches}` : '';
+    return `
+      <div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2.5 text-xs text-amber-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+            <span class="truncate">KI prüft Artikel: <b>${done} / ${total}</b> (${pct}%)${batchInfo}</span>
+          </div>
+          <button type="button" onclick="mdHarmAiCancel()" class="shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-amber-500/35 text-amber-300 font-semibold">Abbrechen</button>
+        </div>
+        <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
+          <div class="h-full bg-amber-400 transition-all duration-200" style="width: ${pct}%"></div>
+        </div>
+      </div>`;
+  }
+  if (mdHarmState.aiError) {
+    return `
+      <div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
+        <span class="min-w-0 break-words">${invEsc(mdHarmState.aiError)}</span>
+        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 underline font-semibold">Erneut</button>
+      </div>`;
+  }
+  if (mdHarmState.aiCancelled) {
+    const p = mdHarmState.aiProgress || {};
+    const partial = Array.isArray(mdHarmState.aiSimilar) ? mdHarmState.aiSimilar.length : 0;
+    const progressTxt = p.totalItems ? ` (${p.doneItems || 0} / ${p.totalItems} geprüft)` : '';
+    const matchTxt = partial ? ` · ${partial} Treffer behalten` : '';
+    return `
+      <div class="flex items-center justify-between gap-2 text-[11px] rounded-xl bg-zinc-900/80 border border-border px-3 py-2">
+        <span class="text-zinc-300">KI-Suche abgebrochen${progressTxt}${matchTxt}.</span>
+        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ Erneut</button>
+      </div>`;
+  }
+  const summaryText = mdHarmState.aiDone
+    ? (mdHarmState.aiSummary || (mdHarmState.aiSimilar.length ? `✨ KI hat ${mdHarmState.aiSimilar.length} passenden Artikel gefunden` : 'KI hat keine weiteren passenden Artikel gefunden.'))
+    : 'Sprach- oder Synonym-Treffer nicht dabei?';
+  return `
+    <div class="flex items-center justify-between gap-2 text-[11px]">
+      <span class="text-zinc-400 min-w-0">${invEsc(summaryText)}</span>
+      <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
+    </div>`;
+}
+
+function mdHarmUpdateAiStatusUi() {
+  const el = typeof document !== 'undefined' ? document.getElementById('mdHarmAiStatus') : null;
+  if (el) {
+    el.innerHTML = mdHarmAiStatusHtml();
+    return true;
+  }
+  return false;
+}
+
 function mdHarmApplyAiMatches(src, aiMatches) {
   mdHarmState.aiSimilar = aiMatches;
   mdHarmState.aiLoading = false;
   mdHarmState.aiDone = true;
+  mdHarmState.aiCancelled = false;
   mdHarmState.aiAbortCtrl = null;
   if (aiMatches.length && !mdHarmState.userTouched) {
     if (mdHarmState.sourceAsKeep) {
@@ -516,37 +620,60 @@ function mdHarmApplyAiMatches(src, aiMatches) {
 async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
   const src = matById(sourceId);
   if (!src || src.materialType !== 'RAW' || !mdHarmState || mdHarmState.sourceId !== sourceId) return;
+  if (mdHarmState.aiLoading && !forceRefresh) return;
+
   const apiKey = mdHarmApiKey();
   if (!apiKey) {
     mdHarmState.aiLoading = false;
     mdHarmState.aiError = 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
-    mdHarmRender();
+    if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
     return;
   }
   if (typeof invCallGemini !== 'function') {
     mdHarmState.aiLoading = false;
     mdHarmState.aiError = 'KI-Modul nicht verfügbar.';
-    mdHarmRender();
+    if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
+    return;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    mdHarmState.aiLoading = false;
+    mdHarmState.aiError = 'Keine Internetverbindung – KI-Suche nicht möglich.';
+    if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
     return;
   }
 
   const ignored = mdIgnored();
   const srcNonFood = Boolean(src.nonFood);
+  const seenCandIds = new Set();
   const candidates = (state.materials || [])
     .filter(m => m && m.materialType === 'RAW' && m.name && m.id !== sourceId)
-    .filter(m => Boolean(m.nonFood) === srcNonFood && !ignored.has(mdPairKey(sourceId, m.id)) && !mdHarmUnitConflict(src, m) && !mdHarmMacroConflict(src, m));
+    .filter(m => {
+      if (seenCandIds.has(m.id)) return false;
+      if (Boolean(m.nonFood) !== srcNonFood || ignored.has(mdPairKey(sourceId, m.id)) || mdHarmUnitConflict(src, m) || mdHarmMacroConflict(src, m)) return false;
+      seenCandIds.add(m.id);
+      return true;
+    });
 
   if (!candidates.length) {
     mdHarmState.aiLoading = false;
     mdHarmState.aiDone = true;
+    mdHarmState.aiCancelled = false;
+    mdHarmState.aiError = '';
     mdHarmState.aiSimilar = [];
+    mdHarmState.aiProgress = null;
+    mdHarmState.aiSummary = 'Keine weiteren prüfbaren Rohwaren im Stamm vorhanden.';
     mdHarmRender();
     return;
   }
 
-  const cacheKey = `${sourceId}|${src.name}|${candidates.length}`;
+  const candSig = mdHarmHash(candidates.map(m => `${m.id}:${m.name}`).join('|'));
+  const cacheKey = `${sourceId}|${src.name}|${candSig}`;
   if (!forceRefresh && mdHarmAiCache.has(cacheKey)) {
     const cached = mdHarmAiCache.get(cacheKey).filter(x => matById(x.m.id));
+    mdHarmState.aiError = '';
+    mdHarmState.aiSummary = cached.length
+      ? `✨ ${cached.length} passende${cached.length === 1 ? 'n' : ''} Artikel aus Cache geladen`
+      : 'Keine passenden Artikel gefunden (Cache).';
     mdHarmApplyAiMatches(src, cached);
     return;
   }
@@ -558,47 +685,147 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
   mdHarmState.aiAbortCtrl = ctrl;
   mdHarmState.aiLoading = true;
   mdHarmState.aiError = '';
+  mdHarmState.aiCancelled = false;
   mdHarmState.aiDone = false;
-  mdHarmRender();
+  mdHarmState.aiSummary = '';
 
-  const candLines = candidates.map((m, i) => `${i}:${m.name}`).join('\n');
-  const prompt = [
-    `Finde bis zu 5 Kandidaten, die dasselbe Produkt wie "${src.name}" sind (inkl. EN↔DE, Synonyme, Singular/Plural, Marke vs. Basisartikel; keine verschiedenen Produkte wie Apfel vs. Apfelsaft).`,
-    'Kandidaten:',
-    candLines,
-    'JSON: matches=[{index: Zahl, reason: "max 4 Wörter DE", keepCandidate: true wenn Kandidat besserer Mastername sonst false}].'
-  ].join('\n');
+  const batches = mdHarmChunk(candidates, MD_HARM_AI_BATCH_SIZE);
+  const progress = {
+    doneItems: 0,
+    totalItems: candidates.length,
+    doneBatches: 0,
+    totalBatches: batches.length,
+    failedBatches: 0,
+    currentLabel: ''
+  };
+  mdHarmState.aiProgress = progress;
+  if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
+
+  const seenMatchIds = new Set();
+  const collectedMatches = [];
+  let firstError = '';
+  let nextBatchIdx = 0;
+
+  const callBatch = async (batch) => {
+    const candLines = batch.map((m, i) => `${i}:${m.name}`).join('\n');
+    const prompt = [
+      `Finde bis zu 5 Kandidaten, die dasselbe Produkt wie "${src.name}" sind (inkl. EN↔DE, Synonyme, Singular/Plural, Marke vs. Basisartikel; keine verschiedenen Produkte wie Apfel vs. Apfelsaft).`,
+      'Kandidaten:',
+      candLines,
+      'JSON: matches=[{index: Zahl, reason: "max 4 Wörter DE", keepCandidate: true wenn Kandidat besserer Mastername sonst false}].'
+    ].join('\n');
+
+    const runOnce = () => {
+      let guardTimer;
+      const timeoutGuard = new Promise((_, reject) => {
+        guardTimer = setTimeout(() => reject(new Error('Zeitüberschreitung bei KI-Antwort.')), MD_HARM_AI_TIMEOUT_MS + 2500);
+      });
+      return Promise.race([
+        invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, {
+          temperature: 0,
+          maxOutputTokens: 768,
+          timeoutMs: MD_HARM_AI_TIMEOUT_MS
+        }),
+        timeoutGuard
+      ]).finally(() => clearTimeout(guardTimer));
+    };
+
+    try {
+      return await runOnce();
+    } catch (err) {
+      if (ctrl.signal.aborted || (err && err.message === '__cancelled__')) throw err;
+      if (mdHarmIs429(err)) {
+        await mdHarmSleep(1200, ctrl.signal);
+        if (ctrl.signal.aborted) throw new Error('__cancelled__');
+        return await runOnce();
+      }
+      throw err;
+    }
+  };
+
+  const worker = async () => {
+    while (nextBatchIdx < batches.length) {
+      if (ctrl.signal.aborted || !mdHarmState || mdHarmState.aiAbortCtrl !== ctrl) return;
+      const idx = nextBatchIdx++;
+      const batch = batches[idx];
+      try {
+        const res = await callBatch(batch);
+        if (ctrl.signal.aborted || !mdHarmState || mdHarmState.aiAbortCtrl !== ctrl) return;
+        const rows = Array.isArray(res && res.matches) ? res.matches : [];
+        rows.forEach(x => {
+          if (!x || typeof x !== 'object') return;
+          const mIdx = Number(x.index);
+          if (!Number.isInteger(mIdx) || mIdx < 0 || mIdx >= batch.length) return;
+          const cand = batch[mIdx];
+          if (!cand || seenMatchIds.has(cand.id)) return;
+          seenMatchIds.add(cand.id);
+          collectedMatches.push({
+            m: cand,
+            reason: String(x.reason || 'KI-Treffer').trim(),
+            keepCandidate: Boolean(x.keepCandidate)
+          });
+        });
+      } catch (err) {
+        if (ctrl.signal.aborted || (err && err.message === '__cancelled__')) return;
+        progress.failedBatches++;
+        if (!firstError) firstError = (err && err.message) ? err.message : 'KI-Anfrage fehlgeschlagen.';
+      } finally {
+        if (!ctrl.signal.aborted && mdHarmState && mdHarmState.aiAbortCtrl === ctrl) {
+          progress.doneItems = Math.min(progress.totalItems, progress.doneItems + batch.length);
+          progress.doneBatches++;
+          mdHarmUpdateAiStatusUi();
+        }
+      }
+    }
+  };
 
   try {
-    const res = await invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, {
-      temperature: 0,
-      maxOutputTokens: 1024,
-      timeoutMs: 6000
-    });
-    if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
-    const seen = new Set();
-    const aiMatches = [];
-    (Array.isArray(res && res.matches) ? res.matches : []).forEach(x => {
-      const idx = Number(x && x.index);
-      if (!Number.isInteger(idx) || idx < 0 || idx >= candidates.length || seen.has(idx)) return;
-      seen.add(idx);
-      aiMatches.push({
-        m: candidates[idx],
-        reason: String(x.reason || 'KI-Treffer').trim(),
-        keepCandidate: Boolean(x.keepCandidate)
-      });
-    });
-    mdHarmAiCache.set(cacheKey, aiMatches);
-    mdHarmApplyAiMatches(src, aiMatches);
+    const workerCount = Math.min(MD_HARM_AI_CONCURRENCY, batches.length);
+    await Promise.all(Array.from({ length: workerCount }, () => worker()));
+    if (!mdHarmState || mdHarmState.aiAbortCtrl !== ctrl) return;
+
+    if (ctrl.signal.aborted) {
+      if (collectedMatches.length) mdHarmState.aiSimilar = collectedMatches;
+      mdHarmState.aiCancelled = true;
+      mdHarmState.aiLoading = false;
+      mdHarmState.aiAbortCtrl = null;
+      mdHarmRender();
+      return;
+    }
+
+    if (progress.failedBatches >= batches.length) {
+      mdHarmState.aiLoading = false;
+      mdHarmState.aiAbortCtrl = null;
+      mdHarmState.aiError = firstError || 'KI-Suche fehlgeschlagen.';
+      mdHarmRender();
+      return;
+    }
+
+    if (progress.failedBatches === 0) {
+      mdHarmAiCache.set(cacheKey, collectedMatches);
+      mdHarmState.aiSummary = collectedMatches.length
+        ? `✨ KI hat ${collectedMatches.length} passende${collectedMatches.length === 1 ? 'n' : ''} Artikel gefunden (${candidates.length} / ${candidates.length} geprüft)`
+        : `KI hat keine weiteren passenden Artikel gefunden (${candidates.length} / ${candidates.length} geprüft).`;
+    } else {
+      mdHarmState.aiSummary = `⚠️ ${collectedMatches.length} Treffer · ${progress.failedBatches} von ${batches.length} Batches fehlgeschlagen (${firstError || 'Fehler'})`;
+    }
+    mdHarmApplyAiMatches(src, collectedMatches);
   } catch (err) {
-    if (!mdHarmState || mdHarmState.abortCtrl !== ctrl) return;
-    if (err && err.message === '__cancelled__') return;
+    if (!mdHarmState || mdHarmState.aiAbortCtrl !== ctrl) return;
+    if (ctrl.signal.aborted || (err && err.message === '__cancelled__')) {
+      if (collectedMatches.length) mdHarmState.aiSimilar = collectedMatches;
+      mdHarmState.aiCancelled = true;
+      mdHarmState.aiLoading = false;
+      mdHarmState.aiAbortCtrl = null;
+      mdHarmRender();
+      return;
+    }
     mdHarmState.aiLoading = false;
     mdHarmState.aiAbortCtrl = null;
     mdHarmState.aiError = (err && err.message) ? err.message : 'KI-Suche fehlgeschlagen.';
     mdHarmRender();
   } finally {
-    if (mdHarmState && mdHarmState.abortCtrl === ctrl) {
+    if (mdHarmState && mdHarmState.aiAbortCtrl === ctrl) {
       mdHarmState.aiLoading = false;
       mdHarmState.aiAbortCtrl = null;
     }
@@ -607,12 +834,13 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
 
 function mdHarmAiCancel() {
   if (!mdHarmState) return;
+  mdHarmState.aiCancelled = true;
+  mdHarmState.aiLoading = false;
   if (mdHarmState.aiAbortCtrl) {
     try { mdHarmState.aiAbortCtrl.abort(); } catch (e) {}
     mdHarmState.aiAbortCtrl = null;
   }
-  mdHarmState.aiLoading = false;
-  mdHarmRender();
+  if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
 }
 
 function mdHarmTokens(m, brands) {
@@ -835,6 +1063,9 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       aiLoading: false,
       aiError: '',
       aiDone: false,
+      aiCancelled: false,
+      aiSummary: '',
+      aiProgress: null,
       aiSimilar: [],
       aiAbortCtrl: null,
       userTouched: false
@@ -861,6 +1092,9 @@ function mdOpenHarmonize(preselectedDropId = '', preselectedKeepId = '') {
       aiLoading: false,
       aiError: '',
       aiDone: false,
+      aiCancelled: false,
+      aiSummary: '',
+      aiProgress: null,
       aiSimilar: [],
       aiAbortCtrl: null,
       userTouched: false
@@ -1093,16 +1327,9 @@ function mdHarmRender(msg = '') {
     : [];
   const keepList = groupKeepList.length ? groupKeepList : similar.slice(0, 8).map(x => x.m);
   const hasScopedDrops = Boolean((mdHarmState.fromItem && mdHarmState.sourceId) || mdHarmState.groupIds.length);
-  const aiStatusHtml = mdHarmState.fromItem && mdHarmState.sourceId ? (
-    mdHarmState.aiLoading
-      ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-xs text-amber-200 flex items-center justify-between gap-2"><div class="flex items-center gap-2"><span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping"></span><span>KI sucht passende Ziel- oder Quell-Artikel …</span></div><button type="button" onclick="mdHarmAiCancel()" class="shrink-0 underline text-amber-300 font-semibold">Abbrechen</button></div>`
-      : mdHarmState.aiError
-        ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2"><span>${invEsc(mdHarmState.aiError)}</span><button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}')" class="shrink-0 underline font-semibold">Erneut</button></div>`
-        : `<div class="flex items-center justify-between gap-2 text-[11px]">
-            <span class="text-zinc-400">${mdHarmState.aiDone ? (mdHarmState.aiSimilar.length ? `✨ KI hat ${mdHarmState.aiSimilar.length} passenden Artikel gefunden` : 'KI hat keine weiteren passenden Artikel gefunden.') : 'Sprach- oder Synonym-Treffer nicht dabei?'}</span>
-            <button type="button" onclick="mdHarmAiSuggest('${invEsc(mdHarmState.sourceId)}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
-          </div>`
-  ) : '';
+  const aiStatusHtml = mdHarmState.fromItem && mdHarmState.sourceId
+    ? `<div id="mdHarmAiStatus">${mdHarmAiStatusHtml()}</div>`
+    : '';
 
   // Live-Vorschau für konsolidierten Bestand & neuen Ø-Preis
   let sumG = ki ? Math.max(0, Number(ki.currentGrams) || 0) : 0;
