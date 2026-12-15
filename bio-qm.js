@@ -151,7 +151,7 @@ function bioQmBuildDataset(days) {
     let kcalBalance = null;
     if (dayKcal > 200 && typeof getDynamicCalorieTarget === 'function') {
       const target = getDynamicCalorieTarget(date);
-      const tdee = (Number(target?.baseTdee) || 0) + (Number(target?.sportBonus) || 0);
+      const tdee = target && target.hasHealthCalories ? (Number(target.totalBurned) || 0) : 0;
       if (tdee > 0) kcalBalance = dayKcal - tdee;
     }
 

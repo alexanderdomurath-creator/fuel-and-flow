@@ -478,14 +478,15 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     const p = Math.round(entries.reduce((s, e) => s + (Number(e.p) || 0), 0));
     const c = Math.round(entries.reduce((s, e) => s + (Number(e.c) || 0), 0));
     const f = Math.round(entries.reduce((s, e) => s + (Number(e.f) || 0), 0));
-    const dyn = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(d) : { total: 2200, sportBonus: 0 };
+    const dyn = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(d) : { hasHealthCalories: false, total: 0, sportBonus: 0 };
     const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(d) : null;
     const wEntry = Array.isArray(state.weightHistory) ? state.weightHistory.find(w => w && w.date === d) : null;
     const weight = wEntry && wEntry.weight != null ? Number(wEntry.weight) : (hm && hm.weight_kg != null ? Number(hm.weight_kg) : null);
     const workoutsDay = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).filter(w => w && w.date === d);
-    const activityKcal = Math.round(dyn.sportBonus || 0);
+    const hasHealth = !!(dyn && dyn.hasHealthCalories);
+    const activityKcal = hasHealth ? Math.round(dyn.sportBonus || 0) : 0;
     const co2Kg = co2Map ? Math.round((co2Map[d] || 0) * 100) / 100 : 0;
-    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, p, c, f, goal: dyn.total, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
+    return { dateStr: d, idx, wd: info.wd, dm: info.dm, kcal, p, c, f, hasHealth, goal: hasHealth ? dyn.total : 0, weight, activityKcal, workoutCount: workoutsDay.length, co2Kg };
   });
 
   if (dashTrendMetric === 'calories') {
@@ -497,7 +498,8 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     if (hasData) {
       const maxY = Math.ceil(Math.max(2400, ...series.map(s => Math.max(s.kcal, s.goal))) / 400) * 400;
       const yOf = v => padT + plotH - (Math.max(0, v) / maxY) * plotH;
-      const avgGoal = Math.round(series.reduce((s, x) => s + x.goal, 0) / 7);
+      const healthGoals = series.filter(x => x.hasHealth && x.goal > 0);
+      const avgGoal = healthGoals.length ? Math.round(healthGoals.reduce((s, x) => s + x.goal, 0) / healthGoals.length) : 0;
       const goalY = yOf(avgGoal);
       const barW = Math.min(24, slotW * 0.54);
 
@@ -544,7 +546,8 @@ function dashRenderSevenDayTrendCard(endDateStr) {
           }
         }
 
-        const tip = `${s.kcal.toLocaleString('de-DE')} / ${s.goal.toLocaleString('de-DE')} kcal · P ${s.p}g · C ${s.c}g · F ${s.f}g`;
+        const goalTxt = s.hasHealth && s.goal > 0 ? `${s.goal.toLocaleString('de-DE')} kcal` : 'Health ausstehend';
+        const tip = `${s.kcal.toLocaleString('de-DE')} / ${goalTxt} · P ${s.p}g · C ${s.c}g · F ${s.f}g`;
         return `
           <g class="cursor-pointer"
             onmouseenter="dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)"
@@ -558,15 +561,17 @@ function dashRenderSevenDayTrendCard(endDateStr) {
           </g>`;
       }).join('');
 
-      svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />${barsSvg}`;
+      svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}${avgGoal > 0 ? `<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />` : ''}${barsSvg}`;
       const sel = series[activeIdx];
-      const diff = sel.kcal - sel.goal;
+      const diff = sel.hasHealth && sel.goal > 0 ? (sel.kcal - sel.goal) : null;
       const macroReadout = sel.kcal > 0
         ? `<span class="inline-flex items-center gap-1.5 font-medium"><span class="text-sky-400">P ${sel.p}g</span><span class="text-zinc-600">·</span><span class="text-amber-400">C ${sel.c}g</span><span class="text-zinc-600">·</span><span class="text-violet-300">F ${sel.f}g</span></span>`
         : '';
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.kcal > 0 ? `${sel.kcal.toLocaleString('de-DE')} kcal` : '—'}</span>
         ${macroReadout}
-        <span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'} font-semibold">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>`;
+        ${sel.hasHealth && sel.goal > 0
+          ? `<span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'} font-semibold">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>`
+          : `<span class="text-zinc-500">Health ausstehend</span>`}`;
     }
   } else if (dashTrendMetric === 'weight') {
     const valid = series.filter(s => s.weight !== null);

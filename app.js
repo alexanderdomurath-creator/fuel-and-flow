@@ -255,9 +255,10 @@ function getActiveSmartReminders(nowDate = new Date()) {
   // 3. Tagesbilanz / Mahlzeiten-Check
   if (cfg.eveningEnabled && !dismissed.includes('evening')) {
     const kcalToday = Math.round((log?.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-    const target = getDynamicCalorieTarget(today).total;
+    const dynTarget = getDynamicCalorieTarget(today);
+    const target = dynTarget.hasHealthCalories ? dynTarget.total : 0;
     const remKcal = target - kcalToday;
-    if (kcalToday < target * 0.75) {
+    if (dynTarget.hasHealthCalories && target > 0 && kcalToday < target * 0.75) {
       items.push({
         id: 'evening',
         tone: 'amber',
@@ -785,8 +786,9 @@ function evaluateSmartReminders(nowDate = new Date()) {
     const eMin = parseHhMmToMinutes(cfg.eveningCheckTime);
     if (eMin !== null && nowMin >= eMin && fired.eveningDate !== today) {
       const kcalToday = (log?.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0);
-      const target = getDynamicCalorieTarget(today).total;
-      const missingMeals = kcalToday < target * 0.5;
+      const dynTarget = getDynamicCalorieTarget(today);
+      const target = dynTarget.hasHealthCalories ? dynTarget.total : 0;
+      const missingMeals = dynTarget.hasHealthCalories && target > 0 && kcalToday < target * 0.5;
       const openRoutines = getEnabledBuiltinRoutines().filter(r => normalizeRoutineStatus(log?.routines?.[r.id]) === null).length;
       if (missingMeals || openRoutines > 0) {
         const parts = [];
@@ -1062,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-439';
+const APP_VERSION = 'v20261215-441';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2233,7 +2235,7 @@ function mergeCloudStates(localSt, remoteSt) {
     if (!r || typeof r !== 'object' || !r.date) return null;
     const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
     const totalCal = r.total_calories ?? r.totalCalories ?? null;
-    return {
+    const out = {
       date: r.date,
       weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
       body_fat_pct: r.body_fat_pct != null ? Number(r.body_fat_pct) : null,
@@ -2241,6 +2243,23 @@ function mergeCloudStates(localSt, remoteSt) {
       active_calories: activeCal != null && Number.isFinite(Number(activeCal)) ? Math.max(0, Math.round(Number(activeCal))) : null,
       total_calories: totalCal != null && Number.isFinite(Number(totalCal)) ? Math.max(0, Math.round(Number(totalCal))) : null,
       updated_at: r.updated_at || null
+    };
+    if (r.walking_km != null && Number.isFinite(Number(r.walking_km))) out.walking_km = Number(r.walking_km);
+    if (r.cycling_km != null && Number.isFinite(Number(r.cycling_km))) out.cycling_km = Number(r.cycling_km);
+    if (r.running_km != null && Number.isFinite(Number(r.running_km))) out.running_km = Number(r.running_km);
+    return out;
+  };
+  const mergeHmPair = (older, newer) => {
+    if (!older) return newer;
+    if (!newer) return older;
+    return {
+      ...older,
+      ...newer,
+      weight_kg: newer.weight_kg != null ? newer.weight_kg : older.weight_kg,
+      body_fat_pct: newer.body_fat_pct != null ? newer.body_fat_pct : older.body_fat_pct,
+      muscle_mass_kg: newer.muscle_mass_kg != null ? newer.muscle_mass_kg : older.muscle_mass_kg,
+      active_calories: newer.active_calories != null ? newer.active_calories : older.active_calories,
+      total_calories: newer.total_calories != null ? newer.total_calories : older.total_calories
     };
   };
   Object.keys(secondary.healthMetrics || {}).forEach(d => {
@@ -2252,7 +2271,9 @@ function mergeCloudStates(localSt, remoteSt) {
     if (!p) return;
     const s = hmMerged[d];
     if (!s || parseSyncTs(p.updated_at) >= parseSyncTs(s.updated_at)) {
-      hmMerged[d] = p;
+      hmMerged[d] = mergeHmPair(s, p);
+    } else {
+      hmMerged[d] = mergeHmPair(p, s);
     }
   });
   merged.healthMetrics = hmMerged;
@@ -5544,9 +5565,10 @@ function computeHabitInsights() {
 
     if (dayKcal > 200) {
       const target = getDynamicCalorieTarget(d.dateStr);
-      const tdee = target.baseTdee + target.sportBonus;
-      kcalDiffSum += (dayKcal - tdee);
-      kcalLoggedDays++;
+      if (target.hasHealthCalories && target.totalBurned > 0) {
+        kcalDiffSum += (dayKcal - target.totalBurned);
+        kcalLoggedDays++;
+      }
 
       if (hasSport) {
         sportProteinSum += dayProtein;
@@ -6226,17 +6248,21 @@ function renderFoodTodaySummaryCard() {
   const dateStr = state.selectedDate || getTodayStr();
   const log = ensureDayLog(dateStr);
   const eaten = Math.round((log.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-  const goal = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr).total : (state.calorieGoal || 2200);
+  const dynGoal = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr) : null;
+  const hasHealthGoal = !!(dynGoal && dynGoal.hasHealthCalories && dynGoal.total > 0);
+  const goal = hasHealthGoal ? dynGoal.total : 0;
   const diff = goal - eaten;
-  const badge = diff >= 0
-    ? `<span class="text-xs font-semibold text-amber-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
-    : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString('de-DE')} kcal drüber</span>`;
+  const badge = !hasHealthGoal
+    ? `<span class="text-xs font-medium text-zinc-400">Health ausstehend</span>`
+    : (diff >= 0
+      ? `<span class="text-xs font-semibold text-amber-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
+      : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString('de-DE')} kcal drüber</span>`);
   return `
     <section id="sec-food-today" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
       <div class="flex items-baseline justify-between gap-2">
         <div class="flex items-baseline gap-2 min-w-0">
           <h2 class="text-sm font-semibold text-white">${formatDisplayDate(dateStr)}</h2>
-          <span class="text-xs text-zinc-400">${eaten.toLocaleString('de-DE')} / ${goal.toLocaleString('de-DE')} kcal</span>
+          <span class="text-xs text-zinc-400">${eaten.toLocaleString('de-DE')}${hasHealthGoal ? ` / ${goal.toLocaleString('de-DE')}` : ''} kcal</span>
         </div>
         ${badge}
       </div>
@@ -6600,8 +6626,9 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           ? 'Schneller Snack'
           : 'Mahlzeit-Eintrag';
 
-  const dynTarget = getDynamicCalorieTarget(state.selectedDate).total || 2200;
-  const kcalShare = Math.round(((Number(entry.kcal) || 0) / Math.max(1, dynTarget)) * 100);
+  const dynMealTarget = getDynamicCalorieTarget(state.selectedDate);
+  const dynTarget = dynMealTarget.hasHealthCalories ? dynMealTarget.total : 0;
+  const kcalShare = dynTarget > 0 ? Math.round(((Number(entry.kcal) || 0) / dynTarget) * 100) : 0;
   const pShare = Math.round(((Number(entry.p) || 0) / Math.max(1, state.proteinGoal || 150)) * 100);
   const safeId = escapeHtmlAttr(entry.id);
   const amtMeta = getDayEntryAmountMeta(entry, matchedRecipe);
@@ -6838,7 +6865,8 @@ function computeRestbudgetMatches(dateStr = state.selectedDate) {
   }, { kcal: 0, p: 0, c: 0, f: 0 });
 
   const dynTarget = getDynamicCalorieTarget(targetDate);
-  const targetKcal = Math.max(1, Math.round(dynTarget.total));
+  const hasHealthCalories = !!dynTarget.hasHealthCalories;
+  const targetKcal = hasHealthCalories ? Math.max(0, Math.round(dynTarget.total)) : 0;
   const targetP = Math.max(1, Number(state.proteinGoal) || 150);
   const targetC = Math.max(1, Number(state.carbsGoal) || 250);
   const targetF = Math.max(1, Number(state.fatGoal) || 70);
@@ -6847,6 +6875,25 @@ function computeRestbudgetMatches(dateStr = state.selectedDate) {
   const eatenP = Math.round(totals.p * 10) / 10;
   const eatenC = Math.round(totals.c * 10) / 10;
   const eatenF = Math.round(totals.f * 10) / 10;
+
+  if (!hasHealthCalories) {
+    return {
+      dateStr: targetDate,
+      hasHealthCalories: false,
+      targetKcal: 0,
+      targetP,
+      eatenKcal,
+      eatenP,
+      remKcal: 0,
+      overKcal: 0,
+      remP: Math.max(0, Math.round((targetP - eatenP) * 10) / 10),
+      remC: Math.max(0, Math.round((targetC - eatenC) * 10) / 10),
+      remF: Math.max(0, Math.round((targetF - eatenF) * 10) / 10),
+      isProteinRescueMode: false,
+      matches: [],
+      combo: null
+    };
+  }
 
   const remKcal = Math.max(0, targetKcal - eatenKcal);
   const overKcal = Math.max(0, eatenKcal - targetKcal);
@@ -7023,6 +7070,7 @@ function computeRestbudgetMatches(dateStr = state.selectedDate) {
 
   return {
     dateStr: targetDate,
+    hasHealthCalories: true,
     targetKcal,
     targetP,
     eatenKcal,
@@ -7196,7 +7244,20 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
   ` : '';
 
   let bodyHtml = '';
-  if (res.remKcal <= 35 && !res.isProteinRescueMode) {
+  if (!res.hasHealthCalories) {
+    bodyHtml = `
+      <div class="rounded-2xl border border-border bg-zinc-900/75 p-4 text-center space-y-2.5">
+        <div class="text-sm font-semibold text-zinc-200">Health-Kalorien ausstehend</div>
+        <p class="text-[11px] text-zinc-400">
+          Für ${formatDisplayDate(res.dateStr)} liegen noch keine Health-Kaloriendaten vor. Ohne Health-Verbrauch wird kein Restbudget geschätzt.
+        </p>
+        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${res.dateStr}', force: true }); closeModal();"
+          class="px-3.5 py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold transition">
+          ↻ Google Health synchronisieren
+        </button>
+      </div>
+    `;
+  } else if (res.remKcal <= 35 && !res.isProteinRescueMode) {
     bodyHtml = `
       <div class="rounded-2xl border border-amber-500/30 bg-amber-500/10 p-4 text-center space-y-1.5">
         <div class="text-sm font-semibold text-amber-300">
@@ -7349,12 +7410,13 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
     }, { kcal: 0, p: 0, c: 0, f: 0 });
 
     const hasFood = entries.length > 0;
-    const targetKcal = Math.max(1, Math.round(getDynamicCalorieTarget(dateStr).total));
+    const dynRecap = getDynamicCalorieTarget(dateStr);
+    const targetKcal = dynRecap.hasHealthCalories ? Math.max(0, Math.round(dynRecap.total)) : 0;
     const kcal = Math.round(totals.kcal);
     const p = Math.round(totals.p * 10) / 10;
     const c = Math.round(totals.c * 10) / 10;
     const f = Math.round(totals.f * 10) / 10;
-    const kcalInRange = hasFood && kcal <= targetKcal * 1.05;
+    const kcalInRange = hasFood && dynRecap.hasHealthCalories && targetKcal > 0 && kcal <= targetKcal * 1.05;
     const proteinHit = hasFood && p >= proteinGoal * 0.9;
 
     const waterMl = Math.max(0, Math.round(Number(log?.waterMl) || 0));
@@ -8044,7 +8106,8 @@ function renderWeightCalorieChart() {
   const primaryMetric = activeMetrics[0] || FITDAYS_METRICS[0];
   const primaryScale = metricScales[primaryMetric.key];
 
-  const chartBaseGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  const dynChartGoal = getDynamicCalorieTarget(state.selectedDate);
+  const chartBaseGoal = dynChartGoal.hasHealthCalories ? dynChartGoal.total : 0;
   const maxKcal = Math.max(chartBaseGoal * 1.15, ...series.map(s => s.kcal), 2500);
   const showKcalBars = chartRangeDays <= 30;
 
@@ -8202,7 +8265,7 @@ function renderWeightCalorieChart() {
           <text x="${padL - 5}" y="${padT + 4}" text-anchor="end" fill="${primaryMetric.color}" font-size="9">${primaryScale.max.toFixed(primaryMetric.decimals)}</text>
           <text x="${padL - 5}" y="${padT + plotH}" text-anchor="end" fill="${primaryMetric.color}" font-size="9">${primaryScale.min.toFixed(primaryMetric.decimals)}</text>
         ` : ''}
-        ${showKcalBars ? `<line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" stroke="#0ea5e9" stroke-opacity="0.35" stroke-dasharray="4 4" />` : ''}
+        ${showKcalBars && chartBaseGoal > 0 ? `<line x1="${padL}" y1="${goalY.toFixed(1)}" x2="${W - padR}" y2="${goalY.toFixed(1)}" stroke="#0ea5e9" stroke-opacity="0.35" stroke-dasharray="4 4" />` : ''}
 
         ${Object.keys(recMarks).map(k => {
           const x = getX(Number(k));
@@ -8335,8 +8398,23 @@ function showCalorieChartPoint(idx) {
   }
   const dot = document.getElementById('cal-chart-tdee-dot');
   if (dot) {
-    dot.setAttribute('cx', pt.cx.toFixed(1));
-    dot.setAttribute('cy', pt.tdeeY.toFixed(1));
+    if (pt.hasHealth && pt.tdeeY != null) {
+      dot.style.display = '';
+      dot.setAttribute('cx', pt.cx.toFixed(1));
+      dot.setAttribute('cy', pt.tdeeY.toFixed(1));
+    } else {
+      dot.style.display = 'none';
+    }
+  }
+  const expDot = document.getElementById('cal-chart-expected-dot');
+  if (expDot) {
+    if (pt.hasHealth && pt.expectedY != null) {
+      expDot.style.display = '';
+      expDot.setAttribute('cx', pt.cx.toFixed(1));
+      expDot.setAttribute('cy', pt.expectedY.toFixed(1));
+    } else {
+      expDot.style.display = 'none';
+    }
   }
 }
 
@@ -8367,7 +8445,10 @@ function renderCalorieMacroHistoryCard() {
     const c = Math.round(entries.reduce((s, e) => s + (Number(e.c) || 0), 0));
     const f = Math.round(entries.reduce((s, e) => s + (Number(e.f) || 0), 0));
     const t = getDynamicCalorieTarget(dateStr);
-    const tdee = t.baseTdee + t.sportBonus;
+    const hasHealth = !!t.hasHealthCalories;
+    const tdee = hasHealth ? t.totalBurned : 0;
+    const expectedInfo = getExpectedCalorieBurn(dateStr, t);
+    const expectedTotal = hasHealth ? expectedInfo.expectedTotal : 0;
     const pKcal = p * 4;
     const cKcal = c * 4;
     const fKcal = f * 9;
@@ -8384,9 +8465,10 @@ function renderCalorieMacroHistoryCard() {
     const shortLabel = dt.toLocaleDateString(loc, { day: '2-digit', month: '2-digit' });
     const wdLabel = dt.toLocaleDateString(loc, { weekday: 'short', day: '2-digit', month: '2-digit' });
     days.push({
-      dateStr, shortLabel, wdLabel, kcal, p, c, f, tdee,
-      sportBonus: t.sportBonus, pPct, cPct, fPct, restPct, restKcal, base, mSum,
-      pKcal, cKcal, fKcal, diff: kcal - tdee
+      dateStr, shortLabel, wdLabel, kcal, p, c, f, hasHealth, tdee,
+      baseTdee: t.baseTdee, sportBonus: t.sportBonus, expectedTotal, isToday: expectedInfo.isToday,
+      pPct, cPct, fPct, restPct, restKcal, base, mSum,
+      pKcal, cKcal, fKcal, diff: hasHealth ? (kcal - tdee) : null
     });
   }
 
@@ -8394,7 +8476,7 @@ function renderCalorieMacroHistoryCard() {
   const padL = 36, padR = 10, padT = 16, padB = 24;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
-  const rawMax = Math.max(2400, ...days.map(d => Math.max(d.base, d.tdee)));
+  const rawMax = Math.max(2400, ...days.map(d => Math.max(d.base, d.tdee, d.expectedTotal)));
   const maxY = Math.ceil(rawMax / 250) * 250;
   const yOf = val => padT + plotH - (Math.max(0, val) / maxY) * plotH;
   const slotW = plotW / Math.max(1, days.length);
@@ -8402,35 +8484,44 @@ function renderCalorieMacroHistoryCard() {
 
   const buildReadoutHtml = d => {
     const hasLog = d.kcal > 0;
-    const diffSign = d.diff > 0 ? '+' : '−';
-    const diffAbs = Math.abs(d.diff);
-    const diffBadge = hasLog
-      ? (d.diff <= 0
-          ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
-          : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Überschuss</span>`)
-      : `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Keine Mahlzeiten</span>`;
+    let diffBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Keine Mahlzeiten</span>`;
+    if (!d.hasHealth) {
+      diffBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Health fehlt</span>`;
+    } else if (hasLog && d.diff !== null) {
+      const diffSign = d.diff > 0 ? '+' : '−';
+      const diffAbs = Math.abs(d.diff);
+      diffBadge = d.diff <= 0
+        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
+        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Überschuss</span>`;
+    }
 
     return `
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="text-xs font-semibold text-white">${d.wdLabel}</span>
-          ${d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium">⚡ +${d.sportBonus} Sport</span>` : ''}
+          ${d.hasHealth && d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium">⚡ +${d.sportBonus} Aktiv</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
           ${diffBadge}
           ${d.dateStr !== state.selectedDate ? `<button onclick="selectDateFromCalorieChart('${d.dateStr}')" class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">Öffnen</button>` : ''}
         </div>
       </div>
-      <div class="flex items-baseline justify-between gap-2 mt-1.5 text-xs">
+      <div class="flex items-baseline justify-between gap-2 mt-1.5 text-xs flex-wrap">
         <div>
           <span class="text-zinc-400">Aufnahme:</span>
           <span class="font-bold text-white ml-1">${hasLog ? d.kcal.toLocaleString('de-DE') + ' kcal' : '—'}</span>
         </div>
         <div>
-          <span class="text-zinc-400">Verbrauch:</span>
-          <span class="font-semibold text-amber-400 ml-1">${d.tdee.toLocaleString('de-DE')} kcal</span>
+          <span class="text-zinc-400">Health:</span>
+          <span class="font-semibold text-amber-400 ml-1">${d.hasHealth ? d.tdee.toLocaleString('de-DE') + ' kcal' : '—'}</span>
         </div>
       </div>
+      ${d.hasHealth ? `
+        <div class="flex items-center justify-between gap-2 mt-1 text-[10px] text-zinc-400 flex-wrap">
+          <span>Grund ${d.baseTdee.toLocaleString('de-DE')} + Aktivität ${d.sportBonus.toLocaleString('de-DE')} kcal</span>
+          <span>Tageskurve: <strong class="text-sky-300">${d.expectedTotal.toLocaleString('de-DE')} kcal</strong></span>
+        </div>
+      ` : ''}
       <div class="grid grid-cols-3 gap-1.5 mt-2 text-[11px]">
         <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2 py-1">
           <span class="text-sky-400 font-semibold">P ${d.p}g</span>
@@ -8467,7 +8558,10 @@ function renderCalorieMacroHistoryCard() {
 
   const metaPoints = [];
   const barSvgParts = [];
-  const tdeeLinePts = [];
+  const tdeePathParts = [];
+  const expectedPathParts = [];
+  let tdeeOpen = false;
+  let expectedOpen = false;
   const sportDots = [];
   const xLabels = [];
   const labelStep = range <= 7 ? 1 : (range <= 14 ? 2 : 5);
@@ -8476,11 +8570,20 @@ function renderCalorieMacroHistoryCard() {
     const cx = padL + idx * slotW + slotW / 2;
     const bx = cx - barW / 2;
     const baseY = padT + plotH;
-    const tdeeY = yOf(d.tdee);
-    tdeeLinePts.push(`${cx.toFixed(1)},${tdeeY.toFixed(1)}`);
+    const tdeeY = d.hasHealth ? yOf(d.tdee) : null;
+    const expectedY = d.hasHealth ? yOf(d.expectedTotal) : null;
 
-    if (d.sportBonus > 0) {
-      sportDots.push(`<circle cx="${cx.toFixed(1)}" cy="${tdeeY.toFixed(1)}" r="2.3" fill="#fbbf24" />`);
+    if (d.hasHealth) {
+      tdeePathParts.push(`${tdeeOpen ? 'L' : 'M'}${cx.toFixed(1)},${tdeeY.toFixed(1)}`);
+      tdeeOpen = true;
+      expectedPathParts.push(`${expectedOpen ? 'L' : 'M'}${cx.toFixed(1)},${expectedY.toFixed(1)}`);
+      expectedOpen = true;
+      if (d.sportBonus > 0) {
+        sportDots.push(`<circle cx="${cx.toFixed(1)}" cy="${tdeeY.toFixed(1)}" r="2.3" fill="#fbbf24" />`);
+      }
+    } else {
+      tdeeOpen = false;
+      expectedOpen = false;
     }
 
     if (d.kcal > 0) {
@@ -8508,7 +8611,7 @@ function renderCalorieMacroHistoryCard() {
       xLabels.push(`<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#71717a" font-size="9">${d.shortLabel}</text>`);
     }
 
-    metaPoints.push({ dateStr: d.dateStr, cx, tdeeY, html: buildReadoutHtml(d) });
+    metaPoints.push({ dateStr: d.dateStr, cx, hasHealth: d.hasHealth, tdeeY, expectedY, html: buildReadoutHtml(d) });
   });
 
   window._calChartMeta = { W, padL, padR, slotW, points: metaPoints };
@@ -8525,7 +8628,8 @@ function renderCalorieMacroHistoryCard() {
   }).join('');
 
   const loggedDays = days.filter(d => d.kcal > 0);
-  const avgTdee = Math.round(days.reduce((s, d) => s + d.tdee, 0) / Math.max(1, days.length));
+  const healthDays = days.filter(d => d.hasHealth);
+  const avgTdee = healthDays.length ? Math.round(healthDays.reduce((s, d) => s + d.tdee, 0) / healthDays.length) : 0;
   const avgKcal = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.kcal, 0) / loggedDays.length) : 0;
   const avgP = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.p, 0) / loggedDays.length) : 0;
   const avgC = loggedDays.length ? Math.round(loggedDays.reduce((s, d) => s + d.c, 0) / loggedDays.length) : 0;
@@ -8571,11 +8675,13 @@ function renderCalorieMacroHistoryCard() {
             width="${slotW.toFixed(1)}" height="${plotH}"
             fill="rgba(255,255,255,0.06)" rx="4" />
           ${barSvgParts.join('')}
-          <polyline fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-dasharray="4 3"
-            points="${tdeeLinePts.join(' ')}" />
+          ${tdeePathParts.length ? `<path fill="none" stroke="#f59e0b" stroke-width="1.8" d="${tdeePathParts.join(' ')}" />` : ''}
+          ${expectedPathParts.length ? `<path fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 3" d="${expectedPathParts.join(' ')}" />` : ''}
           ${sportDots.join('')}
-          <circle id="cal-chart-tdee-dot" cx="${activePt.cx.toFixed(1)}" cy="${activePt.tdeeY.toFixed(1)}"
-            r="3.5" fill="#f59e0b" stroke="#09090b" stroke-width="1.5" />
+          <circle id="cal-chart-expected-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.expectedY ?? (padT + plotH)).toFixed(1)}"
+            r="3" fill="#38bdf8" stroke="#09090b" stroke-width="1.2" style="${activePt.hasHealth && activePt.expectedY != null ? '' : 'display:none'}" />
+          <circle id="cal-chart-tdee-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.tdeeY ?? (padT + plotH)).toFixed(1)}"
+            r="3.5" fill="#f59e0b" stroke="#09090b" stroke-width="1.5" style="${activePt.hasHealth && activePt.tdeeY != null ? '' : 'display:none'}" />
           ${xLabels.join('')}
         </svg>
       </div>
@@ -8585,7 +8691,7 @@ function renderCalorieMacroHistoryCard() {
           <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
             <div class="text-[10px] text-zinc-400">Ø kcal (${loggedDays.length}T)</div>
             <div class="text-xs font-bold text-white mt-0.5">${avgKcal.toLocaleString('de-DE')}</div>
-            <div class="text-[9px] text-amber-400">Bed. ${avgTdee.toLocaleString('de-DE')}</div>
+            <div class="text-[9px] text-amber-400">${avgTdee > 0 ? `Health ${avgTdee.toLocaleString('de-DE')}` : 'Health —'}</div>
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
             <div class="text-[10px] text-zinc-400">Ø Protein</div>
@@ -8605,7 +8711,7 @@ function renderCalorieMacroHistoryCard() {
         </div>
       ` : `
         <p class="text-[11px] text-zinc-500 px-1">
-          Sobald du Mahlzeiten einträgst, erscheinen hier deine täglichen Kalorien- und Makro-Balken im Vergleich zum Tagesverbrauch (${avgTdee.toLocaleString('de-DE')} kcal Ø).
+          Sobald du Mahlzeiten einträgst, erscheinen hier deine täglichen Kalorien- und Makro-Balken im Vergleich zum Health-Verbrauch (${avgTdee > 0 ? avgTdee.toLocaleString('de-DE') + ' kcal Ø' : 'noch ausstehend'}).
         </p>
       `}
     </section>
@@ -8934,79 +9040,123 @@ function getLatestWeightKg() {
   return Number(last.weight) > 0 ? Number(last.weight) : 74.0;
 }
 
-function getSportActivityKcal(sportName, weightKg) {
-  const name = String(sportName || '').toLowerCase();
-  // Durchschnittswerte für ca. 60 Min. Training (gewichtsabhängig nach MET)
-  if (name.includes('jogg') || name.includes('lauf') || name.includes('run')) {
-    return Math.round(8.5 * weightKg);
+function getDailyCalorieCurveProgress(dateStr = state.selectedDate, now = new Date()) {
+  const todayStr = getTodayStr();
+  const ds = String(dateStr || todayStr);
+  if (ds < todayStr) {
+    return { isToday: false, isPast: true, isFuture: false, dayFraction: 1, bmrFraction: 1, activityFraction: 1 };
   }
-  if (name.includes('fußball') || name.includes('fussball') || name.includes('soccer') || name.includes('football')) {
-    return Math.round(7.5 * weightKg);
+  if (ds > todayStr) {
+    return { isToday: false, isPast: false, isFuture: true, dayFraction: 0, bmrFraction: 0, activityFraction: 0 };
   }
-  if (name.includes('gym') || name.includes('kraft') || name.includes('weight') || name.includes('fitness')) {
-    return Math.round(5.0 * weightKg);
+
+  let hours = now.getHours();
+  let minutes = now.getMinutes();
+  let seconds = now.getSeconds();
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Europe/Berlin',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: false
+    }).formatToParts(now);
+    const map = {};
+    parts.forEach(p => { map[p.type] = Number(p.value); });
+    if (Number.isFinite(map.hour) && Number.isFinite(map.minute)) {
+      hours = map.hour === 24 ? 0 : map.hour;
+      minutes = map.minute;
+      seconds = Number.isFinite(map.second) ? map.second : 0;
+    }
+  } catch (_) {}
+
+  const clamp01 = (v) => Math.max(0, Math.min(1, v));
+  const minutesOfDay = hours * 60 + minutes + seconds / 60;
+  const dayFraction = clamp01(minutesOfDay / 1440);
+  // Grundumsatz kontinuierlich über 24h; Aktivität gewichtet auf Wachzeit 07:00–23:00 Uhr
+  const bmrFraction = dayFraction;
+  const activityFraction = clamp01((minutesOfDay - 420) / (1380 - 420));
+
+  return { isToday: true, isPast: false, isFuture: false, dayFraction, bmrFraction, activityFraction };
+}
+
+function getExpectedCalorieBurn(dateStr = state.selectedDate, targetInfo = null, now = new Date()) {
+  const t = targetInfo || getDynamicCalorieTarget(dateStr);
+  if (!t || !t.hasHealthCalories) {
+    return {
+      hasHealthCalories: false,
+      expectedTotal: 0,
+      expectedBmr: 0,
+      expectedActivity: 0,
+      isToday: String(dateStr || '') === getTodayStr(),
+      dayFraction: 0,
+      bmrFraction: 0,
+      activityFraction: 0
+    };
   }
-  return Math.round(6.0 * weightKg);
+  const prog = getDailyCalorieCurveProgress(dateStr, now);
+  const expectedBmr = Math.round((Number(t.baseTdee) || 0) * prog.bmrFraction);
+  const expectedActivity = Math.round((Number(t.sportBonus) || 0) * prog.activityFraction);
+  return {
+    hasHealthCalories: true,
+    expectedTotal: expectedBmr + expectedActivity,
+    expectedBmr,
+    expectedActivity,
+    ...prog
+  };
 }
 
 function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const weightKg = getLatestWeightKg();
   const prof = getUserProfile();
-  const heightCm = prof.heightCm;
-  const age = prof.age;
-  const sex = prof.sex;
-  const activityFactor = prof.activityFactor;
-
-  // Mifflin-St Jeor Grundumsatz (Mann: +5, Frau: -161) × individueller Alltagsfaktor
-  const sexOffset = sex === 'female' ? -161 : 5;
-  const bmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
-  const baseTdee = Math.round(bmr * activityFactor);
-
-  // Aktivitätskalorien aus Google Health (daily_health_metrics), sonst aus geloggten Workouts
   const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(dateStr) : null;
-  const rawActive = hm && hm.active_calories != null && Number.isFinite(Number(hm.active_calories))
-    ? Math.max(0, Math.round(Number(hm.active_calories)))
-    : 0;
-  const rawTotalBurn = hm && hm.total_calories != null && Number.isFinite(Number(hm.total_calories))
-    ? Math.max(0, Math.round(Number(hm.total_calories)))
-    : 0;
-  const healthBonus = rawActive > 0
-    ? rawActive
-    : (rawTotalBurn > baseTdee ? Math.max(0, rawTotalBurn - baseTdee) : 0);
 
-  const doneIds = [...new Set(
-    (Array.isArray(state.workouts) ? state.workouts : [])
-      .filter(w => w && w.date === dateStr && w.activityId)
-      .map(w => w.activityId)
-  )];
-  let workoutBonus = 0;
-  doneIds.forEach(id => {
-    const habit = state.sportHabits.find(h => h.id === id);
-    workoutBonus += getSportActivityKcal(habit ? habit.name : '', weightKg);
-  });
+  const hasTotal = hm != null && hm.total_calories != null && Number.isFinite(Number(hm.total_calories));
+  const hasActive = hm != null && hm.active_calories != null && Number.isFinite(Number(hm.active_calories));
+  const hasHealthCalories = hasTotal || hasActive;
 
-  const sportBonus = healthBonus > 0 ? healthBonus : workoutBonus;
-  const sportDetails = healthBonus > 0
-    ? [{ name: 'Google Health (Aktivität)', kcal: healthBonus }]
-    : doneIds.map(id => {
-        const habit = state.sportHabits.find(h => h.id === id);
-        const name = habit ? habit.name : 'Sport';
-        return { name, kcal: getSportActivityKcal(name, weightKg) };
-      });
+  const rawTotalBurn = hasTotal ? Math.max(0, Math.round(Number(hm.total_calories))) : null;
+  const rawActive = hasActive ? Math.max(0, Math.round(Number(hm.active_calories))) : null;
+
+  let baseTdee = 0;
+  let sportBonus = 0;
+  let totalBurned = 0;
+  const sportDetails = [];
+
+  if (hasTotal && hasActive) {
+    totalBurned = rawTotalBurn;
+    sportBonus = rawActive;
+    baseTdee = Math.max(0, totalBurned - sportBonus);
+  } else if (hasTotal) {
+    totalBurned = rawTotalBurn;
+    sportBonus = 0;
+    baseTdee = rawTotalBurn;
+  } else if (hasActive) {
+    sportBonus = rawActive;
+    baseTdee = 0;
+    totalBurned = rawActive;
+  }
+
+  if (hasActive && sportBonus > 0) {
+    sportDetails.push({ name: 'Google Health (Aktivität)', kcal: sportBonus });
+  }
 
   const offset = Number(state.calorieOffset) || 0;
-  const total = Math.max(1200, baseTdee + sportBonus + offset);
+  const total = hasHealthCalories ? Math.max(0, totalBurned + offset) : 0;
 
   return {
+    hasHealthCalories,
+    hasTotal,
+    hasActive,
     total,
-    bmr: Math.round(bmr),
-    heightCm,
-    age,
-    sex,
-    activityFactor,
+    bmr: baseTdee,
+    heightCm: prof.heightCm,
+    age: prof.age,
+    sex: prof.sex,
+    activityFactor: prof.activityFactor,
     baseTdee,
     sportBonus,
-    totalBurned: rawTotalBurn > 0 ? rawTotalBurn : (baseTdee + sportBonus),
+    totalBurned,
     sportDetails,
     offset,
     weightKg
@@ -9081,8 +9231,8 @@ function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
 
   let loggedDays = 0;
   let intakeSum = 0;
-  let modelSum = 0;
-  let baseSum = 0;
+  let healthSum = 0;
+  let healthDays = 0;
   for (let i = 0; i < periodDays; i++) {
     const d = new Date(periodStart);
     d.setDate(periodStart.getDate() + i);
@@ -9091,8 +9241,10 @@ function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
     const t = getDynamicCalorieTarget(ds);
     loggedDays++;
     intakeSum += dayKcal(ds);
-    modelSum += t.baseTdee + t.sportBonus;
-    baseSum += t.baseTdee;
+    if (t.hasHealthCalories && t.totalBurned > 0) {
+      healthSum += t.totalBurned;
+      healthDays++;
+    }
   }
   const coverage = loggedDays / periodDays;
   if (loggedDays < ADAPTIVE_TDEE_MIN_LOGGED_DAYS || coverage < ADAPTIVE_TDEE_MIN_COVERAGE) {
@@ -9109,19 +9261,11 @@ function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
   const slopePerDay = sxx > 0 ? sxy / sxx : 0;
 
   const avgIntake = intakeSum / loggedDays;
-  const avgModel = modelSum / loggedDays;
-  const avgBase = baseSum / loggedDays;
+  const avgModel = healthDays > 0 ? (healthSum / healthDays) : null;
   const estimated = avgIntake - slopePerDay * ADAPTIVE_TDEE_KCAL_PER_KG;
-  const diff = estimated - avgModel;
+  const diff = avgModel !== null ? (estimated - avgModel) : null;
 
-  const prof = getUserProfile();
   const plausible = estimated >= 1200 && estimated <= 5000;
-  let suggestedFactor = null;
-  if (plausible && avgBase > 0 && Math.abs(diff) >= 100) {
-    const f = prof.activityFactor * (avgBase + diff) / avgBase;
-    suggestedFactor = Math.round(Math.max(1.1, Math.min(2.2, f)) * 100) / 100;
-    if (Math.abs(suggestedFactor - prof.activityFactor) < 0.01) suggestedFactor = null;
-  }
 
   let confidence = 'low';
   if (loggedDays >= 20 && weights.length >= 10 && spanDays >= 21) confidence = 'high';
@@ -9133,31 +9277,17 @@ function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
     weightCount: weights.length,
     spanDays,
     loggedDays,
+    healthDays,
     periodDays,
     coverage,
     weeklyDeltaKg: slopePerDay * 7,
     avgIntake: Math.round(avgIntake),
-    modelTdee: Math.round(avgModel),
+    modelTdee: avgModel !== null ? Math.round(avgModel) : null,
     estimatedTdee: Math.round(estimated),
-    diff: Math.round(diff),
-    currentFactor: prof.activityFactor,
-    suggestedFactor,
+    diff: diff !== null ? Math.round(diff) : null,
     confidence,
     reasons: []
   };
-}
-
-function applyAdaptiveActivityFactor(factor) {
-  const f = Number(factor);
-  if (!isFinite(f) || f < 1.1 || f > 2.2) return;
-  state.userProfile = normalizeUserProfile({ ...getUserProfile(), activityFactor: f });
-  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
-  saveState();
-  if (typeof closeModal === 'function') closeModal();
-  render();
-  if (typeof showToast === 'function') {
-    showToast(`✓ Aktivitätsfaktor auf ${String(f).replace('.', ',')} angepasst – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
-  }
 }
 
 function renderAdaptiveTdeeCard() {
@@ -9199,14 +9329,16 @@ function renderAdaptiveTdeeCard() {
       </section>`;
   }
 
-  const trendCls = r.weeklyDeltaKg <= 0 ? 'text-amber-400' : 'text-amber-400';
+  const trendCls = 'text-amber-400';
   const trendStr = `${r.weeklyDeltaKg > 0 ? '+' : (r.weeklyDeltaKg < 0 ? '−' : '')}${Math.abs(r.weeklyDeltaKg).toFixed(2).replace('.', ',')} kg / Woche`;
-  const diffCls = Math.abs(r.diff) < 100 ? 'text-amber-400' : 'text-amber-400';
-  const verdict = Math.abs(r.diff) < 100
-    ? 'Deine Formel passt gut zu deinem echten Verbrauch.'
-    : (r.diff > 0
-      ? 'Dein echter Verbrauch liegt höher als die Formel annimmt.'
-      : 'Dein echter Verbrauch liegt niedriger als die Formel annimmt.');
+  const diffCls = 'text-amber-400';
+  const verdict = r.diff === null
+    ? 'Noch keine Google-Health-Kalorien im Zeitraum für einen Vergleich vorhanden.'
+    : (Math.abs(r.diff) < 100
+      ? 'Dein Gewichtstrend passt gut zu deinem Google-Health-Verbrauch.'
+      : (r.diff > 0
+        ? 'Dein echter Verbrauch laut Gewichtstrend liegt höher als die Health-Werte.'
+        : 'Dein echter Verbrauch laut Gewichtstrend liegt niedriger als die Health-Werte.'));
   const confLabel = { high: 'hoch', medium: 'mittel', low: 'niedrig' }[r.confidence];
 
   return `
@@ -9219,13 +9351,13 @@ function renderAdaptiveTdeeCard() {
           <div class="text-[10px] text-zinc-500">kcal</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Formel</div>
-          <div class="text-sm font-bold text-white mt-0.5">${fmt(r.modelTdee)}</div>
+          <div class="text-[10px] text-zinc-400">Health Ø</div>
+          <div class="text-sm font-bold text-white mt-0.5">${r.modelTdee !== null ? fmt(r.modelTdee) : '—'}</div>
           <div class="text-[10px] text-zinc-500">kcal</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400">Differenz</div>
-          <div class="text-sm font-bold ${diffCls} mt-0.5">${signed(r.diff)}</div>
+          <div class="text-sm font-bold ${diffCls} mt-0.5">${r.diff !== null ? signed(r.diff) : '—'}</div>
           <div class="text-[10px] text-zinc-500">kcal</div>
         </div>
       </div>
@@ -9234,9 +9366,6 @@ function renderAdaptiveTdeeCard() {
         <span class="text-zinc-500">Datenqualität: ${confLabel}</span>
       </div>
       <p class="text-xs text-zinc-300">${verdict}</p>
-      ${r.suggestedFactor ? `
-        <button type="button" onclick="applyAdaptiveActivityFactor(${r.suggestedFactor})"
-          class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-300 text-xs font-semibold transition">Aktivitätsfaktor auf ${String(r.suggestedFactor).replace('.', ',')} anpassen</button>` : ''}
     </section>`;
 }
 
@@ -9247,78 +9376,99 @@ function openAdaptiveTdeeInfoModal() {
         <h3 class="text-base font-semibold text-white">Adaptiver Verbrauch</h3>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      <p class="text-xs text-zinc-300">Die Formel (Grundumsatz × Aktivitätsfaktor) ist nur eine Schätzung. Hier wird dein echter Verbrauch aus deinen eigenen Daten zurückgerechnet.</p>
+      <p class="text-xs text-zinc-300">Hier wird dein echter Verbrauch aus deinen eigenen Daten zurückgerechnet und mit deinem Google-Health-Durchschnitt verglichen.</p>
       <p class="text-xs text-zinc-300">Echter Verbrauch = durchschnittlich gegessene Kalorien − Gewichtstrend × 7.700 kcal pro kg.</p>
       <p class="text-xs text-zinc-400">Es zählen nur Tage mit mind. 800 kcal Eintrag. Der Gewichtstrend ist eine Gerade durch deine Messungen der letzten 28 Tage. Je mehr Tage und Messungen, desto genauer.</p>
-      <p class="text-xs text-zinc-400">Der Vorschlag ändert nur deinen Aktivitätsfaktor im Profil. Du entscheidest, ob du ihn übernimmst.</p>
     </div>`);
 }
 
 function openCalorieInfoModal() {
   const t = getDynamicCalorieTarget(state.selectedDate);
-  const sexFormula = t.sex === 'female' ? '− 161' : '+ 5';
-  const sportRows = t.sportDetails.length
-    ? t.sportDetails.map(s => `
-        <div class="flex items-center justify-between text-xs py-1">
-          <span class="text-zinc-300">${escapeHtmlAttr(s.name)}</span>
-          <span class="font-semibold text-amber-400">+${s.kcal} kcal</span>
-        </div>`).join('')
-    : `<div class="flex items-center justify-between text-xs py-1">
-         <span class="text-zinc-500">Aktivitätskalorien (${formatDisplayDate(state.selectedDate)})</span>
-         <span class="text-zinc-500">+0 kcal</span>
-       </div>`;
+  const exp = getExpectedCalorieBurn(state.selectedDate, t);
+  const dateLabel = formatDisplayDate(state.selectedDate);
 
-  openModal(`
-    <div class="space-y-4">
-      <div class="flex items-center justify-between">
-        <div>
-          <h3 class="text-base font-semibold text-white">Berechnung Tagesbedarf</h3>
-          <p class="text-[11px] text-zinc-400">Dynamische Formel für ${formatDisplayDate(state.selectedDate)}</p>
-        </div>
-        <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-      </div>
-
+  const bodyCardHtml = t.hasHealthCalories
+    ? `
       <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-1.5">
         <div class="flex items-center justify-between text-xs py-1">
           <div>
-            <div class="text-zinc-200 font-medium">Grundumsatz (BMR)</div>
-            <div class="text-[10px] text-zinc-500">Mifflin-St Jeor: 10×${t.weightKg.toFixed(1)}kg + 6,25×${t.heightCm}cm − 5×${t.age} ${sexFormula}</div>
+            <div class="text-zinc-200 font-medium">Grundumsatz (Health-Differenz)</div>
+            <div class="text-[10px] text-zinc-500">${t.hasTotal && t.hasActive ? 'total_calories − active_calories' : (t.hasTotal ? 'Aus total_calories (ohne active_calories)' : 'Ausstehend (nur active_calories vorhanden)')}</div>
           </div>
-          <span class="font-semibold text-white shrink-0">${t.bmr} kcal</span>
+          <span class="font-semibold text-white shrink-0">${t.baseTdee.toLocaleString('de-DE')} kcal</span>
         </div>
 
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
           <div>
-            <div class="text-zinc-200 font-medium">Alltagsbedarf (Basis)</div>
-            <div class="text-[10px] text-zinc-500">Grundumsatz × ${String(t.activityFactor).replace('.', ',')} (${getActivityFactorLabel(t.activityFactor)})</div>
+            <div class="text-zinc-200 font-medium">Aktivität / Sport (Google Health)</div>
+            <div class="text-[10px] text-zinc-500">active_calories</div>
           </div>
-          <span class="font-semibold text-sky-300 shrink-0">${t.baseTdee} kcal</span>
+          <span class="font-semibold text-amber-400 shrink-0">+${t.sportBonus.toLocaleString('de-DE')} kcal</span>
         </div>
 
-        <div class="border-t border-zinc-800/80 pt-1">
-          ${sportRows}
+        <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
+          <div>
+            <div class="text-zinc-200 font-medium">Gesamtverbrauch (Health)</div>
+            <div class="text-[10px] text-zinc-500">total_calories</div>
+          </div>
+          <span class="font-semibold text-zinc-100 shrink-0">${t.totalBurned.toLocaleString('de-DE')} kcal</span>
+        </div>
+
+        <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
+          <div>
+            <div class="text-sky-300 font-medium">${exp.isToday ? 'Angenommener Verbrauch bis jetzt' : 'Tageskurve (100 %)'}</div>
+            <div class="text-[10px] text-zinc-500">Grundumsatz 24 h linear (${exp.expectedBmr} kcal) + Aktivität 07–23 Uhr (${exp.expectedActivity} kcal)</div>
+          </div>
+          <span class="font-semibold text-sky-300 shrink-0">${exp.expectedTotal.toLocaleString('de-DE')} kcal</span>
         </div>
 
         ${t.offset !== 0 ? `
           <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
             <span class="text-zinc-300">Ziel-Offset (Defizit / Überschuss)</span>
-            <span class="font-semibold ${t.offset < 0 ? 'text-amber-300' : 'text-amber-300'}">${t.offset > 0 ? '+' : ''}${t.offset} kcal</span>
+            <span class="font-semibold text-amber-300">${t.offset > 0 ? '+' : ''}${t.offset} kcal</span>
           </div>
         ` : ''}
 
         <div class="flex items-center justify-between text-sm font-bold pt-2 mt-1 border-t border-zinc-700">
           <span class="text-white">Tagesbedarf gesamt</span>
-          <span class="text-amber-400">${t.total} kcal</span>
+          <span class="text-amber-400">${t.total.toLocaleString('de-DE')} kcal</span>
         </div>
       </div>
+    `
+    : `
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2">
+        <div class="text-xs font-semibold text-zinc-200">Keine Health-Kaloriendaten für ${dateLabel}</div>
+        <p class="text-[11px] text-zinc-400 leading-relaxed">
+          Für diesen Tag liegen weder <code class="text-zinc-200">total_calories</code> noch <code class="text-zinc-200">active_calories</code> aus Google Health vor.
+          Ember berechnet keine Ersatzwerte über Schätzformeln oder Workouts.
+        </p>
+        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true }); closeModal();"
+          class="w-full py-2 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 text-xs font-semibold transition">
+          ↻ Google Health jetzt synchronisieren
+        </button>
+      </div>
+    `;
+
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-center justify-between">
+        <div>
+          <h3 class="text-base font-semibold text-white">Kalorienverbrauch &amp; Tageskurve</h3>
+          <p class="text-[11px] text-zinc-400">Google Health für ${dateLabel}</p>
+        </div>
+        <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+
+      ${bodyCardHtml}
 
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Dein Gewicht (${t.weightKg.toFixed(1)} kg) und optionale Aktivitätskalorien werden automatisch über Google Health &amp; deinen Sync Key übernommen.
+        Alle Verbrauchsdaten stammen direkt aus Google Health (<code class="text-zinc-300">total_calories</code> &amp; <code class="text-zinc-300">active_calories</code>).
+        Die blaue Soll-Markierung im Fortschrittsbalken zeigt den angenommenen Tageskurven-Verbrauch bis zur aktuellen Uhrzeit.
       </p>
 
       <div class="flex gap-2">
         <button type="button" onclick="openGoalModal()" class="flex-1 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
-          Profil &amp; Ziele anpassen
+          Makros &amp; Offset anpassen
         </button>
         <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
           OK
@@ -9347,10 +9497,11 @@ function openSectionInfoModal(key) {
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-sky-400 shrink-0"></span><span class="text-zinc-200"><strong>Protein</strong> (4 kcal/g)</span></div>
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-amber-400 shrink-0"></span><span class="text-zinc-200"><strong>Kohlenhydrate</strong> (4 kcal/g)</span></div>
         <div class="flex items-center gap-2"><span class="w-2.5 h-2.5 rounded-sm bg-rose-400 shrink-0"></span><span class="text-zinc-200"><strong>Fett</strong> (9 kcal/g)</span></div>
-        <div class="flex items-center gap-2 pt-1 border-t border-zinc-800"><span class="w-4 border-t-2 border-dashed border-amber-400 shrink-0"></span><span class="text-amber-300"><strong>Tagesverbrauch</strong> (Grundumsatz + Sport)</span></div>
+        <div class="flex items-center gap-2 pt-1 border-t border-zinc-800"><span class="w-4 border-t-2 border-amber-400 shrink-0"></span><span class="text-amber-300"><strong>Health-Verbrauch</strong> (total_calories)</span></div>
+        <div class="flex items-center gap-2"><span class="w-4 border-t-2 border-dashed border-sky-400 shrink-0"></span><span class="text-sky-300"><strong>Tageskurve</strong> (angenommener Verbrauch)</span></div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Streiche mit dem Finger über die Balken, um jeden einzelnen Tag im Detail zu prüfen. Grüne Punkte auf der Linie markieren Tage mit aktivem Sport-Bonus.
+        Streiche mit dem Finger über die Balken, um jeden einzelnen Tag im Detail zu prüfen. Gelbe Punkte auf der Health-Linie markieren Tage mit erfasster Aktivität (<code class="text-zinc-300">active_calories</code>). Tage ohne Health-Daten bleiben ohne Schätzwert.
       </p>
     `;
   } else if (key === 'quickHabits') {
@@ -9670,8 +9821,10 @@ function renderDashboard() {
   }, { kcal: 0, p: 0, c: 0, f: 0 });
 
   const dynTarget = getDynamicCalorieTarget(state.selectedDate);
-  const effectiveCalorieGoal = dynTarget.total;
-  const kcalPct = Math.min(100, Math.round((totals.kcal / effectiveCalorieGoal) * 100));
+  const hasHealthCalories = !!dynTarget.hasHealthCalories;
+  const effectiveCalorieGoal = hasHealthCalories ? dynTarget.total : 0;
+  const expectedBurn = getExpectedCalorieBurn(state.selectedDate, dynTarget);
+  const kcalPct = effectiveCalorieGoal > 0 ? Math.min(100, Math.round((totals.kcal / effectiveCalorieGoal) * 100)) : 0;
 
   const sortedW = [...state.weightHistory].sort((a, b) => a.date.localeCompare(b.date));
   const latestW = sortedW[sortedW.length - 1] || { weight: 74.0, bodyFat: null, muscle: null, bioAge: null, date: getTodayStr() };
@@ -9828,24 +9981,57 @@ function renderDashboard() {
   ` : '';
 
   const eatenKcal = Math.round(totals.kcal);
-  const kcalDiff = eatenKcal - effectiveCalorieGoal;
-  const isOverKcal = kcalDiff > 0;
-  const rawKcalPct = effectiveCalorieGoal > 0 ? Math.round((eatenKcal / effectiveCalorieGoal) * 100) : 0;
+  const kcalDiff = hasHealthCalories ? (eatenKcal - effectiveCalorieGoal) : 0;
+  const isOverKcal = hasHealthCalories && effectiveCalorieGoal > 0 && kcalDiff > 0;
+  const rawKcalPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.round((eatenKcal / effectiveCalorieGoal) * 100) : 0;
   // Skala mit sichtbarer Bedarf-Grenze (bei 85% im Normalbereich, skaliert dynamisch bei starkem Überschuss)
-  const barScaleMax = Math.max(effectiveCalorieGoal / 0.85, eatenKcal, 1);
-  const goalMarkerPct = Math.max(30, Math.min(85, Math.round((effectiveCalorieGoal / barScaleMax) * 100)));
+  const barScaleMax = hasHealthCalories
+    ? Math.max(effectiveCalorieGoal / 0.85, expectedBurn.expectedTotal, eatenKcal, 1)
+    : Math.max(eatenKcal * 1.15, 2200, 1);
+  const goalMarkerPct = hasHealthCalories && effectiveCalorieGoal > 0
+    ? Math.max(20, Math.min(92, Math.round((effectiveCalorieGoal / barScaleMax) * 100)))
+    : 0;
+  const expectedMarkerPct = hasHealthCalories
+    ? Math.max(0, Math.min(96, Math.round((expectedBurn.expectedTotal / barScaleMax) * 100)))
+    : 0;
   const totalFillPct = Math.min(100, Math.round((eatenKcal / barScaleMax) * 100));
   const normalFillPct = isOverKcal ? goalMarkerPct : totalFillPct;
   const overFillPct = isOverKcal ? Math.max(2, totalFillPct - goalMarkerPct) : 0;
-  const kcalStatusBadge = isOverKcal
-    ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Restbudget-Status & leichte Protein-Tipps anzeigen" class="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 text-[11px] font-semibold transition">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</button>`
-    : (kcalDiff === 0
-      ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
-      : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`);
+  const kcalStatusBadge = !hasHealthCalories
+    ? `<button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })" title="Google Health Kaloriendaten abrufen" class="px-2 py-0.5 rounded-lg bg-zinc-800/90 hover:bg-zinc-700 border border-zinc-700 text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>↻ Health ausstehend</span></button>`
+    : (isOverKcal
+      ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Restbudget-Status & leichte Protein-Tipps anzeigen" class="px-2 py-0.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-400 text-[11px] font-semibold transition">+${kcalDiff.toLocaleString('de-DE')} kcal drüber</button>`
+      : (kcalDiff === 0
+        ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
+        : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`));
 
   const pBarPct = Math.min(100, Math.round((totals.p / Math.max(1, state.proteinGoal || 150)) * 100));
   const cBarPct = Math.min(100, Math.round((totals.c / Math.max(1, state.carbsGoal || 250)) * 100));
   const fBarPct = Math.min(100, Math.round((totals.f / Math.max(1, state.fatGoal || 70)) * 100));
+
+  const bilanzCompareHtml = hasHealthCalories
+    ? `
+      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+        <div class="flex items-center gap-1.5">
+          <span class="w-1.5 h-3 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+          <span class="text-zinc-400">${expectedBurn.isToday ? 'Angenommen bis jetzt' : 'Tageskurve'}:</span>
+          <strong class="text-sky-300">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
+        </div>
+        <div class="text-zinc-400">
+          Health: <strong class="text-zinc-100">${dynTarget.totalBurned.toLocaleString('de-DE')} kcal</strong>
+          <span class="text-zinc-500">(${dynTarget.baseTdee.toLocaleString('de-DE')} Grund + ${dynTarget.sportBonus.toLocaleString('de-DE')} Aktivität)</span>
+        </div>
+      </div>
+    `
+    : `
+      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+        <span class="text-zinc-400">Keine Health-Kaloriendaten für ${formatDisplayDate(state.selectedDate)} vorhanden.</span>
+        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })"
+          class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">
+          ↻ Sync
+        </button>
+      </div>
+    `;
 
   const bilanzSectionHtml = `
     <!-- Calories & Macros Card -->
@@ -9859,7 +10045,7 @@ function renderDashboard() {
           </div>
           <div class="mt-1.5 flex items-baseline gap-2">
             <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
-            <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf</span>
+            <span class="text-xs text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
           </div>
           ${typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : ''}
         </div>
@@ -9875,26 +10061,37 @@ function renderDashboard() {
         </div>
       </div>
 
-      <!-- Fortschrittsbalken mit sichtbarer Bedarf-Grenze & Überschuss-Zone -->
+      <!-- Fortschrittsbalken mit sichtbarer Bedarf-Grenze, Soll-Markierung (Tageskurve) & Überschuss-Zone -->
       <div class="space-y-1.5">
         <div class="relative h-3.5 flex items-center">
           <div class="w-full h-2.5 bg-zinc-800 rounded-full overflow-hidden flex">
             <div class="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300" style="width:${normalFillPct}%"></div>
             ${isOverKcal ? `<div class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300" style="width:${overFillPct}%"></div>` : ''}
           </div>
-          <!-- Markierung der exakten Bedarf-Grenze -->
-          <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-zinc-200 dark:bg-white rounded-full shadow-[0_0_6px_rgba(255,255,255,0.65)]"
-            style="left:${goalMarkerPct}%" title="Tagesbedarf: ${effectiveCalorieGoal} kcal"></div>
+          ${hasHealthCalories ? `
+            <!-- Soll-Markierung: angenommener Verbrauch laut Tageskurve -->
+            <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-sky-400 rounded-full shadow-[0_0_6px_rgba(56,189,248,0.75)]"
+              style="left:${expectedMarkerPct}%" title="Angenommener Verbrauch (Tageskurve): ${expectedBurn.expectedTotal} kcal"></div>
+          ` : ''}
+          ${(hasHealthCalories && effectiveCalorieGoal > 0) ? `
+            <!-- Markierung der exakten Bedarf-Grenze -->
+            <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-zinc-200 dark:bg-white rounded-full shadow-[0_0_6px_rgba(255,255,255,0.65)]"
+              style="left:${goalMarkerPct}%" title="Tagesbedarf: ${effectiveCalorieGoal} kcal"></div>
+          ` : ''}
         </div>
-        <div class="flex items-center justify-between text-[11px]">
-          <span class="${isOverKcal ? 'text-rose-400 font-semibold' : 'text-zinc-400'}">
-            ${rawKcalPct} % ${isOverKcal ? 'vom Bedarf (überschritten)' : 'vom Bedarf'}
-          </span>
-          <span class="text-zinc-400">
-            Grenze: <strong class="text-zinc-200">${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</strong>
-          </span>
-        </div>
+        ${hasHealthCalories ? `
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="${isOverKcal ? 'text-rose-400 font-semibold' : 'text-zinc-400'}">
+              ${rawKcalPct} % ${isOverKcal ? 'vom Bedarf (überschritten)' : 'vom Bedarf'}
+            </span>
+            <span class="text-zinc-400">
+              Grenze: <strong class="text-zinc-200">${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</strong>
+            </span>
+          </div>
+        ` : ''}
       </div>
+
+      ${bilanzCompareHtml}
 
       <div class="grid grid-cols-3 gap-2.5 pt-1">
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
@@ -13531,7 +13728,7 @@ function logMealPlanItemToDay(dateStr, itemId) {
 
 function generateSmartDayPlan(dateStr) {
   const dyn = getDynamicCalorieTarget(dateStr);
-  const targetKcal = Math.max(1200, dyn.target || state.calorieGoal || 2200);
+  const targetKcal = Math.max(1200, (dyn.hasHealthCalories && dyn.total > 0 ? dyn.total : 0) || state.calorieGoal || 2200);
   const targetProtein = Math.max(60, Number(state.proteinGoal) || 150);
   const recipes = (state.recipes || []).map(r => ({ rec: r, tot: calcRecipeTotals(r) })).filter(x => x.tot.kcal > 0);
   const snacks = ensureSnacksArray().map(s => {
@@ -13979,7 +14176,7 @@ async function generateAiMealPlan(mode, dateStr) {
   }
 
   const dyn = getDynamicCalorieTarget(dateStr);
-  const targetKcal = Math.max(1200, dyn.target || state.calorieGoal || 2200);
+  const targetKcal = Math.max(1200, (dyn.hasHealthCalories && dyn.total > 0 ? dyn.total : 0) || state.calorieGoal || 2200);
   const targetP = Number(state.proteinGoal) || 150;
   const targetC = Number(state.carbsGoal) || 250;
   const targetF = Number(state.fatGoal) || 70;
@@ -14217,7 +14414,7 @@ function openMealPlanModal(dateOverride = null) {
   const planned = getPlannedMealsForDate(activeDate);
   const tot = calcPlannedDayTotals(activeDate);
   const dyn = getDynamicCalorieTarget(activeDate);
-  const targetKcal = Math.max(1200, dyn.target || state.calorieGoal || 2200);
+  const targetKcal = Math.max(1200, (dyn.hasHealthCalories && dyn.total > 0 ? dyn.total : 0) || state.calorieGoal || 2200);
   const kcalPct = Math.min(100, Math.round((tot.kcal / targetKcal) * 100));
   const diffKcal = Math.round(targetKcal - tot.kcal);
 
@@ -19042,15 +19239,15 @@ function computeGoalModalPreviewValues() {
   const rawAct = Number(String(document.getElementById('p-activity')?.value || goalModalActivityDraft).replace(',', '.'));
   const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2) ? Math.round(rawAct * 100) / 100 : goalModalActivityDraft;
   const offset = Number(document.getElementById('g-offset')?.value) || 0;
-  const sexOffset = goalModalSexDraft === 'female' ? -161 : 5;
-  const bmr = Math.round(10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset);
-  const baseTdee = Math.round(bmr * activityFactor);
-  const targetKcal = Math.max(1200, baseTdee + offset);
+  const dyn = getDynamicCalorieTarget(state.selectedDate);
+  const hasHealth = !!dyn.hasHealthCalories;
+  const totalBurned = hasHealth ? dyn.totalBurned : 0;
+  const targetKcal = hasHealth ? Math.max(0, totalBurned + offset) : 0;
   const p = Math.max(0, Math.round(Number(document.getElementById('g-p')?.value) || 0));
   const c = Math.max(0, Math.round(Number(document.getElementById('g-c')?.value) || 0));
   const f = Math.max(0, Math.round(Number(document.getElementById('g-f')?.value) || 0));
   const macroKcal = p * 4 + c * 4 + f * 9;
-  return { weightKg, heightCm, age, activityFactor, offset, bmr, baseTdee, targetKcal, macroKcal };
+  return { weightKg, heightCm, age, activityFactor, offset, hasHealth, totalBurned, baseTdee: dyn.baseTdee, sportBonus: dyn.sportBonus, targetKcal, macroKcal };
 }
 
 function updateGoalModalPreview() {
@@ -19058,10 +19255,11 @@ function updateGoalModalPreview() {
   const macroEl = document.getElementById('goal-macro-kcal');
   const v = computeGoalModalPreviewValues();
   if (el) {
-    el.innerHTML = `
-      <span class="text-zinc-400">Grundumsatz <strong class="text-white">${v.bmr}</strong> · Basis <strong class="text-sky-400">${v.baseTdee}</strong></span>
-      <span class="font-bold text-amber-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>
-    `;
+    el.innerHTML = v.hasHealth
+      ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${v.totalBurned.toLocaleString('de-DE')}</strong> <span class="text-zinc-500">(${v.baseTdee} + ${v.sportBonus})</span></span>
+         <span class="font-bold text-amber-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>`
+      : `<span class="text-zinc-400">Health-Kalorien (${formatDisplayDate(state.selectedDate)}) ausstehend</span>
+         <span class="font-semibold text-zinc-300">Offset ${v.offset > 0 ? '+' : ''}${v.offset} kcal</span>`;
   }
   if (macroEl) {
     macroEl.textContent = `Makro-Summe: ${v.macroKcal.toLocaleString('de-DE')} kcal`;
@@ -19070,9 +19268,10 @@ function updateGoalModalPreview() {
 
 function autoCalcMacrosInGoalModal() {
   const v = computeGoalModalPreviewValues();
+  const baseKcal = v.hasHealth && v.targetKcal > 0 ? v.targetKcal : (v.macroKcal > 0 ? v.macroKcal : (Number(state.calorieGoal) || 2200));
   const recP = Math.max(80, Math.round(v.weightKg * 2.0));
   const recF = Math.max(45, Math.round(v.weightKg * 0.9));
-  const remKcal = Math.max(200, v.targetKcal - recP * 4 - recF * 9);
+  const remKcal = Math.max(200, baseKcal - recP * 4 - recF * 9);
   const recC = Math.max(50, Math.round(remKcal / 4));
   const pEl = document.getElementById('g-p');
   const cEl = document.getElementById('g-c');
@@ -19097,7 +19296,7 @@ function openGoalModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Profil &amp; Tagesziele</h3>
-          <p class="text-[11px] text-zinc-400">Basis für Mifflin-St-Jeor-Bedarf (${weightKg.toFixed(1)} kg aktuell) &amp; Makros</p>
+          <p class="text-[11px] text-zinc-400">Kalorienverbrauch aus Google Health (${weightKg.toFixed(1)} kg aktuell) · Offset &amp; Makros</p>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -19172,8 +19371,11 @@ function openGoalModal() {
           `).join('')}
         </div>
         <div id="goal-live-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
-          <span class="text-zinc-400">Grundumsatz <strong class="text-white">${initT.bmr}</strong> · Basis <strong class="text-sky-400">${initT.baseTdee}</strong></span>
-          <span class="font-bold text-amber-400">Ziel ${Math.max(1200, initT.baseTdee + curOffset).toLocaleString('de-DE')} kcal</span>
+          ${initT.hasHealthCalories
+            ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${initT.totalBurned.toLocaleString('de-DE')}</strong> <span class="text-zinc-500">(${initT.baseTdee} + ${initT.sportBonus})</span></span>
+               <span class="font-bold text-amber-400">Ziel ${Math.max(0, initT.totalBurned + curOffset).toLocaleString('de-DE')} kcal</span>`
+            : `<span class="text-zinc-400">Health-Kalorien (${formatDisplayDate(state.selectedDate)}) ausstehend</span>
+               <span class="font-semibold text-zinc-300">Offset ${curOffset > 0 ? '+' : ''}${curOffset} kcal</span>`}
         </div>
       </div>
 
@@ -19226,7 +19428,8 @@ function saveGoals() {
   });
   state.calorieOffset = Number(document.getElementById('g-offset')?.value) || 0;
   state.userProfile = normalizeUserProfile({ ...getUserProfile(), goal: '' });
-  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  const dynGoalSave = getDynamicCalorieTarget(state.selectedDate);
+  if (dynGoalSave.hasHealthCalories && dynGoalSave.total > 0) state.calorieGoal = dynGoalSave.total;
   state.proteinGoal = Math.max(40, Math.round(Number(document.getElementById('g-p')?.value) || 160));
   state.carbsGoal = Math.max(20, Math.round(Number(document.getElementById('g-c')?.value) || 260));
   state.fatGoal = Math.max(20, Math.round(Number(document.getElementById('g-f')?.value) || 75));
@@ -19234,7 +19437,9 @@ function saveGoals() {
   closeModal();
   render();
   if (typeof showToast === 'function') {
-    showToast(`✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`);
+    showToast(dynGoalSave.hasHealthCalories
+      ? `✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`
+      : '✓ Profil & Makro-Ziele gespeichert (Health-Kalorien ausstehend)');
   }
 }
 
@@ -19548,12 +19753,15 @@ function saveProfileModal() {
     state.weightHistory.push({ ...prev, date: today, weight: rounded, bodyFat: prev.bodyFat ?? null, muscle: prev.muscle ?? null, bioAge: prev.bioAge ?? null });
     state.weightHistory.sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
   }
-  state.calorieGoal = getDynamicCalorieTarget(state.selectedDate).total;
+  const dynProfSave = getDynamicCalorieTarget(state.selectedDate);
+  if (dynProfSave.hasHealthCalories && dynProfSave.total > 0) state.calorieGoal = dynProfSave.total;
   saveState();
   closeModal();
   render();
   if (typeof showToast === 'function') {
-    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+    showToast(dynProfSave.hasHealthCalories
+      ? `✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`
+      : '✓ Profil gespeichert');
   }
 }
 
@@ -19640,8 +19848,9 @@ function saveOnboarding() {
   const target = getDynamicCalorieTarget(state.selectedDate);
   const recP = Math.max(80, Math.round(weight * 2.0));
   const recF = Math.max(45, Math.round(weight * 0.9));
-  const remKcal = Math.max(200, target.total - recP * 4 - recF * 9);
-  state.calorieGoal = target.total;
+  const baseGoal = target.hasHealthCalories && target.total > 0 ? target.total : (Number(state.calorieGoal) || 2200);
+  const remKcal = Math.max(200, baseGoal - recP * 4 - recF * 9);
+  if (target.hasHealthCalories && target.total > 0) state.calorieGoal = target.total;
   state.proteinGoal = recP;
   state.fatGoal = recF;
   state.carbsGoal = Math.max(50, Math.round(remKcal / 4));
@@ -21794,9 +22003,20 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     rows.forEach(r => {
       if (!r || !r.date) return;
       _hcFetchedAt[`d:${r.date}`] = Date.now();
-      const prev = state.healthMetrics[r.date];
-      if (!prev || JSON.stringify(prev) !== JSON.stringify(r)) {
-        state.healthMetrics[r.date] = r;
+      const prev = (state.healthMetrics[r.date] && typeof state.healthMetrics[r.date] === 'object') ? state.healthMetrics[r.date] : null;
+      const mergedRow = prev
+        ? {
+            ...prev,
+            ...r,
+            weight_kg: r.weight_kg != null ? r.weight_kg : (prev.weight_kg ?? null),
+            body_fat_pct: r.body_fat_pct != null ? r.body_fat_pct : (prev.body_fat_pct ?? null),
+            muscle_mass_kg: r.muscle_mass_kg != null ? r.muscle_mass_kg : (prev.muscle_mass_kg ?? null),
+            active_calories: r.active_calories != null ? r.active_calories : (prev.active_calories ?? null),
+            total_calories: r.total_calories != null ? r.total_calories : (prev.total_calories ?? null)
+          }
+        : r;
+      if (!prev || JSON.stringify(prev) !== JSON.stringify(mergedRow)) {
+        state.healthMetrics[r.date] = mergedRow;
         changed = true;
       }
     });
@@ -26892,8 +27112,11 @@ function buildAmberContext() {
   const today = getTodayStr();
   const log = (state.logs && state.logs[today]) || null;
   const tot = coachDayTotals(today);
-  let kcalGoal = Number(state.calorieGoal) || 0;
-  try { kcalGoal = getDynamicCalorieTarget(today).total || kcalGoal; } catch (e) {}
+  let kcalGoal = 0;
+  try {
+    const dynToday = getDynamicCalorieTarget(today);
+    kcalGoal = dynToday.hasHealthCalories ? dynToday.total : 0;
+  } catch (e) {}
 
   const ctx = {
     heute: today,
