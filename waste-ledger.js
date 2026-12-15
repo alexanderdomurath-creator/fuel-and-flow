@@ -116,8 +116,26 @@ CREATE INDEX IF NOT EXISTS idx_carbon_ledger_category_fraction
 
 const wlState = {
   syncBusy: false,
-  schemaNeedsMigration: false
+  schemaNeedsMigration: false,
+  manualInputs: {}
 };
+
+function wlParseKg(raw) {
+  if (typeof raw === 'number') return Number.isFinite(raw) ? raw : NaN;
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
+  if (!s) return NaN;
+  if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(s)) return NaN;
+  const n = Number(s.replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+function wlManualEntryState(fractionId) {
+  if (!wlState.manualInputs || typeof wlState.manualInputs !== 'object') wlState.manualInputs = {};
+  if (!wlState.manualInputs[fractionId]) {
+    wlState.manualInputs[fractionId] = { raw: '', error: '' };
+  }
+  return wlState.manualInputs[fractionId];
+}
 
 function wlEnsureState(targetState) {
   const st = targetState || (typeof state !== 'undefined' ? state : null);
@@ -221,10 +239,83 @@ function wlStockAccountForItem(item) {
 function wlSelectPreset(fractionId, presetId) {
   const cfg = wlCfg();
   if (!WL_FRACTIONS[fractionId]) return;
+  const mState = wlManualEntryState(fractionId);
+  mState.raw = '';
+  mState.error = '';
   cfg.selectedPreset[fractionId] = presetId;
   saveState();
   render();
   wlRefreshQuickModalIfOpen();
+}
+
+function wlOnManualKgInput(fractionId, rawValue) {
+  if (!WL_FRACTIONS[fractionId]) return;
+  const mState = wlManualEntryState(fractionId);
+  mState.raw = String(rawValue == null ? '' : rawValue);
+  mState.error = '';
+  wlUpdateCardDom(fractionId);
+}
+
+function wlUpdateCardDom(fractionId) {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const def = WL_FRACTIONS[fractionId];
+  if (!def) return;
+  const cfg = wlCfg();
+  const selId = cfg.selectedPreset[fractionId] || def.presets[0].id;
+  const mState = wlManualEntryState(fractionId);
+  const hasManual = mState.raw.trim() !== '';
+  const parsed = hasManual ? wlParseKg(mState.raw) : NaN;
+  const validManual = hasManual && Number.isFinite(parsed) && parsed > 0;
+  const grossKg = hasManual ? (validManual ? invRound(parsed, 3) : null) : wlPresetWeight(fractionId, selId);
+
+  def.presets.forEach(p => {
+    const btn = document.getElementById(`wl-preset-${fractionId}-${p.id}`);
+    if (!btn) return;
+    const isActive = !hasManual && selId === p.id;
+    btn.className = `px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${isActive ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}`;
+  });
+
+  const inputEl = document.getElementById(`wl-manual-input-${fractionId}`);
+  if (inputEl) {
+    const borderCls = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-amber-500/50' : 'border-border');
+    inputEl.className = `w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${borderCls} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 transition`;
+  }
+
+  const errEl = document.getElementById(`wl-manual-err-${fractionId}`);
+  if (errEl) {
+    errEl.textContent = mState.error || '';
+    errEl.classList.toggle('hidden', !mState.error);
+  }
+
+  const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
+  const offsetKg = wlOpenRecipeWasteKg(fractionId);
+  const badgeEl = document.getElementById(`wl-weight-badge-${fractionId}`);
+  const submitEl = document.getElementById(`wl-submit-btn-${fractionId}`);
+
+  if (grossKg === null) {
+    if (badgeEl) {
+      badgeEl.textContent = '— kg';
+      badgeEl.title = 'Ungültige oder fehlende Eingabe';
+    }
+    if (submitEl) submitEl.textContent = 'Menge prüfen';
+    return;
+  }
+
+  const wKg = Math.max(0, invRound(grossKg - offsetKg, 3));
+  const { val: fVal } = wlResolveFactor(fractionId, today);
+  const co2 = invRound(wKg * fVal, 2);
+
+  if (badgeEl) {
+    const offHtml = offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : '';
+    const manTag = hasManual ? ' · Manuell' : '';
+    badgeEl.innerHTML = `${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${manTag}${offHtml}`;
+    badgeEl.title = offsetKg > 0
+      ? `Menge ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht`
+      : '';
+  }
+  if (submitEl) {
+    submitEl.textContent = `+${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`;
+  }
 }
 
 function wlRefreshQuickModalIfOpen() {
@@ -519,29 +610,65 @@ function wlRevertDayEntry(dayEntryId) {
   matches.forEach(l => wlReverseLog(l.id));
 }
 
-// ---------- 1-Tap-Log für Müllbeutel ----------
-async function wlTriggerBag(fractionId, presetId) {
+// ---------- 1-Tap-Log für Müllbeutel & manuelle kg-Eingabe ----------
+async function wlTriggerBag(fractionId, presetId, opts = {}) {
   const def = WL_FRACTIONS[fractionId];
-  if (!def) return;
+  if (!def) return null;
   const cfg = wlCfg();
-  const pId = presetId || cfg.selectedPreset[fractionId] || def.presets[0].id;
-  const preset = def.presets.find(p => p.id === pId) || def.presets[0];
-  cfg.selectedPreset[fractionId] = preset.id;
+  const mState = wlManualEntryState(fractionId);
+  const explicitManual = opts && opts.manualKg !== undefined;
+  const hasManualInput = !presetId && mState.raw.trim() !== '';
+  const useManual = explicitManual || hasManualInput;
+
+  let preset = null;
+  let grossWeightKg = 0;
+
+  if (useManual) {
+    const rawVal = explicitManual ? opts.manualKg : mState.raw;
+    const parsedKg = wlParseKg(rawVal);
+    if (!Number.isFinite(parsedKg) || parsedKg <= 0) {
+      mState.error = 'Bitte gültige Menge > 0 kg eingeben (z. B. 1,25).';
+      wlUpdateCardDom(fractionId);
+      if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
+        const inp = document.getElementById(`wl-manual-input-${fractionId}`);
+        if (inp && typeof inp.focus === 'function') inp.focus();
+      }
+      if (typeof showToast === 'function') showToast('Bitte gültige Müllmenge > 0 kg eingeben.');
+      return null;
+    }
+    grossWeightKg = invRound(parsedKg, 3);
+    mState.raw = '';
+    mState.error = '';
+  } else {
+    const pId = presetId || cfg.selectedPreset[fractionId];
+    preset = pId ? def.presets.find(p => p.id === pId) : null;
+    if (!preset) {
+      mState.error = 'Bitte Beutelgröße wählen oder Menge in kg eingeben.';
+      wlUpdateCardDom(fractionId);
+      if (typeof showToast === 'function') showToast('Bitte Beutelgröße wählen oder Menge in kg eingeben.');
+      return null;
+    }
+    cfg.selectedPreset[fractionId] = preset.id;
+    grossWeightKg = invRound(wlPresetWeight(fractionId, preset.id), 3);
+  }
 
   const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
-  const grossWeightKg = invRound(wlPresetWeight(fractionId, preset.id), 3);
   const offsetKg = wlOpenRecipeWasteKg(fractionId);
   const weightKg = Math.max(0, invRound(grossWeightKg - offsetKg, 3));
   const { val: factorVal } = wlResolveFactor(fractionId, today);
   const co2Kg = invRound(weightKg * factorVal, 3);
   const id = 'wl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
+  const entryLabel = useManual
+    ? `${def.label} (Manuell · ${grossWeightKg.toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg)`
+    : `${def.label} (${preset.label})`;
 
   const entry = {
     id,
     kind: 'bag',
+    isManual: useManual,
     fraction: fractionId,
-    presetId: preset.id,
-    label: `${def.label} (${preset.label})`,
+    presetId: useManual ? '' : preset.id,
+    label: entryLabel,
     date: today,
     timestamp: new Date().toISOString(),
     grossWeightKg,
@@ -590,6 +717,7 @@ async function wlTriggerBag(fractionId, presetId) {
       wlRefreshQuickModalIfOpen();
     }).catch(() => {});
   }
+  return entry;
 }
 
 // ---------- Bewegungsart 551: Automatischer Trigger bei Verderb-Ausbuchung ----------
@@ -937,11 +1065,22 @@ function wlRenderQuickBar(opts = {}) {
     const def = WL_FRACTIONS[fid];
     const selId = cfg.selectedPreset[fid] || def.presets[0].id;
     const preset = def.presets.find(p => p.id === selId) || def.presets[0];
-    const grossKg = wlPresetWeight(fid, preset.id);
+    const mState = wlManualEntryState(fid);
+    const hasManual = mState.raw.trim() !== '';
+    const parsed = hasManual ? wlParseKg(mState.raw) : NaN;
+    const validManual = hasManual && Number.isFinite(parsed) && parsed > 0;
+    const grossKg = hasManual ? (validManual ? invRound(parsed, 3) : null) : wlPresetWeight(fid, preset.id);
     const offsetKg = wlOpenRecipeWasteKg(fid);
-    const wKg = Math.max(0, invRound(grossKg - offsetKg, 3));
+    const wKg = grossKg !== null ? Math.max(0, invRound(grossKg - offsetKg, 3)) : null;
     const { val: fVal } = wlResolveFactor(fid, today);
-    const co2 = invRound(wKg * fVal, 2);
+    const co2 = wKg !== null ? invRound(wKg * fVal, 2) : null;
+    const badgeText = wKg !== null
+      ? `${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${hasManual ? ' · Manuell' : ''}${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : ''}`
+      : '— kg';
+    const submitLabel = co2 !== null
+      ? `+${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`
+      : 'Menge prüfen';
+    const inputBorder = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-amber-500/50' : 'border-border');
 
     return `
       <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
@@ -950,18 +1089,31 @@ function wlRenderQuickBar(opts = {}) {
             <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${invEsc(def.label)}</span></span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
-          <span class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${offsetKg > 0 ? `Beutel ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : ''}</span>
+          <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
         </div>
         <div class="flex items-center gap-1.5">
           <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
             ${def.presets.map(p => `
-              <button type="button" onclick="wlSelectPreset('${fid}', '${p.id}')" title="${invEsc(p.label)} (${wlPresetWeight(fid, p.id).toLocaleString('de-DE')} kg)"
-                class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${selId === p.id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(p.short)}</button>`).join('')}
+              <button id="wl-preset-${fid}-${p.id}" type="button" onclick="wlSelectPreset('${fid}', '${p.id}')" title="${invEsc(p.label)} (${wlPresetWeight(fid, p.id).toLocaleString('de-DE')} kg)"
+                class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${!hasManual && selId === p.id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(p.short)}</button>`).join('')}
           </div>
-          <button type="button" onclick="wlTriggerBag('${fid}', '${invEsc(preset.id)}')"
+          <button id="wl-submit-btn-${fid}" type="button" onclick="wlTriggerBag('${fid}')"
             class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-300 text-xs font-semibold transition truncate">
-            +${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e
+            ${submitLabel}
           </button>
+        </div>
+        <div class="space-y-1">
+          <div class="relative flex items-center">
+            <input id="wl-manual-input-${fid}" type="text" inputmode="decimal"
+              value="${invEsc(mState.raw)}"
+              placeholder="Manuell (z. B. 1,25)"
+              aria-label="${invEsc(def.label)} manuell in kg"
+              oninput="wlOnManualKgInput('${fid}', this.value)"
+              onkeydown="if(event.key==='Enter'){event.preventDefault();wlTriggerBag('${fid}');}"
+              class="w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${inputBorder} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 transition" />
+            <span class="pointer-events-none absolute right-2.5 text-[11px] font-semibold text-zinc-400">kg</span>
+          </div>
+          <div id="wl-manual-err-${fid}" class="text-[10px] text-rose-400 ${mState.error ? '' : 'hidden'}">${invEsc(mState.error || '')}</div>
         </div>
       </div>`;
   };

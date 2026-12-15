@@ -15,6 +15,7 @@ ctx.eval(`
   ];
   function render() {}
   function showToast() {}
+  function uiIcon(name) { return '<svg data-icon="' + name + '"></svg>'; }
 `);
 
 // 1. One-Tap-Log: Restmüll 35L (3,5 kg * 0,35 = 1,225 kg CO2e)
@@ -129,6 +130,77 @@ assert.ok(jEntries.some(e => e.kind === 'waste' && e.fraction === 'residual'));
   assert.strictEqual(postCalls[0].opts.body[0].category, 'waste_scope_3_5');
   assert.strictEqual(postCalls[0].opts.body[0].fraction, 'residual');
   assert.strictEqual(postCalls[1].opts.body[0].category, undefined);
+
+  // 9. Manuelle kg-Eingabe: Dezimal-Parsing (Punkt & Komma), Validierung, Preset-Interaktion & carbon_ledger
+  assert.ok(Math.abs(ctx.wlParseKg('1,25') - 1.25) < 1e-9);
+  assert.ok(Math.abs(ctx.wlParseKg('0.45') - 0.45) < 1e-9);
+  assert.ok(Math.abs(ctx.wlParseKg(' ,5 ') - 0.5) < 1e-9);
+  assert.strictEqual(ctx.wlParseKg('0'), 0);
+  assert.strictEqual(ctx.wlParseKg('-1,5'), -1.5);
+  assert.ok(Number.isNaN(ctx.wlParseKg('abc')));
+  assert.ok(Number.isNaN(ctx.wlParseKg('1.2.3')));
+  assert.ok(Number.isNaN(ctx.wlParseKg('')));
+
+  // Ungültige Eingaben werden blockiert und setzen Fehlermeldung
+  const countBeforeInvalid = ctx.state.wasteLogs.length;
+  ctx.wlOnManualKgInput('residual', '0');
+  await ctx.wlTriggerBag('residual');
+  assert.strictEqual(ctx.state.wasteLogs.length, countBeforeInvalid);
+  assert.ok(ctx.eval("wlState.manualInputs.residual.error").length > 0);
+
+  ctx.wlOnManualKgInput('residual', '1,2abc');
+  await ctx.wlTriggerBag('residual');
+  assert.strictEqual(ctx.state.wasteLogs.length, countBeforeInvalid);
+  assert.ok(ctx.eval("wlState.manualInputs.residual.error").length > 0);
+
+  // Preset-Auswahl setzt manuelle Eingabe zurück
+  ctx.wlSelectPreset('residual', '60l');
+  assert.strictEqual(ctx.eval("wlState.manualInputs.residual.raw"), '');
+  assert.strictEqual(ctx.eval("wlState.manualInputs.residual.error"), '');
+
+  // Gültige manuelle Eingabe (1,25 kg Restmüll -> 1.25 * 0.35 = 0.4375 -> 0.438 kg CO2e)
+  ctx.wlOnManualKgInput('residual', '1,25');
+  const manualRes = await ctx.wlTriggerBag('residual');
+  assert.ok(manualRes);
+  assert.strictEqual(manualRes.kind, 'bag');
+  assert.strictEqual(manualRes.isManual, true);
+  assert.strictEqual(manualRes.presetId, '');
+  assert.ok(/Manuell/i.test(manualRes.label));
+  assert.ok(Math.abs(manualRes.weightKg - 1.25) < 1e-6);
+  assert.ok(Math.abs(manualRes.co2Kg - 0.438) < 1e-6);
+  assert.strictEqual(ctx.eval("wlState.manualInputs.residual.raw"), '');
+
+  // Manuelle Eingabe mit Punkt (0.45 kg Gelber Sack -> 0.45 * 0.03 = 0.0135 -> 0.014 kg CO2e)
+  ctx.wlOnManualKgInput('recycling', '0.45');
+  const manualRec = await ctx.wlTriggerBag('recycling');
+  assert.ok(manualRec);
+  assert.strictEqual(manualRec.isManual, true);
+  assert.ok(Math.abs(manualRec.weightKg - 0.45) < 1e-6);
+  assert.ok(Math.abs(manualRec.co2Kg - 0.014) < 1e-6);
+
+  // carbon_ledger Sync prüft unit='kg', quantity, co2e_kg und Manuell-Hinweis
+  const manualCalls = [];
+  ctx.flRest = async (path, opts) => {
+    manualCalls.push({ path, opts });
+    return [];
+  };
+  const syncedManual = await ctx.wlPostCo2Log(manualRes);
+  assert.strictEqual(syncedManual, true);
+  const manualPost = manualCalls.find(c => c.opts && c.opts.method === 'POST');
+  assert.ok(manualPost);
+  assert.strictEqual(manualPost.opts.body[0].unit, 'kg');
+  assert.ok(Math.abs(manualPost.opts.body[0].quantity - 1.25) < 1e-6);
+  assert.ok(Math.abs(manualPost.opts.body[0].co2e_kg - 0.438) < 1e-6);
+  assert.strictEqual(manualPost.opts.body[0].category, 'waste_scope_3_5');
+  assert.strictEqual(manualPost.opts.body[0].fraction, 'residual');
+  assert.ok(/Manuell/i.test(manualPost.opts.body[0].notes));
+
+  // UI-Rendering enthält manuelles kg-Eingabefeld
+  const html = ctx.wlRenderQuickBar({ inModal: true });
+  assert.ok(html.includes('wl-manual-input-residual'));
+  assert.ok(html.includes('wlOnManualKgInput'));
+  assert.ok(html.includes('>kg<'));
+
   console.log('waste-ledger: alle Tests ok');
 })().catch(e => {
   console.error(e);
