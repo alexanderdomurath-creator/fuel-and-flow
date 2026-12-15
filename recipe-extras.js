@@ -220,7 +220,7 @@ function recipeStockToolbarHtml() {
   if (typeof invEnabled !== 'function' || !invEnabled()) return '';
   return `
     <div class="flex items-center gap-2">
-      <button type="button" onclick="recipeStockOnly = !recipeStockOnly; render()" aria-pressed="${recipeStockOnly}"
+      <button type="button" onclick="recipeStockOnly = !recipeStockOnly; if (typeof expandedRecipeId !== 'undefined') expandedRecipeId = null; render()" aria-pressed="${recipeStockOnly}"
         class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate ${recipeStockOnly ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-card hover:bg-cardHover border-border text-zinc-300'}">
         ${recipeStockOnly ? '✓ ' : ''}Mit Vorräten kochbar
       </button>
