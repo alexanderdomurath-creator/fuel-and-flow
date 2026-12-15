@@ -1064,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-444';
+const APP_VERSION = 'v20261215-445';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -22254,8 +22254,14 @@ function applyHealthMetricsToWeightHistory(rows) {
 
 async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force = false } = {}) {
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
-  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return false;
-  if (typeof navigator !== 'undefined' && navigator.onLine === false) return false;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) {
+    if (force && typeof showToast === 'function') showToast('Kein Sync Key eingerichtet – bitte unter Backup/Sync prüfen');
+    return false;
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    if (force && typeof showToast === 'function') showToast('Offline – Google Health Sync nicht möglich');
+    return false;
+  }
 
   const cacheKey = dateStr ? `d:${dateStr}` : `range:${daysBack}`;
   const now = Date.now();
@@ -22265,6 +22271,7 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
   if (_hcSyncBusy && !force) return false;
 
   _hcSyncBusy = true;
+  if (force && typeof showToast === 'function') showToast('↻ Prüfe Google Health…');
   try {
     const base = cfg.url.replace(/\/$/, '');
     let query = `sync_key=eq.${encodeURIComponent(cfg.syncKey)}&select=*`;
@@ -22279,18 +22286,25 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
       method: 'GET',
       headers: buildSyncHeaders(cfg)
     });
-    if (!res.ok) return false;
+    if (!res.ok) {
+      if (force && typeof showToast === 'function') showToast(`Health-Sync fehlgeschlagen (HTTP ${res.status})`);
+      return false;
+    }
 
     const rawRows = await res.json();
     _hcFetchedAt[cacheKey] = Date.now();
-    if (!Array.isArray(rawRows)) return false;
+    if (!Array.isArray(rawRows)) {
+      if (force && typeof showToast === 'function') showToast('Health-Sync: unerwartete Antwort');
+      return false;
+    }
 
     const rows = rawRows.map(r => {
       if (!r || !r.date) return null;
+      const cleanDate = String(r.date).slice(0, 10);
       const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
       const totalCal = r.total_calories ?? r.totalCalories ?? null;
       return {
-        date: r.date,
+        date: cleanDate,
         weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
         body_fat_pct: r.body_fat_pct != null ? Number(r.body_fat_pct) : null,
         muscle_mass_kg: r.muscle_mass_kg != null ? Number(r.muscle_mass_kg) : null,
@@ -22334,8 +22348,22 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     } else if (force) {
       render();
     }
+    if (force && typeof showToast === 'function') {
+      if (dateStr) {
+        const dayRow = state.healthMetrics[dateStr];
+        const hasCal = dayRow && (dayRow.total_calories != null || dayRow.active_calories != null);
+        if (hasCal) {
+          showToast(`✓ Health aktualisiert (${dayRow.total_calories ?? 0} kcal gesamt, ${dayRow.active_calories ?? 0} aktiv)`);
+        } else {
+          showToast(`Keine Health-Kalorien für ${formatDisplayDate(dateStr)} in der Cloud gefunden`);
+        }
+      } else {
+        showToast(changed ? '✓ Health-Daten aktualisiert' : 'Health-Daten bereits aktuell');
+      }
+    }
     return true;
   } catch (e) {
+    if (force && typeof showToast === 'function') showToast('Health-Sync fehlgeschlagen');
     return false;
   } finally {
     _hcSyncBusy = false;
