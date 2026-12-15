@@ -1064,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-442';
+const APP_VERSION = 'v20261215-443';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1950,6 +1950,7 @@ function normalizeInventoryState(obj) {
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
+  obj.inventoryCounts = Array.isArray(obj.inventoryCounts) ? obj.inventoryCounts.filter(c => c && c.id && c.docNo) : [];
   obj.materialDocuments = Array.isArray(obj.materialDocuments) ? obj.materialDocuments.filter(d => d && d.docId && Array.isArray(d.items)).map(d => {
     if (d.dmsRef && typeof dmsNormalizeRef === 'function') {
       const norm = dmsNormalizeRef(d.dmsRef);
@@ -2458,6 +2459,18 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.wasteLogs = [...wlLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 500);
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
+  const icMap = new Map();
+  [...(secondary.inventoryCounts || []), ...(primary.inventoryCounts || [])].forEach(c => {
+    if (!c || !c.id || !c.docNo || isDeleted(c.id)) return;
+    const prev = icMap.get(c.id);
+    if (!prev) { icMap.set(c.id, c); return; }
+    const pTs = parseSyncTs(c.updatedAt || c.postedAt || c.createdAt);
+    const prevTs = parseSyncTs(prev.updatedAt || prev.postedAt || prev.createdAt);
+    if (pTs > prevTs || (pTs === prevTs && prev.status === 'open' && c.status !== 'open')) {
+      icMap.set(c.id, c);
+    }
+  });
+  merged.inventoryCounts = [...icMap.values()].sort((a, b) => String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   // Materialbelege sind unveränderlich: Schlüssel docId+timestamp (Nummernkollision zweier Geräte verliert keinen Beleg);
   // einzige zulässige Änderung ist isReversed = true – diese gewinnt immer.
   const docMap = new Map();

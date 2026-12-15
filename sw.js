@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'ember-shell-v20261215-442';
+const SHELL_CACHE = 'ember-shell-v20261215-443';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -33,6 +33,7 @@ const SHELL_ASSETS = [
   './timeline-mobility.js',
   './household.js',
   './waste-ledger.js',
+  './inventur.js',
   './bio-qm.js',
   './assets/anatomy-body.jpg',
   './manifest.webmanifest',

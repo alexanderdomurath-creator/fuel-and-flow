@@ -1177,10 +1177,16 @@ function invRenderItemPage() {
         ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
       </div>
 
-      <div class="grid ${it.currentGrams > 0 ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
-        ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
-        <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
-      </div>
+      ${(() => {
+        const openIc = typeof invCountFindOpen === 'function' ? invCountFindOpen(it.foodId) : null;
+        const cols = it.currentGrams > 0 ? 'grid-cols-3' : 'grid-cols-2';
+        return `
+      <div class="grid ${cols} gap-2">
+        ${typeof invCountStart === 'function' ? `<button type="button" onclick="invCountStart('${jsKey}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl ${openIc ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/35 text-sky-300'} border text-xs font-semibold transition">${uiIcon('check', 'w-4 h-4')}${openIc ? 'Inventur fortsetzen' : 'Inventur starten'}</button>` : ''}
+        ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
+        <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
+      </div>`;
+      })()}
 
       ${card('Pflege', `
         <div class="grid grid-cols-2 gap-1.5">
@@ -1309,6 +1315,8 @@ function invRenderItemPage() {
         : '<p class="text-[11px] text-zinc-500">Noch kein Bon-Preis – der Wert ist ' + (est ? 'geschätzt.' : 'manuell erfasst.') + '</p>')}
 
       ${card('Verbrauch je Monat', `<div class="flex gap-1">${monthBars}</div>`)}
+
+      ${typeof invCountItemCardHtml === 'function' ? invCountItemCardHtml(it) : ''}
 
       ${typeof invItemDocsCardHtml === 'function' ? invItemDocsCardHtml(it) : ''}
 

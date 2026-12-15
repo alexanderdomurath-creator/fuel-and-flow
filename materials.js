@@ -1392,6 +1392,10 @@ function matDirRowsHtml() {
     const mergeBtn = !isRec && m.id && typeof mdOpenHarmonize === 'function'
       ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(m.id)}')" title="Mit anderem Artikel zusammenführen" aria-label="Artikel zusammenführen" class="shrink-0 px-2.5 py-1.5 rounded-xl border border-border bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">⇄</button>`
       : '';
+    const invOpenIc = !isRec && it && typeof invCountFindOpen === 'function' ? invCountFindOpen(it.foodId) : null;
+    const invCountBtn = !isRec && typeof invCountStart === 'function' && (it || m.id)
+      ? `<button type="button" onclick="invCountStart('${invEsc(it ? it.foodId : '')}', { materialId: '${invEsc(m.id || '')}' })" title="${invOpenIc ? `Offene Inventur fortsetzen (${invEsc(invOpenIc.docNo)})` : 'Inventur starten'}" aria-label="Inventur starten" class="shrink-0 px-2.5 py-1.5 rounded-xl border text-xs font-semibold ${invOpenIc ? 'border-amber-500/40 text-amber-300 bg-amber-500/15 hover:bg-amber-500/25' : 'border-sky-500/35 text-sky-300 bg-sky-500/10 hover:bg-sky-500/20'}">Inv</button>`
+      : '';
     const stockBadge = isRec
       ? `<span class="px-2 py-0.5 rounded-lg border ${Number(m.stockQuantity) > 0 ? 'bg-amber-500/15 border-amber-500/35 text-amber-300 font-semibold' : 'bg-zinc-900 border-border text-zinc-500'} text-xs">${Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Port.` : 'kein Vorrat'}</span>`
       : (stock > 0
@@ -1420,7 +1424,7 @@ function matDirRowsHtml() {
           </span>
         </button>
         <div class="flex items-center gap-1 shrink-0">
-          ${toRecBtn}${mergeBtn}${eanBtn}
+          ${invCountBtn}${toRecBtn}${mergeBtn}${eanBtn}
         </div>
       </div>`;
   }).join('');

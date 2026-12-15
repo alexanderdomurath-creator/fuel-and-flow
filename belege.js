@@ -256,6 +256,7 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
       });
     });
   }
+  if (typeof invCountOnDocReversed === 'function') invCountOnDocReversed(orig, rev.doc);
   if (save) saveState();
   return rev;
 }

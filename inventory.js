@@ -47,6 +47,7 @@ function invEnsureState() {
   if (!Array.isArray(state.invWaste)) state.invWaste = [];
   if (!Array.isArray(state.invMoves)) state.invMoves = [];
   if (!Array.isArray(state.materialDocuments)) state.materialDocuments = [];
+  if (!Array.isArray(state.inventoryCounts)) state.inventoryCounts = [];
 }
 
 function invToggleEnabled() {
