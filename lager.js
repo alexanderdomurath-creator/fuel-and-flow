@@ -1213,6 +1213,7 @@ function invRenderItemPage() {
           : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/40 text-amber-300 font-semibold">+ EAN hinzufügen</button>`) : ''}
       </div>
       ${nutrCardHtml}
+      ${typeof matPriceRenderDetailCard === 'function' && mat ? matPriceRenderDetailCard(mat, it) : ''}
       <div class="grid grid-cols-2 gap-2.5">
         ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
         ${kpi('Lagerwert', invEur(it.totalValue), isDisc ? `Ø ${invEur((it.avgPricePer100g || 0) / 100)} / ${u}` : `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
