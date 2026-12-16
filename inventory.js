@@ -1137,6 +1137,11 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   items.forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
+    if (src.adHocExternal && !src.materialId) {
+      unmatched.push(String(src.name || '').trim());
+      unbooked.push({ ...src, name: String(src.name || '').trim(), grams });
+      return;
+    }
     let it = (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId)) || invFindMatch(src.name);
     if ((!it || !(Number(it.currentGrams) > 0)) && src.materialId && typeof matFindSubstituteInvItem === 'function') {
       const sub = matFindSubstituteInvItem(src.materialId);
@@ -2013,6 +2018,7 @@ async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
   // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
   // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt und dauerhaft gemerkt.
   const buildBody = (noThinking) => JSON.stringify({
+    ...(opts.systemInstruction ? { systemInstruction: { parts: [{ text: String(opts.systemInstruction) }] } } : {}),
     contents: [{ parts }],
     generationConfig: {
       responseMimeType: 'application/json',

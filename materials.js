@@ -453,7 +453,7 @@ function matResolveForItems(items) {
   if (!Array.isArray(items)) return;
   items.forEach(s => {
     try {
-      if (!s || !s.name || s.materialId) return;
+      if (!s || !s.name || s.materialId || s.skipMaterialCreate) return;
       const m = resolveOrCreateMaterial({
         name: s.name, barcode: s.ean,
         per100: Number(s.kcal100) > 0 ? s : null
@@ -1507,6 +1507,7 @@ function matRenderDirectory() {
         ${chip('all', 'Alle')}${chip('stock', 'Mit Bestand')}${chip('low', 'Niedrig')}${chip('noprice', 'Ohne Preis')}${chip('recipe', 'Rezepte')}${chip('nonutr', 'Ohne Nährwerte')}${chip('nobarcode', 'Ohne Barcode')}${chip('archived', archivedCnt ? `Archiv (${archivedCnt})` : 'Archiv')}${chip('trash', trashCnt ? `Papierkorb (${trashCnt})` : 'Papierkorb', true)}
       </div>
       ${matToolsOpen && tools.length ? `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${tools.join('')}</div>` : ''}
+      ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>KI-Preisermittlung &amp; Plausibilität (Massenfunktion)</span></button>` : ''}
       <div id="matDirCount" class="text-xs text-zinc-400 px-1">${matDirCountText()}</div>
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;

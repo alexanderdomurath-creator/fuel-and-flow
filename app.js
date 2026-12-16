@@ -1064,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261215-451';
+const APP_VERSION = 'v20261216-453';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -4247,72 +4247,391 @@ const liveSearchTimers = {};
 const liveSearchSeq = {};
 const liveSearchControllers = {};
 const liveSearchCache = new Map();
+const liveSearchStage2Cache = new Map();
+let snackSearchMeta = {
+  query: '',
+  stage2Done: false,
+  geminiDone: false,
+  offCount: 0,
+  completeOffCount: 0,
+  incompleteOffMacros: false,
+  offError: false,
+  geminiError: false,
+  noGeminiKey: false
+};
+
+function stripLoggedFoodAmountSuffix(rawName) {
+  return String(rawName || '')
+    .replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*(?:g|kg|ml|l|stk\.?|stück|stueck|portion(?:en)?|becher|scheibe(?:n)?|el|tl)\s*\)\s*$/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function parseLoggedFoodAmountSuffix(rawName) {
+  const m = String(rawName || '').match(/\(\s*(\d+(?:[.,]\d+)?)\s*(g|kg|ml|l|stk\.?|stück|stueck|portion(?:en)?)\s*\)\s*$/i);
+  if (!m) return null;
+  const val = Number(String(m[1]).replace(',', '.'));
+  const uRaw = m[2].toLowerCase();
+  if (!(val > 0)) return null;
+  if (uRaw === 'kg') return { amount: val * 1000, unit: 'g', isDiscrete: false };
+  if (uRaw === 'l') return { amount: val * 1000, unit: 'ml', isDiscrete: false };
+  if (uRaw === 'g' || uRaw === 'ml') return { amount: val, unit: uRaw, isDiscrete: false };
+  return { amount: val, unit: 'Stk', isDiscrete: true };
+}
+
+function collectSnackLogHistory() {
+  const logs = (typeof state !== 'undefined' && state && state.logs) ? state.logs : {};
+  const dates = Object.keys(logs).sort().reverse();
+  const byKey = new Map();
+  const recipeFreq = new Map();
+  const norm = typeof normalizeIngredientLookupText === 'function'
+    ? normalizeIngredientLookupText
+    : (s => String(s || '').trim().toLowerCase());
+
+  dates.forEach(dateStr => {
+    const entries = logs[dateStr]?.entries;
+    if (!Array.isArray(entries)) return;
+    entries.forEach(ent => {
+      if (!ent || !ent.name) return;
+      if (ent.recipeId) {
+        recipeFreq.set(ent.recipeId, (recipeFreq.get(ent.recipeId) || 0) + 1);
+        return;
+      }
+      const cleanBase = stripLoggedFoodAmountSuffix(ent.name);
+      const key = norm(cleanBase);
+      if (!key || key.length < 2) return;
+
+      const existing = byKey.get(key);
+      if (existing) {
+        existing.count += 1;
+        return;
+      }
+
+      // Erste (= neueste) Sichtung: Nährwerte und letzte Portion ableiten
+      let kcal100 = 0;
+      let p100 = 0;
+      let c100 = 0;
+      let f100 = 0;
+      let defaultGrams = 100;
+      let unit = 'g';
+      let unitSize = 0;
+      let servingLabel = '';
+
+      const invItem = Array.isArray(ent.invItems) && ent.invItems.length === 1 ? ent.invItems[0] : null;
+      if (invItem && Number(invItem.kcal100) > 0) {
+        kcal100 = Math.round(Number(invItem.kcal100) || 0);
+        p100 = Math.round((Number(invItem.p100) || 0) * 10) / 10;
+        c100 = Math.round((Number(invItem.c100) || 0) * 10) / 10;
+        f100 = Math.round((Number(invItem.f100) || 0) * 10) / 10;
+        unit = invItem.unit === 'ml' ? 'ml' : (invItem.unit === 'Stk' ? 'Stk' : 'g');
+        unitSize = Number(invItem.unitSize) || 0;
+        defaultGrams = Math.max(1, Math.round(Number(invItem.grams) || suggestDefaultGrams(cleanBase)));
+      } else {
+        const parsed = parseLoggedFoodAmountSuffix(ent.name);
+        const kcal = Number(ent.kcal) || 0;
+        const p = Number(ent.p) || 0;
+        const c = Number(ent.c) || 0;
+        const f = Number(ent.f) || 0;
+        if (kcal <= 0 && p <= 0 && c <= 0 && f <= 0) return;
+
+        if (parsed && !parsed.isDiscrete && parsed.amount > 0) {
+          const factor = 100 / parsed.amount;
+          kcal100 = Math.round(kcal * factor);
+          p100 = Math.round(p * factor * 10) / 10;
+          c100 = Math.round(c * factor * 10) / 10;
+          f100 = Math.round(f * factor * 10) / 10;
+          unit = parsed.unit;
+          defaultGrams = Math.max(1, Math.round(parsed.amount));
+        } else {
+          // Portion ohne Gramm-Angabe (z. B. "Döner (1 Portion)" oder "Döner"): 1 Portion = 100g-Äquivalent
+          const portions = parsed && parsed.isDiscrete ? parsed.amount : 1;
+          const factor = portions > 0 ? (1 / portions) : 1;
+          kcal100 = Math.round(kcal * factor);
+          p100 = Math.round(p * factor * 10) / 10;
+          c100 = Math.round(c * factor * 10) / 10;
+          f100 = Math.round(f * factor * 10) / 10;
+          defaultGrams = 100;
+          servingLabel = '1 Portion';
+        }
+      }
+
+      if (kcal100 <= 0) return;
+      byKey.set(key, {
+        name: cleanBase,
+        normKey: key,
+        count: 1,
+        lastDate: dateStr,
+        defaultGrams,
+        unit,
+        ...(unitSize > 0 ? { unitSize, unit_weight_g: unitSize } : {}),
+        ...(servingLabel ? { servingLabel } : {}),
+        kcal100,
+        p100,
+        c100,
+        f100
+      });
+    });
+  });
+
+  return { items: Array.from(byKey.values()), recipeFreq };
+}
+
+function scoreLocalSearchMatch(queryLower, queryNorm, name, aliases, opts = {}) {
+  const norm = typeof normalizeIngredientLookupText === 'function'
+    ? normalizeIngredientLookupText
+    : (s => String(s || '').trim().toLowerCase());
+  const nl = String(name || '').trim().toLowerCase();
+  const nn = norm(name);
+  let textScore = 0;
+
+  if (nl === queryLower || (queryNorm && nn === queryNorm)) {
+    textScore = 1000;
+  } else if (nl.startsWith(queryLower) || (queryNorm && nn.startsWith(queryNorm))) {
+    textScore = 500;
+  } else if (
+    nl.split(/[\s\-(),/]+/).some(w => w.startsWith(queryLower)) ||
+    (queryNorm && nn.split(' ').some(w => w.startsWith(queryNorm)))
+  ) {
+    textScore = 300;
+  } else if (nl.includes(queryLower) || (queryNorm && nn.includes(queryNorm))) {
+    textScore = 100;
+  } else if (Array.isArray(aliases)) {
+    for (const al of aliases) {
+      const an = norm(al);
+      if (!an) continue;
+      if (an === queryNorm) { textScore = Math.max(textScore, 800); break; }
+      if (an.startsWith(queryNorm)) textScore = Math.max(textScore, 400);
+      else if (an.includes(queryNorm)) textScore = Math.max(textScore, 90);
+    }
+  }
+
+  if (textScore <= 0) return 0;
+  const favBoost = opts.favorite ? 120 : 0;
+  const srcBoost = opts.sourcePriority || 0;
+  const freqBoost = Math.min(100, (Number(opts.logCount) || 0) * 10);
+  return textScore + favBoost + srcBoost + freqBoost;
+}
 
 function getLocalFoodMatches(rawQuery) {
-  const q = String(rawQuery || '').trim().toLowerCase();
-  if (q.length < 2) return [];
-  const seen = new Set();
-  const starts = [];
-  const contains = [];
+  const q = String(rawQuery || '').trim();
+  const ql = q.toLowerCase();
+  if (ql.length < 2) return [];
+  const norm = typeof normalizeIngredientLookupText === 'function'
+    ? normalizeIngredientLookupText
+    : (s => String(s || '').trim().toLowerCase());
+  const qn = norm(q);
+  const { items: historyItems, recipeFreq } = collectSnackLogHistory();
+  const historyByKey = new Map(historyItems.map(h => [h.normKey, h]));
+  const candidates = new Map(); // normKey -> entry
 
-  const consider = (item, sourceLabel) => {
-    if (!item || !item.name) return;
-    const name = String(item.name).trim();
-    const key = name.toLowerCase();
-    if (!name || seen.has(key)) return;
-    const kcal100 = Math.round(Number(item.kcal100) || 0);
-    if (kcal100 <= 0) return;
-    if (!key.includes(q)) return;
-    seen.add(key);
-    const entry = {
-      name,
-      source: sourceLabel,
-      defaultGrams: Math.max(1, Math.round(Number(item.grams) || suggestDefaultGrams(name))),
-      kcal100,
-      p100: Math.round((Number(item.p100) || 0) * 10) / 10,
-      c100: Math.round((Number(item.c100) || 0) * 10) / 10,
-      f100: Math.round((Number(item.f100) || 0) * 10) / 10
-    };
-    if (key.startsWith(q)) starts.push(entry);
-    else contains.push(entry);
+  const upsertCandidate = (normKey, entry) => {
+    if (!normKey || !entry || !entry.name) return;
+    const prev = candidates.get(normKey);
+    if (!prev || entry._score > prev._score) {
+      candidates.set(normKey, entry);
+    }
   };
 
-  // Eigener Artikelstamm (Bestand) zuerst: gleicher Name → Rezept findet den Stammsatz samt Preis
-  const stockHits = [];
-  const norm = typeof invNormalizeText === 'function' ? invNormalizeText : (s => String(s || '').toLowerCase());
-  const qn = norm(q);
-  Object.values(state.inventory || {}).forEach(it => {
-    if (!it || !it.name || it.nonFood || !invIsActiveItem(it)) return;
-    const name = String(it.name).trim();
-    const key = name.toLowerCase();
-    if (!name || seen.has(key)) return;
-    const nn = norm(name);
-    if (!(key.includes(q) || (qn && nn.includes(qn)))) return;
-    seen.add(key);
-    const n = it.nutr || {};
-    stockHits.push({
+  // 1a. RAW-Stammsätze aus Materialstamm (state.materials)
+  const invMap = (typeof state !== 'undefined' && state && state.inventory) ? state.inventory : {};
+  const materials = (typeof state !== 'undefined' && state && Array.isArray(state.materials)) ? state.materials : [];
+  materials.forEach(m => {
+    if (!m || m.materialType !== 'RAW' || m.nonFood) return;
+    const invItem = (m.invKey && invMap[m.invKey]) ? invMap[m.invKey] : (invMap[m.key] || null);
+    if (invItem && (invItem.nonFood || (typeof invIsActiveItem === 'function' && !invIsActiveItem(invItem)))) return;
+    const name = String(m.name || '').trim();
+    const nk = norm(name);
+    if (!nk) return;
+    const y = Number(m.yieldQuantity) > 0 ? Number(m.yieldQuantity) : 100;
+    const mac = m.macrosPerYield || {};
+    const factor = 100 / y;
+    const kcal100 = Math.round((Number(mac.kcal) || 0) * factor);
+    const invKcal = Math.round(Number(invItem?.nutr?.kcal100) || 0);
+    const effKcal = kcal100 > 0 ? kcal100 : invKcal;
+    const p100 = kcal100 > 0 ? Math.round((Number(mac.protein) || 0) * factor * 10) / 10 : Math.round((Number(invItem?.nutr?.p100) || 0) * 10) / 10;
+    const c100 = kcal100 > 0 ? Math.round((Number(mac.carbs) || 0) * factor * 10) / 10 : Math.round((Number(invItem?.nutr?.c100) || 0) * 10) / 10;
+    const f100 = kcal100 > 0 ? Math.round((Number(mac.fat) || 0) * factor * 10) / 10 : Math.round((Number(invItem?.nutr?.f100) || 0) * 10) / 10;
+    const currentGrams = Math.max(0, Number(invItem ? invItem.currentGrams : m.stockQuantity) || 0);
+    const histMatch = historyByKey.get(nk);
+    const logCount = histMatch ? histMatch.count : 0;
+    const favorite = Boolean(m.favorite || invItem?.favorite);
+    const score = scoreLocalSearchMatch(ql, qn, name, m.aliases, {
+      favorite,
+      sourcePriority: currentGrams > 0 ? 120 : 80,
+      logCount
+    });
+    if (score <= 0) return;
+    const unit = (invItem?.unit || m.baseUnit) === 'ml' ? 'ml' : 'g';
+    const unitSize = Number(invItem?.unit_weight_g || invItem?.unitSize || m.unit_weight_g || m.unitSize) || 0;
+    upsertCandidate(nk, {
       name,
-      source: 'Artikelstamm',
+      source: 'Stammsatz',
+      stage1Type: 'master',
+      isMaster: true,
+      materialId: m.id,
+      invKey: (invItem && invItem.foodId) || m.invKey || m.key || null,
+      inStock: currentGrams > 0,
+      currentGrams,
+      unit,
+      ...(unitSize > 0 ? { unitSize, unit_weight_g: unitSize } : {}),
+      ...(m.barcode || invItem?.ean ? { ean: String(m.barcode || invItem.ean) } : {}),
+      defaultGrams: Math.max(1, Math.round(Number(invItem?.defaultServingSize) || (histMatch ? histMatch.defaultGrams : 0) || suggestDefaultGrams(name))),
+      kcal100: effKcal,
+      p100,
+      c100,
+      f100,
+      logCount,
+      favorite,
+      _score: score
+    });
+  });
+
+  // 1b. Aktive Lagerartikel in state.inventory (falls noch nicht über state.materials abgedeckt)
+  Object.values(invMap).forEach(it => {
+    if (!it || !it.name || it.nonFood || (typeof invIsActiveItem === 'function' && !invIsActiveItem(it))) return;
+    const name = String(it.name).trim();
+    const nk = norm(name);
+    if (!nk || candidates.has(nk)) return;
+    const n = it.nutr || {};
+    const currentGrams = Math.max(0, Number(it.currentGrams) || 0);
+    const histMatch = historyByKey.get(nk);
+    const logCount = histMatch ? histMatch.count : 0;
+    const score = scoreLocalSearchMatch(ql, qn, name, [], {
+      favorite: Boolean(it.favorite),
+      sourcePriority: currentGrams > 0 ? 115 : 75,
+      logCount
+    });
+    if (score <= 0) return;
+    const unit = it.unit === 'ml' ? 'ml' : 'g';
+    const unitSize = Number(it.unit_weight_g || it.unitSize) || 0;
+    upsertCandidate(nk, {
+      name,
+      source: 'Stammsatz',
+      stage1Type: 'master',
+      isMaster: true,
       invKey: it.foodId || null,
-      inStock: true,
-      currentGrams: Math.max(0, Number(it.currentGrams) || 0),
-      unit: it.unit === 'ml' ? 'ml' : 'g',
+      inStock: currentGrams > 0,
+      currentGrams,
+      unit,
+      ...(unitSize > 0 ? { unitSize, unit_weight_g: unitSize } : {}),
       ...(it.ean ? { ean: String(it.ean) } : {}),
-      defaultGrams: Math.max(1, Math.round(Number(it.defaultServingSize) || suggestDefaultGrams(name))),
+      defaultGrams: Math.max(1, Math.round(Number(it.defaultServingSize) || (histMatch ? histMatch.defaultGrams : 0) || suggestDefaultGrams(name))),
       kcal100: Math.round(Number(n.kcal100) || 0),
       p100: Math.round((Number(n.p100) || 0) * 10) / 10,
       c100: Math.round((Number(n.c100) || 0) * 10) / 10,
-      f100: Math.round((Number(n.f100) || 0) * 10) / 10
+      f100: Math.round((Number(n.f100) || 0) * 10) / 10,
+      logCount,
+      favorite: Boolean(it.favorite),
+      _score: score
     });
   });
-  stockHits.sort((a, b) => (b.currentGrams > 0 ? 1 : 0) - (a.currentGrams > 0 ? 1 : 0));
 
-  (state.snacks || []).forEach(s => consider(s, 'Gespeichert'));
+  // 2. Rezepte / Stücklisten (state.recipes)
   (state.recipes || []).forEach(r => {
-    (r.items || []).forEach(it => consider(it, 'Deine Zutaten'));
+    if (!r || !r.name) return;
+    const name = String(r.name).trim();
+    const nk = norm(`recipe:${name}`);
+    const logCount = recipeFreq.get(r.id) || 0;
+    const favorite = Boolean(r.favorite || r.isFavorite);
+    const score = scoreLocalSearchMatch(ql, qn, name, [], {
+      favorite,
+      sourcePriority: 65,
+      logCount
+    });
+    if (score <= 0) return;
+    const totals = typeof calcRecipeTotals === 'function' ? calcRecipeTotals(r) : { kcal: 0, p: 0, c: 0, f: 0 };
+    const totalGrams = (r.items || []).reduce((s, it) => s + (Number(it?.grams) || 0), 0);
+    const factor = totalGrams > 0 ? (100 / totalGrams) : 1;
+    upsertCandidate(nk, {
+      name,
+      source: 'Rezept',
+      stage1Type: 'recipe',
+      recipeId: r.id,
+      unit: 'Portion',
+      defaultGrams: 1,
+      portionKcal: Math.round(Number(totals.kcal) || 0),
+      portionP: Math.round((Number(totals.p) || 0) * 10) / 10,
+      portionC: Math.round((Number(totals.c) || 0) * 10) / 10,
+      portionF: Math.round((Number(totals.f) || 0) * 10) / 10,
+      kcal100: Math.round((Number(totals.kcal) || 0) * factor),
+      p100: Math.round((Number(totals.p) || 0) * factor * 10) / 10,
+      c100: Math.round((Number(totals.c) || 0) * factor * 10) / 10,
+      f100: Math.round((Number(totals.f) || 0) * factor * 10) / 10,
+      logCount,
+      favorite,
+      _score: score
+    });
+
+    // Auch Rezept-Zutaten für den Builder verfügbar machen (nur wenn nicht schon als Stammsatz vorhanden)
+    (r.items || []).forEach(it => {
+      if (!it || !it.name || it.type === 'slot') return;
+      const itName = String(it.name).trim();
+      const ink = norm(itName);
+      if (!ink || candidates.has(ink)) return;
+      const kcal100 = Math.round(Number(it.kcal100) || 0);
+      if (kcal100 <= 0) return;
+      const itScore = scoreLocalSearchMatch(ql, qn, itName, [], { sourcePriority: 30 });
+      if (itScore <= 0) return;
+      upsertCandidate(ink, {
+        name: itName,
+        source: 'Historie',
+        stage1Type: 'history',
+        defaultGrams: Math.max(1, Math.round(Number(it.grams) || suggestDefaultGrams(itName))),
+        kcal100,
+        p100: Math.round((Number(it.p100) || 0) * 10) / 10,
+        c100: Math.round((Number(it.c100) || 0) * 10) / 10,
+        f100: Math.round((Number(it.f100) || 0) * 10) / 10,
+        logCount: 1,
+        _score: itScore
+      });
+    });
   });
 
-  return [...stockHits.slice(0, 5), ...starts, ...contains].slice(0, 8);
+  // 3. Früher geloggte Mahlzeiten aus der Historie (state.logs)
+  historyItems.forEach(h => {
+    if (candidates.has(h.normKey)) return;
+    const score = scoreLocalSearchMatch(ql, qn, h.name, [], {
+      sourcePriority: 45,
+      logCount: h.count
+    });
+    if (score <= 0) return;
+    upsertCandidate(h.normKey, {
+      ...h,
+      source: 'Historie',
+      stage1Type: 'history',
+      logCount: h.count,
+      _score: score
+    });
+  });
+
+  // 4. Gespeicherte Snacks (state.snacks)
+  (state.snacks || []).forEach(s => {
+    if (!s || !s.name) return;
+    const name = String(s.name).trim();
+    const nk = norm(name);
+    if (!nk || candidates.has(nk)) return;
+    const kcal100 = Math.round(Number(s.kcal100) || 0);
+    if (kcal100 <= 0) return;
+    const score = scoreLocalSearchMatch(ql, qn, name, [], { sourcePriority: 50 });
+    if (score <= 0) return;
+    upsertCandidate(nk, {
+      name,
+      source: 'Historie',
+      stage1Type: 'history',
+      defaultGrams: Math.max(1, Math.round(Number(s.grams) || suggestDefaultGrams(name))),
+      unit: s.unit === 'ml' ? 'ml' : 'g',
+      kcal100,
+      p100: Math.round((Number(s.p100) || 0) * 10) / 10,
+      c100: Math.round((Number(s.c100) || 0) * 10) / 10,
+      f100: Math.round((Number(s.f100) || 0) * 10) / 10,
+      logCount: 1,
+      _score: score
+    });
+  });
+
+  return Array.from(candidates.values())
+    .sort((a, b) => (b._score - a._score) || ((b.logCount || 0) - (a.logCount || 0)) || a.name.localeCompare(b.name, 'de'))
+    .slice(0, 12);
 }
 
 function getFoodSuggestions(rawQuery) {
@@ -4363,34 +4682,66 @@ function scheduleLiveFoodSearch(mode, rawVal) {
       try { liveSearchControllers[mode].abort(); } catch (e) {}
       liveSearchControllers[mode] = null;
     }
+    if (mode === 'snack') {
+      snackSearchMeta = { query: '', stage2Done: false, geminiDone: false, offCount: 0, completeOffCount: 0, incompleteOffMacros: false, offError: false, geminiError: false, noGeminiKey: false };
+    }
     if (box) box.innerHTML = '';
     return;
   }
 
-  // Sofort (0ms): lokale Treffer oder Cache anzeigen
+  const localHits = getLocalFoodMatches(q);
+  if (mode === 'snack') {
+    const cacheKey = q.toLowerCase();
+    if (liveSearchStage2Cache.has(cacheKey)) {
+      const cached = liveSearchStage2Cache.get(cacheKey);
+      const merged = mergeLocalAndExternalFoodResults(localHits, cached.external);
+      snackSearchMeta = { ...cached.meta, query: q };
+      searchResultsCache = merged;
+      renderSnackSearchResults(merged, false);
+      return;
+    }
+
+    snackSearchMeta = { query: q, stage2Done: false, geminiDone: false, offCount: 0, completeOffCount: 0, incompleteOffMacros: false, offError: false, geminiError: false, noGeminiKey: false };
+    if (localHits.length) {
+      // Stufe 1 hat Treffer: sofort anzeigen, KEIN automatischer externer Call (nur per Button "Erweitert suchen")
+      if (liveSearchControllers.snack) {
+        try { liveSearchControllers.snack.abort(); } catch (e) {}
+        liveSearchControllers.snack = null;
+      }
+      searchResultsCache = localHits;
+      renderSnackSearchResults(localHits, false);
+      return;
+    }
+
+    // Stufe 1 hat 0 Treffer: debounced (450ms) Stufe 2 (Open Food Facts zuerst, ggf. Gemini) starten
+    if (box) {
+      box.innerHTML = `<div class="text-[11px] text-zinc-400 py-1.5">⏳ Keine Treffer im Stamm/Historie – suche in Open Food Facts…</div>`;
+    }
+    liveSearchTimers[mode] = setTimeout(() => {
+      liveSearchTimers[mode] = null;
+      runSnackSearch(true, { forceExternal: true });
+    }, 450);
+    return;
+  }
+
+  // Builder-Modus (Rezeptzutaten): unverändert inkl. Cache
   const cacheKey = q.toLowerCase();
   if (liveSearchCache.has(cacheKey)) {
     const cached = liveSearchCache.get(cacheKey);
     searchResultsCache = cached;
-    if (mode === 'snack') renderSnackSearchResults(cached, false);
-    else renderBuilderSearchResults(cached, false);
+    renderBuilderSearchResults(cached, false);
     return;
   }
-
-  const localHits = getLocalFoodMatches(q);
   if (localHits.length) {
     searchResultsCache = localHits;
-    if (mode === 'snack') renderSnackSearchResults(localHits, true);
-    else renderBuilderSearchResults(localHits, true);
+    renderBuilderSearchResults(localHits, true);
   } else if (box) {
     box.innerHTML = `<div class="text-[11px] text-zinc-400 py-1.5">⏳ Suche passende Einträge…</div>`;
   }
-
   liveSearchTimers[mode] = setTimeout(() => {
     liveSearchTimers[mode] = null;
-    if (mode === 'snack') runSnackSearch(true);
-    else runBuilderSearch(true);
-  }, 300);
+    runBuilderSearch(true);
+  }, 400);
 }
 
 function renderFoodSuggestions(mode, rawVal) {
@@ -4488,6 +4839,243 @@ function suggestDefaultGrams(foodName) {
     return 200;
   }
   return 100;
+}
+
+function parseOffServingInfo(servingSizeStr) {
+  const raw = String(servingSizeStr || '').trim();
+  if (!raw) return { servingSizeG: 0, servingLabel: '' };
+  const mG = raw.match(/(\d+(?:[.,]\d+)?)\s*(g|ml)\b/i);
+  const g = mG ? Math.round(Number(String(mG[1]).replace(',', '.')) * 10) / 10 : 0;
+  return {
+    servingSizeG: g > 0 ? g : 0,
+    servingLabel: raw.slice(0, 40)
+  };
+}
+
+function parseOffProductToResult(p, queryHint = '') {
+  if (!p) return null;
+  const rawName = String(p.product_name_de || p.product_name || '').trim();
+  if (!rawName) return null;
+  const n = p.nutriments || {};
+  let kcal = Number(n['energy-kcal_100g'] ?? n['energy-kcal'] ?? 0);
+  if (!(kcal > 0)) {
+    const kj = Number(n['energy-kj_100g'] ?? n['energy_100g'] ?? 0);
+    if (kj > 0) kcal = Math.round(kj / 4.184);
+  }
+  const hasP = n.proteins_100g !== undefined && n.proteins_100g !== null && n.proteins_100g !== '' && !Number.isNaN(Number(n.proteins_100g));
+  const hasC = n.carbohydrates_100g !== undefined && n.carbohydrates_100g !== null && n.carbohydrates_100g !== '' && !Number.isNaN(Number(n.carbohydrates_100g));
+  const hasF = n.fat_100g !== undefined && n.fat_100g !== null && n.fat_100g !== '' && !Number.isNaN(Number(n.fat_100g));
+  const missingMacrosCount = (!hasP ? 1 : 0) + (!hasC ? 1 : 0) + (!hasF ? 1 : 0);
+
+  const brand = p.brands ? String(p.brands).split(',')[0].trim() : '';
+  const fullName = brand && !rawName.toLowerCase().includes(brand.toLowerCase())
+    ? `${rawName} (${brand})`
+    : rawName;
+  const { servingSizeG, servingLabel } = parseOffServingInfo(p.serving_size);
+  const ean = p.code ? String(p.code).trim() : '';
+  const defG = servingSizeG > 0 ? Math.round(servingSizeG) : suggestDefaultGrams(`${queryHint} ${fullName}`);
+
+  return {
+    name: fullName,
+    brand,
+    ...(ean ? { ean } : {}),
+    source: 'Open Food Facts',
+    isExternal: true,
+    isOff: true,
+    image: /^https:\/\/images\.openfoodfacts\.org\//.test(String(p.image_front_small_url || '')) ? p.image_front_small_url : '',
+    unit: 'g',
+    defaultGrams: Math.max(1, defG),
+    ...(servingSizeG > 0 ? { servingSizeG, unitSize: servingSizeG, unit_weight_g: servingSizeG } : {}),
+    ...(servingLabel ? { servingLabel } : {}),
+    kcal100: kcal > 0 ? Math.round(kcal) : 0,
+    p100: hasP ? Math.round(Number(n.proteins_100g) * 10) / 10 : 0,
+    c100: hasC ? Math.round(Number(n.carbohydrates_100g) * 10) / 10 : 0,
+    f100: hasF ? Math.round(Number(n.fat_100g) * 10) / 10 : 0,
+    _missingMacrosCount: missingMacrosCount,
+    _isCompleteOff: Boolean(rawName && kcal > 0 && missingMacrosCount < 2)
+  };
+}
+
+function evaluateOffHitsQuality(offItems) {
+  const list = Array.isArray(offItems) ? offItems : [];
+  const completeHits = list.filter(it => it && it._isCompleteOff);
+  const topHits = list.slice(0, 3);
+  const hasIncompleteMacros = topHits.some(it => !(Number(it.kcal100) > 0) || (it._missingMacrosCount || 0) >= 2);
+  return {
+    totalCount: list.length,
+    completeCount: completeHits.length,
+    hasIncompleteMacros,
+    needsGemini: completeHits.length < 3 || hasIncompleteMacros
+  };
+}
+
+async function searchOpenFoodFactsForMeal(query, signal = null) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return { items: [], error: false };
+  const url = `https://world.openfoodfacts.org/api/v2/search?search_terms=${encodeURIComponent(q)}&lc=de&cc=de&page_size=12&fields=code,product_name,product_name_de,brands,quantity,serving_size,nutriments,image_front_small_url`;
+  const fetchOpts = {
+    headers: { 'User-Agent': 'Ember-PWA/1.0 (https://github.com/alexanderdomurath-creator/fuel-and-flow)' },
+    ...(signal ? { signal } : {})
+  };
+  try {
+    const res = await fetch(url, fetchOpts);
+    if (!res.ok) return { items: [], error: true };
+    const data = await res.json();
+    const rawProducts = Array.isArray(data?.products) ? data.products : [];
+    const parsed = rawProducts
+      .map(p => parseOffProductToResult(p, q))
+      .filter(it => it && it.kcal100 > 0);
+    // Vollständige OFF-Treffer zuerst
+    parsed.sort((a, b) => (b._isCompleteOff ? 1 : 0) - (a._isCompleteOff ? 1 : 0));
+    return { items: parsed, error: false };
+  } catch (err) {
+    if (err && err.name === 'AbortError') return { items: null, error: false, aborted: true };
+    return { items: [], error: true };
+  }
+}
+
+async function searchFoodsWithGemini(query, signal = null) {
+  const q = String(query || '').trim();
+  if (q.length < 2) return { items: [], error: false, noKey: false };
+  const apiKey = (typeof localStorage !== 'undefined' ? (localStorage.getItem(GEMINI_KEY_STORAGE) || '') : '').trim();
+  if (!apiKey) return { items: [], error: false, noKey: true };
+
+  const requestBody = JSON.stringify({
+    contents: [{
+      role: 'user',
+      parts: [{
+        text: `Gib bis zu 3 passende Lebensmittel/Produkte für die Suchanfrage "${q}" als strukturierte Nährwertdaten je 100 g zurück (typische deutsche Marktwerte, z. B. Herstellerangaben). Wenn es ein Stück-/Riegel-/Portionsprodukt ist, gib zusätzlich das typische Stück- bzw. Portionsgewicht in Gramm (servingSizeG) und eine kurze Bezeichnung (servingLabel, z. B. "1 Schnitte", "1 Riegel", "1 Portion") an.`
+      }]
+    }],
+    generationConfig: {
+      temperature: 0.2,
+      responseMimeType: 'application/json',
+      responseSchema: {
+        type: 'OBJECT',
+        properties: {
+          items: {
+            type: 'ARRAY',
+            items: {
+              type: 'OBJECT',
+              properties: {
+                name: { type: 'string' },
+                brand: { type: 'string' },
+                kcalPer100g: { type: 'number' },
+                proteinPer100g: { type: 'number' },
+                carbsPer100g: { type: 'number' },
+                fatPer100g: { type: 'number' },
+                servingSizeG: { type: 'number' },
+                servingLabel: { type: 'string' }
+              },
+              required: ['name', 'kcalPer100g', 'proteinPer100g', 'carbsPer100g', 'fatPer100g']
+            }
+          }
+        },
+        required: ['items']
+      }
+    }
+  });
+
+  let res = null;
+  let lastError = '';
+  for (const model of GEMINI_FAST_MODELS_TO_TRY) {
+    if (signal && signal.aborted) return { items: null, error: false, aborted: true };
+    const reqCtrl = new AbortController();
+    let timedOut = false;
+    const onParentAbort = () => { try { reqCtrl.abort(); } catch (e) {} };
+    if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
+    const tid = setTimeout(() => { timedOut = true; try { reqCtrl.abort(); } catch (e) {} }, 15000);
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: requestBody,
+        signal: reqCtrl.signal
+      });
+    } catch (err) {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+      if (signal && signal.aborted) return { items: null, error: false, aborted: true };
+      if (timedOut) { lastError = 'Timeout'; res = null; continue; }
+      return { items: [], error: true, noKey: false };
+    } finally {
+      clearTimeout(tid);
+      if (signal) signal.removeEventListener('abort', onParentAbort);
+    }
+    if (res.ok) break;
+    lastError = `HTTP ${res.status}`;
+    if (![404, 429, 500, 502, 503, 504].includes(res.status)) {
+      return { items: [], error: true, noKey: false };
+    }
+    res = null;
+  }
+
+  if (!res) {
+    if (typeof geminiFlushQuotaNotice === 'function') try { geminiFlushQuotaNotice(); } catch (e) {}
+    return { items: [], error: true, noKey: false, errorMsg: lastError };
+  }
+
+  try {
+    const result = await res.json();
+    const rawJson = typeof extractGeminiJsonText === 'function'
+      ? extractGeminiJsonText(result)
+      : (result?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    const parsed = JSON.parse(rawJson);
+    const list = Array.isArray(parsed?.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
+    const items = list.map(g => {
+      const baseName = String(g?.name || '').trim();
+      const brand = String(g?.brand || '').trim();
+      const kcal100 = Math.round(Number(g?.kcalPer100g) || 0);
+      if (!baseName || kcal100 <= 0) return null;
+      const fullName = brand && !baseName.toLowerCase().includes(brand.toLowerCase())
+        ? `${baseName} (${brand})`
+        : baseName;
+      const servingSizeG = Math.round((Number(g?.servingSizeG) || 0) * 10) / 10;
+      const servingLabel = String(g?.servingLabel || '').trim();
+      const defG = servingSizeG > 0 ? Math.round(servingSizeG) : suggestDefaultGrams(`${q} ${fullName}`);
+      return {
+        name: fullName,
+        brand,
+        source: 'KI-Schätzung (Gemini)',
+        isExternal: true,
+        isGemini: true,
+        unit: 'g',
+        defaultGrams: Math.max(1, defG),
+        ...(servingSizeG > 0 ? { servingSizeG, unitSize: servingSizeG, unit_weight_g: servingSizeG } : {}),
+        ...(servingLabel ? { servingLabel } : {}),
+        kcal100,
+        p100: Math.round((Number(g?.proteinPer100g) || 0) * 10) / 10,
+        c100: Math.round((Number(g?.carbsPer100g) || 0) * 10) / 10,
+        f100: Math.round((Number(g?.fatPer100g) || 0) * 10) / 10
+      };
+    }).filter(Boolean).slice(0, 4);
+    return { items, error: false, noKey: false };
+  } catch (e) {
+    return { items: [], error: true, noKey: false };
+  }
+}
+
+function mergeLocalAndExternalFoodResults(localHits, externalHits) {
+  const norm = typeof normalizeIngredientLookupText === 'function'
+    ? normalizeIngredientLookupText
+    : (s => String(s || '').trim().toLowerCase());
+  const seenNames = new Set();
+  const seenEans = new Set();
+  const out = [];
+
+  [...(localHits || []), ...(externalHits || [])].forEach(it => {
+    if (!it || !it.name) return;
+    const ean = it.ean ? String(it.ean).trim() : '';
+    const nk = it.stage1Type === 'recipe' ? norm(`recipe:${it.name}`) : norm(it.name);
+    if (!nk) return;
+    if (ean && seenEans.has(ean)) return;
+    if (seenNames.has(nk)) return;
+    if (ean) seenEans.add(ean);
+    seenNames.add(nk);
+    out.push(it);
+  });
+
+  return out.slice(0, 20);
 }
 
 async function searchFoodsLive(query, signal = null) {
@@ -13456,73 +14044,153 @@ document.addEventListener('DOMContentLoaded', () => { snackBackfillMasterItems()
 function renderSnackSearchResults(items, isLoadingMore = false) {
   const box = document.getElementById('snack-search-results');
   if (!box) return;
-  if (!items || !items.length) {
-    box.innerHTML = isLoadingMore
-      ? `<div class="text-[11px] text-zinc-400 py-1.5">⏳ Suche passende Einträge…</div>`
-      : `<div class="text-xs text-zinc-500 py-2">Keine Treffer gefunden.</div>`;
-    return;
-  }
-  const stockList = [];
-  const otherList = [];
-  items.forEach((it, idx) => {
-    const isStock = Boolean(it.inStock || it.source === 'Artikelstamm');
-    if (isStock) stockList.push({ it, idx });
-    else otherList.push({ it, idx });
-  });
+  const q = String(document.getElementById('snack-search-input')?.value || snackSearchMeta.query || '').trim();
+  const safeQ = escapeHtmlAttr(q);
+  const meta = snackSearchMeta || {};
 
-  const renderCard = ({ it, idx }, isStock) => {
-    const unit = it.unit === 'ml' ? 'ml' : 'g';
-    const defG = it.defaultGrams || suggestDefaultGrams(it.name);
-    const estKcal = Math.round(((Number(it.kcal100) || 0) * defG) / 100);
-    const hasQty = isStock && Number(it.currentGrams) > 0;
+  const renderCard = (it, idx) => {
+    const isRecipe = it.stage1Type === 'recipe';
+    const isMaster = Boolean(it.isMaster || it.stage1Type === 'master' || it.inStock || it.source === 'Artikelstamm' || it.source === 'Stammsatz');
+    const isHistory = it.stage1Type === 'history' || it.source === 'Historie';
+    const isGemini = Boolean(it.isGemini || it.source === 'KI-Schätzung (Gemini)');
+    const isExternal = Boolean(it.isExternal && !isMaster && !isRecipe && !isHistory);
+
+    const unit = isRecipe ? 'Portion' : (it.unit === 'ml' ? 'ml' : 'g');
+    const defG = isRecipe ? 1 : (it.defaultGrams || suggestDefaultGrams(it.name));
+    const estKcal = isRecipe
+      ? Math.round(Number(it.portionKcal) || 0)
+      : Math.round(((Number(it.kcal100) || 0) * defG) / 100);
+    const hasQty = isMaster && Number(it.currentGrams) > 0;
     const qtyText = hasQty
       ? (typeof invFmtGrams === 'function' ? invFmtGrams(it.currentGrams, unit) : `${Math.round(it.currentGrams)}${unit}`)
       : '';
-    const cardCls = isStock
-      ? 'bg-amber-950/40 hover:bg-amber-900/50 border-amber-500/45 hover:border-amber-400/75'
-      : 'bg-zinc-900/90 hover:bg-zinc-800/90 border-zinc-700/80 hover:border-sky-500/50';
-    const badgeHtml = isStock
-      ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[9px] font-semibold shrink-0">${hasQty ? `Bestand · ${escapeHtmlAttr(qtyText)}` : 'Artikelstamm'}</span>`
-      : `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-semibold shrink-0">${escapeHtmlAttr(it.source || 'Datenbank')}</span>`;
-    const chipCls = isStock
-      ? 'bg-amber-500/20 text-amber-300 border-amber-500/35'
-      : 'bg-zinc-800 text-zinc-200 border-zinc-600';
+
+    let cardCls = 'bg-zinc-900/90 hover:bg-zinc-800/90 border-zinc-700/80 hover:border-sky-500/50';
+    let badgeHtml = '';
+    let chipCls = 'bg-zinc-800 text-zinc-200 border-zinc-600';
+
+    if (isMaster) {
+      cardCls = 'bg-amber-950/40 hover:bg-amber-900/50 border-amber-500/45 hover:border-amber-400/75';
+      badgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 border border-amber-500/35 text-[9px] font-semibold shrink-0">${hasQty ? `Stammsatz · ${escapeHtmlAttr(qtyText)}` : 'Stammsatz'}</span>`;
+      chipCls = 'bg-amber-500/20 text-amber-300 border-amber-500/35';
+    } else if (isRecipe) {
+      cardCls = 'bg-emerald-950/35 hover:bg-emerald-900/45 border-emerald-500/40 hover:border-emerald-400/70';
+      badgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 border border-emerald-500/35 text-[9px] font-semibold shrink-0">Rezept</span>`;
+      chipCls = 'bg-emerald-500/20 text-emerald-300 border-emerald-500/35';
+    } else if (isHistory) {
+      cardCls = 'bg-zinc-900/95 hover:bg-zinc-800/95 border-zinc-600/80 hover:border-amber-500/50';
+      const cntTxt = (it.logCount || 0) > 1 ? ` · ${it.logCount}×` : '';
+      badgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-zinc-700/70 text-zinc-200 border border-zinc-600 text-[9px] font-semibold shrink-0">Historie${cntTxt}</span>`;
+    } else if (isGemini) {
+      cardCls = 'bg-violet-950/30 hover:bg-violet-900/40 border-violet-500/35 hover:border-violet-400/70';
+      badgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-violet-500/20 text-violet-300 border border-violet-500/35 text-[9px] font-semibold shrink-0">KI-Schätzung (Gemini)</span>`;
+    } else {
+      badgeHtml = `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 border border-sky-500/30 text-[9px] font-semibold shrink-0">${escapeHtmlAttr(it.source || 'Open Food Facts')}</span>`;
+    }
+
+    const subLine = isRecipe
+      ? `${estKcal} kcal / 1 Portion · P ${it.portionP || 0}g · C ${it.portionC || 0}g · F ${it.portionF || 0}g`
+      : `${estKcal} kcal / ${defG}${unit} (${it.kcal100} kcal/100${unit} · P ${it.p100}g · C ${it.c100}g · F ${it.f100}g)${it.servingLabel && it.servingSizeG ? ` · ${escapeHtmlAttr(it.servingLabel)}` : ''}`;
+    const chipLabel = isRecipe ? '1 Portion' : `${defG}${unit}`;
+    const adoptBtn = isExternal
+      ? `<button type="button" onclick="event.stopPropagation(); adoptSearchFoodAsMaster(${idx})" title="Als neuen RAW-Stammsatz anlegen und in Log-Maske laden" class="px-2 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/40 text-amber-300 font-semibold text-[10px] shrink-0 transition">+ Stammsatz</button>`
+      : '';
 
     return `
-      <button type="button" onclick="openSnackSearchActionModal(${idx})"
-        class="w-full text-left flex items-center justify-between border rounded-xl px-3 py-2 text-xs gap-2 transition ${cardCls}">
+      <div role="button" tabindex="0" onclick="openSnackSearchActionModal(${idx})"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openSnackSearchActionModal(${idx});}"
+        class="w-full text-left flex items-center justify-between border rounded-xl px-3 py-2 text-xs gap-2 transition cursor-pointer ${cardCls}">
         <div class="min-w-0 flex-1 space-y-0.5">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="font-medium text-zinc-100 truncate">${escapeHtmlAttr(it.name)}</span>
             ${badgeHtml}
           </div>
-          <div class="text-[10px] text-zinc-400">${estKcal} kcal / ${defG}${unit} (${it.kcal100} kcal/100${unit} · P ${it.p100}g)</div>
+          <div class="text-[10px] text-zinc-400 truncate">${subLine}</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl border shrink-0 font-semibold text-[11px] ${chipCls}">
-          ${defG}${unit}
-        </span>
-      </button>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${adoptBtn}
+          <span class="px-2.5 py-1 rounded-xl border shrink-0 font-semibold text-[11px] ${chipCls}">
+            ${chipLabel}
+          </span>
+        </div>
+      </div>
     `;
   };
 
+  const stage1Items = [];
+  const stage2Items = [];
+  (items || []).forEach((it, idx) => {
+    if (it.isExternal && !it.isMaster && it.stage1Type !== 'recipe' && it.stage1Type !== 'history') {
+      stage2Items.push({ it, idx });
+    } else {
+      stage1Items.push({ it, idx });
+    }
+  });
+
   let html = '';
-  if (stockList.length) {
-    if (otherList.length) {
-      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-amber-400/90 px-1 pt-0.5">Im Bestand (${stockList.length})</div>`;
-    }
-    html += stockList.map(entry => renderCard(entry, true)).join('');
+  if (stage1Items.length) {
+    html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-amber-400/90 px-1 pt-0.5">Stammsatz, Rezepte &amp; Historie (${stage1Items.length})</div>`;
+    html += stage1Items.map(({ it, idx }) => renderCard(it, idx)).join('');
   }
-  if (otherList.length) {
-    if (stockList.length) {
-      html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400/90 px-1 pt-1.5">Datenbank &amp; Weitere (${otherList.length})</div>`;
-    }
-    html += otherList.map(entry => renderCard(entry, false)).join('');
+  if (stage2Items.length) {
+    html += `<div class="text-[10px] font-semibold uppercase tracking-wider text-sky-400/90 px-1 pt-1.5">Erweiterte Suche (${stage2Items.length})</div>`;
+    html += stage2Items.map(({ it, idx }) => renderCard(it, idx)).join('');
   }
 
-  box.innerHTML = html + (isLoadingMore ? `<div class="text-[10px] text-zinc-500 text-center py-1">⏳ Lade weitere Online-Treffer…</div>` : '');
+  if (isLoadingMore) {
+    html += `<div class="text-[10px] text-zinc-400 text-center py-1.5">⏳ ${meta.stage2Done ? 'Ergänze KI-Schätzung (Gemini)…' : 'Suche in Open Food Facts…'}</div>`;
+  } else if (q.length >= 2) {
+    const actions = [];
+    if (!meta.stage2Done) {
+      actions.push(`
+        <button type="button" onclick="runSnackSearch(false, { forceExternal: true })"
+          class="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold transition">
+          Erweitert nach „${safeQ}“ suchen
+        </button>
+      `);
+    } else if (!meta.geminiDone) {
+      actions.push(`
+        <button type="button" onclick="runSnackSearch(false, { forceExternal: true, forceGemini: true })"
+          class="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 text-[11px] font-semibold transition">
+          Auch per KI schätzen
+        </button>
+      `);
+    }
+    actions.push(`
+      <button type="button" onclick="openManualSnackFallbackModal('${safeQ.replace(/'/g, '&#39;')}')"
+        class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-600 text-zinc-200 text-[11px] font-semibold transition">
+        Manuell erfassen
+      </button>
+    `);
+
+    if (!items || !items.length) {
+      const errMsg = (meta.offError || meta.geminiError || (typeof isAppOffline === 'function' && isAppOffline()))
+        ? 'Offline oder externe Suche nicht erreichbar – du kannst das Lebensmittel direkt manuell erfassen.'
+        : (meta.noGeminiKey && meta.completeOffCount < 3
+          ? 'Keine ausreichenden Open-Food-Facts-Treffer gefunden (kein Gemini API Key hinterlegt).'
+          : 'Keine passenden Treffer gefunden.');
+      html += `<div class="rounded-xl bg-zinc-900/80 border border-zinc-700/80 p-2.5 text-[11px] text-zinc-400 space-y-2">
+        <div>${errMsg}</div>
+        <div class="flex flex-wrap gap-1.5">${actions.join('')}</div>
+      </div>`;
+    } else {
+      const statusHints = [];
+      if (meta.offError) statusHints.push('Open Food Facts nicht erreichbar');
+      if (meta.geminiError) statusHints.push('Gemini-Ergänzung fehlgeschlagen');
+      if (meta.noGeminiKey && meta.stage2Done && (meta.completeOffCount < 3 || meta.incompleteOffMacros)) {
+        statusHints.push('Für KI-Ergänzung Gemini API Key hinterlegen');
+      }
+      html += `<div class="pt-1 space-y-1.5">
+        ${statusHints.length ? `<div class="text-[10px] text-amber-300/90 px-1">ℹ️ ${statusHints.join(' · ')}</div>` : ''}
+        <div class="flex flex-wrap gap-1.5">${actions.join('')}</div>
+      </div>`;
+    }
+  }
+
+  box.innerHTML = html;
 }
 
-async function runSnackSearch(isAuto = false) {
+async function runSnackSearch(isAuto = false, opts = {}) {
   const inp = document.getElementById('snack-search-input');
   const box = document.getElementById('snack-search-results');
   if (!inp || !box) return;
@@ -13545,17 +14213,247 @@ async function runSnackSearch(isAuto = false) {
   liveSearchControllers.snack = controller;
 
   const localHits = getLocalFoodMatches(q);
-  if (localHits.length) {
+  const forceExternal = Boolean(opts.forceExternal || !isAuto || localHits.length === 0);
+  const forceGemini = Boolean(opts.forceGemini);
+
+  if (!forceExternal && localHits.length > 0) {
+    snackSearchMeta = { query: q, stage2Done: false, geminiDone: false, offCount: 0, completeOffCount: 0, incompleteOffMacros: false, offError: false, geminiError: false, noGeminiKey: false };
     searchResultsCache = localHits;
-    renderSnackSearchResults(localHits, true);
-  } else {
-    box.innerHTML = `<div class="text-[11px] text-zinc-400 py-1.5">⏳ Suche läuft…</div>`;
+    renderSnackSearchResults(localHits, false);
+    if (liveSearchControllers.snack === controller) liveSearchControllers.snack = null;
+    return;
   }
 
-  const items = await searchFoodsLive(q, controller.signal);
-  if (seq !== liveSearchSeq.snack || items === null) return;
+  const cacheKey = q.toLowerCase();
+  if (!forceGemini && liveSearchStage2Cache.has(cacheKey)) {
+    const cached = liveSearchStage2Cache.get(cacheKey);
+    const merged = mergeLocalAndExternalFoodResults(localHits, cached.external);
+    snackSearchMeta = { ...cached.meta, query: q };
+    searchResultsCache = merged;
+    renderSnackSearchResults(merged, false);
+    if (liveSearchControllers.snack === controller) liveSearchControllers.snack = null;
+    return;
+  }
+
+  snackSearchMeta = { query: q, stage2Done: false, geminiDone: false, offCount: 0, completeOffCount: 0, incompleteOffMacros: false, offError: false, geminiError: false, noGeminiKey: false };
+  searchResultsCache = localHits;
+  if (localHits.length) {
+    renderSnackSearchResults(localHits, true);
+  } else {
+    box.innerHTML = `<div class="text-[11px] text-zinc-400 py-1.5">⏳ Suche in Open Food Facts…</div>`;
+  }
+
+  // Stufe 2a: Primärquelle Open Food Facts zuerst
+  const offRes = await searchOpenFoodFactsForMeal(q, controller.signal);
+  if (seq !== liveSearchSeq.snack || offRes.aborted || controller.signal.aborted) return;
+
+  const offItems = Array.isArray(offRes.items) ? offRes.items : [];
+  const offQuality = evaluateOffHitsQuality(offItems);
+  const needsGemini = forceGemini || offRes.error || offQuality.needsGemini;
+
+  snackSearchMeta = {
+    query: q,
+    stage2Done: true,
+    geminiDone: false,
+    offCount: offQuality.totalCount,
+    completeOffCount: offQuality.completeCount,
+    incompleteOffMacros: offQuality.hasIncompleteMacros,
+    offError: Boolean(offRes.error),
+    geminiError: false,
+    noGeminiKey: false
+  };
+
+  let externalCombined = [...offItems];
+  searchResultsCache = mergeLocalAndExternalFoodResults(localHits, externalCombined);
+
+  if (!needsGemini) {
+    liveSearchStage2Cache.set(cacheKey, { external: externalCombined, meta: { ...snackSearchMeta } });
+    if (liveSearchStage2Cache.size > 40) liveSearchStage2Cache.delete(liveSearchStage2Cache.keys().next().value);
+    if (liveSearchControllers.snack === controller) liveSearchControllers.snack = null;
+    renderSnackSearchResults(searchResultsCache, false);
+    return;
+  }
+
+  // OFF-Treffer schon anzeigen, während Gemini bedingt ergänzt
+  renderSnackSearchResults(searchResultsCache, true);
+
+  // Stufe 2b: Bedingte Gemini-Ergänzung
+  const gemRes = await searchFoodsWithGemini(q, controller.signal);
+  if (seq !== liveSearchSeq.snack || gemRes.aborted || controller.signal.aborted) return;
   if (liveSearchControllers.snack === controller) liveSearchControllers.snack = null;
-  renderSnackSearchResults(items, false);
+
+  const gemItems = Array.isArray(gemRes.items) ? gemRes.items : [];
+  snackSearchMeta = {
+    ...snackSearchMeta,
+    geminiDone: !gemRes.noKey && !gemRes.error,
+    geminiError: Boolean(gemRes.error),
+    noGeminiKey: Boolean(gemRes.noKey)
+  };
+
+  externalCombined = [...offItems, ...gemItems];
+  searchResultsCache = mergeLocalAndExternalFoodResults(localHits, externalCombined);
+
+  if (!offRes.error && !gemRes.error) {
+    liveSearchStage2Cache.set(cacheKey, { external: externalCombined, meta: { ...snackSearchMeta } });
+    if (liveSearchStage2Cache.size > 40) liveSearchStage2Cache.delete(liveSearchStage2Cache.keys().next().value);
+  }
+  renderSnackSearchResults(searchResultsCache, false);
+}
+
+function adoptSearchFoodAsMaster(idx) {
+  const food = searchResultsCache[idx];
+  if (!food) return;
+  if (typeof resolveOrCreateMaterial !== 'function') {
+    if (typeof showToast === 'function') showToast('⚠️ Materialstamm-Modul nicht verfügbar.');
+    return;
+  }
+  const norm = typeof matSlug === 'function'
+    ? matSlug
+    : (s => String(s || '').trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+  const slug = norm(food.name);
+  const rawList = (typeof state !== 'undefined' && Array.isArray(state.materials))
+    ? state.materials.filter(x => x && x.materialType === 'RAW')
+    : [];
+  const ean = food.ean ? String(food.ean).trim() : '';
+  const alreadyExists = rawList.find(x =>
+    (ean && (x.barcode === ean || (Array.isArray(x.barcodes) && x.barcodes.includes(ean))))
+    || norm(x.name) === slug
+    || (Array.isArray(x.aliases) && x.aliases.includes(slug))
+  );
+
+  const unit = food.unit === 'ml' ? 'ml' : 'g';
+  const unitW = Number(food.servingSizeG || food.unit_weight_g || food.unitSize) || 0;
+  const mat = resolveOrCreateMaterial({
+    name: food.name,
+    barcode: ean || null,
+    unit,
+    brand: food.brand || null,
+    per100: {
+      kcal100: Math.round(Number(food.kcal100) || 0),
+      p100: Number(food.p100) || 0,
+      c100: Number(food.c100) || 0,
+      f100: Number(food.f100) || 0
+    },
+    ...(unitW > 0 ? { unitSize: unitW, unit_weight_g: unitW } : {})
+  });
+
+  if (!mat) {
+    if (typeof showToast === 'function') showToast('⚠️ Stammsatz konnte nicht angelegt werden.');
+    return;
+  }
+
+  saveState();
+  searchResultsCache[idx] = {
+    ...food,
+    name: mat.name,
+    materialId: mat.id,
+    isMaster: true,
+    isExternal: false,
+    stage1Type: 'master',
+    source: 'Stammsatz',
+    ...(unitW > 0 ? { unitSize: unitW, unit_weight_g: unitW } : {})
+  };
+  renderSnackSearchResults(searchResultsCache, false);
+
+  if (typeof showToast === 'function') {
+    showToast(alreadyExists
+      ? `ℹ️ „${mat.name}“ existiert bereits im Stammsatz – in Log-Maske geladen`
+      : `✓ „${mat.name}“ als neuer Stammsatz angelegt`);
+  }
+
+  // Direkt in die Log-Maske laden, ohne sofort zu loggen
+  openSnackSearchActionModal(idx);
+}
+
+function openManualSnackFallbackModal(prefillName = '') {
+  const cleanName = String(prefillName || document.getElementById('snack-search-input')?.value || '').trim();
+  openModal(`
+    <div class="space-y-4">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <span class="inline-flex items-center px-2 py-0.5 rounded-md bg-zinc-800 text-zinc-300 border border-zinc-600 text-[10px] font-semibold">Manuelle Erfassung</span>
+          <h3 class="text-base font-semibold text-white mt-1">Lebensmittel direkt eingeben</h3>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="space-y-2.5">
+        <div>
+          <label for="msf-name" class="block text-[11px] text-zinc-400 mb-1">Name</label>
+          <input id="msf-name" type="text" value="${escapeHtmlAttr(cleanName)}" placeholder="z. B. Hanuta"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+        </div>
+        <div class="grid grid-cols-2 gap-2">
+          <div>
+            <label for="msf-kcal" class="block text-[11px] text-zinc-400 mb-1">kcal / 100g</label>
+            <input id="msf-kcal" type="number" min="0" step="1" inputmode="numeric" placeholder="z. B. 542"
+              class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="msf-grams" class="block text-[11px] text-zinc-400 mb-1">Portion (g)</label>
+            <input id="msf-grams" type="number" min="1" step="1" inputmode="numeric" value="${cleanName ? suggestDefaultGrams(cleanName) : 50}"
+              class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-sm text-white focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2">
+          <div>
+            <label for="msf-p" class="block text-[11px] text-zinc-400 mb-1">Protein (g)</label>
+            <input id="msf-p" type="number" min="0" step="0.1" inputmode="decimal" value="0"
+              class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="msf-c" class="block text-[11px] text-zinc-400 mb-1">KH (g)</label>
+            <input id="msf-c" type="number" min="0" step="0.1" inputmode="decimal" value="0"
+              class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+          </div>
+          <div>
+            <label for="msf-f" class="block text-[11px] text-zinc-400 mb-1">Fett (g)</label>
+            <input id="msf-f" type="number" min="0" step="0.1" inputmode="decimal" value="0"
+              class="w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+          </div>
+        </div>
+      </div>
+      <div class="flex gap-2">
+        <button type="button" onclick="confirmManualSnackFallback(false)"
+          class="flex-1 py-2.5 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-bold text-xs transition">
+          ✓ Direkt in Log-Maske
+        </button>
+        <button type="button" onclick="confirmManualSnackFallback(true)"
+          class="px-3 py-2.5 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-300 font-semibold text-xs transition">
+          + Stammsatz
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+function confirmManualSnackFallback(asMaster = false) {
+  const name = String(document.getElementById('msf-name')?.value || '').trim();
+  const kcal100 = Math.max(0, Math.round(Number(String(document.getElementById('msf-kcal')?.value || '').replace(',', '.')) || 0));
+  const defG = Math.max(1, Math.round(Number(String(document.getElementById('msf-grams')?.value || '').replace(',', '.')) || 100));
+  const p100 = Math.max(0, Number(String(document.getElementById('msf-p')?.value || '').replace(',', '.')) || 0);
+  const c100 = Math.max(0, Number(String(document.getElementById('msf-c')?.value || '').replace(',', '.')) || 0);
+  const f100 = Math.max(0, Number(String(document.getElementById('msf-f')?.value || '').replace(',', '.')) || 0);
+  if (!name || kcal100 <= 0) {
+    if (typeof showToast === 'function') showToast('⚠️ Bitte Name und kcal/100g angeben.');
+    return;
+  }
+  const entry = {
+    name,
+    source: 'Manuell',
+    isExternal: true,
+    unit: 'g',
+    defaultGrams: defG,
+    kcal100,
+    p100: Math.round(p100 * 10) / 10,
+    c100: Math.round(c100 * 10) / 10,
+    f100: Math.round(f100 * 10) / 10
+  };
+  searchResultsCache = [entry, ...(Array.isArray(searchResultsCache) ? searchResultsCache : [])];
+  if (asMaster) {
+    adoptSearchFoodAsMaster(0);
+  } else {
+    openSnackSearchActionModal(0);
+  }
 }
 
 let snackSearchActionFood = null;
@@ -13563,6 +14461,10 @@ let snackSearchActionFood = null;
 function openSnackSearchActionModal(idx) {
   const food = searchResultsCache[idx];
   if (!food) return;
+  if (food.stage1Type === 'recipe' && food.recipeId && typeof openRecipeLogDialog === 'function') {
+    openRecipeLogDialog(food.recipeId, 1);
+    return;
+  }
   snackSearchActionFood = { ...food };
   const linked = typeof recipeItemLinkedRecords === 'function' ? recipeItemLinkedRecords(food) : { mat: null, inv: null };
   const invMatch = (food.invKey && typeof state !== 'undefined' && state.inventory?.[food.invKey])
@@ -13795,7 +14697,20 @@ function confirmSnackActionLog(mode) {
     c: Math.round((Number(food.c100) || 0) * factor * 10) / 10,
     f: Math.round((Number(food.f100) || 0) * factor * 10) / 10
   });
-  invHook(log, [{ name: food.name, grams: qty, unit, ...(us > 0 ? { unitSize: us } : {}) }]);
+  const isAdHocExternal = Boolean(food.isExternal && !food.materialId && !food.invKey);
+  invHook(log, [{
+    name: food.name,
+    grams: qty,
+    unit,
+    kcal100: Math.round(Number(food.kcal100) || 0),
+    p100: Number(food.p100) || 0,
+    c100: Number(food.c100) || 0,
+    f100: Number(food.f100) || 0,
+    ...(food.materialId ? { materialId: food.materialId } : {}),
+    ...(food.ean ? { ean: food.ean } : {}),
+    ...(us > 0 ? { unitSize: us } : {}),
+    ...(isAdHocExternal ? { skipMaterialCreate: true, adHocExternal: true } : {})
+  }]);
   saveState();
   closeModal();
   render();
@@ -18076,7 +18991,20 @@ function logCachedFoodToday(idx) {
     c: Math.round(food.c100 * f * 10) / 10,
     f: Math.round(food.f100 * f * 10) / 10
   });
-  invHook(log, [{ name: food.name, grams: qty, unit, ...(us > 0 ? { unitSize: us } : {}) }]);
+  const isAdHocExternal = Boolean(food.isExternal && !food.materialId && !food.invKey);
+  invHook(log, [{
+    name: food.name,
+    grams: qty,
+    unit,
+    kcal100: Math.round(Number(food.kcal100) || 0),
+    p100: Number(food.p100) || 0,
+    c100: Number(food.c100) || 0,
+    f100: Number(food.f100) || 0,
+    ...(food.materialId ? { materialId: food.materialId } : {}),
+    ...(food.ean ? { ean: food.ean } : {}),
+    ...(us > 0 ? { unitSize: us } : {}),
+    ...(isAdHocExternal ? { skipMaterialCreate: true, adHocExternal: true } : {})
+  }]);
   saveState();
   switchTab('dashboard');
 }
