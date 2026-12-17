@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-460';
+const APP_VERSION = 'v20261217-461';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1777,6 +1777,8 @@ if (typeof document !== 'undefined' && document.addEventListener) {
 // ---------- SUPABASE CLOUD SYNC & OFFLINE-QUEUE ----------
 const SYNC_CFG_KEY = 'fuel_and_flow_sync_cfg';
 const SYNC_META_KEY = 'fuel_and_flow_sync_meta';
+const RECOVERY_SNAPSHOT_KEY = 'fuel_and_flow_recovery_snapshots';
+const RECOVERY_SNAPSHOT_MAX = 3;
 const SYNC_FETCH_TIMEOUT_MS = 15000;
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
@@ -2530,11 +2532,15 @@ const DEFAULT_SUPABASE_URL = 'https://odaxtofsxgzptrmwmpge.supabase.co';
 const DEFAULT_SUPABASE_ANON_KEY = 'sb_publishable_g6QltrJ_o277vLibdAx8AQ_XY74jXcq';
 
 function getSyncConfig() {
+  const isDemo = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
   try {
     const saved = JSON.parse(localStorage.getItem(SYNC_CFG_KEY) || 'null') || {};
+    const rawUrl = (saved.url && String(saved.url).trim()) || '';
+    const rawAnon = (saved.anonKey && String(saved.anonKey).trim()) || '';
+    const useSavedEndpoint = isDemo || (!rawUrl.includes('demo-sandbox.local') && rawAnon !== 'demo-anon-key');
     return {
-      url: (saved.url && String(saved.url).trim()) || DEFAULT_SUPABASE_URL,
-      anonKey: (saved.anonKey && String(saved.anonKey).trim()) || DEFAULT_SUPABASE_ANON_KEY,
+      url: (useSavedEndpoint && rawUrl) || DEFAULT_SUPABASE_URL,
+      anonKey: (useSavedEndpoint && rawAnon) || DEFAULT_SUPABASE_ANON_KEY,
       syncKey: (saved.syncKey && String(saved.syncKey).trim()) || ''
     };
   } catch (e) {
@@ -2544,6 +2550,101 @@ function getSyncConfig() {
       syncKey: ''
     };
   }
+}
+
+function summarizeStateCounts(st) {
+  const workouts = Array.isArray(st?.workouts) ? st.workouts.length : 0;
+  const weights = Array.isArray(st?.weightHistory) ? st.weightHistory.length : 0;
+  const logs = st?.logs && typeof st.logs === 'object' && !Array.isArray(st.logs) ? Object.keys(st.logs).length : 0;
+  const recipes = Array.isArray(st?.recipes) ? st.recipes.length : 0;
+  const snacks = Array.isArray(st?.snacks) ? st.snacks.length : 0;
+  return { workouts, weights, logs, recipes, snacks, total: workouts + weights + logs + recipes + snacks };
+}
+
+function getLocalRecoverySnapshots() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(RECOVERY_SNAPSHOT_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter(s => s && s.payload && typeof s.payload === 'object') : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function createLocalRecoverySnapshot(reason = 'cloud-load') {
+  try {
+    if (typeof state === 'undefined' || !state || typeof state !== 'object') return null;
+    const counts = summarizeStateCounts(state);
+    if (counts.total === 0) return null;
+    const snap = {
+      id: `snap_${Date.now()}`,
+      createdAt: new Date().toISOString(),
+      reason,
+      counts,
+      payload: JSON.parse(serializeStateForLocal(state))
+    };
+    const nextList = [snap, ...getLocalRecoverySnapshots()].slice(0, RECOVERY_SNAPSHOT_MAX);
+    try {
+      localStorage.setItem(RECOVERY_SNAPSHOT_KEY, JSON.stringify(nextList));
+    } catch (quotaErr) {
+      // Bei knappem Speicher nur den neuesten Snapshot sichern
+      localStorage.setItem(RECOVERY_SNAPSHOT_KEY, JSON.stringify([snap]));
+    }
+    return snap;
+  } catch (e) {
+    console.warn('Sicherheits-Snapshot konnte nicht gespeichert werden', e);
+    return null;
+  }
+}
+
+function restoreLatestRecoverySnapshot() {
+  const snaps = getLocalRecoverySnapshots();
+  if (!snaps.length) {
+    alert('Kein lokaler Sicherheits-Snapshot vorhanden.');
+    return false;
+  }
+  const latest = snaps[0];
+  const c = latest.counts || summarizeStateCounts(latest.payload);
+  const when = latest.createdAt
+    ? new Date(latest.createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    : 'unbekannt';
+  const ok = confirm(
+    `Lokalen Sicherheits-Snapshot vom ${when} wiederherstellen?\n\n` +
+    `Enthalten: ${c.workouts || 0} Workouts, ${c.weights || 0} Gewichtstage, ${c.logs || 0} Log-Tage, ${c.recipes || 0} Rezepte.\n\n` +
+    `Der aktuelle Stand wird zuvor ebenfalls als Snapshot gesichert.`
+  );
+  if (!ok) return false;
+  createLocalRecoverySnapshot('pre-restore');
+  const keepDate = state?.selectedDate || getTodayStr();
+  state = normalizeLoadedState(latest.payload);
+  state.selectedDate = keepDate;
+  setPendingLocalPush(true, false);
+  persistStateLocal();
+  render();
+  setSyncStatusText(`Snapshot wiederhergestellt (${c.workouts || 0} Wo.)`);
+  if (document.getElementById('syncStatusLabel')) openBackupModal();
+  if (typeof showToast === 'function') showToast('🛡️ Sicherheits-Snapshot wiederhergestellt');
+  return true;
+}
+
+function validateCloudPayload(rawPayload) {
+  if (!rawPayload || typeof rawPayload !== 'object' || Array.isArray(rawPayload)) {
+    return { ok: false, reason: 'leerer oder ungültiger Datensatz' };
+  }
+  const hasCoreKey = ['logs', 'workouts', 'weightHistory', 'recipes', 'settings'].some(k =>
+    Object.prototype.hasOwnProperty.call(rawPayload, k)
+  );
+  if (!hasCoreKey) {
+    return { ok: false, reason: 'erwartete Ember-Struktur fehlt' };
+  }
+  if (rawPayload.logs !== undefined && (typeof rawPayload.logs !== 'object' || rawPayload.logs === null || Array.isArray(rawPayload.logs))) {
+    return { ok: false, reason: 'Tageslogs beschädigt' };
+  }
+  for (const arrKey of ['workouts', 'weightHistory', 'recipes']) {
+    if (rawPayload[arrKey] !== undefined && !Array.isArray(rawPayload[arrKey])) {
+      return { ok: false, reason: `${arrKey} ungültig` };
+    }
+  }
+  return { ok: true, state: normalizeLoadedState(rawPayload) };
 }
 
 let lastHeaderSyncMode = null;
@@ -2741,6 +2842,12 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
     return;
   }
 
+  if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive() && cfg.syncKey !== 'demo-sandbox') {
+    setSyncStatusText('Sandbox-Modus aktiv – kein echter Cloud-Upload', true, 'error');
+    if (showAlert) alert('Im Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um echte Daten zu senden.');
+    return;
+  }
+
   if (isAppOffline()) {
     setPendingLocalPush(true);
     const cnt = syncMeta.pendingCount;
@@ -2850,24 +2957,38 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
   }
 }
 
-async function pullStateFromCloud(forceOverwrite = false) {
+async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
+  const fromLogin = Boolean(opts && opts.fromLogin);
   try { await photosReadyPromise; } catch (e) {}
   const cfg = getSyncConfig();
-  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) return;
+  if (!cfg || !cfg.url || !cfg.anonKey || !cfg.syncKey) {
+    if (forceOverwrite || fromLogin) setSyncStatusText('Kein Sync-Key hinterlegt.', true);
+    return { ok: false, reason: 'no_cfg' };
+  }
+  if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive() && cfg.syncKey !== 'demo-sandbox') {
+    setSyncStatusText('Sandbox-Modus aktiv – kein echter Cloud-Sync', true, 'error');
+    if (forceOverwrite || fromLogin) {
+      alert('Im isolierten Demo-/Sandbox-Modus werden Cloud-Anfragen lokal abgefangen. Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu laden.');
+    }
+    return { ok: false, reason: 'demo_active' };
+  }
   if (isAppOffline()) {
     const cnt = syncMeta.pendingCount;
     setSyncStatusText(cnt > 0 ? `Offline · lokal gespeichert (${cnt} offen)` : 'Offline · lokal gespeichert', false, 'offline');
-    if (forceOverwrite) alert('📡 Du bist aktuell offline – Cloud-Download nicht möglich.');
-    return;
+    if (forceOverwrite || fromLogin) alert('📡 Du bist aktuell offline – Cloud-Download nicht möglich.');
+    return { ok: false, reason: 'offline' };
   }
-  if (isSyncInFlight && !forceOverwrite) return;
+  if (isSyncInFlight) {
+    if (forceOverwrite || fromLogin) setSyncStatusText('Sync läuft bereits – bitte kurz warten…');
+    return { ok: false, reason: 'in_flight' };
+  }
 
   isSyncInFlight = true;
   try {
     const baseUrl = `${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync?sync_key=eq.${encodeURIComponent(cfg.syncKey)}`;
 
     // Bei normalem Hintergrund-Check erst winzigen Zeitstempel prüfen (~40 Bytes)
-    if (!forceOverwrite && !hasPendingLocalPush && lastRemoteTimestamp) {
+    if (!forceOverwrite && !fromLogin && !hasPendingLocalPush && lastRemoteTimestamp) {
       const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
         method: 'GET',
         cache: 'no-store',
@@ -2877,7 +2998,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
         const headRows = await headRes.json();
         if (headRows.length && headRows[0].updated_at && parseSyncTs(headRows[0].updated_at) === parseSyncTs(lastRemoteTimestamp)) {
           setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
-          return;
+          return { ok: true, action: 'unchanged' };
         }
       }
     }
@@ -2893,18 +3014,42 @@ async function pullStateFromCloud(forceOverwrite = false) {
     }
     const rows = await res.json();
 
-    if (!rows.length) {
+    if (!Array.isArray(rows) || !rows.length) {
+      if (forceOverwrite) {
+        setSyncStatusText('Kein Cloud-Stand für diesen Sync-Key gefunden', true);
+        alert('ℹ️ Unter diesem Sync-Key wurde in der Cloud kein Datenstand gefunden.\n\nDeine lokalen Daten bleiben unverändert. Falls du dieses Gerät zuerst sichern möchtest, tippe auf „↑ Senden“.');
+        return { ok: false, reason: 'not_found' };
+      }
+      const localCounts = summarizeStateCounts(state);
+      if (fromLogin && localCounts.total > 0) {
+        const shouldCreate = confirm(
+          `Unter diesem Sync-Key existiert noch kein Cloud-Stand.\n\n` +
+          `Auf diesem Gerät liegen: ${localCounts.workouts} Workouts, ${localCounts.weights} Gewichtstage, ${localCounts.logs} Log-Tage, ${localCounts.recipes} Rezepte.\n\n` +
+          `Möchtest du diesen lokalen Stand als neuen Cloud-Stand unter diesem Sync-Key hochladen? (Bei Tippfehler im Key: Abbrechen wählen.)`
+        );
+        if (!shouldCreate) {
+          setSyncStatusText('Kein Cloud-Stand gefunden – lokale Daten behalten', true);
+          return { ok: false, reason: 'cancelled' };
+        }
+      }
       setLastSyncedRemoteTs(new Date(0).toISOString());
       isSyncInFlight = false;
-      await pushStateToCloud();
-      return;
+      await pushStateToCloud(false, fromLogin);
+      return { ok: !lastSyncStatusErr, action: 'pushed_initial' };
     }
 
     const remote = rows[0];
     const remoteTs = remote.updated_at || remote.payload?._updatedAt || '';
     const remoteHadDemoWeights = Array.isArray(remote.payload?.weightHistory) && remote.payload.weightHistory.some(isDemoWeightEntry);
-    const remotePayload = remote.payload && typeof remote.payload === 'object' ? normalizeLoadedState(remote.payload) : null;
-    if (!remotePayload) return;
+    const validation = validateCloudPayload(remote.payload);
+    if (!validation.ok) {
+      setSyncStatusText(`Ungültiger Cloud-Stand (${validation.reason})`, true);
+      if (forceOverwrite || fromLogin) {
+        alert(`❌ Cloud-Abruf abgebrochen: Der Cloud-Datenstand ist leer oder ungültig (${validation.reason}). Deine lokalen Daten bleiben geschützt.`);
+      }
+      return { ok: false, reason: 'invalid_payload' };
+    }
+    const remotePayload = validation.state;
 
     if (remoteHadDemoWeights || removedDemoWeightsOnLoad) {
       removedDemoWeightsOnLoad = false;
@@ -2916,14 +3061,39 @@ async function pullStateFromCloud(forceOverwrite = false) {
       (typeof sportLiveOpen !== 'undefined' && sportLiveOpen)
     );
 
+    const localCounts = summarizeStateCounts(state);
+    const remoteCounts = summarizeStateCounts(remotePayload);
+
     if (forceOverwrite) {
+      const hasDivergence = localCounts.total > 0 && (
+        hasPendingLocalPush ||
+        localCounts.workouts > remoteCounts.workouts ||
+        localCounts.weights > remoteCounts.weights ||
+        localCounts.logs > remoteCounts.logs ||
+        localCounts.recipes > remoteCounts.recipes ||
+        fromLogin
+      );
+      if (hasDivergence) {
+        const proceed = confirm(
+          `Cloud-Stand auf dieses Gerät laden?\n\n` +
+          `Lokal: ${localCounts.workouts} Workouts · ${localCounts.weights} Gewichtstage · ${localCounts.logs} Log-Tage · ${localCounts.recipes} Rezepte\n` +
+          `Cloud: ${remoteCounts.workouts} Workouts · ${remoteCounts.weights} Gewichtstage · ${remoteCounts.logs} Log-Tage · ${remoteCounts.recipes} Rezepte\n\n` +
+          `Vor dem Laden wird automatisch ein lokaler Sicherheits-Snapshot erstellt.`
+        );
+        if (!proceed) {
+          setSyncStatusText('Laden abgebrochen – lokale Daten behalten');
+          return { ok: false, reason: 'cancelled' };
+        }
+      }
+
+      createLocalRecoverySnapshot(fromLogin ? 'sync-login' : 'manual-pull');
       const keepDate = state.selectedDate || getTodayStr();
       state = remotePayload;
       state.selectedDate = keepDate;
       if (remoteTs) state._updatedAt = remoteTs;
       setPendingLocalPush(false);
       persistStateLocal();
-      setLastSyncedRemoteTs(remoteTs);
+      setLastSyncedRemoteTs(remoteTs || new Date().toISOString());
       render();
       const wCount = (state.workouts || []).length;
       const gCount = (state.weightHistory || []).length;
@@ -2932,22 +3102,23 @@ async function pullStateFromCloud(forceOverwrite = false) {
       alert(wCount > 0
         ? `✅ Aus Cloud geladen: ${wCount} Workouts, ${gCount} Gewichtstage, ${rCount} Rezepte.`
         : `ℹ️ Aus Cloud geladen (${gCount} Gewichtstage, ${rCount} Rezepte), aber aktuell 0 Workouts in der Cloud.\n\nBitte am Desktop unter „Backup“ einmal auf „↑ Senden“ tippen und dann hier erneut auf „↓ Laden“.`);
-      return;
+      return { ok: true, action: 'loaded' };
     }
 
     const localMs = parseSyncTs(state._updatedAt);
     const remoteMs = parseSyncTs(remoteTs);
-    const localWCount = (state.workouts || []).length;
-    const remoteWCount = (remotePayload.workouts || []).length;
-    const localWeightCount = (state.weightHistory || []).length;
-    const remoteWeightCount = (remotePayload.weightHistory || []).length;
+    const localWCount = localCounts.workouts;
+    const remoteWCount = remoteCounts.workouts;
+    const localWeightCount = localCounts.weights;
+    const remoteWeightCount = remoteCounts.weights;
     const remoteLooksWiped =
       (localWCount > 5 && remoteWCount < Math.floor(localWCount * 0.5)) ||
       (localWeightCount > 10 && remoteWeightCount < Math.floor(localWeightCount * 0.5));
 
     if (!isEditingNow) {
       if (!hasPendingLocalPush && remoteMs > 0 && remoteMs > localMs && !remoteLooksWiped) {
-        // Saubere 1:1-Übernahme inkl. Löschungen & Änderungen vom anderen Gerät
+        // Saubere 1:1-Übernahme inkl. Löschungen & Änderungen vom anderen Gerät (mit vorherigem Sicherheits-Snapshot)
+        createLocalRecoverySnapshot('auto-pull');
         const keepDate = state.selectedDate || getTodayStr();
         state = remotePayload;
         state.selectedDate = keepDate;
@@ -2968,7 +3139,7 @@ async function pullStateFromCloud(forceOverwrite = false) {
         if (hadPending && !hasPendingLocalPush && typeof showToast === 'function') {
           showToast('☁️ Offline-Änderungen mit Cloud abgeglichen');
         }
-        return;
+        return { ok: !lastSyncStatusErr, action: 'merged' };
       } else if (remoteTs) {
         setLastSyncedRemoteTs(remoteTs);
       }
@@ -2976,14 +3147,19 @@ async function pullStateFromCloud(forceOverwrite = false) {
 
     const wCount = (state.workouts || []).length;
     setSyncStatusText(`Synchron (${wCount} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+    return { ok: true, action: 'synced' };
   } catch (err) {
     if (isAppOffline()) {
       const cnt = syncMeta.pendingCount;
       setSyncStatusText(cnt > 0 ? `Offline · lokal gespeichert (${cnt} offen)` : 'Offline · lokal gespeichert', false, 'offline');
     } else {
       setSyncStatusText(`Pull-Fehler: ${err.message}`, true);
+      if (forceOverwrite || fromLogin) {
+        alert(`❌ Cloud-Download fehlgeschlagen: ${err.message}\n\nDeine lokalen Daten wurden nicht verändert.`);
+      }
       if (hasPendingLocalPush) scheduleSyncRetry();
     }
+    return { ok: false, reason: 'error', message: err.message };
   } finally {
     isSyncInFlight = false;
   }
@@ -21584,6 +21760,9 @@ async function triggerNativeInstall() {
 function openBackupModal() {
   const status = getBackupReminderStatus();
   const cfg = getSyncConfig() || { url: '', anonKey: '', syncKey: '' };
+  const isDemoActive = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
+  const recoverySnaps = getLocalRecoverySnapshots();
+  const latestSnap = recoverySnaps[0] || null;
   const badgeHtml = status.isDue
     ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-300">${status.message}</div>`
     : `<div class="rounded-xl bg-zinc-900 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400">${status.message}</div>`;
@@ -21608,6 +21787,11 @@ function openBackupModal() {
             ${lastSyncStatusMsg || (cfg.syncKey ? '✓ Angemeldet' : 'Nicht angemeldet')}
           </span>
         </div>
+        ${isDemoActive ? `
+        <div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-2">
+          <span><strong>Sandbox-Modus aktiv:</strong> Cloud-Sync &amp; Stash laufen nur lokal simuliert. Ein Abmelden bei Stash beendet die Sandbox nicht.</span>
+          <button type="button" onclick="DemoStorage.exit()" class="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-500/40 text-rose-100 font-semibold text-[10px] shrink-0">Demo beenden</button>
+        </div>` : ''}
         <div class="flex gap-1.5">
           <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
             onkeydown="if(event.key==='Enter') saveSyncSettings()"
@@ -21730,6 +21914,14 @@ function openBackupModal() {
             Nur Workouts aus Backup wiederherstellen (.json)
             <input type="file" accept=".json" onchange="importWorkoutsFromBackup(event)" class="hidden" />
           </label>
+          ${latestSnap ? `
+          <div class="rounded-xl bg-zinc-950/80 border border-amber-500/30 px-2.5 py-2 flex items-center justify-between gap-2">
+            <div class="text-[10px] text-zinc-300 min-w-0">
+              <div class="font-semibold text-amber-300">Automatischer Sicherheits-Snapshot (${recoverySnaps.length})</div>
+              <div class="text-zinc-400 truncate">Letzter: ${new Date(latestSnap.createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${(latestSnap.counts?.workouts || 0)} Wo.</div>
+            </div>
+            <button type="button" onclick="restoreLatestRecoverySnapshot()" class="px-2.5 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/35 text-amber-200 text-[10px] font-semibold shrink-0">Wiederherstellen</button>
+          </div>` : ''}
           <div class="rounded-2xl bg-zinc-950/70 border border-zinc-800/80 p-3 space-y-2">
             <div>
               <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-3.5 h-3.5 text-amber-400')}<span>Google-Zeitachse importieren (Timeline.json)</span></div>
@@ -21792,28 +21984,45 @@ async function renderStorageUsageLine() {
 let _syncSaveBusy = false;
 async function saveSyncSettings() {
   if (_syncSaveBusy) return;
-  const url = (document.getElementById('sync-url')?.value || '').trim() || DEFAULT_SUPABASE_URL;
-  const anonKey = (document.getElementById('sync-anon')?.value || '').trim() || DEFAULT_SUPABASE_ANON_KEY;
+  const isDemoActive = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
+  const prevCfg = getSyncConfig();
+  const rawUrl = (document.getElementById('sync-url')?.value || '').trim();
+  const rawAnon = (document.getElementById('sync-anon')?.value || '').trim();
+  const url = (!isDemoActive && rawUrl.includes('demo-sandbox.local')) ? DEFAULT_SUPABASE_URL : (rawUrl || DEFAULT_SUPABASE_URL);
+  const anonKey = (!isDemoActive && rawAnon === 'demo-anon-key') ? DEFAULT_SUPABASE_ANON_KEY : (rawAnon || DEFAULT_SUPABASE_ANON_KEY);
   const syncKey = (document.getElementById('sync-secret')?.value || '').trim();
   if (!syncKey) {
     setSyncStatusText('Bitte deinen persönlichen Sync-Key eingeben.', true);
     return;
   }
+  if (isDemoActive && syncKey !== 'demo-sandbox') {
+    setSyncStatusText('Sandbox-Modus aktiv – bitte zuerst Demo beenden', true, 'error');
+    alert('Du befindest dich aktuell im isolierten Demo-/Sandbox-Modus (demo@ember-sandbox.local). Beende zuerst den Demo-Modus über „Demo beenden“, um deinen persönlichen Sync-Key zu nutzen.');
+    return;
+  }
+  const keyChanged = prevCfg.syncKey !== syncKey;
   _syncSaveBusy = true;
   const btn = document.getElementById('syncSaveBtn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Verbinde…'; }
   try {
     try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ url, anonKey, syncKey })); } catch (e) {}
+    if (keyChanged) {
+      lastRemoteTimestamp = null;
+      syncMeta.lastRemoteTimestamp = null;
+      persistSyncMeta();
+    }
     updateSyncWarnBanner();
     setSyncStatusText('Verbinde...');
-    await pullStateFromCloud(false);
-    if (!lastSyncStatusErr && (lastSyncStatusMsg === 'Verbinde...' || !lastSyncStatusMsg)) {
+    const res = await pullStateFromCloud(keyChanged, { fromLogin: true });
+    if (res && res.ok && !lastSyncStatusErr && (lastSyncStatusMsg === 'Verbinde...' || !lastSyncStatusMsg)) {
       setSyncStatusText(`✓ Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
     }
     if (typeof render === 'function') render();
+    if (document.getElementById('syncStatusLabel')) openBackupModal();
   } finally {
     _syncSaveBusy = false;
-    if (btn) { btn.disabled = false; btn.textContent = 'Sync starten'; }
+    const curBtn = document.getElementById('syncSaveBtn');
+    if (curBtn) { curBtn.disabled = false; curBtn.textContent = 'Sync starten'; }
   }
 }
 
