@@ -169,6 +169,7 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .snap-x-cards { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
     .snap-x-card { scroll-snap-align: start; }
+    body.pb-24 { padding-bottom: calc(6.5rem + env(safe-area-inset-bottom, 0px)); }
 
     /* Radikale Mobile-Skalierung (<= 640px): eliminiert Mikro-Pixelklassen (9-11px) und hebt Lesbarkeit spürbar an */
     @media (max-width: 640px) {
@@ -305,7 +306,7 @@
   <main id="app-content" class="max-w-3xl mx-auto px-4 pt-4 space-y-5"></main>
 
   <!-- Bottom Navigation -->
-  <nav class="fixed bottom-0 inset-x-0 z-30 bg-bg/85 backdrop-blur-xl border-t border-border px-2 pt-1.5 pb-2">
+  <nav class="fixed bottom-0 inset-x-0 z-30 bg-bg/85 backdrop-blur-xl border-t border-border px-2 pt-1.5" style="padding-bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px));">
     <!-- Tabs werden per render() aus state.navConfig aufgebaut (Reihenfolge & Sichtbarkeit anpassbar) -->
     <div id="bottomNavGrid" class="max-w-3xl mx-auto grid gap-1"></div>
   </nav>
@@ -328,10 +329,10 @@
   <script src="demo-storage.js?v=20261217-468"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261215-451"></script>
-  <script src="app.js?v=20261217-482"></script>
+  <script src="app.js?v=20261217-483"></script>
   <script src="dashboard-charts.js?v=20261217-476"></script>
   <script src="dms.js?v=20261214-434"></script>
-  <script src="sport.js?v=20261217-480"></script>
+  <script src="sport.js?v=20261217-483"></script>
   <script src="inventory.js?v=20261217-480"></script>
   <script src="lager.js?v=20261217-480"></script>
   <script src="nonfood.js?v=20261215-446"></script>

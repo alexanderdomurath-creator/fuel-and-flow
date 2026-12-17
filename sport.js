@@ -1419,7 +1419,7 @@ function openCardioQuickLogModal(presetName = 'Joggen') {
               <input id="cardio-quick-elev" type="number" inputmode="numeric" min="0" placeholder="—" class="${SPORT_INPUT} mt-1 text-xs" />
             </div>
           </div>
-          <div class="grid grid-cols-2 gap-2">
+          <div class="flex gap-2.5 overflow-x-auto snap-x-cards no-scrollbar pb-1 -mx-1 px-1 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-2 sm:gap-2 sm:overflow-visible">
             <div>
               <label for="cardio-quick-title" class="text-[10px] text-zinc-500">Titel</label>
               <input id="cardio-quick-title" type="text" autocomplete="off" data-lpignore="true" value="${sportEsc(def.label)}" class="${SPORT_INPUT} mt-1 text-xs" />
@@ -4152,7 +4152,7 @@ function renderPerformanceKpis() {
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportKpi')", 'Info zu Aktuelle Leistungen') : ''}
         </div>
         <button onclick="openPinnedExercisesModal()" title="Favoriten-Übungen anpassen"
-          class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium inline-flex items-center gap-1.5 transition">
+          class="min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium inline-flex items-center gap-1.5 transition">
           ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Auswahl</span>
         </button>
       </div>
@@ -4170,7 +4170,7 @@ function renderPerformanceKpis() {
              </div>
            </div>`
         : `
-          <div class="grid grid-cols-2 gap-2">
+          <div class="flex gap-2.5 overflow-x-auto snap-x-cards no-scrollbar pb-1 -mx-1 px-1 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-2 sm:gap-2 sm:overflow-visible">
             ${cards.map(c => {
               const info = muscleGroupInfo(c.category);
               const safe = c.name.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -4198,15 +4198,15 @@ function renderPerformanceKpis() {
 
               return `
                 <button onclick="openExerciseDetail('${safe}')"
-                  class="text-left bg-zinc-900/80 hover:bg-zinc-800/80 border border-border hover:border-amber-500/35 rounded-2xl p-3 space-y-1 transition">
-                  <div class="flex items-center justify-between gap-1">
+                  class="snap-x-card shrink-0 w-[72%] min-w-[215px] max-w-[260px] sm:w-auto sm:min-w-0 sm:max-w-none text-left bg-zinc-900/80 hover:bg-zinc-800/80 border border-border hover:border-amber-500/35 rounded-2xl p-3.5 sm:p-3 space-y-1.5 sm:space-y-1 transition">
+                  <div class="flex items-center justify-between gap-2">
                     <span class="flex items-center gap-1.5 min-w-0">
                       <span class="w-2 h-2 rounded-full shrink-0" style="background:${info.color}"></span>
                       <span class="text-xs font-semibold text-white truncate">${sportEsc(c.name)}</span>
                     </span>
                     <span class="text-[10px] text-zinc-500 shrink-0">${c.latest ? formatDisplayDate(c.latest.date) : '›'}</span>
                   </div>
-                  <div class="text-sm font-bold text-amber-400 leading-tight">${headline}</div>
+                  <div class="text-base sm:text-sm font-bold text-amber-400 leading-tight">${headline}</div>
                   <div class="text-[11px] text-zinc-300 truncate">${subline}</div>
                   ${prLine ? `<div class="text-[10px] text-amber-300/90 pt-0.5 inline-flex items-center gap-1">${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}<span>${prLine}</span></div>` : ''}
                 </button>
@@ -5882,7 +5882,7 @@ function renderAnatomicalBodySvg(counts, customHeatByGroup = null) {
   });
 
   return `
-    <div class="relative w-full max-w-[380px] mx-auto rounded-2xl overflow-hidden bg-[#141418] select-none">
+    <div class="relative w-full max-w-[300px] sm:max-w-[380px] mx-auto rounded-2xl overflow-hidden bg-[#141418] select-none">
       <img src="./assets/anatomy-body.jpg" alt="Muskelfokus Vorder- und Rückseite" class="w-full h-auto block pointer-events-none" />
       <svg viewBox="0 0 1000 670" class="absolute inset-0 w-full h-full pointer-events-none" style="mix-blend-mode:multiply;">
         <defs>
@@ -6024,27 +6024,27 @@ function renderMuscleAnatomyCard(workouts) {
           </div>
           ${!isSingleMode ? `<p class="text-[11px] text-zinc-400 truncate mt-0.5">${sportEsc(subtitle)}</p>` : ''}
         </div>
-        <div class="flex gap-1 shrink-0">
+        <div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap w-full sm:w-auto pb-0.5 sm:pb-0 shrink-0">
           <button onclick="setSportAnatomyTarget('latest')"
-            class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+            class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium border transition ${
               isSingleMode
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
             }">Einheit</button>
           <button onclick="setSportAnatomyTarget('7d')"
-            class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+            class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium border transition ${
               sportAnatomyTarget === '7d'
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
             }">7T</button>
           <button onclick="setSportAnatomyTarget('30d')"
-            class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+            class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium border transition ${
               sportAnatomyTarget === '30d'
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
             }">30T</button>
           <button onclick="setSportAnatomyTarget('recovery')"
-            class="px-2 py-1 rounded-lg text-[11px] font-medium border transition ${
+            class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2 py-2 sm:py-1 rounded-xl sm:rounded-lg text-xs sm:text-[11px] font-medium border transition ${
               isRecoveryMode
                 ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                 : 'bg-zinc-900 text-zinc-400 border-border'
@@ -6055,15 +6055,15 @@ function renderMuscleAnatomyCard(workouts) {
       ${isSingleMode && activeWorkout ? `
         <div class="flex items-center justify-between gap-1 bg-zinc-900/80 border border-border rounded-2xl px-1.5 py-1">
           <button type="button" onclick="stepSportAnatomyWorkout(1)" ${!hasOlder ? 'disabled' : ''} title="Vorherige Einheit" aria-label="Vorherige Einheit"
-            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${hasOlder ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
+            class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${hasOlder ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
           <button type="button" onclick="openAnatomyWorkoutPickerModal()"
-            class="flex-1 min-w-0 px-2 py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
+            class="flex-1 min-w-0 min-h-[40px] sm:min-h-0 px-2 py-1.5 sm:py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
             <span class="text-xs font-semibold text-zinc-100 truncate">${sportEsc(activeWorkout.title || getActivityName(activeWorkout.activityId))}</span>
             <span class="text-[11px] text-zinc-400 shrink-0">· ${formatDisplayDate(activeWorkout.date)}</span>
             <span class="text-[10px] text-zinc-500 shrink-0">▾</span>
           </button>
           <button type="button" onclick="stepSportAnatomyWorkout(-1)" ${!hasNewer ? 'disabled' : ''} title="Neuere Einheit" aria-label="Neuere Einheit"
-            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${hasNewer ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
+            class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${hasNewer ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
         </div>
       ` : ''}
 
@@ -6116,7 +6116,7 @@ function renderMuscleAnatomyCard(workouts) {
             </div>
           </div>
           <button type="button" onclick="setSportAnatomyTarget('recovery')"
-            class="w-full flex items-center justify-between gap-2 rounded-2xl bg-zinc-900/65 hover:bg-zinc-900 border border-border px-3 py-2 text-left transition">
+            class="w-full min-h-[44px] flex items-center justify-between gap-2 rounded-2xl bg-zinc-900/65 hover:bg-zinc-900 border border-border px-3 py-2.5 sm:py-2 text-left transition">
             <span class="text-[11px] text-zinc-300 truncate">
               <span class="text-amber-400 font-semibold">Erholung:</span>
               ${readyLabels ? `Frisch für heute: ${sportEsc(readyLabels)}` : `${recovery.readyGroups.length}/7 Gruppen bereit`}
@@ -6436,10 +6436,10 @@ function setSportProgressRange(val) {
 
 function renderSportProgressRangeBar(activeRange) {
   return `
-    <div class="grid grid-cols-6 gap-1 bg-zinc-950/70 border border-border rounded-2xl p-1">
+    <div class="flex sm:grid sm:grid-cols-6 gap-1 overflow-x-auto no-scrollbar bg-zinc-950/70 border border-border rounded-2xl p-1">
       ${SPORT_PROGRESS_RANGES.map(([val, lbl]) => `
         <button type="button" onclick="setSportProgressRange('${val}')"
-          class="py-1.5 rounded-xl text-[11px] font-semibold transition ${
+          class="shrink-0 min-w-[52px] sm:min-w-0 min-h-[40px] sm:min-h-0 px-2.5 sm:px-1 py-2 sm:py-1.5 rounded-xl text-xs sm:text-[11px] font-semibold whitespace-nowrap transition ${
             activeRange === val
               ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
               : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
@@ -7044,7 +7044,7 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
             ['weekly', 'Wochen-km']
           ].map(([val, lbl]) => `
             <button type="button" onclick="setSportRunChartMode('${val}')"
-              class="py-1.5 rounded-xl text-[11px] font-semibold transition ${
+              class="min-h-[40px] sm:min-h-0 py-2 sm:py-1.5 rounded-xl text-xs sm:text-[11px] font-semibold transition ${
                 sportRunChartMode === val
                   ? 'bg-amber-500/20 text-amber-300 border border-amber-500/45'
                   : 'text-zinc-400 hover:text-zinc-200 border border-transparent'
@@ -7116,6 +7116,8 @@ function renderSportProgress() {
     const isTimed = (prSec > 0 && prReps === 0) || (dates.length === 0 && allTimedCheck);
     const isBodyweightOnly = !isTimed && prKg === 0 && (dates.length > 0 || allKgCheck === 0);
     const activeChartLines = getSportChartMetrics();
+    const bwKg = typeof getLatestWeightKg === 'function' ? Number(getLatestWeightKg()) || 0 : 0;
+    const bwLabel = bwKg > 0 ? `BW (${fmtNum(bwKg, 1)} kg)` : 'BW';
 
     let series = [];
     let controlsLine = '';
@@ -7129,7 +7131,10 @@ function renderSportProgress() {
         return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-orange-300 font-semibold">${p.maxSec} s</span> <span class="text-zinc-500">(${setsTxt})</span>`;
       }
       if (isBodyweightOnly) {
-        return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-amber-300 font-semibold">${p.maxReps} Wdh.</span> <span class="text-zinc-500">(${setsTxt})</span>`;
+        return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-amber-300 font-semibold">${bwLabel} · ${p.maxReps} Wdh.</span> <span class="text-zinc-500">(${setsTxt})</span>`;
+      }
+      if (p.maxKg === 0 && p.volume === 0) {
+        return `<span class="font-semibold text-white">${dLbl}:</span> <span class="text-sky-300 font-semibold">${bwLabel}</span> <span class="text-amber-300">${p.maxReps} Wdh.</span> <span class="text-zinc-500">(${setsTxt})</span>`;
       }
       const parts = [
         `<span class="font-semibold text-white">${dLbl}:</span>`,
@@ -7151,7 +7156,7 @@ function renderSportProgress() {
     } else if (isBodyweightOnly) {
       series = [{ key: 'reps', color: '#fbbf24', points: dates.map((d, i) => ({ x: i, y: perDay[d].maxReps })) }];
       controlsLine = `
-        <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Max. Wdh.</span>
+        <span class="flex items-center gap-1.5 text-amber-300"><span class="w-2 h-2 rounded-full bg-amber-400"></span>Max. Wdh. · ${bwLabel}</span>
         <span class="ml-auto text-amber-300 inline-flex items-center gap-1">${uiIcon('trophy', 'w-3.5 h-3.5')}<span>PR ${prReps} Wdh.</span></span>`;
     } else {
       series = SPORT_CHART_LINES
@@ -7168,7 +7173,7 @@ function renderSportProgress() {
             const isOn = activeChartLines.includes(l.key);
             return `
               <button type="button" onclick="toggleSportChartMetric('${l.key}')"
-                class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                class="inline-flex items-center gap-1.5 min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-full text-xs sm:text-[11px] font-medium border transition ${
                   isOn ? 'bg-zinc-900 text-white border-zinc-600' : 'bg-zinc-950/60 text-zinc-500 border-zinc-900 hover:text-zinc-300'
                 }">
                 <span class="w-2 h-2 rounded-full" style="background:${isOn ? l.color : '#52525b'}"></span>
@@ -7186,7 +7191,7 @@ function renderSportProgress() {
       const rs = computeRunningProgressStats(runData.runs, '', activeRange);
       runTeaserHtml = `
         <button type="button" onclick="setSportProgressMode('running')"
-          class="w-full mt-1 px-3 py-2 rounded-2xl bg-zinc-900/75 hover:bg-zinc-800/80 border border-border flex items-center justify-between gap-2 text-left transition">
+          class="w-full mt-1 min-h-[44px] px-3 py-2.5 sm:py-2 rounded-2xl bg-zinc-900/75 hover:bg-zinc-800/80 border border-border flex items-center justify-between gap-2 text-left transition">
           <span class="text-[11px] text-zinc-300 truncate">
             <span class="font-semibold text-amber-300">Laufen</span> · ${fmtNum(rs.allTotalKm, 1)} km gesamt${rs.bestPaceRun ? ` · Best-Pace ${fmtPace(rs.bestPaceRun.pace)}` : ''}${rs.longestRun ? ` · Max ${fmtNum(rs.longestRun.distance, 1)} km` : ''}
           </span>
@@ -7198,14 +7203,14 @@ function renderSportProgress() {
     bodyHtml = `
       <div class="space-y-2.5">
         ${usedGroups.size > 1 ? `
-          <div class="flex gap-1 overflow-x-auto pb-0.5">
+          <div class="flex gap-1.5 sm:gap-1 overflow-x-auto no-scrollbar whitespace-nowrap -mx-1 px-1 sm:mx-0 sm:px-0 pb-0.5">
             <button onclick="setSportProgressGroup('ALL')"
-              class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+              class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-full text-xs sm:text-[11px] font-medium border transition ${
                 sportProgressGroup === 'ALL' ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
               }">Alle</button>
             ${MUSCLE_GROUPS.filter(g => usedGroups.has(g.id)).map(g => `
               <button onclick="setSportProgressGroup('${g.id}')"
-                class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
+                class="shrink-0 min-h-[40px] sm:min-h-0 px-3 sm:px-2.5 py-2 sm:py-1 rounded-full text-xs sm:text-[11px] font-medium border transition ${
                   sportProgressGroup === g.id ? 'bg-amber-500/20 text-amber-300 border-amber-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
                 }">${g.label}</button>
             `).join('')}
@@ -7214,16 +7219,16 @@ function renderSportProgress() {
 
         <div class="flex items-center justify-between gap-1 bg-zinc-900/80 border border-border rounded-2xl px-1.5 py-1">
           <button type="button" onclick="stepSportProgressExercise(-1)" ${names.length <= 1 ? 'disabled' : ''} title="Vorherige Übung" aria-label="Vorherige Übung"
-            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
+            class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
           <button type="button" onclick="openProgressExercisePickerModal()"
-            class="flex-1 min-w-0 px-2 py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
+            class="flex-1 min-w-0 min-h-[40px] sm:min-h-0 px-2 py-1.5 sm:py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
             <span class="w-2 h-2 rounded-full shrink-0" style="background:${muscleGroupInfo(metaMap.get(sportProgressEx)?.category || 'Other').color}"></span>
             <span class="text-xs font-semibold text-zinc-100 truncate">${sportEsc(sportProgressEx)}</span>
             <span class="text-[11px] text-zinc-400 shrink-0">(${metaMap.get(sportProgressEx)?.count || 0})</span>
             <span class="text-[10px] text-zinc-500 shrink-0">▾</span>
           </button>
           <button type="button" onclick="stepSportProgressExercise(1)" ${names.length <= 1 ? 'disabled' : ''} title="Nächste Übung" aria-label="Nächste Übung"
-            class="w-7 h-7 rounded-xl flex items-center justify-center text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
+            class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
         </div>
 
         ${renderSportProgressRangeBar(activeRange)}
@@ -7248,11 +7253,11 @@ function renderSportProgress() {
         ${allTrained.length > 0 && hasCardio ? `
           <div class="inline-flex items-center bg-zinc-950/75 border border-border rounded-xl p-0.5 shrink-0">
             <button type="button" onclick="setSportProgressMode('strength')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+              class="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-semibold transition ${
                 effectiveMode === 'strength' ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'
               }">Kraft</button>
             <button type="button" onclick="setSportProgressMode('running')"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition ${
+              class="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-semibold transition ${
                 effectiveMode === 'running' ? 'bg-amber-500/20 text-amber-300' : 'text-zinc-400 hover:text-zinc-200'
               }">Laufen</button>
           </div>
