@@ -267,13 +267,13 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
       <div id="${tipId}" class="hidden pointer-events-none absolute top-1 z-20 px-2.5 py-1.5 rounded-xl bg-zinc-950/95 border border-zinc-700 shadow-xl max-w-[240px] text-center"></div>
 
-      <div class="flex items-center gap-3">
+      <div class="flex items-center gap-2.5 sm:gap-3">
         <!-- Google-Health-inspirierter SVG Radial Gauge (180x180) + Health-Aktivkalorien-Pill -->
         <div class="flex flex-col items-center gap-1 shrink-0">
-          <div class="relative shrink-0 select-none" style="width:92px;height:92px"
+          <div class="relative shrink-0 select-none w-[82px] h-[82px] sm:w-[92px] sm:h-[92px]"
             onmouseenter="dashShowChartTip('${tipId}', 'Kalorien-Bilanz', '${escapeHtmlAttr(ringTipHtml)}', event)"
             onmouseleave="dashHideChartTip('${tipId}')">
-            <svg viewBox="0 0 180 180" width="92" height="92" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
+            <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
               <defs>
                 <linearGradient id="emberCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="${gradColors[0]}" />
@@ -321,12 +321,12 @@ function dashRenderCalorieMacroVisualCard(ctx) {
               { label: 'Carbs', grams: cGrams, goal: cGoal, pct: cPctGoal, textCls: 'text-amber-400', barCls: 'bg-amber-400' },
               { label: 'Fette', grams: fGrams, goal: fGoal, pct: fPctGoal, textCls: 'text-violet-300', barCls: 'bg-violet-400' }
             ].map(m => `
-              <div class="space-y-0.5">
-                <div class="flex items-baseline justify-between text-[10px]">
-                  <span class="font-semibold ${m.textCls}">${m.label}</span>
-                  <span class="text-zinc-400">${m.pct}%</span>
+              <div class="space-y-0.5 min-w-0">
+                <div class="flex items-baseline justify-between gap-0.5 text-[10px] tabular-nums">
+                  <span class="font-semibold ${m.textCls} truncate">${m.label}</span>
+                  <span class="text-zinc-400 shrink-0">${m.pct}%</span>
                 </div>
-                <div class="text-xs font-bold text-white leading-none">${m.grams}<span class="text-[10px] font-normal text-zinc-500">/${m.goal}g</span></div>
+                <div class="text-xs font-bold tabular-nums text-white leading-none truncate">${m.grams}<span class="text-[10px] font-normal text-zinc-500">/${m.goal}g</span></div>
                 <div class="w-full h-1 bg-zinc-800/90 rounded-full overflow-hidden">
                   <div class="h-full rounded-full ${m.barCls}" style="width:${m.pct}%"></div>
                 </div>

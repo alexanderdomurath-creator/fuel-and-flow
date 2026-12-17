@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-466';
+const APP_VERSION = 'v20261217-467';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -9715,8 +9715,8 @@ function getFioriAnchorsForCurrentView() {
     if (dashboardSection !== 'bilanz') return [];
     return [
       { id: 'sec-dash-bilanz', label: 'Bilanz' },
+      { id: 'sec-dash-trend', label: '7-Tage-Verlauf' },
       { id: 'sec-dash-history', label: 'Verlauf' },
-      { id: 'sec-dash-habits', label: 'Schnell-Check' },
       { id: 'sec-dash-recap', label: 'Rückblick' },
       { id: 'sec-dash-adaptive', label: 'Verbrauch' }
     ];
