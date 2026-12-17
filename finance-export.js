@@ -518,6 +518,24 @@ function sfAllocSet(idx, field, val, totalAmount) {
   line[field] = val;
 }
 
+function sfAllocOpenCoPicker(idx) {
+  const line = sfAllocEdit.lines && sfAllocEdit.lines[idx];
+  if (!line || typeof flOpenCoPicker !== 'function') return;
+  flOpenCoPicker({
+    mode: 'split',
+    splitIdx: idx,
+    tag: line.accountTag || 'OTHER',
+    currentId: line.costObjectId || '',
+    currentAccountId: line.accountId || '',
+    showAccountSelect: true,
+    title: `Kontierung Position ${idx + 1}`,
+    onSelect: ({ costObjectId, accountId }) => {
+      line.costObjectId = costObjectId || '';
+      if (accountId) line.accountId = accountId;
+    }
+  });
+}
+
 function sfAllocAddLine(totalAmount) {
   const sum = invRound((sfAllocEdit.lines || []).reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
   const rest = invRound(totalAmount - sum, 2);
@@ -554,6 +572,15 @@ function sfAllocSave(id, totalAmount) {
   if (Math.abs(totalAmount - sum) >= 0.01) {
     showToast(`Summe (${invEur(sum)}) muss dem Bonbetrag (${invEur(totalAmount)}) entsprechen.`);
     return;
+  }
+  if (typeof flValidateKontierung === 'function') {
+    for (const l of lines) {
+      const chk = flValidateKontierung({ accountId: l.accountId, costObjectId: l.costObjectId });
+      if (!chk.ok) {
+        showToast(chk.errors[0]);
+        return;
+      }
+    }
   }
   p.finAllocations = lines.map(l => {
     const gross = invRound(Number(l.grossAmount) || 0, 2);
@@ -607,7 +634,17 @@ function sfRenderAllocEditor(p) {
     </div>
     ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Dash bitte unten anmelden.</div>' : ''}
     <div class="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
-      ${lines.map((l, idx) => `<div class="rounded-xl bg-zinc-950/80 border border-zinc-800 p-2 space-y-1.5">
+      ${lines.map((l, idx) => {
+        const kCheck = typeof flValidateKontierung === 'function'
+          ? flValidateKontierung({ accountId: l.accountId, costObjectId: l.costObjectId })
+          : { ok: true, errors: [], warnings: [] };
+        const coControl = typeof flCoPickerButtonHtml === 'function'
+          ? flCoPickerButtonHtml({ selectedId: l.costObjectId, disabled: locked, onclick: `sfAllocOpenCoPicker(${idx})` })
+          : (costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
+            <option value="">– Kein Objekt –</option>
+            ${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(l.costObjectId || '') ? 'selected' : ''}>${invEsc(coLabel(o))}</option>`).join('')}
+          </select>` : '');
+        return `<div class="rounded-xl bg-zinc-950/80 border ${kCheck.ok ? 'border-zinc-800' : 'border-rose-500/50'} p-2 space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[10px] font-semibold text-zinc-400">Position ${idx + 1}</span>
           <div class="flex items-center gap-2">
@@ -615,21 +652,21 @@ function sfRenderAllocEditor(p) {
             ${!locked && lines.length > 1 ? `<button type="button" onclick="sfAllocRemoveLine(${idx})" class="text-[11px] text-zinc-500 hover:text-rose-300">✕</button>` : ''}
           </div>
         </div>
-        <div class="grid ${costObjs.length ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
-          <select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'accountId', this.value)" class="${inp}">
+        <div class="grid ${costObjs.length || loggedIn ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+          <select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'accountId', this.value); sfRenderExport()" class="${inp}">
             <option value="">– Konto wählen –</option>
             ${accounts.map(a => `<option value="${invEsc(a.id)}" ${String(a.id) === String(l.accountId || '') ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}
           </select>
-          ${costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
-            <option value="">– Kein Objekt –</option>
-            ${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(l.costObjectId || '') ? 'selected' : ''}>${invEsc(coLabel(o))}</option>`).join('')}
-          </select>` : ''}
+          ${costObjs.length || loggedIn ? coControl : ''}
         </div>
+        ${!kCheck.ok ? `<div class="text-[10px] text-rose-300">${invEsc(kCheck.errors.join(' '))}</div>` : ''}
+        ${kCheck.warnings.length ? `<div class="text-[10px] text-amber-300">${invEsc(kCheck.warnings.join(' '))}</div>` : ''}
         <div class="grid grid-cols-3 gap-1.5">
           <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="Betrag €">
           <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="Verwendungszweck / Hinweis (optional)">
         </div>
-      </div>`).join('')}
+      </div>`;
+      }).join('')}
     </div>
     <div class="flex items-center justify-between gap-2 pt-1">
       <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>

@@ -771,6 +771,14 @@ async function flLoadAccounts(silent = false) {
   if (!silent) sfRenderExport();
 }
 
+function flIsSummaryAccount(a) {
+  if (!a) return false;
+  const id = typeof a === 'object' ? String(a.id || '') : String(a);
+  if (id === FL_CLEARING_ACCOUNT || id === '1300' || id === '4500') return true;
+  if (typeof a === 'object' && (a.is_summary === true || a.allow_direct_posting === false)) return true;
+  return false;
+}
+
 function flIsExpense(a) {
   const c = String(a.account_class || '').toLowerCase();
   if (/expense|aufwand/.test(c)) return true;
@@ -779,15 +787,39 @@ function flIsExpense(a) {
 
 function flAccountsForTag(tag) {
   const all = flState.accounts || [];
-  // 1300 ist Sammelkonto -> nur Unterkonten (z. B. 1305/1350 Pfandguthaben) + Aufwandskonten anbieten, nie 1300 direkt
-  if (tag === 'DEPOSIT') return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
-  if (tag === 'FOOD_STOCK') return all.filter(a => String(a.id) === '1400' || (String(a.id) !== '4500' && flIsExpense(a)));
-  return all.filter(a => String(a.id) !== '4500' && flIsExpense(a));
+  // Sammelkonten (1300, 1900, 4500, is_summary) nie direkt anbieten
+  if (tag === 'DEPOSIT') return all.filter(a => !flIsSummaryAccount(a) && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
+  if (tag === 'FOOD_STOCK') return all.filter(a => !flIsSummaryAccount(a) && (String(a.id) === '1400' || flIsExpense(a)));
+  return all.filter(a => !flIsSummaryAccount(a) && flIsExpense(a));
 }
 
 function flAllAllocatableAccounts() {
   const all = flState.accounts || [];
-  return all.filter(a => a.id !== FL_CLEARING_ACCOUNT && String(a.id) !== '1300' && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
+  return all.filter(a => !flIsSummaryAccount(a) && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
+}
+
+function flValidateKontierung({ accountId = '', costObjectId = '' } = {}) {
+  const errors = [];
+  const warnings = [];
+  const accs = flState.accounts || [];
+  const acc = accountId ? accs.find(a => String(a.id) === String(accountId)) : null;
+  if (accountId) {
+    if (flIsSummaryAccount(acc || accountId)) {
+      errors.push(`Konto ${accountId} ist ein Sammelkonto und darf nicht direkt bebucht werden.`);
+    } else if (accs.length && !acc) {
+      errors.push(`Konto ${accountId} ist in Stash nicht aktiv oder unbekannt.`);
+    }
+  }
+  if (costObjectId) {
+    const co = (flState.costObjects || []).find(o => String(o.id) === String(costObjectId));
+    if (co) {
+      if (co.status === 'CLOSED') warnings.push(`Kontierungsobjekt „${co.code} · ${co.name}“ ist abgeschlossen.`);
+      if (co.type === 'INTERNAL_ORDER' && !co.parent_cost_object_id) {
+        warnings.push(`Innenauftrag „${co.code}“ hat noch keine zugeordnete Kostenstelle.`);
+      }
+    }
+  }
+  return { ok: errors.length === 0, errors, warnings };
 }
 
 // Positionen des Belegs: Soll je Split (Konto + Kontierungsobjekt), Haben 1900; Summe immer exakt 0
@@ -982,15 +1014,22 @@ async function flPostAll() {
   const pendingSplits = ex.splits.filter(s => pendingIds.has(s.receiptId));
   const missingTags = new Set();
   let missingCustomAcc = 0;
+  let summaryErr = '';
   pendingSplits.forEach(s => {
     const acc = s.accountId || flAccountFor(s.accountTag);
     if (!acc || !hasAcc(acc)) {
       if (s.accountId) missingCustomAcc++;
       else missingTags.add(s.accountTag);
+    } else {
+      const accObj = (flState.accounts || []).find(a => String(a.id) === String(acc));
+      if (flIsSummaryAccount(accObj || acc) && !summaryErr) {
+        summaryErr = `Konto ${acc} ist ein Sammelkonto und kann nicht direkt bebucht werden.`;
+      }
     }
   });
   if (missingTags.size) return flMsg('Bitte zuerst Konten zuordnen: ' + [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '), true);
   if (missingCustomAcc) return flMsg('Mindestens eine Kontierungsaufteilung hat kein gültiges Konto.', true);
+  if (summaryErr) return flMsg(summaryErr, true);
 
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
   let ok = 0, dup = 0, fail = 0, firstErr = '';
@@ -1187,11 +1226,17 @@ function flSection(ex) {
       const cur = flAccountFor(t);
       const curCo = flCostObjectFor(t);
       const opts = flAccountsForTag(t);
+      const coBtn = typeof flCoPickerButtonHtml === 'function'
+        ? flCoPickerButtonHtml({
+          selectedId: curCo,
+          onclick: `flOpenCoPicker({ mode: 'tag', tag: '${invEsc(t)}', currentId: '${invEsc(curCo)}', currentAccountId: '${invEsc(cur)}', showAccountSelect: true, title: 'Kontierung: ${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}' })`
+        })
+        : `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Kontierungsobjekt"><option value="">– Kein Objekt –</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>`;
       return `<div class="space-y-1">
         <div class="text-[11px] font-medium text-sky-300">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</div>
-        <div class="grid ${costObjs.length ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+        <div class="grid ${costObjs.length || flSession() ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
           <select onchange="flSetMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Konto"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select>
-          ${costObjs.length ? `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Kontierungsobjekt"><option value="">– Kein Objekt –</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>` : ''}
+          ${costObjs.length || flSession() ? coBtn : ''}
         </div>
       </div>`;
     }).join('');
@@ -1222,7 +1267,7 @@ function flSection(ex) {
     ${dmsCfg.provider === 'custom' ? `<input type="url" placeholder="https://dms.example.com/upload" value="${invEsc(dmsCfg.endpoint)}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({endpoint: this.value.trim()})" class="${inp}">` : ''}
   </div>`;
   return `<div class="${box}">
-    <div class="flex items-center justify-between gap-2">${head}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div>
+    <div class="flex items-center justify-between gap-2">${head}<div class="flex items-center gap-2">${flState.accounts ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: 'Kostenstellen & Innenaufträge' })" class="text-[10px] px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 font-semibold">🔍 Innenaufträge</button>` : ''}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div></div>
     ${mapHtml}
     <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
@@ -1279,4 +1324,765 @@ if (typeof window !== 'undefined' && typeof window.addEventListener === 'functio
   window.addEventListener('online', () => {
     flEnsureSession({ silent: true }).catch(() => {});
   });
+}
+
+
+// =====================================================================
+// Erweiterter CO-Auswahldialog (Kostenstellen & Innenaufträge + Detailbilder + CRUD)
+// =====================================================================
+const FL_CO_BUCKET = 'cost-object-images';
+const FL_CO_CODE_RE = /^[A-Z0-9][A-Z0-9_-]{1,39}$/;
+
+const FL_CO_PRESETS = {
+  travel:   { label: 'Reise',       icon: '✈️', grad: 'from-sky-500/30 via-indigo-500/20 to-zinc-900',    badge: 'bg-sky-500/20 text-sky-200 border-sky-500/40' },
+  housing:  { label: 'Wohnen',      icon: '🏠', grad: 'from-amber-500/30 via-orange-500/20 to-zinc-900',  badge: 'bg-amber-500/20 text-amber-200 border-amber-500/40' },
+  sport:    { label: 'Sport',       icon: '🏃', grad: 'from-emerald-500/30 via-teal-500/20 to-zinc-900',  badge: 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40' },
+  event:    { label: 'Event',       icon: '🎉', grad: 'from-pink-500/30 via-rose-500/20 to-zinc-900',     badge: 'bg-pink-500/20 text-pink-200 border-pink-500/40' },
+  project:  { label: 'Projekt',     icon: '🧩', grad: 'from-violet-500/30 via-purple-500/20 to-zinc-900', badge: 'bg-violet-500/20 text-violet-200 border-violet-500/40' },
+  mobility: { label: 'Mobilität',   icon: '🚗', grad: 'from-cyan-500/30 via-sky-500/20 to-zinc-900',      badge: 'bg-cyan-500/20 text-cyan-200 border-cyan-500/40' },
+  health:   { label: 'Gesundheit',  icon: '❤️', grad: 'from-rose-500/30 via-red-500/20 to-zinc-900',      badge: 'bg-rose-500/20 text-rose-200 border-rose-500/40' },
+  default:  { label: 'Standard',    icon: '📁', grad: 'from-zinc-700/40 via-zinc-800/30 to-zinc-900',     badge: 'bg-zinc-700/40 text-zinc-200 border-zinc-600/50' }
+};
+
+const FL_CO_STATUS_META = {
+  ACTIVE:  { label: 'Aktiv',         cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' },
+  PLANNED: { label: 'Geplant',       cls: 'bg-zinc-800 text-zinc-300 border-zinc-700' },
+  CLOSED:  { label: 'Abgeschlossen', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30' }
+};
+
+const FL_CO_SQL_MIGRATION = `-- Optionale Detailbild- & Zusatzfelder für Innenaufträge in Stash (idempotent)
+ALTER TABLE public.fin_cost_objects
+  ADD COLUMN IF NOT EXISTS is_statistical boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS image_preset text,
+  ADD COLUMN IF NOT EXISTS image_url text,
+  ADD COLUMN IF NOT EXISTS description text;
+
+-- Optionaler Storage-Bucket für Projekt-/Innenauftrag-Bilder
+INSERT INTO storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+VALUES ('cost-object-images', 'cost-object-images', true, 5242880, ARRAY['image/jpeg','image/png','image/webp'])
+ON CONFLICT (id) DO NOTHING;
+
+NOTIFY pgrst, 'reload schema';`;
+
+const flCoPickerState = {
+  open: false,
+  mode: 'browse', // 'browse' | 'tag' | 'split'
+  tag: '',
+  splitIdx: -1,
+  title: 'Kostenstellen & Innenaufträge',
+  showAccountSelect: false,
+  accountId: '',
+  selectedId: '',
+  query: '',
+  typeFilter: 'ALL', // 'ALL' | 'INTERNAL_ORDER' | 'COST_CENTER'
+  parentFilter: '',
+  statusFilter: 'OPEN', // 'OPEN' | 'ALL'
+  view: 'list', // 'list' | 'form'
+  editId: null,
+  form: null,
+  assignAfterSave: true,
+  saving: false,
+  uploading: false,
+  sqlHintOpen: false,
+  errMsg: '',
+  infoMsg: '',
+  onSelect: null
+};
+
+function flEsc(v) {
+  if (typeof invEsc === 'function') return invEsc(v);
+  return String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+}
+
+function flFmtEur(v) {
+  const n = Number(v);
+  if (!Number.isFinite(n)) return '–';
+  if (typeof invEur === 'function') return invEur(n);
+  return n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+}
+
+function flCoLocalMetaMap() {
+  const m = typeof state !== 'undefined' && state && state.settings && state.settings.financeLink && state.settings.financeLink.coMeta;
+  return m && typeof m === 'object' ? m : {};
+}
+
+function flCoSaveLocalMeta(id, meta) {
+  if (!id || typeof state === 'undefined' || !state) return;
+  state.settings = state.settings || {};
+  const f = state.settings.financeLink = state.settings.financeLink || {};
+  f.coMeta = f.coMeta && typeof f.coMeta === 'object' ? f.coMeta : {};
+  f.coMeta[String(id)] = {
+    image_preset: meta.image_preset || 'default',
+    image_url: meta.image_url || '',
+    description: meta.description || '',
+    is_statistical: meta.is_statistical !== false
+  };
+  if (typeof saveState === 'function') saveState();
+}
+
+function flCoInferPreset(o, parentObj) {
+  const txt = `${o && o.code || ''} ${o && o.name || ''} ${parentObj && parentObj.code || ''} ${parentObj && parentObj.name || ''} ${o && o.default_sector || ''}`.toLowerCase();
+  if (/reisen|travel|urlaub|flug|hotel|5000/.test(txt)) return 'travel';
+  if (/wohnen|umzug|wg|miete|housing|1000/.test(txt)) return 'housing';
+  if (/sport|fitness|lauf|marathon|triathlon|3000/.test(txt)) return 'sport';
+  if (/event|feier|hochzeit|konzert|festival/.test(txt)) return 'event';
+  if (/mobil|auto|pkw|bahn|rad|1200/.test(txt)) return 'mobility';
+  if (/gesund|arzt|pflege|health|3100/.test(txt)) return 'health';
+  if (/projekt|project|4000|hobby|entwicklung/.test(txt)) return 'project';
+  return 'default';
+}
+
+function flCoEnrich(o) {
+  if (!o) return null;
+  const all = flState.costObjects || [];
+  const parent = o.parent_cost_object_id ? all.find(x => String(x.id) === String(o.parent_cost_object_id)) : null;
+  const local = flCoLocalMetaMap()[String(o.id)] || {};
+  const presetKey = (o.image_preset && FL_CO_PRESETS[o.image_preset]) ? o.image_preset
+    : ((local.image_preset && FL_CO_PRESETS[local.image_preset]) ? local.image_preset : flCoInferPreset(o, parent));
+  const preset = FL_CO_PRESETS[presetKey] || FL_CO_PRESETS.default;
+  const imageUrl = (o.image_url != null ? String(o.image_url) : String(local.image_url || '')).trim();
+  const description = (o.description != null ? String(o.description) : String(local.description || '')).trim();
+  const isOrder = String(o.type || o.object_type || '').toUpperCase() === 'INTERNAL_ORDER' || /^IA_/i.test(String(o.code || ''));
+  const isStatistical = o.is_statistical !== undefined ? !!o.is_statistical : (local.is_statistical !== undefined ? !!local.is_statistical : isOrder);
+  return {
+    ...o,
+    isOrder,
+    parent,
+    presetKey,
+    preset,
+    imageUrl,
+    description,
+    isStatistical
+  };
+}
+
+function flNextInternalOrderNumberHint() {
+  const nums = (flState.costObjects || [])
+    .filter(o => o && String(o.type || '').toUpperCase() === 'INTERNAL_ORDER')
+    .map(o => Number(String(o.code || '').trim()))
+    .filter(n => Number.isInteger(n) && n >= 10001 && n < 9999999);
+  return nums.length ? Math.max(...nums) + 1 : 10001;
+}
+
+function flDefaultParentCostCenterId(tag) {
+  const ksts = (flState.costObjects || []).filter(o => o && o.type === 'COST_CENTER' && o.status !== 'CLOSED');
+  if (!ksts.length) return '';
+  if (tag === 'FUEL') {
+    const m = ksts.find(o => /1200|mobil/i.test(`${o.code || ''} ${o.name || ''}`));
+    if (m) return String(m.id);
+  }
+  if (tag === 'FOOD_STOCK' || tag === 'DIRECT_FOOD') {
+    const f = ksts.find(o => /1100|alltag|ernähr/i.test(`${o.code || ''} ${o.name || ''}`));
+    if (f) return String(f.id);
+  }
+  const curId = flCoPickerState.selectedId;
+  if (curId) {
+    const cur = (flState.costObjects || []).find(o => String(o.id) === String(curId));
+    if (cur && cur.type === 'COST_CENTER') return String(cur.id);
+    if (cur && cur.parent_cost_object_id) return String(cur.parent_cost_object_id);
+  }
+  return String(ksts[0].id);
+}
+
+function flCoThumbHtml(enriched, size = 'sm') {
+  if (!enriched) {
+    return `<span class="${size === 'sm' ? 'w-5 h-5 text-[11px]' : 'w-8 h-8 text-sm'} rounded-lg bg-zinc-800 border border-zinc-700 inline-flex items-center justify-center shrink-0">–</span>`;
+  }
+  const p = enriched.preset;
+  const dim = size === 'sm' ? 'w-5 h-5 text-[11px] rounded-md' : 'w-9 h-9 text-base rounded-xl';
+  if (enriched.imageUrl) {
+    return `<span class="${dim} relative overflow-hidden bg-gradient-to-br ${p.grad} border border-white/10 inline-flex items-center justify-center shrink-0">
+      <img src="${flEsc(enriched.imageUrl)}" alt="" class="w-full h-full object-cover" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.classList.remove('hidden');">
+      <span class="hidden">${p.icon}</span>
+    </span>`;
+  }
+  return `<span class="${dim} bg-gradient-to-br ${p.grad} border border-white/10 inline-flex items-center justify-center shrink-0">${p.icon}</span>`;
+}
+
+function flCoBannerHtml(enriched, heightCls = 'h-32') {
+  const p = (enriched && enriched.preset) || FL_CO_PRESETS.default;
+  const imgUrl = enriched && (enriched.imageUrl || enriched.image_url || '').trim();
+  return `<div class="relative ${heightCls} w-full rounded-2xl overflow-hidden bg-gradient-to-br ${p.grad} border border-zinc-800 flex items-center justify-center">
+    ${imgUrl ? `<img src="${flEsc(imgUrl)}" alt="${flEsc(enriched.name || 'Detailbild')}" class="w-full h-full object-cover" onerror="this.style.display='none';var fb=this.parentElement.querySelector('[data-co-fallback]');if(fb)fb.classList.remove('hidden');var err=this.parentElement.querySelector('[data-co-imgerr]');if(err)err.classList.remove('hidden');">` : ''}
+    <div data-co-fallback class="${imgUrl ? 'hidden' : ''} flex flex-col items-center justify-center gap-1 text-center px-3">
+      <span class="text-3xl leading-none">${p.icon}</span>
+      <span class="text-[11px] font-medium text-zinc-200">${flEsc(p.label)}</span>
+    </div>
+    <div data-co-imgerr class="hidden absolute bottom-2 left-2 right-2 px-2 py-1 rounded-lg bg-zinc-950/85 border border-amber-500/40 text-[10px] text-amber-200 text-center">Bild-URL nicht ladbar – Preset-Fallback aktiv</div>
+  </div>`;
+}
+
+function flCoPickerButtonHtml({ selectedId = '', onclick = '', disabled = false } = {}) {
+  const obj = selectedId ? (flState.costObjects || []).find(o => String(o.id) === String(selectedId)) : null;
+  const enr = obj ? flCoEnrich(obj) : null;
+  const label = enr ? flCostObjectLabel(enr) : '– Kein Objekt (wählen / neu) –';
+  return `<button type="button" ${disabled ? 'disabled' : ''} onclick="${onclick}" class="w-full bg-zinc-950 hover:bg-zinc-900 border border-border rounded-xl px-2.5 py-1.5 text-xs text-left flex items-center gap-2 transition disabled:opacity-50" title="Kontierungsobjekt suchen, anlegen oder bearbeiten">
+    ${flCoThumbHtml(enr, 'sm')}
+    <span class="min-w-0 flex-1 truncate ${enr ? 'text-white' : 'text-zinc-400'}">${flEsc(label)}</span>
+    <span class="text-[10px] text-sky-300 shrink-0 font-semibold">🔍</span>
+  </button>`;
+}
+
+async function flLoadCoUsage(force = false) {
+  if (!flSession() || (flState.coUsage && !force)) return flState.coUsage || {};
+  try {
+    const rows = await flRest('fin_document_items?select=cost_object_id,amount,fin_documents!inner(status)&cost_object_id=not.is.null&fin_documents.status=neq.reversed&limit=2000');
+    const map = {};
+    (rows || []).forEach(r => {
+      if (!r || !r.cost_object_id) return;
+      const k = String(r.cost_object_id);
+      if (!map[k]) map[k] = { count: 0, sum: 0 };
+      map[k].count += 1;
+      map[k].sum += Number(r.amount) || 0;
+    });
+    flState.coUsage = map;
+    return map;
+  } catch (e) {
+    return flState.coUsage || {};
+  }
+}
+
+async function flUploadCoImage(file) {
+  if (!file) throw new Error('Keine Datei gewählt.');
+  if (typeof flToken !== 'function' || typeof flCfg !== 'function') throw new Error('Finance-Link-Auth nicht verfügbar.');
+  const token = await flToken();
+  const supa = flCfg();
+  if (!supa.url || !supa.anonKey) throw new Error('Supabase-Konfiguration fehlt.');
+  let uid = '';
+  try {
+    const parts = String(token || '').split('.');
+    if (parts.length >= 2) {
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      uid = JSON.parse(atob(b64)).sub || '';
+    }
+  } catch (e) {}
+  if (!uid) throw new Error('Nutzer-ID im Auth-Token nicht gefunden.');
+
+  let blob = file;
+  let mime = file.type || 'image/jpeg';
+  let ext = mime.includes('png') ? 'png' : (mime.includes('webp') ? 'webp' : 'jpg');
+  if (typeof document !== 'undefined' && typeof createImageBitmap === 'function') {
+    try {
+      const bmp = await createImageBitmap(file);
+      const maxDim = 1200;
+      const scale = Math.min(1, maxDim / Math.max(bmp.width, bmp.height));
+      const w = Math.max(1, Math.round(bmp.width * scale));
+      const h = Math.max(1, Math.round(bmp.height * scale));
+      const canvas = document.createElement('canvas');
+      canvas.width = w; canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(bmp, 0, 0, w, h);
+      const compressed = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.84));
+      if (compressed && compressed.size < blob.size) {
+        blob = compressed; mime = 'image/jpeg'; ext = 'jpg';
+      }
+      if (typeof bmp.close === 'function') bmp.close();
+    } catch (e) { /* Rohdatei verwenden */ }
+  }
+  const safeBase = String(file.name || 'order').replace(/\.[^.]+$/, '').replace(/[^a-zA-Z0-9_-]+/g, '-').slice(0, 32) || 'order';
+  const path = `${uid}/co/${Date.now()}_${safeBase}.${ext}`;
+  const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+  const res = await fetch(`${supa.url}/storage/v1/object/${FL_CO_BUCKET}/${encodedPath}`, {
+    method: 'POST',
+    headers: { apikey: supa.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': mime, 'x-upsert': 'true' },
+    body: blob
+  });
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => ({}));
+    const msg = (errJson && (errJson.message || errJson.error)) || `HTTP ${res.status}`;
+    if (/bucket|not found|404/i.test(msg) || res.status === 404) {
+      throw new Error(`Storage-Bucket „${FL_CO_BUCKET}“ nicht gefunden – bitte Bild-URL eingeben oder Preset wählen.`);
+    }
+    throw new Error(`Upload fehlgeschlagen (${msg})`);
+  }
+  // Öffentliche URL prüfen, sonst signierte URL anfordern
+  const publicUrl = `${supa.url}/storage/v1/object/public/${FL_CO_BUCKET}/${encodedPath}`;
+  try {
+    const signRes = await fetch(`${supa.url}/storage/v1/object/sign/${FL_CO_BUCKET}/${encodedPath}`, {
+      method: 'POST',
+      headers: { apikey: supa.anonKey, Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ expiresIn: 31536000 })
+    });
+    if (signRes.ok) {
+      const sj = await signRes.json().catch(() => null);
+      if (sj && sj.signedURL) {
+        return { url: `${supa.url}/storage/v1${sj.signedURL}`, path };
+      }
+    }
+  } catch (e) {}
+  return { url: publicUrl, path };
+}
+
+async function flSaveCostObject(form, editId = null) {
+  const name = String(form.name || '').trim();
+  if (!name) throw new Error('Bitte eine Bezeichnung für den Innenauftrag eingeben.');
+  const parentId = String(form.parent_cost_object_id || '').trim();
+  if (!parentId) throw new Error('Bitte eine zugeordnete Kostenstelle auswählen.');
+  const from = String(form.valid_from || '').trim() || null;
+  const to = String(form.valid_to || '').trim() || null;
+  if (from && to && to < from) throw new Error('„Gültig bis“ darf nicht vor „Gültig ab“ liegen.');
+
+  const budgetRaw = String(form.total_budget == null ? '' : form.total_budget).replace(',', '.').trim();
+  let totalBudget = null;
+  if (budgetRaw !== '') {
+    totalBudget = Number(budgetRaw);
+    if (!Number.isFinite(totalBudget) || totalBudget < 0) throw new Error('Budget bitte als gültige Zahl ≥ 0 eingeben.');
+    totalBudget = Math.round(totalBudget * 100) / 100;
+  }
+
+  const rawCode = String(form.code || '').trim().toUpperCase();
+  const isCreate = !editId;
+  if (isCreate && rawCode) {
+    if (!FL_CO_CODE_RE.test(rawCode)) throw new Error('Auftragsnummer/-code: 2–40 Zeichen (A–Z, 0–9, „-“, „_“).');
+    const dup = (flState.costObjects || []).find(o => String(o.code || '').toUpperCase() === rawCode);
+    if (dup) throw new Error(`Nummer/Code „${rawCode}“ existiert bereits (${dup.name}).`);
+  }
+
+  const extraFields = {
+    is_statistical: form.is_statistical !== false,
+    image_preset: FL_CO_PRESETS[form.image_preset] ? form.image_preset : 'default',
+    image_url: String(form.image_url || '').trim() || null,
+    description: String(form.description || '').trim() || null
+  };
+
+  const basePayload = {
+    ...(isCreate ? (rawCode ? { code: rawCode } : {}) : {}),
+    name,
+    type: 'INTERNAL_ORDER',
+    status: ['ACTIVE', 'PLANNED', 'CLOSED'].includes(form.status) ? form.status : 'ACTIVE',
+    parent_cost_object_id: parentId,
+    total_budget: totalBudget,
+    valid_from: from,
+    valid_to: to
+  };
+
+  let usedFallbackColumns = false;
+  let usedFallbackNumber = false;
+  const doWrite = async (payload) => {
+    if (isCreate) {
+      const rows = await flRest('fin_cost_objects', { method: 'POST', body: payload, prefer: 'return=representation' });
+      return Array.isArray(rows) ? rows[0] : rows;
+    }
+    const rows = await flRest(`fin_cost_objects?id=eq.${encodeURIComponent(editId)}`, { method: 'PATCH', body: payload, prefer: 'return=representation' });
+    return Array.isArray(rows) ? rows[0] : rows;
+  };
+
+  let saved = null;
+  let payload = { ...basePayload, ...extraFields };
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      saved = await doWrite(payload);
+      break;
+    } catch (e) {
+      const msg = String(e && e.message || '');
+      if (e && e.code === '23505') throw new Error(`Auftragsnummer „${payload.code || rawCode}“ ist bereits vergeben.`);
+      if (isCreate && e && e.code === '23502' && !payload.code && !usedFallbackNumber) {
+        usedFallbackNumber = true;
+        payload = { ...payload, code: String(flNextInternalOrderNumberHint()) };
+        continue;
+      }
+      if ((e && (e.code === 'PGRST204' || e.code === '42703')) || /image_preset|image_url|description|is_statistical|schema cache|column/i.test(msg)) {
+        if (!usedFallbackColumns) {
+          usedFallbackColumns = true;
+          payload = { ...basePayload, ...(usedFallbackNumber ? { code: String(flNextInternalOrderNumberHint()) } : {}) };
+          continue;
+        }
+      }
+      throw e;
+    }
+  }
+
+  if (!saved || !saved.id) throw new Error('Speichern hat keinen Datensatz zurückgegeben.');
+  // Zusatzfelder lokal sichern, falls DB-Spalten noch nicht migriert wurden
+  if (usedFallbackColumns) flCoSaveLocalMeta(saved.id, extraFields);
+  const merged = { ...saved, ...(usedFallbackColumns ? extraFields : {}) };
+  const list = Array.isArray(flState.costObjects) ? flState.costObjects.slice() : [];
+  const idx = list.findIndex(o => String(o.id) === String(merged.id));
+  if (idx >= 0) list[idx] = merged; else list.push(merged);
+  flState.costObjects = list;
+  if (typeof co2State !== 'undefined') co2State.costObjects = list;
+  return { saved: merged, usedFallbackColumns };
+}
+
+function flOpenCoPicker(opts = {}) {
+  flCoPickerState.open = true;
+  flCoPickerState.mode = opts.mode || 'browse';
+  flCoPickerState.tag = opts.tag || '';
+  flCoPickerState.splitIdx = Number.isInteger(opts.splitIdx) ? opts.splitIdx : -1;
+  flCoPickerState.title = opts.title || 'Kostenstellen & Innenaufträge';
+  flCoPickerState.showAccountSelect = !!opts.showAccountSelect;
+  flCoPickerState.accountId = opts.currentAccountId || '';
+  flCoPickerState.selectedId = opts.currentId || '';
+  flCoPickerState.query = '';
+  flCoPickerState.typeFilter = 'ALL';
+  flCoPickerState.parentFilter = '';
+  flCoPickerState.statusFilter = 'OPEN';
+  flCoPickerState.view = 'list';
+  flCoPickerState.editId = null;
+  flCoPickerState.form = null;
+  flCoPickerState.assignAfterSave = true;
+  flCoPickerState.errMsg = '';
+  flCoPickerState.infoMsg = '';
+  flCoPickerState.sqlHintOpen = false;
+  flCoPickerState.onSelect = typeof opts.onSelect === 'function' ? opts.onSelect : null;
+  flRenderCoPicker();
+  flLoadCoUsage().then(() => { if (flCoPickerState.open && flCoPickerState.view === 'list') flRenderCoPicker(); }).catch(() => {});
+}
+
+function flCloseCoPicker() {
+  flCoPickerState.open = false;
+  const el = document.getElementById('coPickerOverlay');
+  if (el) el.remove();
+}
+
+function flCoFilteredList() {
+  const all = (flState.costObjects || []).map(flCoEnrich).filter(Boolean);
+  const q = String(flCoPickerState.query || '').trim().toLowerCase();
+  return all.filter(o => {
+    if (flCoPickerState.statusFilter === 'OPEN' && o.status === 'CLOSED' && String(o.id) !== String(flCoPickerState.selectedId)) return false;
+    if (flCoPickerState.typeFilter !== 'ALL' && o.type !== flCoPickerState.typeFilter) return false;
+    if (flCoPickerState.parentFilter) {
+      if (o.type === 'INTERNAL_ORDER' && String(o.parent_cost_object_id || '') !== flCoPickerState.parentFilter) return false;
+      if (o.type !== 'INTERNAL_ORDER' && String(o.id) !== flCoPickerState.parentFilter) return false;
+    }
+    if (q) {
+      const hay = `${o.code || ''} ${o.name || ''} ${o.description || ''} ${o.status || ''} ${o.parent ? `${o.parent.code} ${o.parent.name}` : ''}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  }).sort((a, b) => {
+    if (a.type !== b.type) return a.type === 'INTERNAL_ORDER' ? -1 : 1;
+    return String(b.code || '').localeCompare(String(a.code || ''));
+  });
+}
+
+function flCoStartCreate(prefillName = '') {
+  const parentId = flDefaultParentCostCenterId(flCoPickerState.tag);
+  const parentObj = (flState.costObjects || []).find(o => String(o.id) === String(parentId)) || null;
+  flCoPickerState.view = 'form';
+  flCoPickerState.editId = null;
+  flCoPickerState.errMsg = '';
+  flCoPickerState.infoMsg = '';
+  flCoPickerState.form = {
+    code: '',
+    name: prefillName,
+    parent_cost_object_id: parentId,
+    status: 'ACTIVE',
+    is_statistical: true,
+    image_preset: flCoInferPreset({ name: prefillName }, parentObj),
+    image_url: '',
+    total_budget: '',
+    valid_from: '',
+    valid_to: '',
+    description: ''
+  };
+  flRenderCoPicker();
+}
+
+function flCoStartEdit(id) {
+  const raw = (flState.costObjects || []).find(o => String(o.id) === String(id));
+  if (!raw) return;
+  const enr = flCoEnrich(raw);
+  flCoPickerState.view = 'form';
+  flCoPickerState.editId = String(raw.id);
+  flCoPickerState.errMsg = '';
+  flCoPickerState.infoMsg = '';
+  flCoPickerState.form = {
+    code: raw.code || '',
+    name: raw.name || '',
+    parent_cost_object_id: raw.parent_cost_object_id ? String(raw.parent_cost_object_id) : flDefaultParentCostCenterId(flCoPickerState.tag),
+    status: raw.status || 'ACTIVE',
+    is_statistical: enr.isStatistical,
+    image_preset: enr.presetKey,
+    image_url: enr.imageUrl,
+    total_budget: raw.total_budget != null ? String(raw.total_budget) : '',
+    valid_from: raw.valid_from || '',
+    valid_to: raw.valid_to || '',
+    description: enr.description
+  };
+  flRenderCoPicker();
+}
+
+function flCoFormSet(field, val) {
+  if (!flCoPickerState.form) return;
+  flCoPickerState.form[field] = val;
+  if (field === 'image_preset' || field === 'image_url') flRenderCoPicker();
+}
+
+async function flCoHandleUpload(input) {
+  const file = input && input.files && input.files[0];
+  if (!file || !flCoPickerState.form) return;
+  flCoPickerState.uploading = true;
+  flCoPickerState.errMsg = '';
+  flRenderCoPicker();
+  try {
+    const res = await flUploadCoImage(file);
+    flCoPickerState.form.image_url = res.url;
+    flCoPickerState.infoMsg = '✓ Bild hochgeladen und verknüpft.';
+  } catch (e) {
+    flCoPickerState.errMsg = e.message || String(e);
+  } finally {
+    flCoPickerState.uploading = false;
+    flRenderCoPicker();
+  }
+}
+
+async function flCoSubmitForm() {
+  if (flCoPickerState.saving || !flCoPickerState.form) return;
+  flCoPickerState.saving = true;
+  flCoPickerState.errMsg = '';
+  flCoPickerState.infoMsg = '';
+  flRenderCoPicker();
+  try {
+    const { saved, usedFallbackColumns } = await flSaveCostObject(flCoPickerState.form, flCoPickerState.editId);
+    flCoPickerState.selectedId = String(saved.id);
+    flCoPickerState.view = 'list';
+    flCoPickerState.editId = null;
+    if (usedFallbackColumns) {
+      flCoPickerState.sqlHintOpen = true;
+      flCoPickerState.infoMsg = `✓ Innenauftrag ${saved.code} gespeichert (Zusatzfelder lokal gepuffert – SQL-Migration optional).`;
+    } else {
+      flCoPickerState.infoMsg = `✓ Innenauftrag ${saved.code} · ${saved.name} in Stash gespeichert.`;
+    }
+    if (flCoPickerState.assignAfterSave && flCoPickerState.mode !== 'browse') {
+      flCoApplySelection(String(saved.id));
+      return;
+    }
+  } catch (e) {
+    flCoPickerState.errMsg = e.message || String(e);
+  } finally {
+    flCoPickerState.saving = false;
+    if (flCoPickerState.open) flRenderCoPicker();
+  }
+}
+
+function flCoApplySelection(costObjectId) {
+  const id = costObjectId ? String(costObjectId) : '';
+  const accId = flCoPickerState.accountId || '';
+  if (flCoPickerState.showAccountSelect && accId) {
+    const val = flValidateKontierung({ accountId: accId, costObjectId: id });
+    if (!val.ok) {
+      flCoPickerState.errMsg = val.errors.join(' ');
+      flRenderCoPicker();
+      return;
+    }
+  }
+  if (flCoPickerState.onSelect) {
+    flCoPickerState.onSelect({ costObjectId: id, accountId: accId });
+  } else if (flCoPickerState.mode === 'tag' && flCoPickerState.tag) {
+    if (flCoPickerState.showAccountSelect && accId) flSetMap(flCoPickerState.tag, accId);
+    flSetCostObjectMap(flCoPickerState.tag, id);
+  }
+  flCloseCoPicker();
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+}
+
+function flRenderCoPicker() {
+  if (!flCoPickerState.open || typeof document === 'undefined') return;
+  let overlay = document.getElementById('coPickerOverlay');
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'coPickerOverlay';
+    overlay.className = 'fixed inset-0 z-[60] bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4';
+    document.body.appendChild(overlay);
+  }
+  const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400/60';
+  const ksts = (flState.costObjects || []).filter(o => o && o.type === 'COST_CENTER');
+  const list = flCoFilteredList();
+  const selObj = flCoPickerState.selectedId ? flCoEnrich((flState.costObjects || []).find(o => String(o.id) === String(flCoPickerState.selectedId))) : (list[0] || null);
+  const usageMap = flState.coUsage || {};
+  const accounts = flAllAllocatableAccounts();
+  const kCheck = flValidateKontierung({ accountId: flCoPickerState.accountId, costObjectId: selObj ? selObj.id : '' });
+
+  let bodyHtml = '';
+  if (flCoPickerState.view === 'form' && flCoPickerState.form) {
+    const f = flCoPickerState.form;
+    const isEdit = !!flCoPickerState.editId;
+    const nextHint = flNextInternalOrderNumberHint();
+    const previewObj = { ...f, preset: FL_CO_PRESETS[f.image_preset] || FL_CO_PRESETS.default, imageUrl: f.image_url };
+    bodyHtml = `<div class="space-y-3 max-h-[72vh] overflow-y-auto pr-0.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-xs font-semibold text-sky-300">${isEdit ? `Innenauftrag bearbeiten (${flEsc(f.code)})` : '+ Neuen Innenauftrag in Stash anlegen'}</div>
+        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="text-[11px] text-zinc-400 hover:text-white">← Zurück zur Liste</button>
+      </div>
+      ${flCoBannerHtml(previewObj, 'h-28')}
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Bezeichnung *</label>
+          <input id="coFormName" type="text" value="${flEsc(f.name)}" oninput="flCoFormSet('name', this.value)" placeholder="z. B. Sommerurlaub Italien 2026" class="${inp}">
+        </div>
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Zugeordnete Kostenstelle *</label>
+          <select onchange="flCoFormSet('parent_cost_object_id', this.value)" class="${inp}">
+            <option value="">– Kostenstelle wählen –</option>
+            ${ksts.map(k => `<option value="${flEsc(k.id)}" ${String(k.id) === String(f.parent_cost_object_id) ? 'selected' : ''}>${flEsc(k.code)} · ${flEsc(k.name)}</option>`).join('')}
+          </select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${isEdit ? 'Auftragsnummer (fest)' : `Auftragsnummer (auto: ~${nextHint})`}</label>
+          <input type="text" ${isEdit ? 'disabled' : ''} value="${flEsc(f.code)}" oninput="flCoFormSet('code', this.value.toUpperCase())" placeholder="${isEdit ? '' : 'Leer = Auto (ab 10001)'}" class="${inp} font-mono uppercase disabled:opacity-60">
+        </div>
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Status</label>
+          <select onchange="flCoFormSet('status', this.value)" class="${inp}">
+            <option value="ACTIVE" ${f.status === 'ACTIVE' ? 'selected' : ''}>Aktiv</option>
+            <option value="PLANNED" ${f.status === 'PLANNED' ? 'selected' : ''}>Geplant</option>
+            <option value="CLOSED" ${f.status === 'CLOSED' ? 'selected' : ''}>Abgeschlossen</option>
+          </select>
+        </div>
+        <div class="col-span-2 sm:col-span-1 flex items-end pb-1">
+          <label class="flex items-center gap-2 text-[11px] text-zinc-200 cursor-pointer">
+            <input type="checkbox" ${f.is_statistical !== false ? 'checked' : ''} onchange="flCoFormSet('is_statistical', this.checked)" class="accent-sky-400">
+            <span>Statistischer Auftrag</span>
+          </label>
+        </div>
+      </div>
+      <div>
+        <label class="text-[10px] text-zinc-400 block mb-1">Detailbild-Preset (Fallback)</label>
+        <div class="flex flex-wrap gap-1.5">
+          ${Object.entries(FL_CO_PRESETS).map(([k, p]) => `<button type="button" onclick="flCoFormSet('image_preset', '${k}')" class="px-2 py-1 rounded-xl border text-[11px] flex items-center gap-1 transition ${f.image_preset === k ? 'border-sky-400 bg-sky-500/20 text-white font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600'}"><span>${p.icon}</span><span>${flEsc(p.label)}</span></button>`).join('')}
+        </div>
+      </div>
+      <div class="space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <label class="text-[10px] text-zinc-400">Detailbild-URL (optional, Vorrang vor Preset)</label>
+          <label class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sky-300 cursor-pointer font-semibold ${flCoPickerState.uploading ? 'opacity-50 pointer-events-none' : ''}">
+            ${flCoPickerState.uploading ? '⏳ Lade hoch…' : '📷 Bild hochladen'}
+            <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="flCoHandleUpload(this)">
+          </label>
+        </div>
+        <input type="url" value="${flEsc(f.image_url)}" onchange="flCoFormSet('image_url', this.value.trim())" placeholder="https://… (oder oben hochladen)" class="${inp}">
+      </div>
+      <div class="grid grid-cols-3 gap-2">
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Budget € (opt.)</label>
+          <input type="number" step="0.01" min="0" value="${flEsc(f.total_budget)}" oninput="flCoFormSet('total_budget', this.value)" placeholder="z. B. 1500" class="${inp}">
+        </div>
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Gültig ab</label>
+          <input type="date" value="${flEsc(f.valid_from)}" onchange="flCoFormSet('valid_from', this.value)" class="${inp}">
+        </div>
+        <div>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">Gültig bis</label>
+          <input type="date" value="${flEsc(f.valid_to)}" onchange="flCoFormSet('valid_to', this.value)" class="${inp}">
+        </div>
+      </div>
+      <div>
+        <label class="text-[10px] text-zinc-400 block mb-0.5">Beschreibung / Notiz (optional)</label>
+        <input type="text" value="${flEsc(f.description)}" oninput="flCoFormSet('description', this.value)" placeholder="Kurze Notiz zum Projekt oder zur Reise" class="${inp}">
+      </div>
+      ${flCoPickerState.mode !== 'browse' ? `<label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer"><input type="checkbox" ${flCoPickerState.assignAfterSave ? 'checked' : ''} onchange="flCoPickerState.assignAfterSave=this.checked" class="accent-sky-400"><span>Nach dem Speichern direkt für aktuelle Kontierung übernehmen</span></label>` : ''}
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Abbrechen</button>
+        <button type="button" onclick="flCoSubmitForm()" ${flCoPickerState.saving || flCoPickerState.uploading ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${flCoPickerState.saving ? '⏳ Speichere…' : (isEdit ? 'Änderungen speichern' : 'Innenauftrag anlegen')}</button>
+      </div>
+    </div>`;
+  } else {
+    const u = selObj ? usageMap[String(selObj.id)] : null;
+    const stMeta = selObj ? (FL_CO_STATUS_META[selObj.status] || FL_CO_STATUS_META.ACTIVE) : null;
+    bodyHtml = `<div class="space-y-2.5">
+      <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
+        <input type="search" value="${flEsc(flCoPickerState.query)}" oninput="flCoPickerState.query=this.value;flRenderCoPicker()" placeholder="Suchen nach Nr., Bezeichnung, Kostenstelle…" class="${inp} sm:col-span-5">
+        <select onchange="flCoPickerState.parentFilter=this.value;flRenderCoPicker()" class="${inp} sm:col-span-4">
+          <option value="">Alle Kostenstellen</option>
+          ${ksts.map(k => `<option value="${flEsc(k.id)}" ${String(k.id) === flCoPickerState.parentFilter ? 'selected' : ''}>${flEsc(k.code)} · ${flEsc(k.name)}</option>`).join('')}
+        </select>
+        <select onchange="flCoPickerState.statusFilter=this.value;flRenderCoPicker()" class="${inp} sm:col-span-3">
+          <option value="OPEN" ${flCoPickerState.statusFilter === 'OPEN' ? 'selected' : ''}>Aktiv &amp; Geplant</option>
+          <option value="ALL" ${flCoPickerState.statusFilter === 'ALL' ? 'selected' : ''}>Alle Status</option>
+        </select>
+      </div>
+      <div class="flex flex-wrap items-center gap-1.5">
+        ${[['ALL', 'Alle'], ['INTERNAL_ORDER', 'Innenaufträge'], ['COST_CENTER', 'Kostenstellen']].map(([t, l]) => `<button type="button" onclick="flCoPickerState.typeFilter='${t}';flRenderCoPicker()" class="px-2.5 py-1 rounded-xl text-[11px] border transition ${flCoPickerState.typeFilter === t ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'}">${l}</button>`).join('')}
+        <span class="ml-auto text-[10px] text-zinc-500">${list.length} Treffer</span>
+      </div>
+      <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+        <div class="md:col-span-6 space-y-1 max-h-[38vh] overflow-y-auto pr-0.5">
+          ${list.length ? list.map(o => {
+            const active = selObj && String(selObj.id) === String(o.id);
+            const sm = FL_CO_STATUS_META[o.status] || FL_CO_STATUS_META.ACTIVE;
+            return `<button type="button" onclick="flCoPickerState.selectedId='${flEsc(o.id)}';flRenderCoPicker()" class="w-full text-left rounded-xl p-2 border transition flex items-center gap-2 ${active ? 'bg-sky-500/15 border-sky-400/70' : 'bg-zinc-950/70 border-zinc-800/80 hover:border-zinc-700'}">
+              ${flCoThumbHtml(o, 'md')}
+              <div class="min-w-0 flex-1">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[11px] font-mono text-sky-300 shrink-0">${flEsc(o.code)}</span>
+                  <span class="text-xs font-semibold text-white truncate">${flEsc(o.name)}</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] text-zinc-400">
+                  <span class="px-1.5 py-0 rounded border ${sm.cls}">${flEsc(sm.label)}</span>
+                  <span>${o.isOrder ? (o.isStatistical ? 'IA · Statistisch' : 'IA') : 'KST'}</span>
+                  ${o.parent ? `<span class="truncate">· ${flEsc(o.parent.code)}</span>` : ''}
+                </div>
+              </div>
+            </button>`;
+          }).join('') : `<div class="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center space-y-2">
+            <div class="text-xs text-zinc-400">Keine passenden Kostenstellen oder Innenaufträge gefunden.</div>
+            <button type="button" onclick="flCoStartCreate(${JSON.stringify(flCoPickerState.query || '')})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold">+ ${flCoPickerState.query ? `„${flEsc(flCoPickerState.query)}“ als ` : ''}neuen Innenauftrag anlegen</button>
+          </div>`}
+        </div>
+        <div class="md:col-span-6 rounded-2xl bg-zinc-950/80 border border-zinc-800 p-2.5 space-y-2">
+          ${selObj ? `
+            ${flCoBannerHtml(selObj, 'h-28')}
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="text-[11px] font-mono text-sky-300">${flEsc(selObj.code)}</div>
+                <div class="text-sm font-semibold text-white leading-tight">${flEsc(selObj.name)}</div>
+              </div>
+              ${selObj.isOrder ? `<button type="button" onclick="flCoStartEdit('${flEsc(selObj.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-sky-300 font-semibold shrink-0">✎ Bearbeiten</button>` : ''}
+            </div>
+            <div class="flex flex-wrap gap-1 text-[10px]">
+              <span class="px-1.5 py-0.5 rounded border ${stMeta.cls}">${flEsc(stMeta.label)}</span>
+              <span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-300">${selObj.isOrder ? (selObj.isStatistical ? 'Innenauftrag · Statistisch' : 'Innenauftrag') : 'Kostenstelle'}</span>
+              ${selObj.parent ? `<span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-300">KST: ${flEsc(selObj.parent.code)} · ${flEsc(selObj.parent.name)}</span>` : ''}
+            </div>
+            ${selObj.description ? `<p class="text-[11px] text-zinc-300">${flEsc(selObj.description)}</p>` : ''}
+            <div class="grid grid-cols-2 gap-1.5 text-[10px] text-zinc-400">
+              <div class="rounded-lg bg-zinc-900/80 px-2 py-1"><span class="block text-zinc-500">Budget</span><span class="text-white font-semibold">${selObj.total_budget != null ? flFmtEur(selObj.total_budget) : (selObj.monthly_budget != null ? `${flFmtEur(selObj.monthly_budget)}/M` : (selObj.annual_budget != null ? `${flFmtEur(selObj.annual_budget)}/J` : '–'))}</span></div>
+              <div class="rounded-lg bg-zinc-900/80 px-2 py-1"><span class="block text-zinc-500">Gebucht in Stash</span><span class="text-white font-semibold">${u ? `${u.count} Pos. · ${flFmtEur(u.sum)}` : '–'}</span></div>
+            </div>
+            ${(selObj.valid_from || selObj.valid_to) ? `<div class="text-[10px] text-zinc-400">Zeitraum: ${flEsc(selObj.valid_from || '…')} bis ${flEsc(selObj.valid_to || '…')}</div>` : ''}
+          ` : '<div class="text-xs text-zinc-500 py-8 text-center">Links ein Kontierungsobjekt auswählen oder neu anlegen.</div>'}
+        </div>
+      </div>
+      ${flCoPickerState.showAccountSelect ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 space-y-1">
+        <label class="text-[10px] text-zinc-400 block">Sachkonto / Unterkonto (ohne Sammelkonten 1300/1900/4500)</label>
+        <select onchange="flCoPickerState.accountId=this.value;flCoPickerState.errMsg='';flRenderCoPicker()" class="${inp}">
+          <option value="">– Konto wählen –</option>
+          ${accounts.map(a => `<option value="${flEsc(a.id)}" ${String(a.id) === String(flCoPickerState.accountId) ? 'selected' : ''}>${flEsc(a.id)} ${flEsc(a.name)}</option>`).join('')}
+        </select>
+      </div>` : ''}
+      ${!kCheck.ok ? `<div class="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-2.5 py-1.5">${flEsc(kCheck.errors.join(' '))}</div>` : ''}
+      ${kCheck.warnings.length ? `<div class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-2.5 py-1.5">${flEsc(kCheck.warnings.join(' '))}</div>` : ''}
+      <div class="flex flex-wrap gap-2 pt-1">
+        ${flCoPickerState.mode !== 'browse' ? `<button type="button" onclick="flCoApplySelection('')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Kein Objekt</button>` : ''}
+        <button type="button" onclick="flCloseCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${flCoPickerState.mode === 'browse' ? 'Schließen' : 'Abbrechen'}</button>
+        ${flCoPickerState.mode !== 'browse' && selObj ? `<button type="button" onclick="flCoApplySelection('${flEsc(selObj.id)}')" ${!kCheck.ok ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">✓ Auswählen &amp; Kontieren</button>` : ''}
+      </div>
+    </div>`;
+  }
+
+  overlay.innerHTML = `<div class="w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl bg-card border-t sm:border border-border p-4 space-y-3 max-h-[92vh] overflow-y-auto shadow-2xl">
+    <div class="flex items-center justify-between gap-2">
+      <div class="min-w-0">
+        <h3 class="text-sm sm:text-base font-semibold text-white truncate">${flEsc(flCoPickerState.title)}</h3>
+        <p class="text-[10px] text-zinc-400">Suche nach Kostenstellen &amp; Innenaufträgen · Neuanlage ab Nr. ${flNextInternalOrderNumberHint()} (Stash-Nummernkreis)</p>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        ${flCoPickerState.view === 'list' ? `<button type="button" onclick="flCoStartCreate()" class="px-2.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[11px] font-semibold">+ Neuer Innenauftrag</button>` : ''}
+        <button type="button" onclick="flCloseCoPicker()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+    </div>
+    ${flCoPickerState.errMsg ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-2.5 py-1.5 text-[11px] text-rose-200">${flEsc(flCoPickerState.errMsg)}</div>` : ''}
+    ${flCoPickerState.infoMsg ? `<div class="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] text-emerald-200">${flEsc(flCoPickerState.infoMsg)}</div>` : ''}
+    ${flCoPickerState.sqlHintOpen ? `<div class="rounded-xl bg-zinc-950 border border-amber-500/35 p-2.5 space-y-1.5">
+      <div class="flex items-center justify-between gap-2 text-[11px] text-amber-200 font-semibold">
+        <span>Hinweis: Optionale SQL-Erweiterung für Supabase (Stash)</span>
+        <button type="button" onclick="flCoPickerState.sqlHintOpen=false;flRenderCoPicker()" class="text-zinc-400 hover:text-white">✕</button>
+      </div>
+      <pre class="text-[10px] text-zinc-300 bg-zinc-900 rounded-lg p-2 overflow-x-auto select-all">${flEsc(FL_CO_SQL_MIGRATION)}</pre>
+    </div>` : ''}
+    ${bodyHtml}
+  </div>`;
 }
