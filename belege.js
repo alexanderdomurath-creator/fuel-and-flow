@@ -18,6 +18,8 @@ const INV_DOC_TYPES = {
 let invDocFilter = 'all'; // all | in | out | adj
 let invDocQ = '';
 let invDocLimit = 40;
+let invDocHideReversals = false;
+let invDocAutoOpenId = null;
 let invItemDocsShowAll = false;
 
 function invDocs() {
@@ -447,12 +449,16 @@ function invRenderDocs() {
     <div class="space-y-2.5">
       ${chipsBar}
       ${banner}
-      <div class="relative">
-        <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
-        <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen…" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
-          class="w-full pl-10 pr-9 py-2.5 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
-        <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
-          class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+      <div class="flex items-center gap-1.5">
+        <div class="relative flex-1 min-w-0">
+          <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
+          <input id="invDocSearch" type="text" value="${invEsc(invDocQ)}" placeholder="Belegnummer, Text oder Artikel suchen…" oninput="invDocQ = this.value; invDocLimit = 40; invDocRefresh()"
+            class="w-full pl-9 pr-8 py-2 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
+          <button id="invDocClearBtn" type="button" onclick="invDocClear()" aria-label="Belegsuche leeren"
+            class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
+        </div>
+        <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="Stornierte Belege und Stornobelege aus- oder einblenden"
+          class="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>Ohne Storno</span></button>
       </div>
       <div id="invDocList">${invDocRowsHtml()}</div>
     </div>`;
@@ -466,6 +472,17 @@ function invDocClear() {
   invDocRefresh();
 }
 
+function invDocToggleReversals() {
+  invDocHideReversals = !invDocHideReversals;
+  invDocLimit = 40;
+  const btn = document.getElementById('invDocRevToggle');
+  if (btn) {
+    btn.setAttribute('aria-pressed', invDocHideReversals ? 'true' : 'false');
+    btn.className = `shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
+  }
+  invDocRefresh();
+}
+
 // withChips = true: ganzen Tab neu zeichnen (Filter-Chips ändern ihren Zustand)
 function invDocRefresh(withChips) {
   if (withChips) { render(); return; }
@@ -476,6 +493,7 @@ function invDocRefresh(withChips) {
 }
 
 function invDocMatches(d) {
+  if (invDocHideReversals && (d.isReversed || d.movementType === 'REVERSAL')) return false;
   if (invDocFilter === 'in' && d.movementType !== 'GR_PURCHASE' && d.movementType !== 'PRODUCTION') return false;
   if (invDocFilter === 'out' && d.movementType !== 'GI_CONSUMPTION' && d.movementType !== 'DIRECT_CONSUMPTION' && d.movementType !== 'PRODUCTION') return false;
   if (invDocFilter === 'adj' && d.movementType !== 'INV_ADJUSTMENT' && d.movementType !== 'REVERSAL') return false;
@@ -656,30 +674,45 @@ function invDocRowsHtml() {
         : (d.movementType !== 'REVERSAL' && !d.opening && typeof dmsPickAndAttach === 'function'
           ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(linkedPur ? linkedPur.id : '')}', docIds: ['${invEsc(d.docId)}'], dateStr: '${invEsc(d.postingDate || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('paperclip', 'w-3 h-3')}<span>Beleg anhängen</span></button>`
           : ''));
+    const itemCount = (d.items || []).length;
+    const isAutoOpen = invDocAutoOpenId && invDocAutoOpenId === d.docId;
+    const metaBadges = [
+      `<span class="text-[10px] font-mono text-zinc-400">${invEsc(d.docId)}</span>`,
+      invUsageBadge(d),
+      d.migrated ? '<span class="text-[10px] text-zinc-500">nachgetragen</span>' : '',
+      invValuationBadge(d),
+      typeof co2RenderDocBadge === 'function' ? co2RenderDocBadge(d) : '',
+      dmsRef ? `<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Beleg</span></span>` : '',
+      recBtn
+    ].filter(Boolean).join('');
     return `
-      <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
-        <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
-          <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}${typeof co2RenderDocBadge === 'function' ? co2RenderDocBadge(d) : ''}${dmsRef ? `<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Beleg</span></span>` : ''}</div>
+      <details class="group rounded-2xl bg-zinc-900/90 border border-border overflow-hidden ${d.isReversed ? 'opacity-60' : ''}"${isAutoOpen ? ' open' : ''}>
+        <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden px-3 py-2 flex items-center justify-between gap-2 hover:bg-cardHover/50 transition select-none">
+          <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
-              <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
-              ${recBtn}
+              ${invDocBadge(d.movementType)}
+              <span class="text-xs font-semibold truncate ${d.isReversed ? 'line-through text-zinc-400' : 'text-white'}">${invEsc(d.referenceLabel || '–')}</span>
             </div>
-            <div class="text-[10px] text-zinc-500">${invDocFmtDate(d.postingDate)} · ${(d.items || []).length} Position${(d.items || []).length === 1 ? '' : 'en'}</div>
+            <div class="text-[11px] text-zinc-400 truncate mt-0.5">${invDocFmtDate(d.postingDate)} · ${itemCount} Pos.${d.isReversed ? ' · storniert' : ''}</div>
           </div>
-          <div class="text-xs font-bold shrink-0 ${sum < 0 || d.movementType === 'DIRECT_CONSUMPTION' ? 'text-amber-300' : 'text-amber-300'}">${invSignedEur(sum)}</div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-xs font-bold text-amber-300">${invSignedEur(sum)}</span>
+            <span class="text-zinc-500 transition-transform duration-150 group-open:rotate-90">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
+          </div>
         </summary>
-        <div class="mt-2">
-          ${lines}
+        <div class="px-3 pb-2.5 pt-2 border-t border-border/60 space-y-1.5">
+          <div class="flex items-center gap-1.5 flex-wrap">${metaBadges}</div>
+          <div>${lines}</div>
           ${typeof co2RenderDocSection === 'function' ? co2RenderDocSection(d) : ''}
-          ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
-          <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
+          ${notes ? `<div class="text-[10px] text-zinc-500">${notes}</div>` : ''}
+          <div class="pt-0.5 flex items-center justify-between gap-2 flex-wrap">
             ${dmsBtn}
             ${canReverse ? `<button type="button" onclick="invDocReverseAsk('${invEsc(d.docId)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Beleg stornieren</button>` : '<span></span>'}
           </div>
         </div>
       </details>`;
   }).join('');
+  invDocAutoOpenId = null;
   const more = list.length > shown.length
     ? `<button type="button" onclick="invDocLimit += 40; invDocRefresh()" class="w-full py-2 rounded-xl bg-card border border-border text-[11px] text-sky-300">Weitere ${Math.min(40, list.length - shown.length)} anzeigen (${list.length - shown.length} übrig)</button>` : '';
   return `<div class="space-y-1.5">${rows}${more}</div>`;
@@ -843,7 +876,10 @@ function invDocReassignApply(docId, lineIdx, targetFoodId, targetMaterialId) {
 // Zu einem Beleg springen (Suche nach Belegnummer im Belegtab)
 function invDocGoto(docId) {
   if (!invEnabled()) return;
+  const target = invDocFind(docId);
+  if (target && (target.isReversed || target.movementType === 'REVERSAL')) invDocHideReversals = false;
   invDocQ = String(docId || '');
+  invDocAutoOpenId = String(docId || '') || null;
   invDocFilter = 'all';
   invDocLimit = 40;
   openInventoryModal('docs', { captureBack: true });

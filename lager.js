@@ -734,6 +734,7 @@ function invTabKpiHtml() {
 }
 
 function invSetTab(tab) {
+  invActionMenuOpen = false;
   if (tab === 'archive') {
     invTab = 'docs';
     if (typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
@@ -912,11 +913,47 @@ function invCloseTabJump() {
   if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
 }
 
+let invActionMenuOpen = false;
+let invActionMenuBound = false;
+
+function invEnsureActionMenuListeners() {
+  if (invActionMenuBound || typeof document === 'undefined') return;
+  invActionMenuBound = true;
+  document.addEventListener('click', (e) => {
+    if (!invActionMenuOpen) return;
+    const wrap = document.getElementById('invActionMenuWrap');
+    if (wrap && !wrap.contains(e.target)) invCloseActionMenu();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (invActionMenuOpen && e.key === 'Escape') invCloseActionMenu();
+  });
+}
+
+function invToggleActionMenu(e) {
+  if (e && e.stopPropagation) e.stopPropagation();
+  invActionMenuOpen = !invActionMenuOpen;
+  const menu = document.getElementById('invActionMenu');
+  const btn = document.getElementById('invActionMenuBtn');
+  if (menu) menu.classList.toggle('hidden', !invActionMenuOpen);
+  if (btn) btn.setAttribute('aria-expanded', invActionMenuOpen ? 'true' : 'false');
+}
+
+function invCloseActionMenu() {
+  if (!invActionMenuOpen) return;
+  invActionMenuOpen = false;
+  const menu = document.getElementById('invActionMenu');
+  const btn = document.getElementById('invActionMenuBtn');
+  if (menu) menu.classList.add('hidden');
+  if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
 function renderInventoryTab() {
   if (!invEnabled()) return '<p class="text-sm text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
   invEnsureState();
+  invEnsureActionMenuListeners();
   if (invViewKey && state.inventory[invViewKey]) return invRenderItemPage();
   invViewKey = null;
+  invActionMenuOpen = false;
   const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
   const hasReporting = typeof isModuleEnabled !== 'function' || isModuleEnabled('reporting');
   if (invTab === 'archive') {
@@ -941,28 +978,37 @@ function renderInventoryTab() {
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   const actionBtns = [
-    ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon']] : []),
+    ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon scannen']] : []),
     ["openBarcodeModal('stock')", 'barcode', 'Barcode'],
-    ['invOpenStockAddForm()', 'plus', 'Zugang'],
-    ['invOpenStockOutForm()', 'minus', 'Abgang']
+    ['invOpenStockAddForm()', 'plus', '+ Zugang'],
+    ['invOpenStockOutForm()', 'minus', '− Abgang']
   ];
   return `
     <div class="space-y-2.5">
-      <div class="flex items-center justify-between gap-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2 min-w-0">
-          ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
-          <h2 class="text-xl font-bold text-white inline-flex items-center gap-2">${uiIcon('box', 'w-5 h-5 text-amber-400')}Lager</h2>
+          ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
+          <h2 class="text-xl font-bold text-white inline-flex items-center gap-2 shrink-0">${uiIcon('box', 'w-5 h-5 text-amber-400')}Lager</h2>
         </div>
-        <div class="text-xs text-zinc-400 text-right shrink-0">
-          <span class="font-semibold text-white">${invEur(k.stockValue)}</span> · Ø ${invEur(k.perDay)}/Tag
+        <div class="flex items-center gap-2 ml-auto shrink-0">
+          <div class="text-xs text-zinc-400 text-right leading-tight">
+            <span class="font-semibold text-white">${invEur(k.stockValue)}</span>
+            <span class="whitespace-nowrap">· Ø ${invEur(k.perDay)}/Tag</span>
+          </div>
+          <div id="invActionMenuWrap" class="relative shrink-0">
+            <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="Lager-Aktionen" aria-haspopup="menu" aria-expanded="false"
+              class="w-9 h-9 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white inline-flex items-center justify-center transition">
+              ${uiIcon('gear', 'w-4 h-4')}
+            </button>
+            <div id="invActionMenu" role="menu" class="hidden absolute right-0 top-full mt-1.5 w-48 max-w-[calc(100vw-2rem)] z-40 rounded-2xl bg-card border border-border shadow-xl p-1.5 space-y-0.5">
+              ${actionBtns.map(([fn, ic, lb]) => `
+              <button type="button" role="menuitem" onclick="invCloseActionMenu(); ${fn}" class="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-left text-xs font-semibold text-zinc-100 hover:bg-cardHover transition">${uiIcon(ic, 'w-4 h-4 shrink-0 text-amber-400')}<span class="truncate">${lb}</span></button>`).join('')}
+            </div>
+          </div>
         </div>
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1">
         ${tabBtn('stock', 'Artikel')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
-      </div>
-      <div class="grid ${actionBtns.length >= 4 ? 'grid-cols-4' : actionBtns.length === 3 ? 'grid-cols-3' : 'grid-cols-2'} gap-1.5">
-        ${actionBtns.map(([fn, ic, lb]) => `
-        <button type="button" onclick="${fn}" class="inline-flex items-center justify-center gap-1.5 py-2 px-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-xs sm:text-sm font-semibold transition">${uiIcon(ic, 'w-4 h-4 shrink-0 text-amber-400')}<span>${lb}</span></button>`).join('')}
       </div>
       <div id="invBody">${body}</div>
       <details class="group rounded-2xl bg-card border border-border overflow-hidden">
