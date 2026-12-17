@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-485';
+const APP_VERSION = 'v20261217-486';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1225,7 +1225,10 @@ async function applyAppUpdate() {
         });
       }
     }
-    await fetch('./index.html', { cache: 'reload' }).catch(() => {});
+    await Promise.all([
+      fetch('./', { cache: 'reload' }).catch(() => {}),
+      fetch('./index.html', { cache: 'reload' }).catch(() => {})
+    ]);
   } catch (e) {}
   window.location.reload();
 }
@@ -11216,8 +11219,8 @@ function renderDashboard() {
   const cBarPct = Math.min(100, Math.max(0, cRawPct));
   const fBarPct = Math.min(100, Math.max(0, fRawPct));
 
-  const bilanzRingR = 71;
-  const bilanzRingStroke = 20;
+  const bilanzRingR = 74;
+  const bilanzRingStroke = 16;
   const bilanzRingCirc = 2 * Math.PI * bilanzRingR;
   const bilanzRingPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
   const bilanzRingOffset = bilanzRingCirc * (1 - bilanzRingPct / 100);
@@ -11339,7 +11342,7 @@ function renderDashboard() {
         <div class="flex flex-col items-center gap-1.5 shrink-0">
           ${(hasHealthCalories && bilanzActiveKcal > 0) ? `<span class="ember-active-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold leading-none whitespace-nowrap" title="Aktiv verbrannte Kalorien (Google Health)">${uiIcon('flame', 'w-3 h-3 shrink-0')}<span>+${bilanzActiveKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
           <button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen"
-            class="relative shrink-0 select-none w-[128px] h-[128px] sm:w-[162px] sm:h-[162px] rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-transform active:scale-[0.98]">
+            class="relative shrink-0 select-none w-[120px] h-[120px] sm:w-[162px] sm:h-[162px] rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-transform active:scale-[0.98]">
             <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
               <defs>
                 <linearGradient id="emberBilanzCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -11353,9 +11356,9 @@ function renderDashboard() {
                 class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
               ${bilanzExpectedMarkerSvg}
             </svg>
-            <div class="absolute inset-0 m-auto w-[64%] h-[64%] flex flex-col items-center justify-center text-center pointer-events-none">
+            <div class="absolute inset-0 m-auto w-[62%] h-[62%] flex flex-col items-center justify-center text-center pointer-events-none">
               <span class="text-[10.5px] sm:text-[12px] font-medium ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
-              <span class="text-[19px] sm:text-[26px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight mt-1">${bilanzRingValue}</span>
+              <span class="text-[18px] sm:text-[26px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight mt-1">${bilanzRingValue}</span>
               ${bilanzRingSub ? `<span class="text-[9.5px] sm:text-[11px] tabular-nums text-zinc-400/90 leading-tight mt-1 whitespace-nowrap">${bilanzRingSub}</span>` : ''}
             </div>
           </button>
@@ -11365,7 +11368,7 @@ function renderDashboard() {
           ${bilanzMacroRows.map(m => `
             <div class="ember-macro-pill ${m.pillCls} px-2.5 sm:px-3.5 py-2.5 flex items-center gap-2 sm:gap-3 min-w-0">
               <div class="ember-macro-fill" style="width:${m.barPct}%" aria-hidden="true"></div>
-              <div class="relative z-10 w-7 h-7 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${m.iconBgCls}">
+              <div class="relative z-10 w-6 h-6 sm:w-9 sm:h-9 rounded-full flex items-center justify-center shrink-0 ${m.iconBgCls}">
                 ${uiIcon(m.icon, 'w-3.5 h-3.5 sm:w-4 sm:h-4')}
               </div>
               <div class="relative z-10 min-w-0 flex-1">
