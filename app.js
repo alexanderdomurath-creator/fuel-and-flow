@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-462';
+const APP_VERSION = 'v20261217-464';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1281,6 +1281,8 @@ function onHeaderVersionClick(forceCheck = false) {
 // ---------- STATE & STORAGE ----------
 const STORAGE_KEY = 'fuel_and_flow_v4';
 
+const APP_TIMEZONE = 'Europe/Berlin';
+
 function formatDateStr(dateObj) {
   const y = dateObj.getFullYear();
   const m = String(dateObj.getMonth() + 1).padStart(2, '0');
@@ -1288,8 +1290,17 @@ function formatDateStr(dateObj) {
   return `${y}-${m}-${d}`;
 }
 
-function getTodayStr() {
-  return formatDateStr(new Date());
+function getTodayStr(now = new Date()) {
+  try {
+    const formatted = new Intl.DateTimeFormat('en-CA', {
+      timeZone: APP_TIMEZONE,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(now);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(formatted)) return formatted;
+  } catch (_) {}
+  return formatDateStr(now);
 }
 
 // Zurückliegende Tage: Food-Änderungen nur nach Rückfrage (pro Tag einmal bestätigen, bis ein anderer Tag gewählt wird)
@@ -1342,9 +1353,10 @@ function confirmPastDayEdit(dateStr, onProceed, opts = {}) {
   return false;
 }
 
-function getPastDateStr(daysAgo) {
-  const d = new Date();
-  d.setDate(d.getDate() - daysAgo);
+function getPastDateStr(daysAgo, baseDateStr = null) {
+  const base = (baseDateStr && /^\d{4}-\d{2}-\d{2}$/.test(baseDateStr)) ? baseDateStr : getTodayStr();
+  const d = new Date(`${base}T12:00:00`);
+  d.setDate(d.getDate() - (Number(daysAgo) || 0));
   return formatDateStr(d);
 }
 
@@ -1760,17 +1772,21 @@ let state = (() => {
 })();
 
 let lastAutoTodayDate = getTodayStr();
+function syncTodaySelectionIfRollover() {
+  const nowToday = getTodayStr();
+  if (nowToday !== lastAutoTodayDate) {
+    if (state && state.selectedDate === lastAutoTodayDate) {
+      state.selectedDate = nowToday;
+      if (typeof render === 'function') render();
+    }
+    lastAutoTodayDate = nowToday;
+    return true;
+  }
+  return false;
+}
 if (typeof document !== 'undefined' && document.addEventListener) {
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState !== 'visible') return;
-    const nowToday = getTodayStr();
-    if (nowToday !== lastAutoTodayDate) {
-      if (state.selectedDate === lastAutoTodayDate) {
-        state.selectedDate = nowToday;
-        if (typeof render === 'function') render();
-      }
-      lastAutoTodayDate = nowToday;
-    }
+    if (document.visibilityState === 'visible') syncTodaySelectionIfRollover();
   });
 }
 
@@ -2210,42 +2226,23 @@ function restoreMissingPhotoData(merged, ...sources) {
   }));
 }
 
-function mergeByKey(primaryArr, secondaryArr, keyFn) {
+function mergeByKey(primaryArr, secondaryArr, keyFn, preferFn = null) {
   const map = new Map();
   (secondaryArr || []).forEach(item => { if (item) map.set(keyFn(item), item); });
-  (primaryArr || []).forEach(item => { if (item) map.set(keyFn(item), item); });
+  (primaryArr || []).forEach(item => {
+    if (!item) return;
+    const k = keyFn(item);
+    const prev = map.get(k);
+    if (!prev || !preferFn) {
+      map.set(k, item);
+    } else {
+      map.set(k, preferFn(item, prev));
+    }
+  });
   return [...map.values()];
 }
 
-function mergeCloudStates(localSt, remoteSt) {
-  const loc = normalizeLoadedState(localSt || {});
-  const rem = normalizeLoadedState(remoteSt || {});
-  const localNewer = parseSyncTs(loc._updatedAt) >= parseSyncTs(rem._updatedAt);
-  const primary = localNewer ? loc : rem;
-  const secondary = localNewer ? rem : loc;
-
-  // Lösch-Tombstones beider Geräte zusammenführen (damit Offline-Löschungen nicht zurückkehren)
-  const mergedDeleted = { ...(secondary._deletedIds || {}) };
-  Object.keys(primary._deletedIds || {}).forEach(id => {
-    const pTs = parseSyncTs(primary._deletedIds[id]);
-    const sTs = parseSyncTs(mergedDeleted[id]);
-    if (!mergedDeleted[id] || pTs >= sTs) {
-      mergedDeleted[id] = primary._deletedIds[id];
-    }
-  });
-  const isDeleted = (id) => Boolean(id && Object.prototype.hasOwnProperty.call(mergedDeleted, String(id)));
-
-  const merged = { ...secondary, ...primary };
-  // selectedDate ist ein lokaler Ansichts-Status – darf nie von einem anderen Gerät auf ein altes Datum überschrieben werden
-  merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
-  merged._deletedIds = pruneDeletedIds(mergedDeleted);
-  merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
-  const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId); // stornierte Import-Batches (Sport-Addon)
-  merged.workouts = mergeByKey((primary.workouts || []).filter(batchLive), (secondary.workouts || []).filter(batchLive), w => w.id)
-    .filter(w => !isDeleted(w.id))
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
-  merged.weightHistory = mergeByKey((primary.weightHistory || []).filter(batchLive), (secondary.weightHistory || []).filter(batchLive), w => w.date)
-    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+function mergeHealthMetricsMaps(primaryMap, secondaryMap) {
   const hmMerged = {};
   const projectHm = (r) => {
     if (!r || typeof r !== 'object' || !r.date) return null;
@@ -2278,12 +2275,12 @@ function mergeCloudStates(localSt, remoteSt) {
       total_calories: newer.total_calories != null ? newer.total_calories : older.total_calories
     };
   };
-  Object.keys(secondary.healthMetrics || {}).forEach(d => {
-    const p = projectHm(secondary.healthMetrics[d]);
+  Object.keys(secondaryMap || {}).forEach(d => {
+    const p = projectHm(secondaryMap[d]);
     if (p) hmMerged[d] = p;
   });
-  Object.keys(primary.healthMetrics || {}).forEach(d => {
-    const p = projectHm(primary.healthMetrics[d]);
+  Object.keys(primaryMap || {}).forEach(d => {
+    const p = projectHm(primaryMap[d]);
     if (!p) return;
     const s = hmMerged[d];
     if (!s || parseSyncTs(p.updated_at) >= parseSyncTs(s.updated_at)) {
@@ -2292,7 +2289,39 @@ function mergeCloudStates(localSt, remoteSt) {
       hmMerged[d] = mergeHmPair(p, s);
     }
   });
-  merged.healthMetrics = hmMerged;
+  return hmMerged;
+}
+
+function mergeCloudStates(localSt, remoteSt) {
+  const loc = normalizeLoadedState(localSt || {});
+  const rem = normalizeLoadedState(remoteSt || {});
+  const localNewer = parseSyncTs(loc._updatedAt) >= parseSyncTs(rem._updatedAt);
+  const primary = localNewer ? loc : rem;
+  const secondary = localNewer ? rem : loc;
+
+  // Lösch-Tombstones beider Geräte zusammenführen (damit Offline-Löschungen nicht zurückkehren)
+  const mergedDeleted = { ...(secondary._deletedIds || {}) };
+  Object.keys(primary._deletedIds || {}).forEach(id => {
+    const pTs = parseSyncTs(primary._deletedIds[id]);
+    const sTs = parseSyncTs(mergedDeleted[id]);
+    if (!mergedDeleted[id] || pTs >= sTs) {
+      mergedDeleted[id] = primary._deletedIds[id];
+    }
+  });
+  const isDeleted = (id) => Boolean(id && Object.prototype.hasOwnProperty.call(mergedDeleted, String(id)));
+
+  const merged = { ...secondary, ...primary };
+  // selectedDate ist ein lokaler Ansichts-Status – darf nie von einem anderen Gerät auf ein altes Datum überschrieben werden
+  merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
+  merged._deletedIds = pruneDeletedIds(mergedDeleted);
+  merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
+  const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId); // stornierte Import-Batches (Sport-Addon)
+  merged.workouts = mergeByKey((primary.workouts || []).filter(batchLive), (secondary.workouts || []).filter(batchLive), w => w.id)
+    .filter(w => !isDeleted(w.id))
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')) || String(a.id || '').localeCompare(String(b.id || '')));
+  merged.weightHistory = mergeByKey((primary.weightHistory || []).filter(batchLive), (secondary.weightHistory || []).filter(batchLive), w => w.date)
+    .sort((a, b) => String(a.date || '').localeCompare(String(b.date || '')));
+  merged.healthMetrics = mergeHealthMetricsMaps(primary.healthMetrics, secondary.healthMetrics);
   const tvMerged = { ...(secondary.timelineVisits || {}) };
   Object.keys(primary.timelineVisits || {}).forEach(d => {
     const pArr = Array.isArray(primary.timelineVisits[d]) ? primary.timelineVisits[d] : [];
@@ -2385,8 +2414,17 @@ function mergeCloudStates(localSt, remoteSt) {
   allDates.forEach(dateKey => {
     const pLog = (primary.logs && primary.logs[dateKey]) || {};
     const sLog = (secondary.logs && secondary.logs[dateKey]) || {};
-    const entries = mergeByKey(pLog.entries || [], sLog.entries || [], e => e.id || `${e.name}_${e.kcal}`)
-      .filter(e => !isDeleted(e.id));
+    const entries = mergeByKey(
+      pLog.entries || [],
+      sLog.entries || [],
+      e => e.id || `${e.name}_${e.kcal}`,
+      (pItem, sItem) => {
+        const pTs = parseSyncTs(pItem && pItem.updatedAt);
+        const sTs = parseSyncTs(sItem && sItem.updatedAt);
+        if (sTs > pTs) return sItem;
+        return pItem;
+      }
+    ).filter(e => !isDeleted(e.id));
     const badHabits = { ...(sLog.badHabits || {}) };
     Object.keys(pLog.badHabits || {}).forEach(k => {
       if (pLog.badHabits[k] !== null && pLog.badHabits[k] !== undefined) badHabits[k] = pLog.badHabits[k];
@@ -3120,7 +3158,9 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
         // Saubere 1:1-Übernahme inkl. Löschungen & Änderungen vom anderen Gerät (mit vorherigem Sicherheits-Snapshot)
         createLocalRecoverySnapshot('auto-pull');
         const keepDate = state.selectedDate || getTodayStr();
+        const prevLocalHealth = state.healthMetrics;
         state = remotePayload;
+        state.healthMetrics = mergeHealthMetricsMaps(remotePayload.healthMetrics, prevLocalHealth);
         state.selectedDate = keepDate;
         state._updatedAt = remoteTs;
         persistStateLocal();
@@ -7428,6 +7468,7 @@ function updateDayEntryFromDetailModal(entryId) {
   entry.p = pVal;
   entry.c = cVal;
   entry.f = fVal;
+  entry.updatedAt = nextMonotonicIsoTs();
 
   if (hasAmtChange && newAmt === 0) {
     if (typeof invRevertEntry === 'function') invRevertEntry(entry);
@@ -9341,17 +9382,29 @@ function scrubCalorieChart(ev, svg) {
   showCalorieChartPoint(idx);
 }
 
+function getDayNutritionTotals(dateStr, st = state) {
+  const log = st && st.logs && dateStr ? st.logs[dateStr] : null;
+  const entries = (log && Array.isArray(log.entries)) ? log.entries : [];
+  return entries.reduce((a, e) => {
+    if (!e || typeof e !== 'object') return a;
+    a.kcal += Number(e.kcal) || 0;
+    a.p += Number(e.p) || 0;
+    a.c += Number(e.c) || 0;
+    a.f += Number(e.f) || 0;
+    return a;
+  }, { kcal: 0, p: 0, c: 0, f: 0 });
+}
+
 function renderCalorieMacroHistoryCard() {
   const range = calorieHistoryDays || 14;
   const days = [];
   for (let i = range - 1; i >= 0; i--) {
     const dateStr = getPastDateStr(i);
-    const dayLog = state.logs[dateStr];
-    const entries = Array.isArray(dayLog?.entries) ? dayLog.entries : [];
-    const kcal = Math.round(entries.reduce((s, e) => s + (Number(e.kcal) || 0), 0));
-    const p = Math.round(entries.reduce((s, e) => s + (Number(e.p) || 0), 0));
-    const c = Math.round(entries.reduce((s, e) => s + (Number(e.c) || 0), 0));
-    const f = Math.round(entries.reduce((s, e) => s + (Number(e.f) || 0), 0));
+    const dayTotals = getDayNutritionTotals(dateStr);
+    const kcal = Math.round(dayTotals.kcal);
+    const p = Math.round(dayTotals.p);
+    const c = Math.round(dayTotals.c);
+    const f = Math.round(dayTotals.f);
     const t = getDynamicCalorieTarget(dateStr);
     const hasHealth = !!t.hasHealthCalories;
     const tdee = hasHealth ? t.totalBurned : 0;
@@ -10363,6 +10416,30 @@ function openCalorieInfoModal() {
       </div>
     `;
 
+  const hmRow = getHealthMetricsForDate(state.selectedDate);
+  const fmtSyncTs = (iso) => {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (Number.isNaN(d.getTime())) return '—';
+    return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  };
+  const diagHtml = `
+    <div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 px-3 py-2 text-[10px] text-zinc-400 space-y-0.5 tabular-nums">
+      <div class="flex items-center justify-between gap-2">
+        <span>Datum / Zeitzone</span>
+        <span class="text-zinc-200 font-mono">${escapeHtmlAttr(state.selectedDate)} · ${APP_TIMEZONE}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span>Health-Stand (${t.hasHealthCalories ? 'daily_health_metrics' : 'ausstehend'})</span>
+        <span class="text-zinc-200">${fmtSyncTs((hmRow && hmRow.updated_at) || _hcLastSuccessAt)}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span>Cloud-Sync / App-Version</span>
+        <span class="text-zinc-200">${fmtSyncTs(syncMeta && syncMeta.lastSyncedAt)} · ${APP_VERSION}</span>
+      </div>
+    </div>
+  `;
+
   openModal(`
     <div class="space-y-4">
       <div class="flex items-center justify-between">
@@ -10374,6 +10451,7 @@ function openCalorieInfoModal() {
       </div>
 
       ${bodyCardHtml}
+      ${diagHtml}
 
       <div class="bg-zinc-900/60 border border-border rounded-2xl p-3.5 space-y-3 text-[11px] leading-relaxed text-zinc-300 max-h-[42vh] overflow-y-auto">
         <div class="space-y-1">
@@ -10753,13 +10831,7 @@ function renderWaterWidgetHtml(log) {
 
 function renderDashboard() {
   const log = ensureDayLog(state.selectedDate);
-  const totals = log.entries.reduce((a, e) => {
-    a.kcal += e.kcal;
-    a.p += e.p;
-    a.c += e.c;
-    a.f += e.f;
-    return a;
-  }, { kcal: 0, p: 0, c: 0, f: 0 });
+  const totals = getDayNutritionTotals(state.selectedDate);
 
   const dynTarget = getDynamicCalorieTarget(state.selectedDate);
   const hasHealthCalories = !!dynTarget.hasHealthCalories;
@@ -11079,6 +11151,8 @@ function renderDashboard() {
       </button>
     </section>
 
+    ${typeof dashRenderSevenDayTrendCard === 'function' ? dashRenderSevenDayTrendCard(state.selectedDate) : ''}
+
     ${renderCalorieMacroHistoryCard()}
 
     ${renderWeeklyRecapCard()}
@@ -11223,9 +11297,9 @@ function renderDashboard() {
         <span class="inline-flex items-center gap-2 text-sm font-semibold text-zinc-200">${uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0')}<span>Einkaufswagen</span></span>
         <span class="text-zinc-500 text-base shrink-0 leading-none" aria-hidden="true">›</span>
       </div>
-      <div class="flex items-baseline justify-between gap-3 pt-0.5">
-        <div class="text-xl font-bold text-white leading-tight shrink-0">${sOpen.length} <span class="text-xs font-medium text-zinc-400">offen</span></div>
-        <div class="text-xs text-zinc-400 text-right leading-snug line-clamp-2 min-w-0">${sSub}</div>
+      <div class="flex items-baseline justify-between gap-3">
+        <div class="text-lg font-bold tabular-nums text-white leading-tight shrink-0">${sOpen.length} <span class="text-xs font-medium text-zinc-400">offen</span></div>
+        <div class="text-xs text-zinc-400 text-right leading-snug truncate min-w-0">${sSub}</div>
       </div>`) });
   }
 
@@ -11242,7 +11316,7 @@ function renderDashboard() {
     <div class="flex items-center ${showOverviewDateBar ? 'justify-between' : 'justify-end'} gap-2">
       ${showOverviewDateBar ? `<div class="w-8 shrink-0"></div><div class="flex-1 flex justify-center min-w-0">${dateSelectorHtml}</div>` : ''}
       <button type="button" onclick="openNavSettingsModal('layout')" title="Kacheln anpassen" aria-label="Kacheln anpassen"
-        class="w-8 h-8 shrink-0 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
+        class="w-7 h-7 shrink-0 rounded-full bg-card hover:bg-cardHover border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
         ${uiIcon('sliders', 'w-3.5 h-3.5')}
       </button>
     </div>`;
@@ -11269,8 +11343,7 @@ function renderDashboard() {
     };
     const heroHtml = dashRenderHeroKpis(dashCtx);
     const ringHtml = isTileEnabled('calories') ? dashRenderCalorieMacroVisualCard(dashCtx) : '';
-    const trendHtml = dashRenderSevenDayTrendCard(state.selectedDate);
-    visualDashHtml = `${ringHtml}${heroHtml}${trendHtml}`;
+    visualDashHtml = `${ringHtml}${heroHtml}`;
   }
 
   const emptyHtml = (!visualDashHtml && tiles.length === 0) ? `
@@ -11279,11 +11352,11 @@ function renderDashboard() {
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `<div class="space-y-3">
+  return `<div class="space-y-2">
     ${overviewTopBarHtml}
     ${emptyHtml}
     ${visualDashHtml}
-    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>` : ''}
+    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2">${tiles.map(t => t.html).join('')}</section>` : ''}
   </div>`;
 }
 
@@ -21766,6 +21839,10 @@ function openBackupModal() {
             ${lastSyncStatusMsg || (cfg.syncKey ? '✓ Angemeldet' : 'Nicht angemeldet')}
           </span>
         </div>
+        <div class="text-[10px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
+          <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+          <span class="text-zinc-500 font-mono shrink-0">${APP_VERSION}</span>
+        </div>
         ${isDemoActive ? `
         <div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-200 flex items-center justify-between gap-2">
           <span><strong>Sandbox-Modus aktiv:</strong> Cloud-Sync &amp; Stash laufen nur lokal simuliert. Ein Abmelden bei Stash beendet die Sandbox nicht.</span>
@@ -23773,6 +23850,7 @@ document.addEventListener('DOMContentLoaded', updateSyncWarnBanner);
 // === HEALTH CONNECT & MOBILITY SYNC (SUPABASE: daily_health_metrics) ===
 const _hcFetchedAt = {};
 let _hcSyncBusy = false;
+let _hcLastSuccessAt = null;
 
 function getHealthMetricsForDate(dateStr) {
   const map = (state && state.healthMetrics && typeof state.healthMetrics === 'object') ? state.healthMetrics : {};
@@ -23867,6 +23945,7 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
 
     const rawRows = await res.json();
     _hcFetchedAt[cacheKey] = Date.now();
+    _hcLastSuccessAt = new Date().toISOString();
     if (!Array.isArray(rawRows)) {
       if (force && typeof showToast === 'function') showToast('Health-Sync: unerwartete Antwort');
       return false;
@@ -24680,7 +24759,7 @@ function exportCsvExcel() {
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  const todayStr = new Date().toISOString().slice(0, 10);
+  const todayStr = getTodayStr();
   a.href = url;
   a.download = `ember-export-${todayStr}.csv`;
   document.body.appendChild(a);
@@ -28961,21 +29040,28 @@ pullStateFromCloud();
 updateOfflineBanner();
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible') {
+    syncTodaySelectionIfRollover();
     checkSmartReminders();
     pullStateFromCloud();
+    syncHealthMetricsFromCloud({ daysBack: 14 });
   } else if (hasPendingLocalPush && !isAppOffline()) {
     clearTimeout(syncTimer);
     pushStateToCloud(true);
   }
 });
 window.addEventListener('popstate', handleAppPopState);
-window.addEventListener('focus', () => pullStateFromCloud());
+window.addEventListener('focus', () => {
+  syncTodaySelectionIfRollover();
+  pullStateFromCloud();
+  syncHealthMetricsFromCloud({ daysBack: 14 });
+});
 window.addEventListener('online', () => {
   syncRetryAttempt = 0;
   clearTimeout(syncRetryTimer);
   updateOfflineBanner();
   // Immer zuerst Pull -> Merge -> Push, damit parallele Offline-Änderungen beider Geräte verschmolzen werden
   syncNowWithMerge();
+  syncHealthMetricsFromCloud({ daysBack: 14 });
 });
 window.addEventListener('offline', () => {
   const cnt = syncMeta.pendingCount;
@@ -28989,7 +29075,9 @@ window.addEventListener('pagehide', () => {
 });
 setInterval(() => {
   if (document.visibilityState === 'visible' && !isAppOffline()) {
+    syncTodaySelectionIfRollover();
     pullStateFromCloud();
+    syncHealthMetricsFromCloud({ daysBack: 14 });
   }
   updateOfflineBanner();
 }, 5000);
@@ -29014,11 +29102,7 @@ function coachNorm(s) {
   return String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9 ]/g, ' ').replace(/\s+/g, ' ').trim();
 }
 function coachDayTotals(dateStr) {
-  const log = state.logs && state.logs[dateStr];
-  return ((log && log.entries) || []).reduce((a, e) => {
-    a.kcal += Number(e.kcal) || 0; a.p += Number(e.p) || 0; a.c += Number(e.c) || 0; a.f += Number(e.f) || 0;
-    return a;
-  }, { kcal: 0, p: 0, c: 0, f: 0 });
+  return getDayNutritionTotals(dateStr);
 }
 
 // Schlanker Snapshot für systemInstruction (kein localStorage-Dump)
