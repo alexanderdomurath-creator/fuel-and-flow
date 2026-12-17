@@ -76,3 +76,7 @@
 - Nicht gefunden / unvollständig → Karte `#scannerManualCard` (`scannerManualOpen/Apply`): Name, Art (Lebensmittel/Non-Food), Einheit, Inhalt, Nährwerte. Das Ergebnis wird beim Bestätigen per `scannedRememberLocal` im Materialstamm gemerkt (EAN → nächster Scan trifft lokal).
 - Non-Food: `inventory[key].nonFood = true` (+ `materials[].nonFood`), Kategorie „Haushalt & Hygiene“, keine Nährwerte-Schätzung/-Suche, nur Lagerbuchung (kein Daily Log), Belege nur aus Non-Food-Artikeln zählen nicht im Ernährungs-Reporting (`nfIsNonFoodDoc` in `matRepConsumptionDocs`). Beim Zugang nie auf ein Lebensmittel mit ähnlichem Namen buchen.
 - Auto-Verbrauch: `inventory[key].habitUse = { habitId, amount }` (g/ml je Abhaken eines positiven eigenen Habits). `nfSyncHabit(habitId, datum)` wird aus `cycleCustomHabitDay`, dem KI-Tagesimport und dem Coach-Tool `set_routine` aufgerufen und bucht/storniert idempotent `GI_CONSUMPTION` (Referenz `habit_<habitId>_<foodId>_<datum>`). Habit „Duschen“ (`ch_shower`) legt `nfCreateShowerHabit` auf der Artikelseite an.
+
+## Modul: Habits & Routinen
+- **Farblogik für Negativ-/Avoid-Habits:** Alkohol, Zigaretten, Vape sowie eigene `avoid`-Habits werden bei Konsum (`'consumed'`) immer **rot** (`rose`, z. B. `bg-rose-500/20 border-rose-500/55 text-rose-300`) dargestellt (`'clean'` = grün/`emerald`, `null` = neutral/offen).
+- **Heute-Kachel (`renderDashboardHabitsTile`):** Kompakte einzeilige Icon-Leiste; Nikotin wird dort separat als Zigaretten und Vape geführt.
