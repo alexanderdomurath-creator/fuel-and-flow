@@ -7,7 +7,7 @@ const appSrc = fs.readFileSync(path.join(__dirname, '..', 'app.js'), 'utf8');
 
 // Extract the past-day helper block directly from app.js so tests verify the real implementation
 const startMarker = '// Zurückliegende Tage: Food-Änderungen nur nach Rückfrage';
-const endMarker = 'function getPastDateStr(daysAgo)';
+const endMarker = 'function getPastDateStr(';
 const startIdx = appSrc.indexOf(startMarker);
 const endIdx = appSrc.indexOf(endMarker);
 assert(startIdx !== -1 && endIdx !== -1 && endIdx > startIdx, 'past-day helper block not found in app.js');

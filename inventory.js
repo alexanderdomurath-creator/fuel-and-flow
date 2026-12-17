@@ -526,8 +526,7 @@ function invLogDirectFromBarcode(food, amount, unit, dateStr, unitSize = 0) {
 function invOpenReceiptEntries(days = 14) {
   const out = [];
   const logs = (state && state.logs) || {};
-  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - days);
-  const cutStr = cutoff.toISOString().slice(0, 10);
+  const cutStr = typeof getPastDateStr === 'function' ? getPastDateStr(days) : (() => { const c = new Date(); c.setDate(c.getDate() - days); return c.toISOString().slice(0, 10); })();
   Object.keys(logs).forEach(date => {
     if (date < cutStr) return;
     ((logs[date] && logs[date].entries) || []).forEach(e => {
@@ -892,8 +891,7 @@ function invIsUnvaluedLinkable(e) {
 function invReceiptLinkCandidates() {
   const out = invOpenReceiptEntries().map(o => ({ ...o, unvalued: false }));
   const logs = (state && state.logs) || {};
-  const cutoff = new Date(); cutoff.setDate(cutoff.getDate() - 30);
-  const cutStr = cutoff.toISOString().slice(0, 10);
+  const cutStr = typeof getPastDateStr === 'function' ? getPastDateStr(30) : (() => { const c = new Date(); c.setDate(c.getDate() - 30); return c.toISOString().slice(0, 10); })();
   const extra = [];
   Object.keys(logs).forEach(date => {
     if (date < cutStr) return;
