@@ -123,6 +123,24 @@
     .no-scrollbar::-webkit-scrollbar { display: none; }
     .snap-x-cards { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
     .snap-x-card { scroll-snap-align: start; }
+
+    /* Radikale Mobile-Skalierung (<= 640px): eliminiert Mikro-Pixelklassen (9-11px) und hebt Lesbarkeit spürbar an */
+    @media (max-width: 640px) {
+      html {
+        font-size: 18px;
+      }
+      body {
+        line-height: 1.5;
+      }
+      .text-\[9px\] { font-size: 0.78rem !important; line-height: 1.3 !important; }
+      .text-\[10px\] { font-size: 0.8125rem !important; line-height: 1.35 !important; }
+      .text-\[11px\] { font-size: 0.8333rem !important; line-height: 1.35 !important; }
+      .text-xs { font-size: 0.875rem !important; line-height: 1.4 !important; }
+      .text-sm { font-size: 0.9444rem !important; line-height: 1.45 !important; }
+      #headerVersionBtn { font-size: 0.7222rem !important; padding: 0.15rem 0.45rem !important; }
+      #bottomNavGrid button { padding-top: 0.4rem; padding-bottom: 0.4rem; }
+      #fiori-anchor-bar a, #fiori-anchor-bar button { font-size: 0.8333rem !important; padding: 0.5rem 0.75rem !important; }
+    }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-amber-500/30">
@@ -264,10 +282,10 @@
   <script src="demo-storage.js?v=20261213-407"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261215-451"></script>
-  <script src="app.js?v=20261217-459"></script>
-  <script src="dashboard-charts.js?v=20261217-458"></script>
+  <script src="app.js?v=20261217-460"></script>
+  <script src="dashboard-charts.js?v=20261217-460"></script>
   <script src="dms.js?v=20261214-434"></script>
-  <script src="sport.js?v=20261217-458"></script>
+  <script src="sport.js?v=20261217-460"></script>
   <script src="inventory.js?v=20261217-456"></script>
   <script src="lager.js?v=20261216-452"></script>
   <script src="nonfood.js?v=20261215-446"></script>

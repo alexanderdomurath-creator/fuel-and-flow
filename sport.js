@@ -369,8 +369,8 @@ const ICON_GRIP = uiIcon('grip', 'w-4 h-4');
 const ICON_MIC = uiIcon('mic');
 const ICON_TEMPLATE = uiIcon('file');
 
-const SPORT_ICON_BTN = 'w-10 h-10 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition';
-const SPORT_DEL_BTN = 'w-10 h-10 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-300 hover:text-rose-400 transition';
+const SPORT_ICON_BTN = 'w-11 h-11 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition';
+const SPORT_DEL_BTN = 'w-11 h-11 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/30 text-zinc-300 hover:text-rose-400 transition';
 const SPORT_INPUT = 'w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500';
 
 // ---------- HELFER & KONSOLIDIERUNG ----------
@@ -5388,14 +5388,14 @@ function renderSportTab() {
   const segControl = `
     <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border" role="tablist" aria-label="Sport-Bereich">
       ${SPORT_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setSportSegment('${x.key}')"
-        class="flex-1 py-1.5 rounded-xl text-xs font-semibold transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${x.label}</button>`).join('')}
+        class="flex-1 py-2.5 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${x.label}</button>`).join('')}
     </div>`;
   const recent = workouts.slice(0, 5);
   const historyShortHtml = `
-    <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+    <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-5 sm:p-4 space-y-4 sm:space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white">Letzte Einheiten</h2>
-        ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-amber-300 hover:text-amber-200 transition">${workouts.length > recent.length ? `Alle ansehen (${workouts.length})` : 'Verlauf & Suche'} ›</button>` : ''}
+        <h2 class="text-base sm:text-sm font-semibold text-white">Letzte Einheiten</h2>
+        ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-amber-300 hover:text-amber-200 py-1 transition">${workouts.length > recent.length ? `Alle ansehen (${workouts.length})` : 'Verlauf & Suche'} ›</button>` : ''}
       </div>
       ${recent.length === 0
         ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
@@ -5435,15 +5435,15 @@ function renderSportTab() {
 
     ${seg === 'training' ? `
     <!-- Training starten (aufgeräumtes Kachel-Layout) -->
-    <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+    <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-5 sm:p-4 space-y-4 sm:space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
-          <h2 class="text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
+          <h2 class="text-base sm:text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
           ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
         </div>
         <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
-          class="px-2.5 py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
-          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : ''}<span>Anpassen</span>
+          class="px-3 py-2 sm:px-2.5 sm:py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
+          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : ''}<span>Anpassen</span>
         </button>
       </div>
 
@@ -5455,18 +5455,18 @@ function renderSportTab() {
         }
         const gridCls = totalTiles === 1
           ? 'grid-cols-1'
-          : (totalTiles === 2 ? 'grid-cols-2' : (totalTiles === 3 ? 'grid-cols-3' : 'grid-cols-2 sm:grid-cols-3'));
+          : (totalTiles === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3');
         return `
-          <div class="grid ${gridCls} gap-2">
+          <div class="grid ${gridCls} gap-2.5">
             ${cfg.showFitness ? `
               <div class="relative">
                 <button type="button" onclick="toggleFitnessStartMenu()" title="Fitness-Optionen öffnen" aria-label="Fitness-Menü öffnen" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
-                  class="w-full h-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-left transition flex items-center justify-between gap-1.5">
+                  class="w-full h-full py-3.5 sm:py-2.5 px-3.5 sm:px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/45 text-left transition flex items-center justify-between gap-2">
                   <div class="min-w-0">
-                    <div class="text-xs font-bold text-amber-300 truncate">Fitness</div>
-                    <div class="text-[10px] text-amber-200/75 truncate">Kraft · Sätze</div>
+                    <div class="text-sm sm:text-xs font-bold text-amber-300 truncate">Fitness</div>
+                    <div class="text-xs sm:text-[10px] text-amber-200/75 truncate">Kraft · Sätze</div>
                   </div>
-                  <span class="text-amber-300 text-[11px] font-bold shrink-0">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
+                  <span class="text-amber-300 text-xs font-bold shrink-0">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
                 </button>
                 ${sportFitnessMenuOpen ? `
                   <div onclick="closeFitnessStartMenu()" class="fixed inset-0 z-20"></div>
@@ -5499,12 +5499,12 @@ function renderSportTab() {
               const safe = def.id.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
               return `
                 <button type="button" onclick="openCardioQuickLogModal('${safe}')"
-                  class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-amber-500/40 text-left transition flex items-center justify-between gap-1.5">
+                  class="py-3.5 sm:py-2.5 px-3.5 sm:px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-amber-500/40 text-left transition flex items-center justify-between gap-2">
                   <div class="min-w-0">
-                    <div class="text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
-                    <div class="text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Pace' : 'Minuten'}</div>
+                    <div class="text-sm sm:text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
+                    <div class="text-xs sm:text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Pace' : 'Minuten'}</div>
                   </div>
-                  <span class="text-amber-400 text-xs font-bold shrink-0">+</span>
+                  <span class="text-amber-400 text-sm sm:text-xs font-bold shrink-0">+</span>
                 </button>
               `;
             }).join('')}
@@ -5526,9 +5526,9 @@ function renderSportTab() {
           <div class="flex gap-2.5 overflow-x-auto snap-x-cards pb-1.5 -mx-0.5 px-0.5">
             ${templates.map(t => `
               <button onclick="startWorkoutFromTemplate('${t.workout.id}')"
-                class="snap-x-card shrink-0 text-left px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-amber-500/40 transition w-[184px] sm:w-auto sm:min-w-[168px] sm:max-w-[230px]">
-                <div class="text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${typeof uiIcon === 'function' ? uiIcon('dumbbell', 'w-3.5 h-3.5 text-zinc-400 shrink-0') : ''}<span class="truncate">${sportEsc(t.label)}</span></div>
-                <div class="text-[11px] text-zinc-400 mt-1 tabular-nums whitespace-nowrap">${t.workout.exercises.length} Übungen · ${workoutSetCount(t.workout)} Sätze</div>
+                class="snap-x-card shrink-0 text-left px-4 py-3 sm:px-3.5 sm:py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-amber-500/40 transition w-[224px] sm:w-auto sm:min-w-[175px] sm:max-w-[240px]">
+                <div class="text-sm sm:text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${typeof uiIcon === 'function' ? uiIcon('dumbbell', 'w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-400 shrink-0') : ''}<span class="truncate">${sportEsc(t.label)}</span></div>
+                <div class="text-xs sm:text-[11px] text-zinc-400 mt-1 tabular-nums whitespace-nowrap">${t.workout.exercises.length} Übungen · ${workoutSetCount(t.workout)} Sätze</div>
               </button>
             `).join('')}
           </div>
@@ -6220,19 +6220,19 @@ function renderWorkoutCard(w) {
   if (w.notes) details += `<div class="text-[11px] text-zinc-500 italic pt-1">${sportEsc(w.notes)}</div>`;
 
   return `
-    <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-3">
-      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5 sm:gap-2">
+    <div class="bg-zinc-900/80 border border-border rounded-2xl p-4 sm:p-3">
+      <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-2">
         <div class="min-w-0 flex-1 cursor-pointer" role="button" tabindex="0" title="Training öffnen"
           onclick="openWorkoutModal('${w.id}')"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openWorkoutModal('${w.id}')}">
-          <div class="text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${icon}<span class="truncate">${displayName}</span>
-            <span class="text-zinc-500 font-normal tabular-nums shrink-0">${formatDisplayDate(w.date)}</span></div>
+          <div class="text-sm sm:text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${icon}<span class="truncate">${displayName}</span>
+            <span class="text-zinc-500 font-normal text-xs sm:text-[11px] tabular-nums shrink-0">${formatDisplayDate(w.date)}</span></div>
           <div class="text-xs sm:text-[11px] text-zinc-400 mt-1 tabular-nums">${summary}</div>
         </div>
-        <div class="flex items-center justify-end gap-2 sm:gap-1.5 shrink-0">
+        <div class="flex items-center justify-end gap-2.5 sm:gap-1.5 shrink-0">
           ${w.type === 'strength' ? `<button onclick="showWorkoutInAnatomy('${w.id}')" title="Muskel-Fokus dieser Einheit anzeigen" aria-label="Muskel-Fokus" class="${SPORT_ICON_BTN}">${typeof uiIcon === 'function' ? uiIcon('user', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : '•'}</button>` : ''}
           <button onclick="startWorkoutFromTemplate('${w.id}')" title="Als Vorlage für neues Training nutzen" aria-label="Als Vorlage nutzen"
-            class="w-10 h-10 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-400 transition">${ICON_COPY}</button>
+            class="w-11 h-11 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-400 transition">${ICON_COPY}</button>
           <button onclick="openWorkoutModal('${w.id}')" title="Bearbeiten" aria-label="Bearbeiten" class="${SPORT_ICON_BTN}">${ICON_EDIT}</button>
           <button onclick="deleteWorkout('${w.id}')" title="Löschen" aria-label="Löschen" class="${SPORT_DEL_BTN}">${ICON_TRASH}</button>
         </div>
