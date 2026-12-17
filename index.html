@@ -39,6 +39,10 @@
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
       font-variant-numeric: tabular-nums;
+      overflow-x: clip;
+    }
+    svg text {
+      font-variant-numeric: tabular-nums;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
     ::-webkit-scrollbar-track { background: #0C0A09; }
@@ -117,6 +121,8 @@
     input::placeholder, textarea::placeholder { color: #71717a; }
     .no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
     .no-scrollbar::-webkit-scrollbar { display: none; }
+    .snap-x-cards { scroll-snap-type: x mandatory; -webkit-overflow-scrolling: touch; }
+    .snap-x-card { scroll-snap-align: start; }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-amber-500/30">
@@ -132,28 +138,28 @@
       <button type="button" onclick="openSyncInfoModal()" class="shrink-0 underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
     </div>
   </div>
-  <header class="relative z-10 bg-bg/85 backdrop-blur-xl border-b border-border px-4 py-2.5">
-    <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
+  <header class="relative z-10 bg-bg/85 backdrop-blur-xl border-b border-border px-3 sm:px-4 py-2.5">
+    <div class="max-w-3xl mx-auto flex items-center justify-between gap-1.5 sm:gap-2">
+      <div class="flex items-center gap-1.5 sm:gap-2.5 min-w-0">
         <button id="back-btn" onclick="goBack()" title="Zurück" aria-label="Zurück" class="hidden w-8 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-zinc-200 transition">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="m15 18-6-6 6-6"/>
           </svg>
         </button>
-        <button type="button" onclick="openDashboardHome()" id="header-brand" title="Ember — Startseite" aria-label="Ember Startseite" class="flex items-center gap-2.5 min-w-0 group">
+        <button type="button" onclick="openDashboardHome()" id="header-brand" title="Ember — Startseite" aria-label="Ember Startseite" class="flex items-center gap-2 sm:gap-2.5 min-w-0 group">
           <div id="header-icon-box" class="w-8 h-8 shrink-0 rounded-xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 flex items-center justify-center shadow-lg shadow-orange-500/20">
             <svg class="w-5 h-5 text-zinc-950" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
           </div>
           <span class="text-base font-bold tracking-tight text-white group-hover:text-orange-300 leading-none truncate transition">Ember</span>
         </button>
         <button type="button" id="headerVersionBtn" onclick="onHeaderVersionClick()" title="Versionsstatus prüfen" aria-label="Versionsstatus"
-          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0">
+          class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0">
           <span id="headerVersionDot" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
           <span id="headerVersionLabel"></span>
         </button>
       </div>
 
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
         <div id="headerPinned" class="flex items-center gap-1.5"></div>
         <button id="reminderBellBtn" onclick="openReminderSettingsModal('inbox')" class="relative w-8 h-8 flex items-center justify-center rounded-full bg-card hover:bg-cardHover text-zinc-300 hover:text-white transition" title="Erinnerungen &amp; Hinweise" aria-label="Erinnerungen öffnen">
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -255,10 +261,10 @@
   <script src="demo-storage.js?v=20261213-407"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261215-451"></script>
-  <script src="app.js?v=20261217-457"></script>
-  <script src="dashboard-charts.js?v=20261215-451"></script>
+  <script src="app.js?v=20261217-458"></script>
+  <script src="dashboard-charts.js?v=20261217-458"></script>
   <script src="dms.js?v=20261214-434"></script>
-  <script src="sport.js?v=20261217-455"></script>
+  <script src="sport.js?v=20261217-458"></script>
   <script src="inventory.js?v=20261217-456"></script>
   <script src="lager.js?v=20261216-452"></script>
   <script src="nonfood.js?v=20261215-446"></script>

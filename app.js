@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-457';
+const APP_VERSION = 'v20261217-458';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -8367,34 +8367,34 @@ function renderWeeklyRecapCard() {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold truncate">Wochen-Rückblick</h2>
-          <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-medium text-zinc-400 shrink-0">${r.rangeLabel}</span>
+          <span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium tabular-nums text-zinc-400 shrink-0">${r.rangeLabel}</span>
         </div>
         <button type="button" onclick="openWeeklyRecapModal(0)"
-          class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 inline-flex items-center gap-0.5 shrink-0 transition">
-          <span>Details</span><span class="text-xs leading-none">›</span>
+          class="text-xs font-semibold text-amber-400 hover:text-amber-300 inline-flex items-center gap-0.5 shrink-0 py-1 pl-2 transition">
+          <span>Details</span><span class="text-sm leading-none">›</span>
         </button>
       </div>
 
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Ø Kalorien</div>
-          <div class="text-sm font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
-          <div class="text-[10px] ${kcalDiffCls}">${kcalDiffStr}</div>
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Ø Kalorien</div>
+          <div class="text-base sm:text-sm font-bold tabular-nums text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-[11px] tabular-nums ${kcalDiffCls} mt-0.5">${kcalDiffStr}</div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Ø Protein</div>
-          <div class="text-sm font-bold text-sky-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP} g` : '—'}</div>
-          <div class="text-[10px] text-zinc-500">${r.proteinHitDays}/7 Tage Ziel</div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Ø Protein</div>
+          <div class="text-base sm:text-sm font-bold tabular-nums text-sky-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP} g` : '—'}</div>
+          <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.proteinHitDays}/7 Tage Ziel</div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Training</div>
-          <div class="text-sm font-bold text-amber-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
-          <div class="text-[10px] text-zinc-500">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Training</div>
+          <div class="text-base sm:text-sm font-bold tabular-nums text-amber-400 mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
+          <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">${fourthTileLabel}</div>
-          <div class="text-sm font-bold text-zinc-100 mt-0.5">${fourthTileMain}</div>
-          <div class="text-[10px] text-zinc-500">${fourthTileSub}</div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5">
+          <div class="text-xs sm:text-[11px] text-zinc-400">${fourthTileLabel}</div>
+          <div class="text-base sm:text-sm font-bold tabular-nums text-zinc-100 mt-0.5">${fourthTileMain}</div>
+          <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${fourthTileSub}</div>
         </div>
       </div>
 
@@ -8404,13 +8404,13 @@ function renderWeeklyRecapCard() {
           const isSelected = d.dateStr === state.selectedDate;
           return `
             <button type="button" onclick="jumpToDashboardDate('${d.dateStr}')" title="${d.shortDay} ${d.shortDate}"
-              class="flex flex-col items-center gap-1 py-1.5 rounded-xl border transition ${
+              class="flex flex-col items-center gap-1 py-2 rounded-xl border transition ${
                 isSelected
                   ? 'bg-amber-500/10 border-amber-500/40'
                   : 'bg-zinc-900/50 border-transparent hover:border-border'
               }">
-              <span class="text-[10px] font-medium ${isSelected ? 'text-amber-300' : 'text-zinc-400'}">${d.shortDay}</span>
-              <div class="flex items-center gap-0.5">
+              <span class="text-[11px] font-medium ${isSelected ? 'text-amber-300' : 'text-zinc-400'}">${d.shortDay}</span>
+              <div class="flex items-center gap-1">
                 <span class="w-1.5 h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
                 <span class="w-1.5 h-1.5 rounded-full ${d.trained ? 'bg-amber-400' : 'bg-zinc-700'}" title="Training"></span>
               </div>
@@ -9204,41 +9204,41 @@ function renderCalorieMacroHistoryCard() {
     });
   }
 
-  const W = 360, H = 166;
-  const padL = 36, padR = 10, padT = 16, padB = 24;
+  const W = 360, H = 184;
+  const padL = 40, padR = 12, padT = 16, padB = 28;
   const plotW = W - padL - padR;
   const plotH = H - padT - padB;
   const rawMax = Math.max(2400, ...days.map(d => Math.max(d.base, d.tdee, d.expectedTotal)));
   const maxY = Math.ceil(rawMax / 250) * 250;
   const yOf = val => padT + plotH - (Math.max(0, val) / maxY) * plotH;
   const slotW = plotW / Math.max(1, days.length);
-  const barW = Math.max(4, Math.min(20, slotW * 0.64));
+  const barW = Math.max(4, Math.min(20, slotW * 0.62));
 
   const buildReadoutHtml = d => {
     const hasLog = d.kcal > 0;
-    let diffBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Keine Mahlzeiten</span>`;
+    let diffBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Keine Mahlzeiten</span>`;
     if (!d.hasHealth) {
-      diffBadge = `<span class="px-2 py-0.5 rounded-full text-[10px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Health fehlt</span>`;
+      diffBadge = `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-zinc-800 text-zinc-400 border border-zinc-700">Health fehlt</span>`;
     } else if (hasLog && d.diff !== null) {
       const diffSign = d.diff > 0 ? '+' : '−';
       const diffAbs = Math.abs(d.diff);
       diffBadge = d.diff <= 0
-        ? `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
-        : `<span class="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Überschuss</span>`;
+        ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Defizit</span>`
+        : `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold tabular-nums bg-amber-500/15 text-amber-300 border border-amber-500/30">${diffSign}${diffAbs} kcal Überschuss</span>`;
     }
 
     return `
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
-          <span class="text-xs font-semibold text-white">${d.wdLabel}</span>
-          ${d.hasHealth && d.sportBonus > 0 ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium">⚡ +${d.sportBonus} Aktiv</span>` : ''}
+          <span class="text-xs sm:text-xs font-semibold text-white">${d.wdLabel}</span>
+          ${d.hasHealth && d.sportBonus > 0 ? `<span class="text-[11px] px-2 py-0.5 rounded-md bg-amber-500/15 text-amber-300 font-medium tabular-nums">⚡ +${d.sportBonus} Aktiv</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5">
           ${diffBadge}
-          ${d.dateStr !== state.selectedDate ? `<button onclick="selectDateFromCalorieChart('${d.dateStr}')" class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">Öffnen</button>` : ''}
+          ${d.dateStr !== state.selectedDate ? `<button onclick="selectDateFromCalorieChart('${d.dateStr}')" class="text-[11px] px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 border border-zinc-700 transition">Öffnen</button>` : ''}
         </div>
       </div>
-      <div class="flex items-baseline justify-between gap-2 mt-1.5 text-xs flex-wrap">
+      <div class="flex items-baseline justify-between gap-2 mt-2 text-xs flex-wrap tabular-nums">
         <div>
           <span class="text-zinc-400">Aufnahme:</span>
           <span class="font-bold text-white ml-1">${hasLog ? d.kcal.toLocaleString('de-DE') + ' kcal' : '—'}</span>
@@ -9249,33 +9249,33 @@ function renderCalorieMacroHistoryCard() {
         </div>
       </div>
       ${d.hasHealth ? `
-        <div class="flex items-center justify-between gap-2 mt-1 text-[10px] text-zinc-400 flex-wrap">
+        <div class="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-zinc-400 flex-wrap tabular-nums">
           <span>Grund ${d.baseTdee.toLocaleString('de-DE')} + Aktivität ${d.sportBonus.toLocaleString('de-DE')} kcal</span>
           <span>Tageskurve: <strong class="text-sky-300">${d.expectedTotal.toLocaleString('de-DE')} kcal</strong></span>
         </div>
       ` : ''}
-      <div class="grid grid-cols-3 gap-1.5 mt-2 text-[11px]">
-        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2 py-1">
+      <div class="grid grid-cols-3 gap-2 mt-2.5 text-xs tabular-nums">
+        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 flex items-baseline justify-between gap-1">
           <span class="text-sky-400 font-semibold">P ${d.p}g</span>
-          <span class="text-zinc-500 ml-1">${hasLog && d.mSum > 0 ? d.pPct + '%' : '—'}</span>
+          <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.pPct + '%' : '—'}</span>
         </div>
-        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2 py-1">
+        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 flex items-baseline justify-between gap-1">
           <span class="text-amber-400 font-semibold">C ${d.c}g</span>
-          <span class="text-zinc-500 ml-1">${hasLog && d.mSum > 0 ? d.cPct + '%' : '—'}</span>
+          <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.cPct + '%' : '—'}</span>
         </div>
-        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2 py-1">
+        <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-2.5 py-1.5 flex items-baseline justify-between gap-1">
           <span class="text-rose-400 font-semibold">F ${d.f}g</span>
-          <span class="text-zinc-500 ml-1">${hasLog && d.mSum > 0 ? d.fPct + '%' : '—'}</span>
+          <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.fPct + '%' : '—'}</span>
         </div>
       </div>
       ${hasLog && d.mSum > 0 ? `
-        <div class="w-full h-1.5 rounded-full overflow-hidden flex bg-zinc-800 mt-1.5">
+        <div class="w-full h-1.5 rounded-full overflow-hidden flex bg-zinc-800 mt-2">
           <div style="width:${d.pPct}%" class="bg-sky-400"></div>
           <div style="width:${d.cPct}%" class="bg-amber-400"></div>
           <div style="width:${d.fPct}%" class="bg-rose-400"></div>
           ${d.restKcal > 0 ? `<div style="width:${d.restPct}%" class="bg-zinc-500"></div>` : ''}
         </div>
-        ${d.restKcal >= 1 ? `<div class="text-[10px] text-zinc-500 mt-1">Rest ${Math.round(d.restKcal)} kcal (${d.restPct}%) – nicht aus P/C/F (z. B. Ballaststoffe, Alkohol)</div>` : ''}
+        ${d.restKcal >= 1 ? `<div class="text-[11px] text-zinc-500 mt-1.5 tabular-nums">Rest ${Math.round(d.restKcal)} kcal (${d.restPct}%) – nicht aus P/C/F (z. B. Ballaststoffe, Alkohol)</div>` : ''}
       ` : ''}
     `;
   };
@@ -9296,7 +9296,7 @@ function renderCalorieMacroHistoryCard() {
   let expectedOpen = false;
   const sportDots = [];
   const xLabels = [];
-  const labelStep = range <= 7 ? 1 : (range <= 14 ? 2 : 5);
+  const labelStep = range <= 7 ? 1 : (range <= 14 ? 3 : 6);
 
   days.forEach((d, idx) => {
     const cx = padL + idx * slotW + slotW / 2;
@@ -9340,7 +9340,7 @@ function renderCalorieMacroHistoryCard() {
     }
 
     if (idx % labelStep === 0 || idx === days.length - 1) {
-      xLabels.push(`<text x="${cx.toFixed(1)}" y="${H - 6}" text-anchor="middle" fill="#71717a" font-size="9">${d.shortLabel}</text>`);
+      xLabels.push(`<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle" fill="#a1a1aa" font-size="10.5">${d.shortLabel}</text>`);
     }
 
     metaPoints.push({ dateStr: d.dateStr, cx, hasHealth: d.hasHealth, tdeeY, expectedY, html: buildReadoutHtml(d) });
@@ -9355,7 +9355,7 @@ function renderCalorieMacroHistoryCard() {
     const lbl = v === 0 ? '0' : (v >= 1000 ? (v / 1000).toFixed(1).replace('.0', '') + 'k' : String(v));
     return `
       <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#27272a" stroke-width="1" />
-      <text x="${padL - 5}" y="${(y + 3).toFixed(1)}" text-anchor="end" fill="#71717a" font-size="9">${lbl}</text>
+      <text x="${padL - 6}" y="${(y + 3.5).toFixed(1)}" text-anchor="end" fill="#a1a1aa" font-size="10.5">${lbl}</text>
     `;
   }).join('');
 
@@ -9419,26 +9419,26 @@ function renderCalorieMacroHistoryCard() {
       </div>
 
       ${loggedDays.length > 0 ? `
-        <div class="grid grid-cols-4 gap-1.5 text-center">
-          <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
-            <div class="text-[10px] text-zinc-400">Ø kcal (${loggedDays.length}T)</div>
-            <div class="text-xs font-bold text-white mt-0.5">${avgKcal.toLocaleString('de-DE')}</div>
-            <div class="text-[9px] text-amber-400">${avgTdee > 0 ? `Health ${avgTdee.toLocaleString('de-DE')}` : 'Health —'}</div>
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left sm:text-center tabular-nums">
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2">
+            <div class="text-xs sm:text-[11px] text-zinc-400">Ø kcal (${loggedDays.length}T)</div>
+            <div class="text-base sm:text-sm font-bold text-white mt-0.5">${avgKcal.toLocaleString('de-DE')}</div>
+            <div class="text-[11px] text-amber-400 mt-0.5">${avgTdee > 0 ? `Health ${avgTdee.toLocaleString('de-DE')}` : 'Health —'}</div>
           </div>
-          <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
-            <div class="text-[10px] text-zinc-400">Ø Protein</div>
-            <div class="text-xs font-bold text-sky-400 mt-0.5">${avgP}g</div>
-            <div class="text-[9px] text-zinc-500">${avgPPct}%</div>
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2">
+            <div class="text-xs sm:text-[11px] text-zinc-400">Ø Protein</div>
+            <div class="text-base sm:text-sm font-bold text-sky-400 mt-0.5">${avgP}g</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">${avgPPct}%</div>
           </div>
-          <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
-            <div class="text-[10px] text-zinc-400">Ø Carbs</div>
-            <div class="text-xs font-bold text-amber-400 mt-0.5">${avgC}g</div>
-            <div class="text-[9px] text-zinc-500">${avgCPct}%</div>
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2">
+            <div class="text-xs sm:text-[11px] text-zinc-400">Ø Carbs</div>
+            <div class="text-base sm:text-sm font-bold text-amber-400 mt-0.5">${avgC}g</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">${avgCPct}%</div>
           </div>
-          <div class="bg-zinc-900/80 border border-border rounded-xl p-2">
-            <div class="text-[10px] text-zinc-400">Ø Fett</div>
-            <div class="text-xs font-bold text-rose-400 mt-0.5">${avgF}g</div>
-            <div class="text-[9px] text-zinc-500">${avgFPct}%</div>
+          <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2">
+            <div class="text-xs sm:text-[11px] text-zinc-400">Ø Fett</div>
+            <div class="text-base sm:text-sm font-bold text-rose-400 mt-0.5">${avgF}g</div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">${avgFPct}%</div>
           </div>
         </div>
       ` : `
@@ -10076,28 +10076,34 @@ function renderAdaptiveTdeeCard() {
   return `
     <section id="sec-dash-adaptive" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       ${header}
-      <div class="grid grid-cols-3 gap-2">
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Geschätzt</div>
-          <div class="text-sm font-bold text-amber-400 mt-0.5">${fmt(r.estimatedTdee)}</div>
-          <div class="text-[10px] text-zinc-500">kcal</div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 tabular-nums">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5 flex sm:block items-baseline justify-between gap-2">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Geschätzt</div>
+          <div class="flex items-baseline gap-1.5 sm:block sm:mt-0.5">
+            <span class="text-base sm:text-sm font-bold text-amber-400">${fmt(r.estimatedTdee)}</span>
+            <span class="text-xs sm:text-[11px] text-zinc-500 sm:block">kcal</span>
+          </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Health Ø</div>
-          <div class="text-sm font-bold text-white mt-0.5">${r.modelTdee !== null ? fmt(r.modelTdee) : '—'}</div>
-          <div class="text-[10px] text-zinc-500">kcal</div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5 flex sm:block items-baseline justify-between gap-2">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Health Ø</div>
+          <div class="flex items-baseline gap-1.5 sm:block sm:mt-0.5">
+            <span class="text-base sm:text-sm font-bold text-white">${r.modelTdee !== null ? fmt(r.modelTdee) : '—'}</span>
+            <span class="text-xs sm:text-[11px] text-zinc-500 sm:block">kcal</span>
+          </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5">
-          <div class="text-[10px] text-zinc-400">Differenz</div>
-          <div class="text-sm font-bold ${diffCls} mt-0.5">${r.diff !== null ? signed(r.diff) : '—'}</div>
-          <div class="text-[10px] text-zinc-500">kcal</div>
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3 sm:p-2.5 flex sm:block items-baseline justify-between gap-2">
+          <div class="text-xs sm:text-[11px] text-zinc-400">Differenz</div>
+          <div class="flex items-baseline gap-1.5 sm:block sm:mt-0.5">
+            <span class="text-base sm:text-sm font-bold ${diffCls}">${r.diff !== null ? signed(r.diff) : '—'}</span>
+            <span class="text-xs sm:text-[11px] text-zinc-500 sm:block">kcal</span>
+          </div>
         </div>
       </div>
-      <div class="flex items-center justify-between gap-2 text-[11px]">
+      <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
         <span class="${trendCls} font-semibold">${trendStr}</span>
-        <span class="text-zinc-500">Datenqualität: ${confLabel}</span>
+        <span class="text-zinc-400">Datenqualität: ${confLabel}</span>
       </div>
-      <p class="text-xs text-zinc-300">${verdict}</p>
+      <p class="text-xs text-zinc-300 leading-relaxed">${verdict}</p>
     </section>`;
 }
 
@@ -10770,53 +10776,58 @@ function renderDashboard() {
 
   const bilanzCompareHtml = hasHealthCalories
     ? `
-      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2 flex items-center justify-between gap-2 flex-wrap text-[11px]">
+      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-xs tabular-nums">
         <div class="flex items-center gap-1.5">
-          <span class="w-1.5 h-3 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+          <span class="w-1.5 h-3.5 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
           <span class="text-zinc-400">${expectedBurn.isToday ? 'Angenommen bis jetzt' : 'Tageskurve'}:</span>
           <strong class="text-sky-300">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
         </div>
         <div class="text-zinc-400">
           Health: <strong class="text-zinc-100">${dynTarget.totalBurned.toLocaleString('de-DE')} kcal</strong>
-          <span class="text-zinc-500">(${dynTarget.baseTdee.toLocaleString('de-DE')} Grund + ${dynTarget.sportBonus.toLocaleString('de-DE')} Aktivität)</span>
+          <span class="text-zinc-500 text-[11px]">(${dynTarget.baseTdee.toLocaleString('de-DE')} Grund + ${dynTarget.sportBonus.toLocaleString('de-DE')} Aktivität)</span>
         </div>
       </div>
     `
     : `
-      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
+      <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2.5 flex items-center justify-between gap-2 text-xs">
         <span class="text-zinc-400">Keine Health-Kaloriendaten für ${formatDisplayDate(state.selectedDate)} vorhanden.</span>
         <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })"
-          class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">
+          class="shrink-0 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-amber-300 font-semibold transition">
           ↻ Sync
         </button>
       </div>
     `;
 
+  const dayCostChipHtml = typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : '';
   const bilanzSectionHtml = `
     <!-- Calories & Macros Card -->
     <section id="sec-dash-bilanz" class="bg-card border ${isOverKcal ? 'border-rose-500/40' : 'border-border'} rounded-3xl p-4 space-y-4">
-      <div class="flex items-start justify-between gap-2">
-        <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">
-            <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Tagesbilanz</h2>
-            ${renderInfoBtn('openCalorieInfoModal()', 'Berechnung des Tagesbedarfs anzeigen')}
-            ${kcalStatusBadge}
+      <div class="space-y-2">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <h2 class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Tagesbilanz</h2>
+              ${renderInfoBtn('openCalorieInfoModal()', 'Berechnung des Tagesbedarfs anzeigen')}
+            </div>
+            <div class="mt-1.5 flex items-baseline gap-2 flex-wrap tabular-nums">
+              <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
+              <span class="text-xs text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
+            </div>
           </div>
-          <div class="mt-1.5 flex items-baseline gap-2">
-            <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
-            <span class="text-xs text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
+          <div class="flex gap-1.5 shrink-0">
+            <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })" title="Google Health Gewicht &amp; Kalorien aktualisieren" aria-label="Google Health aktualisieren"
+              class="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-amber-400 transition text-xs">
+              ↻
+            </button>
+            <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
+              class="w-9 h-9 sm:w-8 sm:h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
+              ${uiIcon('sliders', 'w-3.5 h-3.5')}
+            </button>
           </div>
-          ${typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : ''}
         </div>
-        <div class="flex gap-1.5 shrink-0">
-          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })" title="Google Health Gewicht &amp; Kalorien aktualisieren" aria-label="Google Health aktualisieren"
-            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-amber-400 transition text-xs">
-            ↻
-          </button>
-          <button type="button" onclick="openGoalModal()" title="Profil & Tagesziele anpassen" aria-label="Profil und Ziele anpassen"
-            class="w-8 h-8 flex items-center justify-center rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white transition">
-            ${uiIcon('sliders', 'w-3.5 h-3.5')}
-          </button>
+        <div class="flex items-center gap-2 flex-wrap">
+          ${kcalStatusBadge}
+          ${dayCostChipHtml}
         </div>
       </div>
 
@@ -10839,7 +10850,7 @@ function renderDashboard() {
           ` : ''}
         </div>
         ${hasHealthCalories ? `
-          <div class="flex items-center justify-between text-[11px]">
+          <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
             <span class="${isOverKcal ? 'text-rose-400 font-semibold' : 'text-zinc-400'}">
               ${rawKcalPct} % ${isOverKcal ? 'vom Bedarf (überschritten)' : 'vom Bedarf'}
             </span>
@@ -10852,25 +10863,25 @@ function renderDashboard() {
 
       ${bilanzCompareHtml}
 
-      <div class="grid grid-cols-3 gap-2.5 pt-1">
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
-          <div class="text-[11px] text-zinc-400">Protein</div>
-          <div class="text-sm font-semibold text-sky-400">${Math.round(totals.p)}g <span class="text-[11px] text-zinc-500">/ ${state.proteinGoal}g</span></div>
-          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+      <div class="grid grid-cols-3 gap-2 sm:gap-2.5 pt-1 tabular-nums">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 sm:p-3 space-y-1.5">
+          <div class="text-xs text-zinc-400">Protein</div>
+          <div class="text-sm sm:text-base font-semibold text-sky-400 leading-snug">${Math.round(totals.p)}g <span class="text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.proteinGoal}g</span></div>
+          <div class="w-full h-1.5 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
             <div class="h-full rounded-full ${totals.p >= state.proteinGoal ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pBarPct}%"></div>
           </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
-          <div class="text-[11px] text-zinc-400">Carbs</div>
-          <div class="text-sm font-semibold text-amber-400">${Math.round(totals.c)}g <span class="text-[11px] text-zinc-500">/ ${state.carbsGoal}g</span></div>
-          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 sm:p-3 space-y-1.5">
+          <div class="text-xs text-zinc-400">Carbs</div>
+          <div class="text-sm sm:text-base font-semibold text-amber-400 leading-snug">${Math.round(totals.c)}g <span class="text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.carbsGoal}g</span></div>
+          <div class="w-full h-1.5 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
             <div class="h-full rounded-full ${totals.c > state.carbsGoal ? 'bg-rose-400' : 'bg-amber-400'}" style="width:${cBarPct}%"></div>
           </div>
         </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 space-y-1.5">
-          <div class="text-[11px] text-zinc-400">Fett</div>
-          <div class="text-sm font-semibold text-rose-400">${Math.round(totals.f)}g <span class="text-[11px] text-zinc-500">/ ${state.fatGoal}g</span></div>
-          <div class="w-full h-1 bg-zinc-800 rounded-full overflow-hidden">
+        <div class="bg-zinc-900/80 border border-border rounded-2xl p-2.5 sm:p-3 space-y-1.5">
+          <div class="text-xs text-zinc-400">Fett</div>
+          <div class="text-sm sm:text-base font-semibold text-rose-400 leading-snug">${Math.round(totals.f)}g <span class="text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.fatGoal}g</span></div>
+          <div class="w-full h-1.5 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
             <div class="h-full rounded-full ${totals.f > state.fatGoal ? 'bg-rose-500' : 'bg-rose-400/80'}" style="width:${fBarPct}%"></div>
           </div>
         </div>
