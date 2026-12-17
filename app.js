@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-456';
+const APP_VERSION = 'v20261217-457';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -21626,7 +21626,7 @@ function openBackupModal() {
         const finLoggedIn = Boolean(finSess && (finSess.access_token || finSess.refresh_token));
         const finExpired = !finLoggedIn && typeof flState !== 'undefined' && flState.authStatus === 'expired';
         const finLabel = finLoggedIn
-          ? `✓ Angemeldet${finSess.email ? ` (${escapeHtml(finSess.email)})` : ''}`
+          ? `✓ Angemeldet${finSess.email ? ` (${escapeHtmlAttr(finSess.email)})` : ''}`
           : (finExpired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
         const finActionBtn = typeof flOpenAuthModal === 'function'
           ? (finLoggedIn
