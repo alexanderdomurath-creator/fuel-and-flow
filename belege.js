@@ -660,7 +660,7 @@ function invDocRowsHtml() {
       <details class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 ${d.isReversed ? 'opacity-60' : ''}">
         <summary class="cursor-pointer list-none flex items-start justify-between gap-2">
           <div class="min-w-0 space-y-0.5">
-            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}${dmsRef ? `<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Beleg</span></span>` : ''}</div>
+            <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(d.movementType)}${invUsageBadge(d)}<span class="text-[10px] text-zinc-500">${invEsc(d.docId)}</span>${d.migrated ? '<span class="text-[10px] text-zinc-600">nachgetragen</span>' : ''}${invValuationBadge(d)}${typeof co2RenderDocBadge === 'function' ? co2RenderDocBadge(d) : ''}${dmsRef ? `<span class="px-1.5 py-0.5 rounded-md border border-sky-500/35 bg-sky-500/10 text-[10px] text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Beleg</span></span>` : ''}</div>
             <div class="flex items-center gap-1.5 min-w-0">
               <div class="text-xs font-semibold text-white truncate ${d.isReversed ? 'line-through' : ''}">${invEsc(d.referenceLabel || '–')}</div>
               ${recBtn}
@@ -671,6 +671,7 @@ function invDocRowsHtml() {
         </summary>
         <div class="mt-2">
           ${lines}
+          ${typeof co2RenderDocSection === 'function' ? co2RenderDocSection(d) : ''}
           ${notes ? `<div class="mt-1.5 text-[10px] text-zinc-500">${notes}</div>` : ''}
           <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
             ${dmsBtn}

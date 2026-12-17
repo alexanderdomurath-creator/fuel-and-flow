@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-464';
+const APP_VERSION = 'v20261217-465';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -7717,6 +7717,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           </button>
         `}
       </div>
+      ${typeof co2RenderDayEntryCard === 'function' ? co2RenderDayEntryCard(entry) : ''}
       ${typeof invRenderEntryOutsideBtn === 'function' ? invRenderEntryOutsideBtn(entry, safeId) : ''}
       <button type="button" onclick="deleteDayEntry('${safeId}'); closeModal();"
         class="w-full py-2 rounded-2xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/30 text-rose-300 text-xs font-semibold transition">

@@ -209,7 +209,96 @@ test('Unbewerteter 0-kcal-Kaffee (DIRECT_CONSUMPTION, ml-Einheit) & Altbestand o
     const log = ensureDayLog('2026-12-17');
     const legacy = { id: 'ent_legacy_coffee', name: 'Kaffee (alt)', kcal: 0, p: 0, c: 0, f: 0 };
     log.entries.push(legacy);
-    invRevertEntry(legacy);
   })()`);
+  assert.equal(ctx.eval(`co2RenderDayEntryCard(state.logs['2026-12-17'].entries[1])`), '');
+  ctx.eval(`invRevertEntry(state.logs['2026-12-17'].entries[1])`);
   assert.ok(true);
+});
+
+test('Sichtbarkeit am Log-Eintrag & Materialbeleg, Einheitenumrechnung & Auto-Sync ohne vorab geladene Faktoren', async () => {
+  const ctx = setupContext();
+
+  // Zusätzliche Getränke-Varianten & Stück-Artikel prüfen
+  assert.equal(ctx.eval(`co2ClassifyItem({ name: 'Röstkaffee', unit: 'g', consumptionType: 'STOCK' })`), 'food_drinks');
+  assert.equal(ctx.eval(`co2ClassifyItem({ name: 'Bohnenkaffee', unit: 'g', consumptionType: 'STOCK' })`), 'food_drinks');
+
+  // UI-Rendering-Stubs für invDocRowsHtml
+  ctx.eval(`
+    function escapeHtmlAttr(s) { return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+    function uiIcon() { return ''; }
+    function invDocGoto() {}
+    co2State.factors = null;
+    co2State.costObjects = null;
+    const remoteFactors = [
+      { id: 'ef_food_drinks', activity_type: 'food_drinks', factor_kg_co2e: 0.6, unit: 'l', valid_from: '2026-01-01', valid_to: null, is_active: true }
+    ];
+    const remoteCostObjects = [
+      { id: 'co-alltag', code: '1100-ALLTAG', name: 'Alltag', default_sector: 'FOOD', type: 'COST_CENTER', status: 'ACTIVE', is_active: true }
+    ];
+    const origFlRest = flRest;
+    flRest = async function(path, opts = {}) {
+      if (path.startsWith('emission_factors')) return remoteFactors;
+      if (path.startsWith('fin_cost_objects')) return remoteCostObjects;
+      return origFlRest(path, opts);
+    };
+  `);
+
+  // 1. Kaffeebohnen (15 g) aus Bestand loggen -> co2OnConsumptionDocPosted triggert Auto-Sync auch bei factors=null
+  ctx.eval(`(() => {
+    const log = ensureDayLog('2026-12-17');
+    const entry = { id: 'ent_beans_vis', name: 'Kaffeebohnen (15g)', kcal: 0, p: 0, c: 0, f: 0, grams: 15 };
+    log.entries.push(entry);
+    invBookConsumption(entry, [{ name: 'Kaffeebohnen', grams: 15, unit: 'g', kcal100: 0 }], true, 'HOME');
+  })()`);
+
+  // setTimeout(0) aus co2OnConsumptionDocPosted abwarten
+  await new Promise(r => setTimeout(r, 40));
+
+  const doc = ctx.eval('state.materialDocuments[0]');
+  assert.equal(doc.co2Consumption.status, 'synced');
+  assert.equal(doc.co2Consumption.lines[0].unit, 'l');
+  assert.equal(doc.co2Consumption.lines[0].emission_factor, 0.6);
+  assert.equal(doc.co2Consumption.lines[0].quantity, 0.015);
+  assert.equal(doc.co2Consumption.lines[0].co2e_kg, 0.009);
+  assert.equal(ctx.eval('postedCarbonRows.length'), 1);
+
+  // Sichtbarkeit am Log-Eintrag prüfen
+  const entryHtml = ctx.eval(`co2RenderDayEntryCard(state.logs['2026-12-17'].entries[0])`);
+  assert.ok(entryHtml.includes(doc.docId), 'Log-Detail muss Materialbeleg-ID zeigen');
+  assert.ok(entryHtml.includes(doc.co2Consumption.lines[0].source_ref_id), 'Log-Detail muss source_ref_id zeigen');
+  assert.ok(entryHtml.includes('0,009'), 'Log-Detail muss CO2e-Wert zeigen');
+  assert.ok(entryHtml.includes('0,6'), 'Log-Detail muss Faktor zeigen');
+  assert.ok(entryHtml.includes('an Stash übertragen'), 'Log-Detail muss Stash-Status zeigen');
+
+  // Sichtbarkeit am Materialbeleg prüfen
+  const docsHtml = ctx.eval(`invDocRowsHtml()`);
+  assert.ok(docsHtml.includes('CO₂-Beleg'), 'Materialbeleg muss CO2-Beleg-Sektion zeigen');
+  assert.ok(docsHtml.includes(doc.co2Consumption.lines[0].source_ref_id), 'Materialbeleg muss source_ref_id zeigen');
+  assert.ok(docsHtml.includes('0,009'), 'Materialbeleg muss CO2e-Wert zeigen');
+
+  // 2. Direktverzehr 250 ml Filterkaffee (dcDocId) -> Link & CO2-Beleg am Log-Eintrag sichtbar
+  ctx.eval(`(() => {
+    const log = ensureDayLog('2026-12-17');
+    const entry = { id: 'ent_drink_vis', name: 'Filterkaffee (250ml)', kcal: 0, p: 0, c: 0, f: 0 };
+    log.entries.push(entry);
+    invBookConsumption(entry, [{ name: 'Filterkaffee', grams: 250, unit: 'ml', kcal100: 0 }], true, 'HOME');
+  })()`);
+  const drinkEntry = ctx.eval(`state.logs['2026-12-17'].entries[1]`);
+  const drinkDoc = ctx.eval('state.materialDocuments[0]');
+  assert.ok(drinkEntry.dcDocId, 'dcDocId muss gesetzt sein');
+  const outsideBtnHtml = ctx.eval(`invRenderEntryOutsideBtn(state.logs['2026-12-17'].entries[1], 'ent_drink_vis')`);
+  assert.ok(outsideBtnHtml.includes(drinkDoc.docId), 'dcDocId-Materialbeleg-Link muss im Log-Detail erscheinen');
+  const drinkCardHtml = ctx.eval(`co2RenderDayEntryCard(state.logs['2026-12-17'].entries[1])`);
+  assert.ok(drinkCardHtml.includes(drinkDoc.docId) && drinkCardHtml.includes('0,15'), 'CO2-Beleg für 250ml Filterkaffee (0,15 kg) muss sichtbar sein');
+
+  // 3. Stück-Artikel (1 Stk Kaffeekapsel à 7 g) -> unitSize-Auflösung in co2BuildRowsForConsumptionDoc
+  const stkRes = ctx.eval(`co2BuildRowsForConsumptionDoc({
+    docId: 'MB-TEST-STK',
+    postingDate: '2026-12-17',
+    movementType: 'DIRECT_CONSUMPTION',
+    items: [{ foodId: 'kaffeekapsel', foodName: 'Kaffeekapsel', unit: 'Stk', unitSize: 7, quantityGrams: 2 }]
+  })`);
+  assert.equal(stkRes.rows.length, 1);
+  assert.equal(stkRes.rows[0].quantity, 0.014);
+  assert.equal(stkRes.rows[0].co2e_kg, 0.0084);
 });

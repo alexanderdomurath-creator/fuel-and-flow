@@ -1675,7 +1675,8 @@ function invRenderRowOutsideBtn(entry) {
 function invRenderEntryOutsideBtn(entry, safeId) {
   if (!invEnabled() || !entry) return '';
   const out = entry.outside === true;
-  const docLink = entry.docId ? `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(entry.docId)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">Materialbeleg ${invEsc(entry.docId)} ansehen</button>` : '';
+  const docIds = [...new Set([entry.docId, entry.dcDocId].filter(Boolean))];
+  const docLink = docIds.map(id => `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(id)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">Materialbeleg ${invEsc(id)} ansehen</button>`).join('');
   return `${docLink}
     <button type="button" onclick="invToggleEntryOutside('${safeId}')"
       class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${out ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">

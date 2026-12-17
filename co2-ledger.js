@@ -41,6 +41,13 @@ function co2ReportFactorVal(actId, dateStr) {
   return { val: CO2_REPORT_FALLBACK[actId] || 0, unit: CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg', fromDb: false };
 }
 
+function co2UnitDivisor(unit) {
+  const u = String(unit || '').trim().toLowerCase();
+  if (u === 'kg' || u === 'l' || u === 'liter') return 1000;
+  if (u === '100g' || u === '100ml' || u === '100 g' || u === '100 ml') return 100;
+  return 1;
+}
+
 function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
   const actId = co2ClassifyItem({ name, category, unit, consumptionType: 'STOCK' });
   if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return null;
@@ -61,7 +68,7 @@ function co2EstimateGrams(name, category, unit, grams, dateStr, unitSize = 0) {
     g = g * us;
   }
   const { val, unit: fUnit, fromDb } = co2ReportFactorVal(actId, dateStr);
-  const qty = (fUnit === 'kg' || fUnit === 'l' || fUnit === 'liter') ? g / 1000 : g;
+  const qty = g / co2UnitDivisor(fUnit);
   return { activityType: actId, kg: qty * val, fromDb };
 }
 
@@ -410,7 +417,7 @@ function co2ClassifyItem(it, store = '') {
   if (cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|cheddar|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
     return 'food_dairy';
   }
-  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|kaffee\w*|filterkaffee|cappuccino\w*|latte|macchiato|americano|cold\s*brew|espresso\w*|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
+  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|(?:röst|roest|bohnen|filter|milch|eis|instant|pulver)?kaffee\w*|caff[eèé]\w*|cappuccino\w*|latte|macchiato|americano|cold\s*brew|espresso\w*|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
     return 'food_drinks';
   }
   if (cat === 'Süßes & Snacks' || /\b(pommes|fries|fritten|kroketten|wedges|kartoffelecken|chips|nachos|pizza|tiefkühlpizza|flammkuchen|burger|wrap|döner|doener|falafel|sandwich|hot\s*dog|fertiggericht\w*|schokolade|schoko\w*|keks\w*|kuchen|torte|eis|eiscreme|gummibär\w*|bonbon\w*|riegel|proteinriegel|dip|ketchup|mayo|mayonnaise|sauce|soße)\b/i.test(txt)) {
@@ -446,8 +453,7 @@ function co2ConvertQty(rawQty, itemUnit, targetUnit, isFuel) {
     if ((uSrc === 'l' || uSrc === 'liter') && uDst === 'ml') return rawQty * 1000;
     return rawQty;
   }
-  if (uDst === 'kg' || uDst === 'l' || uDst === 'liter') return rawQty / 1000;
-  return rawQty;
+  return rawQty / co2UnitDivisor(uDst);
 }
 
 // ---------- Laden von emission_factors & fin_cost_objects ----------
@@ -739,7 +745,14 @@ function co2BuildRowsForConsumptionDoc(doc) {
     const unit = String(l.unit || 'g');
     const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(unit) : (unit === 'Stk' || unit === 'PIECE');
     if (isDisc) {
-      const us = (inv && Number(inv.unitSize)) || 0;
+      let us = Number(l.unitSize) || (inv && Number(inv.unitSize)) || 0;
+      if (!(us > 0) && l.materialId && typeof matById === 'function') {
+        const m = matById(l.materialId);
+        if (m) us = typeof matUnitSize === 'function' ? matUnitSize(m, inv) : (Number(m.unitSize) || 0);
+      }
+      if (!(us > 0) && typeof invFindMatch === 'function') {
+        try { const mInv = invFindMatch(name); if (mInv && Number(mInv.unitSize) > 0) us = Number(mInv.unitSize); } catch (e) {}
+      }
       if (!(us > 0)) return;
       grams = absQty * us;
     }
@@ -753,7 +766,7 @@ function co2BuildRowsForConsumptionDoc(doc) {
     }
     const fVal = factor ? co2FactorValue(factor) : (CO2_REPORT_FALLBACK[effActId] || CO2_REPORT_FALLBACK[actId] || 0);
     const targetUnit = (factor && factor.unit) || 'kg';
-    const qty = (targetUnit === 'kg' || targetUnit === 'l' || targetUnit === 'liter') ? grams / 1000 : grams;
+    const qty = grams / co2UnitDivisor(targetUnit);
     if (!(qty > 0) || !(fVal > 0)) return;
 
     const prev = grouped.get(effActId) || { actId: effActId, act: CO2_ACTIVITIES[effActId] || act, factor, fVal, fromDb: !!factor, targetUnit, qty: 0, names: [] };
@@ -809,7 +822,7 @@ function co2OnConsumptionDocPosted(doc) {
       source_ref_id: r.source_ref_id
     }))
   };
-  if (typeof flSession === 'function' && flSession() && co2State.factors && co2State.costObjects) {
+  if (typeof flSession === 'function' && flSession()) {
     setTimeout(() => co2SyncConsumptionDocs([doc], { silent: true }).catch(() => {}), 0);
   }
   return doc.co2Consumption;
@@ -833,6 +846,7 @@ async function co2SyncConsumptionDocs(docs, { silent = false } = {}) {
 
   const allRows = [];
   const byDoc = new Map();
+  const validByDoc = new Map();
   list.forEach(doc => {
     const { rows } = co2BuildRowsForConsumptionDoc(doc);
     const valid = rows.filter(r => r.cost_object_id && r.from_db_factor);
@@ -840,6 +854,7 @@ async function co2SyncConsumptionDocs(docs, { silent = false } = {}) {
       const payload = valid.map(({ emission_factor, from_db_factor, ...dbRow }) => dbRow);
       allRows.push(...payload);
       byDoc.set(doc.docId, payload);
+      validByDoc.set(doc.docId, valid);
     }
   });
   if (!allRows.length) return { ok: 0, dup: 0, co2Total: 0 };
@@ -872,6 +887,17 @@ async function co2SyncConsumptionDocs(docs, { silent = false } = {}) {
     doc.co2Consumption.status = 'synced';
     doc.co2Consumption.syncedAt = nowIso;
     doc.co2Consumption.totalKg = sum;
+    const validLines = validByDoc.get(doc.docId);
+    if (validLines && validLines.length) {
+      doc.co2Consumption.lines = validLines.map(r => ({
+        activity_type: r.activity_type,
+        quantity: r.quantity,
+        unit: r.unit,
+        emission_factor: r.emission_factor,
+        co2e_kg: r.co2e_kg,
+        source_ref_id: r.source_ref_id
+      }));
+    }
   });
   if (typeof saveState === 'function') saveState();
   return { ok, dup, co2Total };
@@ -948,6 +974,151 @@ async function co2ProcessConsumptionReversals() {
   co2ConsumptionReversalQueueSet(q.filter(r => !sentSet.has(r.source_ref_id)));
   if (typeof saveState === 'function') saveState();
   return { ok: toInsert.length };
+}
+
+// ---------- UI-Darstellung für CO2-Belege am Materialbeleg & Log-Eintrag ----------
+function co2FmtNum(v, maxFrac = 4) {
+  const n = Number(v) || 0;
+  return n.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: maxFrac });
+}
+
+function co2ConsumptionStatusMeta(c, isReversedDoc = false) {
+  const st = (c && c.status) || (isReversedDoc ? 'reversed' : 'pending');
+  if (st === 'synced') {
+    return { label: 'an Stash übertragen', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' };
+  }
+  if (st === 'reversed') {
+    return { label: 'CO₂-Storno vorgemerkt/gebucht', cls: 'bg-rose-500/15 border-rose-500/35 text-rose-300' };
+  }
+  if (st === 'cancelled') {
+    return { label: 'storniert (lokal)', cls: 'bg-zinc-800 border-zinc-700 text-zinc-400' };
+  }
+  return { label: 'vorgemerkt (lokal)', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' };
+}
+
+function co2FindConsumptionDocsForEntry(entry) {
+  if (!entry || typeof state === 'undefined' || !Array.isArray(state.materialDocuments)) return [];
+  const seen = new Set();
+  const out = [];
+  const addDoc = d => {
+    if (!d || !d.docId || seen.has(d.docId)) return;
+    seen.add(d.docId);
+    out.push(d);
+  };
+  if (entry.docId) addDoc(state.materialDocuments.find(d => d && d.docId === entry.docId));
+  if (entry.dcDocId) addDoc(state.materialDocuments.find(d => d && d.docId === entry.dcDocId));
+  if (entry.id) {
+    state.materialDocuments.forEach(d => {
+      if (d && !d.isReversed && d.movementType !== 'REVERSAL' && d.referenceId === entry.id) addDoc(d);
+    });
+  }
+  return out;
+}
+
+function co2RenderDocBadge(doc) {
+  if (!doc) return '';
+  if (doc.co2Consumption && Number(doc.co2Consumption.totalKg) > 0) {
+    const c = doc.co2Consumption;
+    const st = co2ConsumptionStatusMeta(c, doc.isReversed);
+    return `<span class="px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${st.cls}" title="CO₂e-Beleg (${st.label})">CO₂e: ${co2FmtNum(c.totalKg)} kg</span>`;
+  }
+  if (doc.movementType === 'REVERSAL' && doc.reversedDocId && typeof invDocFind === 'function') {
+    const orig = invDocFind(doc.reversedDocId);
+    if (orig && orig.co2Consumption && Number(orig.co2Consumption.totalKg) > 0) {
+      return `<span class="px-1.5 py-0.5 rounded-md border border-rose-500/35 bg-rose-500/10 text-[10px] font-medium text-rose-300">CO₂-Storno: -${co2FmtNum(orig.co2Consumption.totalKg)} kg</span>`;
+    }
+  }
+  return '';
+}
+
+function co2RenderDocLinesHtml(c, esc) {
+  return (c.lines || []).map(l => {
+    const act = CO2_ACTIVITIES[l.activity_type] || {};
+    const actLabel = act.label || l.activity_type || 'Lebensmittel';
+    const qtyStr = `${co2FmtNum(l.quantity, 4)} ${l.unit || 'kg'}`;
+    const facStr = `${co2FmtNum(l.emission_factor, 4)} kg CO₂e/${l.unit || 'kg'}`;
+    const co2Str = `${co2FmtNum(l.co2e_kg, 4)} kg CO₂e`;
+    const refStr = l.source_ref_id ? ` · Ref: <span class="font-mono text-zinc-400">${esc(l.source_ref_id)}</span>` : '';
+    return `
+      <div class="rounded-lg bg-zinc-950/70 border border-zinc-800/80 px-2 py-1.5 text-[10px] space-y-0.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-zinc-200 truncate">${esc(actLabel)}</span>
+          <span class="font-semibold text-emerald-300 shrink-0">${co2Str}</span>
+        </div>
+        <div class="text-zinc-400 break-all">Menge: ${qtyStr} · Faktor: ${facStr}${refStr}</div>
+      </div>`;
+  }).join('');
+}
+
+function co2RenderDocSection(doc) {
+  if (!doc) return '';
+  const esc = typeof invEsc === 'function' ? invEsc : (s => String(s || ''));
+  if (doc.movementType === 'REVERSAL' && doc.reversedDocId && typeof invDocFind === 'function') {
+    const orig = invDocFind(doc.reversedDocId);
+    if (orig && orig.co2Consumption && Number(orig.co2Consumption.totalKg) > 0) {
+      return `
+        <div class="mt-2 rounded-xl bg-rose-500/10 border border-rose-500/25 p-2 text-[10px] text-rose-200">
+          CO₂-Gegenbuchung zu <button type="button" onclick="invDocGoto('${esc(orig.docId)}')" class="underline text-sky-300">${esc(orig.docId)}</button>: -${co2FmtNum(orig.co2Consumption.totalKg)} kg CO₂e
+        </div>`;
+    }
+    return '';
+  }
+  const c = doc.co2Consumption;
+  if (!c || !Array.isArray(c.lines) || !c.lines.length) return '';
+  const st = co2ConsumptionStatusMeta(c, doc.isReversed);
+  const revHint = c.reversedByDocId ? ` · Storno-Beleg: ${esc(c.reversedByDocId)}` : '';
+  return `
+    <div class="mt-2 rounded-xl bg-zinc-950/60 border border-zinc-800 p-2 space-y-1.5">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[11px] font-semibold text-zinc-200">CO₂-Beleg (Carbon Ledger)</span>
+        <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${st.cls}">${esc(st.label)}</span>
+      </div>
+      ${co2RenderDocLinesHtml(c, esc)}
+      <div class="flex items-center justify-between text-[10px] text-zinc-400 pt-0.5">
+        <span>Summe: <b class="text-emerald-300">${co2FmtNum(c.totalKg, 4)} kg CO₂e</b>${revHint}</span>
+        ${c.syncedAt ? `<span>Stash: ${esc(String(c.syncedAt).slice(0, 10))}</span>` : ''}
+      </div>
+    </div>`;
+}
+
+function co2RenderDayEntryCard(entry) {
+  if (!entry) return '';
+  const esc = typeof invEsc === 'function' ? invEsc : (s => String(s || ''));
+  const docs = co2FindConsumptionDocsForEntry(entry).filter(d => d && d.co2Consumption && Array.isArray(d.co2Consumption.lines) && d.co2Consumption.lines.length);
+  if (docs.length) {
+    const blocks = docs.map(doc => {
+      const c = doc.co2Consumption;
+      const st = co2ConsumptionStatusMeta(c, doc.isReversed);
+      const docBtn = typeof invDocGoto === 'function'
+        ? `<button type="button" onclick="closeModal(); invDocGoto('${esc(doc.docId)}')" class="text-[10px] text-sky-300 underline shrink-0">Materialbeleg ${esc(doc.docId)}</button>`
+        : `<span class="text-[10px] text-zinc-400 shrink-0">${esc(doc.docId)}</span>`;
+      return `
+        <div class="space-y-1.5">
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            ${docBtn}
+            <span class="px-1.5 py-0.5 rounded-md border text-[10px] font-medium ${st.cls}">${esc(st.label)}</span>
+          </div>
+          ${co2RenderDocLinesHtml(c, esc)}
+        </div>`;
+    }).join('<div class="border-t border-zinc-800 my-1.5"></div>');
+    const sumKg = docs.reduce((s, d) => s + (Number(d.co2Consumption.totalKg) || 0), 0);
+    return `
+      <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-xs font-semibold text-zinc-200">CO₂-Beleg</span>
+          <span class="text-xs font-bold text-emerald-300">${co2FmtNum(sumKg, 4)} kg CO₂e</span>
+        </div>
+        ${blocks}
+      </div>`;
+  }
+  if (Number(entry.co2Kg) > 0) {
+    return `
+      <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 flex items-center justify-between gap-2">
+        <span class="text-xs font-semibold text-zinc-200">CO₂e-Schätzung (Rezept)</span>
+        <span class="text-xs font-bold text-emerald-300">${co2FmtNum(entry.co2Kg, 4)} kg CO₂e</span>
+      </div>`;
+  }
+  return '';
 }
 
 // ---------- UI-Abschnitt im Finanz-Export-Dialog ----------
