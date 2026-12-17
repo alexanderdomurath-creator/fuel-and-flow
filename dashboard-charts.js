@@ -387,31 +387,17 @@ function dashRenderHeroKpis(ctx) {
     `);
   }
 
+  let habitsTileHtml = '';
   if (isModuleEnabled('habits') && isTileEnabled('habits')) {
     const log = typeof ensureDayLog === 'function' ? ensureDayLog(dateStr) : (state.logs[dateStr] || {});
-    const hStats = typeof getHabitPreviewStats === 'function' ? getHabitPreviewStats(log, dateStr) : { total: 0, tracked: 0, dots: [] };
-    const okCount = hStats.dots.filter(d => d === 'ok').length;
-    const pct = hStats.total > 0 ? Math.round((okCount / hStats.total) * 100) : 0;
-    const spanMobile = cards.length === 2 ? ' col-span-2 sm:col-span-1' : '';
-    cards.push(`
-      <button type="button" onclick="dashSetTrendMetric('habits')"
-        class="ember-kpi-card${spanMobile} text-left rounded-2xl bg-card bg-gradient-to-br from-amber-500/14 via-emerald-500/6 to-transparent border border-amber-500/30 p-2.5 space-y-1 hover:brightness-110 active:scale-[0.98] transition">
-        <div class="flex items-center justify-between gap-1.5">
-          <span class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 min-w-0">
-            <span class="w-5 h-5 rounded-md bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">${uiIcon('check', 'w-3 h-3')}</span>
-            <span class="whitespace-nowrap">Habits</span>
-          </span>
-          <span class="text-[11px] font-semibold tabular-nums text-amber-300 shrink-0">${pct}%</span>
-        </div>
-        <div class="text-base font-extrabold tabular-nums text-white leading-tight">${okCount} <span class="text-xs font-medium text-zinc-400">/ ${hStats.total}</span></div>
-        <div class="flex items-center gap-1.5">${hStats.dots.slice(0, 7).map(d => `<span class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ${d === 'ok' ? 'bg-emerald-400' : (d === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`).join('') || '<span class="text-[11px] text-zinc-500">Matrix</span>'}</div>
-      </button>
-    `);
+    if (typeof renderDashboardHabitsTile === 'function') {
+      habitsTileHtml = renderDashboardHabitsTile(log, dateStr, 'col-span-full');
+    }
   }
 
-  if (cards.length === 0) return '';
-  const cols = cards.length === 3 ? 'grid-cols-2 sm:grid-cols-3' : (cards.length === 2 ? 'grid-cols-2' : 'grid-cols-1');
-  return `<section id="sec-dash-hero-kpis" class="grid ${cols} gap-2">${cards.join('')}</section>`;
+  if (cards.length === 0 && !habitsTileHtml) return '';
+  const cols = cards.length >= 2 ? 'grid-cols-2' : 'grid-cols-1';
+  return `<section id="sec-dash-hero-kpis" class="grid ${cols} gap-2">${cards.join('')}${habitsTileHtml}</section>`;
 }
 
 // 3. Kompakte 7-Tage-Visualisierung (Kalorien, Gewicht, Aktivität, CO₂e, Habits-Matrix)

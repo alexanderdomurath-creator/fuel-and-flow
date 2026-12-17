@@ -548,7 +548,7 @@ const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'
 const NAV_TILE_IDS = ['calories', 'sport', 'habits', 'inventory', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
-  food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
+  food: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' },
   sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
   more: { label: 'Mehr', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
   habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-470';
+const APP_VERSION = 'v20261217-472';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11276,18 +11276,7 @@ function renderDashboard() {
       </div>`) });
   }
   if (!hasVisualDash && isTileEnabled('habits')) {
-    const hStats = getHabitPreviewStats(log, state.selectedDate);
-    const okCount = hStats.dots.filter(d => d === 'ok').length;
-    const dotHtml = hStats.dots.slice(0, 8).map(d =>
-      `<span class="w-2 h-2 rounded-full ${d === 'ok' ? 'bg-amber-400' : (d === 'bad' ? 'bg-rose-400' : 'bg-zinc-700')}"></span>`
-    ).join('');
-    tiles.push({ span: false, html: tile("switchTab('habits')", false, 'Habits öffnen', `
-      ${tileHead(uiIcon('check', 'w-4 h-4 text-amber-400 shrink-0'), 'Habits')}
-      <div class="text-2xl font-bold text-white leading-tight">${hStats.tracked} <span class="text-xs font-medium text-zinc-400">/ ${hStats.total}</span></div>
-      <div class="flex items-center gap-1 flex-wrap">
-        ${dotHtml || '<span class="text-xs text-zinc-500">Keine aktiven Habits</span>'}
-        ${hStats.total > 0 ? `<span class="text-[11px] text-zinc-400 ml-auto">${okCount} ok</span>` : ''}
-      </div>`) });
+    tiles.push({ span: true, html: renderDashboardHabitsTile(log, state.selectedDate) });
   }
   if (isTileEnabled('shopping')) {
     const sList = ensureShoppingList();
@@ -11390,6 +11379,130 @@ function getHabitPreviewStats(log, dateStr) {
     else dots.push(v === true ? 'ok' : (v === false ? 'bad' : null));
   });
   return { total: dots.length, tracked: dots.filter(Boolean).length, dots };
+}
+
+let dashHabitsExpanded = false;
+function toggleTodayHabitTileExpanded(e) {
+  if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+  dashHabitsExpanded = !dashHabitsExpanded;
+  render();
+}
+
+function getTodayHabitTileItems(log, dateStr) {
+  const items = [];
+  const cfg = getHabitConfig();
+  const safeDate = dateStr || state.selectedDate;
+  if (cfg.categories.routine !== false) {
+    BUILTIN_ROUTINE_DEFS.forEach(r => {
+      if (cfg.routineItems[r.id] === false) return;
+      const v = getRoutineValue(log, r.id, safeDate);
+      const status = v === true ? 'ok' : (v === false ? 'bad' : 'none');
+      items.push({
+        id: r.id,
+        label: r.name,
+        iconHtml: renderHabitIcon(r.icon, 'w-3.5 h-3.5 shrink-0'),
+        status,
+        streak: getRoutineStreak(r.id),
+        onclick: `event.stopPropagation();toggleRoutine('${r.id}')`
+      });
+    });
+  }
+  if (cfg.categories.alcohol !== false) {
+    const s = getAlcoholHabitValue(log, safeDate);
+    const status = s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : 'none');
+    items.push({
+      id: 'alcohol',
+      label: 'Alkohol-frei',
+      iconHtml: renderHabitIcon('wine', 'w-3.5 h-3.5 shrink-0'),
+      status,
+      streak: 0,
+      onclick: `event.stopPropagation();cycleBadHabitDay('alcohol','${safeDate}')`
+    });
+  }
+  if (cfg.categories.nicotine !== false && !isNicotineHidden()) {
+    const s = getCombinedNicotineStatus(log);
+    const status = s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : 'none');
+    items.push({
+      id: 'nicotine',
+      label: 'Nikotin-frei',
+      iconHtml: renderHabitIcon('wind', 'w-3.5 h-3.5 shrink-0'),
+      status,
+      streak: 0,
+      onclick: `event.stopPropagation();cycleCombinedNicotineDay('${safeDate}')`
+    });
+  }
+  getCustomHabits(true).forEach(h => {
+    const v = getCustomHabitValue(log, h, safeDate);
+    const status = h.type === 'avoid'
+      ? (v === 'clean' ? 'ok' : (v === 'consumed' ? 'bad' : 'none'))
+      : (v === true ? 'ok' : (v === false ? 'bad' : 'none'));
+    items.push({
+      id: h.id,
+      label: h.name,
+      iconHtml: renderHabitIcon(h.icon, 'w-3.5 h-3.5 shrink-0'),
+      status,
+      streak: getCustomHabitStreak(h.id),
+      onclick: `event.stopPropagation();cycleCustomHabitDay('${h.id}','${safeDate}')`
+    });
+  });
+  return items;
+}
+
+function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
+  const safeDate = dateStr || state.selectedDate;
+  const items = getTodayHabitTileItems(log, safeDate);
+  const total = items.length;
+  const okCount = items.filter(it => it.status === 'ok').length;
+  const pct = total > 0 ? Math.round((okCount / total) * 100) : 0;
+
+  const limit = 6;
+  const hasMore = items.length > limit;
+  const visibleItems = (hasMore && !dashHabitsExpanded) ? items.slice(0, limit) : items;
+
+  const chipsHtml = visibleItems.map(it => {
+    const cls = it.status === 'ok'
+      ? 'bg-emerald-500/18 border-emerald-500/45 text-emerald-200'
+      : (it.status === 'bad'
+        ? 'bg-rose-500/18 border-rose-500/45 text-rose-200'
+        : 'bg-zinc-900/75 border-border text-zinc-200 hover:border-amber-500/45');
+    const badge = it.status === 'ok'
+      ? '<span class="w-4 h-4 rounded-full bg-emerald-500/25 text-emerald-300 flex items-center justify-center text-[10px] font-bold shrink-0">✓</span>'
+      : (it.status === 'bad'
+        ? '<span class="w-4 h-4 rounded-full bg-rose-500/25 text-rose-300 flex items-center justify-center text-[10px] font-bold shrink-0">✕</span>'
+        : '<span class="w-4 h-4 rounded-full border border-zinc-600 shrink-0"></span>');
+    const stateLabel = it.status === 'ok' ? 'erledigt' : (it.status === 'bad' ? 'verpasst' : 'offen');
+    return `
+      <button type="button" onclick="${it.onclick}" aria-label="${escapeHtmlAttr(it.label)} (${stateLabel})"
+        class="min-h-[38px] px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-1.5 min-w-0 active:scale-[0.97] transition ${cls}">
+        ${badge}
+        <span class="text-zinc-300 shrink-0 flex items-center">${it.iconHtml}</span>
+        <span class="text-xs font-medium truncate flex-1 min-w-0">${escapeHtmlAttr(it.label)}</span>
+        ${it.streak >= 2 ? `<span class="text-[10px] font-semibold text-amber-300 shrink-0">🔥${it.streak}</span>` : ''}
+      </button>`;
+  }).join('');
+
+  const bodyHtml = total === 0
+    ? `<div class="flex items-center justify-between gap-2 py-1">
+        <span class="text-xs text-zinc-400">Keine aktiven Habits konfiguriert.</span>
+        <button type="button" onclick="event.stopPropagation();switchTab('habits')" class="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0">Einrichten →</button>
+      </div>`
+    : `<div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${chipsHtml}</div>
+       ${hasMore ? `<div class="flex justify-center pt-0.5"><button type="button" onclick="toggleTodayHabitTileExpanded(event)" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 px-2 py-0.5">${dashHabitsExpanded ? 'Weniger anzeigen' : `+${items.length - limit} weitere anzeigen`}</button></div>` : ''}`;
+
+  return `
+    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card bg-gradient-to-br from-amber-500/14 via-emerald-500/6 to-transparent border border-amber-500/30 p-3 space-y-2">
+      <div class="flex items-center justify-between gap-2">
+        <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition min-w-0">
+          <span class="w-5 h-5 rounded-md bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">${uiIcon('check', 'w-3 h-3')}</span>
+          <span>Habits</span>
+          <span class="text-xs font-extrabold tabular-nums text-white ml-1">${okCount}<span class="text-[11px] font-medium text-zinc-400">/${total}</span></span>
+          ${total > 0 ? `<span class="text-[11px] font-semibold tabular-nums text-amber-300">· ${pct}%</span>` : ''}
+        </button>
+        <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 shrink-0 px-1 py-0.5">Alle ›</button>
+      </div>
+      ${total > 0 ? `<div class="w-full h-1.5 bg-zinc-800/90 rounded-full overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
+      ${bodyHtml}
+    </div>`;
 }
 
 const RECIPE_TAG_PRESETS = ['Vegetarisch', 'Vegan', 'Proteinreich', 'Schnell', 'Low Carb', 'Meal Prep', 'Süß', 'Herzhaft', 'Getränk'];
@@ -23597,7 +23710,7 @@ function renderBottomNav() {
     const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'inventory');
     const active = id === currentTab || isMoreSub;
     const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
-    return `<button type="button" onclick="${handler}" data-tab="${id}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
+    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
       active ? 'text-amber-400' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
       <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${active ? '2.15' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
