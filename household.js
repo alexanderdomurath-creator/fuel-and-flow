@@ -284,7 +284,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
     stockAccount,
     items: logItems,
     finDocId: null,
-    finStatus: totalValue >= 0.01 ? 'pending' : 'skipped',
+    finStatus: 'internal_only',
     co2SyncedAt: null,
     isReversed: false
   };
@@ -327,50 +327,9 @@ function hhFindCostObject(costCenter) {
 }
 
 async function hhPostFinanceLog(log) {
-  if (!log || log.isReversed || log.finDocId) return false;
-  const amount = Math.round((Number(log.totalValue) || 0) * 100) / 100;
-  if (amount < 0.01) { log.finStatus = 'skipped'; return false; }
-
-  const expAcc = hhValidAccount(log.expenseAccount, '4200');
-  const stkAcc = hhValidAccount(log.stockAccount, '1410');
-  if (HH_SUMMARY_ACCOUNTS.has(expAcc) || HH_SUMMARY_ACCOUNTS.has(stkAcc)) {
-    throw new Error(`Sammelkonto (${expAcc}/${stkAcc}) darf nicht direkt bebucht werden.`);
-  }
-
-  const itemNames = (log.items || []).map(i => i.foodName).filter(Boolean).join(', ') || 'Haushalt';
-  const desc = `${log.label} [KST ${log.costCenter}]${log.matDocId ? ' · ' + log.matDocId : ''}`;
-  const items = [
-    { account_id: expAcc, amount, description: desc },
-    { account_id: stkAcc, amount: -amount, description: `Bestandsabgang ${itemNames} [KST ${log.costCenter}]` }
-  ];
-
-  let docId = null;
-  try {
-    docId = await flRest('rpc/fin_post_document', {
-      method: 'POST',
-      body: {
-        p_doc_date: log.date,
-        p_posting_date: log.date,
-        p_merchant_id: null,
-        p_total_amount: amount,
-        p_status: 'cleared',
-        p_source: 'ember_household',
-        p_raw_hash: 'ember_hh:' + log.id,
-        p_ember_receipt_id: null,
-        p_items: items
-      }
-    });
-  } catch (e) {
-    if (e.code === '23505') {
-      const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember_hh:' + log.id)}&limit=1`).catch(() => []);
-      docId = found && found[0] ? found[0].id : 'vorhanden';
-    } else {
-      throw e;
-    }
-  }
-  log.finDocId = typeof docId === 'string' ? docId : String(docId);
-  log.finStatus = 'synced';
-  return true;
+  // Haushalts-Verbrauchsbelege bleiben ausschließlich intern in ember (kein Stash-Finanztransfer).
+  if (log && !log.finDocId) log.finStatus = 'internal_only';
+  return false;
 }
 
 async function hhPostCo2Log(log) {
@@ -409,7 +368,7 @@ async function hhPostCo2Log(log) {
 
 async function hhSyncLog(log) {
   if (typeof flSession !== 'function' || !flSession()) return;
-  try { await hhPostFinanceLog(log); } catch (e) { /* bleibt pending für späteren Sync */ }
+  if (log && !log.finDocId) log.finStatus = 'internal_only';
   try { await hhPostCo2Log(log); } catch (e) { /* bleibt un-synced für späteren Sync */ }
 }
 
@@ -417,26 +376,21 @@ async function hhSyncPending(silent = true) {
   if (hhSyncBusy || typeof flSession !== 'function' || !flSession()) return { fin: 0, co2: 0 };
   hhEnsureState();
   hhSyncBusy = true;
-  let fin = 0, co2 = 0;
+  let co2 = 0;
   try {
     await hhProcessDeletes();
-    const pending = (state.householdLogs || []).filter(l => l && !l.isReversed && ((!l.finDocId && l.finStatus === 'pending') || (!l.co2SyncedAt && Number(l.co2Kg) > 0)));
+    const pending = (state.householdLogs || []).filter(l => l && !l.isReversed && !l.co2SyncedAt && Number(l.co2Kg) > 0);
     for (const log of pending) {
-      if (!log.finDocId && log.finStatus === 'pending') {
-        try { if (await hhPostFinanceLog(log)) fin++; } catch (e) {}
-      }
-      if (!log.co2SyncedAt && Number(log.co2Kg) > 0) {
-        try { if (await hhPostCo2Log(log)) co2++; } catch (e) {}
-      }
+      try { if (await hhPostCo2Log(log)) co2++; } catch (e) {}
     }
-    if (fin || co2) {
+    if (co2) {
       saveState();
-      if (!silent && typeof showToast === 'function') showToast(`Haushalt-Sync: ${fin} Finanz- & ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
+      if (!silent && typeof showToast === 'function') showToast(`Haushalt-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
     }
   } finally {
     hhSyncBusy = false;
   }
-  return { fin, co2 };
+  return { fin: 0, co2 };
 }
 
 async function hhProcessDeletes() {
@@ -572,7 +526,7 @@ function hhRenderQuickBar(opts = {}) {
   const handwash = hhAction('hh_handwash');
   const activeLogs = (state.householdLogs || []).filter(l => l && !l.isReversed);
   const lastLog = activeLogs[0] || null;
-  const pendingCount = activeLogs.filter(l => (!l.finDocId && l.finStatus === 'pending') || (!l.co2SyncedAt && Number(l.co2Kg) > 0)).length;
+  const pendingCount = activeLogs.filter(l => !l.co2SyncedAt && Number(l.co2Kg) > 0).length;
   const mStats = hhMonthStats();
 
   const stockBadge = (action, variant) => {
@@ -829,7 +783,7 @@ function hhOpenHistoryModal() {
             <span>CO₂e: <b class="text-amber-300">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg</b></span>
           </div>
           <div class="flex items-center justify-between text-[10px]">
-            <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht' : (l.finStatus === 'pending' ? 'ausstehend' : '–')} · CO₂: ${l.co2SyncedAt ? '✓ synced' : 'lokal'}</span>
+            <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht (Altbestand)' : 'Nur intern in ember'} · CO₂: ${l.co2SyncedAt ? '✓ synced' : 'lokal'}</span>
             ${!l.isReversed ? `<button type="button" onclick="hhReverseLog('${invEsc(l.id)}'); hhOpenHistoryModal();" class="text-violet-300 underline">↺ Stornieren</button>` : ''}
           </div>
         </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Haushalts-Aktionen gebucht.</p>'}

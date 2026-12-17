@@ -531,6 +531,13 @@
 
       // RPCs (Finance-Link)
       if (path.includes('/rest/v1/rpc/fin_post_document')) {
+        const src = String((bodyObj && bodyObj.p_source) || '');
+        const hash = String((bodyObj && bodyObj.p_raw_hash) || '');
+        if (src === 'ember_consumption' || src === 'ember_household' || src === 'ember_waste_551'
+          || hash.startsWith('ember_cons:') || hash.startsWith('ember_hh:') || hash.startsWith('ember_w551:')) {
+          console.warn('DemoStorage: Verbrauchsbeleg aus ember abgelehnt:', src || hash);
+          return makeJsonResponse({ code: 'EMBER_CONSUMPTION_BLOCKED', message: 'Verbrauchsbelege werden nicht nach Stash übergeleitet.' }, 400);
+        }
         const docId = 'fin_demo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         const doc = {
           id: docId,

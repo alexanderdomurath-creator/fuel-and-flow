@@ -347,30 +347,17 @@ function flOnPurchaseDeleted(p) {
   } catch (e) { /* Löschen in Amber darf nie an Finance scheitern */ }
 }
 
-// ---------- Verbrauchsbelege (GI_CONSUMPTION / DIRECT_CONSUMPTION) für Stash ----------
+// ---------- Verbrauchsbelege (GI_CONSUMPTION / DIRECT_CONSUMPTION): bleiben intern in ember ----------
+const FL_BLOCKED_CONSUMPTION_SOURCES = new Set(['ember_consumption', 'ember_household', 'ember_waste_551']);
+
 function flOnConsumptionDocPosted(doc) {
   try {
     if (!doc || !doc.docId || doc.isReversed || doc.movementType === 'REVERSAL') return null;
-    if (doc.usage === 'HOUSEHOLD_261') return null;
     if (doc.movementType !== 'GI_CONSUMPTION' && doc.movementType !== 'DIRECT_CONSUMPTION') return null;
-    const amount = Math.round(Math.abs((doc.items || []).reduce((s, l) => s + (Number(l.totalValue) || 0), 0)) * 100) / 100;
-    if (amount < 0.01) {
-      doc.finStatus = 'skipped';
-      return doc.finStatus;
-    }
-    const expAcc = flAccountFor('DIRECT_FOOD') || '4510';
-    const creditAcc = doc.movementType === 'DIRECT_CONSUMPTION' ? FL_CLEARING_ACCOUNT : (flAccountFor('FOOD_STOCK') || '1400');
-    const coId = flCostObjectFor('DIRECT_FOOD') || '';
-    doc.finStatus = 'pending';
-    doc.finPayload = {
-      source: 'ember_consumption',
-      raw_hash: `ember_cons:${doc.docId}`,
-      amount,
-      expenseAccount: expAcc,
-      creditAccount: creditAcc,
-      ...(coId ? { costObjectId: coId } : {})
-    };
-    return doc.finStatus;
+    // Verbrauchsbelege werden ausschließlich intern in ember geführt (kein Stash-Finanztransfer).
+    if (!doc.finDocId) doc.finStatus = 'internal_only';
+    if (doc.finPayload) delete doc.finPayload;
+    return doc.finStatus || 'internal_only';
   } catch (e) { return null; }
 }
 
@@ -378,8 +365,9 @@ function flOnConsumptionDocReversed(origDoc, revDoc) {
   try {
     if (!origDoc || !origDoc.docId) return;
     const revId = revDoc && revDoc.docId ? revDoc.docId : null;
-    if (origDoc.finStatus === 'pending') {
+    if (origDoc.finStatus === 'pending' || origDoc.finStatus === 'internal_only') {
       origDoc.finStatus = 'cancelled';
+      if (origDoc.finPayload) delete origDoc.finPayload;
       origDoc.finReversedByDocId = revId;
       return;
     }
@@ -401,48 +389,9 @@ function flOnConsumptionDocReversed(origDoc, revDoc) {
   } catch (e) { /* Storno in Amber darf nie an Finance scheitern */ }
 }
 
-async function flPostConsumptionDocs(docs) {
-  const list = (docs || []).filter(d => d && !d.isReversed && d.finStatus === 'pending' && !d.finDocId && d.finPayload && Number(d.finPayload.amount) >= 0.01);
-  if (!list.length || typeof flSession !== 'function' || !flSession()) return { ok: 0, dup: 0, fail: 0 };
-  let ok = 0, dup = 0, fail = 0;
-  for (const d of list) {
-    const p = d.finPayload;
-    const expAcc = p.expenseAccount || flAccountFor('DIRECT_FOOD') || '4510';
-    const crAcc = p.creditAccount || FL_CLEARING_ACCOUNT;
-    const coId = p.costObjectId || flCostObjectFor('DIRECT_FOOD') || '';
-    const desc = `${d.docId} · ${d.referenceLabel || 'Verbrauch'}`;
-    const items = [
-      { account_id: expAcc, amount: p.amount, description: desc, ...(coId ? { cost_object_id: coId } : {}) },
-      { account_id: crAcc, amount: -p.amount, description: `Verbrauch ${d.docId}` }
-    ];
-    try {
-      const docId = await flRest('rpc/fin_post_document', {
-        method: 'POST',
-        body: {
-          p_date: d.postingDate || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10)),
-          p_description: desc,
-          p_source: p.source || 'ember_consumption',
-          p_status: 'open',
-          p_raw_hash: p.raw_hash || `ember_cons:${d.docId}`,
-          p_items: items
-        }
-      });
-      d.finDocId = docId;
-      d.finStatus = 'posted';
-      d.finPostedAt = new Date().toISOString();
-      ok++;
-    } catch (err) {
-      if (/duplicate|unique|23505|bereits/i.test(err && err.message || '')) {
-        const f = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent(p.raw_hash)}&limit=1`).catch(() => []);
-        if (f && f[0]) { d.finDocId = f[0].id; d.finStatus = 'posted'; dup++; }
-        else fail++;
-      } else {
-        fail++;
-      }
-    }
-  }
-  if ((ok || dup) && typeof saveState === 'function') saveState();
-  return { ok, dup, fail };
+async function flPostConsumptionDocs() {
+  // Guard: Verbrauchsbelege dürfen nicht nach Stash übergeleitet werden (nur Einkaufs-/Kassenbon-Belege).
+  return { ok: 0, dup: 0, fail: 0 };
 }
 
 async function flProcessReversals(auto = false) {

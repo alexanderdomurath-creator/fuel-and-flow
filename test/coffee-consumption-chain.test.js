@@ -109,12 +109,11 @@ test('Kaffee-Verzehr aus Bestand: Materialbeleg, carbon_ledger, Stash, Mengenän
   assert.equal(doc1.co2Consumption.lines[0].co2e_kg, 0.0075);
   assert.equal(doc1.co2Consumption.lines[0].source_ref_id, `amber_cons:${doc1.docId}:food_drinks`);
 
-  // Stash-Status am Beleg prüfen
-  assert.equal(doc1.finStatus, 'pending');
-  assert.equal(doc1.finPayload.amount, 0.3);
-  assert.equal(doc1.finPayload.raw_hash, `ember_cons:${doc1.docId}`);
+  // Stash-Status am Beleg prüfen: Verbrauchsbelege bleiben intern in ember
+  assert.equal(doc1.finStatus, 'internal_only');
+  assert.equal(doc1.finPayload, undefined);
 
-  // 2. Sync nach Stash & carbon_ledger ausführen
+  // 2. Sync nach Stash & carbon_ledger ausführen -> nur carbon_ledger wird gebucht, kein Stash-Finanzbeleg
   await ctx.eval(`(async () => {
     await co2SyncConsumptionDocs([state.materialDocuments[0]]);
     await flPostConsumptionDocs([state.materialDocuments[0]]);
@@ -122,8 +121,8 @@ test('Kaffee-Verzehr aus Bestand: Materialbeleg, carbon_ledger, Stash, Mengenän
 
   assert.equal(ctx.eval('postedCarbonRows.length'), 1);
   assert.equal(ctx.eval('postedCarbonRows[0].source_ref_id'), `amber_cons:${doc1.docId}:food_drinks`);
-  assert.equal(ctx.eval('postedStashDocs.length'), 1);
-  assert.equal(ctx.eval('state.materialDocuments[0].finStatus'), 'posted');
+  assert.equal(ctx.eval('postedStashDocs.length'), 0);
+  assert.equal(ctx.eval('state.materialDocuments[0].finStatus'), 'internal_only');
 
   // Idempotenz: nochmaliges Syncen darf keine Duplikate erzeugen
   await ctx.eval(`(async () => {
@@ -131,7 +130,7 @@ test('Kaffee-Verzehr aus Bestand: Materialbeleg, carbon_ledger, Stash, Mengenän
     await flPostConsumptionDocs([state.materialDocuments[0]]);
   })()`);
   assert.equal(ctx.eval('postedCarbonRows.length'), 1);
-  assert.equal(ctx.eval('postedStashDocs.length'), 1);
+  assert.equal(ctx.eval('postedStashDocs.length'), 0);
 
   // 3. Mengenänderung (15g -> 30g) per Variante A (Storno + Neubuchung)
   ctx.eval(`(() => {
@@ -153,10 +152,10 @@ test('Kaffee-Verzehr aus Bestand: Materialbeleg, carbon_ledger, Stash, Mengenän
   assert.equal(newDoc.items[0].quantityGrams, -30);
   assert.equal(ctx.eval('state.inventory.kaffeebohnen.currentGrams'), 470); // 500 - 30 = 470
 
-  // carbon_ledger Reversal-Gegenbuchung + Stash-Reversal prüfen
+  // carbon_ledger Reversal-Gegenbuchung prüfen (keine Stash-Finanz-Queue für interne Verbräuche)
   assert.equal(ctx.eval('co2ConsumptionReversalQueue().length'), 1);
   assert.equal(ctx.eval('co2ConsumptionReversalQueue()[0].is_offset_or_feedin'), true);
-  assert.equal(ctx.eval('flQueue().length'), 1);
+  assert.equal(ctx.eval('flQueue().length'), 0);
 
   await ctx.eval(`(async () => {
     await co2ProcessConsumptionReversals();
@@ -165,7 +164,7 @@ test('Kaffee-Verzehr aus Bestand: Materialbeleg, carbon_ledger, Stash, Mengenän
 
   assert.equal(ctx.eval('postedCarbonRows.length'), 2); // Original + Gegenbuchung
   assert.equal(ctx.eval('postedCarbonRows[1].is_offset_or_feedin'), true);
-  assert.equal(ctx.eval('reversedStashDocs.length'), 1);
+  assert.equal(ctx.eval('reversedStashDocs.length'), 0);
   assert.equal(ctx.eval('flQueue().length'), 0);
 
   // 4. Storno des neuen Belegs (vor Stash/CO2-Sync -> Status 'cancelled', keine unnötige Remote-Buchung)
@@ -199,7 +198,7 @@ test('Unbewerteter 0-kcal-Kaffee (DIRECT_CONSUMPTION, ml-Einheit) & Altbestand o
   assert.equal(doc.movementType, 'DIRECT_CONSUMPTION');
   assert.equal(doc.items[0].unit, 'ml');
   assert.equal(doc.items[0].quantityGrams, 200);
-  assert.equal(doc.finStatus, 'skipped'); // 0 € -> keine 0-€-Finanzbuchung in Stash
+  assert.equal(doc.finStatus, 'internal_only'); // Verbrauchsbelege bleiben intern in ember
   assert.ok(doc.co2Consumption);
   assert.equal(doc.co2Consumption.lines[0].activity_type, 'food_drinks');
   assert.equal(doc.co2Consumption.lines[0].quantity, 0.2);

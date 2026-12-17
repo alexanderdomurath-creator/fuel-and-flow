@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-467';
+const APP_VERSION = 'v20261217-469';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1987,6 +1987,10 @@ function normalizeInventoryState(obj) {
       const norm = dmsNormalizeRef(d.dmsRef);
       if (norm) d.dmsRef = norm; else delete d.dmsRef;
     }
+    if ((d.movementType === 'GI_CONSUMPTION' || d.movementType === 'DIRECT_CONSUMPTION') && !d.finDocId) {
+      if (d.finStatus === 'pending') d.finStatus = 'internal_only';
+      if (d.finPayload) delete d.finPayload;
+    }
     return d;
   }) : [];
   if (Array.isArray(obj.settings.dmsPendingQueue)) {
@@ -2039,9 +2043,9 @@ function normalizeInventoryState(obj) {
   obj.timelineVisits = (obj.timelineVisits && typeof obj.timelineVisits === 'object' && !Array.isArray(obj.timelineVisits)) ? obj.timelineVisits : {};
   obj.mobilityCo2 = (obj.mobilityCo2 && typeof obj.mobilityCo2 === 'object' && !Array.isArray(obj.mobilityCo2)) ? obj.mobilityCo2 : {};
   obj.placeLabels = (obj.placeLabels && typeof obj.placeLabels === 'object' && !Array.isArray(obj.placeLabels)) ? obj.placeLabels : {};
-  obj.householdLogs = Array.isArray(obj.householdLogs) ? obj.householdLogs.filter(l => l && l.id) : [];
+  obj.householdLogs = Array.isArray(obj.householdLogs) ? obj.householdLogs.filter(l => l && l.id).map(l => (!l.finDocId && l.finStatus === 'pending' ? { ...l, finStatus: 'internal_only' } : l)) : [];
   if (typeof hhEnsureState === 'function') hhEnsureState(obj);
-  obj.wasteLogs = Array.isArray(obj.wasteLogs) ? obj.wasteLogs.filter(l => l && l.id) : [];
+  obj.wasteLogs = Array.isArray(obj.wasteLogs) ? obj.wasteLogs.filter(l => l && l.id).map(l => (l.kind === 'spoilage_551' && !l.finDocId && l.finStatus === 'pending' ? { ...l, finStatus: 'internal_only' } : l)) : [];
   if (typeof wlEnsureState === 'function') wlEnsureState(obj);
   return obj;
 }

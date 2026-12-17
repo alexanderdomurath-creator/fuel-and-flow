@@ -793,7 +793,7 @@ function wlRecordSpoilage551({ item, grams, value = 0, reason = 'Verdorben', fra
     matDocId: matDoc && matDoc.docId ? String(matDoc.docId) : '',
     movementCode: '551',
     finDocId: null,
-    finStatus: valEur >= 0.01 ? 'pending' : 'skipped',
+    finStatus: 'internal_only',
     co2SyncedAt: null,
     isReversed: false
   };
@@ -817,46 +817,10 @@ function wlRecordSpoilage551({ item, grams, value = 0, reason = 'Verdorben', fra
   return entry;
 }
 
-// ---------- Stash Finanzbuchung (4900) & CO2e-Ledger Sync ----------
+// ---------- CO2e-Ledger Sync (Verbrauchs-/Verderbsbelege bleiben finanziell intern in ember) ----------
 async function wlPostFinanceLog(log) {
-  if (!log || log.isReversed || log.finDocId || log.kind !== 'spoilage_551') return false;
-  const amount = Math.round((Number(log.valueEur) || 0) * 100) / 100;
-  if (amount < 0.01) { log.finStatus = 'skipped'; return false; }
-
-  const stkAcc = (!log.stockAccount || WL_SUMMARY_ACCOUNTS.has(log.stockAccount)) ? '1410' : log.stockAccount;
-  const desc = `${log.label} [KST ${log.costCenter || '1100'}]${log.matDocId ? ' · ' + log.matDocId : ''}`;
-  const items = [
-    { account_id: '4900', amount, description: desc },
-    { account_id: stkAcc, amount: -amount, description: `Bestandsabgang 551 (${log.foodId || 'Lager'}) [KST ${log.costCenter || '1100'}]` }
-  ];
-
-  let docId = null;
-  try {
-    docId = await flRest('rpc/fin_post_document', {
-      method: 'POST',
-      body: {
-        p_doc_date: log.date,
-        p_posting_date: log.date,
-        p_merchant_id: null,
-        p_total_amount: amount,
-        p_status: 'cleared',
-        p_source: 'ember_waste_551',
-        p_raw_hash: 'ember_w551:' + log.id,
-        p_ember_receipt_id: null,
-        p_items: items
-      }
-    });
-  } catch (e) {
-    if (e.code === '23505') {
-      const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember_w551:' + log.id)}&limit=1`).catch(() => []);
-      docId = found && found[0] ? found[0].id : 'vorhanden';
-    } else {
-      throw e;
-    }
-  }
-  log.finDocId = typeof docId === 'string' ? docId : String(docId);
-  log.finStatus = 'synced';
-  return true;
+  if (log && !log.finDocId) log.finStatus = 'internal_only';
+  return false;
 }
 
 async function wlPostCo2Log(log) {
@@ -920,7 +884,7 @@ async function wlPostCo2Log(log) {
 
 async function wlSyncLog(log) {
   if (typeof flSession !== 'function' || !flSession()) return;
-  try { await wlPostFinanceLog(log); } catch (e) {}
+  if (log && !log.finDocId) log.finStatus = 'internal_only';
   try { await wlPostCo2Log(log); } catch (e) {}
 }
 
@@ -959,28 +923,23 @@ async function wlSyncPending(silent = true) {
   if (wlState.syncBusy || typeof flSession !== 'function' || !flSession()) return { fin: 0, co2: 0 };
   wlEnsureState();
   wlState.syncBusy = true;
-  let fin = 0, co2 = 0;
+  let co2 = 0;
   try {
     await wlProcessDeletes();
-    const pending = (state.wasteLogs || []).filter(l => l && !l.isReversed && ((l.kind === 'spoilage_551' && !l.finDocId && l.finStatus === 'pending') || (!l.co2SyncedAt && Number(l.co2Kg) > 0)));
+    const pending = (state.wasteLogs || []).filter(l => l && !l.isReversed && !l.co2SyncedAt && Number(l.co2Kg) > 0);
     for (const log of pending) {
-      if (log.kind === 'spoilage_551' && !log.finDocId && log.finStatus === 'pending') {
-        try { if (await wlPostFinanceLog(log)) fin++; } catch (e) {}
-      }
-      if (!log.co2SyncedAt && Number(log.co2Kg) > 0) {
-        try { if (await wlPostCo2Log(log)) co2++; } catch (e) {}
-      }
+      try { if (await wlPostCo2Log(log)) co2++; } catch (e) {}
     }
-    if (fin || co2) {
+    if (co2) {
       saveState();
       if (!silent && typeof showToast === 'function') {
-        showToast(`Abfall-Sync: ${fin} Finanz- & ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
+        showToast(`Abfall-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
       }
     }
   } finally {
     wlState.syncBusy = false;
   }
-  return { fin, co2 };
+  return { fin: 0, co2 };
 }
 
 // ---------- Storno / Undo ----------
@@ -1058,7 +1017,7 @@ function wlRenderQuickBar(opts = {}) {
   const today = typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10);
   const activeLogs = (state.wasteLogs || []).filter(l => l && !l.isReversed);
   const lastBag = activeLogs.find(l => l.kind === 'bag') || activeLogs[0] || null;
-  const pendingCount = activeLogs.filter(l => (l.kind === 'spoilage_551' && !l.finDocId && l.finStatus === 'pending') || (!l.co2SyncedAt && Number(l.co2Kg) > 0)).length;
+  const pendingCount = activeLogs.filter(l => !l.co2SyncedAt && Number(l.co2Kg) > 0).length;
   const mStats = wlMonthStats();
 
   const renderCard = (fid) => {

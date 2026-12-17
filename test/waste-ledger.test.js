@@ -69,7 +69,7 @@ assert.strictEqual(w551.fraction, 'residual');
 assert.strictEqual(w551.movementCode, '551');
 assert.strictEqual(w551.accountId, '4900');
 assert.strictEqual(w551.costCenter, '1100');
-assert.strictEqual(w551.finStatus, 'pending');
+assert.strictEqual(w551.finStatus, 'internal_only');
 assert.ok(Math.abs(w551.weightKg - 0.5) < 1e-6);
 assert.ok(Math.abs(w551.co2Kg - 0.175) < 1e-6); // 0.5 kg * 0.35 (Restmüll)
 assert.ok(Math.abs(w551.purchaseCo2Kg - 6.65) < 1e-4); // 0.5 kg * 13.3
