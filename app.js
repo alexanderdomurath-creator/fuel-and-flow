@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-483';
+const APP_VERSION = 'v20261217-484';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3328,7 +3328,7 @@ function cycleCustomHabitDay(habitId, dateStr = state.selectedDate) {
   const day = ensureDayLog(dateStr);
   if (habit.type === 'avoid') {
     const cur = normalizeHabitStatus(day.customHabits[habitId]);
-    day.customHabits[habitId] = cur === null ? 'clean' : (cur === 'clean' ? 'consumed' : null);
+    day.customHabits[habitId] = cur === null ? 'consumed' : (cur === 'consumed' ? 'clean' : null);
   } else {
     const cur = normalizeRoutineStatus(day.customHabits[habitId]);
     day.customHabits[habitId] = nextRoutineState(cur);
@@ -6535,8 +6535,8 @@ function cycleBadHabitDay(habitKey, dateStr) {
   }
   const log = ensureDayLog(dateStr);
   const cur = normalizeHabitStatus(log.badHabits[habitKey]);
-  if (cur === null) log.badHabits[habitKey] = 'clean';
-  else if (cur === 'clean') log.badHabits[habitKey] = 'consumed';
+  if (cur === null) log.badHabits[habitKey] = 'consumed';
+  else if (cur === 'consumed') log.badHabits[habitKey] = 'clean';
   else log.badHabits[habitKey] = null;
   saveState();
   render();
@@ -6546,7 +6546,7 @@ function cycleBadHabitDay(habitKey, dateStr) {
 function cycleCombinedNicotineDay(dateStr) {
   const log = ensureDayLog(dateStr);
   const cur = getCombinedNicotineStatus(log);
-  const next = cur === null ? 'clean' : (cur === 'clean' ? 'consumed' : null);
+  const next = cur === null ? 'consumed' : (cur === 'consumed' ? 'clean' : null);
   log.badHabits.cigarettes = next;
   log.badHabits.vape = next;
   saveState();
@@ -11336,10 +11336,10 @@ function renderDashboard() {
 
       <!-- Hero: Links ruhiger Kalorienring (Google Health), rechts 3 borderless Makro-Pills -->
       <div class="flex flex-row items-center gap-2.5 sm:gap-5">
-        <div class="flex flex-col items-center shrink-0">
-          ${(hasHealthCalories && bilanzActiveKcal > 0) ? `<span class="ember-active-pill relative z-10 -mb-2.5 inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold leading-none whitespace-nowrap shadow-sm" title="Aktiv verbrannte Kalorien (Google Health)">${uiIcon('flame', 'w-3 h-3 shrink-0')}<span>+${bilanzActiveKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
+        <div class="flex flex-col items-center gap-1.5 shrink-0">
+          ${(hasHealthCalories && bilanzActiveKcal > 0) ? `<span class="ember-active-pill inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold leading-none whitespace-nowrap" title="Aktiv verbrannte Kalorien (Google Health)">${uiIcon('flame', 'w-3 h-3 shrink-0')}<span>+${bilanzActiveKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
           <button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen"
-            class="relative shrink-0 select-none w-[132px] h-[132px] sm:w-[162px] sm:h-[162px] rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-transform active:scale-[0.98]">
+            class="relative shrink-0 select-none w-[128px] h-[128px] sm:w-[162px] sm:h-[162px] rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400/60 transition-transform active:scale-[0.98]">
             <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
               <defs>
                 <linearGradient id="emberBilanzCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -11353,10 +11353,10 @@ function renderDashboard() {
                 class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
               ${bilanzExpectedMarkerSvg}
             </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-5 pointer-events-none">
-              <span class="text-[11px] font-medium ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
-              <span class="text-[22px] sm:text-[28px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight mt-1">${bilanzRingValue}</span>
-              ${bilanzRingSub ? `<span class="text-[10.5px] sm:text-[11px] tabular-nums text-zinc-400/90 leading-tight mt-1.5 whitespace-nowrap">${bilanzRingSub}</span>` : ''}
+            <div class="absolute inset-0 m-auto w-[64%] h-[64%] flex flex-col items-center justify-center text-center pointer-events-none">
+              <span class="text-[10.5px] sm:text-[12px] font-medium ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
+              <span class="text-[19px] sm:text-[26px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight mt-1">${bilanzRingValue}</span>
+              ${bilanzRingSub ? `<span class="text-[9.5px] sm:text-[11px] tabular-nums text-zinc-400/90 leading-tight mt-1 whitespace-nowrap">${bilanzRingSub}</span>` : ''}
             </div>
           </button>
         </div>
@@ -11370,7 +11370,7 @@ function renderDashboard() {
               </div>
               <div class="relative z-10 min-w-0 flex-1">
                 <div class="text-[12px] font-medium text-zinc-400 leading-tight whitespace-nowrap">${m.label}</div>
-                <div class="text-[14px] sm:text-[15px] font-bold text-white tabular-nums leading-snug whitespace-nowrap mt-0.5">${m.grams}<span class="font-medium text-zinc-400 text-[12px]"> / ${m.goal > 0 ? `${m.goal} g` : '—'}</span></div>
+                <div class="text-[13.5px] sm:text-[15px] font-bold text-white tabular-nums leading-snug whitespace-nowrap mt-0.5">${m.grams}<span class="font-medium text-zinc-400 text-[12px]"> / ${m.goal > 0 ? `${m.goal} g` : '—'}</span></div>
               </div>
             </div>
           `).join('')}
