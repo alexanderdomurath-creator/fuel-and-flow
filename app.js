@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-473';
+const APP_VERSION = 'v20261217-474';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11381,13 +11381,6 @@ function getHabitPreviewStats(log, dateStr) {
   return { total: dots.length, tracked: dots.filter(Boolean).length, dots };
 }
 
-let dashHabitsExpanded = false;
-function toggleTodayHabitTileExpanded(e) {
-  if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-  dashHabitsExpanded = !dashHabitsExpanded;
-  render();
-}
-
 function getTodayHabitTileItems(log, dateStr) {
   const items = [];
   const cfg = getHabitConfig();
@@ -11455,42 +11448,36 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
   const okCount = items.filter(it => it.status === 'ok').length;
   const pct = total > 0 ? Math.round((okCount / total) * 100) : 0;
 
-  const limit = 6;
-  const hasMore = items.length > limit;
-  const visibleItems = (hasMore && !dashHabitsExpanded) ? items.slice(0, limit) : items;
-
-  const chipsHtml = visibleItems.map(it => {
+  const chipsHtml = items.map(it => {
     const cls = it.status === 'ok'
-      ? 'bg-emerald-500/18 border-emerald-500/45 text-emerald-200'
+      ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300'
       : (it.status === 'bad'
-        ? 'bg-rose-500/18 border-rose-500/45 text-rose-200'
-        : 'bg-zinc-900/75 border-border text-zinc-200 hover:border-amber-500/45');
-    const badge = it.status === 'ok'
-      ? '<span class="w-4 h-4 rounded-full bg-emerald-500/25 text-emerald-300 flex items-center justify-center text-[10px] font-bold shrink-0">✓</span>'
+        ? 'bg-rose-500/20 border-rose-500/55 text-rose-300'
+        : 'bg-zinc-900/80 border-border text-zinc-400 hover:border-amber-500/45 hover:text-zinc-200');
+    const cornerBadge = it.status === 'ok'
+      ? '<span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 text-zinc-950 text-[9px] font-extrabold flex items-center justify-center shadow">✓</span>'
       : (it.status === 'bad'
-        ? '<span class="w-4 h-4 rounded-full bg-rose-500/25 text-rose-300 flex items-center justify-center text-[10px] font-bold shrink-0">✕</span>'
-        : '<span class="w-4 h-4 rounded-full border border-zinc-600 shrink-0"></span>');
+        ? '<span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">✕</span>'
+        : '');
     const stateLabel = it.status === 'ok' ? 'erledigt' : (it.status === 'bad' ? 'verpasst' : 'offen');
+    const tip = `${it.label} (${stateLabel}${it.streak >= 2 ? ` · 🔥${it.streak}` : ''})`;
     return `
-      <button type="button" onclick="${it.onclick}" aria-label="${escapeHtmlAttr(it.label)} (${stateLabel})"
-        class="min-h-[38px] px-2.5 py-1.5 rounded-xl border text-left flex items-center gap-1.5 min-w-0 active:scale-[0.97] transition ${cls}">
-        ${badge}
-        <span class="text-zinc-300 shrink-0 flex items-center">${it.iconHtml}</span>
-        <span class="text-xs font-medium truncate flex-1 min-w-0">${escapeHtmlAttr(it.label)}</span>
-        ${it.streak >= 2 ? `<span class="text-[10px] font-semibold text-amber-300 shrink-0">🔥${it.streak}</span>` : ''}
+      <button type="button" onclick="${it.onclick}" title="${escapeHtmlAttr(tip)}" aria-label="${escapeHtmlAttr(tip)}"
+        class="relative w-9 h-9 shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
+        ${it.iconHtml}
+        ${cornerBadge}
       </button>`;
   }).join('');
 
   const bodyHtml = total === 0
-    ? `<div class="flex items-center justify-between gap-2 py-1">
+    ? `<div class="flex items-center justify-between gap-2 py-0.5">
         <span class="text-xs text-zinc-400">Keine aktiven Habits konfiguriert.</span>
         <button type="button" onclick="event.stopPropagation();switchTab('habits')" class="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0">Einrichten →</button>
       </div>`
-    : `<div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5">${chipsHtml}</div>
-       ${hasMore ? `<div class="flex justify-center pt-0.5"><button type="button" onclick="toggleTodayHabitTileExpanded(event)" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 px-2 py-0.5">${dashHabitsExpanded ? 'Weniger anzeigen' : `+${items.length - limit} weitere anzeigen`}</button></div>` : ''}`;
+    : `<div class="flex items-center gap-1.5 overflow-x-auto pt-1 pb-0.5">${chipsHtml}</div>`;
 
   return `
-    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card bg-gradient-to-br from-amber-500/14 via-emerald-500/6 to-transparent border border-amber-500/30 p-3 space-y-2">
+    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card bg-gradient-to-br from-amber-500/14 via-emerald-500/6 to-transparent border border-amber-500/30 p-2.5 space-y-1.5">
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition min-w-0">
           <span class="w-5 h-5 rounded-md bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">${uiIcon('check', 'w-3 h-3')}</span>
@@ -11498,9 +11485,9 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
           <span class="text-xs font-extrabold tabular-nums text-white ml-1">${okCount}<span class="text-[11px] font-medium text-zinc-400">/${total}</span></span>
           ${total > 0 ? `<span class="text-[11px] font-semibold tabular-nums text-amber-300">· ${pct}%</span>` : ''}
         </button>
-        <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 shrink-0 px-1 py-0.5">Alle ›</button>
+        <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 shrink-0 px-1">Alle ›</button>
       </div>
-      ${total > 0 ? `<div class="w-full h-1.5 bg-zinc-800/90 rounded-full overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
+      ${total > 0 ? `<div class="w-full h-1 bg-zinc-800/90 rounded-full overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
       ${bodyHtml}
     </div>`;
 }
