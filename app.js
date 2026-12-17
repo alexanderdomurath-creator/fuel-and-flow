@@ -548,7 +548,7 @@ const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'
 const NAV_TILE_IDS = ['calories', 'sport', 'habits', 'inventory', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
   dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
-  food: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' },
+  food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
   sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
   more: { label: 'Mehr', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
   habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
@@ -23587,15 +23587,24 @@ function renderMoreTab() {
     ));
   }
 
-  if (isModuleEnabled('inventory') || isModuleEnabled('receipts')) {
-    const stockCount = Object.values(state.inventory || {}).filter(invIsActiveItem).length;
-    const purCount = (state.purchases || []).length;
-    const onclick = isModuleEnabled('inventory') ? "switchTab('inventory')" : "openReceiptScanModal()";
+  if (isModuleEnabled('food')) {
+    const recCount = (state.recipes || []).length;
+    const todayEntries = ((state.logs && state.logs[state.selectedDate] && state.logs[state.selectedDate].entries) || []).length;
     items.push(card(
-      onclick,
-      uiIcon('box', 'w-5 h-5'),
-      isModuleEnabled('inventory') ? 'Lager &amp; Einkaufsarchiv' : 'Kassenbons &amp; Einkäufe',
-      isModuleEnabled('inventory') ? `${stockCount} Artikel im Stamm · ${purCount} Bons` : `${purCount} gespeicherte Kassenbons`
+      "switchTab('food')",
+      `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.food.icon}</svg>`,
+      'Küche',
+      `${todayEntries} ${todayEntries === 1 ? 'Eintrag' : 'Einträge'} heute · ${recCount} ${recCount === 1 ? 'Rezept' : 'Rezepte'}`
+    ));
+  }
+
+  if (isModuleEnabled('receipts') && !isModuleEnabled('inventory')) {
+    const purCount = (state.purchases || []).length;
+    items.push(card(
+      "openReceiptScanModal()",
+      uiIcon('receipt', 'w-5 h-5'),
+      'Kassenbons &amp; Einkäufe',
+      `${purCount} gespeicherte Kassenbons`
     ));
   }
 
@@ -23685,9 +23694,9 @@ function renderMoreTab() {
 }
 
 function getBottomBarTabs() {
-  const primaries = ['dashboard', 'food', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
+  const primaries = ['dashboard', 'inventory', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
   if (primaries.length === 4) return primaries;
-  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'food', 'sport', 'habits'].filter(id => isTabModuleActive(id));
+  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'inventory', 'sport', 'habits'].filter(id => isTabModuleActive(id));
   if (primaries.length % 2 === 1) return primaries.filter(id => id !== 'more').slice(0, 2);
   return primaries;
 }
@@ -23707,7 +23716,7 @@ function renderBottomNav() {
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
-    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'inventory');
+    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'food');
     const active = id === currentTab || isMoreSub;
     const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
     return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
