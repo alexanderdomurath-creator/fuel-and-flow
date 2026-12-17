@@ -990,15 +990,15 @@ function renderInventoryTab() {
           ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
           <h2 class="text-xl font-bold text-white inline-flex items-center gap-2 shrink-0">${uiIcon('box', 'w-5 h-5 text-amber-400')}Lager</h2>
         </div>
-        <div class="flex items-center gap-2 ml-auto shrink-0">
-          <div class="text-xs text-zinc-400 text-right leading-tight">
+        <div class="flex items-center gap-2 ml-auto min-w-0">
+          <div class="text-xs text-zinc-400 text-right leading-tight min-w-0 truncate">
             <span class="font-semibold text-white">${invEur(k.stockValue)}</span>
             <span class="whitespace-nowrap">· Ø ${invEur(k.perDay)}/Tag</span>
           </div>
           <div id="invActionMenuWrap" class="relative shrink-0">
-            <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="Lager-Aktionen" aria-haspopup="menu" aria-expanded="false"
-              class="w-9 h-9 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white inline-flex items-center justify-center transition">
-              ${uiIcon('gear', 'w-4 h-4')}
+            <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="Lager-Aktionen" title="Aktionen" aria-haspopup="menu" aria-expanded="false"
+              class="w-9 h-9 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white inline-flex items-center justify-center transition">
+              ${uiIcon('plus', 'w-4 h-4')}
             </button>
             <div id="invActionMenu" role="menu" class="hidden absolute right-0 top-full mt-1.5 w-48 max-w-[calc(100vw-2rem)] z-40 rounded-2xl bg-card border border-border shadow-xl p-1.5 space-y-0.5">
               ${actionBtns.map(([fn, ic, lb]) => `

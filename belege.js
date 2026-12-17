@@ -15,11 +15,22 @@ const INV_DOC_TYPES = {
   REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
 };
 
+const INV_DOC_HIDE_REV_KEY = 'ff_inv_doc_hide_reversals';
 let invDocFilter = 'all'; // all | in | out | adj
 let invDocQ = '';
 let invDocLimit = 40;
-let invDocHideReversals = false;
+let invDocHideReversals = (() => {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const v = localStorage.getItem(INV_DOC_HIDE_REV_KEY);
+      if (v === '0' || v === 'false') return false;
+      if (v === '1' || v === 'true') return true;
+    }
+  } catch (e) {}
+  return true;
+})();
 let invDocAutoOpenId = null;
+const invDocExpandedIds = new Set();
 let invItemDocsShowAll = false;
 
 function invDocs() {
@@ -472,15 +483,30 @@ function invDocClear() {
   invDocRefresh();
 }
 
-function invDocToggleReversals() {
-  invDocHideReversals = !invDocHideReversals;
-  invDocLimit = 40;
+function invDocSetHideReversals(hide) {
+  invDocHideReversals = !!hide;
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(INV_DOC_HIDE_REV_KEY, invDocHideReversals ? '1' : '0');
+    }
+  } catch (e) {}
   const btn = document.getElementById('invDocRevToggle');
   if (btn) {
     btn.setAttribute('aria-pressed', invDocHideReversals ? 'true' : 'false');
     btn.className = `shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
   }
+}
+
+function invDocToggleReversals() {
+  invDocSetHideReversals(!invDocHideReversals);
+  invDocLimit = 40;
   invDocRefresh();
+}
+
+function invDocOnToggle(docId, isOpen) {
+  if (!docId) return;
+  if (isOpen) invDocExpandedIds.add(docId);
+  else invDocExpandedIds.delete(docId);
 }
 
 // withChips = true: ganzen Tab neu zeichnen (Filter-Chips ändern ihren Zustand)
@@ -621,7 +647,20 @@ function invDocRowsHtml() {
   const all = invDocs();
   if (!all.length) return '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Materialbelege. Sie entstehen automatisch bei Bon-Buchung, Verbrauch im Daily Log, Inventur und Verderb.</p>';
   const list = all.filter(invDocMatches);
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-6">Keine Belege für diesen Filter.</p>';
+  if (!list.length) {
+    if (invDocHideReversals) {
+      invDocHideReversals = false;
+      const hiddenReversals = all.filter(invDocMatches).length;
+      invDocHideReversals = true;
+      if (hiddenReversals > 0) {
+        return `<div class="text-xs text-zinc-500 text-center py-6 space-y-2">
+          <p>Keine sichtbaren Belege (${hiddenReversals} stornierte/Stornobelege ausgeblendet).</p>
+          <button type="button" onclick="invDocToggleReversals()" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-amber-300 transition">Stornierte einblenden</button>
+        </div>`;
+      }
+    }
+    return '<p class="text-xs text-zinc-500 text-center py-6">Keine Belege für diesen Filter.</p>';
+  }
   const shown = list.slice(0, invDocLimit);
   const rows = shown.map(d => {
     const sum = invDocSum(d);
@@ -676,6 +715,8 @@ function invDocRowsHtml() {
           : ''));
     const itemCount = (d.items || []).length;
     const isAutoOpen = invDocAutoOpenId && invDocAutoOpenId === d.docId;
+    if (isAutoOpen) invDocExpandedIds.add(d.docId);
+    const isExpanded = isAutoOpen || invDocExpandedIds.has(d.docId);
     const metaBadges = [
       `<span class="text-[10px] font-mono text-zinc-400">${invEsc(d.docId)}</span>`,
       invUsageBadge(d),
@@ -686,7 +727,7 @@ function invDocRowsHtml() {
       recBtn
     ].filter(Boolean).join('');
     return `
-      <details class="group rounded-2xl bg-zinc-900/90 border border-border overflow-hidden ${d.isReversed ? 'opacity-60' : ''}"${isAutoOpen ? ' open' : ''}>
+      <details ontoggle="invDocOnToggle('${invEsc(d.docId)}', this.open)" class="group rounded-2xl bg-zinc-900/90 border border-border overflow-hidden ${d.isReversed ? 'opacity-60' : ''}"${isExpanded ? ' open' : ''}>
         <summary class="cursor-pointer list-none [&::-webkit-details-marker]:hidden px-3 py-2 flex items-center justify-between gap-2 hover:bg-cardHover/50 transition select-none">
           <div class="min-w-0 flex-1">
             <div class="flex items-center gap-1.5 min-w-0">
@@ -877,7 +918,7 @@ function invDocReassignApply(docId, lineIdx, targetFoodId, targetMaterialId) {
 function invDocGoto(docId) {
   if (!invEnabled()) return;
   const target = invDocFind(docId);
-  if (target && (target.isReversed || target.movementType === 'REVERSAL')) invDocHideReversals = false;
+  if (target && (target.isReversed || target.movementType === 'REVERSAL')) invDocSetHideReversals(false);
   invDocQ = String(docId || '');
   invDocAutoOpenId = String(docId || '') || null;
   invDocFilter = 'all';
