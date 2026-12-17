@@ -3239,28 +3239,24 @@ function invComputeKpis() {
 // Das frühere Lager-Modal ist in den Tab „Lager“ umgezogen: alle bestehenden Aufrufe landen dort.
 function openInventoryModal(tab, opts = null) {
   if (!invEnabled()) return;
-  const captureBack = !!(opts && opts.captureBack);
   const mappedTab = (tab === 'archive' || tab === 'waste') ? 'docs' : (tab === 'materials' ? 'stock' : (tab === 'stats' || tab === 'stock' || tab === 'docs' ? tab : null));
-  const needsJump = currentTab !== 'inventory' || (mappedTab && invTab !== mappedTab) || (typeof invViewKey !== 'undefined' && !!invViewKey) || (typeof viewingRecipeId !== 'undefined' && !!viewingRecipeId);
-  if (captureBack && needsJump && typeof captureAppViewSnapshot === 'function' && typeof invTabBackStack !== 'undefined') {
-    invTabBackStack.push(captureAppViewSnapshot());
-  }
-  if (tab === 'archive' && typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
-  else if (tab === 'waste' && typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
-  if (mappedTab) invTab = mappedTab;
   if (typeof closeModal === 'function') closeModal();
-  if (captureBack) {
+  const apply = () => {
+    if (tab === 'archive' && typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
+    else if (tab === 'waste' && typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
+    if (mappedTab) invTab = mappedTab;
     if (typeof invViewKey !== 'undefined') invViewKey = null;
     if (typeof viewingRecipeId !== 'undefined') { viewingRecipeId = null; if (typeof recipeDetailHistoryPushed !== 'undefined') recipeDetailHistoryPushed = false; }
     if (typeof viewingExerciseName !== 'undefined') { viewingExerciseName = null; if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false; }
     currentTab = 'inventory';
-    if (typeof persistActiveViewState === 'function') persistActiveViewState('replace');
-    render();
-    if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
-    return;
+  };
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
+  } else {
+    apply();
   }
-  if (currentTab !== 'inventory') { if (typeof invViewKey !== 'undefined') invViewKey = null; switchTab('inventory'); }
-  else render();
+  render();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
 }
 
 // --- Bestand ---

@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-478';
+const APP_VERSION = 'v20261217-480';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3392,6 +3392,9 @@ function getRoutineStreak(key) {
 // ---------- NAVIGATION & UI STATE ----------
 let currentTab = 'dashboard';
 let navHistory = ['dashboard'];
+let appNavStack = [];
+let isNavigatingBack = false;
+let ignorePopStateCount = 0;
 let editingRecipe = null;
 let searchResultsCache = [];
 let selectedHeatmapMetric = 'all'; // 'all' | 'alcohol' | 'nicotine' | 'sport' | 'routine' | 'custom:...'
@@ -3406,8 +3409,10 @@ let calorieHistoryDays = 14; // 7 | 14 | 30
 let selectedCalorieChartDate = null;
 
 function setDashboardSection(sec) {
-  dashboardSection = sec;
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  commitNavTransition(() => {
+    currentTab = 'dashboard';
+    dashboardSection = sec;
+  });
   render();
 }
 
@@ -3433,15 +3438,21 @@ function getAppViewBackLabel(snap = null) {
     tab: typeof currentTab !== 'undefined' ? currentTab : 'dashboard',
     dashboardSection: typeof dashboardSection !== 'undefined' ? dashboardSection : 'overview',
     foodSegment: typeof foodSegment !== 'undefined' ? foodSegment : 'log',
+    moreSection: typeof moreSection !== 'undefined' ? moreSection : 'overview',
+    editingRecipeId: typeof editingRecipe !== 'undefined' && editingRecipe ? (editingRecipe.id || '__new__') : null,
     viewingRecipeId: typeof viewingRecipeId !== 'undefined' ? viewingRecipeId : null,
     viewingExerciseName: typeof viewingExerciseName !== 'undefined' ? viewingExerciseName : null,
+    sportSegment: typeof sportSegment !== 'undefined' ? sportSegment : 'training',
     sportMobilityTab: typeof sportMobilityTab !== 'undefined' ? sportMobilityTab : 'dashboard',
+    sportLiveOpen: typeof sportLiveOpen !== 'undefined' ? Boolean(sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft) : false,
     invTab: typeof invTab !== 'undefined' ? invTab : 'stock',
     invViewKey: typeof invViewKey !== 'undefined' ? invViewKey : null
   };
+  if (s.editingRecipeId) return 'Rezept-Editor';
   if (s.viewingRecipeId) return 'Rezept';
   if (s.invViewKey) return 'Artikel';
   if (s.viewingExerciseName) return 'Übung';
+  if (s.sportLiveOpen) return 'Live-Training';
   if (s.tab === 'dashboard') {
     if (s.dashboardSection === 'bilanz') return 'Tagesbilanz';
     if (s.dashboardSection === 'koerper') return 'Körperdaten';
@@ -3456,13 +3467,19 @@ function getAppViewBackLabel(snap = null) {
   if (s.tab === 'inventory') {
     if (s.invTab === 'docs') return 'Belege';
     if (s.invTab === 'stats') return 'Reporting';
-    return 'Artikel';
+    return 'Lager';
   }
   if (s.tab === 'sport') {
-    return s.sportMobilityTab === 'places' ? 'Orte' : 'Sport-Übersicht';
+    if (s.sportMobilityTab === 'places') return 'Orte';
+    if (s.sportSegment === 'analyse') return 'Analyse';
+    if (s.sportSegment === 'bibliothek') return 'Bibliothek';
+    return 'Training';
   }
   if (s.tab === 'habits') return 'Habits';
-  if (s.tab === 'more') return 'Mehr';
+  if (s.tab === 'more') {
+    if (s.moreSection === 'assets') return 'Geräte';
+    return 'Mehr';
+  }
   return 'Zurück';
 }
 
@@ -3471,12 +3488,17 @@ function captureAppViewSnapshot() {
     tab: typeof currentTab !== 'undefined' ? currentTab : 'dashboard',
     dashboardSection: typeof dashboardSection !== 'undefined' ? dashboardSection : 'overview',
     foodSegment: typeof foodSegment !== 'undefined' ? foodSegment : 'log',
+    moreSection: typeof moreSection !== 'undefined' ? moreSection : 'overview',
+    editingRecipeId: typeof editingRecipe !== 'undefined' && editingRecipe ? (editingRecipe.id || '__new__') : null,
     viewingRecipeId: typeof viewingRecipeId !== 'undefined' ? viewingRecipeId : null,
     recipeDetailScale: typeof recipeDetailScale !== 'undefined' ? recipeDetailScale : 1,
     viewingExerciseName: typeof viewingExerciseName !== 'undefined' ? viewingExerciseName : null,
+    sportSegment: typeof sportSegment !== 'undefined' ? sportSegment : 'training',
     sportMobilityTab: typeof sportMobilityTab !== 'undefined' ? sportMobilityTab : 'dashboard',
+    sportLiveOpen: typeof sportLiveOpen !== 'undefined' ? Boolean(sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft) : false,
     invTab: typeof invTab !== 'undefined' ? invTab : 'stock',
     invRepView: typeof invRepView !== 'undefined' ? invRepView : 'use',
+    invDocFilter: typeof invDocFilter !== 'undefined' ? invDocFilter : 'all',
     invViewKey: typeof invViewKey !== 'undefined' ? invViewKey : null,
     scrollY: (typeof window !== 'undefined' && typeof window.scrollY === 'number') ? window.scrollY : 0
   };
@@ -3484,19 +3506,131 @@ function captureAppViewSnapshot() {
   return snap;
 }
 
+function navScreenKey(snap) {
+  if (!snap || typeof snap !== 'object') return '';
+  return [
+    snap.tab || 'dashboard',
+    snap.dashboardSection || 'overview',
+    snap.foodSegment || 'log',
+    snap.moreSection || 'overview',
+    snap.editingRecipeId || '',
+    snap.viewingRecipeId || '',
+    snap.viewingExerciseName || '',
+    snap.sportSegment || 'training',
+    snap.sportMobilityTab || 'dashboard',
+    snap.sportLiveOpen ? '1' : '0',
+    snap.invTab || 'stock',
+    snap.invRepView || 'use',
+    snap.invDocFilter || 'all',
+    snap.invViewKey || ''
+  ].join('|');
+}
+
+function isSameNavScreen(a, b) {
+  return Boolean(a && b && navScreenKey(a) === navScreenKey(b));
+}
+
+function isHomeDashboardOverview(snap = null) {
+  const s = snap || captureAppViewSnapshot();
+  return s.tab === 'dashboard'
+    && (s.dashboardSection || 'overview') === 'overview'
+    && !s.viewingRecipeId
+    && !s.editingRecipeId
+    && !s.viewingExerciseName
+    && !s.invViewKey
+    && !s.sportLiveOpen;
+}
+
+function getPreviousNavSnapshot() {
+  if (appNavStack.length > 1) {
+    return appNavStack[appNavStack.length - 2] || null;
+  }
+  return null;
+}
+
+function getPreviousNavLabel(fallback = 'Heute') {
+  const prev = getPreviousNavSnapshot();
+  if (prev && prev.label) return prev.label;
+  return fallback;
+}
+
+function canGoBack() {
+  if (appNavStack.length > 1) return true;
+  return !isHomeDashboardOverview();
+}
+
+function syncNavHistoryCompatibility() {
+  const tabs = [];
+  appNavStack.forEach(s => {
+    const t = s && s.tab ? s.tab : 'dashboard';
+    if (tabs[tabs.length - 1] !== t) tabs.push(t);
+  });
+  navHistory = tabs.length ? tabs : [currentTab || 'dashboard'];
+}
+
+function refreshInitialNavSnapshot() {
+  if (appNavStack.length <= 1) {
+    appNavStack = [captureAppViewSnapshot()];
+    syncNavHistoryCompatibility();
+  }
+}
+
+function commitNavTransition(applyFn, pushHistory = true) {
+  const prevSnap = captureAppViewSnapshot();
+  if (!isNavigatingBack && pushHistory) {
+    if (appNavStack.length === 0) {
+      appNavStack.push(prevSnap);
+    } else if (!isSameNavScreen(appNavStack[appNavStack.length - 1], prevSnap)) {
+      appNavStack.push(prevSnap);
+    } else {
+      appNavStack[appNavStack.length - 1].scrollY = prevSnap.scrollY;
+    }
+  }
+  if (typeof applyFn === 'function') applyFn();
+  const nextSnap = captureAppViewSnapshot();
+  const topSnap = appNavStack[appNavStack.length - 1];
+  const didPush = Boolean(!isNavigatingBack && pushHistory && !isSameNavScreen(topSnap, nextSnap));
+  if (didPush) {
+    appNavStack.push(nextSnap);
+    if (appNavStack.length > 50) {
+      appNavStack = appNavStack.slice(appNavStack.length - 50);
+    }
+  } else if (appNavStack.length === 0) {
+    appNavStack.push(nextSnap);
+  } else if (isSameNavScreen(topSnap, nextSnap)) {
+    appNavStack[appNavStack.length - 1] = nextSnap;
+  }
+  syncNavHistoryCompatibility();
+  if (typeof persistActiveViewState === 'function') {
+    if (didPush) {
+      persistActiveViewState('push', { ffNavDepth: appNavStack.length - 1 });
+    } else {
+      persistActiveViewState('replace', { ffNavDepth: Math.max(0, appNavStack.length - 1) });
+    }
+  }
+  return didPush;
+}
+
 function restoreAppViewSnapshot(snap) {
   if (!snap || typeof snap !== 'object') return false;
   if (typeof closeModal === 'function') closeModal();
   currentTab = snap.tab || 'dashboard';
-  if (snap.dashboardSection && typeof dashboardSection !== 'undefined') dashboardSection = snap.dashboardSection;
-  if (snap.foodSegment && typeof foodSegment !== 'undefined') foodSegment = snap.foodSegment;
+  if (typeof dashboardSection !== 'undefined') dashboardSection = snap.dashboardSection || 'overview';
+  if (typeof foodSegment !== 'undefined') foodSegment = snap.foodSegment || 'log';
+  if (typeof moreSection !== 'undefined') moreSection = snap.moreSection || 'overview';
   viewingRecipeId = snap.viewingRecipeId || null;
   if (snap.recipeDetailScale !== undefined) recipeDetailScale = snap.recipeDetailScale;
   editingRecipe = null;
+  if (typeof builderSlotTargetIdx !== 'undefined') builderSlotTargetIdx = null;
   if (typeof viewingExerciseName !== 'undefined') viewingExerciseName = snap.viewingExerciseName || null;
+  if (typeof sportSegment !== 'undefined' && snap.sportSegment) sportSegment = snap.sportSegment;
   if (typeof sportMobilityTab !== 'undefined' && snap.sportMobilityTab) sportMobilityTab = snap.sportMobilityTab;
+  if (typeof sportLiveOpen !== 'undefined') {
+    sportLiveOpen = Boolean(snap.sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft);
+  }
   if (typeof invTab !== 'undefined' && snap.invTab) invTab = snap.invTab;
   if (typeof invRepView !== 'undefined' && snap.invRepView) invRepView = snap.invRepView;
+  if (typeof invDocFilter !== 'undefined' && snap.invDocFilter) invDocFilter = snap.invDocFilter;
   if (typeof invViewKey !== 'undefined') invViewKey = snap.invViewKey || null;
   return true;
 }
@@ -3626,7 +3760,6 @@ function restoreActiveViewState() {
   }
   if (targetTab) {
     currentTab = targetTab;
-    if (navHistory[navHistory.length - 1] !== targetTab) navHistory.push(targetTab);
   }
   if (targetRecipeId && (state.recipes || []).some(r => r.id === targetRecipeId)) {
     currentTab = 'food';
@@ -3635,7 +3768,8 @@ function restoreActiveViewState() {
     currentTab = 'sport';
     if (typeof window !== 'undefined') window.__pendingViewingExerciseName = targetExerciseName;
   }
-  persistActiveViewState('replace');
+  refreshInitialNavSnapshot();
+  persistActiveViewState('replace', { ffNavDepth: 0 });
 }
 
 function switchTab(tab, pushHistory = true) {
@@ -3643,74 +3777,119 @@ function switchTab(tab, pushHistory = true) {
     if (tab === 'recipes') foodSegment = 'recipes';
     tab = 'food';
   }
-  if (pushHistory && currentTab !== tab) {
-    navHistory.push(tab);
-  }
-  currentTab = tab;
-  if (tab !== 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) { invViewKey = null; if (typeof invItemHistPushed !== 'undefined') invItemHistPushed = false; }
-  if (tab !== 'food') {
-    editingRecipe = null;
-    if (viewingRecipeId) {
-      viewingRecipeId = null;
-      recipeDetailHistoryPushed = false;
-    }
-  }
-  if (typeof recipeDetailBackStack !== 'undefined') recipeDetailBackStack = [];
-  if (typeof invItemBackStack !== 'undefined') invItemBackStack = [];
-  if (typeof invTabBackStack !== 'undefined') invTabBackStack = [];
-  if (typeof exerciseDetailBackStack !== 'undefined') exerciseDetailBackStack = [];
-  if (tab !== 'sport') {
-    if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
-      viewingExerciseName = null;
-      if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
-    }
-    if (typeof sportMobilityBackState !== 'undefined') sportMobilityBackState = null;
-    if (typeof sportPlacesHistoryPushed !== 'undefined') sportPlacesHistoryPushed = false;
-  }
   const openShop = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
   if (openShop) {
     shoppingQtyDraft = null;
     shoppingListHistoryPushed = false;
     openShop.remove();
   }
-  persistActiveViewState('replace');
+  commitNavTransition(() => {
+    currentTab = tab;
+    if (tab !== 'inventory' && typeof invViewKey !== 'undefined' && invViewKey) {
+      invViewKey = null;
+      if (typeof invItemHistPushed !== 'undefined') invItemHistPushed = false;
+    }
+    if (tab !== 'food') {
+      editingRecipe = null;
+      if (typeof builderSlotTargetIdx !== 'undefined') builderSlotTargetIdx = null;
+      if (viewingRecipeId) {
+        viewingRecipeId = null;
+        recipeDetailHistoryPushed = false;
+      }
+    }
+    if (tab !== 'sport') {
+      if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName) {
+        viewingExerciseName = null;
+        if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+      }
+      if (typeof sportMobilityBackState !== 'undefined') sportMobilityBackState = null;
+      if (typeof sportPlacesHistoryPushed !== 'undefined') sportPlacesHistoryPushed = false;
+      if (typeof sportLiveOpen !== 'undefined') sportLiveOpen = false;
+    }
+  }, pushHistory);
   render();
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
-function goBack() {
-  if (typeof invViewKey !== 'undefined' && invViewKey && typeof invCloseItem === 'function') {
-    invCloseItem();
+function goBack(fromPopState = false) {
+  if (typeof closeModal === 'function') closeModal();
+  const openShop = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
+  if (openShop && typeof closeShoppingListModal === 'function') {
+    closeShoppingListModal(fromPopState);
     return;
   }
-  if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
-    closeExerciseDetail();
-    return;
-  }
-  if (typeof sportMobilityTab !== 'undefined' && sportMobilityTab === 'places' && typeof sportMobilityBackState !== 'undefined' && sportMobilityBackState && typeof closeSportPlacesToDashboard === 'function') {
-    closeSportPlacesToDashboard(false);
-    return;
-  }
-  if (editingRecipe) {
-    editingRecipe = null;
+
+  let targetSnap = null;
+  const wasLiveWorkout = typeof sportLiveOpen !== 'undefined' && sportLiveOpen && typeof sportDraft !== 'undefined' && sportDraft;
+
+  isNavigatingBack = true;
+  try {
+    if (wasLiveWorkout) {
+      if (sportDraft && !sportDraft.id && typeof saveSportDraftLocal === 'function') saveSportDraftLocal();
+      else if (typeof sportDraft !== 'undefined') sportDraft = null;
+      sportLiveOpen = false;
+      if (typeof sportPickerState !== 'undefined') sportPickerState = null;
+    }
+
+    if (appNavStack.length > 1) {
+      appNavStack.pop();
+      targetSnap = appNavStack[appNavStack.length - 1];
+      restoreAppViewSnapshot(targetSnap);
+    } else {
+      targetSnap = {
+        tab: 'dashboard',
+        dashboardSection: 'overview',
+        foodSegment: 'log',
+        moreSection: 'overview',
+        sportSegment: 'training',
+        sportMobilityTab: 'dashboard',
+        invTab: 'stock',
+        invRepView: 'use',
+        invDocFilter: 'all',
+        viewingRecipeId: null,
+        viewingExerciseName: null,
+        invViewKey: null,
+        sportLiveOpen: false,
+        scrollY: 0
+      };
+      restoreAppViewSnapshot(targetSnap);
+      appNavStack = [captureAppViewSnapshot()];
+    }
+
+    if (typeof recipeDetailBackStack !== 'undefined') recipeDetailBackStack = [];
+    if (typeof invItemBackStack !== 'undefined') invItemBackStack = [];
+    if (typeof invTabBackStack !== 'undefined') invTabBackStack = [];
+    if (typeof exerciseDetailBackStack !== 'undefined') exerciseDetailBackStack = [];
+    if (typeof recipeDetailHistoryPushed !== 'undefined') recipeDetailHistoryPushed = false;
+    if (typeof invItemHistPushed !== 'undefined') invItemHistPushed = false;
+    if (typeof exerciseDetailHistoryPushed !== 'undefined') exerciseDetailHistoryPushed = false;
+    if (typeof sportPlacesHistoryPushed !== 'undefined') sportPlacesHistoryPushed = false;
+    if (typeof sportMobilityBackState !== 'undefined') sportMobilityBackState = null;
+
+    syncNavHistoryCompatibility();
+    if (typeof persistActiveViewState === 'function') {
+      persistActiveViewState('replace', { ffNavDepth: Math.max(0, appNavStack.length - 1) });
+    }
     render();
-    return;
+    restoreAppScrollY(targetSnap);
+
+    if (!fromPopState && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
+      try {
+        const curDepth = window.history.state && typeof window.history.state.ffNavDepth === 'number'
+          ? window.history.state.ffNavDepth
+          : null;
+        if (curDepth !== null && curDepth > Math.max(0, appNavStack.length - 1)) {
+          ignorePopStateCount += 1;
+          window.history.back();
+          setTimeout(() => { if (ignorePopStateCount > 0) ignorePopStateCount = 0; }, 50);
+        }
+      } catch (e) {}
+    }
+  } finally {
+    isNavigatingBack = false;
   }
-  if (viewingRecipeId) {
-    closeRecipeDetail();
-    return;
-  }
-  if (typeof invTabBackStack !== 'undefined' && invTabBackStack.length && typeof invCloseTabJump === 'function') {
-    invCloseTabJump();
-    return;
-  }
-  if (navHistory.length > 1) {
-    navHistory.pop();
-    currentTab = navHistory[navHistory.length - 1];
-  } else {
-    currentTab = 'dashboard';
-  }
-  render();
 }
 
 function openManageHabits(sectionId) {
@@ -9907,8 +10086,8 @@ function render() {
   updateSyncWarnBanner();
   const backBtn = document.getElementById('back-btn');
   if (backBtn) {
-    // Auf Haupt-Tabs (Heute, Food, Sport, Habits) keinen Zurück-Button im Header zeigen – nur in Unteransichten (Rezept-Editor)
-    if (editingRecipe) {
+    // Zurück-Button im Header auf allen Screens anzeigen, sobald ein Verlauf existiert oder wir nicht auf der Heute-Startseite sind
+    if (typeof canGoBack === 'function' ? canGoBack() : Boolean(editingRecipe)) {
       backBtn.classList.remove('hidden');
     } else {
       backBtn.classList.add('hidden');
@@ -10861,9 +11040,9 @@ function renderDashboard() {
     : 'Tagesbilanz';
   const dashSwitcherHtml = `
     <div class="flex items-center gap-2">
-      <button type="button" onclick="openDashboardHome()" aria-label="Zurück zur Übersicht"
+      <button type="button" onclick="goBack()" aria-label="Zurück"
         class="px-3 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition flex items-center gap-1.5">
-        <span aria-hidden="true">‹</span><span>Übersicht</span>
+        <span aria-hidden="true">‹</span><span>${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Übersicht') : 'Übersicht')}</span>
       </button>
       <h1 class="text-sm font-semibold text-white truncate">${escapeHtmlAttr(detailTitle)}</h1>
     </div>
@@ -11041,8 +11220,8 @@ function renderDashboard() {
   const cBarPct = Math.min(100, Math.max(0, cRawPct));
   const fBarPct = Math.min(100, Math.max(0, fRawPct));
 
-  const bilanzRingR = 68;
-  const bilanzRingStroke = 22;
+  const bilanzRingR = 72;
+  const bilanzRingStroke = 16;
   const bilanzRingCirc = 2 * Math.PI * bilanzRingR;
   const bilanzRingPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
   const bilanzRingOffset = bilanzRingCirc * (1 - bilanzRingPct / 100);
@@ -11052,17 +11231,14 @@ function renderDashboard() {
     : (bilanzHitGoal ? ['#10b981', '#34d399'] : ['#f59e0b', '#fb923c']);
   const bilanzActiveKcal = hasHealthCalories ? Math.max(0, Math.round(dynTarget.sportBonus || 0)) : 0;
   const bilanzRingLabel = !hasHealthCalories
-    ? 'Aufgenommen'
-    : (isOverKcal ? 'Überschuss' : (kcalDiff === 0 ? 'Ziel erreicht' : 'Übrig'));
+    ? 'aufgenommen'
+    : (isOverKcal ? 'drüber' : (kcalDiff === 0 ? 'Ziel erreicht' : 'übrig'));
   const bilanzRingValue = !hasHealthCalories
     ? eatenKcal.toLocaleString('de-DE')
     : (isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE'));
   const bilanzRingSub = (hasHealthCalories && effectiveCalorieGoal > 0)
-    ? `${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')}`
+    ? `${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal`
     : 'kcal · offen';
-  const bilanzRingPctText = (hasHealthCalories && effectiveCalorieGoal > 0)
-    ? `${rawKcalPct}% · kcal`
-    : 'Health Sync';
   let bilanzExpectedMarkerSvg = '';
   if (hasHealthCalories && expectedBurn && expectedBurn.hasHealthCalories && effectiveCalorieGoal > 0) {
     const expPct = Math.min(100, Math.max(0, (expectedBurn.expectedTotal / effectiveCalorieGoal) * 100));
@@ -11164,11 +11340,11 @@ function renderDashboard() {
         </div>
       </div>
 
-      <!-- Hero: Links dicker Kalorienkreis, rechts 3 horizontale Makro-Balken -->
-      <div class="flex flex-row items-center gap-3 sm:gap-4">
+      <!-- Hero: Links klarer Kalorienkreis, rechts 3 aufgeräumte Makro-Balken -->
+      <div class="flex flex-row items-center gap-2.5 sm:gap-4">
         <div class="flex flex-col items-center gap-1.5 shrink-0">
           ${(hasHealthCalories && bilanzActiveKcal > 0) ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/35 text-teal-300 text-[10px] font-semibold leading-none whitespace-nowrap" title="Aktiv verbrannte Kalorien (Google Health)"><span class="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" aria-hidden="true"></span><span>+${bilanzActiveKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
-          <div class="relative shrink-0 select-none w-[116px] h-[116px] sm:w-[138px] sm:h-[138px]">
+          <div class="relative shrink-0 select-none w-[124px] h-[124px] sm:w-[140px] sm:h-[140px]">
             <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
               <defs>
                 <linearGradient id="emberBilanzCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -11183,29 +11359,28 @@ function renderDashboard() {
               ${bilanzExpectedMarkerSvg}
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
-              <span class="text-[9.5px] uppercase tracking-wider font-semibold ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
-              <span class="text-xl sm:text-2xl font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-tight tracking-tight mt-0.5">${bilanzRingValue}</span>
-              <span class="text-[10px] tabular-nums text-zinc-400 leading-none mt-0.5 truncate max-w-full">${bilanzRingSub}</span>
-              <span class="text-[9.5px] tabular-nums font-semibold mt-0.5 leading-none ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-amber-400')) : 'text-zinc-500'}">${bilanzRingPctText}</span>
+              <span class="text-lg sm:text-2xl font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight">${bilanzRingValue}</span>
+              <span class="text-[10px] font-semibold ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none mt-1">${bilanzRingLabel}</span>
+              <span class="text-[9px] sm:text-[10px] tabular-nums text-zinc-400 leading-tight mt-1.5 whitespace-nowrap">${bilanzRingSub}</span>
             </div>
           </div>
         </div>
 
         <div class="flex-1 w-full min-w-0 flex flex-col gap-2 tabular-nums">
           ${bilanzMacroRows.map(m => `
-            <div class="rounded-xl bg-zinc-900/80 border border-border px-3 py-2 space-y-1.5 min-w-0">
-              <div class="flex items-center justify-between gap-2 text-xs">
+            <div class="rounded-xl bg-zinc-900/80 border border-border px-2.5 sm:px-3 py-2 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-1.5 text-xs">
                 <span class="inline-flex items-center gap-1.5 min-w-0">
                   <span class="w-2 h-2 rounded-full ${m.dotCls} shrink-0" aria-hidden="true"></span>
-                  <span class="font-semibold ${m.textCls} truncate">${m.label}</span>
+                  <span class="font-semibold ${m.textCls} whitespace-nowrap">${m.label}</span>
                 </span>
-                <span class="inline-flex items-baseline gap-1.5 shrink-0">
-                  <span class="font-bold text-white">${m.grams}g<span class="text-[10px] font-normal text-zinc-500"> / ${m.goal > 0 ? `${m.goal}g` : '—'}</span></span>
-                  <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold leading-none ${m.badgeCls}">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>
-                </span>
+                <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold leading-none shrink-0 ${m.badgeCls}">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>
               </div>
-              <div class="w-full h-2 rounded-full bg-zinc-800/90 overflow-hidden">
-                <div class="h-full rounded-full ${m.barCls} transition-all duration-500 ease-out" style="width:${m.barPct}%"></div>
+              <div class="flex items-center gap-2">
+                <div class="flex-1 h-2 rounded-full bg-zinc-800/90 overflow-hidden">
+                  <div class="h-full rounded-full ${m.barCls} transition-all duration-500 ease-out" style="width:${m.barPct}%"></div>
+                </div>
+                <span class="text-[10.5px] font-semibold text-zinc-200 whitespace-nowrap shrink-0">${m.grams}g<span class="font-normal text-zinc-500"> / ${m.goal > 0 ? `${m.goal}g` : '—'}</span></span>
               </div>
             </div>
           `).join('')}
@@ -11926,26 +12101,16 @@ function openRecipeDetail(recipeId, returnTab = null) {
     shoppingListHistoryPushed = false;
     shopOverlay.remove();
   }
-  if (viewingRecipeId !== found.id) {
-    const snap = captureAppViewSnapshot();
-    if (returnTab && !snap.viewingRecipeId && !snap.invViewKey && !snap.viewingExerciseName && snap.tab !== returnTab) {
-      snap.tab = returnTab;
-      snap.label = getAppViewBackLabel(snap);
+  commitNavTransition(() => {
+    if (viewingRecipeId !== found.id) {
+      recipeDetailScale = 1;
+      recipeCostSplitScale = null;
     }
-    recipeDetailBackStack.push(snap);
-    recipeDetailScale = 1;
-    recipeCostSplitScale = null;
-  }
-  editingRecipe = null;
-  viewingRecipeId = found.id;
-  currentTab = 'food';
-  const nextState = { ffView: 'recipeDetail', recipeId: found.id };
-  if (!recipeDetailHistoryPushed) {
-    persistActiveViewState('push', nextState);
-    recipeDetailHistoryPushed = true;
-  } else {
-    persistActiveViewState('replace', nextState);
-  }
+    editingRecipe = null;
+    if (typeof builderSlotTargetIdx !== 'undefined') builderSlotTargetIdx = null;
+    viewingRecipeId = found.id;
+    currentTab = 'food';
+  });
   render();
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -11953,63 +12118,33 @@ function openRecipeDetail(recipeId, returnTab = null) {
 }
 
 function closeRecipeDetail(fromPopState = false) {
-  const hadHistoryEntry = recipeDetailHistoryPushed;
-  const ret = recipeDetailBackStack.pop() || null;
-  viewingRecipeId = null;
-  recipeDetailHistoryPushed = false;
-  if (ret) {
-    restoreAppViewSnapshot(ret);
-  }
-  persistActiveViewState(!fromPopState && hadHistoryEntry ? 'none' : 'replace');
-  render();
-  restoreAppScrollY(ret);
-  if (!fromPopState && hadHistoryEntry && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
-    try {
-      if (window.history.state && window.history.state.ffView === 'recipeDetail') {
-        window.history.back();
-      }
-    } catch (e) {}
-  }
+  goBack(fromPopState);
 }
 
 function handleAppPopState(event) {
+  if (ignorePopStateCount > 0) {
+    ignorePopStateCount -= 1;
+    return;
+  }
+  const confirmEl = typeof document !== 'undefined' ? document.getElementById('confirmDialog') : null;
+  if (confirmEl && typeof closeConfirmDialog === 'function') {
+    closeConfirmDialog();
+  }
+  if (typeof closeHeaderMenu === 'function') {
+    closeHeaderMenu();
+  }
   const shopOverlay = typeof document !== 'undefined' ? document.getElementById('shoppingFullscreenOverlay') : null;
   if (shopOverlay) {
     closeShoppingListModal(true);
     return;
   }
   const modalBackdrop = typeof document !== 'undefined' ? document.getElementById('modal-backdrop') : null;
-  if (modalBackdrop && !modalBackdrop.classList.contains('hidden') && (viewingRecipeId || (typeof viewingExerciseName !== 'undefined' && viewingExerciseName))) {
+  if (modalBackdrop && !modalBackdrop.classList.contains('hidden')) {
     closeModal();
+    if (appNavStack.length <= 1) return;
   }
-  if (typeof invViewKey !== 'undefined' && invViewKey && typeof invCloseItem === 'function') {
-    if (!event?.state || event.state.ffView !== 'invItem') {
-      invCloseItem(true);
-    }
-    return;
-  }
-  if (typeof viewingExerciseName !== 'undefined' && viewingExerciseName && typeof closeExerciseDetail === 'function') {
-    if (!event?.state || event.state.ffView !== 'exerciseDetail') {
-      closeExerciseDetail(true);
-    }
-    return;
-  }
-  if (typeof sportMobilityTab !== 'undefined' && sportMobilityTab === 'places' && ((typeof sportMobilityBackState !== 'undefined' && sportMobilityBackState) || (typeof sportPlacesHistoryPushed !== 'undefined' && sportPlacesHistoryPushed)) && typeof closeSportPlacesToDashboard === 'function') {
-    closeSportPlacesToDashboard(true);
-    return;
-  }
-  if (editingRecipe) {
-    editingRecipe = null;
-    if (!event?.state || event.state.ffView !== 'recipeDetail') {
-      recipeDetailHistoryPushed = false;
-    }
-    render();
-    return;
-  }
-  if (viewingRecipeId) {
-    if (!event?.state || event.state.ffView !== 'recipeDetail') {
-      closeRecipeDetail(true);
-    }
+  if (appNavStack.length > 1 || !isHomeDashboardOverview()) {
+    goBack(true);
   }
 }
 
@@ -12389,7 +12524,7 @@ function renderRecipeDetailPage(rec) {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="closeRecipeDetail()"
           class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-          <span>←</span><span>${escapeHtmlAttr((recipeDetailBackStack.length && recipeDetailBackStack[recipeDetailBackStack.length - 1].label) || 'Meine Rezepte')}</span>
+          <span>←</span><span>${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Meine Rezepte') : 'Meine Rezepte')}</span>
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
@@ -13483,7 +13618,7 @@ function renderRecipesTab() {
       <div class="bg-card border border-border rounded-3xl p-4 space-y-4">
         <div class="flex items-center justify-between">
           <h2 class="text-base font-semibold text-white">Rezept-Baukasten</h2>
-          <button onclick="editingRecipe=null; builderSlotTargetIdx=null; render();" class="text-xs text-zinc-400 hover:text-white">Abbrechen</button>
+          <button onclick="goBack()" class="text-xs text-zinc-400 hover:text-white">Abbrechen</button>
         </div>
 
         ${editingRecipe._isNew && (state.recipes || []).length > 0 ? `
@@ -17795,11 +17930,16 @@ function getFoodSegment() {
 }
 function setFoodSegment(key) {
   const segs = getActiveFoodSegments();
-  foodSegment = segs.some(x => x.key === key) ? key : 'log';
-  try { fioriActiveAnchorId = ''; } catch (e) {}
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  const nextSeg = segs.some(x => x.key === key) ? key : 'log';
+  commitNavTransition(() => {
+    currentTab = 'food';
+    foodSegment = nextSeg;
+    try { fioriActiveAnchorId = ''; } catch (e) {}
+  });
   render();
-  window.scrollTo({ top: 0, behavior: 'auto' });
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'auto' });
+  }
 }
 
 function renderFoodTab() {
@@ -18700,23 +18840,29 @@ function buildRecipeDraftFromTemplate(tpl, newId) {
 }
 
 function startNewRecipe() {
-  viewingRecipeId = null;
-  editingRecipe = {
-    id: 'rec_' + Date.now(),
-    name: appLang === 'es' ? 'Nueva receta' : 'Neues Rezept',
-    items: [],
-    _autoNamed: true,
-    _isNew: true,
-    _templateId: ''
-  };
+  commitNavTransition(() => {
+    currentTab = 'food';
+    viewingRecipeId = null;
+    editingRecipe = {
+      id: 'rec_' + Date.now(),
+      name: appLang === 'es' ? 'Nueva receta' : 'Neues Rezept',
+      items: [],
+      _autoNamed: true,
+      _isNew: true,
+      _templateId: ''
+    };
+  });
   render();
 }
 
 function copyRecipeAsTemplate(id) {
   const found = (state.recipes || []).find(r => r.id === id);
   if (!found) return;
-  viewingRecipeId = null;
-  editingRecipe = buildRecipeDraftFromTemplate(found);
+  commitNavTransition(() => {
+    currentTab = 'food';
+    viewingRecipeId = null;
+    editingRecipe = buildRecipeDraftFromTemplate(found);
+  });
   render();
   showToast(`📋 Vorlage „${found.name}“ geladen`);
 }
@@ -18739,22 +18885,20 @@ let builderSlotTargetIdx = null;
 function editRecipeById(id) {
   const found = state.recipes.find(r => r.id === id);
   if (!found) return;
-  builderSlotTargetIdx = null;
-  editingRecipe = JSON.parse(JSON.stringify(found));
-  if (Array.isArray(editingRecipe.items)) {
-    editingRecipe.items.forEach(it => {
-      if (it && it.type === 'slot' && Array.isArray(it.options)) {
-        it.options.forEach(opt => normalizePieceRecipeItem(opt));
-      } else if (it) {
-        normalizePieceRecipeItem(it);
-      }
-    });
-  }
-  if (viewingRecipeId && typeof window !== 'undefined' && window.history && typeof window.history.pushState === 'function') {
-    try {
-      window.history.pushState({ ffView: 'recipeEdit', recipeId: found.id }, '', window.location ? window.location.href : undefined);
-    } catch (e) {}
-  }
+  commitNavTransition(() => {
+    currentTab = 'food';
+    builderSlotTargetIdx = null;
+    editingRecipe = JSON.parse(JSON.stringify(found));
+    if (Array.isArray(editingRecipe.items)) {
+      editingRecipe.items.forEach(it => {
+        if (it && it.type === 'slot' && Array.isArray(it.options)) {
+          it.options.forEach(opt => normalizePieceRecipeItem(opt));
+        } else if (it) {
+          normalizePieceRecipeItem(it);
+        }
+      });
+    }
+  });
   render();
 }
 
@@ -23597,21 +23741,37 @@ function getVisibleTabs() {
 let moreSection = 'overview';
 
 function openMoreHome() {
-  moreSection = 'overview';
-  switchTab('more');
+  commitNavTransition(() => {
+    moreSection = 'overview';
+    currentTab = 'more';
+    if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = null;
+    if (typeof editingRecipe !== 'undefined') editingRecipe = null;
+    if (typeof viewingExerciseName !== 'undefined') viewingExerciseName = null;
+    if (typeof invViewKey !== 'undefined') invViewKey = null;
+  });
+  render();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function openMoreSection(sec) {
-  moreSection = sec || 'overview';
-  switchTab('more');
+  commitNavTransition(() => {
+    moreSection = sec || 'overview';
+    currentTab = 'more';
+  });
+  render();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 function renderMoreTab() {
   if (moreSection === 'assets' && typeof saRenderAssetsTab === 'function') {
     return `
       <div class="space-y-3.5">
-        <button type="button" onclick="openMoreHome()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
-          ${uiIcon('chevronLeft', 'w-4 h-4')}<span>Zurück zu Mehr</span>
+        <button type="button" onclick="goBack()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+          ${uiIcon('chevronLeft', 'w-4 h-4')}<span>${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? `Zurück zu ${getPreviousNavLabel('Mehr')}` : 'Zurück zu Mehr')}</span>
         </button>
         ${saRenderAssetsTab()}
       </div>`;
@@ -23811,18 +23971,30 @@ function renderBottomNav() {
 
 // Heute-Tab (auch per Logo/Nav-Klick): immer zurück zur Kachel-Übersicht
 function openDashboardHome() {
-  dashboardSection = 'overview';
-  switchTab('dashboard');
+  commitNavTransition(() => {
+    dashboardSection = 'overview';
+    currentTab = 'dashboard';
+    if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = null;
+    if (typeof editingRecipe !== 'undefined') editingRecipe = null;
+    if (typeof viewingExerciseName !== 'undefined') viewingExerciseName = null;
+    if (typeof invViewKey !== 'undefined') invViewKey = null;
+  });
+  render();
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
 }
 
 // Kachel antippen: Detailansicht innerhalb des Heute-Tabs öffnen (optional zu einem Abschnitt scrollen)
 function openDashboardSection(sec, anchorId) {
-  dashboardSection = sec;
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  commitNavTransition(() => {
+    currentTab = 'dashboard';
+    dashboardSection = sec;
+  });
   render();
   if (anchorId) {
     setTimeout(() => { if (typeof scrollToFioriAnchor === 'function') scrollToFioriAnchor(anchorId); }, 60);
-  } else {
+  } else if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 }

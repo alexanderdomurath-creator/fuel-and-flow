@@ -342,13 +342,22 @@ function getSportSegment() {
   return SPORT_SEGMENTS.some(x => x.key === sportSegment) ? sportSegment : 'training';
 }
 function setSportSegment(key, scrollToId) {
-  sportSegment = SPORT_SEGMENTS.some(x => x.key === key) ? key : 'training';
-  try { fioriActiveAnchorId = ''; } catch (e) {}
+  const nextSeg = SPORT_SEGMENTS.some(x => x.key === key) ? key : 'training';
+  const apply = () => {
+    if (typeof currentTab !== 'undefined') currentTab = 'sport';
+    sportSegment = nextSeg;
+    try { fioriActiveAnchorId = ''; } catch (e) {}
+  };
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
+  } else {
+    apply();
+  }
   render();
   setTimeout(() => {
     const el = scrollToId ? document.getElementById(scrollToId) : null;
     if (el && typeof scrollToFioriAnchor === 'function') scrollToFioriAnchor(scrollToId);
-    else window.scrollTo({ top: 0, behavior: 'auto' });
+    else if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0, behavior: 'auto' });
   }, 0);
 }
 let viewingExerciseName = null;
@@ -2802,36 +2811,30 @@ function setSportMobilityMode(val) {
 }
 
 function setSportMobilityTab(val) {
-  if (val !== 'places' && sportMobilityBackState) {
-    closeSportPlacesToDashboard(false);
-    return;
+  const next = val === 'places' ? 'places' : 'dashboard';
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(() => {
+      sportMobilityTab = next;
+    });
+  } else {
+    sportMobilityTab = next;
+    if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   }
-  sportMobilityTab = val === 'places' ? 'places' : 'dashboard';
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
 }
 
 function openSportPlacesFromDashboard(opts = {}) {
-  const scrollY = (typeof window !== 'undefined')
-    ? (window.scrollY || window.pageYOffset || (document.documentElement ? document.documentElement.scrollTop : 0) || 0)
-    : 0;
-  sportMobilityBackState = {
-    scrollY,
-    prevQuery: sportPlacesQuery,
-    prevDate: sportPlacesDate
+  const apply = () => {
+    if (typeof currentTab !== 'undefined') currentTab = 'sport';
+    sportMobilityTab = 'places';
+    if (opts.query !== undefined) sportPlacesQuery = String(opts.query || '');
+    if (opts.date !== undefined) sportPlacesDate = String(opts.date || '').trim();
   };
-  sportMobilityTab = 'places';
-  if (typeof persistActiveViewState === 'function') {
-    const nextState = { ffView: 'sportPlaces', tab: 'sport' };
-    if (!sportPlacesHistoryPushed) {
-      persistActiveViewState('push', nextState);
-      sportPlacesHistoryPushed = true;
-    } else {
-      persistActiveViewState('replace', nextState);
-    }
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
+  } else {
+    apply();
   }
-  if (opts.query !== undefined) sportPlacesQuery = String(opts.query || '');
-  if (opts.date !== undefined) sportPlacesDate = String(opts.date || '').trim();
   render();
   if (typeof document !== 'undefined') {
     const sec = document.getElementById('sec-sport-mobility');
@@ -2842,8 +2845,11 @@ function openSportPlacesFromDashboard(opts = {}) {
 }
 
 function closeSportPlacesToDashboard(fromPopState = false) {
+  if (typeof goBack === 'function') {
+    goBack(fromPopState);
+    return;
+  }
   const back = sportMobilityBackState;
-  const hadHist = sportPlacesHistoryPushed;
   sportMobilityBackState = null;
   sportPlacesHistoryPushed = false;
   sportMobilityTab = 'dashboard';
@@ -2855,17 +2861,6 @@ function closeSportPlacesToDashboard(fromPopState = false) {
     persistActiveViewState('replace');
   }
   render();
-  if (back && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
-    window.scrollTo(0, back.scrollY);
-    requestAnimationFrame(() => window.scrollTo(0, back.scrollY));
-  }
-  if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
-    try {
-      if (window.history.state && window.history.state.ffView === 'sportPlaces') {
-        window.history.back();
-      }
-    } catch (e) {}
-  }
 }
 
 function toggleSportMobilityHideHome() {
@@ -3869,10 +3864,8 @@ function renderSportMobilityAnalysisCard() {
       <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            ${sportMobilityBackState ? `
-              <button type="button" onclick="closeSportPlacesToDashboard(false)"
-                class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← Zurück</button>
-            ` : ''}
+            <button type="button" onclick="closeSportPlacesToDashboard(false)"
+              class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← ${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : 'Zurück'}</button>
             <div class="min-w-0">
               <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-4 h-4 text-amber-400')}<span>Zeitachse &amp; Orte</span></h2>
               <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
@@ -9771,19 +9764,14 @@ function openExerciseDetail(rawName) {
   const clean = canonicalizeExercise(rawName, 'Other').name || String(rawName || '').trim();
   if (!clean) return;
   if (typeof closeModal === 'function') closeModal();
-  if (!viewingExerciseName || viewingExerciseName !== clean) {
-    if (typeof captureAppViewSnapshot === 'function') exerciseDetailBackStack.push(captureAppViewSnapshot());
-  }
-  viewingExerciseName = clean;
-  if (typeof currentTab !== 'undefined') currentTab = 'sport';
-  const nextState = { ffView: 'exerciseDetail', exerciseName: clean };
-  if (typeof persistActiveViewState === 'function') {
-    if (!exerciseDetailHistoryPushed) {
-      persistActiveViewState('push', nextState);
-      exerciseDetailHistoryPushed = true;
-    } else {
-      persistActiveViewState('replace', nextState);
-    }
+  const apply = () => {
+    viewingExerciseName = clean;
+    if (typeof currentTab !== 'undefined') currentTab = 'sport';
+  };
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
+  } else {
+    apply();
   }
   render();
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
@@ -9792,7 +9780,10 @@ function openExerciseDetail(rawName) {
 }
 
 function closeExerciseDetail(fromPopState = false) {
-  const hadHist = exerciseDetailHistoryPushed;
+  if (typeof goBack === 'function') {
+    goBack(fromPopState);
+    return;
+  }
   const ret = exerciseDetailBackStack.pop() || null;
   viewingExerciseName = null;
   exerciseDetailHistoryPushed = false;
@@ -9800,17 +9791,10 @@ function closeExerciseDetail(fromPopState = false) {
     restoreAppViewSnapshot(ret);
   }
   if (typeof persistActiveViewState === 'function') {
-    persistActiveViewState(!fromPopState && hadHist ? 'none' : 'replace');
+    persistActiveViewState('replace');
   }
   render();
   if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
-  if (!fromPopState && hadHist && typeof window !== 'undefined' && window.history && typeof window.history.back === 'function') {
-    try {
-      if (window.history.state && window.history.state.ffView === 'exerciseDetail') {
-        window.history.back();
-      }
-    } catch (e) {}
-  }
 }
 
 function setExercisePrimaryMuscle(exName, newCat) {
@@ -10208,7 +10192,7 @@ function renderExerciseDetailPage(rawName) {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="closeExerciseDetail()"
           class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-          <span>←</span><span>${(exerciseDetailBackStack.length && exerciseDetailBackStack[exerciseDetailBackStack.length - 1].tab !== 'sport') ? (exerciseDetailBackStack[exerciseDetailBackStack.length - 1].label || 'Zurück') : (sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht')}</span>
+          <span>←</span><span>${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel(sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht') : ((exerciseDetailBackStack.length && exerciseDetailBackStack[exerciseDetailBackStack.length - 1].tab !== 'sport') ? (exerciseDetailBackStack[exerciseDetailBackStack.length - 1].label || 'Zurück') : (sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht'))}</span>
         </button>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In „Aktuelle Leistungen“ auf der Sport-Übersicht anpinnen"
@@ -10400,6 +10384,7 @@ if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || win
     sportMobilityTab = window.__pendingSportMobilityTab;
     delete window.__pendingSportMobilityTab;
   }
+  if (typeof refreshInitialNavSnapshot === 'function') refreshInitialNavSnapshot();
   if (typeof render === 'function') render();
 } else if (typeof currentTab !== 'undefined' && currentTab === 'dashboard' && typeof render === 'function') {
   // Heute-Kachel „Sport“ braucht die Sport-Helfer, die erst nach app.js geladen werden

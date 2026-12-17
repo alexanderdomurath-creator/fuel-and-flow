@@ -735,19 +735,28 @@ function invTabKpiHtml() {
 
 function invSetTab(tab) {
   invActionMenuOpen = false;
-  if (tab === 'archive') {
-    invTab = 'docs';
-    if (typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
-  } else if (tab === 'waste') {
-    invTab = 'docs';
-    if (typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
-  } else if (tab === 'materials') {
-    invTab = 'stock';
+  const apply = () => {
+    if (typeof currentTab !== 'undefined') currentTab = 'inventory';
+    if (tab === 'archive') {
+      invTab = 'docs';
+      if (typeof invDocFilter !== 'undefined') invDocFilter = 'purchases';
+    } else if (tab === 'waste') {
+      invTab = 'docs';
+      if (typeof invDocFilter !== 'undefined') invDocFilter = 'waste';
+    } else if (tab === 'materials') {
+      invTab = 'stock';
+    } else {
+      invTab = tab;
+    }
+    invViewKey = null;
+    invItemHistPushed = false;
+  };
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
   } else {
-    invTab = tab;
+    apply();
+    if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   }
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
-  if (invViewKey) { invCloseItem(); }
   render();
 }
 
@@ -905,6 +914,10 @@ function invQuickFilterStock() {
 let invTabBackStack = [];
 
 function invCloseTabJump() {
+  if (typeof goBack === 'function') {
+    goBack();
+    return;
+  }
   const ret = invTabBackStack.pop() || null;
   if (!ret) return;
   if (typeof restoreAppViewSnapshot === 'function') restoreAppViewSnapshot(ret);
@@ -987,7 +1000,7 @@ function renderInventoryTab() {
     <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2 min-w-0">
-          ${invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(invTabBackStack[invTabBackStack.length - 1].label || 'Zurück')}</button>` : ''}
+          ${(typeof appNavStack !== 'undefined' && appNavStack.length > 1) || invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : ((invTabBackStack[invTabBackStack.length - 1] && invTabBackStack[invTabBackStack.length - 1].label) || 'Zurück'))}</button>` : ''}
           <h2 class="text-xl font-bold text-white inline-flex items-center gap-2 shrink-0">${uiIcon('box', 'w-5 h-5 text-amber-400')}Lager</h2>
         </div>
         <div class="flex items-center gap-2 ml-auto min-w-0">
@@ -1049,28 +1062,30 @@ let invItemBackStack = [];
 
 function invOpenItem(key, returnView = null) {
   if (!state.inventory || !state.inventory[key]) return;
-  const snap = returnView || (typeof captureAppViewSnapshot === 'function' ? captureAppViewSnapshot() : null);
-  if (snap && (!invViewKey || invViewKey !== key)) invItemBackStack.push(snap);
-  if (typeof currentTab !== 'undefined') currentTab = 'inventory';
-  invViewKey = key;
-  invMovesShowAll = false;
-  invNutrResults = [];
-  invNutrEditKey = null;
-  invNutrDraft = null;
-  try {
-    if (!invItemHistPushed && window.history && window.history.pushState) {
-      window.history.pushState({ ffView: 'invItem', tab: 'inventory' }, '', String(window.location.href || '').split('#')[0] + '#inventory/item/' + encodeURIComponent(key));
-      invItemHistPushed = true;
-    }
-  } catch (e) {}
-  if (typeof persistActiveViewState === 'function') persistActiveViewState(invItemHistPushed ? 'none' : 'replace'); // Reload bleibt auf der Artikelseite
+  const apply = () => {
+    if (typeof currentTab !== 'undefined') currentTab = 'inventory';
+    invViewKey = key;
+    invMovesShowAll = false;
+    invNutrResults = [];
+    invNutrEditKey = null;
+    invNutrDraft = null;
+  };
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(apply);
+  } else {
+    apply();
+  }
   render();
-  window.scrollTo({ top: 0 });
+  if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
   const it = state.inventory[key];
   if (!it.nutr && !it.nonFood) invNutrSearch(key, true);
 }
 
 function invCloseItem(fromPop = false) {
+  if (typeof goBack === 'function') {
+    goBack(fromPop);
+    return;
+  }
   const had = invItemHistPushed;
   const ret = invItemBackStack.pop() || null;
   invViewKey = null;
@@ -1083,13 +1098,6 @@ function invCloseItem(fromPop = false) {
   if (typeof persistActiveViewState === 'function') persistActiveViewState(!fromPop && had ? 'none' : 'replace');
   render();
   if (typeof restoreAppScrollY === 'function') restoreAppScrollY(ret);
-  if (!fromPop && had) {
-    try {
-      if (window.history && window.history.state && window.history.state.ffView === 'invItem') {
-        window.history.back();
-      }
-    } catch (e) {}
-  }
 }
 
 // Alle Bewegungen eines Artikels aus Bons, Journal, Verderb und Verbrauchsbuchungen (mit Vorzeichen)
@@ -1235,7 +1243,7 @@ function invRenderItemPage() {
       ${statusBanner}
       <div class="flex flex-wrap items-center justify-between gap-2">
         <button type="button" onclick="invCloseItem()" aria-label="Zurück"
-          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager')}</button>
+          class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Lager') : ((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager'))}</button>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950 shrink-0">✓ Sichern</button>
           ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 shrink-0">↳ Als Rezept</button>` : ''}
@@ -1839,8 +1847,17 @@ let invRepMode = 'value';  // 'value' (Euro) | 'qty' (kg/l)
 let invRepView = 'use';    // 'use' (Verbrauch) | 'stock' (Bestand) | 'flow' (Zu-/Abgänge) | 'recipes' (Rezepte)
 
 function invRepSetView(v) {
-  invRepView = ['use', 'stock', 'flow', 'recipes'].includes(v) ? v : 'use';
-  if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  const next = ['use', 'stock', 'flow', 'recipes'].includes(v) ? v : 'use';
+  if (typeof commitNavTransition === 'function') {
+    commitNavTransition(() => {
+      if (typeof currentTab !== 'undefined') currentTab = 'inventory';
+      invTab = 'stats';
+      invRepView = next;
+    });
+  } else {
+    invRepView = next;
+    if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
+  }
   render();
 }
 
@@ -2045,7 +2062,7 @@ if (typeof window !== 'undefined') {
   if (window.__pendingInvItemKey) {
     invViewKey = window.__pendingInvItemKey;
     delete window.__pendingInvItemKey;
-    invItemHistPushed = true; // Eintrag steht durch den Reload bereits in der History
   }
+  if (typeof refreshInitialNavSnapshot === 'function') refreshInitialNavSnapshot();
   if (typeof currentTab !== 'undefined' && currentTab === 'inventory' && typeof render === 'function') render();
 }
