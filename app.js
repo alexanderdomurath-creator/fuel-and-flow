@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-486';
+const APP_VERSION = 'v20261217-487';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11356,7 +11356,7 @@ function renderDashboard() {
                 class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
               ${bilanzExpectedMarkerSvg}
             </svg>
-            <div class="absolute inset-0 m-auto w-[62%] h-[62%] flex flex-col items-center justify-center text-center pointer-events-none">
+            <div class="absolute inset-0 m-auto w-[68%] h-[62%] flex flex-col items-center justify-center text-center pointer-events-none">
               <span class="text-[10.5px] sm:text-[12px] font-medium ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
               <span class="text-[18px] sm:text-[26px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight mt-1">${bilanzRingValue}</span>
               ${bilanzRingSub ? `<span class="text-[9.5px] sm:text-[11px] tabular-nums text-zinc-400/90 leading-tight mt-1 whitespace-nowrap">${bilanzRingSub}</span>` : ''}
@@ -11372,8 +11372,8 @@ function renderDashboard() {
                 ${uiIcon(m.icon, 'w-3.5 h-3.5 sm:w-4 sm:h-4')}
               </div>
               <div class="relative z-10 min-w-0 flex-1">
-                <div class="text-[12px] font-medium text-zinc-400 leading-tight whitespace-nowrap">${m.label}</div>
-                <div class="text-[13.5px] sm:text-[15px] font-bold text-white tabular-nums leading-snug whitespace-nowrap mt-0.5">${m.grams}<span class="font-medium text-zinc-400 text-[12px]"> / ${m.goal > 0 ? `${m.goal} g` : '—'}</span></div>
+                <div class="text-[12px] font-medium text-zinc-400 leading-tight">${m.label}</div>
+                <div class="text-[13.5px] sm:text-[15px] font-bold text-white tabular-nums leading-snug flex flex-wrap items-baseline gap-x-1 mt-0.5"><span>${m.grams}</span><span class="font-medium text-zinc-400 text-[12px]">/ ${m.goal > 0 ? `${m.goal} g` : '—'}</span></div>
               </div>
             </div>
           `).join('')}
