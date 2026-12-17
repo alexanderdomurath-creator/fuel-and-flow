@@ -78,53 +78,41 @@
     html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: #6D28D9 !important; }
     html.light .text-teal-300, html.light .text-teal-400 { color: #0F766E !important; }
     html.light .text-rose-300, html.light .text-rose-400 { color: #BE123C !important; }
-    /* Hero Ring & Borderless Macro Pills (Google-Health-Ästhetik) */
+    /* Hero Ring & Calm Macro Strips */
     .ember-ring-track { color: rgba(255, 255, 255, 0.08); }
     html.light .ember-ring-track { color: #E8E3D9 !important; }
-    .ember-macro-pill {
-      position: relative;
-      overflow: hidden;
-      border-radius: 20px;
-      border: none;
+    .ember-macro-strip {
+      background-color: rgba(24, 24, 27, 0.55);
+      border-radius: 16px;
     }
-    .ember-macro-fill {
-      position: absolute;
-      inset: 0 auto 0 0;
-      pointer-events: none;
+    html.light .ember-macro-strip {
+      background-color: #F4F1EA;
+    }
+    .ember-macro-bar-track {
+      height: 6px;
+      width: 100%;
+      border-radius: 9999px;
+      overflow: hidden;
+      background-color: rgba(255, 255, 255, 0.08);
+    }
+    html.light .ember-macro-bar-track {
+      background-color: rgba(24, 24, 27, 0.09);
+    }
+    .ember-macro-bar-fill {
+      height: 100%;
+      border-radius: 9999px;
       transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .ember-macro-pill-protein { background-color: rgba(56, 189, 248, 0.10); }
-    .ember-macro-pill-protein .ember-macro-fill { background-color: rgba(56, 189, 248, 0.14); }
-    .ember-macro-pill-protein-hit { background-color: rgba(16, 185, 129, 0.11); }
-    .ember-macro-pill-protein-hit .ember-macro-fill { background-color: rgba(16, 185, 129, 0.16); }
-    .ember-macro-pill-carbs { background-color: rgba(245, 158, 11, 0.10); }
-    .ember-macro-pill-carbs .ember-macro-fill { background-color: rgba(245, 158, 11, 0.14); }
-    .ember-macro-pill-fat { background-color: rgba(167, 139, 250, 0.10); }
-    .ember-macro-pill-fat .ember-macro-fill { background-color: rgba(167, 139, 250, 0.14); }
-    .ember-macro-pill-over { background-color: rgba(244, 63, 94, 0.11); }
-    .ember-macro-pill-over .ember-macro-fill { background-color: rgba(244, 63, 94, 0.16); }
-
-    html.light .ember-macro-pill-protein { background-color: #EDF6FC; }
-    html.light .ember-macro-pill-protein .ember-macro-fill { background-color: rgba(14, 165, 233, 0.12); }
-    html.light .ember-macro-pill-protein-hit { background-color: #EAF8F2; }
-    html.light .ember-macro-pill-protein-hit .ember-macro-fill { background-color: rgba(16, 185, 129, 0.14); }
-    html.light .ember-macro-pill-carbs { background-color: #FEF5E6; }
-    html.light .ember-macro-pill-carbs .ember-macro-fill { background-color: rgba(245, 158, 11, 0.13); }
-    html.light .ember-macro-pill-fat { background-color: #F3EFFD; }
-    html.light .ember-macro-pill-fat .ember-macro-fill { background-color: rgba(139, 92, 246, 0.12); }
-    html.light .ember-macro-pill-over { background-color: #FDEEEF; }
-    html.light .ember-macro-pill-over .ember-macro-fill { background-color: rgba(244, 63, 94, 0.13); }
-
-    .ember-active-pill {
-      background-color: #162B29;
-      color: #5EEAD4;
-      border: 1px solid rgba(45, 212, 191, 0.25);
-    }
-    html.light .ember-active-pill {
-      background-color: #E6F6F4;
-      color: #0F766E;
-      border: 1px solid rgba(15, 118, 110, 0.18);
-    }
+    .ember-macro-bar-protein { background-color: #38bdf8; }
+    .ember-macro-bar-protein-hit { background-color: #34d399; }
+    .ember-macro-bar-carbs { background-color: #fbbf24; }
+    .ember-macro-bar-fat { background-color: #a78bfa; }
+    .ember-macro-bar-over { background-color: #fb7185; }
+    html.light .ember-macro-bar-protein { background-color: #0284c7; }
+    html.light .ember-macro-bar-protein-hit { background-color: #059669; }
+    html.light .ember-macro-bar-carbs { background-color: #d97706; }
+    html.light .ember-macro-bar-fat { background-color: #7c3aed; }
+    html.light .ember-macro-bar-over { background-color: #e11d48; }
     html.light input, html.light select, html.light textarea { color: #18181B; }
     html.light input::placeholder, html.light textarea::placeholder { color: #7C786F !important; }
 
