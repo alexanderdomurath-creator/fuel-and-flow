@@ -1267,18 +1267,34 @@ function flSection(ex) {
     ${dmsCfg.provider === 'custom' ? `<input type="url" placeholder="https://dms.example.com/upload" value="${invEsc(dmsCfg.endpoint)}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({endpoint: this.value.trim()})" class="${inp}">` : ''}
   </div>`;
   return `<div class="${box}">
-    <div class="flex items-center justify-between gap-2">${head}<div class="flex items-center gap-2">${flState.accounts ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: 'Kostenstellen & Innenaufträge' })" class="text-[10px] px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 font-semibold">🔍 Innenaufträge</button>` : ''}<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-500 hover:text-white">Abmelden (${invEsc(s.email || '')})</button></div></div>
+    <div class="flex items-center justify-between gap-2">${head}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span></div>
     ${mapHtml}
     <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
     ${flQueueHtml()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
-    <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${pending.length ? `${pending.length} Bons als offene Belege buchen` : 'Alles gebucht'}</button>
     ${assetsHtml}
     ${msg}</div>
     ${dmsHtml}
     ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;
+}
+
+function flFooterHtml(ex) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
+  const s = flSession();
+  if (!s) return '';
+  const pending = flPending(ex);
+  const coBtn = flState.accounts
+    ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: 'Kostenstellen & Innenaufträge' })" class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-semibold shrink-0 whitespace-nowrap">Innenaufträge</button>`
+    : '';
+  const postLabel = pending.length
+    ? `Ins Finance-Modul (Stash) buchen (${pending.length})`
+    : 'Alles in Stash gebucht';
+  return `<div class="flex flex-wrap sm:flex-nowrap items-stretch gap-2">
+    ${coBtn}
+    <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="flex-1 min-w-[200px] py-2.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold text-center leading-snug disabled:opacity-40">${postLabel}</button>
+  </div>`;
 }
 
 function flBuildDmsPatch(purchase) {
