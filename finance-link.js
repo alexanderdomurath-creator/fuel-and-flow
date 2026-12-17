@@ -1172,12 +1172,10 @@ async function flSyncAssets(fromInline = false) {
   }
 }
 
-function flSection(ex) {
-  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) {
-    return typeof co2Section === 'function' ? co2Section(ex) : '';
-  }
+function flRenderBookingSection(ex) {
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
   const s = flSession();
-  const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2';
+  const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
   const msg = `<div id="flStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-amber-300' : 'text-amber-300') : 'hidden'}">${flState.msg ? invEsc(flState.msg) : ''}</div>`;
   const head = '<div class="text-xs font-semibold text-white">Ins Finance-Modul (Stash) buchen</div>';
@@ -1234,50 +1232,66 @@ function flSection(ex) {
         : `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Kontierungsobjekt"><option value="">– Kein Objekt –</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>`;
       return `<div class="space-y-1">
         <div class="text-[11px] font-medium text-sky-300">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</div>
-        <div class="grid ${costObjs.length || flSession() ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
+        <div class="grid ${costObjs.length || flSession() ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-1.5">
           <select onchange="flSetMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Konto"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select>
           ${costObjs.length || flSession() ? coBtn : ''}
         </div>
       </div>`;
     }).join('');
   }
+  return `<div class="${box}">
+    <div class="flex flex-wrap items-center justify-between gap-2">${head}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span></div>
+    <div class="space-y-2.5">${mapHtml}</div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
+    ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
+    ${overdueHtml}
+    ${flQueueHtml()}
+    ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
+    ${msg}</div>`;
+}
+
+function flRenderAssetsDmsSection() {
+  const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5';
+  const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
+  const s = flSession();
   const assets = flDepreciableAssets();
-  const afaSum = assets.filter(a => a.status !== 'RETIRED').reduce((s, a) => s + (typeof saMonthlyDepreciation === 'function' ? saMonthlyDepreciation(a) : 0), 0);
-  const assetsHtml = assets.length ? `<div class="rounded-xl bg-zinc-950/70 border border-border p-2.5 flex items-center justify-between gap-2">
-    <div class="min-w-0 text-[11px]"><div class="font-semibold text-white">Anlagen (FI-AA): ${assets.length} Asset${assets.length === 1 ? '' : 's'}</div><div class="text-[10px] text-zinc-400">Monatliche AfA: ${invEur(afaSum)}</div></div>
-    <button type="button" onclick="flSyncAssets()" ${flState.busy ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold shrink-0 disabled:opacity-40">Nach Stash syncen</button>
-  </div>` : '';
+  const afaSum = assets.filter(a => a.status !== 'RETIRED').reduce((sum, a) => sum + (typeof saMonthlyDepreciation === 'function' ? saMonthlyDepreciation(a) : 0), 0);
+  const assetsHtml = `<div class="${box}">
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div class="min-w-0">
+        <div class="text-xs font-semibold text-white">Anlagen (FI-AA)${assets.length ? `: ${assets.length} Asset${assets.length === 1 ? '' : 's'}` : ''}</div>
+        <div class="text-[11px] text-zinc-400">${assets.length ? `Monatliche AfA: <span class="text-zinc-200 font-semibold">${invEur(afaSum)}</span>` : 'Keine abschreibbaren Assets mit Anlagenkonto &amp; Nutzungsdauer vorhanden.'}</div>
+      </div>
+      ${assets.length ? `<button type="button" onclick="${s ? 'flSyncAssets()' : "flOpenAuthModal('')"}" ${flState.busy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40">${s ? 'Nach Stash syncen' : 'Bei Stash anmelden'}</button>` : ''}
+    </div>
+    ${flState.msg ? `<div class="text-[11px] text-amber-300">${invEsc(flState.msg)}</div>` : ''}
+  </div>`;
+
   const dmsCfg = typeof dmsConfig === 'function' ? dmsConfig() : { provider: 'supabase', endpoint: '', autoArchive: true };
   const dmsQueueLen = typeof dmsPendingQueue === 'function' ? dmsPendingQueue().length : 0;
   const dmsHtml = `<div class="${box}">
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="text-xs font-semibold text-white">DMS-Belegarchiv (Originalbelege)</div>
-      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[10px] font-semibold text-amber-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${dmsQueueLen} nachladen</span></button>` : '<span class="text-[10px] text-emerald-400">✓ Synchron</span>'}
+      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-[11px] font-semibold text-amber-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${dmsQueueLen} nachladen</span></button>` : '<span class="text-[11px] text-emerald-400">✓ Synchron</span>'}
     </div>
-    <div class="grid grid-cols-2 gap-1.5 text-[11px]">
-      <select onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-1.5">
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+      <select aria-label="DMS-Speicherziel" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-2">
         <option value="supabase" ${dmsCfg.provider === 'supabase' ? 'selected' : ''}>Supabase Storage (dms-receipts)</option>
         <option value="custom" ${dmsCfg.provider === 'custom' ? 'selected' : ''}>Externer DMS-Endpunkt</option>
       </select>
-      <label class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-zinc-950 border border-border text-zinc-300 cursor-pointer">
+      <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-zinc-300 cursor-pointer">
         <input type="checkbox" ${dmsCfg.autoArchive !== false ? 'checked' : ''} onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({autoArchive: this.checked})" class="accent-amber-500">
         <span>Auto-Archiv</span>
       </label>
     </div>
     ${dmsCfg.provider === 'custom' ? `<input type="url" placeholder="https://dms.example.com/upload" value="${invEsc(dmsCfg.endpoint)}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({endpoint: this.value.trim()})" class="${inp}">` : ''}
   </div>`;
-  return `<div class="${box}">
-    <div class="flex items-center justify-between gap-2">${head}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span></div>
-    ${mapHtml}
-    <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
-    ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
-    ${overdueHtml}
-    ${flQueueHtml()}
-    ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-1.5 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
-    ${assetsHtml}
-    ${msg}</div>
-    ${dmsHtml}
-    ${typeof co2Section === 'function' ? co2Section(ex) : ''}`;
+
+  return `${assetsHtml}${dmsHtml}`;
+}
+
+function flSection(ex) {
+  return flRenderBookingSection(ex);
 }
 
 function flFooterHtml(ex) {

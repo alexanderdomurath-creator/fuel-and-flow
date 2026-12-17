@@ -300,7 +300,13 @@ let sfExportMonth = '';
 let sfExportLegacy = true;
 let sfExportStatus = 'all'; // 'all' | 'unbooked'
 let sfExportHideZero = true;
+let sfExportTab = 'receipts'; // 'receipts' | 'co2' | 'assets_dms' | 'export'
 let sfAllocEdit = { id: null, lines: [] };
+
+function sfSetExportTab(tab) {
+  sfExportTab = tab || 'receipts';
+  sfRenderExport();
+}
 
 function sfCurrentMonthStr() {
   if (typeof getTodayStr === 'function') return String(getTodayStr()).slice(0, 7);
@@ -472,6 +478,7 @@ function sfOpenExportModal() {
   sfExportMonth = sfCurrentMonthStr();
   sfExportStatus = 'all';
   sfExportHideZero = true;
+  sfExportTab = 'receipts';
   sfAllocEdit = { id: null, lines: [] };
   sfRenderExport();
 }
@@ -728,121 +735,170 @@ function sfRenderExport() {
   const summaryTags = [...coreBuckets, ...extraBuckets];
 
   const editPur = sfAllocEdit.id ? byPurId.get(sfAllocEdit.id) : null;
-  const btn = 'py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white';
+  const btn = 'py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white text-center';
   const segBase = 'px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer';
   const segOn = `${segBase} bg-sky-400 text-zinc-950`;
   const segOff = `${segBase} text-zinc-400 hover:text-white`;
 
-  const footerHtml = typeof flFooterHtml === 'function' ? flFooterHtml(ex) : '';
-  const defaultFooter = `<div class="flex items-center gap-2">
+  const tabs = [
+    { id: 'receipts', label: 'Belege & Buchung' },
+    { id: 'co2', label: 'CO2-Ledger' },
+    { id: 'assets_dms', label: 'Anlagen & DMS' },
+    { id: 'export', label: 'Export & Sync' }
+  ];
+  const activeTab = tabs.some(t => t.id === sfExportTab) ? sfExportTab : 'receipts';
+  const tabCls = id => id === activeTab
+    ? 'px-3 py-2 rounded-xl text-xs font-semibold bg-sky-400 text-zinc-950 text-center transition cursor-pointer truncate'
+    : 'px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900/90 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-center transition cursor-pointer truncate';
+
+  const tabBarHtml = `<div role="tablist" aria-label="Finanz-Export Bereiche" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+    ${tabs.map(t => `<button type="button" role="tab" aria-selected="${t.id === activeTab ? 'true' : 'false'}" onclick="sfSetExportTab('${t.id}')" class="${tabCls(t.id)}">${t.label}</button>`).join('')}
+  </div>`;
+
+  const filterBarHtml = `<div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
+    <div class="flex flex-wrap items-center gap-2">
+      <select aria-label="Zeitraum" onchange="sfExportMonth = this.value; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${saInputCls()} flex-1 min-w-[140px] !py-1.5 text-xs">
+        <option value="">Alle Monate</option>
+        ${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
+      </select>
+      <div class="inline-flex items-center rounded-xl bg-zinc-950 border border-border p-0.5 shrink-0">
+        <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">Alle</button>
+        <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">Nicht in Stash</button>
+      </div>
+    </div>
+    <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-300">
+      <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+        <input type="checkbox" ${sfExportHideZero ? 'checked' : ''} onchange="sfExportHideZero = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
+        <span>0,00 € ausblenden${zeroHiddenCount ? ` (${zeroHiddenCount})` : ''}</span>
+      </label>
+      <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+        <input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
+        <span>ältere Bons</span>
+      </label>
+    </div>
+  </div>`;
+
+  const summaryCardHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
+    <div class="flex items-baseline justify-between gap-2">
+      <div class="text-xs text-zinc-400 min-w-0">
+        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}
+      </div>
+      <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
+    </div>
+    <div class="border-t border-zinc-800/80 pt-2 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+      ${summaryTags.map(t => {
+        const val = byTag[t] || 0;
+        const meta = SA_TAGS[t] || SA_TAGS.OTHER;
+        const hasVal = Math.abs(val) >= 0.005;
+        return `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0">
+          <span class="text-[11px] truncate ${hasVal ? 'text-sky-300 font-medium' : 'text-zinc-500'}">${invEsc(meta.label)}</span>
+          <span class="text-[11px] tabular-nums shrink-0 ${hasVal ? 'text-zinc-100 font-semibold' : 'text-zinc-600'}">${invEur(val)}</span>
+        </div>`;
+      }).join('')}
+    </div>
+  </div>`;
+
+  const receiptsListHtml = editPur ? sfRenderAllocEditor(editPur) : `<div class="rounded-2xl bg-zinc-900/60 border border-border divide-y divide-zinc-800/80 overflow-hidden">
+    ${visibleHeaders.length ? visibleHeaders.map(h => {
+      const pur = byPurId.get(h.id);
+      const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(pur) : null;
+      return `<div class="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] hover:bg-zinc-900/90 transition">
+        <div class="min-w-0 flex-1 space-y-0.5">
+          <div class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</div>
+          <div class="flex flex-wrap items-center gap-1">
+            ${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
+            ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
+          </div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
+          <button type="button" onclick="sfOpenAlloc('${invEsc(h.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${pur && pur.finDocId ? 'Ansehen' : 'Aufteilen'}</button>
+        </div>
+      </div>`;
+    }).join('') : `<div class="p-4 text-center space-y-2">
+      <p class="text-xs text-zinc-400">Keine Bons für die aktuelle Filterauswahl.</p>
+      <button type="button" onclick="sfResetExportFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold">Filter zurücksetzen (Alle anzeigen)</button>
+    </div>`}
+  </div>`;
+
+  const bookingHtml = typeof flRenderBookingSection === 'function'
+    ? flRenderBookingSection(ex)
+    : (typeof flSection === 'function' ? flSection(ex) : '');
+
+  const co2Enabled = typeof isModuleEnabled !== 'function' || isModuleEnabled('co2');
+  const co2TabHtml = !co2Enabled
+    ? `<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">Das Modul CO2-Ledger ist in den Einstellungen deaktiviert.</div>`
+    : `${typeof co2Section === 'function' ? co2Section(ex) : ''}
+      ${typeof co2OpenCorrectionModal === 'function' ? `
+      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO2e-Korrekturlauf (Vorschau / Dry-Run)</span>
+      </button>` : ''}`;
+
+  const assetsDmsTabHtml = typeof flRenderAssetsDmsSection === 'function'
+    ? flRenderAssetsDmsSection()
+    : '<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">Anlagen- und DMS-Funktionen nicht geladen.</div>';
+
+  const exportTabHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 space-y-3">
+    <div>
+      <div class="text-xs font-semibold text-white">Rohdaten-Export &amp; Supabase-Tabellen</div>
+      <p class="text-[11px] text-zinc-400 mt-0.5">Aktueller Exportumfang: <span class="text-zinc-200 font-semibold">${ex.headers.length}</span> Bons, <span class="text-zinc-200 font-semibold">${ex.splits.length}</span> Splits (${sfExportMonth ? `${sfExportMonth.slice(5)}/${sfExportMonth.slice(0, 4)}` : 'Alle Monate'}).</p>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+      <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
+      <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>
+      <button type="button" onclick="sfExportDo('splits')" class="${btn}">Splits CSV</button>
+    </div>
+    <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
+      <button type="button" onclick="sfCopySql()" class="${btn}">SQL-Schema kopieren</button>
+      <button type="button" onclick="sfPushConfirm()" class="py-2.5 px-3 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/40 text-sky-200 text-xs font-semibold text-center">An Supabase senden</button>
+    </div>
+  </div>`;
+
+  let bodyHtml = '';
+  if (activeTab === 'receipts') {
+    bodyHtml = `${filterBarHtml}${summaryCardHtml}${receiptsListHtml}${bookingHtml}`;
+  } else if (activeTab === 'co2') {
+    bodyHtml = co2TabHtml;
+  } else if (activeTab === 'assets_dms') {
+    bodyHtml = assetsDmsTabHtml;
+  } else {
+    bodyHtml = exportTabHtml;
+  }
+
+  const flFooter = typeof flFooterHtml === 'function' ? flFooterHtml(ex) : '';
+  const defaultCloseFooter = `<div class="flex items-center justify-end gap-2">
+    <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Schließen</button>
+  </div>`;
+  const receiptsFallbackFooter = `<div class="flex items-center gap-2">
     <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold shrink-0">Schließen</button>
     <button type="button" onclick="sfPushConfirm()" class="flex-1 min-w-0 py-2.5 px-3 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold text-center leading-tight">An Supabase senden</button>
   </div>`;
+  const activeFooterHtml = activeTab === 'receipts'
+    ? (flFooter || receiptsFallbackFooter)
+    : defaultCloseFooter;
 
   openModal(`
-    <div class="-m-5 flex flex-col max-h-[calc(88vh-2px)] overflow-hidden">
+    <div class="flex flex-col h-full min-h-0 overflow-hidden">
       <!-- Fixierter Header -->
-      <div class="shrink-0 px-4 sm:px-5 pt-4 pb-3 border-b border-border bg-card space-y-2.5">
+      <div class="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-border bg-card space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
             <h3 class="text-base font-semibold text-white">Finanz-Export</h3>
             <p class="text-[11px] text-zinc-400 truncate">Bon-Header &amp; Konto-Splits (Matching: Betrag + Datum ±3 Tage)</p>
           </div>
-          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1 shrink-0 rounded-lg hover:bg-zinc-800/70">✕</button>
+          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2.5 py-1 shrink-0 rounded-lg hover:bg-zinc-800/70">✕</button>
         </div>
-        <div class="space-y-2">
-          <div class="flex flex-wrap items-center gap-2">
-            <select aria-label="Zeitraum" onchange="sfExportMonth = this.value; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${saInputCls()} flex-1 min-w-[130px] !py-1.5 text-xs">
-              <option value="">Alle Monate</option>
-              ${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
-            </select>
-            <div class="inline-flex items-center rounded-xl bg-zinc-950 border border-border p-0.5 shrink-0">
-              <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">Alle</button>
-              <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">Nicht in Stash</button>
-            </div>
-          </div>
-          <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-300">
-            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-              <input type="checkbox" ${sfExportHideZero ? 'checked' : ''} onchange="sfExportHideZero = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
-              <span>0,00 € ausblenden${zeroHiddenCount ? ` (${zeroHiddenCount})` : ''}</span>
-            </label>
-            <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-              <input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
-              <span>ältere Bons</span>
-            </label>
-          </div>
-        </div>
+        ${tabBarHtml}
       </div>
 
       <!-- Eigenständig scrollbarer Body -->
-      <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-5 py-3 space-y-3">
-        <!-- Summen-Card -->
-        <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
-          <div class="flex items-baseline justify-between gap-2">
-            <div class="text-xs text-zinc-400 min-w-0">
-              <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}
-            </div>
-            <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
-          </div>
-          <div class="border-t border-zinc-800/80 pt-2 grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-            ${summaryTags.map(t => {
-              const val = byTag[t] || 0;
-              const meta = SA_TAGS[t] || SA_TAGS.OTHER;
-              const hasVal = Math.abs(val) >= 0.005;
-              return `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-1.5 flex items-center justify-between gap-2 min-w-0">
-                <span class="text-[11px] truncate ${hasVal ? 'text-sky-300 font-medium' : 'text-zinc-500'}">${invEsc(meta.label)}</span>
-                <span class="text-[11px] tabular-nums shrink-0 ${hasVal ? 'text-zinc-100 font-semibold' : 'text-zinc-600'}">${invEur(val)}</span>
-              </div>`;
-            }).join('')}
-          </div>
-        </div>
-
-        <!-- Belegliste oder Aufteilungs-Editor -->
-        ${editPur ? sfRenderAllocEditor(editPur) : `<div class="rounded-2xl bg-zinc-900/60 border border-border divide-y divide-zinc-800/80 overflow-hidden">
-          ${visibleHeaders.length ? visibleHeaders.map(h => {
-            const pur = byPurId.get(h.id);
-            const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(pur) : null;
-            return `<div class="flex items-center justify-between gap-2 px-3 py-2 text-[11px] hover:bg-zinc-900/90 transition">
-              <div class="min-w-0 flex-1 space-y-0.5">
-                <div class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</div>
-                <div class="flex flex-wrap items-center gap-1">
-                  ${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
-                  ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
-                </div>
-              </div>
-              <div class="flex items-center gap-2 shrink-0">
-                <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
-                <button type="button" onclick="sfOpenAlloc('${invEsc(h.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${pur && pur.finDocId ? 'Ansehen' : 'Aufteilen'}</button>
-              </div>
-            </div>`;
-          }).join('') : `<div class="p-4 text-center space-y-2">
-            <p class="text-xs text-zinc-400">Keine Bons für die aktuelle Filterauswahl.</p>
-            <button type="button" onclick="sfResetExportFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold">Filter zurücksetzen (Alle anzeigen)</button>
-          </div>`}
-        </div>`}
-
-        ${typeof flSection === 'function' ? flSection(ex) : ''}
-        ${typeof co2OpenCorrectionModal === 'function' && (typeof isModuleEnabled !== 'function' || isModuleEnabled('co2')) ? `
-        <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
-          ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau / Dry-Run)</span>
-        </button>` : ''}
-
-        <div class="space-y-2 pt-1">
-          <div class="grid grid-cols-3 gap-2">
-            <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
-            <button type="button" onclick="sfExportDo('headers')" class="${btn}">Header CSV</button>
-            <button type="button" onclick="sfExportDo('splits')" class="${btn}">Splits CSV</button>
-          </div>
-          <div class="grid grid-cols-2 gap-2">
-            <button type="button" onclick="sfCopySql()" class="${btn}">SQL-Schema kopieren</button>
-            <button type="button" onclick="sfPushConfirm()" class="py-2 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/40 text-sky-200 text-xs font-semibold">An Supabase senden</button>
-          </div>
-        </div>
+      <div class="flex-1 min-h-0 overflow-y-auto overflow-x-hidden px-4 sm:px-6 py-3.5 space-y-3">
+        ${bodyHtml}
       </div>
 
       <!-- Fixierter Footer -->
-      <div class="shrink-0 px-4 sm:px-5 py-3 border-t border-border bg-card/95 backdrop-blur">
-        ${footerHtml || defaultFooter}
+      <div class="shrink-0 px-4 sm:px-6 py-3 border-t border-border bg-card/95 backdrop-blur">
+        ${activeFooterHtml}
       </div>
-    </div>`);
+    </div>`, { fullscreen: true });
 }
