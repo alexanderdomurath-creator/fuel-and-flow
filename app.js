@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-461';
+const APP_VERSION = 'v20261217-462';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11210,58 +11210,23 @@ function renderDashboard() {
         ${hStats.total > 0 ? `<span class="text-[11px] text-zinc-400 ml-auto">${okCount} ok</span>` : ''}
       </div>`) });
   }
-  if (isTileEnabled('inventory') && typeof invRenderDashboardTile === 'function') {
-    const invTile = invRenderDashboardTile();
-    if (invTile) {
-      const subText = invTile.low > 0
-        ? `<span class="inline-flex items-center gap-1">${uiIcon('alert', 'w-3 h-3 shrink-0')}<span>${invTile.low} fast leer</span></span>`
-        : (invTile.inStock > 0 ? `${invTile.inStock} im Vorrat` : 'Vorrat öffnen');
-      tiles.push({ span: false, html: tile("if(typeof invViewKey!=='undefined')invViewKey=null;if(typeof invTab!=='undefined')invTab='stock';switchTab('inventory')", false, 'Lager & Vorrat öffnen', `
-        ${tileHead(uiIcon('box', 'w-4 h-4 text-amber-400 shrink-0'), 'Lager')}
-        <div class="text-2xl font-bold text-white leading-tight truncate">${invTile.value}</div>
-        <div class="text-xs ${invTile.low > 0 ? 'text-amber-300 font-semibold' : 'text-zinc-400'} truncate">${subText}</div>`) });
-    }
-  }
   if (isTileEnabled('shopping')) {
     const sList = ensureShoppingList();
     const sOpen = sList.filter(it => it && !it.checked);
     const sDone = sList.filter(it => it && it.checked);
-    const sPreview = sOpen.slice(0, 2).map(it => escapeHtmlAttr(it.name)).join(', ');
-    tiles.push({ span: false, html: tile("openShoppingListModal()", false, 'Einkaufswagen öffnen', `
-      ${tileHead(uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0'), 'Einkaufswagen')}
-      <div class="text-2xl font-bold text-white leading-tight">${sOpen.length} <span class="text-xs font-medium text-zinc-400">offen</span></div>
-      <div class="text-xs text-zinc-400 truncate">${sOpen.length > 0 ? sPreview : (sDone.length > 0 ? `${sDone.length} erledigt` : 'Liste leer')}</div>`) });
-  }
-  if (isTileEnabled('household')) {
-    const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
-    if (hhSum) {
-      tiles.push({ span: false, html: tile("hhOpenQuickModal()", false, 'Haushalt öffnen', `
-        ${tileHead(uiIcon('sparkles', 'w-4 h-4 text-amber-400 shrink-0'), 'Haushalt')}
-        <div class="text-2xl font-bold text-white leading-tight">${hhSum.count}× <span class="text-xs font-medium text-zinc-400">Monat</span></div>
-        <div class="text-xs ${hhSum.lowCount > 0 ? 'text-amber-300 font-medium' : 'text-zinc-400'} truncate">${hhSum.lowCount > 0 ? `<span class="inline-flex items-center gap-1">${uiIcon('alert', 'w-3 h-3 shrink-0')}<span>${hhSum.lowCount}× niedriger Bestand</span></span>` : (hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`)}</div>`) });
-    }
-  }
-  if (isTileEnabled('waste')) {
-    const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
-    if (wlSum) {
-      tiles.push({ span: false, html: tile("wlOpenQuickModal()", false, 'Müll & Abfall öffnen', `
-        ${tileHead(uiIcon('trash', 'w-4 h-4 text-amber-400 shrink-0'), 'Müll &amp; Abfall')}
-        <div class="text-2xl font-bold text-white leading-tight">${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} <span class="text-xs font-medium text-zinc-400">kg</span></div>
-        <div class="text-xs text-zinc-400 truncate">${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}</div>`) });
-    }
-  }
-  // Separaten Niedrigbestand-Hinweis nur anzeigen, wenn die Lager-Kachel ausgeblendet ist
-  let lowStockHintHtml = '';
-  if (!isTileEnabled('inventory') && isModuleEnabled('inventory') && typeof invRenderDashboardTile === 'function') {
-    const invTile = invRenderDashboardTile();
-    if (invTile && invTile.low > 0) {
-      lowStockHintHtml = `
-        <button type="button" onclick="if(typeof invViewKey!=='undefined')invViewKey=null;if(typeof invTab!=='undefined')invTab='stock';switchTab('inventory')"
-          class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2 transition">
-          <span class="text-xs font-medium text-amber-300 truncate inline-flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${invTile.low} Artikel im Vorrat fast leer</span></span>
-          <span class="text-xs font-semibold text-amber-200 shrink-0">Lager ›</span>
-        </button>`;
-    }
+    const sPreview = sOpen.slice(0, 3).map(it => escapeHtmlAttr(it.name)).join(', ');
+    const sSub = sOpen.length > 0
+      ? (sOpen.length > 3 ? `${sPreview} (+${sOpen.length - 3})` : sPreview)
+      : (sDone.length > 0 ? `${sDone.length} erledigt` : 'Liste leer');
+    tiles.push({ span: true, html: tile("openShoppingListModal()", true, 'Einkaufswagen öffnen', `
+      <div class="flex items-center justify-between gap-2">
+        <span class="inline-flex items-center gap-2 text-sm font-semibold text-zinc-200">${uiIcon('cart', 'w-4 h-4 text-amber-400 shrink-0')}<span>Einkaufswagen</span></span>
+        <span class="text-zinc-500 text-base shrink-0 leading-none" aria-hidden="true">›</span>
+      </div>
+      <div class="flex items-baseline justify-between gap-3 pt-0.5">
+        <div class="text-xl font-bold text-white leading-tight shrink-0">${sOpen.length} <span class="text-xs font-medium text-zinc-400">offen</span></div>
+        <div class="text-xs text-zinc-400 text-right leading-snug line-clamp-2 min-w-0">${sSub}</div>
+      </div>`) });
   }
 
   // Bleibt eine einzelne Kachel allein in der letzten Zeile, nimmt sie die volle Breite ein
@@ -11314,12 +11279,11 @@ function renderDashboard() {
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `<div class="space-y-2">
+  return `<div class="space-y-3">
     ${overviewTopBarHtml}
     ${emptyHtml}
     ${visualDashHtml}
-    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2">${tiles.map(t => t.html).join('')}</section>` : ''}
-    ${lowStockHintHtml}
+    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>` : ''}
   </div>`;
 }
 
@@ -17604,9 +17568,23 @@ function renderFoodTab() {
       </button>
     </div>`;
 
+  let lowStockHintHtml = '';
+  if (isModuleEnabled('inventory') && typeof invRenderDashboardTile === 'function') {
+    const invTile = invRenderDashboardTile();
+    if (invTile && invTile.low > 0) {
+      lowStockHintHtml = `
+        <button type="button" onclick="if(typeof invViewKey!=='undefined')invViewKey=null;if(typeof invTab!=='undefined')invTab='stock';setFoodSegment('stock')"
+          class="w-full text-left bg-amber-500/10 hover:bg-amber-500/15 border border-amber-500/25 rounded-xl px-3 py-2 flex items-center justify-between gap-2 transition">
+          <span class="text-xs font-medium text-amber-300 truncate inline-flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${invTile.low} Artikel im Vorrat fast leer</span></span>
+          <span class="text-xs font-semibold text-amber-200 shrink-0">Vorrat ›</span>
+        </button>`;
+    }
+  }
+
   if (seg === 'recipes') {
     return `
       ${segControl}
+      ${lowStockHintHtml}
       ${renderRecipesTab()}
     `;
   }
@@ -17619,6 +17597,7 @@ function renderFoodTab() {
 
   return `
     ${segControl}
+    ${lowStockHintHtml}
     ${typeof renderFoodTodaySummaryCard === 'function' ? renderFoodTodaySummaryCard() : ''}
     ${typeof renderQuickRelogBar === 'function' ? renderQuickRelogBar() : ''}
     ${renderSnacksSection()}
@@ -23425,6 +23404,32 @@ function renderMoreTab() {
     ));
   }
 
+  const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
+  if (hhSum) {
+    const hhBadge = hhSum.lowCount > 0
+      ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${hhSum.lowCount} niedrig</span>`
+      : '';
+    const hhSub = `${hhSum.count}× Monat · ${hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`}`;
+    items.push(card(
+      'hhOpenQuickModal()',
+      uiIcon('sparkles', 'w-5 h-5'),
+      'Haushalt',
+      hhSub,
+      hhBadge
+    ));
+  }
+
+  const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
+  if (wlSum) {
+    const wlSub = `${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}`;
+    items.push(card(
+      'wlOpenQuickModal()',
+      uiIcon('trash', 'w-5 h-5'),
+      'Müll &amp; Abfall',
+      wlSub
+    ));
+  }
+
   if (isModuleEnabled('sportDiagnostics') || isModuleEnabled('bioQm')) {
     const recCount = (state.sportRecords || []).length;
     items.push(card(
@@ -23694,10 +23699,7 @@ function openNavSettingsModal(tabOverride) {
       ...(isModuleEnabled('food') ? [{ id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' }] : []),
       ...(isModuleEnabled('sport') ? [{ id: 'sport', label: 'Training', hint: 'Wochenziel & heutige Einheit, Sprung zum Training-Tab' }] : []),
       ...(isModuleEnabled('habits') ? [{ id: 'habits', label: 'Habits', hint: 'Tagesstatus & Sprung zur Wochenmatrix' }] : []),
-      ...(isModuleEnabled('inventory') ? [{ id: 'inventory', label: 'Lager', hint: 'Lagerwert, Vorrat & schneller Sprung zu den Artikeln' }] : []),
-      { id: 'shopping', label: 'Einkaufswagen', hint: 'Offene Artikel & Sprung in die Liste' },
-      ...(typeof hhDashboardTileSummary === 'function' && hhDashboardTileSummary() ? [{ id: 'household', label: 'Haushalt', hint: 'Quick-Actions & niedriger Bestand' }] : []),
-      ...(typeof wlDashboardTileSummary === 'function' && wlDashboardTileSummary() ? [{ id: 'waste', label: 'Müll & Abfall', hint: 'Monatsbilanz & Beutel-Buchung' }] : [])
+      { id: 'shopping', label: 'Einkaufswagen', hint: 'Offene Artikel & Sprung in die Liste' }
     ];
     const tabRows = activeOrder.map((id, idx) => {
       const def = NAV_TAB_DEFS[id];
