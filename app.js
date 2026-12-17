@@ -1064,7 +1064,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261216-453';
+const APP_VERSION = 'v20261217-454';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -21508,11 +21508,22 @@ function openBackupModal() {
       ${(() => {
         const gKey = (() => { try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } })();
         const syncGeminiOn = state?.settings?.syncGeminiKey !== false;
-        let finLoggedIn = false;
+        let finSess = null;
         try {
-          const finSess = JSON.parse(localStorage.getItem('fuel_flow_fin_session') || 'null');
-          finLoggedIn = Boolean(finSess && (finSess.access_token || finSess.refresh_token));
+          finSess = typeof flSession === 'function'
+            ? flSession()
+            : JSON.parse(localStorage.getItem('fuel_flow_fin_session') || 'null');
         } catch (e) {}
+        const finLoggedIn = Boolean(finSess && (finSess.access_token || finSess.refresh_token));
+        const finExpired = !finLoggedIn && typeof flState !== 'undefined' && flState.authStatus === 'expired';
+        const finLabel = finLoggedIn
+          ? `✓ Angemeldet${finSess.email ? ` (${escapeHtml(finSess.email)})` : ''}`
+          : (finExpired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
+        const finActionBtn = typeof flOpenAuthModal === 'function'
+          ? (finLoggedIn
+            ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
+            : `<button type="button" onclick="flOpenAuthModal(${finExpired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${finExpired ? 'Erneut anmelden' : 'Anmelden'}</button>`)
+          : '';
         return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -21539,9 +21550,12 @@ function openBackupModal() {
             class="rounded border-zinc-700 bg-zinc-900 text-amber-500 focus:ring-amber-500" />
           <span>Gemini-Key über Sync-Key auf anderen Geräten mitsyncen</span>
         </label>
-        <div class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80 flex items-center justify-between">
+        <div id="backupFinStatusRow" class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80 flex items-center justify-between gap-2">
           <span>Finance-Link (Stash):</span>
-          <span class="${finLoggedIn ? 'text-amber-400' : 'text-zinc-500'}">${finLoggedIn ? '✓ Angemeldet' : 'Nicht angemeldet (im Finanz-Export)'}</span>
+          <span class="flex items-center gap-2">
+            <span class="${finLoggedIn ? 'text-amber-400' : (finExpired ? 'text-amber-300' : 'text-zinc-500')}">${finLabel}</span>
+            ${finActionBtn}
+          </span>
         </div>
       </div>`;
       })()}

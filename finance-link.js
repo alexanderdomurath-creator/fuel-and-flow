@@ -20,7 +20,29 @@ const FL_DEFAULT_MAP = {
   DEPOSIT: ['1320'],
   OTHER: []
 };
-const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false };
+const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '' };
+let _flMemSession = null;
+let _flExpiredNotified = false;
+
+function flStorageGet(key) {
+  try {
+    if (typeof localStorage !== 'undefined') return localStorage.getItem(key);
+  } catch (e) {}
+  return key === FL_SESSION_KEY && _flMemSession ? JSON.stringify(_flMemSession) : null;
+}
+
+function flStorageSet(key, val) {
+  try {
+    if (typeof localStorage !== 'undefined') { localStorage.setItem(key, val); return true; }
+  } catch (e) {}
+  return false;
+}
+
+function flStorageRemove(key) {
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  } catch (e) {}
+}
 
 function flCfg() {
   const c = typeof getSyncConfig === 'function' ? getSyncConfig() : { url: '', anonKey: '' };
@@ -28,47 +50,205 @@ function flCfg() {
 }
 
 function flSession() {
-  try { return JSON.parse(localStorage.getItem(FL_SESSION_KEY) || 'null'); } catch (e) { return null; }
+  try {
+    const raw = flStorageGet(FL_SESSION_KEY);
+    const parsed = JSON.parse(raw || 'null');
+    if (parsed && typeof parsed === 'object') {
+      _flMemSession = parsed;
+      return parsed;
+    }
+    return _flMemSession || null;
+  } catch (e) {
+    return _flMemSession || null;
+  }
 }
+
 function flSaveSession(s) {
-  if (s) localStorage.setItem(FL_SESSION_KEY, JSON.stringify(s)); else localStorage.removeItem(FL_SESSION_KEY);
+  _flMemSession = s || null;
+  if (s) {
+    flStorageSet(FL_SESSION_KEY, JSON.stringify(s));
+    flState.authStatus = 'authenticated';
+    flState.authError = '';
+    _flExpiredNotified = false;
+  } else {
+    flStorageRemove(FL_SESSION_KEY);
+  }
+}
+
+function flIsSessionExpired(s, skewSec = 60) {
+  if (!s || !s.access_token) return true;
+  const exp = Number(s.expires_at);
+  if (!Number.isFinite(exp) || exp <= 0) return true;
+  return exp - Math.floor(Date.now() / 1000) < skewSec;
+}
+
+function flIsAuthRejection(err) {
+  if (!err) return false;
+  if (err.status === 400 || err.status === 401 || err.status === 403) return true;
+  const msg = String(err.message || err.code || '').toLowerCase();
+  return /invalid_grant|refresh_token_not_found|invalid refresh token|jwt expired|unauthorized|invalid_token/.test(msg);
+}
+
+function flMarkSessionExpired(reasonText) {
+  const prev = flSession();
+  if (prev && prev.email && !flState.email) flState.email = prev.email;
+  flSaveSession(null);
+  flState.accounts = null;
+  flState.costObjects = null;
+  flState.loadFailed = false;
+  flState.statusLoaded = false;
+  flState.authStatus = 'expired';
+  flState.authError = reasonText || 'Sitzung abgelaufen – bitte neu anmelden.';
+  if (typeof co2State !== 'undefined') {
+    co2State.factors = null;
+    co2State.costObjects = null;
+    co2State.loadFailed = false;
+  }
+  if (!_flExpiredNotified) {
+    _flExpiredNotified = true;
+    if (typeof showToast === 'function') showToast('Stash-Sitzung abgelaufen – bitte neu anmelden.');
+  }
+  flRefreshVisibleAuthUi();
+}
+
+function flUpdateBackupModalStatus() {
+  if (typeof document === 'undefined') return;
+  const row = document.getElementById('backupFinStatusRow');
+  if (!row) return;
+  const s = flSession();
+  const loggedIn = Boolean(s && (s.access_token || s.refresh_token));
+  const expired = !loggedIn && flState.authStatus === 'expired';
+  const esc = typeof invEsc === 'function' ? invEsc : (v => String(v || ''));
+  const label = loggedIn
+    ? `✓ Angemeldet${s.email ? ` (${esc(s.email)})` : ''}`
+    : (expired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
+  const btn = loggedIn
+    ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
+    : `<button type="button" onclick="flOpenAuthModal(${expired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${expired ? 'Erneut anmelden' : 'Anmelden'}</button>`;
+  row.innerHTML = `<span>Finance-Link (Stash):</span><span class="flex items-center gap-2"><span class="${loggedIn ? 'text-amber-400' : (expired ? 'text-amber-300' : 'text-zinc-500')}">${label}</span>${btn}</span>`;
+}
+
+function flRefreshVisibleAuthUi() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  try {
+    const mb = document.getElementById('modal-backdrop');
+    if (mb && !mb.classList.contains('hidden')) {
+      if (document.getElementById('flAuthModalRoot')) {
+        flRenderAuthModal();
+      } else if (typeof sfRenderExport === 'function' && (document.getElementById('flLoginBtn') || document.getElementById('flStatusMsg'))) {
+        sfRenderExport();
+      }
+    }
+    if (typeof flUpdateBackupModalStatus === 'function') flUpdateBackupModalStatus();
+  } catch (e) {}
 }
 
 async function flAuth(body, grant) {
   const cfg = flCfg();
+  if (!cfg.url || !cfg.anonKey) {
+    const e = new Error('Supabase-Konfiguration fehlt.');
+    e.isConfigError = true;
+    throw e;
+  }
   const res = await fetch(`${cfg.url}/auth/v1/token?grant_type=${grant}`, {
     method: 'POST', headers: { apikey: cfg.anonKey, 'Content-Type': 'application/json' }, body: JSON.stringify(body)
   });
   const j = await res.json().catch(() => ({}));
-  if (!res.ok || !j.access_token) throw new Error(j.error_description || j.msg || j.message || `Anmeldung fehlgeschlagen (HTTP ${res.status})`);
-  const s = { access_token: j.access_token, refresh_token: j.refresh_token, expires_at: Math.floor(Date.now() / 1000) + (Number(j.expires_in) || 3600), email: (j.user && j.user.email) || flState.email };
+  if (!res.ok || !j.access_token) {
+    const e = new Error(j.error_description || j.msg || j.message || `Anmeldung fehlgeschlagen (HTTP ${res.status})`);
+    e.status = res.status;
+    e.code = j.error || j.error_code || '';
+    throw e;
+  }
+  const prev = flSession();
+  const s = {
+    access_token: j.access_token,
+    refresh_token: j.refresh_token || (prev && prev.refresh_token) || '',
+    expires_at: Math.floor(Date.now() / 1000) + (Number(j.expires_in) || 3600),
+    email: (j.user && j.user.email) || flState.email || (prev && prev.email) || ''
+  };
   flSaveSession(s);
   return s;
 }
 
 // gültiges Access-Token (bei Bedarf erneuert, Single-Flight bei parallelen Requests)
 let _flRefreshPromise = null;
-async function flToken() {
-  let s = flSession();
-  if (!s) throw new Error('Nicht angemeldet.');
-  if (s.expires_at - Math.floor(Date.now() / 1000) < 60) {
-    if (!_flRefreshPromise) {
-      _flRefreshPromise = flAuth({ refresh_token: s.refresh_token }, 'refresh_token')
-        .catch(e => { flSaveSession(null); throw new Error('Sitzung abgelaufen – bitte neu anmelden.'); })
-        .finally(() => { _flRefreshPromise = null; });
-    }
-    s = await _flRefreshPromise;
+async function flRefreshSession(force = false) {
+  const s = flSession();
+  if (!s) {
+    flState.authStatus = flState.authStatus === 'expired' ? 'expired' : 'signed_out';
+    throw new Error('Nicht angemeldet.');
   }
+  if (!force && !flIsSessionExpired(s, 60)) {
+    flState.authStatus = 'authenticated';
+    return s;
+  }
+  if (!s.refresh_token) {
+    flMarkSessionExpired('Sitzung abgelaufen – bitte neu anmelden.');
+    throw new Error('Sitzung abgelaufen – bitte neu anmelden.');
+  }
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    flState.authStatus = 'offline';
+    throw new Error('Offline – Sitzung kann erst bei Verbindung erneuert werden.');
+  }
+  if (!_flRefreshPromise) {
+    _flRefreshPromise = flAuth({ refresh_token: s.refresh_token }, 'refresh_token')
+      .catch(e => {
+        if (flIsAuthRejection(e)) {
+          flMarkSessionExpired('Sitzung abgelaufen – bitte neu anmelden.');
+          throw new Error('Sitzung abgelaufen – bitte neu anmelden.');
+        }
+        flState.authStatus = 'network_error';
+        throw e;
+      })
+      .finally(() => { _flRefreshPromise = null; });
+  }
+  return _flRefreshPromise;
+}
+
+async function flToken() {
+  const s = await flRefreshSession(false);
   return s.access_token;
 }
 
-async function flRest(path, { method = 'GET', body = null, prefer = '' } = {}) {
+// Prüft beim App-Start / Online-Wechsel zuverlässig den Auth- & Session-Status
+async function flEnsureSession({ silent = true, forceRefresh = false } = {}) {
+  const s = flSession();
+  if (!s) {
+    if (flState.authStatus !== 'expired') flState.authStatus = 'signed_out';
+    return null;
+  }
+  if (s.email && !flState.email) flState.email = s.email;
+  if (!forceRefresh && !flIsSessionExpired(s, 60)) {
+    flState.authStatus = 'authenticated';
+    flState.authError = '';
+    return s;
+  }
+  try {
+    const refreshed = await flRefreshSession(forceRefresh);
+    flRefreshVisibleAuthUi();
+    return refreshed;
+  } catch (e) {
+    if (!silent) throw e;
+    return null;
+  }
+}
+
+async function flRest(path, { method = 'GET', body = null, prefer = '', _retried401 = false } = {}) {
   const cfg = flCfg();
   const res = await fetch(`${cfg.url}/rest/v1/${path}`, {
     method,
     headers: { apikey: cfg.anonKey, Authorization: `Bearer ${await flToken()}`, 'Content-Type': 'application/json', ...(prefer ? { Prefer: prefer } : {}) },
     body: body == null ? undefined : JSON.stringify(body)
   });
+  if (res.status === 401 && !_retried401) {
+    try {
+      await flRefreshSession(true);
+      return flRest(path, { method, body, prefer, _retried401: true });
+    } catch (refreshErr) {
+      throw refreshErr;
+    }
+  }
   const j = await res.json().catch(() => null);
   if (!res.ok) { const e = new Error((j && (j.message || j.hint)) || `HTTP ${res.status}`); e.code = j && j.code; e.status = res.status; throw e; }
   return j;
@@ -211,34 +391,63 @@ function flDiscardReversal(id) {
   sfRenderExport();
 }
 
-function flMsg(text, err = false) { flState.msg = text; flState.msgErr = err; sfRenderExport(); }
+function flMsg(text, err = false) {
+  flState.msg = text;
+  flState.msgErr = err;
+  if (typeof document !== 'undefined' && document.getElementById('flAuthModalRoot')) {
+    flRenderAuthModal();
+  } else if (typeof sfRenderExport === 'function') {
+    sfRenderExport();
+  }
+}
 
 function flSetProgress(text) {
   flState.msg = text; flState.msgErr = false;
   const el = document.getElementById('flStatusMsg');
   if (el) { el.className = 'text-[11px] text-amber-300'; el.textContent = text; }
+  const mel = document.getElementById('flModalStatusMsg');
+  if (mel) { mel.className = 'text-[11px] text-amber-300'; mel.textContent = text; }
 }
 
-async function flLogin() {
-  const email = (document.getElementById('flEmail') || {}).value || '';
-  const pw = (document.getElementById('flPw') || {}).value || '';
+async function flLogin(opts = {}) {
+  if (flState.busy) return;
+  const fromModal = Boolean(opts && opts.fromModal);
+  const emailEl = document.getElementById(fromModal ? 'flModalEmail' : 'flEmail') || document.getElementById('flEmail') || document.getElementById('flModalEmail');
+  const pwEl = document.getElementById(fromModal ? 'flModalPw' : 'flPw') || document.getElementById('flPw') || document.getElementById('flModalPw');
+  const email = (emailEl ? emailEl.value : '') || '';
+  const pw = (pwEl ? pwEl.value : '') || '';
   flState.email = email.trim();
   if (!flState.email || !pw) return flMsg('Bitte E-Mail und Passwort eingeben.', true);
   flState.busy = true;
-  const btn = document.getElementById('flLoginBtn');
+  const btn = document.getElementById(fromModal ? 'flModalLoginBtn' : 'flLoginBtn');
   if (btn) { btn.disabled = true; btn.textContent = '⏳ Anmeldung läuft…'; }
   flSetProgress('Anmeldung bei Stash läuft…');
   try {
     await flAuth({ email: flState.email, password: pw }, 'password');
+    flState.loadFailed = false;
+    if (typeof co2State !== 'undefined') co2State.loadFailed = false;
     flSetProgress('Stammdaten werden geladen…');
     await Promise.allSettled([
       flLoadAccounts(true),
       typeof co2LoadMeta === 'function' ? co2LoadMeta(true).catch(() => {}) : Promise.resolve()
     ]);
     flState.msg = '';
-  } catch (e) { flState.busy = false; return flMsg(e.message || 'Anmeldung fehlgeschlagen', true); }
+    flState.msgErr = false;
+  } catch (e) {
+    flState.busy = false;
+    return flMsg(e.message || 'Anmeldung fehlgeschlagen', true);
+  }
   flState.busy = false;
-  sfRenderExport();
+  if (fromModal) {
+    flState.authModalOpen = false;
+    flState.authModalReason = '';
+    if (typeof closeModal === 'function') closeModal();
+    if (typeof showToast === 'function') showToast(`✓ Angemeldet als ${flState.email}`);
+  } else if (typeof sfRenderExport === 'function') {
+    sfRenderExport();
+  }
+  if (typeof flUpdateBackupModalStatus === 'function') flUpdateBackupModalStatus();
+  if (typeof render === 'function') { try { render(); } catch (_) {} }
   // Nachgelagerte Syncs/Stornos parallel im Hintergrund ausführen, ohne das Login-UI zu blockieren
   const bg = [];
   if (flQueue().length) bg.push(flProcessReversals(true).catch(() => {}));
@@ -246,10 +455,70 @@ async function flLogin() {
   if (typeof hhSyncPending === 'function') bg.push(hhSyncPending(true).catch(() => {}));
   if (typeof wlSyncPending === 'function') bg.push(wlSyncPending(true).catch(() => {}));
   if (typeof dmsFlushQueue === 'function') bg.push(dmsFlushQueue({ silent: true }).catch(() => {}));
-  if (bg.length) Promise.allSettled(bg).then(() => { if (flSession() && document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden')) sfRenderExport(); });
+  if (bg.length) Promise.allSettled(bg).then(() => {
+    if (flSession() && typeof document !== 'undefined' && document.getElementById('modal-backdrop') && !document.getElementById('modal-backdrop').classList.contains('hidden')) {
+      if (typeof sfRenderExport === 'function' && (document.getElementById('flLoginBtn') || document.getElementById('flStatusMsg'))) sfRenderExport();
+    }
+    if (typeof render === 'function') { try { render(); } catch (_) {} }
+  });
 }
 
-function flLogout() { flSaveSession(null); flState.accounts = null; flState.costObjects = null; flState.loadFailed = false; flState.statusLoaded = false; flState.syncingStatus = false; flState.msg = ''; if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; } sfRenderExport(); }
+function flLogout() {
+  flSaveSession(null);
+  flState.accounts = null;
+  flState.costObjects = null;
+  flState.loadFailed = false;
+  flState.statusLoaded = false;
+  flState.syncingStatus = false;
+  flState.msg = '';
+  flState.msgErr = false;
+  flState.authStatus = 'signed_out';
+  flState.authError = '';
+  if (typeof co2State !== 'undefined') { co2State.factors = null; co2State.costObjects = null; co2State.loadFailed = false; co2State.msg = ''; }
+  flRefreshVisibleAuthUi();
+  if (typeof render === 'function') { try { render(); } catch (_) {} }
+}
+
+function flOpenAuthModal(reason = '') {
+  flState.authModalOpen = true;
+  flState.authModalReason = reason || (flState.authStatus === 'expired' ? 'expired' : '');
+  flState.msg = '';
+  flState.msgErr = false;
+  flRenderAuthModal();
+}
+
+function flRenderAuthModal() {
+  if (typeof openModal !== 'function') return;
+  const isExpired = flState.authModalReason === 'expired' || flState.authStatus === 'expired';
+  const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
+  const esc = typeof invEsc === 'function' ? invEsc : (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
+  openModal(`
+    <div id="flAuthModalRoot" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <h3 class="text-base font-semibold text-white">${isExpired ? 'Sitzung erneuern (Stash)' : 'Bei Stash anmelden'}</h3>
+        <button type="button" onclick="flState.authModalOpen=false; closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-1">✕</button>
+      </div>
+      ${isExpired ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200">${esc(flState.authError || 'Deine Stash-Sitzung ist abgelaufen. Bitte melde dich erneut an.')}</div>` : ''}
+      <p class="text-[11px] text-zinc-400">Melde dich mit deinem Stash-/Supabase-Konto an. Das Passwort wird nicht gespeichert, nur die Sitzung auf diesem Gerät.</p>
+      <div class="space-y-2">
+        <input id="flModalEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${esc(flState.email)}"
+          onkeydown="if(event.key==='Enter'){ const p=document.getElementById('flModalPw'); if(p) p.focus(); }"
+          ${flState.busy ? 'disabled' : ''} class="${inp}">
+        <input id="flModalPw" type="password" autocomplete="current-password" placeholder="Passwort"
+          onkeydown="if(event.key==='Enter') flLogin({ fromModal: true })"
+          ${flState.busy ? 'disabled' : ''} class="${inp}">
+      </div>
+      <div id="flModalStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-rose-300' : 'text-amber-300') : 'hidden'}">${flState.msg ? esc(flState.msg) : ''}</div>
+      <div class="flex gap-2 pt-1">
+        <button id="flModalLoginBtn" type="button" onclick="flLogin({ fromModal: true })" ${flState.busy ? 'disabled' : ''}
+          class="flex-1 py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">
+          ${flState.busy ? '⏳ Anmeldung läuft…' : (isExpired ? 'Erneut anmelden' : 'Anmelden')}
+        </button>
+        <button type="button" onclick="flState.authModalOpen=false; closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">Abbrechen</button>
+      </div>
+    </div>
+  `);
+}
 
 function flAgeDays(dateStr) {
   const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(dateStr || ''));
@@ -827,11 +1096,15 @@ function flSection(ex) {
   const msg = `<div id="flStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-amber-300' : 'text-amber-300') : 'hidden'}">${flState.msg ? invEsc(flState.msg) : ''}</div>`;
   const head = '<div class="text-xs font-semibold text-white">Ins Finance-Modul (Stash) buchen</div>';
   if (!s) {
+    const expiredBanner = flState.authStatus === 'expired'
+      ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-2.5 py-1.5 text-[11px] text-amber-200">${invEsc(flState.authError || 'Sitzung abgelaufen – bitte neu anmelden.')}</div>`
+      : '';
     return `<div class="${box}">${head}
+      ${expiredBanner}
       <p class="text-[10px] text-zinc-500">Melde dich mit dem Konto an, das du auch in Stash nutzt. Das Passwort wird nicht gespeichert, nur die Sitzung (nur dieses Gerät).</p>
-      <input id="flEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${invEsc(flState.email)}" class="${inp}">
-      <input id="flPw" type="password" autocomplete="current-password" placeholder="Passwort" class="${inp}">
-      <button id="flLoginBtn" type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">${flState.busy ? '⏳ Anmeldung läuft…' : 'Anmelden'}</button>
+      <input id="flEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${invEsc(flState.email)}" onkeydown="if(event.key==='Enter'){ const p=document.getElementById('flPw'); if(p) p.focus(); }" ${flState.busy ? 'disabled' : ''} class="${inp}">
+      <input id="flPw" type="password" autocomplete="current-password" placeholder="Passwort" onkeydown="if(event.key==='Enter') flLogin()" ${flState.busy ? 'disabled' : ''} class="${inp}">
+      <button id="flLoginBtn" type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">${flState.busy ? '⏳ Anmeldung läuft…' : (flState.authStatus === 'expired' ? 'Erneut anmelden' : 'Anmelden')}</button>
       ${msg}</div>`;
   }
   if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
@@ -948,4 +1221,15 @@ async function flSyncDmsBatch(purchases) {
     if (sent) ok++;
   });
   return ok;
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('DOMContentLoaded', () => {
+    flEnsureSession({ silent: true }).catch(() => {});
+  });
+}
+if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+  window.addEventListener('online', () => {
+    flEnsureSession({ silent: true }).catch(() => {});
+  });
 }

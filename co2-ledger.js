@@ -702,7 +702,16 @@ async function co2ProcessDeletes() {
 // ---------- UI-Abschnitt im Finanz-Export-Dialog ----------
 function co2Section(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('co2')) return '';
-  if (typeof flSession !== 'function' || !flSession()) return '';
+  if (typeof flSession !== 'function' || !flSession()) {
+    const finOff = typeof isModuleEnabled === 'function' && !isModuleEnabled('finance');
+    if (!finOff || typeof flOpenAuthModal !== 'function') return '';
+    const isExpired = typeof flState !== 'undefined' && flState.authStatus === 'expired';
+    return `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
+      <div class="text-xs font-semibold text-white">CO₂-Konto (Stash)</div>
+      <p class="text-[11px] ${isExpired ? 'text-amber-300' : 'text-zinc-400'}">${isExpired ? 'Deine Stash-Sitzung ist abgelaufen. Bitte melde dich erneut an, um CO₂-Daten zu synchronisieren.' : 'Melde dich mit deinem Stash-Konto an, um CO₂-Daten und Emissionsfaktoren zu synchronisieren.'}</p>
+      <button type="button" onclick="flOpenAuthModal(${isExpired ? "'expired'" : "''"})" class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${isExpired ? 'Erneut anmelden' : 'Bei Stash anmelden'}</button>
+    </div>`;
+  }
   if (!co2State.factors && !co2State.loading && !co2State.loadFailed) {
     co2State.loading = true;
     setTimeout(() => co2LoadMeta(), 0);

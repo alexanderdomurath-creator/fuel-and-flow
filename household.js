@@ -627,7 +627,9 @@ function hhRenderQuickBar(opts = {}) {
           ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.count}× · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${pendingCount > 0 && typeof flSession === 'function' && flSession() ? `<button type="button" onclick="hhSyncPending(false).then(()=>{render();hhRefreshQuickModalIfOpen();})" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>` : ''}
+          ${pendingCount > 0 && typeof flSession === 'function' && flSession()
+            ? `<button type="button" onclick="hhSyncPending(false).then(()=>{render();hhRefreshQuickModalIfOpen();})" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>`
+            : (pendingCount > 0 && typeof flOpenAuthModal === 'function' ? `<button type="button" onclick="flOpenAuthModal()" class="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">Anmelden &amp; Sync (${pendingCount})</button>` : '')}
           <button type="button" onclick="hhOpenHistoryModal()" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300">Verlauf</button>
           <button type="button" onclick="hhOpenConfigModal()" title="Haushalts-Aktionen konfigurieren" class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white">${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : '⚙'}</button>
         </div>
