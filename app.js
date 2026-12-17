@@ -86,7 +86,9 @@ const UI_ICONS = {
   wine: '<path d="M8 22h8"/><path d="M12 14v8"/><path d="M7 2h10l-1 6a4 4 0 0 1-8 0Z"/>',
   wind: '<path d="M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2"/><path d="M9.6 4.6A2 2 0 1 1 11 8H2"/><path d="M12.6 19.4A2 2 0 1 0 14 16H2"/>',
   pill: '<path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z"/><path d="m8.5 8.5 7 7"/>',
-  shower: '<path d="m4 4 2.5 2.5"/><path d="M13.5 6.5a4.95 4.95 0 0 0-7 7"/><path d="M15 5 5 15"/><path d="M14 17v.01"/><path d="M10 19v.01"/><path d="M18 19v.01"/><path d="M14 21v.01"/>',
+  shower: '<path d="M5 4h7v3"/><path d="M8 7h8l2 3H6l2-3Z"/><path d="M8 13v4"/><path d="M12 14v5"/><path d="M16 13v4"/>',
+  cigarette: '<rect x="2" y="13" width="16" height="4" rx="1"/><path d="M14 13v4"/><path d="M18 9c0-1.5 1.5-1.5 1.5-3S18 4.5 18 3"/><path d="M21 9c0-1.5 1.5-1.5 1.5-3"/>',
+  vape: '<rect x="9" y="8" width="6" height="13" rx="1.5"/><path d="M10.5 8V5.5a1 1 0 0 1 1-1h1a1 1 0 0 1 1 1V8"/><path d="M12 13v3"/><path d="M15.5 4.5c1-.8 2-.5 2.8-1.5"/>',
   stethoscope: '<path d="M4.8 2.3A.3.3 0 1 0 5 2H4a2 2 0 0 0-2 2v5a6 6 0 0 0 6 6 6 6 0 0 0 6-6V4a2 2 0 0 0-2-2h-1a.2.2 0 1 0 .3.3"/><path d="M8 15v1a6 6 0 0 0 6 6 6 6 0 0 0 6-6v-4"/><circle cx="20" cy="10" r="2"/>',
   shirt: '<path d="M20.38 3.46 16 2a4 4 0 0 1-8 0L3.62 3.46a2 2 0 0 0-1.34 2.23l.58 3.47a1 1 0 0 0 .99.84H6v10c0 1.1.9 2 2 2h8a2 2 0 0 0 2-2V10h2.15a1 1 0 0 0 .99-.84l.58-3.47a2 2 0 0 0-1.34-2.23z"/>',
   wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
@@ -11456,10 +11458,13 @@ function getTodayHabitTileItems(log, dateStr) {
       if (cfg.routineItems[r.id] === false) return;
       const v = getRoutineValue(log, r.id, safeDate);
       const status = v === true ? 'ok' : (v === false ? 'bad' : 'none');
+      const tag = r.id === 'creatine' ? 'K' : (r.id === 'sertraline' ? 'S' : '');
+      const baseIcon = renderHabitIcon(r.icon, tag ? 'w-3.5 h-3.5 shrink-0' : 'w-4 h-4 shrink-0');
       items.push({
         id: r.id,
         label: r.name,
-        iconHtml: renderHabitIcon(r.icon, 'w-3.5 h-3.5 shrink-0'),
+        iconHtml: tag ? `<span class="inline-flex items-center gap-0.5">${baseIcon}<span class="text-[10px] font-black leading-none">${tag}</span></span>` : baseIcon,
+        wide: Boolean(tag),
         status,
         streak: getRoutineStreak(r.id),
         onclick: `event.stopPropagation();toggleRoutine('${r.id}')`
@@ -11472,22 +11477,30 @@ function getTodayHabitTileItems(log, dateStr) {
     items.push({
       id: 'alcohol',
       label: 'Alkohol-frei',
-      iconHtml: renderHabitIcon('wine', 'w-3.5 h-3.5 shrink-0'),
+      iconHtml: renderHabitIcon('wine', 'w-4 h-4 shrink-0'),
       status,
       streak: 0,
       onclick: `event.stopPropagation();cycleBadHabitDay('alcohol','${safeDate}')`
     });
   }
   if (cfg.categories.nicotine !== false && !isNicotineHidden()) {
-    const s = getCombinedNicotineStatus(log);
-    const status = s === 'clean' ? 'ok' : (s === 'consumed' ? 'bad' : 'none');
+    const cig = log && log.badHabits ? normalizeHabitStatus(log.badHabits.cigarettes) : null;
     items.push({
-      id: 'nicotine',
-      label: 'Nikotin-frei',
-      iconHtml: renderHabitIcon('wind', 'w-3.5 h-3.5 shrink-0'),
-      status,
+      id: 'cigarettes',
+      label: 'Zigaretten-frei',
+      iconHtml: renderHabitIcon('cigarette', 'w-4 h-4 shrink-0'),
+      status: cig === 'clean' ? 'ok' : (cig === 'consumed' ? 'bad' : 'none'),
       streak: 0,
-      onclick: `event.stopPropagation();cycleCombinedNicotineDay('${safeDate}')`
+      onclick: `event.stopPropagation();cycleBadHabitDay('cigarettes','${safeDate}')`
+    });
+    const vape = log && log.badHabits ? normalizeHabitStatus(log.badHabits.vape) : null;
+    items.push({
+      id: 'vape',
+      label: 'Vape-frei',
+      iconHtml: renderHabitIcon('vape', 'w-4 h-4 shrink-0'),
+      status: vape === 'clean' ? 'ok' : (vape === 'consumed' ? 'bad' : 'none'),
+      streak: 0,
+      onclick: `event.stopPropagation();cycleBadHabitDay('vape','${safeDate}')`
     });
   }
   getCustomHabits(true).forEach(h => {
@@ -11498,7 +11511,7 @@ function getTodayHabitTileItems(log, dateStr) {
     items.push({
       id: h.id,
       label: h.name,
-      iconHtml: renderHabitIcon(h.icon, 'w-3.5 h-3.5 shrink-0'),
+      iconHtml: renderHabitIcon(h.icon, 'w-4 h-4 shrink-0'),
       status,
       streak: getCustomHabitStreak(h.id),
       onclick: `event.stopPropagation();cycleCustomHabitDay('${h.id}','${safeDate}')`
@@ -11527,9 +11540,10 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
         : '');
     const stateLabel = it.status === 'ok' ? 'erledigt' : (it.status === 'bad' ? 'verpasst' : 'offen');
     const tip = `${it.label} (${stateLabel}${it.streak >= 2 ? ` · 🔥${it.streak}` : ''})`;
+    const sizeCls = it.wide ? 'min-w-[40px] px-1.5 h-9' : 'w-9 h-9';
     return `
       <button type="button" onclick="${it.onclick}" title="${escapeHtmlAttr(tip)}" aria-label="${escapeHtmlAttr(tip)}"
-        class="relative w-9 h-9 shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
+        class="relative ${sizeCls} shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
         ${it.iconHtml}
         ${cornerBadge}
       </button>`;
