@@ -312,22 +312,23 @@ function playGentleChime() {
   } catch (e) {}
 }
 
-async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', force = false) {
+async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', force = false, extraOpts = null) {
   // Globaler Schalter: ohne aktivierte Benachrichtigungen (Standard: aus) wird nichts ausgegeben
   if (!force && getReminderConfig().enabled !== true) return false;
   if (typeof showToast === 'function') {
     showToast(`${title} ${body}`);
   }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
+  const opts = Object.assign({ body, icon: './icon-192.png', badge: './icon-192.png', tag, renotify: true }, extraOpts || {});
   try {
     if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.ready) {
       const reg = await navigator.serviceWorker.ready;
       if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, { body, icon: './icon-192.png', badge: './icon-192.png', tag, renotify: true });
+        await reg.showNotification(title, opts);
         return true;
       }
     }
-    new Notification(title, { body, icon: './icon-192.png', tag });
+    new Notification(title, opts);
     return true;
   } catch (e) {
     return false;
@@ -713,6 +714,12 @@ function showRestAlarmOverlay() {
 function notifyRestTimerFinished() {
   const cfg = getReminderConfig();
   if (!cfg.restTimerNotify) return;
+  try {
+    if (restAlarmCtx && restAlarmCtx.state !== 'running' && typeof restAlarmCtx.resume === 'function') {
+      const rp = restAlarmCtx.resume();
+      if (rp && typeof rp.catch === 'function') rp.catch(() => {});
+    }
+  } catch (e) {}
   // Falls der Alarm nicht vorab eingeplant werden konnte (z. B. Audio gesperrt), jetzt sofort abspielen
   const ac = restAlarmCtx;
   const preScheduled = restAlarmMaster && restAlarmScheduledEndMs > 0 && ac && ac.state === 'running';
@@ -722,11 +729,17 @@ function notifyRestTimerFinished() {
     const ac2 = restAlarmCtx;
     if (!ac2 || ac2.state !== 'running') playRestAlarmFallback();
   }
-  try { if (navigator.vibrate) navigator.vibrate([300, 120, 300, 120, 300, 120, 300]); } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 350]); } catch (e) {}
   showRestAlarmOverlay();
   if (document.hidden || cfg.enabled) {
     const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    sendLocalSmartNotification('Pause vorbei!', nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.', 'ff-rest-timer');
+    sendLocalSmartNotification(
+      'Pause beendet',
+      nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.',
+      'rest-timer',
+      false,
+      { silent: false, vibrate: [250, 120, 250], renotify: true }
+    );
   }
 }
 
@@ -1064,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-454';
+const APP_VERSION = 'v20261217-455';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;

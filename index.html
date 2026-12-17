@@ -213,6 +213,7 @@
           <span id="restBarTime" class="text-2xl font-extrabold tabular-nums text-white leading-none">0:00</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
+          <button id="restBarPipBtn" type="button" onclick="openRestPip()" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-200 transition" aria-label="PiP-Timer öffnen">PiP</button>
           <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden weniger">−30s</button>
           <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden mehr">+30s</button>
           <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="Pause überspringen">Skip</button>
@@ -254,10 +255,10 @@
   <script src="demo-storage.js?v=20261213-407"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261215-451"></script>
-  <script src="app.js?v=20261217-454"></script>
+  <script src="app.js?v=20261217-455"></script>
   <script src="dashboard-charts.js?v=20261215-451"></script>
   <script src="dms.js?v=20261214-434"></script>
-  <script src="sport.js?v=20261214-420"></script>
+  <script src="sport.js?v=20261217-455"></script>
   <script src="inventory.js?v=20261216-453"></script>
   <script src="lager.js?v=20261216-452"></script>
   <script src="nonfood.js?v=20261215-446"></script>
