@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-458';
+const APP_VERSION = 'v20261217-459';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -21597,21 +21597,21 @@ function openBackupModal() {
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('cloud', 'w-3.5 h-3.5 text-amber-400')}<span>Sync-Key</span></span>
-          <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-amber-400' : 'text-zinc-400')}">
-            ${lastSyncStatusMsg || (cfg.syncKey ? 'Aktiv' : 'Nicht eingerichtet')}
+          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('cloud', 'w-3.5 h-3.5 text-amber-400')}<span>Ember-Anmeldung (Sync-Key)</span></span>
+          <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-amber-400' : (cfg.syncKey ? 'text-emerald-400' : 'text-zinc-400'))}">
+            ${lastSyncStatusMsg || (cfg.syncKey ? '✓ Angemeldet' : 'Nicht angemeldet')}
           </span>
         </div>
         <div class="flex gap-1.5">
-          <input id="sync-secret" type="password" value="${cfg.syncKey}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
+          <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
             onkeydown="if(event.key==='Enter') saveSyncSettings()"
             class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-amber-500 focus:outline-none text-xs text-white" />
           <button type="button" title="Key anzeigen / verbergen" aria-label="Key anzeigen oder verbergen"
             onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
         </div>
-        <button onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-amber-500 text-zinc-950 font-semibold text-xs">
-          Sync starten
+        <button id="syncSaveBtn" type="button" onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs disabled:opacity-50">
+          ${cfg.syncKey ? 'Sync starten' : 'Mit Sync-Key anmelden'}
         </button>
         <div class="flex gap-1.5">
           <button onclick="pushStateToCloud(false, true)" title="Daten dieses Geräts in die Cloud senden"
@@ -21642,7 +21642,7 @@ function openBackupModal() {
         const finActionBtn = typeof flOpenAuthModal === 'function'
           ? (finLoggedIn
             ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
-            : `<button type="button" onclick="flOpenAuthModal(${finExpired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${finExpired ? 'Erneut anmelden' : 'Anmelden'}</button>`)
+            : `<button type="button" onclick="flOpenAuthModal(${finExpired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${finExpired ? 'Stash neu anmelden' : 'Bei Stash anmelden'}</button>`)
           : '';
         return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
@@ -21783,7 +21783,9 @@ async function renderStorageUsageLine() {
   } catch (e) { /* ignorieren */ }
 }
 
+let _syncSaveBusy = false;
 async function saveSyncSettings() {
+  if (_syncSaveBusy) return;
   const url = (document.getElementById('sync-url')?.value || '').trim() || DEFAULT_SUPABASE_URL;
   const anonKey = (document.getElementById('sync-anon')?.value || '').trim() || DEFAULT_SUPABASE_ANON_KEY;
   const syncKey = (document.getElementById('sync-secret')?.value || '').trim();
@@ -21791,11 +21793,22 @@ async function saveSyncSettings() {
     setSyncStatusText('Bitte deinen persönlichen Sync-Key eingeben.', true);
     return;
   }
-  localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ url, anonKey, syncKey }));
-  updateSyncWarnBanner();
-  setSyncStatusText('Verbinde...');
-  await pullStateFromCloud(false);
-  if (lastSyncStatusMsg === 'Verbinde...') setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+  _syncSaveBusy = true;
+  const btn = document.getElementById('syncSaveBtn');
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ Verbinde…'; }
+  try {
+    try { localStorage.setItem(SYNC_CFG_KEY, JSON.stringify({ url, anonKey, syncKey })); } catch (e) {}
+    updateSyncWarnBanner();
+    setSyncStatusText('Verbinde...');
+    await pullStateFromCloud(false);
+    if (!lastSyncStatusErr && (lastSyncStatusMsg === 'Verbinde...' || !lastSyncStatusMsg)) {
+      setSyncStatusText(`✓ Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+    }
+    if (typeof render === 'function') render();
+  } finally {
+    _syncSaveBusy = false;
+    if (btn) { btn.disabled = false; btn.textContent = 'Sync starten'; }
+  }
 }
 
 function exportJsonBackup() {

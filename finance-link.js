@@ -124,7 +124,7 @@ function flUpdateBackupModalStatus() {
     : (expired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
   const btn = loggedIn
     ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
-    : `<button type="button" onclick="flOpenAuthModal(${expired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${expired ? 'Erneut anmelden' : 'Anmelden'}</button>`;
+    : `<button type="button" onclick="flOpenAuthModal(${expired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${expired ? 'Stash neu anmelden' : 'Bei Stash anmelden'}</button>`;
   row.innerHTML = `<span>Finance-Link (Stash):</span><span class="flex items-center gap-2"><span class="${loggedIn ? 'text-amber-400' : (expired ? 'text-amber-300' : 'text-zinc-500')}">${label}</span>${btn}</span>`;
 }
 

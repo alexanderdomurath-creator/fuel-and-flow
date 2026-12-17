@@ -135,7 +135,10 @@
   <div id="syncWarnBanner" role="alert" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5">
     <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-amber-200">
       <span class="flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg><span>Kein Sync-Key hinterlegt – neue Daten werden nicht gesichert.</span></span>
-      <button type="button" onclick="openSyncInfoModal()" class="shrink-0 underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
+      <span class="flex items-center gap-3 shrink-0">
+        <button type="button" onclick="openBackupModal()" class="px-2.5 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold">Mit Sync-Key anmelden</button>
+        <button type="button" onclick="openSyncInfoModal()" class="underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
+      </span>
     </div>
   </div>
   <header class="relative z-10 bg-bg/85 backdrop-blur-xl border-b border-border px-3 sm:px-4 py-2.5">
@@ -261,7 +264,7 @@
   <script src="demo-storage.js?v=20261213-407"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261215-451"></script>
-  <script src="app.js?v=20261217-458"></script>
+  <script src="app.js?v=20261217-459"></script>
   <script src="dashboard-charts.js?v=20261217-458"></script>
   <script src="dms.js?v=20261214-434"></script>
   <script src="sport.js?v=20261217-458"></script>
@@ -282,7 +285,7 @@
   <script src="recipe-extras.js?v=20261215-449"></script>
   <script src="recipe-costing.js?v=20261208-370"></script>
 <script src="recipe-overhead-report.js?v=20261214-418"></script>
-  <script src="finance-link.js?v=20261217-456"></script>
+  <script src="finance-link.js?v=20261217-459"></script>
   <script src="co2-ledger.js?v=20261217-456"></script>
   <script src="timeline-mobility.js?v=20261213-397"></script>
   <script src="household.js?v=20261217-454"></script>
