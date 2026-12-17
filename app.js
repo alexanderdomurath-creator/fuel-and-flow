@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-475';
+const APP_VERSION = 'v20261217-476';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11023,9 +11023,87 @@ function renderDashboard() {
         ? `<button type="button" onclick="openRestbudgetMatcherModal()" title="Tagesbudget-Details anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-400 text-[11px] font-semibold transition">✓ Bedarf erreicht</button>`
         : `<button type="button" onclick="openRestbudgetMatcherModal()" title="Passende Rezepte & Snacks fürs Restbudget anzeigen" class="px-2 py-0.5 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/35 text-amber-400 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>${Math.abs(kcalDiff).toLocaleString('de-DE')} kcal übrig</span><span class="opacity-75 text-[10px]">›</span></button>`));
 
-  const pBarPct = Math.min(100, Math.round((totals.p / Math.max(1, state.proteinGoal || 150)) * 100));
-  const cBarPct = Math.min(100, Math.round((totals.c / Math.max(1, state.carbsGoal || 250)) * 100));
-  const fBarPct = Math.min(100, Math.round((totals.f / Math.max(1, state.fatGoal || 70)) * 100));
+  const pGoalVal = Number(state.proteinGoal) > 0 ? Number(state.proteinGoal) : 0;
+  const cGoalVal = Number(state.carbsGoal) > 0 ? Number(state.carbsGoal) : 0;
+  const fGoalVal = Number(state.fatGoal) > 0 ? Number(state.fatGoal) : 0;
+
+  const pGramsVal = Math.max(0, Math.round(Number(totals.p) || 0));
+  const cGramsVal = Math.max(0, Math.round(Number(totals.c) || 0));
+  const fGramsVal = Math.max(0, Math.round(Number(totals.f) || 0));
+
+  const pRawPct = pGoalVal > 0 ? Math.round(((Number(totals.p) || 0) / pGoalVal) * 100) : 0;
+  const cRawPct = cGoalVal > 0 ? Math.round(((Number(totals.c) || 0) / cGoalVal) * 100) : 0;
+  const fRawPct = fGoalVal > 0 ? Math.round(((Number(totals.f) || 0) / fGoalVal) * 100) : 0;
+
+  const pBarPct = Math.min(100, Math.max(0, pRawPct));
+  const cBarPct = Math.min(100, Math.max(0, cRawPct));
+  const fBarPct = Math.min(100, Math.max(0, fRawPct));
+
+  const bilanzRingR = 68;
+  const bilanzRingStroke = 22;
+  const bilanzRingCirc = 2 * Math.PI * bilanzRingR;
+  const bilanzRingPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
+  const bilanzRingOffset = bilanzRingCirc * (1 - bilanzRingPct / 100);
+  const bilanzHitGoal = hasHealthCalories && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
+  const bilanzGradColors = isOverKcal
+    ? ['#f97316', '#f43f5e']
+    : (bilanzHitGoal ? ['#10b981', '#34d399'] : ['#f59e0b', '#fb923c']);
+  const bilanzActiveKcal = hasHealthCalories ? Math.max(0, Math.round(dynTarget.sportBonus || 0)) : 0;
+  const bilanzRingLabel = !hasHealthCalories
+    ? 'Aufgenommen'
+    : (isOverKcal ? 'Überschuss' : (kcalDiff === 0 ? 'Ziel erreicht' : 'Übrig'));
+  const bilanzRingValue = !hasHealthCalories
+    ? eatenKcal.toLocaleString('de-DE')
+    : (isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE'));
+  const bilanzRingSub = (hasHealthCalories && effectiveCalorieGoal > 0)
+    ? `${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')}`
+    : 'kcal · offen';
+  const bilanzRingPctText = (hasHealthCalories && effectiveCalorieGoal > 0)
+    ? `${rawKcalPct}% · kcal`
+    : 'Health Sync';
+  let bilanzExpectedMarkerSvg = '';
+  if (hasHealthCalories && expectedBurn && expectedBurn.hasHealthCalories && effectiveCalorieGoal > 0) {
+    const expPct = Math.min(100, Math.max(0, (expectedBurn.expectedTotal / effectiveCalorieGoal) * 100));
+    const angleRad = (expPct / 100) * 2 * Math.PI;
+    const mx = 90 + bilanzRingR * Math.cos(angleRad);
+    const my = 90 + bilanzRingR * Math.sin(angleRad);
+    bilanzExpectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5.5" fill="#38bdf8" stroke="#09090b" stroke-width="2.5" />`;
+  }
+  const bilanzMacroRows = [
+    {
+      label: 'Protein',
+      grams: pGramsVal,
+      goal: pGoalVal,
+      rawPct: pRawPct,
+      barPct: pBarPct,
+      dotCls: 'bg-sky-400',
+      textCls: 'text-sky-400',
+      barCls: pGoalVal > 0 && pGramsVal >= pGoalVal ? 'bg-emerald-400' : 'bg-sky-400',
+      badgeCls: pGoalVal > 0 && pGramsVal >= pGoalVal ? 'bg-emerald-500/15 text-emerald-300' : 'bg-sky-500/15 text-sky-300'
+    },
+    {
+      label: 'Kohlenhydrate',
+      grams: cGramsVal,
+      goal: cGoalVal,
+      rawPct: cRawPct,
+      barPct: cBarPct,
+      dotCls: 'bg-amber-400',
+      textCls: 'text-amber-400',
+      barCls: cGoalVal > 0 && cGramsVal > cGoalVal ? 'bg-rose-400' : 'bg-amber-400',
+      badgeCls: cGoalVal > 0 && cGramsVal > cGoalVal ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-300'
+    },
+    {
+      label: 'Fett',
+      grams: fGramsVal,
+      goal: fGoalVal,
+      rawPct: fRawPct,
+      barPct: fBarPct,
+      dotCls: 'bg-violet-400',
+      textCls: 'text-violet-300',
+      barCls: fGoalVal > 0 && fGramsVal > fGoalVal ? 'bg-rose-500' : 'bg-violet-400',
+      badgeCls: fGoalVal > 0 && fGramsVal > fGoalVal ? 'bg-rose-500/15 text-rose-300' : 'bg-violet-500/15 text-violet-300'
+    }
+  ];
 
   const bilanzCompareHtml = hasHealthCalories
     ? `
@@ -11084,67 +11162,55 @@ function renderDashboard() {
         </div>
       </div>
 
-      <!-- Fortschrittsbalken mit sichtbarer Bedarf-Grenze, Soll-Markierung (Tageskurve) & Überschuss-Zone -->
-      <div class="space-y-1.5">
-        <div class="relative h-4 sm:h-3.5 flex items-center">
-          <div class="w-full h-3 sm:h-2.5 bg-zinc-800 rounded-full overflow-hidden flex">
-            <div class="h-full bg-gradient-to-r from-amber-500 to-orange-400 transition-all duration-300" style="width:${normalFillPct}%"></div>
-            ${isOverKcal ? `<div class="h-full bg-gradient-to-r from-amber-500 to-rose-500 transition-all duration-300" style="width:${overFillPct}%"></div>` : ''}
+      <!-- Hero: Links dicker Kalorienkreis, rechts 3 horizontale Makro-Balken -->
+      <div class="flex flex-row items-center gap-3 sm:gap-4">
+        <div class="flex flex-col items-center gap-1.5 shrink-0">
+          ${(hasHealthCalories && bilanzActiveKcal > 0) ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-teal-500/15 border border-teal-500/35 text-teal-300 text-[10px] font-semibold leading-none whitespace-nowrap" title="Aktiv verbrannte Kalorien (Google Health)"><span class="w-1.5 h-1.5 rounded-full bg-teal-400 shrink-0" aria-hidden="true"></span><span>+${bilanzActiveKcal.toLocaleString('de-DE')} aktiv</span></span>` : ''}
+          <div class="relative shrink-0 select-none w-[116px] h-[116px] sm:w-[138px] sm:h-[138px]">
+            <svg viewBox="0 0 180 180" class="w-full h-full -rotate-90 block" role="img" aria-label="Kalorienfortschritt ${rawKcalPct} Prozent">
+              <defs>
+                <linearGradient id="emberBilanzCalRingGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="${bilanzGradColors[0]}" />
+                  <stop offset="100%" stop-color="${bilanzGradColors[1]}" />
+                </linearGradient>
+              </defs>
+              <circle cx="90" cy="90" r="${bilanzRingR}" fill="none" stroke="currentColor" stroke-width="${bilanzRingStroke}" class="text-zinc-700/85 ember-ring-track" />
+              ${bilanzRingPct > 0 ? `<circle cx="90" cy="90" r="${bilanzRingR}" fill="none" stroke="url(#emberBilanzCalRingGrad)" stroke-width="${bilanzRingStroke}" stroke-linecap="round"
+                stroke-dasharray="${bilanzRingCirc.toFixed(2)}" stroke-dashoffset="${bilanzRingOffset.toFixed(2)}"
+                class="ember-ring-arc transition-all duration-700 ease-out" />` : ''}
+              ${bilanzExpectedMarkerSvg}
+            </svg>
+            <div class="absolute inset-0 flex flex-col items-center justify-center text-center px-3">
+              <span class="text-[9.5px] uppercase tracking-wider font-semibold ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none">${bilanzRingLabel}</span>
+              <span class="text-xl sm:text-2xl font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-tight tracking-tight mt-0.5">${bilanzRingValue}</span>
+              <span class="text-[10px] tabular-nums text-zinc-400 leading-none mt-0.5 truncate max-w-full">${bilanzRingSub}</span>
+              <span class="text-[9.5px] tabular-nums font-semibold mt-0.5 leading-none ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-amber-400')) : 'text-zinc-500'}">${bilanzRingPctText}</span>
+            </div>
           </div>
-          ${hasHealthCalories ? `
-            <!-- Soll-Markierung: angenommener Verbrauch laut Tageskurve -->
-            <div class="pointer-events-none absolute -top-0.5 -bottom-0.5 w-1 -translate-x-1/2 bg-sky-400 rounded-full shadow-[0_0_8px_rgba(56,189,248,0.85)]"
-              style="left:${expectedMarkerPct}%" title="Angenommener Verbrauch (Tageskurve): ${expectedBurn.expectedTotal} kcal"></div>
-          ` : ''}
-          ${(hasHealthCalories && effectiveCalorieGoal > 0) ? `
-            <!-- Markierung der exakten Bedarf-Grenze -->
-            <div class="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-zinc-200 dark:bg-white rounded-full shadow-[0_0_6px_rgba(255,255,255,0.65)]"
-              style="left:${goalMarkerPct}%" title="Tagesbedarf: ${effectiveCalorieGoal} kcal"></div>
-          ` : ''}
         </div>
-        ${hasHealthCalories ? `
-          <div class="flex items-center justify-between gap-2 text-xs tabular-nums">
-            <span class="${isOverKcal ? 'text-rose-400 font-semibold' : 'text-zinc-400'}">
-              ${rawKcalPct} % ${isOverKcal ? 'vom Bedarf (überschritten)' : 'vom Bedarf'}
-            </span>
-            <span class="text-zinc-400">
-              Grenze: <strong class="text-zinc-200">${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</strong>
-            </span>
-          </div>
-        ` : ''}
+
+        <div class="flex-1 w-full min-w-0 flex flex-col gap-2 tabular-nums">
+          ${bilanzMacroRows.map(m => `
+            <div class="rounded-xl bg-zinc-900/80 border border-border px-3 py-2 space-y-1.5 min-w-0">
+              <div class="flex items-center justify-between gap-2 text-xs">
+                <span class="inline-flex items-center gap-1.5 min-w-0">
+                  <span class="w-2 h-2 rounded-full ${m.dotCls} shrink-0" aria-hidden="true"></span>
+                  <span class="font-semibold ${m.textCls} truncate">${m.label}</span>
+                </span>
+                <span class="inline-flex items-baseline gap-1.5 shrink-0">
+                  <span class="font-bold text-white">${m.grams}g<span class="text-[10px] font-normal text-zinc-500"> / ${m.goal > 0 ? `${m.goal}g` : '—'}</span></span>
+                  <span class="px-1.5 py-0.5 rounded-md text-[10px] font-semibold leading-none ${m.badgeCls}">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>
+                </span>
+              </div>
+              <div class="w-full h-2 rounded-full bg-zinc-800/90 overflow-hidden">
+                <div class="h-full rounded-full ${m.barCls} transition-all duration-500 ease-out" style="width:${m.barPct}%"></div>
+              </div>
+            </div>
+          `).join('')}
+        </div>
       </div>
 
       ${bilanzCompareHtml}
-
-      <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-1 tabular-nums">
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-3 space-y-2 sm:space-y-1.5">
-          <div class="flex sm:block items-baseline justify-between gap-2">
-            <div class="text-xs text-zinc-400">Protein</div>
-            <div class="text-base font-bold sm:font-semibold text-sky-400 leading-snug sm:mt-0.5">${Math.round(totals.p)}g <span class="text-xs sm:text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.proteinGoal}g</span></div>
-          </div>
-          <div class="w-full h-2 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${totals.p >= state.proteinGoal ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pBarPct}%"></div>
-          </div>
-        </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-3 space-y-2 sm:space-y-1.5">
-          <div class="flex sm:block items-baseline justify-between gap-2">
-            <div class="text-xs text-zinc-400">Carbs</div>
-            <div class="text-base font-bold sm:font-semibold text-amber-400 leading-snug sm:mt-0.5">${Math.round(totals.c)}g <span class="text-xs sm:text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.carbsGoal}g</span></div>
-          </div>
-          <div class="w-full h-2 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${totals.c > state.carbsGoal ? 'bg-rose-400' : 'bg-amber-400'}" style="width:${cBarPct}%"></div>
-          </div>
-        </div>
-        <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-3 space-y-2 sm:space-y-1.5">
-          <div class="flex sm:block items-baseline justify-between gap-2">
-            <div class="text-xs text-zinc-400">Fett</div>
-            <div class="text-base font-bold sm:font-semibold text-rose-400 leading-snug sm:mt-0.5">${Math.round(totals.f)}g <span class="text-xs sm:text-[11px] font-normal text-zinc-500 whitespace-nowrap">/ ${state.fatGoal}g</span></div>
-          </div>
-          <div class="w-full h-2 sm:h-1 bg-zinc-800 rounded-full overflow-hidden">
-            <div class="h-full rounded-full ${totals.f > state.fatGoal ? 'bg-rose-500' : 'bg-rose-400/80'}" style="width:${fBarPct}%"></div>
-          </div>
-        </div>
-      </div>
 
       ${typeof isTileEnabled === 'function' && !isTileEnabled('water') ? '' : renderWaterWidgetHtml(log)}
 
