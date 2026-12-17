@@ -410,7 +410,7 @@ function co2ClassifyItem(it, store = '') {
   if (cat === 'Milchprodukte' || /\b(milch|joghurt|quark|käse|kaese|butter|sahne|skyr|mozzarella|frischkäse|frischkaese|parmesan|feta|gouda|cheddar|ei|eier|buttermilch|kefir|ayran|whey|proteinpulver)\b/i.test(txt)) {
     return 'food_dairy';
   }
-  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|kaffee|cappuccino|latte|espresso|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
+  if (cat === 'Getränke' || /\b(wasser|mineralwasser|sprudel|saft|cola|coca|pepsi|fanta|sprite|limo|limonade|schorle|bier|wein|sekt|kaffee\w*|filterkaffee|cappuccino\w*|latte|macchiato|americano|cold\s*brew|espresso\w*|tee|eistee|smoothie|energy|drink)\b/i.test(txt)) {
     return 'food_drinks';
   }
   if (cat === 'Süßes & Snacks' || /\b(pommes|fries|fritten|kroketten|wedges|kartoffelecken|chips|nachos|pizza|tiefkühlpizza|flammkuchen|burger|wrap|döner|doener|falafel|sandwich|hot\s*dog|fertiggericht\w*|schokolade|schoko\w*|keks\w*|kuchen|torte|eis|eiscreme|gummibär\w*|bonbon\w*|riegel|proteinriegel|dip|ketchup|mayo|mayonnaise|sauce|soße)\b/i.test(txt)) {
@@ -633,18 +633,24 @@ async function co2SyncPurchases(purchases, { silent = false } = {}) {
 async function co2SyncAllPending() {
   if (co2State.busy) return;
   const pending = co2PendingPurchases(state.purchases || []);
-  if (!pending.length) return;
+  const pendingCons = co2PendingConsumptionDocs();
+  const pendingConsRev = co2ConsumptionReversalQueue();
+  if (!pending.length && !pendingCons.length && !pendingConsRev.length) return;
   co2State.busy = true;
-  co2State.msg = `Sende CO₂-Buchungen (0/${pending.length}) …`;
+  co2State.msg = `Sende CO₂-Buchungen (0/${pending.length + pendingCons.length}) …`;
   co2State.msgErr = false;
   if (typeof sfRenderExport === 'function') sfRenderExport();
   if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
   try {
     await co2PullCostObjectsFromStash(false).catch(() => {});
-    const res = await co2SyncPurchases(pending);
+    const res = pending.length ? await co2SyncPurchases(pending) : { ok: 0, dup: 0, fail: 0, co2Total: 0 };
+    const consRes = pendingCons.length ? await co2SyncConsumptionDocs(pendingCons, { silent: true }) : { ok: 0, dup: 0, co2Total: 0 };
+    if (pendingConsRev.length) await co2ProcessConsumptionReversals().catch(() => {});
     const parts = [];
-    if (res.ok) parts.push(`${res.ok} Beleg(e) gebucht (${res.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)`);
-    if (res.dup) parts.push(`${res.dup} bereits im Ledger`);
+    const totalOk = res.ok + consRes.ok;
+    const totalCo2 = invRound(res.co2Total + consRes.co2Total, 3);
+    if (totalOk) parts.push(`${totalOk} Beleg(e) gebucht (${totalCo2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)`);
+    if (res.dup + consRes.dup) parts.push(`${res.dup + consRes.dup} bereits im Ledger`);
     co2State.msg = parts.join(' · ') || 'Alles aktuell.';
     co2State.msgErr = false;
     if (typeof showToast === 'function' && parts.length) showToast('CO₂-Ledger: ' + parts.join(' · '));
@@ -697,6 +703,251 @@ async function co2ProcessDeletes() {
   }
   co2DeleteQueueSet(keep);
   saveState();
+}
+
+// ---------- Verbrauchsbelege (GI_CONSUMPTION / DIRECT_CONSUMPTION) für carbon_ledger ----------
+function co2ConsumptionReversalQueue() {
+  const q = co2Cfg().pendingConsumptionReversals;
+  return Array.isArray(q) ? q : [];
+}
+
+function co2ConsumptionReversalQueueSet(list) {
+  const cfg = co2Cfg();
+  if (list.length) cfg.pendingConsumptionReversals = list; else delete cfg.pendingConsumptionReversals;
+}
+
+function co2BuildRowsForConsumptionDoc(doc) {
+  if (!doc || !doc.docId || doc.isReversed || doc.movementType === 'REVERSAL') return { rows: [], totalKg: 0 };
+  if (doc.usage === 'HOUSEHOLD_261') return { rows: [], totalKg: 0 };
+  if (doc.movementType !== 'GI_CONSUMPTION' && doc.movementType !== 'DIRECT_CONSUMPTION') return { rows: [], totalKg: 0 };
+
+  const date = String(doc.postingDate || '').slice(0, 10) || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
+  const grouped = new Map();
+
+  (doc.items || []).forEach(l => {
+    if (!l) return;
+    const inv = l.foodId && typeof state !== 'undefined' && state.inventory ? state.inventory[l.foodId] : null;
+    if (inv && inv.nonFood) return;
+    const name = String(l.foodName || l.foodId || '').trim();
+    if (!name) return;
+    const actId = co2ClassifyItem({ name, category: (inv && inv.category) || '', unit: l.unit || 'g', consumptionType: 'STOCK' });
+    if (!actId || !CO2_ACTIVITIES[actId] || CO2_ACTIVITIES[actId].isFuel) return;
+
+    const absQty = Math.abs(Number(l.quantityGrams) || 0);
+    if (!(absQty > 0)) return;
+    let grams = absQty;
+    const unit = String(l.unit || 'g');
+    const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(unit) : (unit === 'Stk' || unit === 'PIECE');
+    if (isDisc) {
+      const us = (inv && Number(inv.unitSize)) || 0;
+      if (!(us > 0)) return;
+      grams = absQty * us;
+    }
+
+    const act = CO2_ACTIVITIES[actId];
+    let effActId = actId;
+    let factor = co2FindFactor(effActId, date);
+    if (!factor && act.stashFallback) {
+      const fb = co2FindFactor(act.stashFallback, date);
+      if (fb) { effActId = act.stashFallback; factor = fb; }
+    }
+    const fVal = factor ? co2FactorValue(factor) : (CO2_REPORT_FALLBACK[effActId] || CO2_REPORT_FALLBACK[actId] || 0);
+    const targetUnit = (factor && factor.unit) || 'kg';
+    const qty = (targetUnit === 'kg' || targetUnit === 'l' || targetUnit === 'liter') ? grams / 1000 : grams;
+    if (!(qty > 0) || !(fVal > 0)) return;
+
+    const prev = grouped.get(effActId) || { actId: effActId, act: CO2_ACTIVITIES[effActId] || act, factor, fVal, fromDb: !!factor, targetUnit, qty: 0, names: [] };
+    prev.qty += qty;
+    prev.names.push(name);
+    grouped.set(effActId, prev);
+  });
+
+  const costObj = co2DefaultCostObject(false);
+  const rows = [];
+  let totalKg = 0;
+  grouped.forEach(g => {
+    const qty = invRound(g.qty, 4);
+    const co2e = invRound(qty * g.fVal, 4);
+    if (!(qty > 0) || !(co2e > 0)) return;
+    totalKg = invRound(totalKg + co2e, 4);
+    const uniqNames = [...new Set(g.names)];
+    const noteBody = uniqNames.slice(0, 4).join(', ') + (uniqNames.length > 4 ? ' …' : '');
+    rows.push({
+      booking_date: date,
+      sector: String((g.factor && g.factor.sector) || (costObj && costObj.default_sector) || g.act.sector || 'FOOD'),
+      cost_object_id: costObj ? costObj.id : null,
+      activity_type: g.actId,
+      quantity: qty,
+      unit: g.targetUnit,
+      emission_factor: g.fVal,
+      co2e_kg: co2e,
+      from_db_factor: g.fromDb,
+      is_offset_or_feedin: false,
+      status: 'estimated',
+      source_system: 'amber_inventory',
+      source_ref_id: `amber_cons:${doc.docId}:${g.actId}`,
+      notes: `${doc.docId} · ${doc.referenceLabel || 'Verbrauch'}${noteBody ? ' (' + noteBody + ')' : ''}`
+    });
+  });
+  return { rows, totalKg };
+}
+
+function co2OnConsumptionDocPosted(doc) {
+  if (!doc || !doc.docId) return null;
+  const { rows, totalKg } = co2BuildRowsForConsumptionDoc(doc);
+  if (!rows.length) return null;
+  doc.co2Consumption = {
+    totalKg,
+    status: 'pending',
+    syncedAt: null,
+    lines: rows.map(r => ({
+      activity_type: r.activity_type,
+      quantity: r.quantity,
+      unit: r.unit,
+      emission_factor: r.emission_factor,
+      co2e_kg: r.co2e_kg,
+      source_ref_id: r.source_ref_id
+    }))
+  };
+  if (typeof flSession === 'function' && flSession() && co2State.factors && co2State.costObjects) {
+    setTimeout(() => co2SyncConsumptionDocs([doc], { silent: true }).catch(() => {}), 0);
+  }
+  return doc.co2Consumption;
+}
+
+function co2PendingConsumptionDocs() {
+  return (typeof state !== 'undefined' && Array.isArray(state.materialDocuments) ? state.materialDocuments : [])
+    .filter(d => d && !d.isReversed && d.co2Consumption && d.co2Consumption.status === 'pending' && !d.co2Consumption.syncedAt);
+}
+
+async function co2SyncConsumptionDocs(docs, { silent = false } = {}) {
+  const list = (docs || []).filter(d => d && !d.isReversed && d.co2Consumption && d.co2Consumption.status !== 'cancelled' && !d.co2Consumption.syncedAt);
+  if (!list.length) return { ok: 0, dup: 0, co2Total: 0 };
+  if (typeof flSession !== 'function' || !flSession()) return { ok: 0, dup: 0, co2Total: 0 };
+
+  if (!co2State.factors || !co2State.costObjects) {
+    const loaded = await co2LoadMeta(true);
+    if (!loaded) { if (!silent) throw new Error(co2State.msg || 'CO₂-Stammdaten nicht verfügbar.'); return { ok: 0, dup: 0, co2Total: 0 }; }
+  }
+  if (!(co2State.costObjects || []).some(o => o && o.is_active !== false)) return { ok: 0, dup: 0, co2Total: 0 };
+
+  const allRows = [];
+  const byDoc = new Map();
+  list.forEach(doc => {
+    const { rows } = co2BuildRowsForConsumptionDoc(doc);
+    const valid = rows.filter(r => r.cost_object_id && r.from_db_factor);
+    if (valid.length) {
+      const payload = valid.map(({ emission_factor, from_db_factor, ...dbRow }) => dbRow);
+      allRows.push(...payload);
+      byDoc.set(doc.docId, payload);
+    }
+  });
+  if (!allRows.length) return { ok: 0, dup: 0, co2Total: 0 };
+
+  const existingRefs = new Set();
+  const refs = allRows.map(r => r.source_ref_id);
+  for (let i = 0; i < refs.length; i += 40) {
+    const chunk = refs.slice(i, i + 40);
+    const inList = chunk.map(r => `"${String(r).replace(/"/g, '')}"`).join(',');
+    const found = await flRest(`carbon_ledger?select=source_ref_id&source_system=eq.amber_inventory&source_ref_id=in.(${encodeURIComponent(inList)})`).catch(() => []);
+    (found || []).forEach(x => { if (x && x.source_ref_id) existingRefs.add(x.source_ref_id); });
+  }
+
+  const toInsert = allRows.filter(r => !existingRefs.has(r.source_ref_id));
+  if (toInsert.length) {
+    for (let i = 0; i < toInsert.length; i += 50) {
+      await flRest('carbon_ledger', { method: 'POST', body: toInsert.slice(i, i + 50), prefer: 'return=minimal' });
+    }
+  }
+
+  let ok = 0, dup = 0, co2Total = 0;
+  const nowIso = new Date().toISOString();
+  list.forEach(doc => {
+    const rows = byDoc.get(doc.docId);
+    if (!rows || !rows.length) return;
+    const hadNew = rows.some(r => !existingRefs.has(r.source_ref_id));
+    if (hadNew) ok++; else dup++;
+    const sum = invRound(rows.reduce((s, r) => s + (Number(r.co2e_kg) || 0), 0), 4);
+    co2Total = invRound(co2Total + sum, 4);
+    doc.co2Consumption.status = 'synced';
+    doc.co2Consumption.syncedAt = nowIso;
+    doc.co2Consumption.totalKg = sum;
+  });
+  if (typeof saveState === 'function') saveState();
+  return { ok, dup, co2Total };
+}
+
+function co2OnConsumptionDocReversed(origDoc, revDoc) {
+  try {
+    if (!origDoc || !origDoc.co2Consumption) return;
+    const c = origDoc.co2Consumption;
+    if (c.status === 'cancelled' || c.status === 'reversed') return;
+    if (!c.syncedAt && c.status !== 'synced') {
+      c.status = 'cancelled';
+      c.reversedByDocId = revDoc ? revDoc.docId : null;
+      return;
+    }
+    // Bereits nach Supabase synchronisiert -> Gegen-/Stornobuchung (kein hartes Löschen!)
+    c.status = 'reversed';
+    c.reversedByDocId = revDoc ? revDoc.docId : null;
+    const revDate = (revDoc && revDoc.postingDate) || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10));
+    const revId = (revDoc && revDoc.docId) || ('REV-' + origDoc.docId);
+    const costObj = co2DefaultCostObject(false);
+    const q = co2ConsumptionReversalQueue().slice();
+    const seen = new Set(q.map(x => x && x.source_ref_id));
+    (c.lines || []).forEach(l => {
+      const refId = `amber_cons_rev:${revId}:${l.activity_type}`;
+      if (seen.has(refId)) return;
+      seen.add(refId);
+      const act = CO2_ACTIVITIES[l.activity_type] || {};
+      q.push({
+        booking_date: revDate,
+        sector: act.sector || 'FOOD',
+        cost_object_id: costObj ? costObj.id : null,
+        activity_type: l.activity_type,
+        quantity: l.quantity,
+        unit: l.unit || 'kg',
+        co2e_kg: l.co2e_kg,
+        is_offset_or_feedin: true,
+        status: 'estimated',
+        source_system: 'amber_inventory',
+        source_ref_id: refId,
+        notes: `Storno ${origDoc.docId} (${revId}) · Ref: ${l.source_ref_id}`
+      });
+    });
+    co2ConsumptionReversalQueueSet(q);
+    if (typeof flSession === 'function' && flSession()) {
+      setTimeout(() => co2ProcessConsumptionReversals().catch(() => {}), 0);
+    }
+  } catch (e) { /* Storno in Amber darf nie an CO2 scheitern */ }
+}
+
+async function co2ProcessConsumptionReversals() {
+  const q = co2ConsumptionReversalQueue();
+  if (!q.length || typeof flSession !== 'function' || !flSession()) return { ok: 0 };
+  if (!co2State.costObjects) await co2LoadMeta(true).catch(() => {});
+  const fallbackCo = co2DefaultCostObject(false);
+  const prepared = q.map(r => ({ ...r, cost_object_id: r.cost_object_id || (fallbackCo && fallbackCo.id) || null })).filter(r => r.cost_object_id);
+  if (!prepared.length) return { ok: 0 };
+
+  const existingRefs = new Set();
+  const refs = prepared.map(r => r.source_ref_id);
+  for (let i = 0; i < refs.length; i += 40) {
+    const chunk = refs.slice(i, i + 40);
+    const inList = chunk.map(r => `"${String(r).replace(/"/g, '')}"`).join(',');
+    const found = await flRest(`carbon_ledger?select=source_ref_id&source_system=eq.amber_inventory&source_ref_id=in.(${encodeURIComponent(inList)})`).catch(() => []);
+    (found || []).forEach(x => { if (x && x.source_ref_id) existingRefs.add(x.source_ref_id); });
+  }
+  const toInsert = prepared.filter(r => !existingRefs.has(r.source_ref_id));
+  if (toInsert.length) {
+    for (let i = 0; i < toInsert.length; i += 50) {
+      await flRest('carbon_ledger', { method: 'POST', body: toInsert.slice(i, i + 50), prefer: 'return=minimal' });
+    }
+  }
+  const sentSet = new Set(prepared.map(r => r.source_ref_id));
+  co2ConsumptionReversalQueueSet(q.filter(r => !sentSet.has(r.source_ref_id)));
+  if (typeof saveState === 'function') saveState();
+  return { ok: toInsert.length };
 }
 
 // ---------- UI-Abschnitt im Finanz-Export-Dialog ----------

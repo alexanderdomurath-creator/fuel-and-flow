@@ -216,6 +216,10 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     items: lines
   };
   invDocs().unshift(doc);
+  if ((doc.movementType === 'GI_CONSUMPTION' && doc.usage !== 'HOUSEHOLD_261') || doc.movementType === 'DIRECT_CONSUMPTION') {
+    if (typeof co2OnConsumptionDocPosted === 'function') { try { co2OnConsumptionDocPosted(doc); } catch (e) {} }
+    if (typeof flOnConsumptionDocPosted === 'function') { try { flOnConsumptionDocPosted(doc); } catch (e) {} }
+  }
   if (save) { saveState(); }
   return { ok: true, errors: [], warnings, doc };
 }
@@ -255,12 +259,17 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
   if (!rev.ok) return rev; // alles oder nichts: Original bleibt unberührt
   orig.isReversed = true;
   // Verknüpfte Verbrauchsbuchung am Log-Eintrag lösen (sonst zählen Kosten weiter)
-  if (orig.movementType === 'GI_CONSUMPTION') {
+  if (orig.movementType === 'GI_CONSUMPTION' || orig.movementType === 'DIRECT_CONSUMPTION') {
     Object.keys(state.logs || {}).forEach(dk => {
       ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
         if (e && e.docId === orig.docId) { delete e.inv; delete e.docId; }
+        if (e && e.dcDocId === orig.docId) { delete e.dcDocId; }
       });
     });
+    if (orig.usage !== 'HOUSEHOLD_261') {
+      if (typeof co2OnConsumptionDocReversed === 'function') { try { co2OnConsumptionDocReversed(orig, rev.doc); } catch (e) {} }
+      if (typeof flOnConsumptionDocReversed === 'function') { try { flOnConsumptionDocReversed(orig, rev.doc); } catch (e) {} }
+    }
   }
   if (typeof invCountOnDocReversed === 'function') invCountOnDocReversed(orig, rev.doc);
   if (save) saveState();

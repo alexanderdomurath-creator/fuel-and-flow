@@ -1077,7 +1077,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-455';
+const APP_VERSION = 'v20261217-456';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -7238,7 +7238,7 @@ function updateDayEntryFromDetailModal(entryId) {
   const amtEl = document.getElementById('day-ent-amount');
   const origAmt = Number(amtEl?.dataset?.origAmount) || 0;
   const newAmt = Number(String(amtEl?.value || '').replace(',', '.'));
-  const hasAmtChange = amtEl && origAmt > 0 && Number.isFinite(newAmt) && newAmt > 0 && Math.abs(newAmt - origAmt) > 0.0001;
+  const hasAmtChange = amtEl && origAmt > 0 && Number.isFinite(newAmt) && newAmt >= 0 && Math.abs(newAmt - origAmt) > 0.0001;
   const ratio = hasAmtChange ? (newAmt / origAmt) : 1;
 
   const nameVal = String(document.getElementById('day-ent-name')?.value || '').trim();
@@ -7253,9 +7253,30 @@ function updateDayEntryFromDetailModal(entryId) {
   entry.c = cVal;
   entry.f = fVal;
 
-  if (hasAmtChange) {
+  if (hasAmtChange && newAmt === 0) {
+    if (typeof invRevertEntry === 'function') invRevertEntry(entry);
+    if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(entry.id);
+    delete entry.outside;
+    delete entry.payer;
+    delete entry.mult;
+    entry.kcal = 0;
+    entry.p = 0;
+    entry.c = 0;
+    entry.f = 0;
+    if (Number(entry.directGrams) > 0) entry.directGrams = 0;
+    if (Number(entry.grams) > 0) entry.grams = 0;
+    entry.invItems = [];
+    if (Number(entry.co2Kg) > 0) entry.co2Kg = 0;
+    delete entry.co2Breakdown;
+    delete entry.energyKwh;
+    delete entry.costSplitSnapshot;
+  } else if (hasAmtChange) {
     if (Number(entry.directGrams) > 0) entry.directGrams = Math.round(Number(entry.directGrams) * ratio * 10) / 10;
     if (Number(entry.grams) > 0) entry.grams = Math.round(Number(entry.grams) * ratio * 10) / 10;
+    if (entry.recipeId) {
+      const curMult = Number(entry.mult) > 0 ? Number(entry.mult) : 1;
+      entry.mult = Math.round(curMult * ratio * 1000) / 1000;
+    }
 
     const baseItems = typeof invEntryBookItems === 'function'
       ? invEntryBookItems(entry)
@@ -7264,7 +7285,7 @@ function updateDayEntryFromDetailModal(entryId) {
       .map(it => ({ ...it, grams: Math.round((Number(it.grams) || 0) * ratio * 10) / 10 }))
       .filter(it => it.grams > 0);
 
-    if (typeof invEnabled === 'function' && invEnabled() && (entry.docId || entry.dcDocId || (Array.isArray(entry.inv) && entry.inv.length) || entry.directKey)) {
+    if (typeof invEnabled === 'function' && invEnabled() && (entry.docId || entry.dcDocId || (Array.isArray(entry.inv) && entry.inv.length) || entry.directKey || scaledItems.length)) {
       const mode = typeof invEntryModeOf === 'function' ? invEntryModeOf(entry) : 'HOME';
       if (typeof invRevertEntry === 'function') invRevertEntry(entry);
       delete entry.outside;
@@ -7276,6 +7297,30 @@ function updateDayEntryFromDetailModal(entryId) {
       }
     } else if (scaledItems.length) {
       entry.invItems = scaledItems;
+    }
+
+    if (entry.recipeId && Array.isArray(state.recipes)) {
+      const rec = state.recipes.find(r => r && r.id === entry.recipeId);
+      if (rec) {
+        const mult = Number(entry.mult) > 0 ? Number(entry.mult) : 1;
+        if (typeof co2CalcRecipeTotal === 'function') {
+          const co2 = co2CalcRecipeTotal(rec, mult, null, state.selectedDate);
+          if (co2 && co2.totalKg > 0) {
+            entry.co2Kg = co2.totalKg;
+            entry.co2Breakdown = { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg };
+          }
+          if (co2 && co2.energyKwh > 0) entry.energyKwh = co2.energyKwh;
+        }
+        if (typeof calculateRecipeCostSplit === 'function') {
+          entry.costSplitSnapshot = calculateRecipeCostSplit(rec, mult);
+        }
+        if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(entry.id);
+        if (typeof wlRecordRecipeWaste === 'function' && !entry.outside && !entry.isToGo && !entry.skipHouseholdWaste) {
+          wlRecordRecipeWaste({ recipe: rec, mult, selectedOptions: null, dayEntryId: entry.id, date: state.selectedDate });
+        }
+      }
+    } else if (Number(entry.co2Kg) > 0) {
+      entry.co2Kg = Math.round(Number(entry.co2Kg) * ratio * 10000) / 10000;
     }
   }
 
@@ -7367,7 +7412,7 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
           <div class="grid grid-cols-3 gap-2">
             <div>
               <label for="day-ent-amount" class="text-[10px] text-amber-400 font-medium">${amtMeta.label}</label>
-              <input id="day-ent-amount" type="number" min="0.1" step="${amtMeta.step}" inputmode="decimal" value="${amtMeta.amount}"
+              <input id="day-ent-amount" type="number" min="0" step="${amtMeta.step}" inputmode="decimal" value="${amtMeta.amount}"
                 data-orig-amount="${amtMeta.amount}"
                 data-orig-kcal="${Math.round(entry.kcal || 0)}"
                 data-orig-p="${Number(entry.p) || 0}"
@@ -19871,10 +19916,11 @@ function confirmMealLogRecipe() {
     ? (state.recipes || []).find(r => r.id === mealLogState.selectedRecipeId)
     : null;
   if (rec) {
+    const isHomeMode = typeof invConsumptionMode !== 'function' || invConsumptionMode() === 'HOME';
     logRecipeToDay(rec.id, roundedMult, {
       date: state.selectedDate,
-      skipInventory: !mealLogState.deductInventory,
-      forceInventory: !!mealLogState.deductInventory,
+      skipInventory: isHomeMode ? !mealLogState.deductInventory : false,
+      forceInventory: isHomeMode && !!mealLogState.deductInventory,
       meal: mealLogState.mealGroup || undefined
     });
     return;
@@ -19886,7 +19932,7 @@ function confirmMealLogRecipe() {
   })) return;
   const log = ensureDayLog(state.selectedDate);
   const entryName = roundedMult !== 1 ? `${snap.name} (${roundedMult}x)` : snap.name;
-  log.entries.push({
+  const fbEntry = {
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     ...(mealLogState.mealGroup && MEAL_GROUPS.some(g => g.id === mealLogState.mealGroup) ? { meal: mealLogState.mealGroup } : {}),
     name: entryName,
@@ -19894,11 +19940,57 @@ function confirmMealLogRecipe() {
     p: Math.round((snap.p || 0) * roundedMult * 10) / 10,
     c: Math.round((snap.c || 0) * roundedMult * 10) / 10,
     f: Math.round((snap.f || 0) * roundedMult * 10) / 10
-  });
+  };
+  log.entries.push(fbEntry);
+  invHookManualEntry(log, fbEntry);
   saveState();
   closeModal();
   render();
   showToast(`✓ „${entryName}“ für ${formatDisplayDate(state.selectedDate)} hinzugefügt`);
+}
+
+function invHookManualEntry(log, entry) {
+  if (!log || !entry || !entry.name) return null;
+  const raw = String(entry.name || '').trim();
+  const amtMatch = raw.match(/(?:\(|\s)(\d+(?:[.,]\d+)?)\s*(g|gr|gramm|ml|l|stk\.?|stück)\s*\)?\s*$/i);
+  let qty = 0;
+  let unit = 'g';
+  let cleanName = raw;
+  if (amtMatch) {
+    qty = Number(amtMatch[1].replace(',', '.')) || 0;
+    const uRaw = amtMatch[2].toLowerCase();
+    if (uRaw === 'l') { qty = qty * 1000; unit = 'ml'; }
+    else if (uRaw === 'ml') unit = 'ml';
+    else if (uRaw.startsWith('stk') || uRaw.startsWith('stück')) unit = 'Stk';
+    else unit = 'g';
+    cleanName = raw.slice(0, amtMatch.index).trim() || raw;
+  }
+  const invMatch = typeof invFindMatch === 'function' ? invFindMatch(cleanName) : null;
+  const matMatch = !invMatch && typeof matByName === 'function' ? matByName(cleanName) : null;
+  if (!(qty > 0)) {
+    if (invMatch) {
+      unit = invMatch.unit || 'g';
+      qty = Number(invMatch.unitSize) > 0 ? Number(invMatch.unitSize) : (typeof suggestDefaultGrams === 'function' ? suggestDefaultGrams(cleanName) : 100);
+    } else if (matMatch) {
+      unit = matMatch.baseUnit || 'g';
+      qty = Number(matMatch.unitSize) > 0 ? Number(matMatch.unitSize) : 100;
+    } else if (typeof RECIPE_DRINK_NAME_RX !== 'undefined' && RECIPE_DRINK_NAME_RX.test(cleanName)) {
+      unit = 'ml';
+      qty = /\bespresso\b/i.test(cleanName) ? 30 : 200;
+    }
+  }
+  if (!(qty > 0)) return null;
+  const factor = qty / 100;
+  return invHook(log, [{
+    name: cleanName,
+    grams: qty,
+    unit,
+    kcal100: factor > 0 ? Math.round((Number(entry.kcal) || 0) / factor) : 0,
+    p100: factor > 0 ? Math.round(((Number(entry.p) || 0) / factor) * 10) / 10 : 0,
+    c100: factor > 0 ? Math.round(((Number(entry.c) || 0) / factor) * 10) / 10 : 0,
+    f100: factor > 0 ? Math.round(((Number(entry.f) || 0) / factor) * 10) / 10 : 0,
+    ...(matMatch ? { materialId: matMatch.id } : {})
+  }]);
 }
 
 function submitMealLogManual() {
@@ -19912,7 +20004,7 @@ function submitMealLogManual() {
   const f = Math.max(0, Number(document.getElementById('ml-man-f')?.value) || 0);
   const meal = document.getElementById('ml-man-meal')?.value || '';
   const log = ensureDayLog(state.selectedDate);
-  log.entries.push({
+  const manEntry = {
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     ...(meal && MEAL_GROUPS.some(g => g.id === meal) ? { meal } : {}),
     name,
@@ -19920,7 +20012,9 @@ function submitMealLogManual() {
     p: Math.round(p * 10) / 10,
     c: Math.round(c * 10) / 10,
     f: Math.round(f * 10) / 10
-  });
+  };
+  log.entries.push(manEntry);
+  invHookManualEntry(log, manEntry);
   saveState();
   closeModal();
   render();
@@ -20445,7 +20539,9 @@ function submitQuickManualEntry() {
   const c = Number(document.getElementById('ql-c').value) || 0;
   const f = Number(document.getElementById('ql-f').value) || 0;
   const log = ensureDayLog(state.selectedDate);
-  log.entries.push({ id: 'ent_' + Date.now(), name, kcal, p, c, f });
+  const qEntry = { id: 'ent_' + Date.now(), name, kcal, p, c, f };
+  log.entries.push(qEntry);
+  invHookManualEntry(log, qEntry);
   saveState();
   closeModal();
   render();

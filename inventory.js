@@ -1054,18 +1054,24 @@ function invDirectLines(entry, items) {
   const totalG = list.reduce((a, s) => a + Number(s.grams), 0);
   const single = list.length === 1;
   // Nährwerte je Position: Rezeptzutat (kcal100 …) > Eintragswerte bei nur einer Position > lokale/online Näherung
-  const keys = list.map(s => invEnsureDirectItem(Number(s.kcal100) > 0
-    ? { name: s.name, unit: 'g', grams: 100, kcal: s.kcal100, p: s.p100, c: s.c100, f: s.f100, est: true }
-    : (single
-      ? { name: s.name, unit: 'g', grams: Number(s.grams), kcal: entry.kcal, p: entry.p, c: entry.c, f: entry.f, est: true }
-      : { name: s.name, unit: 'g' })));
+  const keys = list.map(s => {
+    const u = typeof invNormUnit === 'function' ? invNormUnit(s.unit) : (s.unit === 'ml' ? 'ml' : 'g');
+    return invEnsureDirectItem(Number(s.kcal100) > 0
+      ? { name: s.name, unit: u, grams: 100, kcal: s.kcal100, p: s.p100, c: s.c100, f: s.f100, est: true }
+      : (single
+        ? { name: s.name, unit: u, grams: Number(s.grams), kcal: entry.kcal, p: entry.p, c: entry.c, f: entry.f, est: true }
+        : { name: s.name, unit: u }));
+  });
   const lacking = keys.filter(k => state.inventory[k] && !state.inventory[k].nutr);
   if (lacking.length) invNutrLiveFill(lacking);
   const skipWaste = !!(entry && (entry.outside || entry.isToGo || entry.skipHouseholdWaste));
   return {
     keys,
     lines: list.map((s, i) => ({
-      foodId: keys[i], foodName: s.name, unit: 'g', quantityGrams: Number(s.grams), totalValue: 0, free: true,
+      foodId: keys[i], foodName: s.name,
+      unit: typeof invNormUnit === 'function' ? invNormUnit(s.unit) : (s.unit === 'ml' ? 'ml' : 'g'),
+      quantityGrams: Number(s.grams), totalValue: 0, free: true,
+      ...(s.materialId ? { materialId: s.materialId } : {}),
       ...(skipWaste ? { skipHouseholdWaste: true } : {}),
       kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
     }))
