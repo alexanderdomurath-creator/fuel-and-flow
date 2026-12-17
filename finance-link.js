@@ -680,30 +680,57 @@ function flShowStatusHelp(focusStatus = '') {
   `);
 }
 
+function flNormMerchant(s) {
+  return String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+function flDateDiffDays(a, b) {
+  const ma = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(a || ''));
+  const mb = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(b || ''));
+  if (!ma || !mb) return 9999;
+  const da = Date.UTC(Number(ma[1]), Number(ma[2]) - 1, Number(ma[3]));
+  const db = Date.UTC(Number(mb[1]), Number(mb[2]) - 1, Number(mb[3]));
+  return Math.round((da - db) / 86400000);
+}
+
 async function flSyncStatus(silent = false, opts = {}) {
   if (flState.syncingStatus || !flSession()) return;
-  const candidates = (state.purchases || []).filter(p => p && (p.finDocId || Number(p.totalAmount) > 0));
+  const candidates = (state.purchases || []).filter(p => p && !p.finSkipped && (p.finDocId || Number(p.totalAmount) > 0));
   if (!candidates.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons vorhanden.'); return; }
   flState.syncingStatus = true;
   flUpdateArchiveStashBtn();
   if (!silent) sfRenderExport();
   try {
-    const rows = await flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount&source=eq.ember_receipt&order=doc_date.desc&limit=1000');
+    const [rows, merchantRows] = await Promise.all([
+      flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount,source,merchant_id&order=doc_date.desc&limit=1000'),
+      flRest('fin_merchants?select=id,name&limit=1000').catch(() => [])
+    ]);
+    const merchantById = new Map();
+    (merchantRows || []).forEach(m => { if (m && m.id && m.name) merchantById.set(String(m.id), flNormMerchant(m.name)); });
     const byId = new Map();
     const byHash = new Map();
+    const activeDocs = [];
     (rows || []).forEach(r => {
+      if (!r) return;
       if (r.id) byId.set(String(r.id), r);
       if (r.raw_hash) byHash.set(String(r.raw_hash), r);
+      if (r.status !== 'reversed') activeDocs.push(r);
     });
+    const consumedDocIds = new Set();
     const nowIso = new Date().toISOString();
     let changed = false;
     const tot = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const arch = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const eat = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const isEatOutFn = typeof invIsEatOutPurchase === 'function' ? invIsEatOutPurchase : () => false;
+    const unmatched = [];
     candidates.forEach(p => {
       const doc = (p.finDocId && FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
-      if (!doc) return;
+      if (!doc) {
+        if (!p.finDocId && Number(p.totalAmount) > 0) unmatched.push(p);
+        return;
+      }
+      if (doc.id) consumedDocIds.add(String(doc.id));
       if ((!p.finDocId || !FL_UUID.test(String(p.finDocId))) && doc.id) { p.finDocId = String(doc.id); changed = true; }
       if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
       p.finStatusAt = nowIso;
@@ -711,6 +738,40 @@ async function flSyncStatus(silent = false, opts = {}) {
       if (doc.status === 'cleared') { tot.cleared++; bucket.cleared++; }
       else if (doc.status === 'reversed') { tot.reversed++; bucket.reversed++; }
       else if (doc.status === 'open') {
+        tot.open++; bucket.open++;
+        if (flAgeDays(p.date) > 14) { tot.overdue++; bucket.overdue++; }
+      }
+    });
+    // Zweiter Durchgang: Bereits in Stash vorhandene Belege per Betrag + Datum (±3 Tage) + Händler zuordnen
+    unmatched.forEach(p => {
+      const pAmt = Number(p.totalAmount) || 0;
+      const pMerch = flNormMerchant(p.store || (p.header && p.header.merchant));
+      let best = null;
+      let bestScore = -1;
+      for (const doc of activeDocs) {
+        if (!doc.id || consumedDocIds.has(String(doc.id))) continue;
+        if (Math.abs((Number(doc.total_amount) || 0) - pAmt) >= 0.01) continue;
+        const diff = Math.abs(flDateDiffDays(doc.doc_date, p.date));
+        if (diff > 3) continue;
+        const dMerch = doc.merchant_id ? (merchantById.get(String(doc.merchant_id)) || '') : '';
+        if (pMerch && dMerch) {
+          if (pMerch !== dMerch && !pMerch.includes(dMerch) && !dMerch.includes(pMerch)) continue;
+        } else if (diff > (doc.source === 'ember_receipt' ? 1 : 0)) {
+          continue;
+        }
+        const score = (doc.source === 'ember_receipt' ? 10 : 0) + (pMerch && dMerch ? 5 : 0) + (3 - diff);
+        if (score > bestScore) { bestScore = score; best = doc; }
+      }
+      if (!best) return;
+      consumedDocIds.add(String(best.id));
+      p.finDocId = String(best.id);
+      p.finStatus = best.status || 'open';
+      p.finStatusAt = nowIso;
+      p.finMatchedBy = 'stash_sync';
+      changed = true;
+      const bucket = isEatOutFn(p) ? eat : arch;
+      if (best.status === 'cleared') { tot.cleared++; bucket.cleared++; }
+      else if (best.status === 'open') {
         tot.open++; bucket.open++;
         if (flAgeDays(p.date) > 14) { tot.overdue++; bucket.overdue++; }
       }
@@ -760,7 +821,7 @@ async function flLoadAccounts(silent = false) {
       flState.costObjects = [];
     }
     flState.msg = '';
-    if (!flState.statusLoaded && (state.purchases || []).some(p => p && p.finDocId)) {
+    if (!flState.statusLoaded && (state.purchases || []).some(p => p && !p.finSkipped && (p.finDocId || Number(p.totalAmount) > 0))) {
       setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
     }
   } catch (e) {
@@ -998,9 +1059,17 @@ async function flBackfillLines() {
   flMsg(`${ok} Bons nachgetragen` + (fail ? ` · ${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)` : ''), fail > 0);
 }
 
+function flIsPurchasePending(p, h) {
+  if (!p || p.finDocId || p.finSkipped) return false;
+  const amt = h ? Number(h.totalAmount) : Number(p.totalAmount);
+  if (!(amt > 0)) return false;
+  if (typeof sfIsEmberStashEligible === 'function' && !sfIsEmberStashEligible(p)) return false;
+  return true;
+}
+
 function flPending(ex) {
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
-  return ex.headers.filter(h => { const p = byId.get(h.id); return p && !p.finDocId && Number(h.totalAmount) > 0; });
+  return ((ex && ex.headers) || []).filter(h => flIsPurchasePending(byId.get(h.id), h));
 }
 
 async function flPostAll() {

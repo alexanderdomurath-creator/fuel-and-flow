@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261217-487';
+const APP_VERSION = 'v20261217-488';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -23871,7 +23871,9 @@ function renderMoreTab() {
   }
 
   if (isModuleEnabled('finance') || isModuleEnabled('co2')) {
-    const openFin = (state.purchases || []).filter(p => p && !p.finDocId && !p.finSkipped).length;
+    const openFin = (typeof sfBuildExport === 'function' && typeof flPending === 'function')
+      ? flPending(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true)).length
+      : (state.purchases || []).filter(p => p && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
     const badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
     items.push(card(
       'sfOpenExportModal()',

@@ -2895,10 +2895,11 @@ function invDraftSet(i, field, value) {
 }
 
 function invSaveDraft(force = false) {
-  if (!invDraft) return;
+  if (!invDraft || (invDraft._saving && !force)) return;
   invEnsureState();
   const d = invDraft;
-  const dup = state.purchases.find(p => p.date === d.date && p.store === d.store && Math.abs((p.totalAmount || 0) - d.totalAmount) < 0.005 && d.totalAmount > 0);
+  const normStore = s => String(s || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  const dup = state.purchases.find(p => p && p.date === d.date && normStore(p.store) === normStore(d.store) && Math.abs((Number(p.totalAmount) || 0) - (Number(d.totalAmount) || 0)) < 0.005 && Number(d.totalAmount) > 0);
   if (dup && !force) {
     showConfirmDialog({
       title: 'Bon bereits erfasst?',
@@ -2910,6 +2911,7 @@ function invSaveDraft(force = false) {
     });
     return;
   }
+  invDraft._saving = true;
 
   const items = [];
   const docItems = [];

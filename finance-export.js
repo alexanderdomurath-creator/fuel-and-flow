@@ -298,7 +298,7 @@ function sfDelete(id) {
 // =====================================================================
 let sfExportMonth = '';
 let sfExportLegacy = true;
-let sfExportStatus = 'all'; // 'all' | 'unbooked'
+let sfExportStatus = 'unbooked'; // 'all' | 'unbooked'
 let sfExportHideZero = true;
 let sfExportTab = 'receipts'; // 'receipts' | 'co2' | 'assets_dms' | 'export'
 let sfAllocEdit = { id: null, lines: [] };
@@ -345,13 +345,84 @@ function sfDerive(p) {
   };
 }
 
+const SF_EMBER_TAGS = new Set([
+  'FOOD_STOCK', 'DIRECT_FOOD', 'SUPPLEMENT_STOCK',
+  'SPORT_GEAR', 'SPORT_EVENT', 'MEDICAL_DIAGNOSTIC', 'FUEL', 'DEPOSIT'
+]);
+
+function sfNormMerchant(name) {
+  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+// Nur Belege mit Ursprung in ember, die für die Überleitung nach Stash vorgesehen sind
+function sfIsEmberStashEligible(p) {
+  if (!p || !p.id) return false;
+  const src = String(p.source || p.origin || '').trim();
+  if (src && !/^ember/i.test(src)) return false;
+  if (Array.isArray(p.materialDocIds) && p.materialDocIds.length > 0) return true;
+  if (p.docId) return true;
+  if ((state.sportAssets || []).some(a => a && a.receiptId === p.id)) return true;
+  if (sfRecordsFor(p.id).length > 0) return true;
+  const items = Array.isArray(p.items) ? p.items : [];
+  if (items.some(it => it && (
+    it.consumptionType === 'STOCK' ||
+    it.consumptionType === 'DIRECT_FOOD' ||
+    it.isFood === true ||
+    !!it.invKey ||
+    !!it.directKey ||
+    SF_EMBER_TAGS.has(it.accountTag)
+  ))) return true;
+  const splits = Array.isArray(p.splits) ? p.splits : [];
+  if (splits.some(s => s && SF_EMBER_TAGS.has(s.accountTag))) return true;
+  return false;
+}
+
+function sfPurchaseDupKey(p) {
+  const date = String(p && p.date || '').slice(0, 10);
+  const merchant = sfNormMerchant((p && p.header && p.header.merchant) || (p && p.store));
+  const cents = Math.round((Number(p && p.totalAmount) || 0) * 100);
+  if (!date || cents <= 0) return '';
+  return `${date}|${merchant}|${cents}`;
+}
+
+function sfPurchaseRank(p) {
+  let score = 0;
+  if (p.finDocId) score += 1000;
+  if (p.finSkipped) score += 500;
+  if (Array.isArray(p.finAllocations) && p.finAllocations.length) score += 100;
+  if (p.header) score += 50;
+  if (Array.isArray(p.materialDocIds) && p.materialDocIds.length) score += 20;
+  score += Math.min(15, (p.items || []).length);
+  return score;
+}
+
 function sfBuildExport(month, includeLegacy) {
   const headers = [], splits = [];
   const resolveAcc = tag => (typeof flAccountFor === 'function' ? flAccountFor(tag) : '') || '';
   const resolveCo = tag => (typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : '') || '';
-  [...(state.purchases || [])].sort((a, b) => String(a.date).localeCompare(String(b.date))).forEach(p => {
-    if (month && String(p.date).slice(0, 7) !== month) return;
-    if (!p.header && !includeLegacy && !(p.items || []).some(it => it && it.consumptionType === 'DIRECT_FOOD')) return;
+  const candidates = [...(state.purchases || [])]
+    .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    .filter(p => {
+      if (month && String(p.date).slice(0, 7) !== month) return false;
+      if (!sfIsEmberStashEligible(p)) return false;
+      if (!p.header && !includeLegacy && !(p.items || []).some(it => it && it.consumptionType === 'DIRECT_FOOD')) return false;
+      return true;
+    });
+  // Dubletten (gleiches Datum + Händler + Betrag) auf den besten Datensatz reduzieren
+  const deduped = [];
+  const byDupKey = new Map();
+  candidates.forEach(p => {
+    const k = sfPurchaseDupKey(p);
+    if (!k) { deduped.push(p); return; }
+    const prevIdx = byDupKey.get(k);
+    if (prevIdx === undefined) {
+      byDupKey.set(k, deduped.length);
+      deduped.push(p);
+    } else if (sfPurchaseRank(p) > sfPurchaseRank(deduped[prevIdx])) {
+      deduped[prevIdx] = p;
+    }
+  });
+  deduped.forEach(p => {
     const src = p.header ? { header: p.header, splits: p.splits || [] } : sfDerive(p);
     const hasCustom = Array.isArray(p.finAllocations) && p.finAllocations.length > 0;
     const activeSplits = hasCustom ? p.finAllocations : src.splits;
@@ -476,10 +547,13 @@ function sfOpenExportModal() {
   const finOn = typeof isModuleEnabled === 'function' ? (isModuleEnabled('finance') || isModuleEnabled('co2')) : false;
   if (!finOn && !saEnabled()) return;
   sfExportMonth = sfCurrentMonthStr();
-  sfExportStatus = 'all';
+  sfExportStatus = 'unbooked';
   sfExportHideZero = true;
   sfExportTab = 'receipts';
   sfAllocEdit = { id: null, lines: [] };
+  if (typeof flSession === 'function' && flSession() && typeof flSyncStatus === 'function' && typeof flState !== 'undefined' && !flState.statusLoaded && !flState.syncingStatus) {
+    setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
+  }
   sfRenderExport();
 }
 
@@ -719,7 +793,8 @@ function sfRenderExport() {
   const visibleHeaders = nonZeroHeaders.filter(h => {
     if (sfExportStatus === 'unbooked') {
       const pur = byPurId.get(h.id);
-      return !pur || (!pur.finDocId && !pur.finSkipped && Number(h.totalAmount) > 0);
+      if (typeof flIsPurchasePending === 'function') return flIsPurchasePending(pur, h);
+      return !!pur && !pur.finDocId && !pur.finSkipped && Number(h.totalAmount) > 0;
     }
     return true;
   });
