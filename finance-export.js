@@ -354,9 +354,51 @@ function sfNormMerchant(name) {
   return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
+const SF_NON_EMBER_MERCHANT_DEFAULTS = [
+  'db fernverkehr',
+  'deutsche bahn',
+  'flixbus',
+  'flixtrain',
+  'lufthansa',
+  'eurowings',
+  'ryanair',
+  'easyjet',
+  'booking.com',
+  'airbnb',
+  'stadtmobil',
+  'sixt',
+  'hertz'
+];
+
+function sfIsMerchantGuardrailEnabled() {
+  return !(typeof state !== 'undefined' && state && state.settings && state.settings.merchantGuardrailEnabled === false);
+}
+
+function sfGetBlockedMerchantPatterns() {
+  const custom = (typeof state !== 'undefined' && state && state.settings && Array.isArray(state.settings.emberMerchantBlocklist))
+    ? state.settings.emberMerchantBlocklist
+    : null;
+  const list = custom && custom.length ? custom : SF_NON_EMBER_MERCHANT_DEFAULTS;
+  return list.map(s => sfNormMerchant(s)).filter(Boolean);
+}
+
+function sfIsBlockedNonEmberMerchant(merchant) {
+  if (!sfIsMerchantGuardrailEnabled()) return false;
+  const norm = sfNormMerchant(merchant);
+  if (!norm) return false;
+  return sfGetBlockedMerchantPatterns().some(pat => norm.includes(pat));
+}
+
+function sfIsPurchaseExcluded(p) {
+  return !!(p && (p.excludedFromEmber === true || p.deleted_at));
+}
+
 // Nur Belege mit Ursprung in ember, die für die Überleitung nach Stash vorgesehen sind
 function sfIsEmberStashEligible(p) {
   if (!p || !p.id) return false;
+  if (sfIsPurchaseExcluded(p)) return false;
+  const merchant = (p.header && p.header.merchant) || p.store || '';
+  if (!p.emberForceInclude && sfIsBlockedNonEmberMerchant(merchant)) return false;
   const src = String(p.source || p.origin || '').trim();
   if (src && !/^ember/i.test(src)) return false;
   if (Array.isArray(p.materialDocIds) && p.materialDocIds.length > 0) return true;
@@ -704,6 +746,84 @@ function sfAllocCancel() {
   sfRenderExport();
 }
 
+function sfRemovePurchase(id, mode = 'exclude') {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
+  if (typeof invDocFind === 'function' && typeof invReverseDocument === 'function') {
+    docIds.map(invDocFind).filter(Boolean).forEach(dc => {
+      if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Bon entfernt (${p.store || ''} ${p.date || ''})` });
+    });
+  }
+  Object.keys(state.logs || {}).forEach(dk => {
+    const lg = state.logs[dk];
+    if (!lg || !Array.isArray(lg.entries)) return;
+    const rem = lg.entries.filter(e => e && e.purchaseId === id);
+    if (rem.length && typeof markDeletedId === 'function') rem.forEach(e => markDeletedId(e.id));
+    lg.entries = lg.entries.filter(e => !(e && e.purchaseId === id));
+  });
+  if (typeof saOnPurchaseDeleted === 'function') saOnPurchaseDeleted(id);
+
+  if (mode === 'delete') {
+    state.purchases = (state.purchases || []).filter(x => x && x.id !== id);
+    if (typeof flOnPurchaseDeleted === 'function') flOnPurchaseDeleted(p);
+    if (typeof co2OnPurchaseDeleted === 'function') co2OnPurchaseDeleted(p);
+    if (typeof markDeletedId === 'function') markDeletedId(id);
+  } else {
+    const nowIso = new Date().toISOString();
+    p.excludedFromEmber = true;
+    p.excludedAt = nowIso;
+    p.deleted_at = nowIso;
+    p.updatedAt = nowIso;
+    if (typeof co2OnPurchaseDeleted === 'function') co2OnPurchaseDeleted(p);
+  }
+  if (sfAllocEdit && sfAllocEdit.id === id) sfAllocEdit = { id: null, lines: [] };
+  saveState();
+  if (typeof render === 'function') render();
+  sfRenderExport();
+  if (typeof showToast === 'function') {
+    showToast(mode === 'delete' ? '✓ Bon komplett gelöscht' : '✓ Bon aus ember ausgeschlossen');
+  }
+}
+
+function sfConfirmRemovePurchase(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  const merchant = (p.header && p.header.merchant) || p.store || 'Bon';
+  const info = `${p.date || ''} · ${merchant} · ${invEur(p.totalAmount)}`;
+  const stashNote = p.finDocId
+    ? ' „Aus ember ausschließen“ blendet den Bon dauerhaft aus ember aus, lässt den verknüpften Beleg in Stash aber unangetastet. „Komplett löschen“ entfernt ihn inklusive Stash-Storno.'
+    : ' „Aus ember ausschließen“ blendet den Bon dauerhaft aus ember aus (inkl. Sync). „Komplett löschen“ entfernt ihn vollständig.';
+  showConfirmDialog({
+    title: 'Bon aus ember entfernen?',
+    message: info,
+    detail: 'Verknüpfte ember-Lager-/Verbrauchsbelege werden ggf. storniert.' + stashNote,
+    altLabel: 'Aus ember ausschließen',
+    confirmLabel: 'Komplett löschen',
+    cancelLabel: 'Abbrechen',
+    danger: true,
+    onAlt: () => sfRemovePurchase(id, 'exclude'),
+    onConfirm: () => sfRemovePurchase(id, 'delete')
+  });
+}
+
+function sfToggleMerchantGuardrail(enabled) {
+  if (!state.settings) state.settings = {};
+  state.settings.merchantGuardrailEnabled = !!enabled;
+  saveState();
+  sfRenderExport();
+}
+
+function sfSaveMerchantBlocklist(raw) {
+  if (!state.settings) state.settings = {};
+  const list = String(raw || '').split(/[\n,;]+/).map(s => s.trim()).filter(Boolean);
+  if (list.length) state.settings.emberMerchantBlocklist = list;
+  else delete state.settings.emberMerchantBlocklist;
+  saveState();
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast('✓ Händler-Guardrail gespeichert');
+}
+
 function sfRenderAllocEditor(p) {
   const total = invRound(Number(p.totalAmount) || 0, 2);
   const accounts = typeof flAllAllocatableAccounts === 'function' ? flAllAllocatableAccounts() : [];
@@ -782,9 +902,15 @@ function sfResetExportFilters() {
 
 function sfRenderExport() {
   const curMonth = sfCurrentMonthStr();
-  const months = [...new Set([curMonth, ...(state.purchases || []).map(p => String(p.date || '').slice(0, 7)).filter(Boolean)])].sort().reverse();
+  const activePurchases = (state.purchases || []).filter(p => p && !sfIsPurchaseExcluded(p));
+  const months = [...new Set([curMonth, ...activePurchases.map(p => String(p.date || '').slice(0, 7)).filter(Boolean)])].sort().reverse();
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
-  const byPurId = new Map((state.purchases || []).map(p => [p.id, p]));
+  const guardrailHiddenCount = activePurchases.filter(p => {
+    if (sfExportMonth && String(p.date || '').slice(0, 7) !== sfExportMonth) return false;
+    const m = (p.header && p.header.merchant) || p.store || '';
+    return !p.emberForceInclude && sfIsBlockedNonEmberMerchant(m);
+  }).length;
+  const byPurId = new Map(activePurchases.map(p => [p.id, p]));
   const isZeroAmt = amt => Math.abs(Number(amt) || 0) < 0.005;
 
   const nonZeroHeaders = sfExportHideZero ? ex.headers.filter(h => !isZeroAmt(h.totalAmount)) : ex.headers;
@@ -856,7 +982,7 @@ function sfRenderExport() {
   const summaryCardHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
     <div class="flex items-baseline justify-between gap-2">
       <div class="text-xs text-zinc-400 min-w-0">
-        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}
+        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}
       </div>
       <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
     </div>
@@ -885,9 +1011,10 @@ function sfRenderExport() {
             ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
           </div>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex items-center gap-1.5 shrink-0">
           <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
           <button type="button" onclick="sfOpenAlloc('${invEsc(h.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${pur && pur.finDocId ? 'Ansehen' : 'Aufteilen'}</button>
+          <button type="button" onclick="sfConfirmRemovePurchase('${invEsc(h.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-rose-500/20 border border-zinc-700/70 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-[10px] font-semibold shrink-0" title="Bon aus ember entfernen oder ausschließen" aria-label="Bon entfernen">✕</button>
         </div>
       </div>`;
     }).join('') : `<div class="p-4 text-center space-y-2">
@@ -926,6 +1053,25 @@ function sfRenderExport() {
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
       <button type="button" onclick="sfCopySql()" class="${btn}">SQL-Schema kopieren</button>
       <button type="button" onclick="sfPushConfirm()" class="py-2.5 px-3 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/40 text-sky-200 text-xs font-semibold text-center">An Supabase senden</button>
+    </div>
+  </div>
+  <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 space-y-2.5">
+    <div class="flex items-center justify-between gap-2">
+      <div>
+        <div class="text-xs font-semibold text-white">Händler-Guardrail (Fremd-Belege)</div>
+        <p class="text-[11px] text-zinc-400 mt-0.5">Blendet offensichtliche Nicht-ember-Belege (z. B. DB Fernverkehr AG) in der Bon-Auswertung aus.</p>
+      </div>
+      <label class="inline-flex items-center gap-1.5 text-xs text-zinc-200 cursor-pointer shrink-0">
+        <input type="checkbox" ${sfIsMerchantGuardrailEnabled() ? 'checked' : ''} onchange="sfToggleMerchantGuardrail(this.checked)" class="accent-sky-400">
+        <span>Aktiv</span>
+      </label>
+    </div>
+    <div class="space-y-1.5">
+      <textarea id="sfGuardrailList" rows="2" placeholder="Komma- oder zeilengetrennt, z. B. db fernverkehr, deutsche bahn" class="w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-sky-400/60">${invEsc(sfGetBlockedMerchantPatterns().join(', '))}</textarea>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[10px] text-zinc-500">Legitime Supermärkte/Drogerien bleiben unberührt.</span>
+        <button type="button" onclick="sfSaveMerchantBlocklist(document.getElementById('sfGuardrailList').value)" class="px-3 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold shrink-0">Liste speichern</button>
+      </div>
     </div>
   </div>`;
 

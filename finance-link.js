@@ -695,7 +695,7 @@ function flDateDiffDays(a, b) {
 
 async function flSyncStatus(silent = false, opts = {}) {
   if (flState.syncingStatus || !flSession()) return;
-  const candidates = (state.purchases || []).filter(p => p && !p.finSkipped && (p.finDocId || Number(p.totalAmount) > 0));
+  const candidates = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finSkipped && (p.finDocId || Number(p.totalAmount) > 0));
   if (!candidates.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons vorhanden.'); return; }
   flState.syncingStatus = true;
   flUpdateArchiveStashBtn();
@@ -1060,7 +1060,7 @@ async function flBackfillLines() {
 }
 
 function flIsPurchasePending(p, h) {
-  if (!p || p.finDocId || p.finSkipped) return false;
+  if (!p || p.excludedFromEmber || p.deleted_at || p.finDocId || p.finSkipped) return false;
   const amt = h ? Number(h.totalAmount) : Number(p.totalAmount);
   if (!(amt > 0)) return false;
   if (typeof sfIsEmberStashEligible === 'function' && !sfIsEmberStashEligible(p)) return false;

@@ -2709,6 +2709,7 @@ function invRenderReview() {
         </div>
         <button type="button" onclick="invDraft = null; invClearLastReceipt(); closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      ${typeof sfIsBlockedNonEmberMerchant === 'function' && sfIsBlockedNonEmberMerchant(invDraft.store) ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/40 px-3 py-2 text-[11px] text-amber-200">Hinweis: <strong>${invEsc(invDraft.store)}</strong> ist als Fremd-/Reise-Händler (Nicht-ember) markiert. Dieser Beleg gehört i. d. R. direkt nach Stash und wird in der ember-Bonauswertung ausgeblendet.</div>` : ''}
       ${invReceiptPreviewHtml(invLastReceiptImg)}
       ${invLastReceiptImg && invLastReceiptImg.base64 ? `<label class="flex items-center gap-2.5 px-3 py-2 rounded-xl bg-zinc-900/80 border border-border text-xs text-zinc-200 cursor-pointer select-none">
         <input type="checkbox" ${invDraft.archiveToDms !== false ? 'checked' : ''} onchange="if (invDraft) invDraft.archiveToDms = this.checked" class="accent-amber-500 w-4 h-4 shrink-0">
@@ -3605,7 +3606,7 @@ function invRenderArchive() {
   if (typeof flSession === 'function' && flSession() && typeof flSyncStatus === 'function' && typeof flState !== 'undefined' && !flState.statusLoaded && !flState.syncingStatus) {
     setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
   }
-  const base = state.purchases.filter(p => !invIsEatOutPurchase(p) || p.id === invArchiveOpenId);
+  const base = state.purchases.filter(p => p && !p.excludedFromEmber && !p.deleted_at && (!invIsEatOutPurchase(p) || p.id === invArchiveOpenId));
   const months = [...new Set(base.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
   const hasFl = typeof flSession === 'function' && flSession();
   const syncingFl = typeof flState !== 'undefined' && flState.syncingStatus;
@@ -3633,7 +3634,7 @@ function invRenderArchive() {
 function invArchiveRowsHtml() {
   invEnsureState();
   const q = invNormalizeText(invArchiveQ);
-  const base = state.purchases.filter(p => !invIsEatOutPurchase(p) || p.id === invArchiveOpenId);
+  const base = state.purchases.filter(p => p && !p.excludedFromEmber && !p.deleted_at && (!invIsEatOutPurchase(p) || p.id === invArchiveOpenId));
   const list = [...base]
     .filter(p => !invArchiveMonth || invMonthKey(p.date) === invArchiveMonth)
     .filter(p => !q || invNormalizeText(p.store).includes(q) || (p.items || []).some(it => invNormalizeText(it.name || it.rawName).includes(q)))
@@ -3700,7 +3701,7 @@ function invRenderStats() {
   months.forEach(m => { spent[m] = 0; used[m] = 0; });
   const direct = {};
   months.forEach(m => { direct[m] = invDirectMonthDocs(m).reduce((s, dc) => s + invDocSumAbs(dc), 0); used[m] += direct[m]; });
-  state.purchases.forEach(p => { if (invIsEatOutPurchase(p)) return; const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(invPurchaseSplit(p).stockFood) || 0; });
+  state.purchases.forEach(p => { if (!p || p.excludedFromEmber || p.deleted_at || invIsEatOutPurchase(p)) return; const m = invMonthKey(p.date); if (m in spent) spent[m] += Number(invPurchaseSplit(p).stockFood) || 0; });
   const drivers = {};
   const curMonth = months[months.length - 1];
   Object.keys(state.logs || {}).forEach(dk => {

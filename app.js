@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-492';
+const APP_VERSION = 'v20261218-493';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1970,6 +1970,10 @@ function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
   obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
+  if (obj.settings.merchantGuardrailEnabled === undefined) obj.settings.merchantGuardrailEnabled = true;
+  if (Array.isArray(obj.settings.emberMerchantBlocklist)) {
+    obj.settings.emberMerchantBlocklist = obj.settings.emberMerchantBlocklist.map(s => String(s || '').trim()).filter(Boolean);
+  }
   const rawLookback = Number(obj.settings.nutritionLookbackDays);
   obj.settings.nutritionLookbackDays = (Number.isFinite(rawLookback) && rawLookback >= 1)
     ? Math.min(365, Math.max(1, Math.round(rawLookback)))
@@ -1979,6 +1983,8 @@ function normalizeInventoryState(obj) {
       const norm = dmsNormalizeRef(p.dmsRef);
       if (norm) p.dmsRef = norm; else delete p.dmsRef;
     }
+    if (p.excludedFromEmber === true && !p.excludedAt) p.excludedAt = p.deleted_at || new Date().toISOString();
+    if (p.deleted_at && !p.excludedFromEmber) p.excludedFromEmber = true;
     return p;
   }) : [];
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
@@ -2492,7 +2498,17 @@ function mergeCloudStates(localSt, remoteSt) {
   });
   merged.sportRecords = [...recMap.values()].filter(r => !isDeleted(r.id));
   if (typeof saRecalcAll === 'function') saRecalcAll(merged);
-  merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id).filter(p => !isDeleted(p.id));
+  merged.purchases = mergeByKey(primary.purchases, secondary.purchases, p => p.id, (pItem, sItem) => {
+    const pTs = parseSyncTs(pItem && (pItem.updatedAt || pItem.excludedAt || pItem.deleted_at || pItem.createdAt));
+    const sTs = parseSyncTs(sItem && (sItem.updatedAt || sItem.excludedAt || sItem.deleted_at || sItem.createdAt));
+    const base = sTs > pTs ? { ...pItem, ...sItem } : { ...sItem, ...pItem };
+    if ((pItem && (pItem.excludedFromEmber || pItem.deleted_at)) || (sItem && (sItem.excludedFromEmber || sItem.deleted_at))) {
+      base.excludedFromEmber = true;
+      base.excludedAt = (pItem && pItem.excludedAt) || (sItem && sItem.excludedAt) || base.deleted_at || new Date().toISOString();
+      base.deleted_at = base.deleted_at || base.excludedAt;
+    }
+    return base;
+  }).filter(p => !isDeleted(p.id));
   const hhLogMap = new Map();
   [...(secondary.householdLogs || []), ...(primary.householdLogs || [])].forEach(l => {
     if (!l || !l.id || isDeleted(l.id)) return;
@@ -24157,7 +24173,7 @@ function renderMoreTab() {
   }
 
   if (isModuleEnabled('receipts') && !isModuleEnabled('inventory')) {
-    const purCount = (state.purchases || []).length;
+    const purCount = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at).length;
     items.push(card(
       "openReceiptScanModal()",
       uiIcon('receipt', 'w-5 h-5'),
@@ -24205,7 +24221,7 @@ function renderMoreTab() {
   if (isModuleEnabled('finance') || isModuleEnabled('co2')) {
     const openFin = (typeof sfBuildExport === 'function' && typeof flPending === 'function')
       ? flPending(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true)).length
-      : (state.purchases || []).filter(p => p && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
+      : (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
     const badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
     items.push(card(
       'sfOpenExportModal()',
@@ -24227,7 +24243,7 @@ function renderMoreTab() {
 
   if (isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function') {
     const co2Pending = typeof co2PendingPurchases === 'function' ? co2PendingPurchases(state.purchases || []).length : 0;
-    const co2Synced = (state.purchases || []).filter(p => p && p.co2SyncedAt).length;
+    const co2Synced = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && p.co2SyncedAt).length;
     const co2Badge = co2Pending > 0
       ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${co2Pending} offen</span>`
       : '';

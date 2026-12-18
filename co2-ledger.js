@@ -559,12 +559,12 @@ function co2PurchaseHasRelevantItems(p) {
 }
 
 function co2PendingPurchases(purchases) {
-  return (purchases || []).filter(p => !p.co2SyncedAt && co2PurchaseHasRelevantItems(p));
+  return (purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.co2SyncedAt && co2PurchaseHasRelevantItems(p));
 }
 
 // ---------- Sync nach Supabase (carbon_ledger) ----------
 async function co2SyncPurchases(purchases, { silent = false } = {}) {
-  const list = (purchases || []).filter(co2PurchaseHasRelevantItems);
+  const list = (purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && co2PurchaseHasRelevantItems(p));
   if (!list.length) return { ok: 0, dup: 0, fail: 0, co2Total: 0 };
   if (typeof flSession !== 'function' || !flSession()) return { ok: 0, dup: 0, fail: 0, co2Total: 0 };
 
