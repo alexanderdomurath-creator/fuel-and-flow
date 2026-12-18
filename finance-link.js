@@ -892,8 +892,81 @@ function flValidateKontierung({ accountId = '', costObjectId = '' } = {}) {
   return { ok: errors.length === 0, errors, warnings };
 }
 
+function flHashStr(str) {
+  let h = 2166136261;
+  const s = String(str || '');
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function flBuildSyncFingerprint(p, header, splits) {
+  const r2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const h = header || (p && p.header) || {};
+  const list = Array.isArray(splits) ? splits : ((p && Array.isArray(p.splits)) ? p.splits : []);
+  const normSplits = list.map(s => {
+    const acc = s.accountId || flAccountFor(s.accountTag) || '';
+    const co = s.costObjectId !== undefined ? (s.costObjectId || '') : (flCostObjectFor(s.accountTag) || '');
+    return `${s.accountTag || ''}|${acc}|${co}|${r2(s.grossAmount).toFixed(2)}|${String(s.description || '').trim()}`;
+  }).sort();
+  const raw = [
+    String(h.date || (p && p.date) || ''),
+    String(h.merchant || (p && p.store) || '').trim(),
+    r2(h.totalAmount !== undefined ? h.totalAmount : (p && p.totalAmount)).toFixed(2),
+    ...normSplits
+  ].join('||');
+  return flHashStr(raw);
+}
+
+function flResolveVersionInfo(p, header, splits) {
+  const documentKey = (p && p.documentKey) || ('ember:' + (p && p.id ? p.id : ''));
+  const fingerprint = flBuildSyncFingerprint(p, header, splits);
+  const hasSynced = Boolean(p && p.finDocId && p.finStatus !== 'reversed');
+  if (!hasSynced) {
+    const version = Math.max(1, Number(p && p.documentVersion) || 1);
+    return {
+      documentKey,
+      version,
+      idempotencyKey: `${documentKey}:v${version}`,
+      fingerprint,
+      isResync: false
+    };
+  }
+  const syncedVer = Math.max(1, Number(p.finSyncedVersion) || Number(p.documentVersion) || 1);
+  if (!p.finSyncedFingerprint) {
+    // Altbestand ohne gespeicherten Fingerprint: Basisversion v1 festschreiben, sofern kein Resync markiert
+    return {
+      documentKey,
+      version: p.finPendingResync ? syncedVer + 1 : syncedVer,
+      idempotencyKey: `${documentKey}:v${p.finPendingResync ? syncedVer + 1 : syncedVer}`,
+      fingerprint,
+      isResync: Boolean(p.finPendingResync)
+    };
+  }
+  if (p.finSyncedFingerprint !== fingerprint || p.finPendingResync) {
+    const curVer = Number(p.documentVersion) || syncedVer;
+    const nextVer = curVer > syncedVer ? curVer : syncedVer + 1;
+    return {
+      documentKey,
+      version: nextVer,
+      idempotencyKey: `${documentKey}:v${nextVer}`,
+      fingerprint,
+      isResync: true
+    };
+  }
+  return {
+    documentKey,
+    version: syncedVer,
+    idempotencyKey: `${documentKey}:v${syncedVer}`,
+    fingerprint,
+    isResync: false
+  };
+}
+
 // Positionen des Belegs: Soll je Split (Konto + Kontierungsobjekt), Haben 1900; Summe immer exakt 0
-function flBuildItems(header, splits) {
+function flBuildItems(header, splits, idempotencyKey = '') {
   const r2 = v => Math.round((Number(v) + Number.EPSILON) * 100) / 100;
   const total = r2(header.totalAmount);
   const buckets = new Map();
@@ -914,13 +987,19 @@ function flBuildItems(header, splits) {
     if (maxItem) maxItem.amount = r2(maxItem.amount + diff);
     else list.push({ acc: flAccountFor('OTHER'), costObjId: flCostObjectFor('OTHER'), descPart: '', amount: diff });
   }
-  const items = list.filter(b => Math.abs(b.amount) >= 0.005).map(b => ({
+  const items = list.filter(b => Math.abs(b.amount) >= 0.005).map((b, idx) => ({
     account_id: b.acc,
     ...(b.costObjId ? { cost_object_id: b.costObjId } : {}),
     amount: b.amount,
-    description: b.descPart ? `${header.merchant || 'Kassenbon'} – ${b.descPart}` : `${header.merchant || 'Kassenbon'} – Ember-Bon`
+    description: b.descPart ? `${header.merchant || 'Kassenbon'} – ${b.descPart}` : `${header.merchant || 'Kassenbon'} – Ember-Bon`,
+    ...(idempotencyKey ? { line_idempotency_key: `${idempotencyKey}:L${idx + 1}:D:${b.acc}` } : {})
   }));
-  items.push({ account_id: FL_CLEARING_ACCOUNT, amount: -total, description: `Kassenbon ${header.merchant || ''} (Ember)`.trim() });
+  items.push({
+    account_id: FL_CLEARING_ACCOUNT,
+    amount: -total,
+    description: `Kassenbon ${header.merchant || ''} (Ember)`.trim(),
+    ...(idempotencyKey ? { line_idempotency_key: `${idempotencyKey}:L${items.length + 1}:C:${FL_CLEARING_ACCOUNT}` } : {})
+  });
   return items;
 }
 
@@ -1068,17 +1147,27 @@ async function flBackfillLines() {
   flMsg(`${ok} Bons nachgetragen` + (fail ? ` · ${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)` : ''), fail > 0);
 }
 
-function flIsPurchasePending(p, h) {
-  if (!p || p.excludedFromEmber || p.deleted_at || p.finDocId || p.finSkipped) return false;
+function flIsPurchasePending(p, h, splits = null) {
+  if (!p || p.excludedFromEmber || p.deleted_at || p.finSkipped) return false;
   const amt = h ? Number(h.totalAmount) : Number(p.totalAmount);
   if (!(amt > 0)) return false;
   if (typeof sfIsEmberStashEligible === 'function' && !sfIsEmberStashEligible(p)) return false;
-  return true;
+  if (!p.finDocId) return true;
+  if (p.finStatus === 'reversed') return false;
+  const vInfo = flResolveVersionInfo(p, h, splits);
+  return vInfo.isResync;
 }
 
 function flPending(ex) {
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
-  return ((ex && ex.headers) || []).filter(h => flIsPurchasePending(byId.get(h.id), h));
+  const splitsByRec = new Map();
+  ((ex && ex.splits) || []).forEach(s => {
+    if (!s || !s.receiptId) return;
+    const arr = splitsByRec.get(s.receiptId) || [];
+    arr.push(s);
+    splitsByRec.set(s.receiptId, arr);
+  });
+  return ((ex && ex.headers) || []).filter(h => flIsPurchasePending(byId.get(h.id), h, splitsByRec.get(h.id) || []));
 }
 
 async function flPostAll() {
@@ -1120,25 +1209,62 @@ async function flPostAll() {
       const p = byId.get(h.id);
       try {
         const hSplits = ex.splits.filter(s => s.receiptId === h.id);
-        const items = flBuildItems(h, hSplits);
+        const vInfo = flResolveVersionInfo(p, h, hSplits);
+        p.documentKey = vInfo.documentKey;
+        p.documentVersion = vInfo.version;
+        p.documentIdempotencyKey = vInfo.idempotencyKey;
+        const items = flBuildItems(h, hSplits, vInfo.idempotencyKey);
         const needsCo = hSplits.some(s => s.needsCostAssignment || (s.accountTag === 'DIRECT_FOOD' && !s.costObjectId));
         const mName = String(h.merchant || '').trim();
         const merchantId = mName ? (merchantMap.get(mName) || null) : null;
+        const dmsPatch = flBuildDmsPatch(p);
         let docId = null, fresh = false;
         try {
-          docId = await flRest('rpc/fin_post_document', { method: 'POST', body: {
-            p_doc_date: h.date, p_posting_date: h.date, p_merchant_id: merchantId, p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
-            p_status: 'open', p_source: 'ember_receipt', p_raw_hash: 'ember:' + h.id, p_ember_receipt_id: null, p_items: items
-          } });
+          docId = await flRest('rpc/fin_sync_ember_versioned_document', {
+            method: 'POST',
+            body: {
+              p_document_key: vInfo.documentKey,
+              p_document_version: vInfo.version,
+              p_document_idempotency_key: vInfo.idempotencyKey,
+              p_doc_date: h.date,
+              p_posting_date: h.date,
+              p_merchant_id: merchantId,
+              p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
+              p_items: items,
+              p_dms_ref: dmsPatch ? dmsPatch.dms_ref : null,
+              p_prev_doc_id: (vInfo.isResync && FL_UUID.test(String(p.finDocId))) ? p.finDocId : null
+            }
+          });
           ok++; fresh = true;
-        } catch (e) {
-          if (e.code !== '23505') throw e;
-          dup++; // schon in Stash vorhanden (z. B. von anderem Gerät): nur lokal als gebucht markieren
-          const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + h.id)}&limit=1`).catch(() => []);
-          docId = found && found[0] ? found[0].id : 'vorhanden';
+        } catch (rpcErr) {
+          const isMissingRpc = rpcErr && (rpcErr.status === 404 || rpcErr.code === 'PGRST202' || /fin_sync_ember_versioned_document/i.test(rpcErr.message || ''));
+          if (isMissingRpc && !vInfo.isResync) {
+            // Fallback auf Legacy-RPC fin_post_document, falls Migration 20261218_ember_idempotency_versioning.sql noch aussteht
+            try {
+              docId = await flRest('rpc/fin_post_document', { method: 'POST', body: {
+                p_doc_date: h.date, p_posting_date: h.date, p_merchant_id: merchantId, p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
+                p_status: 'open', p_source: 'ember_receipt', p_raw_hash: 'ember:' + h.id, p_ember_receipt_id: null, p_items: items
+              } });
+              ok++; fresh = true;
+            } catch (e2) {
+              if (e2.code !== '23505') throw e2;
+              dup++;
+              const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + h.id)}&limit=1`).catch(() => []);
+              docId = found && found[0] ? found[0].id : 'vorhanden';
+            }
+          } else if (rpcErr && rpcErr.code === '23505') {
+            dup++;
+            const found = await flRest(`fin_documents?select=id&or=(document_idempotency_key.eq.${encodeURIComponent(vInfo.idempotencyKey)},raw_hash.eq.${encodeURIComponent(vInfo.idempotencyKey)})&limit=1`).catch(() => []);
+            docId = found && found[0] ? found[0].id : (p.finDocId || 'vorhanden');
+          } else {
+            throw rpcErr;
+          }
         }
         p.finDocId = typeof docId === 'string' ? docId : String(docId);
         p.finPostedAt = new Date().toISOString();
+        p.finSyncedVersion = vInfo.version;
+        p.finSyncedFingerprint = vInfo.fingerprint;
+        p.finPendingResync = false;
         if (needsCo) p.finNeedsCostAssignment = true;
         if (fresh) p.finStatus = 'open';
         if (fresh) freshForLines.push({ docId: p.finDocId, p });

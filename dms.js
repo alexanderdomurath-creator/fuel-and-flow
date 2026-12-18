@@ -90,9 +90,21 @@
       fileName: String(ref.fileName || (docId + '.' + dmsExtForMime(ref.mimeType, ref.fileName))).slice(0, 180),
       mimeType: String(ref.mimeType || 'application/octet-stream'),
       size: Math.max(0, Math.round(Number(ref.size) || 0)),
+      ...(ref.contentHash ? { contentHash: String(ref.contentHash).slice(0, 80) } : {}),
       uploadedAt: String(ref.uploadedAt || new Date().toISOString())
     };
     return out;
+  }
+
+  async function dmsComputeHash(blob) {
+    try {
+      if (typeof crypto !== 'undefined' && crypto.subtle && blob && typeof blob.arrayBuffer === 'function') {
+        const buf = await blob.arrayBuffer();
+        const dig = await crypto.subtle.digest('SHA-256', buf);
+        return Array.from(new Uint8Array(dig)).map(b => b.toString(16).padStart(2, '0')).join('');
+      }
+    } catch (e) {}
+    return '';
   }
 
   function dmsIsValidRef(ref) {
@@ -122,7 +134,7 @@
     return typeof flSession === 'function' && Boolean(flSession()) && typeof flCfg === 'function' && Boolean(flCfg().url);
   }
 
-  async function dmsUploadDocument({ base64, mimeType, fileName, size, docKey, dateStr }) {
+  async function dmsUploadDocument({ base64, mimeType, fileName, size, docKey, dateStr, existingRef = null }) {
     if (!base64) throw new Error('Keine Dokumentdaten zum Hochladen vorhanden.');
     if (!dmsIsOnline()) throw new Error('Offline – DMS-Upload nicht möglich.');
     const cfg = dmsConfig();
@@ -131,6 +143,13 @@
     const safeName = String(fileName || (`beleg.${dmsExtForMime(safeMime)}`));
     const blob = dmsBase64ToBlob(base64, safeMime);
     const byteSize = Math.max(0, Number(size) || blob.size || 0);
+    const contentHash = await dmsComputeHash(blob);
+
+    // Idempotenz: Identischer Beleg-Hash + vorhandener Storage-Pfad -> keinen doppelten Upload ausführen
+    const normExisting = dmsNormalizeRef(existingRef);
+    if (normExisting && contentHash && normExisting.contentHash === contentHash && (normExisting.path || normExisting.url)) {
+      return normExisting;
+    }
 
     if (cfg.provider === 'custom') {
       if (!cfg.endpoint) throw new Error('Kein externer DMS-Endpunkt konfiguriert.');
@@ -153,6 +172,7 @@
         fileName: safeName,
         mimeType: safeMime,
         size: byteSize,
+        ...(contentHash ? { contentHash } : {}),
         uploadedAt: new Date().toISOString()
       });
     }
@@ -189,6 +209,7 @@
       fileName: safeName,
       mimeType: safeMime,
       size: byteSize,
+      ...(contentHash ? { contentHash } : {}),
       uploadedAt: new Date().toISOString()
     });
   }
@@ -509,6 +530,9 @@
 
   async function dmsArchiveReceipt({ purchaseId = '', docIds = [], docKey, dateStr, receipt }) {
     if (!receipt || !receipt.base64) return { ok: false, queued: false };
+    const existingPur = purchaseId && typeof state !== 'undefined' && state && Array.isArray(state.purchases)
+      ? state.purchases.find(x => x && x.id === purchaseId)
+      : null;
     const meta = {
       purchaseId,
       docIds,
@@ -517,7 +541,8 @@
       base64: receipt.base64,
       mimeType: receipt.mimeType || 'image/jpeg',
       fileName: receipt.fileName || (receipt.isPdf ? 'beleg.pdf' : 'beleg.jpg'),
-      size: receipt.fileSize || Math.round((receipt.base64.length * 3) / 4)
+      size: receipt.fileSize || Math.round((receipt.base64.length * 3) / 4),
+      existingRef: (existingPur && existingPur.dmsRef) || null
     };
     if (!dmsCanUpload()) {
       try {
