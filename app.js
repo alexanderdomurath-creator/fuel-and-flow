@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-498';
+const APP_VERSION = 'v20261218-499';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -6117,6 +6117,7 @@ function adoptIngredientToCatalog(item, opts = {}) {
     ))
     : null;
 
+  const itemUs = Number(item.unit_weight_g || item.unitSize) || 0;
   if (existingMat) {
     item.sourceType = 'local';
     item.sourceLabel = 'Artikelstamm (Lokal)';
@@ -6124,6 +6125,16 @@ function adoptIngredientToCatalog(item, opts = {}) {
     item.materialId = existingMat.id;
     item.invKey = existingMat.invKey || existingMat.key || null;
     item.adoptedToCatalog = true;
+    if (itemUs > 0 && !(Number(existingMat.unit_weight_g || existingMat.unitSize) > 0)) {
+      existingMat.unitSize = itemUs;
+      existingMat.unit_weight_g = itemUs;
+      existingMat.updatedAt = new Date().toISOString();
+      if (item.invKey && state.inventory && state.inventory[item.invKey]) {
+        state.inventory[item.invKey].unitSize = itemUs;
+        state.inventory[item.invKey].unit_weight_g = itemUs;
+      }
+      if (!opts.skipSave && typeof saveState === 'function') saveState();
+    }
     return { ok: true, alreadyExists: true, material: existingMat, draft };
   }
 
@@ -6133,7 +6144,8 @@ function adoptIngredientToCatalog(item, opts = {}) {
       name: draft.name,
       unit: draft.unit,
       per100: { kcal100: draft.kcal100, p100: draft.p100, c100: draft.c100, f100: draft.f100 },
-      baseName: draft.name
+      baseName: draft.name,
+      ...(itemUs > 0 ? { unitSize: itemUs, unit_weight_g: itemUs } : {})
     });
     if (material) {
       material.source = draft.source;
@@ -6360,6 +6372,219 @@ function recipeItemEffectiveGrams(it) {
   if (u === 'g' || u === 'ml') return qty;
   const us = recipeItemUnitSize(it);
   return us > 0 ? qty * us : 0;
+}
+
+function resolveRecipeItemUnitMeta(it) {
+  if (!it) return { unit: 'g', allowedUnits: ['g', 'ml', 'Stk'], unitWeightG: 0, source: 'default', sourceLabel: 'Standard', needsAi: false };
+  if (typeof uwResolveItemUnitMeta === 'function') {
+    return uwResolveItemUnitMeta(it, {
+      matById: typeof matById === 'function' ? matById : null,
+      matByBarcode: typeof matByBarcode === 'function' ? matByBarcode : null,
+      matSlug: typeof matSlug === 'function' ? matSlug : null
+    });
+  }
+  const us = recipeItemUnitSize(it);
+  return {
+    unit: recipeItemUnit(it),
+    allowedUnits: recipeItemAllowedUnits(it),
+    unitWeightG: us,
+    source: us > 0 ? 'manual' : 'default',
+    sourceLabel: us > 0 ? 'Manuell' : 'Standard',
+    confidence: 'medium',
+    reason: '',
+    needsAi: us <= 0
+  };
+}
+
+function renderUnitWeightOriginBadge(meta) {
+  if (!meta) return '';
+  const src = meta.source || 'default';
+  const aiStatus = meta.aiStatus || '';
+  const titleAttr = escapeHtmlAttr(meta.reason || meta.sourceLabel || '');
+  if (aiStatus === 'loading') {
+    return `<span class="inline-flex items-center px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-[9px] font-semibold text-violet-300 animate-pulse">KI schätzt…</span>`;
+  }
+  if (aiStatus && aiStatus !== 'ok') {
+    return `<span title="${escapeHtmlAttr(aiStatus)}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/35 text-[9px] font-medium text-rose-300">${escapeHtmlAttr(aiStatus)}</span>`;
+  }
+  if (src === 'material') {
+    return `<span title="${titleAttr}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/35 text-[9px] font-semibold text-emerald-300">Artikelstamm</span>`;
+  }
+  if (src === 'material_suggested') {
+    return `<span title="${titleAttr}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-amber-500/15 border border-dashed border-amber-500/45 text-[9px] font-semibold text-amber-300">Stamm-Vorschlag</span>`;
+  }
+  if (src === 'catalog') {
+    return `<span title="${titleAttr}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-500/15 border border-sky-500/35 text-[9px] font-semibold text-sky-300">Referenz</span>`;
+  }
+  if (src === 'ai') {
+    return `<span title="${titleAttr}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-violet-500/15 border border-violet-500/35 text-[9px] font-semibold text-violet-300">KI-Schätzung</span>`;
+  }
+  if (src === 'manual') {
+    return `<span title="${titleAttr}" class="inline-flex items-center px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-600 text-[9px] font-semibold text-zinc-300">Manuell</span>`;
+  }
+  return '';
+}
+
+function buildRecipeItemMacroHtml(it, isDiscrete, us, effG, itUnit) {
+  if (isDiscrete && us <= 0) {
+    return '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>';
+  }
+  let extra = '';
+  if (isDiscrete && us > 0) {
+    extra = ` · <span class="text-emerald-400">${Math.round(effG)} g</span>`;
+  } else if (!isDiscrete && itUnit === 'g' && us > 0 && typeof uwGramsToPieces === 'function') {
+    const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ item: it, name: it.name, unit: itUnit }) : null;
+    const conv = uwGramsToPieces(it.grams, us, { mode: 'recipe', roundStep: uwRes ? uwRes.round_step : 0.5 });
+    if (conv) extra = ` · <span class="text-emerald-400">${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk</span>`;
+  }
+  return `${Math.round((it.kcal100 || 0) * effG / 100)} kcal · P ${Math.round((it.p100 || 0) * effG / 100)}g · C ${Math.round((it.c100 || 0) * effG / 100)}g · F ${Math.round((it.f100 || 0) * effG / 100)}g${extra}`;
+}
+
+function _getEditingRecipeItemTarget(idx, optIdx = null) {
+  if (!editingRecipe || !Array.isArray(editingRecipe.items) || !editingRecipe.items[idx]) return null;
+  const it = editingRecipe.items[idx];
+  if (optIdx !== null && optIdx !== undefined) {
+    return (it.type === 'slot' && Array.isArray(it.options) && it.options[optIdx]) ? it.options[optIdx] : null;
+  }
+  return it;
+}
+
+function livePreviewRecipeItemUnitSize(idx, val, optIdx = null) {
+  const target = _getEditingRecipeItemTarget(idx, optIdx);
+  if (!target) return;
+  const num = Number(String(val ?? '').replace(',', '.'));
+  if (!target.unitMeta || typeof target.unitMeta !== 'object') target.unitMeta = {};
+  target.unitMeta.dirtyWeight = true;
+  target.unitMeta.source = 'manual';
+  target.unitMeta.sourceLabel = 'Manuell';
+  target.unitMeta.aiStatus = '';
+  if (Number.isFinite(num) && num > 0) {
+    const rounded = Math.round(num * 10) / 10;
+    target.unitSize = rounded;
+    target.unit_weight_g = rounded;
+  } else {
+    delete target.unitSize;
+    delete target.unit_weight_g;
+  }
+  const macroEl = document.getElementById(
+    optIdx !== null && optIdx !== undefined ? `rec-slot-opt-macros-${idx}-${optIdx}` : `rec-ing-macros-${idx}`
+  );
+  if (macroEl) {
+    const itUnit = recipeItemUnit(target);
+    const isDiscrete = recipeItemPieceInfo(target).isPieceGood || (itUnit !== 'g' && itUnit !== 'ml');
+    const us = recipeItemUnitSize(target);
+    const effG = recipeItemEffectiveGrams(target);
+    macroEl.innerHTML = buildRecipeItemMacroHtml(target, isDiscrete, us, effG, itUnit);
+  }
+}
+
+async function triggerRecipeItemUnitAiFallback(idx, optIdx = null, forceRefresh = false) {
+  const target = _getEditingRecipeItemTarget(idx, optIdx);
+  if (!target || typeof uwEstimateUnitWeightWithAI !== 'function') return;
+  if (typeof recipePosType === 'function' && recipePosType(target) !== 'L') return;
+  if (!forceRefresh && target.unitMeta && target.unitMeta.dirtyWeight) return;
+  if (!forceRefresh && Number(target.unitSize || target.unit_weight_g) > 0) return;
+
+  const resolved = resolveRecipeItemUnitMeta(target);
+  if (!forceRefresh && resolved.unitWeightG > 0) {
+    if (typeof uwApplyResolvedMetaToItem === 'function') {
+      uwApplyResolvedMetaToItem(target, resolved, { overwriteWeight: false });
+    }
+    return;
+  }
+
+  target.unitMeta = { ...(target.unitMeta || {}), aiStatus: 'loading' };
+  render();
+
+  const res = await uwEstimateUnitWeightWithAI({
+    name: target.name,
+    unit: recipeItemUnit(target),
+    posType: 'L',
+    forceRefresh
+  });
+
+  const current = _getEditingRecipeItemTarget(idx, optIdx);
+  if (!current || current !== target) return;
+
+  if (!res || !res.ok) {
+    current.unitMeta = {
+      ...(current.unitMeta || {}),
+      aiStatus: (res && res.error) ? res.error : 'KI-Fehler'
+    };
+    render();
+    return;
+  }
+
+  if (typeof uwApplyResolvedMetaToItem === 'function') {
+    uwApplyResolvedMetaToItem(current, {
+      unit: res.unit,
+      unitWeightG: res.unitWeightG,
+      source: 'ai',
+      sourceLabel: 'KI-Schätzung',
+      confidence: res.confidence,
+      reason: res.reason
+    }, { overwriteWeight: forceRefresh, overwriteUnit: false, aiStatus: 'ok' });
+  }
+  render();
+}
+
+function reestimateRecipeItemUnitWeight(idx, optIdx = null) {
+  const target = _getEditingRecipeItemTarget(idx, optIdx);
+  if (!target) return;
+  if (target.unitMeta) {
+    target.unitMeta.dirtyWeight = false;
+  }
+  triggerRecipeItemUnitAiFallback(idx, optIdx, true);
+}
+
+function adoptRecipeItemUnitToCatalog(idx, optIdx = null) {
+  const target = _getEditingRecipeItemTarget(idx, optIdx);
+  if (!target) return;
+  const us = recipeItemUnitSize(target);
+  const unit = recipeItemUnit(target);
+  let res = null;
+  if (typeof adoptIngredientToCatalog === 'function') {
+    res = adoptIngredientToCatalog(target, { skipSave: true });
+  }
+  if ((!res || !res.ok) && typeof resolveOrCreateMaterial === 'function') {
+    const mat = resolveOrCreateMaterial({
+      name: target.name,
+      unit,
+      per100: { kcal100: Number(target.kcal100) || 0, p100: Number(target.p100) || 0, c100: Number(target.c100) || 0, f100: Number(target.f100) || 0 },
+      unitSize: us,
+      unit_weight_g: us
+    });
+    if (mat) {
+      target.materialId = mat.id;
+      res = { ok: true, material: mat, invKey: mat.invKey || mat.key };
+    }
+  }
+  if (res && res.ok) {
+    if (res.material && us > 0) {
+      res.material.unitSize = us;
+      res.material.unit_weight_g = us;
+      res.material.updatedAt = new Date().toISOString();
+    }
+    const invKey = res.invKey || (res.material && res.material.invKey);
+    if (invKey && state.inventory && state.inventory[invKey] && us > 0) {
+      state.inventory[invKey].unitSize = us;
+      state.inventory[invKey].unit_weight_g = us;
+    }
+    target.unitMeta = {
+      ...(target.unitMeta || {}),
+      source: 'material',
+      sourceLabel: 'Artikelstamm',
+      confidence: 'high',
+      reason: `Im Artikelstamm gespeichert (${res.material ? res.material.name : target.name})`,
+      dirtyWeight: false,
+      aiStatus: ''
+    };
+    if (typeof saveState === 'function') saveState();
+    render();
+    if (typeof showToast === 'function') showToast(`✓ „${target.name}“ inkl. Stückgewicht im Artikelstamm gespeichert`);
+  } else if (typeof showToast === 'function') {
+    showToast(`⚠️ ${(res && res.error) || 'Übernahme fehlgeschlagen'}`);
+  }
 }
 
 function formatRecipeQty(val, unit) {
@@ -14075,7 +14300,8 @@ function renderRecipesTab() {
                     const plusVal = Math.round((g + step) * 100) / 100;
                     const optEffG = recipeItemEffectiveGrams(opt);
                     const optUs = recipeItemUnitSize(opt);
-                    const optAllowed = recipeItemAllowedUnits(opt, 'L');
+                    const optMeta = resolveRecipeItemUnitMeta(opt);
+                    const optAllowed = optMeta.allowedUnits && optMeta.allowedUnits.length ? optMeta.allowedUnits : recipeItemAllowedUnits(opt, 'L');
                     const isDef = opt.id === it.defaultOptionId || (!it.defaultOptionId && optIdx === 0);
                     const qOpt = String(opt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     return `
@@ -14083,9 +14309,7 @@ function renderRecipesTab() {
                         <div class="flex items-start justify-between gap-2">
                           <div class="min-w-0 flex-1">
                             <div class="text-xs font-semibold text-white leading-snug truncate">${escapeHtmlAttr(opt.name)}</div>
-                            <div class="text-[10px] text-zinc-400 mt-0.5">${optDiscrete && optUs <= 0
-                              ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>'
-                              : `${Math.round((opt.kcal100 || 0) * optEffG / 100)} kcal · P ${Math.round((opt.p100 || 0) * optEffG / 100)}g · C ${Math.round((opt.c100 || 0) * optEffG / 100)}g · F ${Math.round((opt.f100 || 0) * optEffG / 100)}g${optDiscrete && optUs > 0 ? ` · <span class="text-emerald-400">${Math.round(optEffG)} g</span>` : ''}`}</div>
+                            <div id="rec-slot-opt-macros-${idx}-${optIdx}" class="text-[10px] text-zinc-400 mt-0.5">${buildRecipeItemMacroHtml(opt, optDiscrete, optUs, optEffG, optUnit)}</div>
                           </div>
                           <div class="flex items-center gap-1 shrink-0">
                             <button type="button" onclick="setRecipeSlotDefaultOption(${idx}, '${qOpt}')"
@@ -14119,11 +14343,21 @@ function renderRecipesTab() {
                             class="px-2.5 py-1.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold shrink-0 transition">✓</button>
                         </div>
                         ${optDiscrete ? `
-                        <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5">
-                          <span>Gewicht pro Stk (g, für Kalorien):</span>
-                          <input type="number" step="any" inputmode="decimal" value="${Number(opt.unitSize) > 0 ? opt.unitSize : (optUs > 0 ? optUs : '')}" placeholder="z. B. 150"
-                            onchange="updateRecipeSlotOptionUnitSize(${idx}, ${optIdx}, this.value)"
-                            class="w-20 px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+                        <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 flex-wrap">
+                          <div class="flex items-center gap-1.5 flex-wrap">
+                            <span>Gewicht pro Stk (g, für Kalorien):</span>
+                            ${renderUnitWeightOriginBadge(optMeta)}
+                          </div>
+                          <div class="flex items-center gap-1">
+                            <button type="button" onclick="reestimateRecipeItemUnitWeight(${idx}, ${optIdx})" title="Mit KI neu schätzen"
+                              class="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] text-violet-300 transition">↻</button>
+                            ${optMeta.source !== 'material' && optUs > 0 ? `<button type="button" onclick="adoptRecipeItemUnitToCatalog(${idx}, ${optIdx})" title="In Artikelstamm übernehmen"
+                              class="px-1.5 py-0.5 rounded bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition">+ Stamm</button>` : ''}
+                            <input type="number" step="any" inputmode="decimal" value="${Number(opt.unitSize) > 0 ? opt.unitSize : (optUs > 0 ? optUs : '')}" placeholder="z. B. 150"
+                              oninput="livePreviewRecipeItemUnitSize(${idx}, this.value, ${optIdx})"
+                              onchange="updateRecipeSlotOptionUnitSize(${idx}, ${optIdx}, this.value)"
+                              class="w-20 px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+                          </div>
                         </div>` : ''}
                       </div>
                     `;
@@ -14190,9 +14424,10 @@ function renderRecipesTab() {
             const minQty = isDiscrete ? 0.25 : 1;
             const effG = recipeItemEffectiveGrams(it);
             const us = recipeItemUnitSize(it);
+            const itMeta = posType === 'L' ? resolveRecipeItemUnitMeta(it) : null;
             const minusVal = Math.max(minQty, Math.round(((Number(it.grams) || 0) - step) * 100) / 100);
             const plusVal = Math.round(((Number(it.grams) || 0) + step) * 100) / 100;
-            const unitChoices = recipeItemAllowedUnits(it, posType);
+            const unitChoices = (itMeta && itMeta.allowedUnits && itMeta.allowedUnits.length && posType === 'L') ? itMeta.allowedUnits : recipeItemAllowedUnits(it, posType);
             return `
             <div class="bg-zinc-900 border ${posType === 'N' ? 'border-emerald-500/30' : 'border-border'} rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
@@ -14203,19 +14438,9 @@ function renderRecipesTab() {
                     ${it.sourceType ? renderIngredientOriginBadge(it) : ''}
                     ${(posType === 'L' && (it.sourceType === 'ai' || it.sourceType === 'external')) ? `<button type="button" onclick="adoptEditingRecipeItemToCatalog(${idx})" class="px-1.5 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/35 text-amber-300 border border-amber-500/40 text-[9px] font-semibold shrink-0">+ In Stamm</button>` : ''}
                   </div>
-                  <div class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
+                  <div id="rec-ing-macros-${idx}" class="text-[11px] text-zinc-400 mt-0.5">${posType === 'N'
                     ? 'Verbrauchsmaterial · keine Makros, optional Lagerabgang & CO₂e'
-                    : (isDiscrete && us <= 0
-                      ? '<span class="text-amber-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>'
-                      : `${Math.round(it.kcal100 * effG / 100)} kcal · P ${Math.round(it.p100 * effG / 100)}g · C ${Math.round(it.c100 * effG / 100)}g · F ${Math.round(it.f100 * effG / 100)}g${(() => {
-                          if (isDiscrete && us > 0) return ` · <span class="text-emerald-400">${Math.round(effG)} g</span>`;
-                          if (!isDiscrete && itUnit === 'g' && us > 0 && typeof uwGramsToPieces === 'function') {
-                            const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ item: it, name: it.name, unit: itUnit }) : null;
-                            const conv = uwGramsToPieces(it.grams, us, { mode: 'recipe', roundStep: uwRes ? uwRes.round_step : 0.5 });
-                            if (conv) return ` · <span class="text-emerald-400">${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk</span>`;
-                          }
-                          return '';
-                        })()}`)}</div>
+                    : buildRecipeItemMacroHtml(it, isDiscrete, us, effG, itUnit)}</div>
                 </div>
                 <div class="flex items-center gap-1 shrink-0">
                   ${posType === 'L' ? `<button type="button" onclick="convertRecipeItemToSlot(${idx})" title="In Varianten-Slot umwandeln"
@@ -14245,11 +14470,21 @@ function renderRecipesTab() {
                   class="px-3 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
               </div>
               ${posType === 'L' && isDiscrete ? `
-              <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5">
-                <span>Gewicht pro Stk (g, für Kalorien):</span>
-                <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
-                  onchange="updateRecipeItemUnitSize(${idx}, this.value)"
-                  class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+              <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5 flex-wrap">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span>Gewicht pro Stk (g, für Kalorien):</span>
+                  ${renderUnitWeightOriginBadge(itMeta)}
+                </div>
+                <div class="flex items-center gap-1">
+                  <button type="button" onclick="reestimateRecipeItemUnitWeight(${idx})" title="Mit KI neu schätzen"
+                    class="px-1.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[10px] text-violet-300 transition">↻</button>
+                  ${itMeta && itMeta.source !== 'material' && us > 0 ? `<button type="button" onclick="adoptRecipeItemUnitToCatalog(${idx})" title="In Artikelstamm übernehmen"
+                    class="px-1.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition">+ Stamm</button>` : ''}
+                  <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
+                    oninput="livePreviewRecipeItemUnitSize(${idx}, this.value)"
+                    onchange="updateRecipeItemUnitSize(${idx}, this.value)"
+                    class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+                </div>
               </div>` : ''}
             </div>
           `;
@@ -15491,11 +15726,14 @@ function openSnackSearchActionModal(idx) {
   const uwRes = typeof uwResolveUnitWeight === 'function'
     ? uwResolveUnitWeight({ item: food, material: linked.mat, invItem: invMatch, name: food.name, unit: baseUnit })
     : null;
+  const unitMeta = resolveRecipeItemUnitMeta({ ...food, unit: baseUnit });
   const unitSize = Number(food.unit_weight_g || food.unitSize)
     || Number(invMatch && (invMatch.unit_weight_g || invMatch.unitSize))
     || Number(linked.mat && (linked.mat.unit_weight_g || linked.mat.unitSize))
     || pieceInfo.unitWeightG
-    || (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0);
+    || (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0)
+    || unitMeta.unitWeightG
+    || 0;
   const isDiscreteDefault = pieceInfo.isPieceGood || (typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(baseUnit) : baseUnit === 'Stk');
   const unit = pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (isDiscreteDefault ? baseUnit : (baseUnit === 'ml' ? 'ml' : 'g'));
   snackSearchActionFood._unitSize = unitSize;
@@ -15504,6 +15742,15 @@ function openSnackSearchActionModal(idx) {
   snackSearchActionFood._pieceUnit = pieceInfo.pieceUnit;
   snackSearchActionFood._uwEligible = Boolean(uwRes && uwRes.eligible);
   snackSearchActionFood._roundStep = uwRes ? uwRes.round_step : 0.5;
+  snackSearchActionFood.unitMeta = {
+    source: unitSize > 0 ? unitMeta.source : 'default',
+    sourceLabel: unitSize > 0 ? unitMeta.sourceLabel : 'Standard',
+    confidence: unitMeta.confidence || 'medium',
+    reason: unitMeta.reason || '',
+    dirtyUnit: false,
+    dirtyWeight: false,
+    aiStatus: ''
+  };
   const defG = isDiscreteDefault
     ? 1
     : Math.max(1, Math.round(Number(food.defaultGrams) || suggestDefaultGrams(food.name)));
@@ -15556,11 +15803,20 @@ function openSnackSearchActionModal(idx) {
           <div class="flex items-center gap-1.5 flex-wrap">
             ${[0.5, 1, 1.5, 2].map(n => `<button type="button" onclick="setSnackActionQty(${n})" class="px-2.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[11px] font-semibold text-zinc-200">${String(n).replace('.', ',')} Stk</button>`).join('')}
           </div>
-          <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400">
-            <label for="ssa-unit-size">Gewicht pro Stk (g, für Kalorien):</label>
-            <input id="ssa-unit-size" type="number" min="1" step="any" inputmode="decimal" value="${unitSize > 0 ? unitSize : ''}" placeholder="z. B. 150"
-              oninput="updateSnackActionPreview()"
-              class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+          <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 flex-wrap">
+            <div class="flex items-center gap-1.5 flex-wrap">
+              <label for="ssa-unit-size">Gewicht pro Stk (g, für Kalorien):</label>
+              <span id="ssa-unit-origin">${renderUnitWeightOriginBadge(snackSearchActionFood.unitMeta)}</span>
+            </div>
+            <div class="flex items-center gap-1">
+              <button type="button" onclick="reestimateSnackUnitWeight()" title="Mit KI neu schätzen"
+                class="px-1.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[10px] text-violet-300 transition">↻</button>
+              <button type="button" id="ssa-adopt-unit-btn" onclick="adoptSnackUnitToCatalog()" title="In Artikelstamm übernehmen"
+                class="${snackSearchActionFood.unitMeta?.source !== 'material' && unitSize > 0 ? '' : 'hidden '}px-1.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition">+ Stamm</button>
+              <input id="ssa-unit-size" type="number" min="1" step="any" inputmode="decimal" value="${unitSize > 0 ? unitSize : ''}" placeholder="z. B. 150"
+                oninput="onSnackUnitSizeInput(this.value)"
+                class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+            </div>
           </div>
         </div>
       </div>
@@ -15613,6 +15869,110 @@ function setSnackActionQty(n) {
   updateSnackActionPreview();
 }
 
+function onSnackUnitSizeInput(val) {
+  if (snackSearchActionFood) {
+    const num = Number(String(val ?? '').replace(',', '.'));
+    snackSearchActionFood.unitMeta = {
+      ...(snackSearchActionFood.unitMeta || {}),
+      dirtyWeight: true,
+      source: 'manual',
+      sourceLabel: 'Manuell',
+      aiStatus: ''
+    };
+    snackSearchActionFood._unitSize = Number.isFinite(num) && num > 0 ? Math.round(num * 10) / 10 : 0;
+    const origEl = document.getElementById('ssa-unit-origin');
+    if (origEl) origEl.innerHTML = renderUnitWeightOriginBadge(snackSearchActionFood.unitMeta);
+    const adoptBtn = document.getElementById('ssa-adopt-unit-btn');
+    if (adoptBtn) adoptBtn.classList.toggle('hidden', !(snackSearchActionFood._unitSize > 0));
+  }
+  updateSnackActionPreview();
+}
+
+async function triggerSnackUnitAiFallback(forceRefresh = false) {
+  const food = snackSearchActionFood;
+  if (!food || typeof uwEstimateUnitWeightWithAI !== 'function') return;
+  if (!forceRefresh && food.unitMeta?.dirtyWeight) return;
+  const curSize = Number(String(document.getElementById('ssa-unit-size')?.value || '').replace(',', '.')) || food._unitSize || 0;
+  if (!forceRefresh && curSize > 0) return;
+
+  food.unitMeta = { ...(food.unitMeta || {}), aiStatus: 'loading' };
+  const origEl = document.getElementById('ssa-unit-origin');
+  if (origEl) origEl.innerHTML = renderUnitWeightOriginBadge(food.unitMeta);
+
+  const u = document.getElementById('ssa-unit')?.value || 'Stk';
+  const res = await uwEstimateUnitWeightWithAI({ name: food.name, unit: u, posType: 'L', forceRefresh });
+  if (snackSearchActionFood !== food) return;
+
+  if (!res || !res.ok) {
+    food.unitMeta = { ...(food.unitMeta || {}), aiStatus: (res && res.error) ? res.error : 'KI-Fehler' };
+    const el = document.getElementById('ssa-unit-origin');
+    if (el) el.innerHTML = renderUnitWeightOriginBadge(food.unitMeta);
+    return;
+  }
+
+  if (!food.unitMeta?.dirtyWeight && res.unitWeightG > 0) {
+    food._unitSize = res.unitWeightG;
+    food.unitSize = res.unitWeightG;
+    food.unit_weight_g = res.unitWeightG;
+    food.unitMeta = {
+      ...(food.unitMeta || {}),
+      source: 'ai',
+      sourceLabel: 'KI-Schätzung',
+      confidence: res.confidence,
+      reason: res.reason,
+      aiStatus: 'ok'
+    };
+    const inp = document.getElementById('ssa-unit-size');
+    if (inp) inp.value = String(res.unitWeightG);
+    const adoptBtn = document.getElementById('ssa-adopt-unit-btn');
+    if (adoptBtn) adoptBtn.classList.remove('hidden');
+  }
+  const el = document.getElementById('ssa-unit-origin');
+  if (el) el.innerHTML = renderUnitWeightOriginBadge(food.unitMeta);
+  updateSnackActionPreview();
+}
+
+function reestimateSnackUnitWeight() {
+  if (!snackSearchActionFood) return;
+  if (snackSearchActionFood.unitMeta) snackSearchActionFood.unitMeta.dirtyWeight = false;
+  triggerSnackUnitAiFallback(true);
+}
+
+function adoptSnackUnitToCatalog() {
+  const food = snackSearchActionFood;
+  if (!food) return;
+  const us = Number(String(document.getElementById('ssa-unit-size')?.value || '').replace(',', '.')) || food._unitSize || 0;
+  const unit = document.getElementById('ssa-unit')?.value || food._baseUnit || 'g';
+  const res = typeof adoptIngredientToCatalog === 'function'
+    ? adoptIngredientToCatalog({ ...food, unit, unitSize: us, unit_weight_g: us }, { skipSave: true })
+    : null;
+  if (res && res.ok) {
+    if (res.material && us > 0) {
+      res.material.unitSize = us;
+      res.material.unit_weight_g = us;
+      res.material.updatedAt = new Date().toISOString();
+    }
+    if (res.invKey && state.inventory && state.inventory[res.invKey] && us > 0) {
+      state.inventory[res.invKey].unitSize = us;
+      state.inventory[res.invKey].unit_weight_g = us;
+    }
+    food.unitMeta = {
+      ...(food.unitMeta || {}),
+      source: 'material',
+      sourceLabel: 'Artikelstamm',
+      confidence: 'high',
+      reason: 'Im Artikelstamm gespeichert',
+      dirtyWeight: false,
+      aiStatus: ''
+    };
+    const origEl = document.getElementById('ssa-unit-origin');
+    if (origEl) origEl.innerHTML = renderUnitWeightOriginBadge(food.unitMeta);
+    document.getElementById('ssa-adopt-unit-btn')?.classList.add('hidden');
+    if (typeof saveState === 'function') saveState();
+    if (typeof showToast === 'function') showToast(`✓ „${food.name}“ inkl. Stückgewicht im Artikelstamm gespeichert`);
+  }
+}
+
 function onSnackActionUnitChange() {
   const sel = document.getElementById('ssa-unit');
   if (snackSearchActionFood && snackSearchActionFood._isPieceGood) {
@@ -15623,6 +15983,9 @@ function onSnackActionUnitChange() {
   }
   const u = sel?.value || 'g';
   const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(u) : u === 'Stk';
+  if (snackSearchActionFood) {
+    snackSearchActionFood.unitMeta = { ...(snackSearchActionFood.unitMeta || {}), dirtyUnit: true };
+  }
   const box = document.getElementById('ssa-stk-opts');
   if (box) box.classList.toggle('hidden', !isDisc);
   const inp = document.getElementById('ssa-grams');
@@ -15634,6 +15997,9 @@ function onSnackActionUnitChange() {
     } else if (!isDisc && cur > 0 && cur <= 10 && us > 0) {
       inp.value = String(Math.max(1, Math.round(cur * us)));
     }
+  }
+  if (isDisc && us <= 0 && !snackSearchActionFood?.unitMeta?.dirtyWeight) {
+    triggerSnackUnitAiFallback(false);
   }
   updateSnackActionPreview();
 }
@@ -19292,11 +19658,27 @@ function editRecipeById(id) {
     builderSlotTargetIdx = null;
     editingRecipe = JSON.parse(JSON.stringify(found));
     if (Array.isArray(editingRecipe.items)) {
-      editingRecipe.items.forEach(it => {
+      editingRecipe.items.forEach((it, idx) => {
         if (it && it.type === 'slot' && Array.isArray(it.options)) {
-          it.options.forEach(opt => normalizePieceRecipeItem(opt));
+          it.options.forEach((opt, optIdx) => {
+            normalizePieceRecipeItem(opt);
+            if (typeof uwApplyResolvedMetaToItem === 'function') {
+              const m = resolveRecipeItemUnitMeta(opt);
+              uwApplyResolvedMetaToItem(opt, m, { overwriteWeight: false, overwriteUnit: false });
+              if (m.needsAi && recipeItemUnit(opt) !== 'g' && recipeItemUnit(opt) !== 'ml') {
+                setTimeout(() => triggerRecipeItemUnitAiFallback(idx, optIdx, false), 0);
+              }
+            }
+          });
         } else if (it) {
           normalizePieceRecipeItem(it);
+          if (typeof uwApplyResolvedMetaToItem === 'function' && recipePosType(it) === 'L') {
+            const m = resolveRecipeItemUnitMeta(it);
+            uwApplyResolvedMetaToItem(it, m, { overwriteWeight: false, overwriteUnit: false });
+            if (m.needsAi && recipeItemUnit(it) !== 'g' && recipeItemUnit(it) !== 'ml') {
+              setTimeout(() => triggerRecipeItemUnitAiFallback(idx, null, false), 0);
+            }
+          }
         }
       });
     }
@@ -19401,6 +19783,15 @@ function updateRecipeSlotOptionUnit(idx, optIdx, newUnit) {
     opt.grams = Math.max(1, Math.round(Number(opt.grams) * us));
   }
   opt.unit = nextUnit;
+  opt.unitMeta = { ...(opt.unitMeta || {}), dirtyUnit: true, source: 'manual', sourceLabel: 'Manuell' };
+  if (nextUnit === 'Stk' && !(recipeItemUnitSize(opt) > 0) && !opt.unitMeta.dirtyWeight) {
+    const meta = resolveRecipeItemUnitMeta(opt);
+    if (meta.unitWeightG > 0 && typeof uwApplyResolvedMetaToItem === 'function') {
+      uwApplyResolvedMetaToItem(opt, meta, { overwriteWeight: false, overwriteUnit: false });
+    } else if (meta.needsAi) {
+      setTimeout(() => triggerRecipeItemUnitAiFallback(idx, optIdx, false), 0);
+    }
+  }
   render();
 }
 
@@ -19409,6 +19800,7 @@ function updateRecipeSlotOptionUnitSize(idx, optIdx, val) {
   if (!slot || !Array.isArray(slot.options) || !slot.options[optIdx]) return;
   const opt = slot.options[optIdx];
   const num = Number(String(val ?? '').replace(',', '.'));
+  opt.unitMeta = { ...(opt.unitMeta || {}), dirtyWeight: true, source: 'manual', sourceLabel: 'Manuell', aiStatus: '' };
   if (Number.isFinite(num) && num > 0) {
     const rounded = Math.round(num * 10) / 10;
     opt.unitSize = rounded;
@@ -19470,12 +19862,22 @@ function updateRecipeItemUnit(idx, newUnit) {
     it.grams = Math.max(1, Math.round(Number(it.grams) * us));
   }
   it.unit = nextUnit;
+  it.unitMeta = { ...(it.unitMeta || {}), dirtyUnit: true, source: 'manual', sourceLabel: 'Manuell' };
+  if (nextUnit === 'Stk' && !(recipeItemUnitSize(it) > 0) && !it.unitMeta.dirtyWeight) {
+    const meta = resolveRecipeItemUnitMeta(it);
+    if (meta.unitWeightG > 0 && typeof uwApplyResolvedMetaToItem === 'function') {
+      uwApplyResolvedMetaToItem(it, meta, { overwriteWeight: false, overwriteUnit: false });
+    } else if (meta.needsAi) {
+      setTimeout(() => triggerRecipeItemUnitAiFallback(idx, null, false), 0);
+    }
+  }
   render();
 }
 
 function updateRecipeItemUnitSize(idx, val) {
   if (!editingRecipe || !editingRecipe.items[idx]) return;
   const num = Number(String(val ?? '').replace(',', '.'));
+  editingRecipe.items[idx].unitMeta = { ...(editingRecipe.items[idx].unitMeta || {}), dirtyWeight: true, source: 'manual', sourceLabel: 'Manuell', aiStatus: '' };
   if (Number.isFinite(num) && num > 0) {
     const rounded = Math.round(num * 10) / 10;
     editingRecipe.items[idx].unitSize = rounded;
@@ -19830,39 +20232,57 @@ function addCachedFoodToRecipe(idx) {
   const unit = pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (food.unit === 'ml' ? 'ml' : 'g');
   const us = Number(food.unit_weight_g || food.unitSize) || pieceInfo.unitWeightG || 0;
   const grams = pieceInfo.isPieceGood ? 1 : (food.defaultGrams || suggestDefaultGrams(food.name));
+  const unitMeta = resolveRecipeItemUnitMeta({
+    ...food,
+    unit: pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (food.unit || ''),
+    ...(us > 0 ? { unitSize: us, unit_weight_g: us } : {})
+  });
+  const effUs = us > 0 ? us : (unitMeta.unitWeightG || 0);
   if (builderSlotTargetIdx !== null && editingRecipe.items[builderSlotTargetIdx] && editingRecipe.items[builderSlotTargetIdx].type === 'slot') {
     const slot = editingRecipe.items[builderSlotTargetIdx];
     if (!Array.isArray(slot.options)) slot.options = [];
     const optId = 'opt_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-    slot.options.push({
+    const newOpt = {
       id: optId,
       name: food.name,
       grams,
       unit,
-      ...(us > 0 ? { unitSize: us, unit_weight_g: us } : {}),
+      ...(effUs > 0 ? { unitSize: effUs, unit_weight_g: effUs } : {}),
       kcal100: food.kcal100,
       p100: food.p100,
       c100: food.c100,
       f100: food.f100
-    });
+    };
+    if (typeof uwApplyResolvedMetaToItem === 'function') uwApplyResolvedMetaToItem(newOpt, unitMeta, { overwriteWeight: false, overwriteUnit: false });
+    slot.options.push(newOpt);
     if (!slot.defaultOptionId) slot.defaultOptionId = optId;
+    const newOptIdx = slot.options.length - 1;
+    if (unitMeta.needsAi && unit !== 'g' && unit !== 'ml') {
+      setTimeout(() => triggerRecipeItemUnitAiFallback(builderSlotTargetIdx, newOptIdx, false), 0);
+    }
     maybeAutoUpdateRecipeName();
     render();
     showToast(`✓ „${food.name}“ zu Slot „${slot.slotName || 'Variante'}“ hinzugefügt`);
     return;
   }
-  editingRecipe.items.push({
+  const newItem = {
     id: 'it_' + Date.now(),
     type: 'fixed',
     name: food.name,
     grams,
     unit,
-    ...(us > 0 ? { unitSize: us, unit_weight_g: us } : {}),
+    ...(effUs > 0 ? { unitSize: effUs, unit_weight_g: effUs } : {}),
     kcal100: food.kcal100,
     p100: food.p100,
     c100: food.c100,
     f100: food.f100
-  });
+  };
+  if (typeof uwApplyResolvedMetaToItem === 'function') uwApplyResolvedMetaToItem(newItem, unitMeta, { overwriteWeight: false, overwriteUnit: false });
+  editingRecipe.items.push(newItem);
+  const newIdx = editingRecipe.items.length - 1;
+  if (unitMeta.needsAi && unit !== 'g' && unit !== 'ml') {
+    setTimeout(() => triggerRecipeItemUnitAiFallback(newIdx, null, false), 0);
+  }
   maybeAutoUpdateRecipeName();
   render();
 }

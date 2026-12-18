@@ -591,6 +591,494 @@ function shouldTrackPieceCount(itemOrContext) {
   return resolvePieceTracking(itemOrContext).track;
 }
 
+// =====================================================================
+// Artikelstamm-Auflösung (inkl. Plural/Singular, Akzente, Markenreste),
+// Herkunfts-Metadaten, KI-Cache & KI-Fallback mit Dirty-State-Schutz
+// =====================================================================
+const UW_AI_CACHE_STORAGE = 'fuel_and_flow_unit_ai_cache_v1';
+const UW_AI_CACHE_MAX = 200;
+const _uwAiInflight = new Map();
+const _uwAiCooldown = new Map();
+
+const UW_BRAND_NOISE_RE = /\b(rewe\s*bio|rewe\s*beste\s*wahl|edeka\s*bio|edeka|gut\s*&\s*guenstig|gut\s*und\s*guenstig|ja!|k-classic|alnatura|demeter|naturland|enerbio|bio\s*zentrale|dm\s*bio|rossmann|aldi|lidl|kaufland|penny|netto|bio|frisch|frische|frischer|frisches|deutsche|deutsches|spanische|spanisches|italienische|italienisches|niederlaendische|kl\.?\s*i+|klasse\s*[12i]+|lose|unverpackt|im\s*netz|netz|beutel|packung|schale|kiste|bund)\b/gi;
+
+function _uwNormStrict(s) {
+  return String(s || '')
+    .toLowerCase()
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function _uwStemDeToken(tok) {
+  let t = String(tok || '').trim();
+  if (t.length < 4) return t;
+  if (t.endsWith('nen') && t.length > 5) return t.slice(0, -1); // zitronen -> zitrone? Wait: zitrone + n
+  if (t.endsWith('en') && t.length > 5) return t.slice(0, -2);
+  if (t.endsWith('er') && t.length > 5 && t === 'eier') return 'ei';
+  if (t.endsWith('n') && t.length > 4) return t.slice(0, -1);
+  if (t.endsWith('e') && t.length > 4) return t.slice(0, -1);
+  if (t.endsWith('s') && t.length > 4) return t.slice(0, -1);
+  return t;
+}
+
+function _uwNormRelaxed(s) {
+  const pre = String(s || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/\b\d+(?:[.,]\d+)?\s*(kg|g|ml|l|stk|stueck|stück)\b/gi, ' ')
+    .replace(UW_BRAND_NOISE_RE, ' ')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+  if (!pre) return '';
+  return pre.split(' ').filter(Boolean).map(_uwStemDeToken).join(' ');
+}
+
+function _uwMaterialDisplayNorm(name) {
+  return _uwNormStrict(
+    String(name || '')
+      .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+  );
+}
+
+// Sucht einen passenden Artikel im Materialstamm / Lagerbestand.
+// Unterscheidet exakt (id, barcode, normalisierter Name/Alias) vs. unsicher (Singular/Plural/Markenbereinigung).
+function uwFindMasterRecord(item, ctx = {}) {
+  const it = item && typeof item === 'object' ? item : { name: String(item || '') };
+  const materials = Array.isArray(ctx.materials)
+    ? ctx.materials
+    : (typeof state !== 'undefined' && Array.isArray(state.materials) ? state.materials : []);
+  const inventory = ctx.inventory && typeof ctx.inventory === 'object'
+    ? ctx.inventory
+    : (typeof state !== 'undefined' && state.inventory && typeof state.inventory === 'object' ? state.inventory : {});
+
+  const rawMats = materials.filter(m => m && m.materialType === 'RAW');
+  const invList = Object.values(inventory).filter(Boolean);
+
+  // 1. Exakte ID-Verknüpfung
+  if (it.materialId) {
+    const mById = (typeof ctx.matById === 'function' ? ctx.matById(it.materialId) : null)
+      || rawMats.find(m => m.id === it.materialId)
+      || null;
+    if (mById) {
+      const invM = (mById.invKey && inventory[mById.invKey]) || invList.find(x => x.foodId === mById.invKey || x.materialId === mById.id) || null;
+      return { material: mById, invItem: invM, matchType: 'id', confidence: 'exact' };
+    }
+  }
+  if (it.invKey && inventory[it.invKey]) {
+    const invM = inventory[it.invKey];
+    const mLinked = rawMats.find(m => m.invKey === it.invKey || m.id === invM.materialId) || null;
+    return { material: mLinked, invItem: invM, matchType: 'id', confidence: 'exact' };
+  }
+
+  // 2. Exakter Barcode / EAN
+  const ean = String(it.barcode || it.ean || '').trim();
+  if (ean) {
+    const mByEan = (typeof ctx.matByBarcode === 'function' ? ctx.matByBarcode(ean) : null)
+      || rawMats.find(m => m.barcode === ean || (Array.isArray(m.eans) && m.eans.includes(ean)))
+      || null;
+    const invByEan = invList.find(x => x.barcode === ean || x.ean === ean) || null;
+    if (mByEan || invByEan) {
+      return { material: mByEan, invItem: invByEan, matchType: 'barcode', confidence: 'exact' };
+    }
+  }
+
+  const cleanName = String(it.name || '').trim();
+  if (!cleanName) return { material: null, invItem: null, matchType: 'none', confidence: 'none' };
+
+  const strictTarget = _uwMaterialDisplayNorm(cleanName);
+  const slugTarget = typeof ctx.matSlug === 'function'
+    ? ctx.matSlug(cleanName)
+    : (typeof matSlug === 'function' ? matSlug(cleanName) : strictTarget.replace(/\s+/g, '-'));
+
+  // 3. Exakter normalisierter Name / Alias
+  let matExact = rawMats.find(m => {
+    if (_uwMaterialDisplayNorm(m.name) === strictTarget) return true;
+    if (m.baseName && _uwMaterialDisplayNorm(m.baseName) === strictTarget) return true;
+    const aliases = Array.isArray(m.aliases) ? m.aliases : [];
+    return aliases.some(a => a === slugTarget || _uwMaterialDisplayNorm(a) === strictTarget);
+  }) || null;
+
+  let invExact = invList.find(x => _uwMaterialDisplayNorm(x.name) === strictTarget) || null;
+  if (!invExact && matExact && matExact.invKey && inventory[matExact.invKey]) {
+    invExact = inventory[matExact.invKey];
+  }
+  if (matExact || invExact) {
+    return { material: matExact, invItem: invExact, matchType: 'name_exact', confidence: 'exact' };
+  }
+
+  // 4. Relaxed Match (Plural/Singular, Akzente, Markenreste) -> als Vorschlag markieren!
+  const relaxedTarget = _uwNormRelaxed(cleanName);
+  if (relaxedTarget && relaxedTarget.length >= 3) {
+    const matRelaxed = rawMats.find(m => {
+      const mNorm = _uwNormRelaxed(m.name);
+      if (mNorm && mNorm === relaxedTarget) return true;
+      if (m.baseName && _uwNormRelaxed(m.baseName) === relaxedTarget) return true;
+      return Array.isArray(m.aliases) && m.aliases.some(a => _uwNormRelaxed(a) === relaxedTarget);
+    }) || null;
+    const invRelaxed = invList.find(x => _uwNormRelaxed(x.name) === relaxedTarget) || null;
+    if (matRelaxed || invRelaxed) {
+      return {
+        material: matRelaxed,
+        invItem: invRelaxed || (matRelaxed && matRelaxed.invKey ? inventory[matRelaxed.invKey] : null),
+        matchType: 'name_relaxed',
+        confidence: 'uncertain'
+      };
+    }
+  }
+
+  return { material: null, invItem: null, matchType: 'none', confidence: 'none' };
+}
+
+function _uwAiCacheKey(name, unit) {
+  const n = _uwMaterialDisplayNorm(name);
+  const u = uwNormalizeUnit(unit || 'Stk');
+  return n ? `${n}|${u}` : '';
+}
+
+function _uwReadAiCache(storage = null) {
+  const st = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!st) return {};
+  try {
+    const raw = st.getItem(UW_AI_CACHE_STORAGE);
+    const parsed = raw ? JSON.parse(raw) : {};
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch (e) {
+    return {};
+  }
+}
+
+function _uwWriteAiCache(cache, storage = null) {
+  const st = storage || (typeof localStorage !== 'undefined' ? localStorage : null);
+  if (!st) return;
+  try {
+    const entries = Object.entries(cache || {});
+    if (entries.length > UW_AI_CACHE_MAX) {
+      entries.sort((a, b) => (Number(a[1]?.ts) || 0) - (Number(b[1]?.ts) || 0));
+      const trimmed = Object.fromEntries(entries.slice(entries.length - UW_AI_CACHE_MAX));
+      st.setItem(UW_AI_CACHE_STORAGE, JSON.stringify(trimmed));
+      return;
+    }
+    st.setItem(UW_AI_CACHE_STORAGE, JSON.stringify(cache));
+  } catch (e) {}
+}
+
+function uwGetAiCacheEntry(name, unit = 'Stk', storage = null) {
+  const key = _uwAiCacheKey(name, unit);
+  if (!key) return null;
+  const cache = _uwReadAiCache(storage);
+  const hit = cache[key];
+  if (!hit || typeof hit !== 'object') return null;
+  return hit;
+}
+
+function uwSetAiCacheEntry(name, unit, entry, storage = null) {
+  const key = _uwAiCacheKey(name, unit);
+  if (!key || !entry) return;
+  const cache = _uwReadAiCache(storage);
+  cache[key] = {
+    unit: uwNormalizeUnit(entry.unit || unit || 'g'),
+    unitWeightG: Number(entry.unitWeightG) > 0 ? Math.round(Number(entry.unitWeightG) * 10) / 10 : 0,
+    densityGPerMl: Number(entry.densityGPerMl) > 0 ? Math.round(Number(entry.densityGPerMl) * 100) / 100 : 1,
+    confidence: ['high', 'medium', 'low'].includes(entry.confidence) ? entry.confidence : 'medium',
+    reason: String(entry.reason || '').slice(0, 120),
+    ts: Date.now()
+  };
+  _uwWriteAiCache(cache, storage);
+}
+
+// Löst Einheit, erlaubte Einheiten, Stückgewicht & Herkunfts-Metadaten für eine Position auf.
+// Priorität: 1) Manuell/Dirty -> 2) Artikelstamm (exakt) -> 3) Artikelstamm (Vorschlag) -> 4) Referenzkatalog -> 5) KI-Cache -> 6) Default
+function uwResolveItemUnitMeta(item, ctx = {}) {
+  const it = item && typeof item === 'object' ? item : { name: String(item || '') };
+  const curMeta = it.unitMeta && typeof it.unitMeta === 'object' ? it.unitMeta : {};
+  const itemUnit = it.unit ? uwNormalizeUnit(it.unit) : '';
+  const itemWeight = Number(it.unit_weight_g || it.unitSize) || 0;
+
+  const master = uwFindMasterRecord(it, ctx);
+  const mat = master.material;
+  const inv = master.invItem;
+
+  const matUnitRaw = (mat && (mat.baseUnit || mat.unit)) || (inv && inv.unit) || '';
+  const matUnit = matUnitRaw && !['PIECE', 'PORTION'].includes(String(matUnitRaw)) ? uwNormalizeUnit(matUnitRaw) : '';
+  const matWeight = Number((mat && (mat.unit_weight_g || mat.unitSize)) || (inv && (inv.unit_weight_g || inv.unitSize)) || 0);
+  const matDensity = Number((mat && mat.density) || (inv && inv.density) || 1) || 1;
+
+  const pieceInfo = uwResolvePieceWeight({ item: it, material: mat, invItem: inv, name: it.name, unit: itemUnit || matUnit || '' });
+  const allowedUnits = uwAllowedUnits({
+    item: it,
+    material: mat,
+    invItem: inv,
+    unit: itemUnit || matUnit || '',
+    baseUnits: ctx.baseUnits || ['g', 'ml', 'Stk']
+  });
+
+  // 1. Explizit manuelle Eingabe (Dirty-State oder Altbestand mit gesetztem Gewicht ohne unitMeta)
+  if (curMeta.source === 'manual' || curMeta.dirtyWeight || (itemWeight > 0 && !curMeta.source)) {
+    return {
+      unit: itemUnit || matUnit || (pieceInfo.isPieceGood ? pieceInfo.pieceUnit : 'g'),
+      allowedUnits,
+      unitWeightG: itemWeight > 0 ? itemWeight : (matWeight > 0 ? matWeight : pieceInfo.unitWeightG),
+      densityGPerMl: matDensity,
+      source: 'manual',
+      sourceLabel: 'Manuell',
+      confidence: 'high',
+      reason: 'Vom Nutzer gesetzt',
+      needsAi: false,
+      isPieceGood: pieceInfo.isPieceGood,
+      matchedMaterialId: master.confidence === 'exact' && mat ? mat.id : null,
+      matchedMaterialName: mat ? mat.name : (inv ? inv.name : null),
+      matchConfidence: master.confidence
+    };
+  }
+
+  // 2. Artikelstamm (exakt oder unsicherer Vorschlag)
+  if ((mat || inv) && (matWeight > 0 || matUnit)) {
+    const isExact = master.confidence === 'exact';
+    const catHit = uwFindDefault(it.name, itemUnit || matUnit || 'g');
+    const effWeight = matWeight > 0 ? matWeight : (catHit ? catHit.unit_weight_g : 0);
+    return {
+      unit: itemUnit || (pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (matUnit || 'g')),
+      allowedUnits,
+      unitWeightG: effWeight,
+      densityGPerMl: matDensity,
+      source: isExact ? 'material' : 'material_suggested',
+      sourceLabel: isExact ? 'Artikelstamm' : 'Artikelstamm (Vorschlag)',
+      confidence: isExact ? 'high' : 'low',
+      reason: isExact
+        ? `Aus Artikelstamm${mat ? `: ${mat.name}` : ''}`
+        : `Ähnlicher Artikel: ${mat ? mat.name : inv.name}`,
+      needsAi: effWeight <= 0 && (itemUnit === 'Stk' || pieceInfo.isPieceGood),
+      isPieceGood: pieceInfo.isPieceGood,
+      matchedMaterialId: isExact && mat ? mat.id : null,
+      matchedMaterialName: mat ? mat.name : (inv ? inv.name : null),
+      matchConfidence: master.confidence
+    };
+  }
+
+  // 3. Lokale Standard-Referenztabelle (UNIT_WEIGHT_CATALOG)
+  const catHit = uwFindDefault(it.name, itemUnit || 'g');
+  if (catHit && catHit.unit_weight_g > 0) {
+    return {
+      unit: itemUnit || (pieceInfo.isPieceGood ? pieceInfo.pieceUnit : 'g'),
+      allowedUnits,
+      unitWeightG: catHit.unit_weight_g,
+      densityGPerMl: 1,
+      source: 'catalog',
+      sourceLabel: 'Referenz',
+      confidence: 'high',
+      reason: `Standardgewicht (${catHit.key.replace(/_/g, ' ')})`,
+      needsAi: false,
+      isPieceGood: pieceInfo.isPieceGood,
+      matchedMaterialId: null,
+      matchedMaterialName: null,
+      matchConfidence: 'none'
+    };
+  }
+
+  // 4. KI-Cache
+  const cacheHit = uwGetAiCacheEntry(it.name, itemUnit || 'Stk', ctx.storage)
+    || uwGetAiCacheEntry(it.name, 'g', ctx.storage);
+  if (cacheHit && (cacheHit.unitWeightG > 0 || cacheHit.unit)) {
+    return {
+      unit: itemUnit || cacheHit.unit || 'g',
+      allowedUnits,
+      unitWeightG: cacheHit.unitWeightG || 0,
+      densityGPerMl: cacheHit.densityGPerMl || 1,
+      source: 'ai',
+      sourceLabel: 'KI-Schätzung',
+      confidence: cacheHit.confidence || 'medium',
+      reason: cacheHit.reason || 'KI-Schätzung aus Cache',
+      needsAi: false,
+      isPieceGood: pieceInfo.isPieceGood,
+      matchedMaterialId: null,
+      matchedMaterialName: null,
+      matchConfidence: 'none'
+    };
+  }
+
+  // 5. Fallback / KI erforderlich
+  return {
+    unit: itemUnit || 'g',
+    allowedUnits,
+    unitWeightG: itemWeight,
+    densityGPerMl: 1,
+    source: 'default',
+    sourceLabel: 'Standard',
+    confidence: 'low',
+    reason: 'Kein Stückgewicht hinterlegt',
+    needsAi: true,
+    isPieceGood: pieceInfo.isPieceGood,
+    matchedMaterialId: null,
+    matchedMaterialName: null,
+    matchConfidence: 'none'
+  };
+}
+
+// Wendet aufgelöste Metadaten unter striktem Dirty-State-Schutz auf ein Item an
+function uwApplyResolvedMetaToItem(item, resolved, opts = {}) {
+  if (!item || typeof item !== 'object' || !resolved) return item;
+  const meta = (item.unitMeta && typeof item.unitMeta === 'object') ? { ...item.unitMeta } : {};
+  const dirtyUnit = Boolean(meta.dirtyUnit);
+  const dirtyWeight = Boolean(meta.dirtyWeight);
+
+  if (!dirtyUnit && resolved.unit && (opts.overwriteUnit || !item.unit)) {
+    item.unit = resolved.unit;
+  }
+  if (!dirtyWeight && resolved.unitWeightG > 0 && (opts.overwriteWeight || !(Number(item.unitSize || item.unit_weight_g) > 0))) {
+    item.unitSize = resolved.unitWeightG;
+    item.unit_weight_g = resolved.unitWeightG;
+  }
+  if (!item.materialId && resolved.matchedMaterialId && resolved.matchConfidence === 'exact') {
+    item.materialId = resolved.matchedMaterialId;
+  }
+  item.unitMeta = {
+    ...meta,
+    source: dirtyWeight || dirtyUnit ? 'manual' : resolved.source,
+    sourceLabel: dirtyWeight || dirtyUnit ? 'Manuell' : resolved.sourceLabel,
+    confidence: resolved.confidence || 'medium',
+    reason: resolved.reason || '',
+    matchedMaterialName: resolved.matchedMaterialName || null,
+    matchConfidence: resolved.matchConfidence || 'none',
+    aiStatus: opts.aiStatus || meta.aiStatus || ''
+  };
+  return item;
+}
+
+// Gekapselter KI-Fallback für Mengeneinheit & Stückgewicht mit Cache, In-Flight-Deduplizierung & Offline-Schutz
+async function uwEstimateUnitWeightWithAI({
+  name,
+  unit = 'Stk',
+  posType = 'L',
+  forceRefresh = false,
+  fetchImpl = null,
+  apiKey = null,
+  online = null,
+  storage = null
+} = {}) {
+  const cleanName = String(name || '').trim();
+  if (!cleanName || posType !== 'L') {
+    return { ok: false, error: 'Nicht anwendbar' };
+  }
+  const normUnit = uwNormalizeUnit(unit || 'Stk');
+  const cacheKey = _uwAiCacheKey(cleanName, normUnit);
+
+  if (!forceRefresh) {
+    const cached = uwGetAiCacheEntry(cleanName, normUnit, storage);
+    if (cached && cached.unitWeightG > 0) {
+      return { ok: true, cached: true, ...cached };
+    }
+    const failTs = _uwAiCooldown.get(cacheKey);
+    if (failTs && Date.now() - failTs < 60000) {
+      return { ok: false, cooldown: true, error: 'KI-Schätzung kürzlich fehlgeschlagen' };
+    }
+  }
+
+  const isOnline = online !== null
+    ? Boolean(online)
+    : (typeof navigator === 'undefined' || navigator.onLine !== false);
+  if (!isOnline) {
+    return { ok: false, offline: true, error: 'Offline – Standardwerte aktiv' };
+  }
+
+  const key = apiKey !== null
+    ? String(apiKey || '').trim()
+    : (typeof localStorage !== 'undefined' ? (localStorage.getItem('fuel_and_flow_gemini_key') || '').trim() : '');
+  if (!key) {
+    return { ok: false, noKey: true, error: 'Kein Gemini-Key hinterlegt' };
+  }
+
+  if (!forceRefresh && _uwAiInflight.has(cacheKey)) {
+    return _uwAiInflight.get(cacheKey);
+  }
+
+  const doFetch = fetchImpl || (typeof fetch === 'function' ? fetch : null);
+  if (!doFetch) {
+    return { ok: false, error: 'Fetch nicht verfügbar' };
+  }
+
+  const promise = (async () => {
+    const models = (typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined' && Array.isArray(GEMINI_FAST_MODELS_TO_TRY))
+      ? GEMINI_FAST_MODELS_TO_TRY
+      : ['gemini-2.5-flash', 'gemini-2.0-flash'];
+    const body = JSON.stringify({
+      contents: [{
+        role: 'user',
+        parts: [{
+          text: `Schätze für das Lebensmittel "${cleanName}" (angeforderte Einheit: "${normUnit}") das typische Stück- bzw. Einheitsgewicht in Gramm für ein Ernährungstagebuch/Rezept in Deutschland. Gib die plausibelste Standard-Einheit ("g", "ml" oder "Stk"), das geschätzte Gewicht pro 1 Stück/Einheit in Gramm (unitWeightG, 0 wenn reines Schüttgut/Flüssigkeit ohne Stückgewicht), optional Dichte g/ml (densityGPerMl, Standard 1), Konfidenz ("high", "medium", "low") und eine kurze deutsche Begründung zurück.`
+        }]
+      }],
+      generationConfig: {
+        temperature: 0.1,
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: 'OBJECT',
+          properties: {
+            unit: { type: 'STRING' },
+            unitWeightG: { type: 'NUMBER' },
+            densityGPerMl: { type: 'NUMBER' },
+            confidence: { type: 'STRING' },
+            reason: { type: 'STRING' }
+          },
+          required: ['unit', 'unitWeightG', 'confidence', 'reason']
+        }
+      }
+    });
+
+    for (const model of models) {
+      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const tid = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
+      try {
+        const res = await doFetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+            ...(ctrl ? { signal: ctrl.signal } : {})
+          }
+        );
+        if (tid) clearTimeout(tid);
+        if (!res || !res.ok) {
+          if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
+          continue;
+        }
+        const data = await res.json();
+        const text = typeof extractGeminiJsonText === 'function'
+          ? extractGeminiJsonText(data)
+          : (data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
+        const cleanJson = String(text || '').replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+        const parsed = JSON.parse(cleanJson);
+        const estWeight = Number(parsed.unitWeightG) > 0 ? Math.round(Number(parsed.unitWeightG) * 10) / 10 : 0;
+        const estUnit = uwNormalizeUnit(parsed.unit || normUnit);
+        const out = {
+          unit: estUnit,
+          unitWeightG: estWeight,
+          densityGPerMl: Number(parsed.densityGPerMl) > 0 ? Number(parsed.densityGPerMl) : 1,
+          confidence: ['high', 'medium', 'low'].includes(parsed.confidence) ? parsed.confidence : 'medium',
+          reason: String(parsed.reason || 'KI-Schätzung').trim().slice(0, 120)
+        };
+        uwSetAiCacheEntry(cleanName, normUnit, out, storage);
+        _uwAiCooldown.delete(cacheKey);
+        return { ok: true, cached: false, ...out };
+      } catch (err) {
+        if (tid) clearTimeout(tid);
+      }
+    }
+    _uwAiCooldown.set(cacheKey, Date.now());
+    return { ok: false, error: 'KI-Schätzung fehlgeschlagen' };
+  })();
+
+  _uwAiInflight.set(cacheKey, promise);
+  try {
+    return await promise;
+  } finally {
+    _uwAiInflight.delete(cacheKey);
+  }
+}
+
 if (typeof module !== 'undefined' && module.exports) {
   module.exports = {
     UNIT_WEIGHT_CATALOG,
@@ -611,6 +1099,12 @@ if (typeof module !== 'undefined' && module.exports) {
     uwFormatWithPieces,
     parsePieceQuantityAndSize,
     resolvePieceTracking,
-    shouldTrackPieceCount
+    shouldTrackPieceCount,
+    uwFindMasterRecord,
+    uwResolveItemUnitMeta,
+    uwApplyResolvedMetaToItem,
+    uwGetAiCacheEntry,
+    uwSetAiCacheEntry,
+    uwEstimateUnitWeightWithAI
   };
 }
