@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-490';
+const APP_VERSION = 'v20261218-491';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -11708,23 +11708,17 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
 
   const chipsHtml = items.map(it => {
     const cls = it.status === 'ok'
-      ? 'bg-emerald-500/20 border-emerald-500/55 text-emerald-300'
+      ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
       : (it.status === 'bad'
-        ? 'bg-rose-500/20 border-rose-500/55 text-rose-300'
-        : 'bg-zinc-900/80 border-border text-zinc-400 hover:border-amber-500/45 hover:text-zinc-200');
-    const cornerBadge = it.status === 'ok'
-      ? '<span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 text-zinc-950 text-[9px] font-extrabold flex items-center justify-center shadow">✓</span>'
-      : (it.status === 'bad'
-        ? '<span class="absolute -top-1 -right-1 w-3.5 h-3.5 rounded-full bg-rose-500 text-white text-[9px] font-extrabold flex items-center justify-center shadow">✕</span>'
-        : '');
+        ? 'bg-rose-500/15 border-rose-500/45 text-rose-300'
+        : 'bg-zinc-900/60 border-border text-zinc-500 hover:border-zinc-700 hover:text-zinc-200');
     const stateLabel = it.status === 'ok' ? 'erledigt' : (it.status === 'bad' ? 'verpasst' : 'offen');
     const tip = `${it.label} (${stateLabel}${it.streak >= 2 ? ` · 🔥${it.streak}` : ''})`;
     const sizeCls = it.wide ? 'min-w-[40px] px-1.5 h-9' : 'w-9 h-9';
     return `
       <button type="button" onclick="${it.onclick}" title="${escapeHtmlAttr(tip)}" aria-label="${escapeHtmlAttr(tip)}"
-        class="relative ${sizeCls} shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
+        class="${sizeCls} shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
         ${it.iconHtml}
-        ${cornerBadge}
       </button>`;
   }).join('');
 
@@ -11733,20 +11727,20 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
         <span class="text-xs text-zinc-400">Keine aktiven Habits konfiguriert.</span>
         <button type="button" onclick="event.stopPropagation();switchTab('habits')" class="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0">Einrichten →</button>
       </div>`
-    : `<div class="flex items-center gap-1.5 overflow-x-auto pt-1 pb-0.5">${chipsHtml}</div>`;
+    : `<div class="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5">${chipsHtml}</div>`;
 
   return `
-    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card bg-gradient-to-br from-amber-500/14 via-emerald-500/6 to-transparent border border-amber-500/30 p-2.5 space-y-1.5">
+    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card border border-border p-3 space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition min-w-0">
-          <span class="w-5 h-5 rounded-md bg-amber-500/20 text-amber-400 flex items-center justify-center shrink-0">${uiIcon('check', 'w-3 h-3')}</span>
+        <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 hover:text-white transition min-w-0">
+          ${uiIcon('check', 'w-3.5 h-3.5 text-amber-400 shrink-0')}
           <span>Habits</span>
-          <span class="text-xs font-extrabold tabular-nums text-white ml-1">${okCount}<span class="text-[11px] font-medium text-zinc-400">/${total}</span></span>
-          ${total > 0 ? `<span class="text-[11px] font-semibold tabular-nums text-amber-300">· ${pct}%</span>` : ''}
+          <span class="text-xs font-bold tabular-nums text-white ml-1">${okCount}<span class="text-[11px] font-normal text-zinc-500">/${total}</span></span>
+          ${total > 0 ? `<span class="text-[11px] font-semibold tabular-nums text-zinc-400">· ${pct}%</span>` : ''}
         </button>
         <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 shrink-0 px-1">Alle ›</button>
       </div>
-      ${total > 0 ? `<div class="w-full h-1 bg-zinc-800/90 rounded-full overflow-hidden"><div class="h-full rounded-full bg-gradient-to-r from-amber-400 to-emerald-400 transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
+      ${total > 0 ? `<div class="w-full h-1 bg-zinc-800/80 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct === 100 ? 'bg-emerald-400' : 'bg-amber-400'} transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
       ${bodyHtml}
     </div>`;
 }
