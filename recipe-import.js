@@ -9,6 +9,11 @@ var RECIPE_IMPORT_EXAMPLE = {
   prep_minutes: 25,
   tags: ['High-Protein', 'One-Pan', 'Abendessen'],
   note: 'Rosenkohl halbieren, scharf anbraten und mit den übrigen Zutaten fertig garen.',
+  steps: [
+    'Rosenkohl putzen, halbieren und mit Olivenöl in einer großen Pfanne scharf anbraten.',
+    'Hähnchenbrustfilet würfeln, mit gehacktem Knoblauch zugeben und 8–10 Minuten mitgaren.',
+    'Mit Parmesan bestreuen und heiß servieren.'
+  ],
   protein_g_per_serving_est: 42,
   ingredients: [
     { item: 'Rosenkohl', amount: 400, unit: 'g' },
@@ -140,6 +145,11 @@ function riParseAndValidateJson(rawText) {
   const rawNote = parsed.note !== undefined ? parsed.note : parsed.summary;
   const note = typeof rawNote === 'string' ? rawNote.trim() : '';
 
+  const rawSteps = Array.isArray(parsed.steps)
+    ? parsed.steps
+    : (typeof parsed.steps === 'string' ? parsed.steps.split(/\r?\n/) : []);
+  const steps = rawSteps.filter(s => typeof s === 'string').map(s => s.trim()).filter(Boolean);
+
   const protRaw = parsed.protein_g_per_serving_est;
   const protNum = Number(protRaw);
   const proteinEst = protRaw !== null && protRaw !== undefined && Number.isFinite(protNum) && protNum >= 0
@@ -154,6 +164,7 @@ function riParseAndValidateJson(rawText) {
       prepMinutes,
       tags,
       note,
+      steps,
       proteinEst,
       ingredients: normalizedIngredients
     }
@@ -325,6 +336,7 @@ function riBuildPreviewFromParsed(parsedRecipe) {
     prepMinutes: parsedRecipe.prepMinutes,
     tags: [...parsedRecipe.tags],
     note: parsedRecipe.note,
+    steps: Array.isArray(parsedRecipe.steps) ? [...parsedRecipe.steps] : [],
     proteinEst: parsedRecipe.proteinEst,
     ingredients: parsedRecipe.ingredients.map((ing, idx) => {
       const match = riMatchIngredient(ing.item, candidates);
@@ -400,6 +412,9 @@ function riBuildRecipeObject(preview, candidates) {
     ? [...new Set(preview.tags.map(t => String(t || '').trim()).filter(Boolean))]
     : [];
   const note = String((preview && preview.note) || '').trim();
+  const steps = Array.isArray(preview && preview.steps)
+    ? preview.steps.map(s => String(s || '').trim()).filter(Boolean)
+    : [];
   const proteinEst = preview && preview.proteinEst !== null && preview.proteinEst !== undefined && Number.isFinite(Number(preview.proteinEst))
     ? Math.round(Number(preview.proteinEst) * 10) / 10
     : null;
@@ -432,6 +447,7 @@ function riBuildRecipeObject(preview, candidates) {
     ...(prepMinutes ? { prepMinutes } : {}),
     ...(tags.length ? { tags } : {}),
     ...(note ? { summary: note, note } : {}),
+    ...(steps.length ? { steps } : {}),
     ...(proteinEst !== null ? { estimatedProteinPerServing: proteinEst } : {}),
     importSource: 'json',
     importedAt: new Date().toISOString(),
@@ -654,6 +670,15 @@ function riRenderModal() {
           ` : ''}
 
           ${pv.note ? `<p class="text-[11px] text-zinc-300 leading-snug">${riEsc(pv.note)}</p>` : ''}
+
+          ${Array.isArray(pv.steps) && pv.steps.length ? `
+            <div class="rounded-xl bg-zinc-900/70 border border-border p-2.5 space-y-1.5">
+              <div class="text-[11px] font-semibold text-zinc-300">Zubereitung (${pv.steps.length} Schritte)</div>
+              <ol class="list-decimal list-inside space-y-1 text-[11px] text-zinc-300">
+                ${pv.steps.map(st => `<li>${riEsc(st)}</li>`).join('')}
+              </ol>
+            </div>
+          ` : ''}
 
           <div class="flex flex-wrap items-center gap-2 text-[11px] bg-zinc-900/90 border border-border rounded-xl px-3 py-2">
             <span class="text-zinc-400">Pro Portion:</span>

@@ -77,6 +77,7 @@ test('recipe-import: Validierung meldet kaputtes JSON und fehlende Pflichtfelder
   assert.equal(validEx.recipe.name, 'One-Pan-Rosenkohl-Pfanne');
   assert.equal(validEx.recipe.servings, 2);
   assert.equal(validEx.recipe.ingredients.length, 5);
+  assert.equal(validEx.recipe.steps.length, 3);
 });
 
 test('recipe-import: Einheiten-Abweichung, manuelles Übersteuern & XSS-Schutz', () => {
