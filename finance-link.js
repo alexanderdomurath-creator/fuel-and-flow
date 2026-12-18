@@ -1308,6 +1308,47 @@ async function flPostAll() {
   if (typeof showToast === 'function') showToast(fail ? 'Finance: ' + parts.join(' · ') : `✓ ${ok + dup} Bons ins Finance-Modul gebucht`);
 }
 
+function flLegacyOpenToUpgrade(ex) {
+  const byId = new Map((state.purchases || []).map(p => [p.id, p]));
+  return ((ex && ex.headers) || []).map(h => byId.get(h.id)).filter(p => (
+    p && !p.excludedFromEmber && !p.deleted_at && !p.finSkipped
+    && p.finDocId && p.finStatus !== 'reversed' && p.finStatus !== 'cleared'
+    && !p.finSyncedFingerprint && !p.finPendingResync
+  ));
+}
+
+async function flUpgradeOpenLegacy() {
+  if (flState.busy) return;
+  if (!flState.statusLoaded && flSession()) {
+    await flSyncStatus(true).catch(() => {});
+  }
+  const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
+  const list = flLegacyOpenToUpgrade(ex);
+  if (!list.length) {
+    flMsg('Keine offenen Alt-Bons zum Auffrischen im Zeitraum.');
+    sfRenderExport();
+    return;
+  }
+  showConfirmDialog({
+    title: 'Offene Alt-Bons auf v2 auffrischen?',
+    message: `${list.length} offene${list.length === 1 ? 'r' : ''} Bon${list.length === 1 ? '' : 's'}`,
+    detail: 'Jeder ausgewählte offene Bon wird in Stash atomar storniert (v1) und mit aktuellen Splits, Kostenstellen/Innenaufträgen sowie Belegverknüpfung als v2 neu gebucht. Bereits mit der Bank ausgeglichene Belege bleiben unberührt.',
+    confirmLabel: 'Jetzt auffrischen',
+    onConfirm: async () => {
+      list.forEach(p => {
+        const curVer = Math.max(1, Number(p.documentVersion) || 1);
+        p.documentKey = p.documentKey || ('ember:' + p.id);
+        p.finSyncedVersion = curVer;
+        p.documentVersion = curVer + 1;
+        p.documentIdempotencyKey = `${p.documentKey}:v${p.documentVersion}`;
+        p.finPendingResync = true;
+      });
+      saveState();
+      await flPostAll();
+    }
+  });
+}
+
 function flPostConfirm() {
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
   const pending = flPending(ex);
@@ -1498,6 +1539,12 @@ function flRenderBookingSection(ex) {
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
     ${flQueueHtml()}
+    ${(() => {
+      const legacyOpen = flLegacyOpenToUpgrade(ex);
+      return legacyOpen.length
+        ? `<button type="button" onclick="flUpgradeOpenLegacy()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-[11px] font-medium disabled:opacity-40">Offene Alt-Bons auf v2 auffrischen (${legacyOpen.length})</button>`
+        : '';
+    })()}
     ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     ${msg}</div>`;
 }
