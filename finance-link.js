@@ -1047,25 +1047,49 @@ function flResolveLinePieceTracking(it) {
   if (!track) return { track: false, quantity: null, unit: null };
   const q = Number(it.quantity);
   const qty = Number.isFinite(q) && q > 0 ? q : 1;
+  const parsedUnit = (typeof parseReceiptQuantityAndUnit === 'function')
+    ? parseReceiptQuantityAndUnit(`${it.rawName || ''} ${it.name || ''}`, { unit: it.receiptUnit || it.unit })
+    : null;
+  const explicitUnit = (typeof uwNormalizeReceiptUnit === 'function')
+    ? uwNormalizeReceiptUnit(it.receiptUnit || it.unit)
+    : null;
   const unit = String(
     it.unitLabel ||
     (invItem && invItem.unitLabel) ||
     (pt && pt.suggestedUnitLabel && pt.suggestedUnitLabel !== 'Stück' ? pt.suggestedUnitLabel : '') ||
     (it.accountTag === 'DEPOSIT' ? 'Pfand' : '') ||
-    it.unit ||
-    'Stk'
-  ).trim() || 'Stk';
+    (parsedUnit && parsedUnit.unit === 'x' ? 'x' : '') ||
+    (explicitUnit && explicitUnit !== 'g' && explicitUnit !== 'ml' ? explicitUnit : '') ||
+    'x'
+  ).trim() || 'x';
   return { track: true, quantity: qty, unit };
 }
 
 function flBuildLineRows(docId, p) {
   return (p.items || []).map((it, i) => {
     const piece = flResolveLinePieceTracking(it);
+    const explicitWeightOrVol = ['g', 'kg', 'mg', 'ml', 'l'].includes(it.receiptUnit) && Number(it.receiptQuantity) > 0;
+    let quantity = piece.track ? piece.quantity : null;
+    let unit = piece.track ? piece.unit : null;
+    if (explicitWeightOrVol) {
+      quantity = Number(it.receiptQuantity);
+      unit = it.receiptUnit;
+    } else if (!piece.track) {
+      const explicitUnit = it.receiptUnit !== undefined
+        ? it.receiptUnit
+        : (typeof uwNormalizeReceiptUnit === 'function' ? uwNormalizeReceiptUnit(it.unit) : null);
+      if (explicitUnit) {
+        unit = explicitUnit;
+        const rq = Number(it.receiptQuantity);
+        const q = Number(it.quantity);
+        quantity = Number.isFinite(rq) && rq > 0 ? rq : (Number.isFinite(q) && q > 0 ? q : null);
+      }
+    }
     return {
       document_id: docId, line_no: i + 1,
       raw_name: String(it.rawName || it.name || ''), name: String(it.name || it.rawName || ''),
-      quantity: piece.track ? piece.quantity : null,
-      unit: piece.track ? piece.unit : null,
+      quantity,
+      unit,
       total_price: Math.round((Number(it.totalPrice) || 0) * 100) / 100,
       category: it.category || null, consumption_type: it.consumptionType || null
     };

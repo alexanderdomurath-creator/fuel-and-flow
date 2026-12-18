@@ -286,8 +286,81 @@ function uwNormalizeUnit(u) {
   if (s === 'wl') return 'WL';
   if (s === 'tabs' || s === 'tab') return 'Tabs';
   if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
-  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'stück' || s === 'stueck') return 'Stk';
+  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×') return 'Stk';
   return 'g';
+}
+
+// Normalisiert eine Einheit für Bon-/Belegzeilen (fin_receipt_lines) ohne stillen 'g'-Fallback.
+// Stück-/Multiplikator-Angaben werden zu 'x', echte Gewichte/Volumina bleiben erhalten,
+// leere/unbekannte Einheiten ergeben null.
+function uwNormalizeReceiptUnit(u) {
+  const s = String(u === undefined || u === null ? '' : u).trim().toLowerCase();
+  if (!s) return null;
+  if (s === 'g' || s === 'kg' || s === 'mg' || s === 'ml' || s === 'l') return s;
+  if (s === 'liter') return 'l';
+  if (s === 'x' || s === '×' || s === '*' || s === 'stk' || s === 'stk.' || s === 'stück' || s === 'stueck' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs') return 'x';
+  if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet') return 'Blatt';
+  if (s === 'wl') return 'WL';
+  if (s === 'tabs' || s === 'tab') return 'Tabs';
+  if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
+  if (s === 'pfand') return 'Pfand';
+  return null;
+}
+
+// Parst Menge und Einheit aus einem Bon-/Artikeltext ohne stillen 'g'-Fallback.
+function parseReceiptQuantityAndUnit(text, opts = {}) {
+  const raw = String(text || '').trim();
+  const optUnit = uwNormalizeReceiptUnit(opts.unit);
+  const out = { quantity: null, unit: optUnit, packSize: 0, packUnit: null, isPiece: optUnit === 'x' };
+  if (!raw) return out;
+
+  // 1. Multipack: "6 x 0,5 l", "6x500ml", "4 x 125 g"
+  const multi = raw.match(/(?:^|\s)(\d{1,3})\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|l|cl|dl)\b/i);
+  if (multi) {
+    const q = parseInt(multi[1], 10);
+    const sz = _ptToNum(multi[2]);
+    const uRaw = multi[3].toLowerCase();
+    out.quantity = q > 0 ? q : null;
+    out.unit = 'x';
+    out.packSize = sz > 0 ? sz : 0;
+    out.packUnit = uRaw;
+    out.isPiece = true;
+    return out;
+  }
+
+  // 2. Stück-/Multiplikator-Angabe mit Zahl: "3 x", "3x", "3 ×", "3x Apfel", "Apfel 3x", "3 Stk", "3 Stück", "3 pc", "3 pcs"
+  const pieceNum = raw.match(/^\s*(\d{1,3})\s*[x×*](?:\s|$)/i)
+    || raw.match(/(?:^|\s)(\d{1,3})\s*[x×*](?:\s|$)/i)
+    || raw.match(/(?:^|\s)(\d{1,3})\s*(?:stk\.?|stück|stueck|pieces?|pcs?)\b/i);
+  if (pieceNum) {
+    const q = parseInt(pieceNum[1], 10);
+    out.quantity = q > 0 ? q : null;
+    out.unit = 'x';
+    out.isPiece = true;
+    return out;
+  }
+
+  // 3. Gewicht / Volumen: "250 g", "0.5 kg", "1 l", "500 ml", "250 mg"
+  const measure = raw.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|l|liter)\b/i);
+  if (measure) {
+    const val = _ptToNum(measure[1]);
+    const uNorm = uwNormalizeReceiptUnit(measure[2]);
+    out.quantity = val > 0 ? val : null;
+    out.unit = uNorm;
+    out.packSize = val > 0 ? val : 0;
+    out.packUnit = uNorm;
+    out.isPiece = false;
+    return out;
+  }
+
+  // 4. Alleinstehendes Stück-Schlüsselwort ohne Zahl: "Stück", "Stk", "pc", "pcs"
+  if (/(?:^|\s)(?:stk\.?|stück|stueck|pieces?|pcs?)\b/i.test(raw)) {
+    out.unit = 'x';
+    out.isPiece = true;
+    return out;
+  }
+
+  return out;
 }
 
 function uwIsDiscreteUnit(u) {
@@ -366,7 +439,7 @@ function uwResolvePieceWeight({ item = null, material = null, invItem = null, na
 // Materialstamm (materials.js) und Stash-Sync (finance-link.js) gemeinsam genutzt.
 // =====================================================================
 const PIECE_TRACKING_RULES = {
-  discreteUnits: ['stk', 'stk.', 'stück', 'stueck', 'piece', 'pieces', 'blatt', 'blätter', 'blaetter', 'sheet', 'wl', 'tabs', 'tab', 'gänge', 'gaenge', 'gang', 'flasche', 'flaschen', 'fl', 'dose', 'dosen', 'packung', 'packungen', 'pck', 'pkg', 'beutel', 'glas', 'gläser', 'glaeser', 'becher', 'kapsel', 'kapseln', 'tablette', 'tabletten', 'portion', 'portionen', 'riegel', 'rolle', 'rollen', 'tube', 'tuben', 'kartusche', 'kartuschen', 'paar', 'set'],
+  discreteUnits: ['x', '×', 'pc', 'pcs', 'stk', 'stk.', 'stück', 'stueck', 'piece', 'pieces', 'blatt', 'blätter', 'blaetter', 'sheet', 'wl', 'tabs', 'tab', 'gänge', 'gaenge', 'gang', 'flasche', 'flaschen', 'fl', 'dose', 'dosen', 'packung', 'packungen', 'pck', 'pkg', 'beutel', 'glas', 'gläser', 'glaeser', 'becher', 'kapsel', 'kapseln', 'tablette', 'tabletten', 'portion', 'portionen', 'riegel', 'rolle', 'rollen', 'tube', 'tuben', 'kartusche', 'kartuschen', 'paar', 'set'],
   positiveCategories: ['Haushalt & Hygiene', 'Getränke', 'Backwaren'],
   packagedCategories: ['Tiefkühl', 'Süßes & Snacks', 'Milchprodukte'],
   positiveAccountTags: ['DEPOSIT', 'SPORT_GEAR', 'SUPPLEMENT_STOCK'],
@@ -406,13 +479,14 @@ function parsePieceQuantityAndSize(text, opts = {}) {
   if (!raw) return out;
 
   // 1. Multipack: "6 x 0,5 l", "6x500ml", "4 x 125 g"
-  const multi = raw.match(/(?:^|\s)(\d{1,3})\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l|cl|dl)\b/i);
+  const multi = raw.match(/(?:^|\s)(\d{1,3})\s*[x×*]\s*(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|l|cl|dl)\b/i);
   if (multi) {
     const q = parseInt(multi[1], 10);
     let sz = _ptToNum(multi[2]);
     const uRaw = multi[3].toLowerCase();
     let u = 'g';
     if (uRaw === 'kg') { sz = Math.round(sz * 1000 * 10) / 10; u = 'g'; }
+    else if (uRaw === 'mg') { sz = Math.round((sz / 1000) * 10000) / 10000; u = 'g'; }
     else if (uRaw === 'l') { sz = Math.round(sz * 1000 * 10) / 10; u = 'ml'; }
     else if (uRaw === 'dl') { sz = Math.round(sz * 100 * 10) / 10; u = 'ml'; }
     else if (uRaw === 'cl') { sz = Math.round(sz * 10 * 10) / 10; u = 'ml'; }
@@ -422,24 +496,30 @@ function parsePieceQuantityAndSize(text, opts = {}) {
     out.unit = u;
     out.hasMultipack = true;
   } else {
-    // 2. Führende oder nachgestellte Stückzahl: "3x Apfel", "3 x Cola", "Apfel 3x"
-    const lead = raw.match(/^\s*(\d{1,3})\s*[x×*]\s+\S/i) || raw.match(/(?:^|\s)(\d{1,3})\s*[x×*](?:\s|$)/i);
+    // 2. Führende oder nachgestellte Stückzahl: "3x Apfel", "3 x Cola", "Apfel 3x", "3 Stk", "3 pcs"
+    const lead = raw.match(/^\s*(\d{1,3})\s*[x×*]\s+\S/i)
+      || raw.match(/(?:^|\s)(\d{1,3})\s*[x×*](?:\s|$)/i)
+      || raw.match(/(?:^|\s)(\d{1,3})\s*(?:stk\.?|stück|stueck|pieces?|pcs?)\b/i);
+    const hasPieceToken = !!lead || /(?:^|\s)(?:stk\.?|stück|stueck|pieces?|pcs?)\b/i.test(raw);
     if (lead) {
       const q = parseInt(lead[1], 10);
       if (q > 0) out.quantity = q;
     }
     // 3. Einzelgebinde mit Größe: "500 g Packung", "1,5 l Flasche", "250 ml"
-    const single = raw.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(kg|g|ml|l)\b/i);
+    const single = raw.match(/(?:^|\s)(\d+(?:[.,]\d+)?)\s*(kg|mg|g|ml|l)\b/i);
     if (single) {
       let sz = _ptToNum(single[1]);
       const uRaw = single[2].toLowerCase();
       let u = 'g';
       if (uRaw === 'kg') { sz = Math.round(sz * 1000 * 10) / 10; u = 'g'; }
+      else if (uRaw === 'mg') { sz = Math.round((sz / 1000) * 10000) / 10000; u = 'g'; }
       else if (uRaw === 'l') { sz = Math.round(sz * 1000 * 10) / 10; u = 'ml'; }
       else if (uRaw === 'ml') { u = 'ml'; }
       if (sz > 0) out.unitSize = sz;
       out.unit = u;
       if (out.quantity === null) out.quantity = 1;
+    } else if (hasPieceToken) {
+      out.unit = 'x';
     }
   }
 
@@ -464,7 +544,7 @@ function _ptIsDiscreteRawUnit(u) {
 function _ptInferUnitLabel(name, rawUnit, category, accountTag) {
   if (accountTag === 'DEPOSIT') return 'Pfand';
   const rawU = String(rawUnit || '').trim();
-  if (rawU && !/^(g|kg|ml|l|stk|stk\.|stück|stueck|piece|pieces)$/i.test(rawU)) {
+  if (rawU && !/^(g|kg|mg|ml|l|x|×|stk|stk\.|stück|stueck|piece|pieces|pc|pcs)$/i.test(rawU)) {
     return rawU;
   }
   for (const kw of PIECE_TRACKING_RULES.containerKeywords) {
@@ -1086,6 +1166,7 @@ if (typeof module !== 'undefined' && module.exports) {
     PIECE_TRACKING_RULES,
     uwFindDefault,
     uwNormalizeUnit,
+    uwNormalizeReceiptUnit,
     uwIsDiscreteUnit,
     uwIsPieceGood,
     uwPieceUnit,
@@ -1098,6 +1179,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uwFmtPieces,
     uwFormatWithPieces,
     parsePieceQuantityAndSize,
+    parseReceiptQuantityAndUnit,
     resolvePieceTracking,
     shouldTrackPieceCount,
     uwFindMasterRecord,

@@ -368,7 +368,9 @@ function matCreate(fields) {
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
     materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
-    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit) ? fields.baseUnit : 'g',
+    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit)
+      ? fields.baseUnit
+      : (typeof invNormUnit === 'function' && fields.baseUnit ? invNormUnit(fields.baseUnit) : 'g'),
     yieldQuantity: Number(fields.yieldQuantity) > 0 ? Number(fields.yieldQuantity) : 100,
     macrosPerYield: fields.macrosPerYield || { kcal: 0, protein: 0, carbs: 0, fat: 0 },
     movingAvgPrice: Number(fields.movingAvgPrice) || 0,
@@ -1241,7 +1243,7 @@ function matDirBuildRowFromInv(it) {
     id: '',
     materialType: 'RAW',
     name: it.name || it.foodId,
-    baseUnit: it.unit === 'ml' ? 'ml' : 'g',
+    baseUnit: typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'),
     yieldQuantity: 100,
     nonFood: !!it.nonFood,
     macrosPerYield: it.nutr ? {

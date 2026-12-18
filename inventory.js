@@ -91,7 +91,7 @@ function invNormUnit(u) {
   if (s === 'wl') return 'WL';
   if (s === 'tabs' || s === 'tab') return 'Tabs';
   if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
-  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'stück' || s === 'stueck') return 'Stk';
+  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×') return 'Stk';
   return 'g';
 }
 
@@ -1941,7 +1941,7 @@ const INV_RECEIPT_SCHEMA = {
           normalizedName: { type: 'string' },
           consumptionType: { type: 'string', enum: ['STOCK', 'DIRECT_FOOD', 'NON_FOOD'] },
           quantity: { type: 'number' },
-          unit: { type: 'string', enum: ['g', 'ml', 'l'] },
+          unit: { type: 'string', enum: ['g', 'kg', 'mg', 'ml', 'l', 'Stk', 'x'] },
           packSizeGrams: { type: 'number' },
           estimatedPieces: { type: 'number' },
           unitWeightG: { type: 'number' },
@@ -2499,14 +2499,45 @@ function invBuildDraft(data) {
     if (forceDirectFood && consumptionType !== 'NON_FOOD' && accountTag !== 'SUPPLEMENT_STOCK') {
       consumptionType = 'DIRECT_FOOD';
     }
-    const rawUnit = String(raw.unit || '').trim().toLowerCase();
-    if (consumptionType !== 'NON_FOOD') {
-      if (rawUnit === 'kg' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
-      if (rawUnit === 'l' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
+    const rawUnitNorm = typeof uwNormalizeReceiptUnit === 'function'
+      ? uwNormalizeReceiptUnit(raw.unit)
+      : (String(raw.unit || '').trim().toLowerCase() || null);
+    const parsedReceipt = typeof parseReceiptQuantityAndUnit === 'function'
+      ? parseReceiptQuantityAndUnit(`${rawName} ${name}`, { unit: raw.unit })
+      : null;
+    const isPieceReceipt = rawUnitNorm === 'x'
+      || (parsedReceipt && parsedReceipt.unit === 'x' && !['g', 'kg', 'mg', 'ml', 'l'].includes(rawUnitNorm || '') && !(pack > 0 && (rawUnitNorm === 'g' || rawUnitNorm === 'ml' || rawUnitNorm === 'l' || rawUnitNorm === 'kg')));
+    let receiptUnit = null;
+    let receiptQuantity = null;
+    let unit = '';
+    if (isPieceReceipt) {
+      receiptUnit = 'x';
+      receiptQuantity = qty;
+      unit = 'Stk';
+    } else if (rawUnitNorm === 'kg' || rawUnitNorm === 'mg' || rawUnitNorm === 'g' || rawUnitNorm === 'ml' || rawUnitNorm === 'l') {
+      receiptUnit = rawUnitNorm;
+      receiptQuantity = (parsedReceipt && !parsedReceipt.isPiece && parsedReceipt.unit === rawUnitNorm && parsedReceipt.quantity)
+        ? parsedReceipt.quantity
+        : ((rawUnitNorm === 'kg' || rawUnitNorm === 'l') && pack > 0 && pack < 50 ? pack : qty);
+      if (consumptionType !== 'NON_FOOD') {
+        if (rawUnitNorm === 'kg' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
+        if (rawUnitNorm === 'mg' && pack > 0) pack = invRound(pack / 1000, 4);
+        if (rawUnitNorm === 'l' && pack > 0 && pack < 50) pack = invRound(pack * 1000, 1);
+      }
+      unit = (rawUnitNorm === 'l' && consumptionType === 'NON_FOOD')
+        ? 'l'
+        : ((rawUnitNorm === 'ml' || rawUnitNorm === 'l' || (match && match.unit === 'ml')) ? 'ml' : 'g');
+    } else if (parsedReceipt && parsedReceipt.unit) {
+      receiptUnit = parsedReceipt.unit;
+      receiptQuantity = parsedReceipt.quantity || qty;
+      unit = (parsedReceipt.unit === 'ml' || parsedReceipt.unit === 'l') ? 'ml' : (parsedReceipt.unit === 'x' ? 'Stk' : 'g');
+    } else if (rawUnitNorm) {
+      receiptUnit = rawUnitNorm;
+      receiptQuantity = qty;
+      unit = invNormUnit(rawUnitNorm);
+    } else if (match && match.unit) {
+      unit = match.unit;
     }
-    const unit = (rawUnit === 'l' && consumptionType === 'NON_FOOD')
-      ? 'l'
-      : ((rawUnit === 'ml' || rawUnit === 'l' || (match && match.unit === 'ml')) ? 'ml' : 'g');
 
     // BL-13: Nährwert-Priorität (1) Exakter Stammdaten-Treffer, (2) nutritionEstimate / est* aus Bonscan
     const ne = raw.nutritionEstimate && typeof raw.nutritionEstimate === 'object' ? raw.nutritionEstimate : null;
@@ -2554,6 +2585,8 @@ function invBuildDraft(data) {
       ...(nutritionEstimate ? { nutritionEstimate } : {}),
       quantity: qty,
       unit,
+      ...(receiptUnit !== null ? { receiptUnit } : {}),
+      ...(receiptQuantity !== null ? { receiptQuantity } : {}),
       packSizeGrams: pack,
       ...(unitWeightG > 0 ? { unitWeightG } : {}),
       ...(estPieces > 0 ? { estimatedPieces: estPieces } : {}),
@@ -3018,6 +3051,8 @@ function invSaveDraft(force = false) {
       ...(guestShare > 0 ? { guestPct: invRound(guestShare * 100, 1) } : {}),
       quantity: it.quantity,
       unit: it.unit,
+      ...(it.receiptUnit !== undefined ? { receiptUnit: it.receiptUnit } : {}),
+      ...(it.receiptQuantity !== undefined ? { receiptQuantity: it.receiptQuantity } : {}),
       packSizeGrams: it.packSizeGrams,
       trackDiscreteUnits: !!it.trackDiscreteUnits,
       ...(it.pieceCountManualOverride ? { pieceCountManualOverride: true } : {}),
