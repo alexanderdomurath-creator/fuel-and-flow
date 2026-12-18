@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-499';
+const APP_VERSION = 'v20261218-500';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -12357,6 +12357,65 @@ let recipeDetailActiveTab = 'ingredients';
 let recipeDetailIngredientsDrawerOpen = false;
 let recipeDetailMissingOnly = false;
 let recipeDetailCheckedIngredients = {};
+let recipeDetailMoreMenuOpen = false;
+const RECIPE_DETAIL_SECTION_DEFAULTS = {
+  overview: true,
+  ingredients: true,
+  steps: true,
+  info: true,
+  photos: false,
+  links: false
+};
+let recipeDetailSectionState = {};
+
+function isRecipeDetailSectionExpanded(sectionId) {
+  if (Object.prototype.hasOwnProperty.call(recipeDetailSectionState, sectionId)) {
+    return !!recipeDetailSectionState[sectionId];
+  }
+  return RECIPE_DETAIL_SECTION_DEFAULTS[sectionId] !== false;
+}
+
+function toggleRecipeDetailSection(sectionId) {
+  if (!sectionId) return;
+  recipeDetailSectionState[sectionId] = !isRecipeDetailSectionExpanded(sectionId);
+  render();
+}
+
+function setRecipeDetailMoreMenuOpen(open) {
+  recipeDetailMoreMenuOpen = !!open;
+  const menu = typeof document !== 'undefined' ? document.getElementById('recipe-detail-more-menu') : null;
+  const btn = typeof document !== 'undefined' ? document.getElementById('recipe-detail-more-btn') : null;
+  if (menu) menu.classList.toggle('hidden', !recipeDetailMoreMenuOpen);
+  if (btn) btn.setAttribute('aria-expanded', recipeDetailMoreMenuOpen ? 'true' : 'false');
+}
+
+function toggleRecipeDetailMoreMenu(forceState) {
+  const next = typeof forceState === 'boolean' ? forceState : !recipeDetailMoreMenuOpen;
+  setRecipeDetailMoreMenuOpen(next);
+}
+
+function runRecipeDetailMoreAction(fn) {
+  setRecipeDetailMoreMenuOpen(false);
+  if (typeof fn === 'function') fn();
+}
+
+if (typeof document !== 'undefined' && !window.__recipeDetailMoreMenuListenersBound) {
+  window.__recipeDetailMoreMenuListenersBound = true;
+  document.addEventListener('click', (e) => {
+    if (!recipeDetailMoreMenuOpen) return;
+    const wrap = document.getElementById('recipe-detail-more-menu-wrap');
+    if (wrap && !wrap.contains(e.target)) {
+      setRecipeDetailMoreMenuOpen(false);
+    }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && recipeDetailMoreMenuOpen) {
+      setRecipeDetailMoreMenuOpen(false);
+      const btn = document.getElementById('recipe-detail-more-btn');
+      if (btn && typeof btn.focus === 'function') btn.focus();
+    }
+  });
+}
 
 function refreshRecipeDetailOrAccordion() {
   if (!viewingRecipeId && document.getElementById('recipes-list-container')) {
@@ -12465,6 +12524,8 @@ function openRecipeDetail(recipeId, returnTab = null) {
       recipeDetailActiveTab = 'ingredients';
       recipeDetailIngredientsDrawerOpen = false;
       recipeDetailMissingOnly = false;
+      recipeDetailMoreMenuOpen = false;
+      recipeDetailSectionState = {};
     }
     editingRecipe = null;
     if (typeof builderSlotTargetIdx !== 'undefined') builderSlotTargetIdx = null;
@@ -13025,8 +13086,42 @@ function renderRecipeDetailPage(rec) {
     ...(hasInfoTab ? [{ id: 'info', label: 'Infos / Kalkulation' }] : [])
   ];
 
+  const canPrepStock = typeof invEnabled === 'function' && invEnabled() && typeof matProdOpen === 'function';
+  const prepMat = canPrepStock && typeof matRecipeMaterialOf === 'function' ? matRecipeMaterialOf(rec) : null;
+  const prepStock = prepMat ? Number(prepMat.stockQuantity) || 0 : 0;
+
+  const secHeaderHtml = (secId, titleHtml, opts = {}) => {
+    const isOpen = isRecipeDetailSectionExpanded(secId);
+    const bodyId = `rec-sec-body-${secId}`;
+    return `
+      <div class="flex items-center justify-between gap-2">
+        <button type="button"
+          onclick="toggleRecipeDetailSection('${secId}')"
+          aria-expanded="${isOpen ? 'true' : 'false'}"
+          aria-controls="${bodyId}"
+          class="flex-1 min-w-0 py-1 -my-1 text-left flex items-center justify-between gap-2 group">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="text-sm font-semibold text-white truncate">${titleHtml}</span>
+            ${opts.badgeHtml || ''}
+          </div>
+          <span class="shrink-0 w-7 h-7 rounded-lg flex items-center justify-center text-zinc-400 group-hover:text-zinc-200 group-hover:bg-zinc-800/70 transition-transform duration-150 ${isOpen ? 'rotate-180 text-amber-400' : ''}">
+            ${uiIcon('chevronDown', 'w-4 h-4')}
+          </span>
+        </button>
+        ${opts.rightHtml ? `<div class="shrink-0 flex items-center gap-1.5">${opts.rightHtml}</div>` : ''}
+      </div>
+    `;
+  };
+
+  const overviewOpen = isRecipeDetailSectionExpanded('overview');
+  const ingredientsOpen = isRecipeDetailSectionExpanded('ingredients');
+  const stepsOpen = isRecipeDetailSectionExpanded('steps');
+  const infoOpen = isRecipeDetailSectionExpanded('info');
+  const photosOpen = isRecipeDetailSectionExpanded('photos');
+  const linksOpen = isRecipeDetailSectionExpanded('links');
+
   return `
-    <div class="space-y-4">
+    <div class="space-y-3">
       <!-- Sticky Meta-Header: Titel, Quick-Actions, Portionen-Stepper & Makros -->
       <div id="recipe-detail-meta-header" style="top:${headerH}px"
         class="sticky z-20 -mx-4 px-4 py-2.5 bg-bg/95 backdrop-blur-md border-b border-border shadow-sm space-y-2">
@@ -13040,19 +13135,19 @@ function renderRecipeDetailPage(rec) {
             ${rec.prepMinutes ? `<span class="hidden sm:inline-flex shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-300 items-center gap-1">${uiIcon('timer', 'w-3 h-3 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
           </div>
           <div class="flex items-center gap-1 shrink-0">
-            <button type="button" onclick="openRecipeLogDialog('${rec.id}', ${scale})" title="Kochen / Bestand buchen (${scaleLabel})"
+            <button type="button" onclick="openRecipeLogDialog('${q(rec.id)}', ${scale})" title="Kochen / Bestand buchen (${scaleLabel})"
               class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center gap-1 transition">
               <span>+ Loggen</span>
             </button>
-            <button type="button" onclick="editRecipeById('${rec.id}')" title="Rezept bearbeiten" aria-label="Rezept bearbeiten"
+            <button type="button" onclick="editRecipeById('${q(rec.id)}')" title="Rezept bearbeiten" aria-label="Rezept bearbeiten"
               class="w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white transition">
               ${uiIcon('edit')}
             </button>
-            <button type="button" onclick="copyRecipeAsTemplate('${rec.id}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
+            <button type="button" onclick="copyRecipeAsTemplate('${q(rec.id)}')" title="Als Kopievorlage verwenden" aria-label="Als Kopievorlage verwenden"
               class="hidden sm:flex w-8 h-8 items-center justify-center rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-amber-300 transition">
               ${uiIcon('copy')}
             </button>
-            <button type="button" onclick="deleteRecipeById('${rec.id}')" title="Rezept löschen" aria-label="Rezept löschen"
+            <button type="button" onclick="deleteRecipeById('${q(rec.id)}')" title="Rezept löschen" aria-label="Rezept löschen"
               class="w-8 h-8 flex items-center justify-center rounded-xl bg-card hover:bg-rose-500/15 border border-border hover:border-rose-500/35 text-zinc-400 hover:text-rose-400 transition">
               ${uiIcon('trash')}
             </button>
@@ -13076,103 +13171,136 @@ function renderRecipeDetailPage(rec) {
         </div>
       </div>
 
-      <!-- Übersicht, Skalierungs-Presets, Varianten & Aktionen -->
-      <section id="rec-sec-overview" class="bg-card border border-border rounded-3xl p-4 space-y-3.5">
-        ${rec.summary ? `<p class="text-xs text-zinc-300 leading-relaxed">${escapeHtmlAttr(rec.summary)}</p>` : ''}
-        <div class="flex items-center justify-between flex-wrap gap-2">
-          <div class="flex items-center flex-wrap gap-2">
-            ${renderRecipeStarsHtml(rating, `rateRecipeById('${rec.id}', __N__)`)}
-            <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
-              ${(() => { const cm = getRecipeConsumedLabel(rec); return `<span class="inline-flex items-center gap-1">${uiIconToken(cm.icon, 'w-3.5 h-3.5')}<span>${eatenCount}× ${cm.verb}</span></span>`; })()}
-            </span>
+      <!-- Kompakte Aktionszeile: Multiplikatoren + Loggen + '+'-Menü -->
+      <section class="bg-card border border-border rounded-3xl p-3">
+        <div class="flex items-center gap-1.5">
+          <div class="flex items-center gap-1 flex-1 min-w-0 overflow-x-auto no-scrollbar py-0.5" role="group" aria-label="Portions-Multiplikator">
+            ${scalePresets.map(p => `
+              <button type="button" onclick="setRecipeDetailScale(${p})"
+                aria-pressed="${Math.abs(scale - p) < 0.01 ? 'true' : 'false'}"
+                class="shrink-0 px-2 py-1.5 min-h-[36px] rounded-xl text-[11px] font-semibold border transition tabular-nums ${
+                  Math.abs(scale - p) < 0.01
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
+                }">${formatRecipeScaleLabel(p)}</button>
+            `).join('')}
           </div>
-          ${rec.prepMinutes ? `<span class="sm:hidden px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">${uiIcon('timer', 'w-3.5 h-3.5 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
-        </div>
-        <div class="flex flex-wrap items-center gap-1.5">
-          ${tags.map(tag => `
-            <span class="px-2.5 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-medium text-amber-300">
-              #${escapeHtmlAttr(tag)}
-            </span>
-          `).join('')}
-          <button type="button" onclick="openQuickRecipeTagModal('${rec.id}')"
-            class="px-2.5 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] text-zinc-400 hover:text-zinc-200 transition">
-            + Tag
-          </button>
-        </div>
-
-        <div class="grid grid-cols-6 gap-1">
-          ${scalePresets.map(p => `
-            <button type="button" onclick="setRecipeDetailScale(${p})"
-              class="py-1 rounded-xl text-[11px] font-semibold border transition ${
-                Math.abs(scale - p) < 0.01
-                  ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-zinc-200'
-              }">${formatRecipeScaleLabel(p)}</button>
-          `).join('')}
-        </div>
-
-        ${slotItems.length > 0 ? `
-          <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
-            <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
-              ${uiIcon('sliders', 'w-3.5 h-3.5 text-amber-400')}<span>Variante wählen</span>
-            </div>
-            ${slotItems.map(({ it, idx }) => {
-              const slotKey = it.id || ('slot_' + idx);
-              const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
-              const activeId = selectedOptions[slotKey] || it.defaultOptionId || (opts[0] && opts[0].id);
-              return `
-                <div class="space-y-1.5">
-                  <div class="text-[11px] text-zinc-400 font-medium">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
-                  <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
-                    ${opts.map(opt => {
-                      const isSel = opt.id === activeId;
-                      const g = Math.max(1, Math.round((Number(opt.grams ?? opt.amount) || 0) * scale));
-                      return `
-                        <button type="button" role="radio" aria-checked="${isSel ? 'true' : 'false'}"
-                          onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
-                          class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
-                            isSel
-                              ? 'bg-amber-500/20 border-amber-500/55 text-amber-300 font-semibold'
-                              : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
-                          }">
-                          <span>${escapeHtmlAttr(opt.name)}</span>
-                          <span class="text-[10px] ${isSel ? 'text-amber-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
-                        </button>
-                      `;
-                    }).join('')}
-                  </div>
-                </div>
-              `;
-            }).join('')}
-          </div>
-        ` : ''}
-
-        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          <button type="button" onclick="openRecipeLogDialog('${rec.id}', ${scale})"
-            class="py-2 px-3 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">
+          <button type="button" onclick="openRecipeLogDialog('${q(rec.id)}', ${scale})"
+            class="shrink-0 px-3 py-1.5 min-h-[36px] rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center whitespace-nowrap transition">
             + Loggen (${scaleLabel})
           </button>
-          <button type="button" onclick="openRecipeLogDialog('${rec.id}', ${Math.max(0.25, Math.round(scale * 50) / 100)})"
-            class="py-2 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold text-xs transition">
-            + ½ (${formatRecipeScaleLabel(Math.max(0.25, Math.round(scale * 50) / 100))})
-          </button>
-          <button type="button" onclick="addSingleRecipeToShoppingList('${rec.id}', ${scale})"
-            class="py-2 px-3 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
-            ${uiIcon('cart')}<span>Einkauf (${scaleLabel})</span>
-          </button>
-          <button type="button" onclick="addRecipeToTodayPlanFromDetail('${rec.id}', ${scale})"
-            class="py-2 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
-            ${uiIcon('calendar')}<span>Planen</span>
-          </button>
+          <div id="recipe-detail-more-menu-wrap" class="relative shrink-0">
+            <button type="button" id="recipe-detail-more-btn"
+              onclick="toggleRecipeDetailMoreMenu()"
+              aria-expanded="${recipeDetailMoreMenuOpen ? 'true' : 'false'}"
+              aria-haspopup="menu"
+              aria-controls="recipe-detail-more-menu"
+              aria-label="Weitere Rezept-Aktionen"
+              title="Weitere Aktionen"
+              class="w-9 h-9 min-w-[36px] min-h-[36px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 hover:text-white flex items-center justify-center transition">
+              ${uiIcon('plus', 'w-4 h-4')}
+            </button>
+            <div id="recipe-detail-more-menu" role="menu" aria-labelledby="recipe-detail-more-btn"
+              class="${recipeDetailMoreMenuOpen ? '' : 'hidden '}absolute right-0 top-full mt-1.5 z-30 w-64 max-w-[calc(100vw-2rem)] rounded-2xl bg-zinc-900 border border-border shadow-xl p-1.5 space-y-1">
+              ${canPrepStock ? `
+                <button type="button" role="menuitem"
+                  onclick="runRecipeDetailMoreAction(() => matProdOpen('${q(rec.id)}'))"
+                  class="w-full px-3 py-2.5 rounded-xl hover:bg-orange-500/15 text-left text-xs font-medium text-orange-200 flex items-center justify-between gap-2 transition">
+                  <span class="inline-flex items-center gap-2 min-w-0">
+                    ${uiIcon('pot', 'w-4 h-4 shrink-0 text-orange-300')}
+                    <span class="truncate">Vorkochen / auf Bestand buchen</span>
+                  </span>
+                  ${prepStock > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-orange-500/25 text-[10px] tabular-nums">${prepStock.toLocaleString('de-DE', { maximumFractionDigits: 2 })}×</span>` : ''}
+                </button>
+              ` : ''}
+              <button type="button" role="menuitem"
+                onclick="runRecipeDetailMoreAction(() => addRecipeToTodayPlanFromDetail('${q(rec.id)}', ${scale}))"
+                class="w-full px-3 py-2.5 rounded-xl hover:bg-zinc-800 text-left text-xs font-medium text-zinc-200 flex items-center gap-2 transition">
+                ${uiIcon('calendar', 'w-4 h-4 shrink-0 text-zinc-400')}
+                <span>Planen</span>
+              </button>
+              <button type="button" role="menuitem"
+                onclick="runRecipeDetailMoreAction(() => addSingleRecipeToShoppingList('${q(rec.id)}', ${scale}))"
+                class="w-full px-3 py-2.5 rounded-xl hover:bg-sky-500/15 text-left text-xs font-medium text-sky-300 flex items-center gap-2 transition">
+                ${uiIcon('cart', 'w-4 h-4 shrink-0 text-sky-400')}
+                <span>Einkauf (${scaleLabel})</span>
+              </button>
+              <button type="button" role="menuitem"
+                onclick="runRecipeDetailMoreAction(() => openRecipeAiAssistantModal('${q(rec.id)}'))"
+                class="w-full px-3 py-2.5 rounded-xl hover:bg-violet-500/15 text-left text-xs font-medium text-violet-200 flex items-center gap-2 transition">
+                ${uiIcon('mic', 'w-4 h-4 shrink-0 text-violet-300')}
+                <span>KI-Assistent fragen &amp; Zutaten ergänzen</span>
+              </button>
+            </div>
+          </div>
         </div>
+      </section>
 
-        ${typeof matRenderProdButton === 'function' ? matRenderProdButton(rec) : ''}
-
-        <button type="button" onclick="openRecipeAiAssistantModal('${rec.id}')"
-          class="w-full py-2 px-3.5 rounded-2xl bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/40 text-violet-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
-          ${uiIcon('mic', 'w-4 h-4 shrink-0 text-violet-300')}
-          <span>KI-Assistent fragen &amp; Zutaten ergänzen</span>
-        </button>
+      <!-- Übersicht: Beschreibung, Bewertung, Tags & Varianten (einklappbar) -->
+      <section id="rec-sec-overview" class="bg-card border border-border rounded-3xl p-4 space-y-3">
+        ${secHeaderHtml('overview', 'Beschreibung &amp; Details', {
+          badgeHtml: rating > 0 ? `<span class="text-[11px] font-medium text-amber-400 shrink-0">★ ${rating}</span>` : ''
+        })}
+        ${overviewOpen ? `
+          <div id="rec-sec-body-overview" class="space-y-3">
+            ${rec.summary ? `<p class="text-xs text-zinc-300 leading-relaxed">${escapeHtmlAttr(rec.summary)}</p>` : ''}
+            <div class="flex items-center justify-between flex-wrap gap-2">
+              <div class="flex items-center flex-wrap gap-2">
+                ${renderRecipeStarsHtml(rating, `rateRecipeById('${q(rec.id)}', __N__)`)}
+                <span class="px-2.5 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium ${eatenCount > 0 ? 'text-amber-300 border-amber-500/30' : 'text-zinc-500'}">
+                  ${(() => { const cm = getRecipeConsumedLabel(rec); return `<span class="inline-flex items-center gap-1">${uiIconToken(cm.icon, 'w-3.5 h-3.5')}<span>${eatenCount}× ${cm.verb}</span></span>`; })()}
+                </span>
+              </div>
+              ${rec.prepMinutes ? `<span class="sm:hidden px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-semibold text-zinc-300 inline-flex items-center gap-1">${uiIcon('timer', 'w-3.5 h-3.5 text-zinc-400')}<span>${rec.prepMinutes} Min.</span></span>` : ''}
+            </div>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${tags.map(tag => `
+                <span class="px-2.5 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[11px] font-medium text-amber-300">
+                  #${escapeHtmlAttr(tag)}
+                </span>
+              `).join('')}
+              <button type="button" onclick="openQuickRecipeTagModal('${q(rec.id)}')"
+                class="px-2.5 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-700 text-[11px] text-zinc-400 hover:text-zinc-200 transition">
+                + Tag
+              </button>
+            </div>
+            ${slotItems.length > 0 ? `
+              <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
+                <div class="text-[11px] font-semibold text-zinc-300 flex items-center gap-1.5">
+                  ${uiIcon('sliders', 'w-3.5 h-3.5 text-amber-400')}<span>Variante wählen</span>
+                </div>
+                ${slotItems.map(({ it, idx }) => {
+                  const slotKey = it.id || ('slot_' + idx);
+                  const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
+                  const activeId = selectedOptions[slotKey] || it.defaultOptionId || (opts[0] && opts[0].id);
+                  return `
+                    <div class="space-y-1.5">
+                      <div class="text-[11px] text-zinc-400 font-medium">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
+                      <div class="flex flex-wrap gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
+                        ${opts.map(opt => {
+                          const isSel = opt.id === activeId;
+                          const g = Math.max(1, Math.round((Number(opt.grams ?? opt.amount) || 0) * scale));
+                          return `
+                            <button type="button" role="radio" aria-checked="${isSel ? 'true' : 'false'}"
+                              onclick="setRecipeDetailSlotOption('${q(rec.id)}','${q(slotKey)}','${q(opt.id)}')"
+                              class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition inline-flex items-center gap-1.5 ${
+                                isSel
+                                  ? 'bg-amber-500/20 border-amber-500/55 text-amber-300 font-semibold'
+                                  : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                              }">
+                              <span>${escapeHtmlAttr(opt.name)}</span>
+                              <span class="text-[10px] ${isSel ? 'text-amber-200/80' : 'text-zinc-500'} tabular-nums">${g}${escapeHtmlAttr(opt.unit || 'g')}</span>
+                            </button>
+                          `;
+                        }).join('')}
+                      </div>
+                    </div>
+                  `;
+                }).join('')}
+              </div>
+            ` : ''}
+          </div>
+        ` : ''}
       </section>
 
       <!-- Mobile Segmented Tab-Leiste (< md) -->
@@ -13196,42 +13324,43 @@ function renderRecipeDetailPage(rec) {
       </div>
 
       <!-- Responsiver Inhaltsbereich: Mobile Tabs / Desktop 2-Spalten-Grid -->
-      <div class="md:grid md:grid-cols-[minmax(280px,38%)_1fr] md:gap-4 md:items-start space-y-4 md:space-y-0">
+      <div class="md:grid md:grid-cols-[minmax(280px,38%)_1fr] md:gap-4 md:items-start space-y-3 md:space-y-0">
         <!-- Linke Spalte (Desktop sticky) / Mobile Tab: Zutaten -->
         <section id="rec-sec-ingredients"
           style="top:${desktopStickyTop}px"
           class="${activeTab === 'ingredients' ? 'block' : 'hidden md:block'} md:sticky bg-card border border-border rounded-3xl p-4 space-y-2.5">
-          <div class="flex items-center justify-between gap-2">
-            <h3 class="text-sm font-semibold text-white">Zutaten (${mainIngredients.length})</h3>
-            <button type="button" onclick="editRecipeById('${rec.id}')" class="text-[11px] text-amber-400 hover:text-amber-300 font-medium">
-              Mengen anpassen
-            </button>
-          </div>
-          ${mainIngredients.length > 0 ? `
-            <div class="space-y-1.5">
-              ${mainIngredients.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale)).join('')}
-            </div>
-          ` : `
-            <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center text-xs text-zinc-400">
-              Keine Zutaten hinterlegt.
-            </div>
-          `}
-          ${consumables.length > 0 ? `
-            <div class="pt-2 border-t border-zinc-800 space-y-1.5">
-              <div class="text-[11px] font-semibold text-zinc-400">Hilfsstoffe / Verbrauchsmaterial (${consumables.length})</div>
-              ${consumables.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale, { compact: true })).join('')}
+          ${secHeaderHtml('ingredients', `Zutaten (${mainIngredients.length})`, {
+            rightHtml: `<button type="button" onclick="editRecipeById('${q(rec.id)}')" class="text-[11px] text-amber-400 hover:text-amber-300 font-medium">Mengen anpassen</button>`
+          })}
+          ${ingredientsOpen ? `
+            <div id="rec-sec-body-ingredients" class="space-y-2.5">
+              ${mainIngredients.length > 0 ? `
+                <div class="space-y-1.5">
+                  ${mainIngredients.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale)).join('')}
+                </div>
+              ` : `
+                <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center text-xs text-zinc-400">
+                  Keine Zutaten hinterlegt.
+                </div>
+              `}
+              ${consumables.length > 0 ? `
+                <div class="pt-2 border-t border-zinc-800 space-y-1.5">
+                  <div class="text-[11px] font-semibold text-zinc-400">Hilfsstoffe / Verbrauchsmaterial (${consumables.length})</div>
+                  ${consumables.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale, { compact: true })).join('')}
+                </div>
+              ` : ''}
             </div>
           ` : ''}
         </section>
 
         <!-- Rechte Spalte (Desktop) / Mobile Tabs: Zubereitung & Infos/Kalkulation -->
-        <div class="${activeTab === 'ingredients' ? 'hidden md:block' : 'block'} space-y-4">
+        <div class="${activeTab === 'ingredients' ? 'hidden md:block' : 'block'} space-y-3">
           <!-- Zubereitung -->
           <section id="rec-sec-steps"
             class="${activeTab === 'steps' ? 'block' : 'hidden md:block'} bg-card border border-border rounded-3xl p-4 space-y-3">
-            <div class="flex items-center justify-between gap-2">
-              <h3 class="text-sm font-semibold text-white">Zubereitung</h3>
-              <button type="button"
+            ${secHeaderHtml('steps', 'Zubereitung', {
+              badgeHtml: hasSteps ? `<span class="text-[11px] font-medium text-zinc-500">(${rec.steps.length})</span>` : '',
+              rightHtml: `<button type="button"
                 onclick="toggleRecipeIngredientsDrawer()"
                 aria-expanded="${recipeDetailIngredientsDrawerOpen ? 'true' : 'false'}"
                 class="md:hidden px-2.5 py-1.5 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${
@@ -13240,98 +13369,106 @@ function renderRecipeDetailPage(rec) {
                     : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'
                 }">
                 <span>${recipeDetailIngredientsDrawerOpen ? 'Zutaten ausblenden' : 'Zutaten einblenden'}</span>
-              </button>
-            </div>
+              </button>`
+            })}
 
-            ${recipeDetailIngredientsDrawerOpen ? `
-              <div class="md:hidden rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
-                <div class="flex items-center justify-between gap-2 flex-wrap">
-                  <span class="text-xs font-semibold text-zinc-200">Zutaten (${scaleLabel})</span>
-                  <div class="flex items-center gap-1.5">
-                    <button type="button"
-                      onclick="toggleRecipeMissingOnlyFilter()"
-                      ${hasStockData ? '' : 'disabled title="Keine Bestandsdaten vorhanden"'}
-                      aria-pressed="${hasStockData && recipeDetailMissingOnly ? 'true' : 'false'}"
-                      class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
-                        !hasStockData
-                          ? 'bg-zinc-950 border-zinc-800 text-zinc-600 opacity-50 cursor-not-allowed'
-                          : (recipeDetailMissingOnly
-                            ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
-                            : 'bg-zinc-950 hover:bg-zinc-800 border-border text-zinc-300')
-                      }">
-                      Nur fehlende
-                    </button>
-                    <button type="button" onclick="setRecipeDetailTab('ingredients')"
-                      class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] font-medium text-amber-300">
-                      Alle →
-                    </button>
+            ${stepsOpen ? `
+              <div id="rec-sec-body-steps" class="space-y-3">
+                ${recipeDetailIngredientsDrawerOpen ? `
+                  <div class="md:hidden rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2 flex-wrap">
+                      <span class="text-xs font-semibold text-zinc-200">Zutaten (${scaleLabel})</span>
+                      <div class="flex items-center gap-1.5">
+                        <button type="button"
+                          onclick="toggleRecipeMissingOnlyFilter()"
+                          ${hasStockData ? '' : 'disabled title="Keine Bestandsdaten vorhanden"'}
+                          aria-pressed="${hasStockData && recipeDetailMissingOnly ? 'true' : 'false'}"
+                          class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${
+                            !hasStockData
+                              ? 'bg-zinc-950 border-zinc-800 text-zinc-600 opacity-50 cursor-not-allowed'
+                              : (recipeDetailMissingOnly
+                                ? 'bg-amber-500/20 border-amber-500/50 text-amber-300'
+                                : 'bg-zinc-950 hover:bg-zinc-800 border-border text-zinc-300')
+                          }">
+                          Nur fehlende
+                        </button>
+                        <button type="button" onclick="setRecipeDetailTab('ingredients')"
+                          class="px-2 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-border text-[11px] font-medium text-amber-300">
+                          Alle →
+                        </button>
+                      </div>
+                    </div>
+                    ${drawerIngredients.length > 0 ? `
+                      <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
+                        ${drawerIngredients.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale, { compact: true })).join('')}
+                      </div>
+                    ` : `
+                      <div class="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-700 p-3 text-center text-xs text-zinc-400">
+                        ${hasStockData && recipeDetailMissingOnly ? 'Alle Zutaten sind ausreichend vorrätig.' : 'Keine Zutaten hinterlegt.'}
+                      </div>
+                    `}
                   </div>
-                </div>
-                ${drawerIngredients.length > 0 ? `
-                  <div class="space-y-1.5 max-h-72 overflow-y-auto pr-0.5">
-                    ${drawerIngredients.map(entry => renderRecipeIngredientRowHtml(rec, entry, scale, { compact: true })).join('')}
-                  </div>
+                ` : ''}
+
+                ${hasSteps ? `
+                  <ol class="space-y-3">
+                    ${rec.steps.map((st, idx) => `
+                      <li class="flex items-start gap-3 text-sm text-zinc-200 leading-relaxed">
+                        <span class="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
+                        <span class="flex-1">${escapeHtmlAttr(st)}</span>
+                      </li>
+                    `).join('')}
+                  </ol>
                 ` : `
-                  <div class="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-700 p-3 text-center text-xs text-zinc-400">
-                    ${hasStockData && recipeDetailMissingOnly ? 'Alle Zutaten sind ausreichend vorrätig.' : 'Keine Zutaten hinterlegt.'}
+                  <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
+                    <p class="text-xs text-zinc-400">Für dieses Rezept sind noch keine Zubereitungsschritte hinterlegt.</p>
+                    <button type="button" onclick="editRecipeById('${q(rec.id)}')"
+                      class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">
+                      Schritte hinzufügen
+                    </button>
                   </div>
                 `}
               </div>
             ` : ''}
-
-            ${hasSteps ? `
-              <ol class="space-y-3">
-                ${rec.steps.map((st, idx) => `
-                  <li class="flex items-start gap-3 text-sm text-zinc-200 leading-relaxed">
-                    <span class="w-6 h-6 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-xs font-bold flex items-center justify-center shrink-0 mt-0.5">${idx + 1}</span>
-                    <span class="flex-1">${escapeHtmlAttr(st)}</span>
-                  </li>
-                `).join('')}
-              </ol>
-            ` : `
-              <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
-                <p class="text-xs text-zinc-400">Für dieses Rezept sind noch keine Zubereitungsschritte hinterlegt.</p>
-                <button type="button" onclick="editRecipeById('${rec.id}')"
-                  class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-amber-300 transition">
-                  Schritte hinzufügen
-                </button>
-              </div>
-            `}
           </section>
 
           <!-- Infos / Kalkulation -->
           ${hasInfoTab ? `
             <section id="rec-sec-info"
               class="${activeTab === 'info' ? 'block' : 'hidden md:block'} bg-card border border-border rounded-3xl p-4 space-y-3">
-              <h3 class="text-sm font-semibold text-white">Infos &amp; Kalkulation</h3>
-              ${hasNutritionDetails ? `
-                <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
-                  <div>
-                    <div class="text-[10px] text-zinc-400">Kalorien</div>
-                    <div class="text-sm font-bold text-amber-400 tabular-nums">${Math.round(tot.kcal)}</div>
-                    ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.kcal)}</div>` : ''}
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-zinc-400">Protein</div>
-                    <div class="text-sm font-bold text-sky-400 tabular-nums">${Math.round(tot.p)}g</div>
-                    ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.p)}g</div>` : ''}
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-zinc-400">Carbs</div>
-                    <div class="text-sm font-bold text-amber-300 tabular-nums">${Math.round(tot.c)}g</div>
-                    ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.c)}g</div>` : ''}
-                  </div>
-                  <div>
-                    <div class="text-[10px] text-zinc-400">Fett</div>
-                    <div class="text-sm font-bold text-rose-400 tabular-nums">${Math.round(tot.f)}g</div>
-                    ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.f)}g</div>` : ''}
-                  </div>
+              ${secHeaderHtml('info', 'Infos &amp; Kalkulation')}
+              ${infoOpen ? `
+                <div id="rec-sec-body-info" class="space-y-3">
+                  ${hasNutritionDetails ? `
+                    <div class="grid grid-cols-4 gap-2 bg-zinc-900/90 border border-border rounded-2xl p-3 text-center">
+                      <div>
+                        <div class="text-[10px] text-zinc-400">Kalorien</div>
+                        <div class="text-sm font-bold text-amber-400 tabular-nums">${Math.round(tot.kcal)}</div>
+                        ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.kcal)}</div>` : ''}
+                      </div>
+                      <div>
+                        <div class="text-[10px] text-zinc-400">Protein</div>
+                        <div class="text-sm font-bold text-sky-400 tabular-nums">${Math.round(tot.p)}g</div>
+                        ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.p)}g</div>` : ''}
+                      </div>
+                      <div>
+                        <div class="text-[10px] text-zinc-400">Carbs</div>
+                        <div class="text-sm font-bold text-amber-300 tabular-nums">${Math.round(tot.c)}g</div>
+                        ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.c)}g</div>` : ''}
+                      </div>
+                      <div>
+                        <div class="text-[10px] text-zinc-400">Fett</div>
+                        <div class="text-sm font-bold text-rose-400 tabular-nums">${Math.round(tot.f)}g</div>
+                        ${scale !== 1 ? `<div class="text-[9px] text-zinc-500 tabular-nums">1×: ${Math.round(baseTot.f)}g</div>` : ''}
+                      </div>
+                    </div>
+                  ` : ''}
+                  ${ecoParts.length ? `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${ecoParts.join(' · ')}</div>` : ''}
+                  ${(costSplit && (costSplit.fullCostEur > 0 || costSplit.totalCo2g > 0)) ? renderRecipeCostSplitCard(rec, recipeCostSplitScale || scale) : ''}
+                  ${rcHtml || overheadFallbackHtml}
+                  ${docsHtml}
                 </div>
               ` : ''}
-              ${ecoParts.length ? `<div class="flex flex-wrap items-center gap-2 px-3 py-2 rounded-2xl bg-zinc-900/70 border border-border text-[11px] text-zinc-300">${ecoParts.join(' · ')}</div>` : ''}
-              ${(costSplit && (costSplit.fullCostEur > 0 || costSplit.totalCo2g > 0)) ? renderRecipeCostSplitCard(rec, recipeCostSplitScale || scale) : ''}
-              ${rcHtml || overheadFallbackHtml}
-              ${docsHtml}
             </section>
           ` : ''}
         </div>
@@ -13339,63 +13476,69 @@ function renderRecipeDetailPage(rec) {
 
       <!-- Eigene Fotos -->
       <section id="rec-sec-photos" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
-        <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold text-white">Fotos (${photos.length}/6)</h3>
-        </div>
-        ${photos.length > 0 ? `
-          <div class="relative rounded-2xl overflow-hidden bg-zinc-950 border border-border group">
-            <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${photos[0].id}')" class="block w-full">
-              <img src="${photos[0].dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full max-h-72 object-cover" />
-            </button>
-            <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${photos[0].id}')" title="Foto löschen" aria-label="Foto löschen"
-              class="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-black/65 hover:bg-rose-500/85 text-zinc-200 hover:text-white flex items-center justify-center text-xs backdrop-blur-sm transition">
-              ✕
-            </button>
-            <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200 inline-flex items-center gap-1.5">
-              ${uiIcon('camera', 'w-3.5 h-3.5')}<span>${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}</span>
-            </div>
-          </div>
-          ${photos.length > 1 ? `
-            <div class="grid grid-cols-4 gap-2">
-              ${photos.slice(1).map(ph => `
-                <div class="relative aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-border">
-                  <button type="button" onclick="openRecipePhotoLightbox('${rec.id}', '${ph.id}')" class="block w-full h-full">
-                    <img src="${ph.dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full h-full object-cover" />
-                  </button>
-                  <button type="button" onclick="deleteRecipePhoto('${rec.id}', '${ph.id}')" title="Foto löschen"
-                    class="absolute top-1 right-1 w-5 h-5 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">
-                    ✕
-                  </button>
+        ${secHeaderHtml('photos', `Fotos (${photos.length}/6)`)}
+        ${photosOpen ? `
+          <div id="rec-sec-body-photos" class="space-y-2.5">
+            ${photos.length > 0 ? `
+              <div class="relative rounded-2xl overflow-hidden bg-zinc-950 border border-border group">
+                <button type="button" onclick="openRecipePhotoLightbox('${q(rec.id)}', '${q(photos[0].id)}')" class="block w-full">
+                  <img src="${photos[0].dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full max-h-72 object-cover" />
+                </button>
+                <button type="button" onclick="deleteRecipePhoto('${q(rec.id)}', '${q(photos[0].id)}')" title="Foto löschen" aria-label="Foto löschen"
+                  class="absolute top-2.5 right-2.5 w-8 h-8 rounded-xl bg-black/65 hover:bg-rose-500/85 text-zinc-200 hover:text-white flex items-center justify-center text-xs backdrop-blur-sm transition">
+                  ✕
+                </button>
+                <div class="absolute bottom-2.5 left-2.5 px-2.5 py-1 rounded-xl bg-black/65 backdrop-blur-sm text-[10px] font-medium text-zinc-200 inline-flex items-center gap-1.5">
+                  ${uiIcon('camera', 'w-3.5 h-3.5')}<span>${photos.length} ${photos.length === 1 ? 'eigenes Foto' : 'eigene Fotos'}</span>
                 </div>
-              `).join('')}
-            </div>
-          ` : ''}
-        ` : `
-          <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
-            <div class="text-xs font-medium text-zinc-300 inline-flex items-center justify-center gap-1.5">${uiIcon('camera', 'w-4 h-4 text-zinc-400')}<span>Eigene Fotos hinzufügen</span></div>
-            <p class="text-[11px] text-zinc-500">Halte dein selbst gekochtes Gericht direkt in diesem Rezept fest.</p>
-          </div>
-        `}
+              </div>
+              ${photos.length > 1 ? `
+                <div class="grid grid-cols-4 gap-2">
+                  ${photos.slice(1).map(ph => `
+                    <div class="relative aspect-square rounded-xl overflow-hidden bg-zinc-950 border border-border">
+                      <button type="button" onclick="openRecipePhotoLightbox('${q(rec.id)}', '${q(ph.id)}')" class="block w-full h-full">
+                        <img src="${ph.dataUrl}" alt="${escapeHtmlAttr(rec.name)}" class="w-full h-full object-cover" />
+                      </button>
+                      <button type="button" onclick="deleteRecipePhoto('${q(rec.id)}', '${q(ph.id)}')" title="Foto löschen"
+                        class="absolute top-1 right-1 w-5 h-5 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">
+                        ✕
+                      </button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : ''}
+            ` : `
+              <div class="rounded-2xl bg-zinc-950/70 border border-dashed border-zinc-700 p-4 text-center space-y-2">
+                <div class="text-xs font-medium text-zinc-300 inline-flex items-center justify-center gap-1.5">${uiIcon('camera', 'w-4 h-4 text-zinc-400')}<span>Eigene Fotos hinzufügen</span></div>
+                <p class="text-[11px] text-zinc-500">Halte dein selbst gekochtes Gericht direkt in diesem Rezept fest.</p>
+              </div>
+            `}
 
-        ${canAddMorePhotos ? `
-          <div class="flex gap-2">
-            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              ${uiIcon('camera')}<span>Kamera</span>
-              <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
-            </label>
-            <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              ${uiIcon('image')}<span>Foto auswählen</span>
-              <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleRecipePhotoUpload(event, '${rec.id}')" class="hidden" />
-            </label>
+            ${canAddMorePhotos ? `
+              <div class="flex gap-2">
+                <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+                  ${uiIcon('camera')}<span>Kamera</span>
+                  <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${q(rec.id)}')" class="hidden" />
+                </label>
+                <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
+                  ${uiIcon('image')}<span>Foto auswählen</span>
+                  <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleRecipePhotoUpload(event, '${q(rec.id)}')" class="hidden" />
+                </label>
+              </div>
+            ` : ''}
+            <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
           </div>
         ` : ''}
-        <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
       </section>
 
       <!-- Links & Inspiration -->
       <section id="rec-sec-links" class="bg-card border border-border rounded-3xl p-4 space-y-2">
-        <div class="text-xs font-semibold text-zinc-300">Inspiration &amp; externe Links</div>
-        ${renderRecipeReferenceLinksHtml(rec.name, rec.searchQuery)}
+        ${secHeaderHtml('links', 'Inspiration &amp; externe Links')}
+        ${linksOpen ? `
+          <div id="rec-sec-body-links">
+            ${renderRecipeReferenceLinksHtml(rec.name, rec.searchQuery)}
+          </div>
+        ` : ''}
       </section>
     </div>
   `;
