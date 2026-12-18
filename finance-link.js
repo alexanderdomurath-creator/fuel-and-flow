@@ -20,7 +20,7 @@ const FL_DEFAULT_MAP = {
   DEPOSIT: ['1320'],
   OTHER: []
 };
-const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '' };
+const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '', mapOpen: false };
 let _flMemSession = null;
 let _flExpiredNotified = false;
 
@@ -1241,6 +1241,32 @@ async function flSyncAssets(fromInline = false) {
   }
 }
 
+function flToggleMapPanel(e) {
+  if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+  flState.mapOpen = !flState.mapOpen;
+  const panel = typeof document !== 'undefined' ? document.getElementById('flMapPanel') : null;
+  const btn = typeof document !== 'undefined' ? document.getElementById('flMapToggleBtn') : null;
+  if (panel && btn) {
+    panel.classList.toggle('hidden', !flState.mapOpen);
+    btn.setAttribute('aria-expanded', flState.mapOpen ? 'true' : 'false');
+    btn.className = `w-7 h-7 rounded-xl border ${flState.mapOpen ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-zinc-800 hover:bg-zinc-700 border-border text-zinc-300 hover:text-white'} inline-flex items-center justify-center transition shrink-0`;
+  } else if (typeof sfRenderExport === 'function') {
+    sfRenderExport();
+  }
+}
+
+function flCloseMapPanel() {
+  if (!flState.mapOpen) return;
+  flState.mapOpen = false;
+  const panel = typeof document !== 'undefined' ? document.getElementById('flMapPanel') : null;
+  const btn = typeof document !== 'undefined' ? document.getElementById('flMapToggleBtn') : null;
+  if (panel && btn) {
+    panel.classList.add('hidden');
+    btn.setAttribute('aria-expanded', 'false');
+    btn.className = 'w-7 h-7 rounded-xl border bg-zinc-800 hover:bg-zinc-700 border-border text-zinc-300 hover:text-white inline-flex items-center justify-center transition shrink-0';
+  }
+}
+
 function flRenderBookingSection(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
   const s = flSession();
@@ -1285,9 +1311,19 @@ function flRenderBookingSection(ex) {
     ${overdueList.slice(0, 5).map(({ p, age }) => `<div class="flex justify-between gap-2 text-[10px] text-zinc-300"><span class="truncate">${invEsc(p.date)} · ${invEsc(p.store || '')} (${age}T)</span><span class="shrink-0 font-semibold">${invEur(p.totalAmount)}</span></div>`).join('')}
     ${overdueList.length > 5 ? `<div class="text-[10px] text-zinc-500">… und ${overdueList.length - 5} weitere</div>` : ''}
   </div>` : '';
+  const tags = flState.accounts ? [...new Set(ex.splits.map(x => x.accountTag))] : [];
+  const missingAccounts = tags.filter(t => !flAccountFor(t)).length;
+  const configuredAccounts = tags.length - missingAccounts;
+  let mapBadgeHtml = '';
+  if (flState.loadFailed) {
+    mapBadgeHtml = '<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-[10px] font-medium text-rose-300">Konten-Fehler</span>';
+  } else if (flState.accounts && tags.length) {
+    mapBadgeHtml = missingAccounts > 0
+      ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300" title="${missingAccounts} Standard-Konto nicht zugewiesen">${configuredAccounts}/${tags.length} Konten</span>`
+      : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-[10px] text-zinc-400" title="Alle Standard-Konten zugewiesen">${configuredAccounts}/${tags.length} Konten</span>`;
+  }
   let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
   if (flState.accounts) {
-    const tags = [...new Set(ex.splits.map(x => x.accountTag))];
     const costObjs = flActiveCostObjects();
     mapHtml = tags.map(t => {
       const cur = flAccountFor(t);
@@ -1309,8 +1345,14 @@ function flRenderBookingSection(ex) {
     }).join('');
   }
   return `<div class="${box}">
-    <div class="flex flex-wrap items-center justify-between gap-2">${head}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span></div>
-    <div class="space-y-2.5">${mapHtml}</div>
+    <div class="flex flex-wrap items-center justify-between gap-2">${head}<div class="flex items-center gap-2">${mapBadgeHtml}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span><button id="flMapToggleBtn" type="button" onclick="flToggleMapPanel(event)" aria-label="Standard-Konten &amp; Objekte konfigurieren" aria-expanded="${flState.mapOpen ? 'true' : 'false'}" aria-controls="flMapPanel" title="Standard-Konten &amp; Objekte konfigurieren" class="w-7 h-7 rounded-xl border ${flState.mapOpen ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-zinc-800 hover:bg-zinc-700 border-border text-zinc-300 hover:text-white'} inline-flex items-center justify-center transition shrink-0">${typeof uiIcon === 'function' ? uiIcon('gear', 'w-3.5 h-3.5') : '⚙'}</button></div></div>
+    <div id="flMapPanel" class="${flState.mapOpen ? '' : 'hidden'} rounded-xl bg-zinc-950/70 border border-zinc-800/90 p-2.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800/80">
+        <span class="text-[11px] font-semibold text-zinc-200">Standard-Konten &amp; Objekte</span>
+        <button type="button" onclick="flCloseMapPanel()" aria-label="Standard-Konten &amp; Objekte schließen" class="text-[10px] text-zinc-400 hover:text-white px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition">✕</button>
+      </div>
+      ${mapHtml}
+    </div>
     <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
@@ -1418,6 +1460,15 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
   document.addEventListener('DOMContentLoaded', () => {
     flEnsureSession({ silent: true }).catch(() => {});
   });
+  if (!document._flMapKeyListenerAdded) {
+    document._flMapKeyListenerAdded = true;
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape' || !flState.mapOpen) return;
+      if (typeof flCoPickerState !== 'undefined' && flCoPickerState.open) return;
+      if (flState.authModalOpen) return;
+      flCloseMapPanel();
+    });
+  }
 }
 if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
   window.addEventListener('online', () => {
