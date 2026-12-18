@@ -979,15 +979,15 @@ function invRemoveStock(key, grams, value) {
 
 // ---------- Abgänge beim Loggen ----------
 // items: [{ name, grams }] – bucht Verbrauch auf entry.inv (nur wenn Modul aktiv und Bestand vorhanden)
-// Verzehrtyp beim Loggen: OUTSIDE (Auswärts essen, Default), COMPANY (Firma zahlt, 0 €), HOME (Zuhause, Lagerabgang bewertet).
-// Firma zahlt und Zuhause sind zeitlich begrenzte Modi (6 h) und fallen danach automatisch auf Auswärts essen zurück.
+// Verzehrtyp beim Loggen: HOME (Privat / Zuhause, Standard, Lagerabgang bewertet), OUTSIDE (Auswärts essen, kein Lagerabgang, unbewertet), COMPANY (Firma zahlt, 0 €).
+// Auswärts essen und Firma zahlt sind zeitlich begrenzte Modi (6 h) und fallen danach automatisch auf Privat (HOME) zurück.
 const INV_OUTSIDE_HOURS = 6;
-const INV_HOME_KEY = 'fuel_and_flow_inv_home_until';
+const INV_OUTSIDE_KEY = 'fuel_and_flow_inv_outside_until';
 const INV_COMPANY_KEY = 'fuel_and_flow_inv_company_until';
 
-function invHomeUntil() {
+function invOutsideUntil() {
   try {
-    const t = Number(localStorage.getItem(INV_HOME_KEY)) || 0;
+    const t = Number(localStorage.getItem(INV_OUTSIDE_KEY)) || 0;
     return t > Date.now() ? t : 0;
   } catch (e) { return 0; }
 }
@@ -1001,8 +1001,8 @@ function invCompanyUntil() {
 
 function invConsumptionMode() {
   if (invCompanyUntil() > 0) return 'COMPANY';
-  if (invHomeUntil() > 0) return 'HOME';
-  return 'OUTSIDE';
+  if (invOutsideUntil() > 0) return 'OUTSIDE';
+  return 'HOME';
 }
 
 function invOutsideMode() {
@@ -1010,25 +1010,26 @@ function invOutsideMode() {
 }
 
 function invSetConsumptionMode(mode, afterFn) {
-  const m = ['OUTSIDE', 'COMPANY', 'HOME'].includes(mode) ? mode : 'OUTSIDE';
+  const m = ['HOME', 'OUTSIDE', 'COMPANY'].includes(mode) ? mode : 'HOME';
   try {
     const until = String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000);
+    localStorage.removeItem('fuel_and_flow_inv_home_until');
     if (m === 'COMPANY') {
       localStorage.setItem(INV_COMPANY_KEY, until);
-      localStorage.removeItem(INV_HOME_KEY);
-    } else if (m === 'HOME') {
-      localStorage.setItem(INV_HOME_KEY, until);
+      localStorage.removeItem(INV_OUTSIDE_KEY);
+    } else if (m === 'OUTSIDE') {
+      localStorage.setItem(INV_OUTSIDE_KEY, until);
       localStorage.removeItem(INV_COMPANY_KEY);
     } else {
       localStorage.removeItem(INV_COMPANY_KEY);
-      localStorage.removeItem(INV_HOME_KEY);
+      localStorage.removeItem(INV_OUTSIDE_KEY);
     }
   } catch (e) {}
   const msg = m === 'COMPANY'
     ? `🏢 Firma-zahlt-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
-    : (m === 'HOME'
-      ? `🏠 Zuhause-Modus (${INV_OUTSIDE_HOURS} h) – Verbrauch wird vom Lager gebucht`
-      : '🍽️ Auswärts essen (Standard) – kein Lagerabgang, Belege ohne Wert');
+    : (m === 'OUTSIDE'
+      ? `🍽️ Auswärts-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege ohne Wert`
+      : '🏠 Privat / Zuhause (Standard) – Verbrauch wird vom Lager gebucht');
   if (typeof showToast === 'function') showToast(msg);
   if (typeof render === 'function') render();
   if (typeof afterFn === 'function') afterFn();
@@ -1045,9 +1046,9 @@ function invRenderModePills(afterExpr = '') {
   };
   return `
     <div class="flex gap-1 p-1 rounded-xl bg-zinc-950 border border-border" role="group" aria-label="Verzehr-Modus">
+      ${btn('HOME', `${uiIcon('home', 'w-3.5 h-3.5')}<span>Privat</span>`, 'bg-emerald-500 text-zinc-950')}
       ${btn('OUTSIDE', `${uiIcon('utensils', 'w-3.5 h-3.5')}<span>Auswärts essen</span>`, 'bg-amber-500 text-zinc-950')}
       ${btn('COMPANY', `${uiIcon('building', 'w-3.5 h-3.5')}<span>Firma zahlt</span>`, 'bg-sky-500 text-zinc-950')}
-      ${btn('HOME', `${uiIcon('home', 'w-3.5 h-3.5')}<span>Zuhause</span>`, 'bg-emerald-500 text-zinc-950')}
     </div>`;
 }
 
@@ -1056,7 +1057,7 @@ function invToggleOutside() {
 }
 
 function invToggleCompany() {
-  invSetConsumptionMode(invConsumptionMode() === 'COMPANY' ? 'OUTSIDE' : 'COMPANY');
+  invSetConsumptionMode(invConsumptionMode() === 'COMPANY' ? 'HOME' : 'COMPANY');
 }
 
 // Positionen (ohne Bestandswirkung, 0 €) für Zutaten ohne Lagerbestand; Rückgabe { keys, lines } oder null
@@ -1412,27 +1413,27 @@ function invRenderDayCostChip(dateStr) {
   if (!invEnabled()) return '';
   const d = invDayCost(dateStr);
   const mode = invConsumptionMode();
-  const hUntil = invHomeUntil();
+  const oUntil = invOutsideUntil();
   const cUntil = invCompanyUntil();
-  const hHhmm = hUntil > 0 ? new Date(hUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const oHhmm = oUntil > 0 ? new Date(oUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
   const cHhmm = cUntil > 0 ? new Date(cUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
   return `
     <div class="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
       ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
+      <button type="button" onclick="invSetConsumptionMode('HOME')"
+        title="Privat / Zuhause (Standard): neue Einträge buchen Verbrauch direkt vom Lager ab"
+        class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
+        ${uiIcon('home', 'w-3 h-3')}<span>Privat</span>
+      </button>
       <button type="button" onclick="invSetConsumptionMode('OUTSIDE')"
-        title="Auswärts essen (Standard): neue Einträge buchen nichts vom Lager ab"
+        title="Auswärts essen (${INV_OUTSIDE_HOURS} h): neue Einträge buchen nichts vom Lager ab"
         class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'OUTSIDE' ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        ${uiIcon('utensils', 'w-3 h-3')}<span>Auswärts</span>
+        ${uiIcon('utensils', 'w-3 h-3')}<span>Auswärts${oHhmm ? ` · bis ${oHhmm}` : ''}</span>
       </button>
       <button type="button" onclick="invSetConsumptionMode('COMPANY')"
-        title="Firma zahlt: neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €"
+        title="Firma zahlt (${INV_OUTSIDE_HOURS} h): neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €"
         class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
         ${uiIcon('building', 'w-3 h-3')}<span>Firma zahlt${cHhmm ? ` · bis ${cHhmm}` : ''}</span>
-      </button>
-      <button type="button" onclick="invSetConsumptionMode('HOME')"
-        title="Zuhause: neue Einträge buchen Verbrauch direkt vom Lager ab"
-        class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        ${uiIcon('home', 'w-3 h-3')}<span>Zuhause${hHhmm ? ` · bis ${hHhmm}` : ''}</span>
       </button>
     </div>`;
 }

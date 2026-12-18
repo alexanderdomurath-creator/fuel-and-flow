@@ -487,12 +487,13 @@ function riSaveImportedRecipe(preview, opts = {}) {
 // ---------- UI / Modal ----------
 
 function openRecipeImportModal() {
+  const invOn = typeof invEnabled === 'function' && invEnabled();
   riModalState = {
     rawJson: '',
     error: '',
     preview: null,
     portions: 1,
-    deductInventory: false,
+    deductInventory: invOn && (typeof invConsumptionMode !== 'function' || invConsumptionMode() === 'HOME'),
     meal: ''
   };
   riRenderModal();

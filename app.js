@@ -1086,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-506';
+const APP_VERSION = 'v20261218-507';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -27553,7 +27553,7 @@ function openCaptureHub() {
   const aiOn = isModuleEnabled('ai');
   const receiptsOn = inv && isModuleEnabled('receipts');
   const modeLabel = inv && typeof invConsumptionMode === 'function'
-    ? ({ OUTSIDE: 'Auswärts essen', COMPANY: 'Firma zahlt', HOME: 'Zuhause' }[invConsumptionMode()] || 'Auswärts essen')
+    ? ({ HOME: 'Privat (Zuhause)', OUTSIDE: 'Auswärts essen', COMPANY: 'Firma zahlt' }[invConsumptionMode()] || 'Privat (Zuhause)')
     : '';
   openModal(`
     <div class="space-y-3">
