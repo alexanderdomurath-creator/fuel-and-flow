@@ -301,7 +301,7 @@ let sfExportLegacy = true;
 let sfExportStatus = 'unbooked'; // 'all' | 'unbooked'
 let sfExportHideZero = true;
 let sfExportTab = 'receipts'; // 'receipts' | 'co2' | 'assets_dms' | 'export'
-let sfAllocEdit = { id: null, lines: [] };
+let sfAllocEdit = { id: null, lines: [], copyNote: false, prevLines: null };
 
 function sfSetExportTab(tab) {
   sfExportTab = tab || 'receipts';
@@ -603,7 +603,7 @@ function sfOpenAlloc(id) {
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return;
   if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
-    sfAllocEdit = { id, lines: p.finAllocations.map(l => ({ ...l })) };
+    sfAllocEdit = { id, lines: p.finAllocations.map(l => ({ ...l })), copyNote: false, prevLines: null };
   } else {
     const src = p.header ? (p.splits || []) : sfDerive(p).splits;
     const lines = (src.length ? src : [{ accountTag: 'OTHER', grossAmount: invRound(Number(p.totalAmount) || 0, 2), taxRate: null }]).map(s => {
@@ -617,7 +617,7 @@ function sfOpenAlloc(id) {
         description: ''
       };
     });
-    sfAllocEdit = { id, lines };
+    sfAllocEdit = { id, lines, copyNote: false, prevLines: null };
   }
   sfRenderExport();
 }
@@ -696,6 +696,59 @@ function sfAllocFillRest(idx, totalAmount) {
   const others = invRound(lines.reduce((s, l, i) => i === idx ? s : s + (Number(l.grossAmount) || 0), 0), 2);
   lines[idx].grossAmount = invRound(totalAmount - others, 2);
   sfRenderExport();
+}
+
+function sfAllocToggleCopyNote(checked) {
+  sfAllocEdit.copyNote = !!checked;
+}
+
+function sfAllocApplyToAll(sourceIdx, mode = 'all') {
+  const lines = sfAllocEdit.lines || [];
+  const src = lines[sourceIdx];
+  if (!src || lines.length < 2) return;
+  if (!src.accountId) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst ein Konto für diese Position wählen.');
+    return;
+  }
+  if (typeof flValidateKontierung === 'function') {
+    const chk = flValidateKontierung({ accountId: src.accountId, costObjectId: src.costObjectId });
+    if (!chk.ok) {
+      if (typeof showToast === 'function') showToast(chk.errors[0]);
+      return;
+    }
+  }
+  const snapshot = lines.map(l => ({ ...l }));
+  let changed = 0;
+  lines.forEach((line, idx) => {
+    if (idx === sourceIdx) return;
+    if (mode === 'empty' && line.accountId) return;
+    line.accountId = String(src.accountId || '');
+    line.costObjectId = String(src.costObjectId || '');
+    if (sfAllocEdit.copyNote) {
+      line.description = String(src.description || '');
+    }
+    changed++;
+  });
+  if (!changed) {
+    if (typeof showToast === 'function') {
+      showToast(mode === 'empty' ? 'Keine leeren Positionen vorhanden.' : 'Keine weiteren Positionen geändert.');
+    }
+    return;
+  }
+  sfAllocEdit.prevLines = snapshot;
+  sfRenderExport();
+  if (typeof showToast === 'function') {
+    const noteHint = sfAllocEdit.copyNote ? ' (inkl. Hinweis)' : '';
+    showToast(`✓ Kontierung${noteHint} auf ${changed} weitere ${changed === 1 ? 'Position' : 'Positionen'} übernommen`);
+  }
+}
+
+function sfAllocUndoBulk() {
+  if (!Array.isArray(sfAllocEdit.prevLines)) return;
+  sfAllocEdit.lines = sfAllocEdit.prevLines.map(l => ({ ...l }));
+  sfAllocEdit.prevLines = null;
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast('↺ Übernahme rückgängig gemacht');
 }
 
 function sfAllocSave(id, totalAmount) {
@@ -845,11 +898,20 @@ function sfRenderAllocEditor(p) {
       <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
     </div>
     ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Dash bitte unten anmelden.</div>' : ''}
+    ${!locked && lines.length > 1 ? `<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
+      <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+        <input type="checkbox" ${sfAllocEdit.copyNote ? 'checked' : ''} onchange="sfAllocToggleCopyNote(this.checked)" class="accent-sky-400 rounded">
+        <span>Hinweis mit übernehmen</span>
+      </label>
+      ${Array.isArray(sfAllocEdit.prevLines) ? `<button type="button" onclick="sfAllocUndoBulk()" class="text-[11px] text-sky-300 hover:text-sky-200 underline">↺ Übernahme rückgängig</button>` : ''}
+    </div>` : ''}
     <div class="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
       ${lines.map((l, idx) => {
         const kCheck = typeof flValidateKontierung === 'function'
           ? flValidateKontierung({ accountId: l.accountId, costObjectId: l.costObjectId })
           : { ok: true, errors: [], warnings: [] };
+        const hasSourceAcc = Boolean(l.accountId);
+        const hasEmptyTarget = lines.some((other, oIdx) => oIdx !== idx && !other.accountId);
         const coControl = typeof flCoPickerButtonHtml === 'function'
           ? flCoPickerButtonHtml({ selectedId: l.costObjectId, disabled: locked, onclick: `sfAllocOpenCoPicker(${idx})` })
           : (costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
@@ -857,9 +919,11 @@ function sfRenderAllocEditor(p) {
             ${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(l.costObjectId || '') ? 'selected' : ''}>${invEsc(coLabel(o))}</option>`).join('')}
           </select>` : '');
         return `<div class="rounded-xl bg-zinc-950/80 border ${kCheck.ok ? 'border-zinc-800' : 'border-rose-500/50'} p-2 space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
+        <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <span class="text-[10px] font-semibold text-zinc-400">Position ${idx + 1}</span>
-          <div class="flex items-center gap-2">
+          <div class="flex flex-wrap items-center gap-2">
+            ${!locked && lines.length > 1 ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'all')" title="${hasSourceAcc ? 'Konto &amp; Zuordnung auf alle anderen Positionen übernehmen' : 'Bitte zuerst ein Konto wählen'}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-sky-300 hover:text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed transition">Auf alle</button>` : ''}
+            ${!locked && lines.length > 1 && hasEmptyTarget ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'empty')" title="${hasSourceAcc ? 'Konto &amp; Zuordnung nur auf leere Positionen übernehmen' : 'Bitte zuerst ein Konto wählen'}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition">Auf leere</button>` : ''}
             ${!locked && !ok ? `<button type="button" onclick="sfAllocFillRest(${idx}, ${total})" class="text-[10px] text-sky-300 hover:text-sky-200 underline">Rest übernehmen</button>` : ''}
             ${!locked && lines.length > 1 ? `<button type="button" onclick="sfAllocRemoveLine(${idx})" class="text-[11px] text-zinc-500 hover:text-rose-300">✕</button>` : ''}
           </div>
