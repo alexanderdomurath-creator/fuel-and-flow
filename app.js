@@ -1079,7 +1079,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-495';
+const APP_VERSION = 'v20261218-497';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -10272,10 +10272,27 @@ function getExpectedCalorieBurn(dateStr = state.selectedDate, targetInfo = null,
   };
 }
 
+function getHcActiveFactor() {
+  const raw = state && state.settings && state.settings.hcActiveFactor;
+  const n = Number(raw);
+  return (Number.isFinite(n) && n >= 0 && n <= 1) ? n : 1;
+}
+
+function setHcActiveFactor(factor) {
+  const n = Number(factor);
+  const clamped = (Number.isFinite(n) && n >= 0 && n <= 1) ? Math.round(n * 100) / 100 : 1;
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  state.settings.hcActiveFactor = clamped;
+  saveState();
+  render();
+}
+
 function getDynamicCalorieTarget(dateStr = state.selectedDate) {
-  const weightKg = getLatestWeightKg();
-  const prof = getUserProfile();
   const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(dateStr) : null;
+  const hcWeight = (hm && hm.weight_kg != null && Number.isFinite(Number(hm.weight_kg)) && Number(hm.weight_kg) > 0)
+    ? Number(hm.weight_kg) : null;
+  const weightKg = hcWeight || getLatestWeightKg();
+  const prof = getUserProfile();
 
   const hasTotal = hm != null && hm.total_calories != null && Number.isFinite(Number(hm.total_calories));
   const hasActive = hm != null && hm.active_calories != null && Number.isFinite(Number(hm.active_calories));
@@ -10303,12 +10320,34 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
     totalBurned = rawActive;
   }
 
+  const activeFactor = getHcActiveFactor();
+  const effectiveActiveKcal = Math.round(sportBonus * activeFactor);
+
   if (hasActive && sportBonus > 0) {
-    sportDetails.push({ name: 'Google Health (Aktivität)', kcal: sportBonus });
+    sportDetails.push({ name: 'Google Health (Aktivität)', kcal: effectiveActiveKcal, rawKcal: sportBonus, factor: activeFactor });
   }
 
   const offset = Number(state.calorieOffset) || 0;
-  const total = hasHealthCalories ? Math.max(0, totalBurned + offset) : 0;
+  const fallbackBmr = 10 * weightKg + 6.25 * prof.heightCm - 5 * prof.age + (prof.sex === 'female' ? -161 : 5);
+  const fallbackBaseTdee = Math.max(1200, Math.round(fallbackBmr * prof.activityFactor));
+  const baseGoal = (hasHealthCalories && baseTdee > 0)
+    ? Math.max(0, baseTdee + offset)
+    : Math.max(0, fallbackBaseTdee + offset);
+  const extendedGoal = (hasHealthCalories && baseTdee > 0)
+    ? Math.max(baseGoal, baseTdee + effectiveActiveKcal + offset)
+    : (hasHealthCalories ? Math.max(0, effectiveActiveKcal + offset) : baseGoal);
+
+  const total = hasHealthCalories
+    ? (baseTdee > 0 ? extendedGoal : Math.max(0, effectiveActiveKcal + offset))
+    : 0;
+
+  const stepsVal = (hm && hm.steps != null && Number.isFinite(Number(hm.steps))) ? Math.max(0, Math.round(Number(hm.steps))) : null;
+  const hcUpdatedAt = (hm && hm.updated_at) || null;
+  let isStaleHc = !hasHealthCalories;
+  if (hasHealthCalories && hcUpdatedAt && String(dateStr || '') === getTodayStr()) {
+    const ts = new Date(hcUpdatedAt).getTime();
+    if (Number.isFinite(ts) && (Date.now() - ts) > 6 * 3600 * 1000) isStaleHc = true;
+  }
 
   return {
     hasHealthCalories,
@@ -10321,11 +10360,19 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
     sex: prof.sex,
     activityFactor: prof.activityFactor,
     baseTdee,
+    fallbackBaseTdee,
+    baseGoal,
+    extendedGoal,
     sportBonus,
+    activeFactor,
+    effectiveActiveKcal,
     totalBurned,
     sportDetails,
     offset,
-    weightKg
+    weightKg,
+    steps: stepsVal,
+    hcUpdatedAt,
+    isStaleHc
   };
 }
 
@@ -10573,9 +10620,23 @@ function openCalorieInfoModal() {
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
           <div>
             <div class="text-zinc-200 font-medium">Aktivität / Sport (Google Health)</div>
-            <div class="text-[10px] text-zinc-500">active_calories</div>
+            <div class="text-[10px] text-zinc-500">active_calories${t.activeFactor < 1 ? ` · Faktor ${Math.round(t.activeFactor * 100)}%` : ''}</div>
           </div>
-          <span class="font-semibold text-amber-400 shrink-0">+${t.sportBonus.toLocaleString('de-DE')} kcal</span>
+          <span class="font-semibold text-amber-400 shrink-0">+${t.effectiveActiveKcal.toLocaleString('de-DE')} kcal${t.activeFactor < 1 && t.sportBonus > 0 ? ` <span class="text-[10px] text-zinc-500 font-normal">(${t.sportBonus.toLocaleString('de-DE')})</span>` : ''}</span>
+        </div>
+
+        <div class="py-1.5 border-t border-zinc-800/80 space-y-1.5">
+          <div class="flex items-center justify-between text-[11px]">
+            <span class="text-zinc-400">Anrechnungsfaktor Aktivität</span>
+            <span class="text-zinc-300 font-semibold tabular-nums">${Math.round(t.activeFactor * 100)} %</span>
+          </div>
+          <div class="grid grid-cols-4 gap-1.5">
+            ${[0, 0.5, 0.75, 1].map(f => {
+              const active = Math.abs(t.activeFactor - f) < 0.01;
+              return `<button type="button" onclick="setHcActiveFactor(${f}); openCalorieInfoModal();"
+                class="py-1.5 rounded-xl text-[11px] font-semibold border transition ${active ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-950/70 border-border text-zinc-400 hover:text-zinc-200'}">${Math.round(f * 100)} %</button>`;
+            }).join('')}
+          </div>
         </div>
 
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
@@ -24113,6 +24174,84 @@ function openMoreSection(sec) {
   }
 }
 
+let hhWlActiveTab = 'household';
+
+function buildHouseholdWasteSummary(hhSum, wlSum) {
+  const esc = typeof escapeHtmlAttr === 'function' ? escapeHtmlAttr : (s => String(s || ''));
+  const parts = [];
+  if (hhSum) {
+    const countPart = `${hhSum.count}× Monat`;
+    const detailPart = hhSum.lastLabel
+      ? esc(hhSum.lastLabel)
+      : `${Number(hhSum.co2Kg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`;
+    parts.push(countPart, detailPart);
+  }
+  if (wlSum) {
+    const wPart = `${Number(wlSum.weightKg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg`;
+    const cPart = `${Number(wlSum.co2Kg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`;
+    const labelPart = wlSum.lastLabel ? esc(wlSum.lastLabel) : 'Monat';
+    parts.push(wPart, cPart, labelPart);
+  }
+  return parts.map(p => String(p || '').trim()).filter(Boolean).join(' · ');
+}
+
+function hhWlDualIconHtml(sizeCls = 'w-5 h-5') {
+  if (sizeCls === 'w-4 h-4') {
+    return `<span class="relative inline-flex items-center justify-center w-5 h-5 shrink-0" aria-hidden="true">${uiIcon('sparkles', 'w-3.5 h-3.5 -translate-x-0.5 -translate-y-0.5 text-amber-400')}${uiIcon('trash', 'w-3 h-3 translate-x-1 translate-y-0.5 text-zinc-200')}</span>`;
+  }
+  return `<span class="relative inline-flex items-center justify-center w-6 h-6 shrink-0" aria-hidden="true">${uiIcon('sparkles', 'w-4 h-4 -translate-x-1 -translate-y-0.5 text-amber-400')}${uiIcon('trash', 'w-3.5 h-3.5 translate-x-1.5 translate-y-1 text-zinc-200')}</span>`;
+}
+
+function hhWlRefreshQuickModalIfOpen() {
+  if (typeof document !== 'undefined' && document.getElementById('hhwl-quick-modal')) {
+    hhWlOpenQuickModal();
+  }
+}
+
+function hhWlOpenQuickModal(tabOverride) {
+  if (typeof openModal !== 'function') return;
+  const hhContent = typeof hhRenderQuickBar === 'function' ? hhRenderQuickBar({ inModal: true }) : '';
+  const wlContent = typeof wlRenderQuickBar === 'function' ? wlRenderQuickBar({ inModal: true }) : '';
+  if (!hhContent && !wlContent) return;
+
+  if (tabOverride === 'household' || tabOverride === 'waste') {
+    hhWlActiveTab = tabOverride;
+  }
+  if (hhWlActiveTab === 'household' && !hhContent) hhWlActiveTab = 'waste';
+  if (hhWlActiveTab === 'waste' && !wlContent) hhWlActiveTab = 'household';
+
+  const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
+  const lowBadge = hhSum && hhSum.lowCount > 0
+    ? `<span class="ml-1.5 px-1.5 py-0.5 rounded-md bg-amber-500/20 text-amber-300 text-[10px] font-semibold">${hhSum.lowCount}</span>`
+    : '';
+
+  const tabsHtml = (hhContent && wlContent) ? `
+    <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
+      <button type="button" onclick="hhWlOpenQuickModal('household')" class="py-2 px-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${hhWlActiveTab === 'household' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+        ${uiIcon('sparkles', 'w-3.5 h-3.5 shrink-0')}<span>Haushalt</span>${hhWlActiveTab === 'household' ? '' : lowBadge}
+      </button>
+      <button type="button" onclick="hhWlOpenQuickModal('waste')" class="py-2 px-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${hhWlActiveTab === 'waste' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+        ${uiIcon('trash', 'w-3.5 h-3.5 shrink-0')}<span>Müll &amp; Abfall</span>
+      </button>
+    </div>` : '';
+
+  const activeContent = hhWlActiveTab === 'waste' ? wlContent : hhContent;
+
+  openModal(`
+    <div id="hhwl-quick-modal" class="space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0">
+          ${hhWlDualIconHtml('w-4 h-4')}
+          <h3 class="text-base font-bold text-white truncate">Haushalt &amp; Abfall</h3>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+      ${tabsHtml}
+      ${activeContent}
+    </div>
+  `);
+}
+
 function renderMoreTab() {
   if (moreSection === 'assets' && typeof saRenderAssetsTab === 'function') {
     return `
@@ -24183,28 +24322,18 @@ function renderMoreTab() {
   }
 
   const hhSum = typeof hhDashboardTileSummary === 'function' ? hhDashboardTileSummary() : null;
-  if (hhSum) {
-    const hhBadge = hhSum.lowCount > 0
+  const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
+  if (hhSum || wlSum) {
+    const hhBadge = hhSum && hhSum.lowCount > 0
       ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${hhSum.lowCount} niedrig</span>`
       : '';
-    const hhSub = `${hhSum.count}× Monat · ${hhSum.lastLabel ? escapeHtmlAttr(hhSum.lastLabel) : `${hhSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`}`;
+    const combinedSub = buildHouseholdWasteSummary(hhSum, wlSum);
     items.push(card(
-      'hhOpenQuickModal()',
-      uiIcon('sparkles', 'w-5 h-5'),
-      'Haushalt',
-      hhSub,
+      'hhWlOpenQuickModal()',
+      hhWlDualIconHtml(),
+      'Haushalt &amp; Abfall',
+      combinedSub,
       hhBadge
-    ));
-  }
-
-  const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
-  if (wlSum) {
-    const wlSub = `${wlSum.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${wlSum.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e${wlSum.lastLabel ? ` · ${escapeHtmlAttr(wlSum.lastLabel)}` : ' · Monat'}`;
-    items.push(card(
-      'wlOpenQuickModal()',
-      uiIcon('trash', 'w-5 h-5'),
-      'Müll &amp; Abfall',
-      wlSub
     ));
   }
 
@@ -24671,6 +24800,7 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
       const cleanDate = String(r.date).slice(0, 10);
       const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
       const totalCal = r.total_calories ?? r.totalCalories ?? null;
+      const stepsRaw = r.steps ?? r.step_count ?? null;
       return {
         date: cleanDate,
         weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
@@ -24678,6 +24808,7 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
         muscle_mass_kg: r.muscle_mass_kg != null ? Number(r.muscle_mass_kg) : null,
         active_calories: activeCal != null && Number.isFinite(Number(activeCal)) ? Math.max(0, Math.round(Number(activeCal))) : null,
         total_calories: totalCal != null && Number.isFinite(Number(totalCal)) ? Math.max(0, Math.round(Number(totalCal))) : null,
+        steps: stepsRaw != null && Number.isFinite(Number(stepsRaw)) ? Math.max(0, Math.round(Number(stepsRaw))) : null,
         updated_at: r.updated_at || null
       };
     }).filter(Boolean);
@@ -24699,7 +24830,8 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
             body_fat_pct: r.body_fat_pct != null ? r.body_fat_pct : (prev.body_fat_pct ?? null),
             muscle_mass_kg: r.muscle_mass_kg != null ? r.muscle_mass_kg : (prev.muscle_mass_kg ?? null),
             active_calories: r.active_calories != null ? r.active_calories : (prev.active_calories ?? null),
-            total_calories: r.total_calories != null ? r.total_calories : (prev.total_calories ?? null)
+            total_calories: r.total_calories != null ? r.total_calories : (prev.total_calories ?? null),
+            steps: r.steps != null ? r.steps : (prev.steps ?? null)
           }
         : r;
       if (!prev || JSON.stringify(prev) !== JSON.stringify(mergedRow)) {

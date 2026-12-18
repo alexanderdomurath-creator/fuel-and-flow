@@ -466,12 +466,21 @@ function hhSelectVariant(actionId, variantId) {
 }
 
 function hhRefreshQuickModalIfOpen() {
-  if (typeof document !== 'undefined' && document.getElementById('hh-quick-modal')) {
+  if (typeof document === 'undefined') return;
+  if (document.getElementById('hhwl-quick-modal') && typeof hhWlRefreshQuickModalIfOpen === 'function') {
+    hhWlRefreshQuickModalIfOpen();
+    return;
+  }
+  if (document.getElementById('hh-quick-modal')) {
     hhOpenQuickModal();
   }
 }
 
 function hhOpenQuickModal() {
+  if (typeof hhWlOpenQuickModal === 'function') {
+    hhWlOpenQuickModal('household');
+    return;
+  }
   if (typeof openModal !== 'function') return;
   const content = hhRenderQuickBar({ inModal: true });
   if (!content) return;

@@ -319,12 +319,21 @@ function wlUpdateCardDom(fractionId) {
 }
 
 function wlRefreshQuickModalIfOpen() {
-  if (typeof document !== 'undefined' && typeof document.getElementById === 'function' && document.getElementById('wl-quick-modal')) {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  if (document.getElementById('hhwl-quick-modal') && typeof hhWlRefreshQuickModalIfOpen === 'function') {
+    hhWlRefreshQuickModalIfOpen();
+    return;
+  }
+  if (document.getElementById('wl-quick-modal')) {
     wlOpenQuickModal();
   }
 }
 
 function wlOpenQuickModal() {
+  if (typeof hhWlOpenQuickModal === 'function') {
+    hhWlOpenQuickModal('waste');
+    return;
+  }
   if (typeof openModal !== 'function') return;
   const content = wlRenderQuickBar({ inModal: true });
   if (!content) return;
