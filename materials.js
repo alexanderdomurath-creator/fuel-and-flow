@@ -547,7 +547,9 @@ async function matRestoreBackup(key) {
   if (!rec || !rec.json) throw new Error('Backup nicht gefunden');
   const parsed = JSON.parse(rec.json);
   parsed._updatedAt = new Date().toISOString(); // jünger als der Cloud-Stand, damit der Merge das Backup bevorzugt
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed));
+  const jsonOut = (typeof serializeStateForLocal === 'function') ? serializeStateForLocal(parsed) : JSON.stringify(parsed);
+  if (typeof safeLocalStorageSet === 'function') safeLocalStorageSet(STORAGE_KEY, jsonOut);
+  else localStorage.setItem(STORAGE_KEY, jsonOut);
   location.reload();
 }
 

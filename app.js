@@ -759,7 +759,14 @@ function setReminderFiredMark(key, val) {
   try {
     const map = getReminderFiredLog();
     map[key] = val;
-    localStorage.setItem(REMINDER_FIRED_STORAGE_KEY, JSON.stringify(map));
+    // Alte Einträge (> 14 Tage) bereinigen, damit der Key nicht unbegrenzt wächst
+    const cutoff = getPastDateStr(14);
+    for (const k of Object.keys(map)) {
+      const m = k.match(/(\d{4}-\d{2}-\d{2})$/);
+      if (m && m[1] < cutoff) delete map[k];
+    }
+    if (typeof safeLocalStorageSet === 'function') safeLocalStorageSet(REMINDER_FIRED_STORAGE_KEY, JSON.stringify(map));
+    else localStorage.setItem(REMINDER_FIRED_STORAGE_KEY, JSON.stringify(map));
   } catch (e) {}
 }
 
@@ -1079,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-504';
+const APP_VERSION = 'v20261218-505';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1762,7 +1769,7 @@ let state = (() => {
         parsed.weightHistory = stripDemoWeightEntries(rawW);
         if (parsed.weightHistory.length < rawW.length) {
           removedDemoWeightsOnLoad = true;
-          try { localStorage.setItem(STORAGE_KEY, JSON.stringify(parsed)); } catch (e) {}
+          try { localStorage.setItem(STORAGE_KEY, serializeStateForLocal(parsed)); } catch (e) {}
         }
         parsed.logs = parsed.logs && typeof parsed.logs === 'object' ? parsed.logs : {};
         parsed.habitConfig = normalizeHabitConfig(parsed.habitConfig);
@@ -1840,7 +1847,8 @@ function persistSyncMeta() {
   syncMeta.lastRemoteTimestamp = lastRemoteTimestamp;
   syncMeta.pendingPush = hasPendingLocalPush;
   try {
-    localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta));
+    if (typeof safeLocalStorageSet === 'function') safeLocalStorageSet(SYNC_META_KEY, JSON.stringify(syncMeta));
+    else localStorage.setItem(SYNC_META_KEY, JSON.stringify(syncMeta));
   } catch (e) {}
 }
 
@@ -2206,15 +2214,144 @@ function serializeStateForLocal(st = state) {
 }
 
 // Wirft bei vollem Speicher (wie localStorage.setItem), damit bestehende try/catch-Pfade weiter greifen.
+const LOCAL_DB_NAME = 'fuel_and_flow_local';
+const LOCAL_KV_STORE = 'kv';
+const LOCAL_RECOVERY_KEY = 'recovery_snapshots';
+let localDbPromise = null;
+let recoverySnapshotsCache = [];
+
+function openLocalDb() {
+  if (localDbPromise) return localDbPromise;
+  localDbPromise = new Promise(resolve => {
+    try {
+      if (typeof indexedDB === 'undefined' || !indexedDB) return resolve(null);
+      const req = indexedDB.open(LOCAL_DB_NAME, 1);
+      req.onupgradeneeded = () => {
+        if (!req.result.objectStoreNames.contains(LOCAL_KV_STORE)) req.result.createObjectStore(LOCAL_KV_STORE);
+      };
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => resolve(null);
+      req.onblocked = () => resolve(null);
+    } catch (e) { resolve(null); }
+  });
+  return localDbPromise;
+}
+
+async function localDbGet(key) {
+  const db = await openLocalDb();
+  if (!db) return undefined;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(LOCAL_KV_STORE, 'readonly');
+      const req = tx.objectStore(LOCAL_KV_STORE).get(key);
+      tx.oncomplete = () => resolve(req ? req.result : undefined);
+      tx.onerror = () => resolve(undefined);
+      tx.onabort = () => resolve(undefined);
+    } catch (e) { resolve(undefined); }
+  });
+}
+
+async function localDbPut(key, val) {
+  const db = await openLocalDb();
+  if (!db) return false;
+  return new Promise(resolve => {
+    try {
+      const tx = db.transaction(LOCAL_KV_STORE, 'readwrite');
+      tx.objectStore(LOCAL_KV_STORE).put(val, key);
+      tx.oncomplete = () => resolve(true);
+      tx.onerror = () => resolve(false);
+      tx.onabort = () => resolve(false);
+    } catch (e) { resolve(false); }
+  });
+}
+
+function evictUncriticalLocalStorageCaches() {
+  const uncriticalKeys = [
+    RECOVERY_SNAPSHOT_KEY,
+    'fuel_and_flow_inv_nutr_ai',
+    'fuel_and_flow_inv_price_est',
+    'fuel_and_flow_unit_ai_cache_v1',
+    REMINDER_FIRED_STORAGE_KEY,
+    VIEW_STATE_KEY
+  ];
+  for (const k of uncriticalKeys) {
+    try { localStorage.removeItem(k); } catch (e) {}
+  }
+  const isDemo = typeof DemoStorage !== 'undefined' && DemoStorage.isActive();
+  if (!isDemo) {
+    try {
+      const demoKeys = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (k === 'ember_demo_db_v1' || k.startsWith('ember_demo_ls__'))) demoKeys.push(k);
+      }
+      demoKeys.forEach(k => { try { localStorage.removeItem(k); } catch (e) {} });
+    } catch (e) {}
+  }
+}
+
+function safeLocalStorageSet(key, val) {
+  try {
+    localStorage.setItem(key, val);
+    return true;
+  } catch (err) {
+    if (err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014)) {
+      evictUncriticalLocalStorageCaches();
+      localStorage.setItem(key, val);
+      return true;
+    }
+    throw err;
+  }
+}
+
+function diagnoseLocalStorage() {
+  const rows = [];
+  let totalBytes = 0;
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    const v = localStorage.getItem(k) || '';
+    const bytes = (k.length + v.length) * 2;
+    totalBytes += bytes;
+    rows.push({ key: k, kb: +(bytes / 1024).toFixed(1), chars: v.length });
+  }
+  rows.sort((a, b) => b.kb - a.kb);
+  console.log(`localStorage Gesamtbelegung: ${(totalBytes / 1024).toFixed(1)} KB (${(totalBytes / 1048576).toFixed(2)} MB)`);
+  console.table(rows);
+  if (typeof state === 'object' && state) {
+    const breakdown = Object.keys(state).map(field => {
+      const s = JSON.stringify(state[field]) || '';
+      return { field, kb: +((s.length * 2) / 1024).toFixed(1) };
+    }).sort((a, b) => b.kb - a.kb).slice(0, 15);
+    console.log('Top 15 Felder im aktuellen State:');
+    console.table(breakdown);
+  }
+  return rows;
+}
+
 function persistStateLocal() {
   if (typeof syncGeminiKeyFromState === 'function') syncGeminiKeyFromState();
   const serialized = serializeStateForLocal(state);
+  // Vollständigen State immer asynchron in IndexedDB spiegeln (als Fallback/Offload bei knappem localStorage)
+  const idbWrite = localDbPut(LOCAL_KV_STORE, STORAGE_KEY, serialized);
   try {
-    localStorage.setItem(STORAGE_KEY, serialized);
+    safeLocalStorageSet(STORAGE_KEY, serialized);
   } catch (err) {
-    // Bei vollem Speicher zuerst lokale Recovery-Snapshots freigeben und erneut versuchen
-    try { localStorage.removeItem(RECOVERY_SNAPSHOT_KEY); } catch (e) {}
-    localStorage.setItem(STORAGE_KEY, serialized);
+    if (err && (err.name === 'QuotaExceededError' || err.code === 22 || err.code === 1014) && typeof indexedDB !== 'undefined') {
+      // localStorage ist selbst nach Cache-Bereinigung voll -> kompakten Marker schreiben, Voll-State liegt in IndexedDB
+      const marker = JSON.stringify({
+        _idbOffloaded: true,
+        _updatedAt: state && state._updatedAt ? state._updatedAt : new Date().toISOString(),
+        selectedDate: state && state.selectedDate ? state.selectedDate : getTodayStr()
+      });
+      try {
+        localStorage.setItem(STORAGE_KEY, marker);
+        idbWrite.catch(() => {});
+      } catch (markerErr) {
+        throw err;
+      }
+    } else {
+      throw err;
+    }
   }
   schedulePhotoFlush();
 }
@@ -2229,8 +2366,41 @@ function schedulePhotoFlush() {
   }, 400);
 }
 
-// Sync & Cloud-Push dürfen erst starten, wenn Foto-Daten aus IndexedDB zurück im State sind (sonst würden leere Foto-Stubs hochgeladen).
-const photosReadyPromise = hydratePhotosFromIdb(state)
+// Falls State wegen QuotaExceededError in IndexedDB ausgelagert wurde, vor Cloud-Sync & Render laden
+const stateReadyPromise = (async () => {
+  try {
+    if (state && state._idbOffloaded) {
+      const rawIdb = await localDbGet(STORAGE_KEY);
+      if (typeof rawIdb === 'string' && rawIdb) {
+        const parsed = JSON.parse(rawIdb);
+        if (parsed && typeof parsed === 'object' && !parsed._idbOffloaded) {
+          const keepDate = state.selectedDate || getTodayStr();
+          state = normalizeLoadedState(parsed);
+          state.selectedDate = keepDate;
+          if (typeof render === 'function' && !editingRecipe) render();
+        }
+      }
+    }
+    // Einmalige Migration alter Recovery-Snapshots aus localStorage nach IndexedDB
+    const idbSnaps = await localDbGet(LOCAL_RECOVERY_KEY);
+    if (Array.isArray(idbSnaps) && idbSnaps.length) {
+      recoverySnapshotsCache = idbSnaps.filter(s => s && s.payload && typeof s.payload === 'object');
+    } else {
+      try {
+        const legacy = JSON.parse(localStorage.getItem(RECOVERY_SNAPSHOT_KEY) || '[]');
+        if (Array.isArray(legacy) && legacy.length) {
+          recoverySnapshotsCache = legacy.filter(s => s && s.payload && typeof s.payload === 'object').slice(0, RECOVERY_SNAPSHOT_MAX);
+          await localDbPut(LOCAL_KV_STORE, LOCAL_RECOVERY_KEY, recoverySnapshotsCache);
+        }
+      } catch (e) {}
+    }
+    try { localStorage.removeItem(RECOVERY_SNAPSHOT_KEY); } catch (e) {}
+  } catch (e) {}
+})();
+
+// Sync & Cloud-Push dürfen erst starten, wenn State & Foto-Daten aus IndexedDB zurück im State sind (sonst würden leere Foto-Stubs hochgeladen).
+const photosReadyPromise = stateReadyPromise
+  .then(() => hydratePhotosFromIdb(state))
   .then(async restored => {
     const saved = await flushPhotosToIdb(state);
     if (saved > 0) { try { persistStateLocal(); } catch (e) {} }
@@ -2632,12 +2802,9 @@ function summarizeStateCounts(st) {
 }
 
 function getLocalRecoverySnapshots() {
-  try {
-    const raw = JSON.parse(localStorage.getItem(RECOVERY_SNAPSHOT_KEY) || '[]');
-    return Array.isArray(raw) ? raw.filter(s => s && s.payload && typeof s.payload === 'object') : [];
-  } catch (e) {
-    return [];
-  }
+  return Array.isArray(recoverySnapshotsCache)
+    ? recoverySnapshotsCache.filter(s => s && s.payload && typeof s.payload === 'object')
+    : [];
 }
 
 function createLocalRecoverySnapshot(reason = 'cloud-load') {
@@ -2653,12 +2820,9 @@ function createLocalRecoverySnapshot(reason = 'cloud-load') {
       payload: JSON.parse(serializeStateForLocal(state))
     };
     const nextList = [snap, ...getLocalRecoverySnapshots()].slice(0, RECOVERY_SNAPSHOT_MAX);
-    try {
-      localStorage.setItem(RECOVERY_SNAPSHOT_KEY, JSON.stringify(nextList));
-    } catch (quotaErr) {
-      // Bei knappem Speicher nur den neuesten Snapshot sichern
-      localStorage.setItem(RECOVERY_SNAPSHOT_KEY, JSON.stringify([snap]));
-    }
+    recoverySnapshotsCache = nextList;
+    localDbPut(LOCAL_KV_STORE, LOCAL_RECOVERY_KEY, nextList).catch(() => {});
+    try { localStorage.removeItem(RECOVERY_SNAPSHOT_KEY); } catch (e) {}
     return snap;
   } catch (e) {
     console.warn('Sicherheits-Snapshot konnte nicht gespeichert werden', e);
@@ -12673,6 +12837,7 @@ async function handleRecipePhotoUpload(event, recipeId) {
     }
     if (added > 0) {
       try {
+        await flushPhotosToIdb(state);
         persistStateLocal();
       } catch (quotaErr) {
         rec.photos.splice(0, added);

@@ -9885,6 +9885,7 @@ async function handleExercisePhotoUpload(event, exName) {
     if (added > 0) {
       upsertExerciseMeta(exName, { photos: nextPhotos });
       try {
+        if (typeof flushPhotosToIdb === 'function') await flushPhotosToIdb(state);
         persistStateLocal();
       } catch (quotaErr) {
         upsertExerciseMeta(exName, { photos: meta.photos });

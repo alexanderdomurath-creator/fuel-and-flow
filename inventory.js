@@ -320,6 +320,20 @@ function invGuessNutrLocal(it) {
 }
 
 // Online-Näherung (Open Food Facts / USDA, danach KI-Fallback) für Artikel ohne Nährwerte, höchstens alle 7 Tage je Artikel.
+function invSaveLsCache(lsKey, cache, maxEntries = 300) {
+  try {
+    const keys = Object.keys(cache || {});
+    if (keys.length > maxEntries) {
+      const pruned = {};
+      keys.slice(-maxEntries).forEach(k => { pruned[k] = cache[k]; });
+      cache = pruned;
+    }
+    const json = JSON.stringify(cache);
+    if (typeof safeLocalStorageSet === 'function') safeLocalStorageSet(lsKey, json);
+    else localStorage.setItem(lsKey, json);
+  } catch (e) {}
+}
+
 const INV_NUTR_AI_LS = 'fuel_and_flow_inv_nutr_ai';
 let invNutrLiveRunning = false;
 let invNutrAiRunning = false;
@@ -380,7 +394,7 @@ async function invAiNutritionBatch(names) {
         }
       });
     }
-    try { localStorage.setItem(INV_NUTR_AI_LS, JSON.stringify(cache)); } catch (e) {}
+    invSaveLsCache(INV_NUTR_AI_LS, cache);
   }
   return out;
 }
@@ -3955,7 +3969,7 @@ async function invTypicalPricePer100(name, signal) {
   const kg = invNum(out && out.pricePerKg, 0);
   if (!(kg > 0 && kg < 500)) return null;
   cache[key] = kg;
-  try { localStorage.setItem(INV_PRICE_LS, JSON.stringify(cache)); } catch (e) {}
+  invSaveLsCache(INV_PRICE_LS, cache);
   return { per100: kg / 10, src: 'Typischer Preis je kg (KI-Schätzung)' };
 }
 
@@ -4028,7 +4042,7 @@ async function invTypicalPricesBatch(names) {
       const orig = todo.find(n => n === r.name) || todo.find(n => invNormalizeText(n) === invNormalizeText(r.name));
       if (orig && kg > 0 && kg < 500) { out[orig] = kg; cache[invNormalizeText(orig)] = kg; }
     });
-    try { localStorage.setItem(INV_PRICE_LS, JSON.stringify(cache)); } catch (e) {}
+    invSaveLsCache(INV_PRICE_LS, cache);
   }
   return out;
 }
