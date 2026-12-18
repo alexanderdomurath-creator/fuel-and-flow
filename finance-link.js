@@ -702,7 +702,10 @@ async function flSyncStatus(silent = false, opts = {}) {
   if (!silent) sfRenderExport();
   try {
     const [rows, merchantRows] = await Promise.all([
-      flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount,source,merchant_id&order=doc_date.desc&limit=1000'),
+      flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount,source,merchant_id,dms_ref&order=doc_date.desc&limit=1000')
+        .catch(e => /dms_ref/i.test(e && e.message || '')
+          ? flRest('fin_documents?select=id,raw_hash,status,doc_date,total_amount,source,merchant_id&order=doc_date.desc&limit=1000')
+          : Promise.reject(e)),
       flRest('fin_merchants?select=id,name&limit=1000').catch(() => [])
     ]);
     const merchantById = new Map();
@@ -724,6 +727,7 @@ async function flSyncStatus(silent = false, opts = {}) {
     const eat = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const isEatOutFn = typeof invIsEatOutPurchase === 'function' ? invIsEatOutPurchase : () => false;
     const unmatched = [];
+    const missingDmsPurs = [];
     candidates.forEach(p => {
       const doc = (p.finDocId && FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
       if (!doc) {
@@ -734,6 +738,7 @@ async function flSyncStatus(silent = false, opts = {}) {
       if ((!p.finDocId || !FL_UUID.test(String(p.finDocId))) && doc.id) { p.finDocId = String(doc.id); changed = true; }
       if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
       p.finStatusAt = nowIso;
+      if (p.dmsRef && doc.id && !doc.dms_ref && doc.status !== 'reversed') missingDmsPurs.push(p);
       const bucket = isEatOutFn(p) ? eat : arch;
       if (doc.status === 'cleared') { tot.cleared++; bucket.cleared++; }
       else if (doc.status === 'reversed') { tot.reversed++; bucket.reversed++; }
@@ -769,6 +774,7 @@ async function flSyncStatus(silent = false, opts = {}) {
       p.finStatusAt = nowIso;
       p.finMatchedBy = 'stash_sync';
       changed = true;
+      if (p.dmsRef && !best.dms_ref && best.status !== 'reversed') missingDmsPurs.push(p);
       const bucket = isEatOutFn(p) ? eat : arch;
       if (best.status === 'cleared') { tot.cleared++; bucket.cleared++; }
       else if (best.status === 'open') {
@@ -778,6 +784,9 @@ async function flSyncStatus(silent = false, opts = {}) {
     });
     flState.statusLoaded = true;
     if (changed) saveState();
+    if (missingDmsPurs.length) {
+      flSyncDmsBatch(missingDmsPurs).catch(err => console.warn('DMS-Ref-Nachsync fehlgeschlagen:', err && err.message ? err.message : err));
+    }
     const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
     if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
     const eParts = [];
@@ -1142,10 +1151,16 @@ async function flPostAll() {
       flSetProgress(`Sende Positionen (${freshForLines.length} Belege) …`);
       await flPostLinesBatch(freshForLines);
     }
-    const dmsPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId && p.dmsRef);
+    const dmsPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId && p.finDocId !== 'vorhanden' && p.dmsRef);
     if (dmsPurs.length) {
       flSetProgress(`Übertrage DMS-Belegreferenzen (${dmsPurs.length}) …`);
-      await flSyncDmsBatch(dmsPurs).catch(() => {});
+      const dmsOk = await flSyncDmsBatch(dmsPurs).catch(err => {
+        console.warn('DMS-Belegreferenzen konnten nicht übertragen werden:', err && err.message ? err.message : err);
+        return 0;
+      });
+      if (dmsOk < dmsPurs.length && typeof showToast === 'function') {
+        showToast(`⚠ ${dmsPurs.length - dmsOk} DMS-Belegreferenz(en) konnten nicht nach Stash übertragen werden (wird beim nächsten Sync nachgeholt).`);
+      }
     }
     if (ok + dup) saveState();
     // CO2 / Carbon-Ledger für alle erfolgreich verbuchten Bons mitsynchronisieren (idempotent)

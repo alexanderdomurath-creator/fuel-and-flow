@@ -72,7 +72,7 @@ function invDocNextId(dateStr) {
 //   Phase 2 bucht (ab hier sicher). Weiche Fälle (Bestand gekappt, Storno-Artikel entfernt) sind Warnungen, keine Fehler.
 // Rückgabe: { ok, errors[], warnings[], doc } – doc ist null, wenn nicht gebucht wurde oder nichts zu buchen war.
 // ---------------------------------------------------------------------
-function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, valuation = null, usage = null } = {}) {
+function postMaterialDocument({ movementType, postingDate, referenceId, referenceLabel, items, reversedDocId = null, save = true, onLine = null, strictStock = false, valuation = null, usage = null, dmsRef = null } = {}) {
   const fail = errors => ({ ok: false, errors, warnings: [], doc: null });
   if (!invEnabled()) return fail(['Inventar-Modul deaktiviert']);
   if (!INV_DOC_TYPES[movementType] || !Array.isArray(items) || !items.length) return fail(['Ungültiger Belegkopf oder keine Positionen']);
@@ -213,6 +213,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
   });
 
   if (!lines.length) return { ok: true, errors: [], warnings, doc: null };
+  const normDmsRef = dmsRef && typeof dmsNormalizeRef === 'function' ? dmsNormalizeRef(dmsRef) : (dmsRef && typeof dmsRef === 'object' ? dmsRef : null);
   const doc = {
     ...(typeof matUuid4 === 'function' ? { id: matUuid4() } : {}),
     docId: invDocNextId(),
@@ -225,6 +226,7 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     isReversed: false,
     ...(valuation ? { valuation } : {}), // 'UNVALUED' (außer Haus, ohne Wert) | 'COMPANY' (Firma zahlt)
     ...(usage ? { usage } : {}), // Verwendungszweck/Bewegungsart eines WA-Belegs, z. B. 'DIRECT_CONSUMPTION' (Rezept im Daily Log gegessen)
+    ...(normDmsRef ? { dmsRef: normDmsRef } : {}),
     ...(typeof matDocSnapshot === 'function' ? matDocSnapshot(lines) : {}), // feste Ist-Werte (Historienschutz)
     items: lines
   };
