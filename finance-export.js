@@ -301,7 +301,7 @@ let sfExportLegacy = true;
 let sfExportStatus = 'unbooked'; // 'all' | 'unbooked'
 let sfExportHideZero = true;
 let sfExportTab = 'receipts'; // 'receipts' | 'co2' | 'assets_dms' | 'export'
-let sfAllocEdit = { id: null, lines: [], copyNote: false, prevLines: null };
+let sfAllocEdit = { id: null, lines: [], copyNote: false, prevLines: null, suggestions: {}, aiLoading: false };
 
 function sfSetExportTab(tab) {
   sfExportTab = tab || 'receipts';
@@ -603,7 +603,7 @@ function sfOpenAlloc(id) {
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return;
   if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
-    sfAllocEdit = { id, lines: p.finAllocations.map(l => ({ ...l })), copyNote: false, prevLines: null };
+    sfAllocEdit = { id, lines: p.finAllocations.map(l => ({ ...l })), copyNote: false, prevLines: null, suggestions: {}, aiLoading: false };
   } else {
     const src = p.header ? (p.splits || []) : sfDerive(p).splits;
     const lines = (src.length ? src : [{ accountTag: 'OTHER', grossAmount: invRound(Number(p.totalAmount) || 0, 2), taxRate: null }]).map(s => {
@@ -617,7 +617,7 @@ function sfOpenAlloc(id) {
         description: ''
       };
     });
-    sfAllocEdit = { id, lines, copyNote: false, prevLines: null };
+    sfAllocEdit = { id, lines, copyNote: false, prevLines: null, suggestions: {}, aiLoading: false };
   }
   sfRenderExport();
 }
@@ -687,6 +687,15 @@ function sfAllocAddLine(totalAmount) {
 function sfAllocRemoveLine(idx) {
   if (!sfAllocEdit.lines || sfAllocEdit.lines.length <= 1) return;
   sfAllocEdit.lines.splice(idx, 1);
+  if (sfAllocEdit.suggestions) {
+    const nextSug = {};
+    Object.keys(sfAllocEdit.suggestions).forEach(k => {
+      const n = Number(k);
+      if (n < idx) nextSug[n] = sfAllocEdit.suggestions[k];
+      else if (n > idx) nextSug[n - 1] = sfAllocEdit.suggestions[k];
+    });
+    sfAllocEdit.suggestions = nextSug;
+  }
   sfRenderExport();
 }
 
@@ -749,6 +758,329 @@ function sfAllocUndoBulk() {
   sfAllocEdit.prevLines = null;
   sfRenderExport();
   if (typeof showToast === 'function') showToast('↺ Übernahme rückgängig gemacht');
+}
+
+const SF_FORBIDDEN_SUMMARY_ACCOUNTS = new Set(['1000', '1100', '1300', '1400', '1900', '2000', '2100', '4300', '4400', '4500', '4600', '4700']);
+
+function sfAllocNormText(s) {
+  return String(s || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
+}
+
+function sfAllocTokens(s) {
+  return sfAllocNormText(s).split(/\s+/).filter(w => w.length >= 3);
+}
+
+function sfAllocIsValidAccount(accId, validAccMap) {
+  const id = String(accId || '').trim();
+  if (!id || SF_FORBIDDEN_SUMMARY_ACCOUNTS.has(id)) return false;
+  if (validAccMap && validAccMap.size && !validAccMap.has(id)) return false;
+  if (typeof flValidateKontierung === 'function') {
+    const chk = flValidateKontierung({ accountId: id });
+    if (!chk.ok) return false;
+  }
+  return true;
+}
+
+function sfAllocResolveCoId(rawCo, validCoMap, costObjs) {
+  const v = String(rawCo || '').trim();
+  if (!v) return '';
+  if (validCoMap.has(v)) return v;
+  const byCode = (costObjs || []).find(o => String(o.code || '').toLowerCase() === v.toLowerCase());
+  return byCode && validCoMap.has(String(byCode.id)) ? String(byCode.id) : '';
+}
+
+async function sfAllocCollectHistory(currentPurchase, validAccMap, validCoMap) {
+  const entries = [];
+  const curId = currentPurchase?.id;
+  const curMerchant = sfAllocNormText((currentPurchase?.header && currentPurchase.header.merchant) || currentPurchase?.store || '');
+
+  (state.purchases || []).forEach(hp => {
+    if (!hp || hp.id === curId || sfIsPurchaseExcluded(hp)) return;
+    const merchant = String((hp.header && hp.header.merchant) || hp.store || '').trim();
+    const mNorm = sfAllocNormText(merchant);
+    const sameMerchant = Boolean(curMerchant && mNorm && (mNorm === curMerchant || mNorm.includes(curMerchant) || curMerchant.includes(mNorm)));
+    if (Array.isArray(hp.finAllocations) && hp.finAllocations.length) {
+      hp.finAllocations.forEach(a => {
+        if (!sfAllocIsValidAccount(a.accountId, validAccMap)) return;
+        entries.push({
+          merchant,
+          date: hp.date || '',
+          accountId: String(a.accountId),
+          costObjectId: validCoMap.has(String(a.costObjectId || '')) ? String(a.costObjectId) : '',
+          amount: Number(a.grossAmount) || 0,
+          note: String(a.description || '').trim(),
+          tag: a.accountTag || '',
+          sameMerchant,
+          weight: sameMerchant ? 4 : 1
+        });
+      });
+    }
+  });
+
+  if (typeof flSession === 'function' && flSession() && typeof flRest === 'function') {
+    try {
+      const docs = await flRest('fin_documents?select=id,doc_date,total_amount,status,fin_merchants(name),fin_document_items(account_id,cost_object_id,amount,description)&status=neq.reversed&order=doc_date.desc&limit=120');
+      if (Array.isArray(docs)) {
+        docs.forEach(d => {
+          const merchant = String(d.fin_merchants?.name || '').trim();
+          const mNorm = sfAllocNormText(merchant);
+          const sameMerchant = Boolean(curMerchant && mNorm && (mNorm === curMerchant || mNorm.includes(curMerchant) || curMerchant.includes(mNorm)));
+          (d.fin_document_items || []).forEach(it => {
+            const accId = String(it.account_id || '');
+            if (!sfAllocIsValidAccount(accId, validAccMap)) return;
+            entries.push({
+              merchant,
+              date: d.doc_date || '',
+              accountId: accId,
+              costObjectId: validCoMap.has(String(it.cost_object_id || '')) ? String(it.cost_object_id) : '',
+              amount: Math.abs(Number(it.amount) || 0),
+              note: String(it.description || '').trim(),
+              tag: '',
+              sameMerchant,
+              weight: sameMerchant ? 4 : 1
+            });
+          });
+        });
+      }
+    } catch (e) {
+      // Optionaler Stash-Verlauf: bei Offline/Timeout still auf lokalen Verlauf zurückfallen
+    }
+  }
+
+  return entries
+    .sort((a, b) => (b.weight - a.weight) || String(b.date).localeCompare(String(a.date)))
+    .slice(0, 40);
+}
+
+function sfAllocMatchHistory(p, lines, history, validAccMap, validCoMap) {
+  const merchant = String((p.header && p.header.merchant) || p.store || '').trim();
+  const out = {};
+  lines.forEach((line, idx) => {
+    const lineTokens = new Set(sfAllocTokens(`${line.description || ''} ${line.accountTag || ''}`));
+    const amt = Number(line.grossAmount) || 0;
+    let best = null;
+    let bestScore = 0;
+
+    history.forEach(h => {
+      if (!sfAllocIsValidAccount(h.accountId, validAccMap)) return;
+      let score = h.sameMerchant ? 5 : 0;
+      const hTokens = sfAllocTokens(`${h.note || ''} ${h.merchant || ''}`);
+      hTokens.forEach(t => { if (lineTokens.has(t)) score += 2; });
+      if (amt > 0 && h.amount > 0 && Math.abs(amt - h.amount) <= Math.max(2, amt * 0.2)) score += 1;
+      if (score > bestScore) { bestScore = score; best = h; }
+    });
+
+    if (best && bestScore >= 3) {
+      const acc = validAccMap.get(best.accountId);
+      out[idx] = {
+        accountId: best.accountId,
+        costObjectId: best.costObjectId && validCoMap.has(best.costObjectId) ? best.costObjectId : '',
+        reason: `Ähnliche Buchung: ${best.merchant || 'Historie'} → ${best.accountId}${acc ? ' ' + acc.name : ''}`,
+        source: 'Historie'
+      };
+      return;
+    }
+
+    const noteLow = sfAllocNormText(line.description || '');
+    const isDeposit = line.accountTag === 'DEPOSIT' || /\bpfand\b|leergut/.test(noteLow);
+    if (isDeposit && sfAllocIsValidAccount('1320', validAccMap)) {
+      const acc = validAccMap.get('1320');
+      out[idx] = {
+        accountId: '1320',
+        costObjectId: '',
+        reason: `Pfand/Einlage → 1320 ${acc ? acc.name : 'Pfandguthaben'}`,
+        source: 'Historie'
+      };
+      return;
+    }
+
+    const tagAcc = typeof flAccountFor === 'function' ? flAccountFor(line.accountTag || 'OTHER') : '';
+    if (tagAcc && sfAllocIsValidAccount(tagAcc, validAccMap) && merchant) {
+      const acc = validAccMap.get(tagAcc);
+      const tagCo = typeof flCostObjectFor === 'function' ? flCostObjectFor(line.accountTag || 'OTHER') : '';
+      out[idx] = {
+        accountId: tagAcc,
+        costObjectId: tagCo && validCoMap.has(String(tagCo)) ? String(tagCo) : '',
+        reason: `Standard-Zuordnung (${line.accountTag || 'OTHER'}) → ${tagAcc}${acc ? ' ' + acc.name : ''}`,
+        source: 'Historie'
+      };
+    }
+  });
+  return out;
+}
+
+async function sfAllocSuggestWithAi(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p || sfAllocEdit.id !== id || sfAllocEdit.aiLoading) return;
+  const accounts = typeof flAllAllocatableAccounts === 'function' ? flAllAllocatableAccounts() : [];
+  const costObjs = typeof flActiveCostObjects === 'function' ? flActiveCostObjects() : [];
+  const validAccMap = new Map(accounts.filter(a => !SF_FORBIDDEN_SUMMARY_ACCOUNTS.has(String(a.id))).map(a => [String(a.id), a]));
+  const validCoMap = new Map(costObjs.map(o => [String(o.id), o]));
+
+  if (!validAccMap.size) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst bei Stash anmelden, um Konten zu laden.');
+    return;
+  }
+
+  sfAllocEdit.aiLoading = true;
+  sfRenderExport();
+
+  try {
+    const lines = sfAllocEdit.lines || [];
+    const history = await sfAllocCollectHistory(p, validAccMap, validCoMap);
+    if (sfAllocEdit.id !== id) return;
+
+    const fallbackSuggestions = sfAllocMatchHistory(p, lines, history, validAccMap, validCoMap);
+    const apiKey = typeof GEMINI_KEY_STORAGE !== 'undefined' ? (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim() : '';
+
+    if (!apiKey || typeof invCallGemini !== 'function') {
+      sfAllocEdit.suggestions = fallbackSuggestions;
+      const cnt = Object.keys(fallbackSuggestions).length;
+      if (typeof showToast === 'function') {
+        showToast(cnt
+          ? `Kein Gemini-Key – ${cnt} ${cnt === 1 ? 'Vorschlag' : 'Vorschläge'} aus Historie geladen`
+          : 'Kein Gemini-Key und keine passenden historischen Buchungen gefunden.');
+      }
+      return;
+    }
+
+    const coLabel = o => (typeof flCostObjectLabel === 'function' ? flCostObjectLabel(o) : `${o.code || ''} ${o.name || ''}`.trim());
+    const promptPayload = {
+      receipt: {
+        date: p.date || '',
+        merchant: (p.header && p.header.merchant) || p.store || 'Bon',
+        totalAmount: invRound(Number(p.totalAmount) || 0, 2),
+        itemsHint: Array.isArray(p.items) ? p.items.slice(0, 12).map(it => ({ name: it.name || '', price: Number(it.totalPrice ?? it.price) || 0 })) : []
+      },
+      positions: lines.map((l, idx) => ({
+        idx,
+        grossAmount: Number(l.grossAmount) || 0,
+        accountTag: l.accountTag || '',
+        description: l.description || '',
+        currentAccountId: l.accountId || '',
+        currentCostObjectId: l.costObjectId || ''
+      })),
+      allowedAccounts: [...validAccMap.values()].map(a => ({ id: String(a.id), name: a.name })),
+      activeCostObjects: costObjs.map(o => ({ id: String(o.id), label: coLabel(o), type: o.type })),
+      recentHistory: history.slice(0, 20).map(h => ({
+        merchant: h.merchant,
+        date: h.date,
+        accountId: h.accountId,
+        costObjectId: h.costObjectId,
+        amount: h.amount,
+        note: h.note
+      }))
+    };
+
+    const schema = {
+      type: 'object',
+      properties: {
+        suggestions: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              idx: { type: 'integer' },
+              accountId: { type: 'string' },
+              costObjectId: { type: 'string' },
+              reason: { type: 'string' },
+              source: { type: 'string' }
+            },
+            required: ['idx', 'accountId', 'reason', 'source']
+          }
+        }
+      },
+      required: ['suggestions']
+    };
+
+    const prompt = [
+      'Du bist Buchhaltungsassistent für Stash (Doppelte Buchführung, SKR-nah).',
+      'Schlage für jede Position in "positions" ein passendes bebuchbares Sachkonto aus "allowedAccounts" und optional ein passendes Kontierungsobjekt aus "activeCostObjects" vor.',
+      'Regeln:',
+      '1. Verwende AUSSCHLIESSLICH Konto-IDs aus "allowedAccounts". Niemals Sammelkonten (1000, 1100, 1300, 1400, 1900, 2000, 2100, 4300, 4400, 4500, 4600, 4700).',
+      '2. Pfand/Einlagen über Konto 1320 (falls in allowedAccounts vorhanden).',
+      '3. Bevorzuge konsistente Treffer aus "recentHistory" (gleicher Händler/ähnlicher Text/Betrag) und setze dann source="Historie", sonst source="KI".',
+      '4. Halte "reason" kurz auf Deutsch (max. 65 Zeichen, z. B. "Ähnliche Buchung: Chuan Garden → 4510 Essen").',
+      JSON.stringify(promptPayload)
+    ].join('\n');
+
+    const res = await invCallGemini(apiKey, [{ text: prompt }], schema, null, { temperature: 0.1, timeoutMs: 20000 });
+    if (sfAllocEdit.id !== id) return;
+
+    const validated = { ...fallbackSuggestions };
+    let rejectedCount = 0;
+    (Array.isArray(res?.suggestions) ? res.suggestions : []).forEach(item => {
+      const idx = Number(item?.idx);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= lines.length) return;
+      const accId = String(item.accountId || '').trim();
+      if (!sfAllocIsValidAccount(accId, validAccMap)) {
+        rejectedCount++;
+        return;
+      }
+      const coId = sfAllocResolveCoId(item.costObjectId, validCoMap, costObjs);
+      validated[idx] = {
+        accountId: accId,
+        costObjectId: coId,
+        reason: String(item.reason || '').trim().slice(0, 90) || `Vorschlag → ${accId}`,
+        source: item.source === 'Historie' ? 'Historie' : 'KI'
+      };
+    });
+
+    sfAllocEdit.suggestions = validated;
+    const count = Object.keys(validated).length;
+    if (typeof showToast === 'function') {
+      if (rejectedCount && !count) showToast('KI-Vorschläge enthielten ungültige Konten und wurden verworfen.');
+      else if (count) showToast(`✓ ${count} Kontierungs-${count === 1 ? 'Vorschlag' : 'Vorschläge'} geladen`);
+      else showToast('Keine passenden Kontierungsvorschläge gefunden.');
+    }
+  } catch (err) {
+    if (sfAllocEdit.id !== id) return;
+    const fallbackSuggestions = sfAllocMatchHistory(p, sfAllocEdit.lines || [], await sfAllocCollectHistory(p, validAccMap, validCoMap).catch(() => []), validAccMap, validCoMap);
+    sfAllocEdit.suggestions = fallbackSuggestions;
+    const cnt = Object.keys(fallbackSuggestions).length;
+    if (typeof showToast === 'function') {
+      showToast(cnt
+        ? `KI-Anfrage fehlgeschlagen – ${cnt} ${cnt === 1 ? 'Vorschlag' : 'Vorschläge'} aus Historie geladen`
+        : `KI-Vorschläge fehlgeschlagen: ${err?.message || 'Unbekannter Fehler'}`);
+    }
+  } finally {
+    if (sfAllocEdit.id === id) sfAllocEdit.aiLoading = false;
+    sfRenderExport();
+  }
+}
+
+function sfAllocApplySuggestion(idx) {
+  const line = sfAllocEdit.lines && sfAllocEdit.lines[idx];
+  const sug = sfAllocEdit.suggestions && sfAllocEdit.suggestions[idx];
+  if (!line || !sug) return;
+  sfAllocEdit.prevLines = sfAllocEdit.lines.map(l => ({ ...l }));
+  line.accountId = String(sug.accountId || '');
+  line.costObjectId = String(sug.costObjectId || '');
+  delete sfAllocEdit.suggestions[idx];
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast(`✓ Vorschlag für Position ${idx + 1} übernommen`);
+}
+
+function sfAllocApplyAllSuggestions() {
+  const lines = sfAllocEdit.lines || [];
+  const sugs = sfAllocEdit.suggestions || {};
+  const snapshot = lines.map(l => ({ ...l }));
+  let applied = 0;
+  lines.forEach((line, idx) => {
+    const sug = sugs[idx];
+    if (!sug || line.accountId) return;
+    line.accountId = String(sug.accountId || '');
+    line.costObjectId = String(sug.costObjectId || '');
+    delete sugs[idx];
+    applied++;
+  });
+  if (!applied) {
+    if (typeof showToast === 'function') showToast('Keine offenen Positionen für Vorschläge vorhanden.');
+    return;
+  }
+  sfAllocEdit.prevLines = snapshot;
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast(`✓ ${applied} offene ${applied === 1 ? 'Position' : 'Positionen'} aus Vorschlägen übernommen`);
 }
 
 function sfAllocSave(id, totalAmount) {
@@ -898,12 +1230,20 @@ function sfRenderAllocEditor(p) {
       <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
     </div>
     ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Dash bitte unten anmelden.</div>' : ''}
-    ${!locked && lines.length > 1 ? `<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
-      <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
-        <input type="checkbox" ${sfAllocEdit.copyNote ? 'checked' : ''} onchange="sfAllocToggleCopyNote(this.checked)" class="accent-sky-400 rounded">
-        <span>Hinweis mit übernehmen</span>
-      </label>
-      ${Array.isArray(sfAllocEdit.prevLines) ? `<button type="button" onclick="sfAllocUndoBulk()" class="text-[11px] text-sky-300 hover:text-sky-200 underline">↺ Übernahme rückgängig</button>` : ''}
+    ${!locked ? `<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
+      <div class="flex flex-wrap items-center gap-2">
+        <button type="button" onclick="sfAllocSuggestWithAi('${invEsc(p.id)}')" ${sfAllocEdit.aiLoading ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 font-semibold disabled:opacity-50 transition">
+          ${sfAllocEdit.aiLoading ? '<span class="inline-block w-3 h-3 border-2 border-sky-300 border-t-transparent rounded-full animate-spin"></span><span>KI prüft …</span>' : '<span>✨ KI-Vorschläge laden</span>'}
+        </button>
+        ${lines.some((l, i) => !l.accountId && sfAllocEdit.suggestions && sfAllocEdit.suggestions[i]) ? `<button type="button" onclick="sfAllocApplyAllSuggestions()" class="px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold transition">Alle offenen übernehmen</button>` : ''}
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        ${lines.length > 1 ? `<label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
+          <input type="checkbox" ${sfAllocEdit.copyNote ? 'checked' : ''} onchange="sfAllocToggleCopyNote(this.checked)" class="accent-sky-400 rounded">
+          <span>Hinweis mit übernehmen</span>
+        </label>` : ''}
+        ${Array.isArray(sfAllocEdit.prevLines) ? `<button type="button" onclick="sfAllocUndoBulk()" class="text-[11px] text-sky-300 hover:text-sky-200 underline">↺ Übernahme rückgängig</button>` : ''}
+      </div>
     </div>` : ''}
     <div class="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
       ${lines.map((l, idx) => {
@@ -912,6 +1252,10 @@ function sfRenderAllocEditor(p) {
           : { ok: true, errors: [], warnings: [] };
         const hasSourceAcc = Boolean(l.accountId);
         const hasEmptyTarget = lines.some((other, oIdx) => oIdx !== idx && !other.accountId);
+        const sug = !locked && sfAllocEdit.suggestions ? sfAllocEdit.suggestions[idx] : null;
+        const sugDiffers = sug && (String(sug.accountId || '') !== String(l.accountId || '') || String(sug.costObjectId || '') !== String(l.costObjectId || ''));
+        const sugAcc = sugDiffers ? accounts.find(a => String(a.id) === String(sug.accountId)) : null;
+        const sugCo = sugDiffers && sug.costObjectId ? costObjs.find(o => String(o.id) === String(sug.costObjectId)) : null;
         const coControl = typeof flCoPickerButtonHtml === 'function'
           ? flCoPickerButtonHtml({ selectedId: l.costObjectId, disabled: locked, onclick: `sfAllocOpenCoPicker(${idx})` })
           : (costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
@@ -941,6 +1285,17 @@ function sfRenderAllocEditor(p) {
           <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="Betrag €">
           <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="Verwendungszweck / Hinweis (optional)">
         </div>
+        ${sugDiffers ? `<div class="flex flex-wrap items-center justify-between gap-2 rounded-lg border ${sug.source === 'Historie' ? 'border-emerald-500/35 bg-emerald-950/25' : 'border-sky-500/35 bg-sky-950/25'} px-2 py-1.5 text-[10px]">
+          <div class="min-w-0 flex-1 space-y-0.5">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-1.5 py-0.5 rounded font-semibold ${sug.source === 'Historie' ? 'bg-emerald-500/20 text-emerald-300' : 'bg-sky-500/20 text-sky-300'}">${invEsc(sug.source || 'KI')}</span>
+              <span class="text-white font-semibold truncate">${invEsc(sug.accountId)}${sugAcc ? ' ' + invEsc(sugAcc.name) : ''}</span>
+              ${sugCo ? `<span class="text-sky-300 truncate">· ${invEsc(coLabel(sugCo))}</span>` : ''}
+            </div>
+            ${sug.reason ? `<div class="text-zinc-400 truncate" title="${invEsc(sug.reason)}">${invEsc(sug.reason)}</div>` : ''}
+          </div>
+          <button type="button" onclick="sfAllocApplySuggestion(${idx})" class="shrink-0 px-2 py-1 rounded-md bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold transition">Übernehmen</button>
+        </div>` : ''}
       </div>`;
       }).join('')}
     </div>
