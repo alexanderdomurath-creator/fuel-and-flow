@@ -445,8 +445,13 @@ function riSaveImportedRecipe(preview, opts = {}) {
   if (!Array.isArray(state.recipes)) state.recipes = [];
   const candidates = riGetCatalogCandidates();
   const rec = riBuildRecipeObject(preview, candidates);
+  const prevRecipes = state.recipes.slice();
   state.recipes.push(rec);
-  if (typeof saveState === 'function') saveState();
+  const savedOk = typeof saveState === 'function' ? saveState() : true;
+  if (savedOk === false) {
+    state.recipes = prevRecipes;
+    return null;
+  }
 
   if (opts && opts.logToMeal) {
     const portions = Math.max(0.25, Number(opts.portions) || 1);
@@ -557,6 +562,11 @@ function riConfirmSave(andLog) {
     deductInventory: riModalState.deductInventory,
     meal: riModalState.meal
   });
+  if (!saved) {
+    riModalState.error = 'Rezept konnte nicht lokal gespeichert werden (Speicher voll oder blockiert). Bitte Speicher freigeben oder Backup exportieren.';
+    riRenderModal();
+    return;
+  }
   riModalState = null;
   if (typeof closeModal === 'function') closeModal();
   if (saved) {
