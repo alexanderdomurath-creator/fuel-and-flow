@@ -17,8 +17,9 @@ const placesViewState = {
   importNotice: '',
   topLimit: 20,
   resolvingRowIds: {}, // { [rowId]: true } – blockiert keine anderen Zeilen
-  pendingResolve: null, // { rowId, placeKey, suggestion, source, durationMs }
-  rowError: null,       // { rowId, message }
+  pendingResolves: {}, // { [rowId]: { rowId, placeKey, suggestion, source, durationMs, candidates? } }
+  rowErrors: {},       // { [rowId]: { rowId, message, kind } }
+  dayBatch: {},        // { [date]: { running, done, total, ok, failed, skipped, notice } }
   batch: {
     running: false,
     abort: false,
@@ -32,8 +33,9 @@ const placesViewState = {
 };
 
 const PLACES_GEO_TIMEOUT_MS = 3000;
-const PLACES_LLM_TIMEOUT_MS = 6000;
+const PLACES_LLM_TIMEOUT_MS = 8000;
 const PLACES_BATCH_CONCURRENCY = 4;
+const PLACES_DAY_CONCURRENCY = 2;
 const PLACES_LLM_BATCH_SIZE = 8;
 const PLACES_SAVE_DEBOUNCE_MS = 900;
 let placesWorkingGeminiModel = '';
@@ -182,6 +184,192 @@ function placesIsCrypticLabel(label, v) {
   if (!/\s/.test(s) && s.length >= 16 && /^[A-Za-z0-9_-]+$/.test(s)) return true;
   if (v && v.placeId && s === String(v.placeId).trim()) return true;
   return false;
+}
+
+// Extrahiert ein eventuelles Kürzel aus "Ort (IqD-MM)" oder aus v.placeId
+function placesExtractShortCode(label, v) {
+  const s = String(label || '').trim();
+  const m = s.match(/^ort\s*\(([^)]{3,})\)$/i);
+  if (m && m[1]) return m[1].trim();
+  if (v && v.placeId) return String(v.placeId).trim().slice(-6);
+  return '';
+}
+
+function placesHaversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (deg) => (deg * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) * Math.sin(dLat / 2)
+    + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2))
+    * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+// Lokaler Fuzzy-/Alias-/Suffix-/Koordinaten-Lookup vor externen API-Aufrufen.
+// Gibt { name, source, matchType } oder null zurück.
+function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
+  const labels = opts.placeLabels || ((typeof state !== 'undefined' && state && state.placeLabels && typeof state.placeLabels === 'object') ? state.placeLabels : {});
+  const cache = opts.cache || placesLoadResolveCache();
+  const shortCode = placesExtractShortCode(rawLabel, v);
+  const fullPid = v && v.placeId ? String(v.placeId).trim() : '';
+  const hasCoords = v && v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng));
+  const lat = hasCoords ? Number(v.lat) : null;
+  const lng = hasCoords ? Number(v.lng) : null;
+
+  // 1) Exakter Treffer in placeLabels
+  if (placeKey && labels[placeKey] && labels[placeKey].name && !placesIsCrypticLabel(labels[placeKey].name)) {
+    return { name: String(labels[placeKey].name).trim(), source: 'Lokal', matchType: 'exact' };
+  }
+
+  // 2) Suffix-/Alias-Match über placeId oder "Ort (IqD-MM)" in placeLabels
+  const needles = [];
+  if (fullPid) needles.push(fullPid.toLowerCase());
+  if (shortCode && shortCode.length >= 4) needles.push(shortCode.toLowerCase());
+  if (needles.length) {
+    const labelKeys = Object.keys(labels || {});
+    for (let i = 0; i < labelKeys.length; i++) {
+      const k = labelKeys[i];
+      const entry = labels[k];
+      if (!entry || !entry.name || placesIsCrypticLabel(entry.name)) continue;
+      const kLow = String(k).toLowerCase();
+      const aliasList = Array.isArray(entry.aliases) ? entry.aliases.map(a => String(a || '').toLowerCase()) : [];
+      const matched = needles.some(n => kLow === n || (n.length >= 5 && kLow.endsWith(n)) || aliasList.includes(n));
+      if (matched) {
+        return { name: String(entry.name).trim(), source: 'Alias', matchType: 'alias' };
+      }
+    }
+  }
+
+  // 3) Koordinaten-Nachbarschaft in placeLabels (z. B. Key "52.62401,10.08202", <= 50 m)
+  if (hasCoords) {
+    let best = null;
+    const labelKeys = Object.keys(labels || {});
+    for (let i = 0; i < labelKeys.length; i++) {
+      const k = labelKeys[i];
+      const entry = labels[k];
+      if (!entry || !entry.name || placesIsCrypticLabel(entry.name)) continue;
+      const m = String(k).match(/^(-?\d{1,3}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/);
+      if (!m) continue;
+      const d = placesHaversineMeters(lat, lng, Number(m[1]), Number(m[2]));
+      if (d <= 50 && (!best || d < best.dist)) {
+        best = { name: String(entry.name).trim(), dist: d };
+      }
+    }
+    if (best) {
+      return { name: best.name, source: `Nähe (${Math.round(best.dist)} m)`, matchType: 'coord_near' };
+    }
+  }
+
+  // 4) Cache-Treffer (exakt oder Koordinaten-Cluster)
+  if (cache && typeof cache === 'object') {
+    const exact = (placeKey && cache[placeKey] && cache[placeKey].name) ? cache[placeKey] : null;
+    if (exact && !placesIsCrypticLabel(exact.name) && exact.name !== rawLabel) {
+      return { name: String(exact.name).trim(), source: `${exact.source || 'Cache'} · Cache`, matchType: 'cache' };
+    }
+    const ck = placesCoordClusterKey(v);
+    const ckHit = (ck && cache[ck] && cache[ck].name) ? cache[ck] : null;
+    if (ckHit && !placesIsCrypticLabel(ckHit.name) && ckHit.name !== rawLabel) {
+      return { name: String(ckHit.name).trim(), source: `${ckHit.source || 'Cache'} · Cache`, matchType: 'cache_coord' };
+    }
+    if (shortCode && shortCode.length >= 5) {
+      const scLow = shortCode.toLowerCase();
+      const cacheKeys = Object.keys(cache);
+      for (let i = 0; i < cacheKeys.length; i++) {
+        const k = cacheKeys[i];
+        const entry = cache[k];
+        if (!entry || !entry.name || placesIsCrypticLabel(entry.name)) continue;
+        if (String(k).toLowerCase().endsWith(scLow)) {
+          return { name: String(entry.name).trim(), source: `${entry.source || 'Cache'} · Suffix`, matchType: 'cache_suffix' };
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
+// Bildet kompakten Nachbar-Kontext aus den zeitlich direkt angrenzenden Einträgen desselben Tages
+function placesBuildNeighborContext(list, idx, maxEachSide = 2) {
+  if (!Array.isArray(list) || list.length <= 1) return '';
+  const neighbors = [];
+  const startIdx = Math.max(0, idx - maxEachSide);
+  const endIdx = Math.min(list.length - 1, idx + maxEachSide);
+  for (let j = startIdx; j <= endIdx; j++) {
+    if (j === idx) continue;
+    const n = list[j];
+    if (!n || typeof n !== 'object') continue;
+    const name = placesGetDisplayName(n);
+    const time = (n.start || n.end) ? `${n.start || '??:??'}–${n.end || '??:??'}` : '';
+    const coords = (n.lat != null && n.lng != null && Number.isFinite(Number(n.lat)) && Number.isFinite(Number(n.lng)))
+      ? `(${Number(n.lat).toFixed(4)}, ${Number(n.lng).toFixed(4)})`
+      : '';
+    if (!name && !coords) continue;
+    const label = placesIsCrypticLabel(name, n) ? (coords ? `unbekannter Ort ${coords}` : name) : name;
+    const dir = j < idx ? 'vorher' : 'danach';
+    neighbors.push([dir, time, label, (!placesIsCrypticLabel(name, n) && coords) ? coords : ''].filter(Boolean).join(' '));
+  }
+  return neighbors.join(' | ');
+}
+
+// Parst eine Gemini-Antwort robust in { ok, name, candidates, kind, message }.
+function placesParseGeminiPlaceResponse(rawText) {
+  const txt = String(rawText || '').trim();
+  if (!txt) {
+    return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI lieferte eine leere Antwort.' };
+  }
+  const cleanedJson = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  if (cleanedJson.startsWith('{')) {
+    try {
+      const obj = JSON.parse(cleanedJson);
+      const status = String(obj.status || '').toLowerCase();
+      const name = String(obj.name || obj.place || obj.address || '').trim();
+      const rawCands = Array.isArray(obj.candidates) ? obj.candidates : [];
+      const candidates = rawCands
+        .map(c => String(typeof c === 'object' && c ? (c.name || c.label || '') : c).trim())
+        .filter(c => c.length >= 2 && c.length <= 120 && !placesIsCrypticLabel(c))
+        .filter((c, i, arr) => arr.indexOf(c) === i)
+        .slice(0, 4);
+
+      if (status === 'none' || status === 'unknown' || status === 'no_match') {
+        return {
+          ok: false,
+          name: '',
+          candidates,
+          kind: candidates.length ? 'ambiguous' : 'no_match',
+          message: String(obj.reason || 'Kein eindeutiger Ort ermittelbar.').trim()
+        };
+      }
+      if (status === 'ambiguous' || (candidates.length > 1 && !name)) {
+        return {
+          ok: false,
+          name: '',
+          candidates: candidates.length ? candidates : (name ? [name] : []),
+          kind: 'ambiguous',
+          message: String(obj.reason || 'Mehrere mögliche Orte gefunden – bitte auswählen.').trim()
+        };
+      }
+      if (name && name.length >= 2 && name.length <= 120 && !placesIsCrypticLabel(name)) {
+        return { ok: true, name, candidates, kind: 'ok', message: '' };
+      }
+      if (candidates.length === 1) {
+        return { ok: true, name: candidates[0], candidates, kind: 'ok', message: '' };
+      }
+      return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI konnte keinen eindeutigen Ortsnamen bestimmen.' };
+    } catch (e) {
+      return { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-Antwort nicht lesbar (${e.message}).` };
+    }
+  }
+
+  // Fallback für Klartext-Antwort
+  const firstLine = txt.split(/\r?\n/)[0].replace(/^["„']|["“']$/g, '').trim();
+  if (/^(unbekannt|nicht ermittelbar|kein treffer|unknown|none|n\/a)/i.test(firstLine)) {
+    return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'Kein eindeutiger Ort ermittelbar.' };
+  }
+  if (firstLine && firstLine.length >= 2 && firstLine.length <= 120 && !placesIsCrypticLabel(firstLine)) {
+    return { ok: true, name: firstLine, candidates: [], kind: 'ok', message: '' };
+  }
+  return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI lieferte keinen verwertbaren Ortsnamen.' };
 }
 
 const PLACES_MONTH_NAMES_DE = [
@@ -931,7 +1119,7 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
   const catVal = placesClassifyCategory(sample || (agg ? { type: '' } : {}), displayName, lblObj.category || '');
   const catMeta = placesCategoryMeta(catVal);
   const lat = (sample && sample.lat != null) ? Number(sample.lat) : (agg ? agg.lat : null);
-  const lng = (sample && sample.lng != null) ? Number(agg ? agg.lng : null) : null;
+  const lng = (sample && sample.lng != null) ? Number(sample.lng) : (agg ? agg.lng : null);
   const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
   const mapsUrl = hasCoords
     ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`
@@ -1054,23 +1242,48 @@ function placesGetGeminiApiKey() {
   return '';
 }
 
+function placesExtractGeminiText(data) {
+  const parts = data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts;
+  if (!Array.isArray(parts)) return '';
+  return parts
+    .filter(p => p && !p.thought && typeof p.text === 'string')
+    .map(p => p.text)
+    .join('\n')
+    .trim();
+}
+
+// Gibt strukturiertes Ergebnis zurück: { ok, name, candidates, kind, message, model }
 async function placesResolveViaGemini(ctx) {
   const apiKey = placesGetGeminiApiKey();
-  if (!apiKey) return '';
-  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('ai')) return '';
+  if (!apiKey) {
+    return { ok: false, name: '', candidates: [], kind: 'config', message: 'Kein Gemini-API-Key hinterlegt.', model: '' };
+  }
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('ai')) {
+    return { ok: false, name: '', candidates: [], kind: 'config', message: 'KI-Modul ist deaktiviert.', model: '' };
+  }
   const models = placesGetOrderedGeminiModels();
 
   const lines = [
-    'Ermittle für diesen Standort-Aufenthalt genau EINE kurze, gut lesbare deutsche Ortsbezeichnung oder Adresse (z. B. "Wittinger Straße 115, Celle" oder "Hauptbahnhof München").',
-    'Antworte ausschließlich mit der Bezeichnung in einer einzigen Zeile – ohne Anführungszeichen, ohne Erklärung, ohne Aufzählung.',
+    'Ermittle für diesen Standort-Aufenthalt eine kurze, gut lesbare deutsche Ortsbezeichnung oder Adresse (z. B. "Wittinger Straße 115, Celle" oder "Hauptbahnhof München").',
+    'Nutze alle Kontextdaten (Reverse-Geocoding, vollständige Place-ID, Koordinaten, Datum, Zeitfenster, Dauer und Nachbaraufenthalte am selben Tag).',
+    'Erfinde niemals eine Adresse ohne Anhaltspunkt.',
+    'Antworte ausschließlich als JSON-Objekt ohne Markdown:',
+    '- Eindeutiger Treffer: {"status":"ok","name":"<Ortsbezeichnung>"}',
+    '- Mehrere plausible Kandidaten: {"status":"ambiguous","candidates":["Ort A","Ort B"],"reason":"<kurzer Hinweis>"}',
+    '- Nicht ermittelbar: {"status":"none","reason":"<kurzer Grund>"}',
     ctx.nominatim ? `Reverse-Geocoding-Treffer: ${ctx.nominatim}` : '',
-    ctx.rawLabel ? `Rohlabel / ID: ${ctx.rawLabel}` : '',
-    (ctx.lat != null && ctx.lng != null) ? `Koordinaten: ${ctx.lat.toFixed(5)}, ${ctx.lng.toFixed(5)}` : '',
-    ctx.date ? `Datum/Zeit: ${ctx.date} ${ctx.timeRange || ''}`.trim() : '',
+    ctx.rawLabel ? `Rohlabel: ${ctx.rawLabel}` : '',
+    ctx.shortCode ? `Label-/ID-Kürzel: ${ctx.shortCode}` : '',
+    ctx.placeId ? `Vollständige Google Place-ID: ${ctx.placeId}` : '',
+    ctx.address ? `Adressrest / Rohadresse: ${ctx.address}` : '',
+    ctx.visitType ? `Eintragstyp: ${ctx.visitType}` : '',
+    (ctx.lat != null && ctx.lng != null) ? `Koordinaten: ${ctx.lat.toFixed(5)}, ${ctx.lng.toFixed(5)}` : 'Koordinaten: keine vorhanden',
+    ctx.date ? `Datum/Zeitfenster: ${ctx.date}${ctx.timeRange ? ` ${ctx.timeRange}` : ''}${ctx.durMin > 0 ? ` (${ctx.durMin} Min)` : ''}` : '',
     ctx.category ? `Kategorie: ${ctx.category}` : '',
     ctx.neighbors ? `Nachbaraufenthalte am selben Tag: ${ctx.neighbors}` : ''
   ].filter(Boolean).join('\n');
 
+  let lastError = null;
   for (const model of models) {
     try {
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
@@ -1079,30 +1292,52 @@ async function placesResolveViaGemini(ctx) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: lines }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 60 }
+          generationConfig: {
+            temperature: 0.1,
+            maxOutputTokens: 256,
+            responseMimeType: 'application/json'
+          }
         })
       }, PLACES_LLM_TIMEOUT_MS);
       if (res.status === 404) {
         placesDeadGeminiModels.add(model);
+        console.warn(`[places] Modell ${model} nicht verfügbar (404), überspringe.`);
+        lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-Modell ${model} nicht gefunden (404).`, model };
         continue;
       }
       if (res.status === 429) {
-        // Rate limit – sofort abbrechen statt alle weiteren Modelle abzufragen
-        return '';
+        console.warn(`[places] Gemini Rate-Limit (429) bei ${model}.`);
+        return { ok: false, name: '', candidates: [], kind: 'rate_limit', message: 'KI-Rate-Limit erreicht – kurz warten und erneut versuchen.', model };
       }
-      if (!res.ok) continue;
+      if (res.status === 401 || res.status === 403) {
+        console.warn(`[places] Gemini Auth-Fehler (${res.status}) bei ${model}.`);
+        return { ok: false, name: '', candidates: [], kind: 'config', message: `Gemini-Key ungültig oder ohne Berechtigung (HTTP ${res.status}).`, model };
+      }
+      if (!res.ok) {
+        console.warn(`[places] Gemini HTTP ${res.status} bei ${model}.`);
+        lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-API-Fehler (HTTP ${res.status}).`, model };
+        continue;
+      }
       const data = await res.json();
-      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
-      const cleaned = String(txt || '').trim().split(/\r?\n/)[0].replace(/^["„']|["“']$/g, '').trim();
-      if (cleaned && cleaned.length >= 2 && cleaned.length <= 120) {
+      const txt = placesExtractGeminiText(data);
+      const parsed = placesParseGeminiPlaceResponse(txt);
+      if (parsed.ok || parsed.kind === 'ambiguous' || parsed.kind === 'no_match') {
         placesWorkingGeminiModel = model;
-        return cleaned;
+        return { ...parsed, model };
       }
+      console.warn(`[places] Parse-Fehler bei ${model}:`, parsed.message);
+      lastError = { ...parsed, model };
     } catch (e) {
-      if (e && e.name === 'AbortError') return '';
+      const isTimeout = e && e.name === 'AbortError';
+      console.warn(`[places] Gemini-Anfrage (${model}) fehlgeschlagen:`, isTimeout ? 'Timeout' : (e && e.message) || e);
+      if (isTimeout) {
+        lastError = { ok: false, name: '', candidates: [], kind: 'timeout', message: `Zeitüberschreitung bei KI-Anfrage (${Math.round(PLACES_LLM_TIMEOUT_MS / 1000)} s).`, model };
+        continue;
+      }
+      lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `Netzwerk-/KI-Fehler: ${(e && e.message) || 'Unbekannt'}`, model };
     }
   }
-  return '';
+  return lastError || { ok: false, name: '', candidates: [], kind: 'no_match', message: 'Kein passender Ort gefunden.', model: '' };
 }
 
 // Gebündelter KI-Aufruf: bis zu 8 Orte in EINEM Request (JSON-Map { "<id>": "<Ort>" })
@@ -1116,6 +1351,10 @@ async function placesResolveViaGeminiBatch(items) {
   const payload = items.map((it, idx) => ({
     id: String(idx),
     raw: it.rawLabel || '',
+    placeId: (it.v && it.v.placeId) ? String(it.v.placeId) : '',
+    address: (it.v && it.v.address) ? String(it.v.address) : '',
+    date: it.date || '',
+    timeRange: (it.v && (it.v.start || it.v.end)) ? `${it.v.start || '??:??'}–${it.v.end || '??:??'}` : '',
     lat: it.lat != null ? Number(it.lat.toFixed(5)) : null,
     lng: it.lng != null ? Number(it.lng.toFixed(5)) : null,
     geo: it.nominatim || ''
@@ -1123,6 +1362,7 @@ async function placesResolveViaGeminiBatch(items) {
 
   const prompt = [
     'Ermittle für jeden Eintrag eine kurze, gut lesbare deutsche Ortsbezeichnung oder Adresse.',
+    'Erfinde nichts – wenn ein Ort nicht bestimmbar ist, lass den Schlüssel weg oder gib einen leeren String zurück.',
     'Antworte ausschließlich als JSON-Objekt im Format {"0":"Ort A","1":"Ort B"} ohne Markdown oder Erklärtext.',
     JSON.stringify(payload)
   ].join('\n');
@@ -1136,60 +1376,323 @@ async function placesResolveViaGeminiBatch(items) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 400, responseMimeType: 'application/json' }
+          generationConfig: { temperature: 0.1, maxOutputTokens: 1024, responseMimeType: 'application/json' }
         })
-      }, PLACES_LLM_TIMEOUT_MS + 2000);
+      }, PLACES_LLM_TIMEOUT_MS + 3000);
       if (res.status === 404) {
         placesDeadGeminiModels.add(model);
+        console.warn(`[places-batch] Modell ${model} nicht verfügbar (404).`);
         continue;
       }
-      if (res.status === 429 || !res.ok) return out;
+      if (res.status === 429 || !res.ok) {
+        console.warn(`[places-batch] Gemini HTTP ${res.status} bei ${model}.`);
+        return out;
+      }
       const data = await res.json();
-      const rawTxt = String(data?.candidates?.[0]?.content?.parts?.[0]?.text || '').trim();
-      const cleanedJson = rawTxt.replace(/^```(?:json)?/i, '').replace(/```$/i, '').trim();
+      const rawTxt = placesExtractGeminiText(data);
+      const cleanedJson = rawTxt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
       const parsed = JSON.parse(cleanedJson);
       if (parsed && typeof parsed === 'object') {
         placesWorkingGeminiModel = model;
         items.forEach((it, idx) => {
           const name = String(parsed[String(idx)] || '').trim();
-          if (name && name.length >= 2 && name.length <= 120) {
+          if (name && name.length >= 2 && name.length <= 120 && !placesIsCrypticLabel(name)) {
             out[it.key] = name;
           }
         });
         return out;
       }
     } catch (e) {
+      console.warn(`[places-batch] Fehler bei ${model}:`, (e && e.message) || e);
       if (e && e.name === 'AbortError') return out;
     }
   }
   return out;
 }
 
-async function placesResolveRow(date, idx, evt) {
-  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-  const rowId = `${date}:${idx}`;
+function placesEnsureRowMaps() {
   if (!placesViewState.resolvingRowIds || typeof placesViewState.resolvingRowIds !== 'object') {
     placesViewState.resolvingRowIds = {};
   }
-  if (placesViewState.resolvingRowIds[rowId]) return;
+  if (!placesViewState.pendingResolves || typeof placesViewState.pendingResolves !== 'object') {
+    placesViewState.pendingResolves = {};
+  }
+  if (!placesViewState.rowErrors || typeof placesViewState.rowErrors !== 'object') {
+    placesViewState.rowErrors = {};
+  }
+  if (!placesViewState.dayBatch || typeof placesViewState.dayBatch !== 'object') {
+    placesViewState.dayBatch = {};
+  }
+}
+
+function placesApplyResolvedName(placeKey, name, source, v) {
+  if (!placeKey || !name || typeof state === 'undefined' || !state) return false;
+  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
+    state.placeLabels = {};
+  }
+  const existing = (state.placeLabels[placeKey] && typeof state.placeLabels[placeKey] === 'object')
+    ? state.placeLabels[placeKey]
+    : {};
+  const aliases = new Set(Array.isArray(existing.aliases) ? existing.aliases.filter(Boolean) : []);
+  if (v && v.placeId) aliases.add(String(v.placeId).slice(-6));
+  const entry = {
+    ...existing,
+    name: String(name).trim(),
+    source: source || existing.source || 'KI',
+    updatedAt: new Date().toISOString()
+  };
+  if (aliases.size) entry.aliases = Array.from(aliases);
+  state.placeLabels[placeKey] = entry;
+  return true;
+}
+
+async function placesResolveRow(date, idx, evt, options = {}) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  placesEnsureRowMaps();
+  const rowId = `${date}:${idx}`;
+  if (placesViewState.resolvingRowIds[rowId]) {
+    return { status: 'busy', rowId };
+  }
   const map = placesGetVisitMap();
   const list = Array.isArray(map[date]) ? map[date] : [];
   const v = list[idx];
-  if (!v || typeof v !== 'object') return;
+  if (!v || typeof v !== 'object') {
+    return { status: 'invalid', rowId };
+  }
 
+  const autoApply = Boolean(options.autoApply);
+  const silent = Boolean(options.silent);
   const t0 = Date.now();
   const placeKey = placesGetVisitKey(v);
   const rawLabel = placesGetDisplayName(v);
-  placesViewState.rowError = null;
-  placesViewState.pendingResolve = null;
+  delete placesViewState.rowErrors[rowId];
+  delete placesViewState.pendingResolves[rowId];
 
-  // 1) Fast-Path: Cache-Treffer (0 ms, keine API-Quota)
-  const cached = placesCacheGet(placeKey, v);
-  if (cached && cached.name && cached.name !== rawLabel) {
+  // 1) Fast-Path: Lokales Alias-/Suffix-/Koordinaten-/Cache-Matching (0 ms, keine API-Quota)
+  const localHit = placesFindLocalMatch(placeKey, rawLabel, v);
+  if (localHit && localHit.name && localHit.name !== rawLabel) {
     const dt = Date.now() - t0;
-    placesViewState.pendingResolve = { rowId, placeKey, suggestion: cached.name, source: `${cached.source} · Cache`, durationMs: dt };
-    if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Cache-Hit (${dt} ms): ${cached.name}`);
-    render();
+    if (autoApply && !state?.placeLabels?.[placeKey]?.name) {
+      placesApplyResolvedName(placeKey, localHit.name, localHit.source, v);
+      placesScheduleSave(false);
+      if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Lokal übernommen (${dt} ms): ${localHit.name}`);
+      if (!silent) render();
+      return { status: 'resolved', rowId, name: localHit.name, source: localHit.source };
+    }
+    placesViewState.pendingResolves[rowId] = { rowId, placeKey, suggestion: localHit.name, source: localHit.source, durationMs: dt, candidates: [] };
+    if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Local-Hit (${dt} ms, ${localHit.matchType}): ${localHit.name}`);
+    if (!silent) render();
+    return { status: 'pending', rowId, name: localHit.name, source: localHit.source };
+  }
+
+  const offline = typeof isAppOffline === 'function'
+    ? isAppOffline()
+    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (offline) {
+    const msg = 'Offline – Ortsauflösung nicht möglich.';
+    placesViewState.rowErrors[rowId] = { rowId, message: msg, kind: 'offline' };
+    if (!silent && typeof showToast === 'function') showToast('Offline – bitte später erneut versuchen');
+    if (!silent) render();
+    return { status: 'error', kind: 'offline', rowId, message: msg };
+  }
+
+  placesViewState.resolvingRowIds[rowId] = true;
+  if (!silent) render();
+
+  try {
+    let geoName = '';
+    let geoTimedOut = false;
+    let geoRateLimited = false;
+    const hasCoords = v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng));
+
+    // 2) Fast-Path: Reverse-Geocoding mit kurzem Timeout – bei sauberem Treffer KEIN KI-Aufruf!
+    if (hasCoords) {
+      try {
+        geoName = await placesFetchNominatimFast(Number(v.lat), Number(v.lng), PLACES_GEO_TIMEOUT_MS);
+      } catch (e) {
+        if (e && e.name === 'AbortError') geoTimedOut = true;
+        if (e && e.status === 429) geoRateLimited = true;
+        console.warn(`[places] Nominatim-Fehler für ${rowId}:`, (e && e.message) || e);
+      }
+    }
+
+    let suggestion = '';
+    let source = '';
+    let aiResult = null;
+
+    if (geoName && !placesIsCrypticLabel(geoName)) {
+      suggestion = geoName;
+      source = 'Geocoding';
+    } else if (!geoRateLimited) {
+      // 3) Fallback: KI mit vollständigem Kontext (inkl. Place-ID, Zeitfenster, Nachbarn)
+      const neighbors = placesBuildNeighborContext(list, idx, 2);
+      const timeRange = (v.start || v.end) ? `${v.start || '??:??'}–${v.end || '??:??'}` : '';
+      aiResult = await placesResolveViaGemini({
+        nominatim: geoName,
+        rawLabel,
+        shortCode: placesExtractShortCode(rawLabel, v),
+        placeId: v.placeId ? String(v.placeId).trim() : '',
+        address: v.address ? String(v.address).trim() : '',
+        visitType: v.type ? String(v.type).trim() : '',
+        lat: hasCoords ? Number(v.lat) : null,
+        lng: hasCoords ? Number(v.lng) : null,
+        date,
+        timeRange,
+        durMin: Math.max(0, Number(v.durMin) || 0),
+        category: placesCategoryMeta(placesClassifyCategory(v, rawLabel, '')).label,
+        neighbors
+      });
+
+      if (aiResult && aiResult.ok && aiResult.name) {
+        suggestion = aiResult.name;
+        source = 'KI';
+      } else if (geoName) {
+        suggestion = geoName;
+        source = 'Geocoding';
+      }
+    }
+
+    const durationMs = Date.now() - t0;
+
+    if (suggestion) {
+      placesCacheSet(placeKey, v, suggestion, source);
+      if (autoApply) {
+        placesApplyResolvedName(placeKey, suggestion, source, v);
+        placesScheduleSave(false);
+        if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Auto-applied via ${source} (${durationMs} ms): ${suggestion}`);
+        return { status: 'resolved', rowId, name: suggestion, source };
+      }
+      placesViewState.pendingResolves[rowId] = { rowId, placeKey, suggestion, source, durationMs, candidates: [] };
+      if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Resolved via ${source} (${durationMs} ms): ${suggestion}`);
+      return { status: 'pending', rowId, name: suggestion, source };
+    }
+
+    // Mehrdeutige Kandidaten separat anbieten statt hartem Dead-End
+    if (aiResult && aiResult.kind === 'ambiguous' && Array.isArray(aiResult.candidates) && aiResult.candidates.length > 0) {
+      placesViewState.pendingResolves[rowId] = {
+        rowId,
+        placeKey,
+        suggestion: '',
+        source: 'KI · Kandidaten',
+        durationMs,
+        candidates: aiResult.candidates,
+        reason: aiResult.message || 'Mehrere mögliche Orte gefunden.'
+      };
+      if (!silent && typeof showToast === 'function') showToast('Mehrere Kandidaten – bitte auswählen');
+      return { status: 'ambiguous', rowId, candidates: aiResult.candidates };
+    }
+
+    // Klare Fehlertrennung
+    let kind = 'no_match';
+    let hint = 'Kein passender Ort gefunden.';
+    if (geoRateLimited || (aiResult && aiResult.kind === 'rate_limit')) {
+      kind = 'rate_limit';
+      hint = (aiResult && aiResult.message) || 'Rate-Limit erreicht – kurz warten und erneut versuchen.';
+    } else if (geoTimedOut && (!aiResult || aiResult.kind === 'no_match')) {
+      kind = 'timeout';
+      hint = 'Zeitüberschreitung beim Geocoding (3 s).';
+    } else if (aiResult && (aiResult.kind === 'timeout' || aiResult.kind === 'api_error' || aiResult.kind === 'config')) {
+      kind = aiResult.kind;
+      hint = aiResult.message || 'KI-Auflösung fehlgeschlagen.';
+    } else if (!hasCoords && !placesGetGeminiApiKey()) {
+      kind = 'config';
+      hint = 'Keine Koordinaten & kein Gemini-Key hinterlegt.';
+    } else if (!hasCoords && v.placeId) {
+      kind = 'no_match';
+      hint = `Kein Treffer für ${rawLabel} (keine Koordinaten im Eintrag).`;
+    } else if (aiResult && aiResult.message) {
+      hint = aiResult.message;
+    }
+
+    placesViewState.rowErrors[rowId] = { rowId, message: hint, kind };
+    if (!silent && typeof showToast === 'function') showToast(hint);
+    if (typeof console !== 'undefined' && console.debug) console.debug(`[places] ${kind} (${durationMs} ms): ${hint}`);
+    return { status: 'error', kind, rowId, message: hint };
+  } catch (err) {
+    const msg = `Auflösung fehlgeschlagen: ${err?.message || 'Fehler'}`;
+    console.warn(`[places] Unerwarteter Fehler für ${rowId}:`, err);
+    placesViewState.rowErrors[rowId] = { rowId, message: msg, kind: 'api_error' };
+    if (!silent && typeof showToast === 'function') showToast(msg);
+    return { status: 'error', kind: 'api_error', rowId, message: msg };
+  } finally {
+    delete placesViewState.resolvingRowIds[rowId];
+    if (!silent) render();
+  }
+}
+
+function placesAcceptResolve(rowId, evt, chosenName = '') {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  placesEnsureRowMaps();
+  const pr = placesViewState.pendingResolves[rowId];
+  const name = String(chosenName || (pr && pr.suggestion) || '').trim();
+  if (!pr || !pr.placeKey || !name) return;
+  const parts = String(rowId).split(':');
+  const map = placesGetVisitMap();
+  const v = (parts.length === 2 && Array.isArray(map[parts[0]])) ? map[parts[0]][Number(parts[1])] : null;
+  placesApplyResolvedName(pr.placeKey, name, pr.source || 'KI', v);
+  placesCacheSet(pr.placeKey, v, name, pr.source || 'KI');
+  placesScheduleSave(false);
+  delete placesViewState.pendingResolves[rowId];
+  delete placesViewState.rowErrors[rowId];
+  if (typeof showToast === 'function') showToast(`Ort übernommen: ${name}`);
+  render();
+}
+
+function placesDiscardResolve(rowId, evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  placesEnsureRowMaps();
+  delete placesViewState.pendingResolves[rowId];
+  delete placesViewState.rowErrors[rowId];
+  render();
+}
+
+// --- Tages-Batch: Kompletten Tag automatisiert entschlüsseln (idempotent, begrenzte Parallelität) ---
+
+function placesCollectDayTargets(date, dayEntries, placeLabels = {}, rowErrors = {}, opts = {}) {
+  const includeErrors = opts.includeErrors !== false;
+  const forceAll = Boolean(opts.forceAll);
+  const targets = [];
+  let skipped = 0;
+
+  (dayEntries || []).forEach(en => {
+    if (!en || !en.v) return;
+    const rowId = `${date}:${en.idx}`;
+    const key = en.key || placesGetVisitKey(en.v);
+    const saved = key && placeLabels && placeLabels[key] && placeLabels[key].name;
+    const hasResolvedSaved = Boolean(saved && !placesIsCrypticLabel(saved, en.v));
+    const hasResolvedLabel = Boolean(en.label && !placesIsCrypticLabel(en.label, en.v));
+    const hasError = Boolean(rowErrors && rowErrors[rowId]);
+
+    if (!forceAll && (hasResolvedSaved || (hasResolvedLabel && !(includeErrors && hasError)))) {
+      skipped += 1;
+      return;
+    }
+    targets.push({ date, idx: en.idx, rowId, key, label: en.label, v: en.v });
+  });
+
+  return { targets, skipped };
+}
+
+async function placesResolveDay(date, evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  placesEnsureRowMaps();
+  const cur = placesViewState.dayBatch[date];
+  if (cur && cur.running) return;
+
+  const visitMap = placesGetVisitMap();
+  const list = Array.isArray(visitMap[date]) ? visitMap[date] : [];
+  if (!list.length) return;
+  const labels = (typeof state !== 'undefined' && state && state.placeLabels) ? state.placeLabels : {};
+  const entries = list.map((v, idx) => {
+    const key = placesGetVisitKey(v);
+    const lblObj = (key && labels[key] && typeof labels[key] === 'object') ? labels[key] : null;
+    const label = (lblObj && lblObj.name) ? lblObj.name : placesGetDisplayName(v);
+    return { date, idx, v, key, label };
+  });
+
+  const { targets, skipped } = placesCollectDayTargets(date, entries, labels, placesViewState.rowErrors, { includeErrors: true });
+  if (!targets.length) {
+    if (typeof showToast === 'function') showToast('Alle Orte dieses Tages sind bereits entschlüsselt');
     return;
   }
 
@@ -1197,113 +1700,66 @@ async function placesResolveRow(date, idx, evt) {
     ? isAppOffline()
     : (typeof navigator !== 'undefined' && navigator.onLine === false);
   if (offline) {
-    placesViewState.rowError = { rowId, message: 'Offline – Ortsauflösung nicht möglich.' };
+    placesViewState.dayBatch[date] = {
+      running: false, done: 0, total: targets.length, ok: 0, failed: targets.length, skipped,
+      notice: 'Offline – Tag kann nicht entschlüsselt werden.'
+    };
     if (typeof showToast === 'function') showToast('Offline – bitte später erneut versuchen');
     render();
     return;
   }
 
-  placesViewState.resolvingRowIds[rowId] = true;
+  const st = {
+    running: true,
+    done: 0,
+    total: targets.length,
+    ok: 0,
+    ambiguous: 0,
+    failed: 0,
+    skipped,
+    notice: `0/${targets.length} …`
+  };
+  placesViewState.dayBatch[date] = st;
   render();
+
+  let cursor = 0;
+  let sawRateLimit = false;
+  const runWorker = async () => {
+    while (cursor < targets.length) {
+      const target = targets[cursor++];
+      if (sawRateLimit) {
+        await new Promise(r => setTimeout(r, 1200));
+        sawRateLimit = false;
+      }
+      const res = await placesResolveRow(target.date, target.idx, null, { autoApply: true, silent: true });
+      st.done += 1;
+      if (res && res.status === 'resolved') st.ok += 1;
+      else if (res && (res.status === 'ambiguous' || res.status === 'pending')) st.ambiguous += 1;
+      else if (res && res.status === 'error') {
+        st.failed += 1;
+        if (res.kind === 'rate_limit') sawRateLimit = true;
+      }
+      st.notice = `${st.done}/${st.total}${st.failed ? ` · ${st.failed} offen` : ''}`;
+      render();
+    }
+  };
 
   try {
-    let geoName = '';
-    let geoTimedOut = false;
-    let rateLimited = false;
-    const hasCoords = v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng));
-
-    // 2) Fast-Path: Reverse-Geocoding mit kurzem 3s-Timeout – bei sauberem Treffer KEIN KI-Aufruf!
-    if (hasCoords) {
-      try {
-        geoName = await placesFetchNominatimFast(Number(v.lat), Number(v.lng), PLACES_GEO_TIMEOUT_MS);
-      } catch (e) {
-        if (e && e.name === 'AbortError') geoTimedOut = true;
-        if (e && e.status === 429) rateLimited = true;
-      }
-    }
-
-    let suggestion = '';
-    let source = '';
-
-    if (geoName && !placesIsCrypticLabel(geoName)) {
-      suggestion = geoName;
-      source = 'Geocoding';
-    } else if (!rateLimited) {
-      // 3) Fallback: KI nur wenn Geocoding keinen sauberen Treffer lieferte
-      const neighbors = list
-        .filter((_, j) => j !== idx)
-        .slice(0, 3)
-        .map(n => placesGetDisplayName(n))
-        .filter(n => n && !placesIsCrypticLabel(n))
-        .join(', ');
-
-      const timeRange = (v.start || v.end) ? `${v.start || '??:??'}–${v.end || '??:??'}` : '';
-      const aiName = await placesResolveViaGemini({
-        nominatim: geoName,
-        rawLabel,
-        lat: hasCoords ? Number(v.lat) : null,
-        lng: hasCoords ? Number(v.lng) : null,
-        date,
-        timeRange,
-        category: placesCategoryMeta(placesClassifyCategory(v, rawLabel, '')).label,
-        neighbors
-      });
-      suggestion = String(aiName || geoName || '').trim();
-      source = aiName ? 'KI' : (geoName ? 'Geocoding' : '');
-    }
-
-    const durationMs = Date.now() - t0;
-    if (!suggestion) {
-      const hint = rateLimited
-        ? 'Rate-Limit erreicht – kurz warten und erneut versuchen.'
-        : (geoTimedOut
-          ? 'Zeitüberschreitung beim Geocoding (3 s).'
-          : (!hasCoords && !placesGetGeminiApiKey()
-            ? 'Keine Koordinaten & kein Gemini-Key hinterlegt.'
-            : 'Kein passender Ort gefunden.'));
-      placesViewState.rowError = { rowId, message: hint };
-      if (typeof showToast === 'function') showToast(hint);
-      if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Kein Treffer (${durationMs} ms): ${hint}`);
-    } else {
-      placesCacheSet(placeKey, v, suggestion, source);
-      placesViewState.pendingResolve = { rowId, placeKey, suggestion, source, durationMs };
-      if (typeof console !== 'undefined' && console.debug) console.debug(`[places] Resolved via ${source} (${durationMs} ms): ${suggestion}`);
-    }
-  } catch (err) {
-    const msg = `Auflösung fehlgeschlagen: ${err?.message || 'Fehler'}`;
-    placesViewState.rowError = { rowId, message: msg };
-    if (typeof showToast === 'function') showToast(msg);
+    const n = Math.min(PLACES_DAY_CONCURRENCY, targets.length);
+    const workers = [];
+    for (let i = 0; i < n; i++) workers.push(runWorker());
+    await Promise.all(workers);
   } finally {
-    delete placesViewState.resolvingRowIds[rowId];
+    st.running = false;
+    const parts = [];
+    if (st.ok) parts.push(`${st.ok} aufgelöst`);
+    if (st.ambiguous) parts.push(`${st.ambiguous} prüfen`);
+    if (st.failed) parts.push(`${st.failed} offen/Fehler`);
+    st.notice = parts.length ? parts.join(' · ') : 'Fertig';
+    if (st.ok > 0) placesScheduleSave(true);
+    if (typeof showToast === 'function') showToast(`Tag ${placesFmtDateDe(date)}: ${st.notice}`);
     render();
   }
-}
-
-function placesAcceptResolve(rowId, evt) {
-  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-  const pr = placesViewState.pendingResolve;
-  if (!pr || pr.rowId !== rowId || !pr.placeKey || !pr.suggestion) return;
-  if (typeof state === 'undefined' || !state) return;
-  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
-    state.placeLabels = {};
-  }
-  state.placeLabels[pr.placeKey] = {
-    ...(state.placeLabels[pr.placeKey] || {}),
-    name: pr.suggestion,
-    updatedAt: new Date().toISOString()
-  };
-  placesScheduleSave(false);
-  placesViewState.pendingResolve = null;
-  placesViewState.rowError = null;
-  if (typeof showToast === 'function') showToast(`Ort übernommen: ${pr.suggestion}`);
-  render();
-}
-
-function placesDiscardResolve(evt) {
-  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
-  placesViewState.pendingResolve = null;
-  placesViewState.rowError = null;
-  render();
 }
 
 // --- Batch-Ortsauflösung für aktuell gefilterte Einträge (dedupliziert, gechunkt, mit Review) ---
@@ -1779,11 +2235,11 @@ function renderPlacesMoreSection() {
         const rowId = `${en.date}:${en.idx}`;
         const isCryptic = placesIsCrypticLabel(en.label, en.v);
         const isBusy = Boolean(placesViewState.resolvingRowIds && placesViewState.resolvingRowIds[rowId]);
-        const pending = (placesViewState.pendingResolve && placesViewState.pendingResolve.rowId === rowId)
-          ? placesViewState.pendingResolve
+        const pending = (placesViewState.pendingResolves && placesViewState.pendingResolves[rowId])
+          ? placesViewState.pendingResolves[rowId]
           : null;
-        const rowErr = (placesViewState.rowError && placesViewState.rowError.rowId === rowId)
-          ? placesViewState.rowError
+        const rowErr = (placesViewState.rowErrors && placesViewState.rowErrors[rowId])
+          ? placesViewState.rowErrors[rowId]
           : null;
         const btnCls = isBusy
           ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 opacity-80 cursor-wait'
@@ -1793,6 +2249,39 @@ function renderPlacesMoreSection() {
         const btnContent = isBusy
           ? `<span class="inline-block w-3 h-3 rounded-full border-2 border-amber-300 border-t-transparent animate-spin" aria-hidden="true"></span>`
           : placesIcon('sparkles', 'w-3.5 h-3.5');
+        const errTone = (rowErr && (rowErr.kind === 'no_match' || rowErr.kind === 'ambiguous'))
+          ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+          : 'bg-rose-500/10 border-rose-500/25 text-rose-300';
+
+        const pendingHtml = pending ? (
+          pending.candidates && pending.candidates.length
+            ? `<div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)} · ${placesEsc(pending.reason || 'Kandidat wählen')}</span>
+                  <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
+                    class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold transition">Schließen</button>
+                </div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${pending.candidates.map(c => {
+                    const safeCand = placesEsc(c).replace(/'/g, '&#39;');
+                    return `<button type="button" onclick="placesAcceptResolve('${rowId}', event, '${safeCand}')"
+                      class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-100 text-[11px] font-semibold transition">${placesEsc(c)}</button>`;
+                  }).join('')}
+                </div>
+              </div>`
+            : `<div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between gap-2 flex-wrap">
+                <div class="min-w-0 flex-1">
+                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)}${pending.durationMs != null ? ` · ${pending.durationMs} ms` : ''}</span>
+                  <div class="text-xs font-semibold text-white truncate">${placesEsc(pending.suggestion)}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="placesAcceptResolve('${rowId}', event)"
+                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
+                  <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
+                    class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">Verwerfen</button>
+                </div>
+              </div>`
+        ) : '';
 
         return `
           <div class="rounded-xl bg-zinc-950/60 border border-border/80 overflow-hidden">
@@ -1820,32 +2309,39 @@ function renderPlacesMoreSection() {
                   class="text-zinc-600 hover:text-zinc-300 text-base leading-none px-0.5">›</button>
               </div>
             </div>
-            ${pending ? `
-              <div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between gap-2 flex-wrap">
-                <div class="min-w-0 flex-1">
-                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)}${pending.durationMs != null ? ` · ${pending.durationMs} ms` : ''}</span>
-                  <div class="text-xs font-semibold text-white truncate">${placesEsc(pending.suggestion)}</div>
-                </div>
-                <div class="flex items-center gap-1.5 shrink-0">
-                  <button type="button" onclick="placesAcceptResolve('${rowId}', event)"
-                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
-                  <button type="button" onclick="placesDiscardResolve(event)"
-                    class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">Verwerfen</button>
-                </div>
-              </div>` : ''}
+            ${pendingHtml}
             ${rowErr ? `
-              <div class="px-3 py-1.5 bg-rose-500/10 border-t border-rose-500/25 text-[11px] text-rose-300">
+              <div class="px-3 py-1.5 border-t text-[11px] ${errTone}">
                 ${placesEsc(rowErr.message)}
               </div>` : ''}
           </div>`;
       }).join('');
 
+      const dayTargets = placesCollectDayTargets(day.date, day.entries, labels, placesViewState.rowErrors, { includeErrors: true });
+      const dayBatchState = (placesViewState.dayBatch && placesViewState.dayBatch[day.date]) ? placesViewState.dayBatch[day.date] : null;
+      const dayBtnHtml = dayBatchState && dayBatchState.running
+        ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300 shrink-0">
+            <span class="inline-block w-2.5 h-2.5 rounded-full border-2 border-amber-300 border-t-transparent animate-spin" aria-hidden="true"></span>
+            <span>${placesEsc(dayBatchState.notice)}</span>
+          </span>`
+        : (dayTargets.targets.length > 0
+          ? `<button type="button" onclick="placesResolveDay('${day.date}', event)"
+              title="Alle offenen und fehlgeschlagenen Orte dieses Tages entschlüsseln"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition shrink-0">
+              ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag entschlüsseln (${dayTargets.targets.length})</span>
+            </button>`
+          : '');
+
       chunks.push(`
         <div class="rounded-2xl bg-card border border-border p-3 space-y-2">
-          <div class="flex items-center justify-between gap-2">
-            <span class="text-xs font-semibold text-white">${placesEsc(placesFmtDateDe(day.date))}</span>
-            <span class="text-[10px] text-zinc-500">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
+          <div class="flex items-center justify-between gap-2 flex-wrap">
+            <div class="min-w-0">
+              <span class="text-xs font-semibold text-white">${placesEsc(placesFmtDateDe(day.date))}</span>
+              <span class="text-[10px] text-zinc-500 ml-1.5">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
+            </div>
+            ${dayBtnHtml}
           </div>
+          ${dayBatchState && !dayBatchState.running && dayBatchState.notice ? `<div class="text-[10px] text-zinc-400 px-0.5">${placesEsc(dayBatchState.notice)}</div>` : ''}
           <div class="space-y-1.5">${rows}</div>
         </div>`);
     });
@@ -2004,6 +2500,11 @@ if (typeof module !== 'undefined' && module.exports) {
     placesIsCrypticLabel,
     placesCoordClusterKey,
     placesParseQuery,
-    placesCollectBatchCandidates
+    placesCollectBatchCandidates,
+    placesExtractShortCode,
+    placesFindLocalMatch,
+    placesBuildNeighborContext,
+    placesParseGeminiPlaceResponse,
+    placesCollectDayTargets
   };
 }

@@ -10,7 +10,12 @@ const {
   placesIsCrypticLabel,
   placesCoordClusterKey,
   placesParseQuery,
-  placesCollectBatchCandidates
+  placesCollectBatchCandidates,
+  placesExtractShortCode,
+  placesFindLocalMatch,
+  placesBuildNeighborContext,
+  placesParseGeminiPlaceResponse,
+  placesCollectDayTargets
 } = require('../places.js');
 
 function test(name, fn) {
@@ -244,6 +249,75 @@ test('placesCollectBatchCandidates dedupliziert kryptische Orte und überspringt
   assert.strictEqual(info.candidates.length, 2);
   assert.strictEqual(info.candidates[0].count, 3);
   assert.strictEqual(info.candidates[1].count, 1);
+});
+
+test('placesExtractShortCode und placesFindLocalMatch matchen Alias, Suffix und Koordinaten-Nähe', () => {
+  assert.strictEqual(placesExtractShortCode('Ort (IqD-MM)', {}), 'IqD-MM');
+  assert.strictEqual(placesExtractShortCode('Unbekannter Ort', { placeId: 'ChIJabcdefIqD-MM' }), 'IqD-MM');
+
+  const labels = {
+    'ChIJabcdefIqD-MM': { name: 'Hauptbahnhof Hannover', aliases: ['hbf'] },
+    '52.37670,9.74100': { name: 'Ernst-August-Platz, Hannover' }
+  };
+
+  const bySuffix = placesFindLocalMatch('other_key', 'Ort (IqD-MM)', { placeId: '' }, { placeLabels: labels, cache: {} });
+  assert.ok(bySuffix);
+  assert.strictEqual(bySuffix.name, 'Hauptbahnhof Hannover');
+  assert.strictEqual(bySuffix.matchType, 'alias');
+
+  const byNear = placesFindLocalMatch('unknown', 'Ort (XXXXXX)', { lat: 52.37685, lng: 9.74115 }, { placeLabels: labels, cache: {} });
+  assert.ok(byNear);
+  assert.strictEqual(byNear.name, 'Ernst-August-Platz, Hannover');
+  assert.strictEqual(byNear.matchType, 'coord_near');
+});
+
+test('placesBuildNeighborContext liefert direkt angrenzende Einträge mit Zeitfenster', () => {
+  const dayList = [
+    { name: 'Zuhause', start: '00:00', end: '08:30', lat: 52.62, lng: 10.08 },
+    { name: 'Ort (IqD-MM)', start: '08:45', end: '08:59', placeId: 'ChIJ12345IqD-MM' },
+    { name: 'Büro Celle', start: '09:10', end: '17:00', lat: 52.63, lng: 10.09 }
+  ];
+  const ctx = placesBuildNeighborContext(dayList, 1, 2);
+  assert.ok(ctx.includes('vorher 00:00–08:30 Zuhause'));
+  assert.ok(ctx.includes('danach 09:10–17:00 Büro Celle'));
+  assert.ok(!ctx.includes('IqD-MM'));
+});
+
+test('placesParseGeminiPlaceResponse trennt Treffer, mehrdeutige Kandidaten, kein Treffer & Parse-Fehler', () => {
+  const okJson = placesParseGeminiPlaceResponse('{"status":"ok","name":"Bäckerei Müller, Celle"}');
+  assert.strictEqual(okJson.ok, true);
+  assert.strictEqual(okJson.name, 'Bäckerei Müller, Celle');
+
+  const ambig = placesParseGeminiPlaceResponse('{"status":"ambiguous","candidates":["REWE Celle","ALDI Nord Celle"],"reason":"Zwei Märkte nah"}');
+  assert.strictEqual(ambig.ok, false);
+  assert.strictEqual(ambig.kind, 'ambiguous');
+  assert.deepStrictEqual(ambig.candidates, ['REWE Celle', 'ALDI Nord Celle']);
+
+  const none = placesParseGeminiPlaceResponse('{"status":"none","reason":"Keine Koordinaten"}');
+  assert.strictEqual(none.ok, false);
+  assert.strictEqual(none.kind, 'no_match');
+
+  const badJson = placesParseGeminiPlaceResponse('{kaputtes json');
+  assert.strictEqual(badJson.ok, false);
+  assert.strictEqual(badJson.kind, 'api_error');
+
+  const empty = placesParseGeminiPlaceResponse('');
+  assert.strictEqual(empty.ok, false);
+  assert.strictEqual(empty.kind, 'no_match');
+});
+
+test('placesCollectDayTargets ist idempotent und enthält offene & fehlgeschlagene Einträge', () => {
+  const entries = [
+    { idx: 0, key: 'k_home', label: 'Zuhause', v: { name: 'Zuhause' } },
+    { idx: 1, key: 'k_crypt', label: 'Ort (IqD-MM)', v: { placeId: 'ChIJxxxIqD-MM' } },
+    { idx: 2, key: 'k_saved', label: 'Ort (AAAAAA)', v: { placeId: 'ChIJxxxAAAAAA' } },
+    { idx: 3, key: 'k_err', label: 'Ort (BBBBBB)', v: { placeId: 'ChIJxxxBBBBBB' } }
+  ];
+  const labels = { k_saved: { name: 'Rathaus Celle' } };
+  const rowErrors = { '2026-12-19:3': { message: 'Timeout' } };
+  const res = placesCollectDayTargets('2026-12-19', entries, labels, rowErrors);
+  assert.strictEqual(res.skipped, 2);
+  assert.deepStrictEqual(res.targets.map(t => t.idx), [1, 3]);
 });
 
 console.log('Alle Standorte & Reisen Tests bestanden!');
