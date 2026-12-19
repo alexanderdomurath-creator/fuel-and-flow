@@ -9,7 +9,8 @@ const {
   placesParseSimpleCsvToVisits,
   placesIsCrypticLabel,
   placesCoordClusterKey,
-  placesParseQuery
+  placesParseQuery,
+  placesCollectBatchCandidates
 } = require('../places.js');
 
 function test(name, fn) {
@@ -223,6 +224,26 @@ test('placesBuildFilteredDays kombiniert geparsten Zeitraum und Ortstext', () =>
 
   const emptyRes = placesBuildFilteredDays(sampleVisits, { query: 'Januar 2025' }, sampleLabels);
   assert.strictEqual(emptyRes.totalVisits, 0);
+});
+
+test('placesCollectBatchCandidates dedupliziert kryptische Orte und überspringt valide Adressen', () => {
+  const visits = {
+    '2025-01-02': [
+      { placeId: 'ChIJ1234567890abcdef', name: '', lat: 52.624, lng: 10.082 },
+      { placeId: 'ChIJ1234567890abcdef', name: '', lat: 52.624, lng: 10.082 },
+      { placeId: 'p_valid', name: 'Wittinger Straße 115, Celle', lat: 52.63, lng: 10.09 }
+    ],
+    '2025-01-05': [
+      { placeId: 'ChIJ1234567890abcdef', name: '', lat: 52.624, lng: 10.082 },
+      { placeId: '', name: '52.5200, 13.4050', lat: 52.52, lng: 13.405 }
+    ]
+  };
+  const filtered = placesBuildFilteredDays(visits, { query: 'Januar 2025' }, {});
+  const info = placesCollectBatchCandidates(filtered.days);
+  assert.strictEqual(info.totalVisits, 4);
+  assert.strictEqual(info.candidates.length, 2);
+  assert.strictEqual(info.candidates[0].count, 3);
+  assert.strictEqual(info.candidates[1].count, 1);
 });
 
 console.log('Alle Standorte & Reisen Tests bestanden!');

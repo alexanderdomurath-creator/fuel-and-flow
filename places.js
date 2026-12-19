@@ -18,7 +18,17 @@ const placesViewState = {
   topLimit: 20,
   resolvingRowId: '',
   pendingResolve: null, // { rowId, placeKey, suggestion, source }
-  rowError: null        // { rowId, message }
+  rowError: null,       // { rowId, message }
+  batch: {
+    running: false,
+    abort: false,
+    done: 0,
+    total: 0,
+    errors: 0,
+    notice: '',
+    candidates: [],
+    results: [] // [{ key, rawLabel, suggestion, source, count, checked }]
+  }
 };
 
 const PLACES_RESOLVE_CACHE_KEY = 'ff_places_resolve_cache_v1';
@@ -1123,6 +1133,283 @@ function placesDiscardResolve(evt) {
   render();
 }
 
+// --- Batch-Ortsauflösung für aktuell gefilterte Einträge (dedupliziert, gechunkt, mit Review) ---
+
+const PLACES_BATCH_CHUNK_SIZE = 5;
+
+function placesCollectBatchCandidates(filteredDays) {
+  const byCluster = new Map();
+  let totalVisits = 0;
+
+  (filteredDays || []).forEach(day => {
+    (day.entries || []).forEach(en => {
+      if (!en || !en.v) return;
+      if (!placesIsCrypticLabel(en.label, en.v)) return;
+      const coordKey = placesCoordClusterKey(en.v);
+      const dedupeKey = en.key || coordKey || String(en.label || '').trim();
+      if (!dedupeKey) return;
+      totalVisits += 1;
+
+      const existing = byCluster.get(dedupeKey);
+      if (existing) {
+        existing.count += 1;
+        return;
+      }
+      byCluster.set(dedupeKey, {
+        key: en.key || dedupeKey,
+        coordKey,
+        rawLabel: en.label,
+        v: en.v,
+        date: en.date,
+        count: 1,
+        catLabel: placesCategoryMeta(en.cat).label
+      });
+    });
+  });
+
+  return { candidates: Array.from(byCluster.values()), totalVisits };
+}
+
+function placesIsAnyFilterActive(parsedQuery) {
+  if (parsedQuery && parsedQuery.hasDateFilter) return true;
+  if (placesViewState.year !== 'all') return true;
+  if (placesViewState.fromDate || placesViewState.toDate) return true;
+  if (placesViewState.category !== 'all') return true;
+  if (String(placesViewState.query || '').trim()) return true;
+  return false;
+}
+
+function placesOpenBatchConfirmModal() {
+  if (placesViewState.batch.running || typeof openModal !== 'function') return;
+  const visitMap = placesGetVisitMap();
+  const labels = (typeof state !== 'undefined' && state && state.placeLabels) ? state.placeLabels : {};
+  const filtered = placesBuildFilteredDays(visitMap, placesViewState, labels);
+  if (!placesIsAnyFilterActive(filtered.parsedQuery)) return;
+  const { candidates, totalVisits } = placesCollectBatchCandidates(filtered.days);
+  if (!candidates.length) {
+    if (typeof showToast === 'function') showToast('Keine kryptischen Orte im aktuellen Filter');
+    return;
+  }
+  placesViewState.batch.candidates = candidates;
+  const chunks = Math.ceil(candidates.length / PLACES_BATCH_CHUNK_SIZE);
+  const hasGemini = Boolean(placesGetGeminiApiKey()) && (typeof isModuleEnabled !== 'function' || isModuleEnabled('ai'));
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold text-white">Gefilterte Orte auflösen</h3>
+          <p class="text-xs text-zinc-400 mt-0.5">Deduplizierter Batch nur für den aktuellen Filter</p>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-base font-bold text-amber-400">${candidates.length}</div>
+          <div class="text-[10px] text-zinc-400">Eindeutige Orte</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-base font-bold text-white">${totalVisits}</div>
+          <div class="text-[10px] text-zinc-400">Aufenthalte</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-base font-bold text-white">${chunks}</div>
+          <div class="text-[10px] text-zinc-400">Chunks (à ${PLACES_BATCH_CHUNK_SIZE})</div>
+        </div>
+      </div>
+      <p class="text-[11px] text-zinc-400 leading-relaxed">
+        Quelle: <b class="text-zinc-200">${hasGemini ? 'KI (Gemini) + OpenStreetMap-Geocoding' : 'OpenStreetMap-Geocoding (Fallback ohne Gemini-Key)'}</b>.
+        Ergebnisse werden zuerst im Cache zwischengespeichert und zur Prüfung in einer Review-Liste angezeigt – nichts wird blind überschrieben.
+      </p>
+      <div class="flex items-center justify-end gap-2 pt-1">
+        <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Abbrechen</button>
+        <button type="button" onclick="closeModal(); placesRunBatchResolve()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">Auflösung starten</button>
+      </div>
+    </div>
+  `);
+}
+
+function placesAbortBatchResolve() {
+  if (!placesViewState.batch.running) return;
+  placesViewState.batch.abort = true;
+  placesViewState.batch.notice = 'Abbruch angefordert …';
+  render();
+}
+
+async function placesRunBatchResolve() {
+  const b = placesViewState.batch;
+  if (b.running) return;
+  const offline = typeof isAppOffline === 'function'
+    ? isAppOffline()
+    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (offline) {
+    if (typeof showToast === 'function') showToast('Offline – Batch-Auflösung nicht möglich');
+    return;
+  }
+  const queue = Array.isArray(b.candidates) ? b.candidates.slice() : [];
+  if (!queue.length) return;
+
+  b.running = true;
+  b.abort = false;
+  b.done = 0;
+  b.total = queue.length;
+  b.errors = 0;
+  b.results = [];
+  b.notice = `Starte Batch (0 / ${queue.length}) …`;
+  render();
+
+  const resolveOne = async (cand) => {
+    const cached = placesCacheGet(cand.key, cand.v);
+    if (cached && cached.name && !placesIsCrypticLabel(cached.name)) {
+      return { key: cand.key, rawLabel: cand.rawLabel, suggestion: cached.name, source: `${cached.source} (Cache)`, count: cand.count, checked: true, fromCache: true };
+    }
+    const v = cand.v || {};
+    const hasCoords = v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng));
+    let geoName = '';
+    if (hasCoords && typeof resolvePlaceNameViaNominatim === 'function') {
+      try {
+        geoName = await resolvePlaceNameViaNominatim(Number(v.lat), Number(v.lng));
+      } catch (e) {}
+    }
+    const timeRange = (v.start || v.end) ? `${v.start || '??:??'}–${v.end || '??:??'}` : '';
+    const aiName = await placesResolveViaGemini({
+      nominatim: geoName,
+      rawLabel: cand.rawLabel,
+      lat: hasCoords ? Number(v.lat) : null,
+      lng: hasCoords ? Number(v.lng) : null,
+      date: cand.date,
+      timeRange,
+      category: cand.catLabel || ''
+    });
+    const suggestion = String(aiName || geoName || '').trim();
+    const source = aiName ? 'KI' : (geoName ? 'Geocoding' : '');
+    if (!suggestion) return null;
+    placesCacheSet(cand.key, v, suggestion, source);
+    return { key: cand.key, rawLabel: cand.rawLabel, suggestion, source, count: cand.count, checked: true, fromCache: false };
+  };
+
+  for (let i = 0; i < queue.length; i += PLACES_BATCH_CHUNK_SIZE) {
+    if (b.abort) break;
+    const chunk = queue.slice(i, i + PLACES_BATCH_CHUNK_SIZE);
+    for (let j = 0; j < chunk.length; j++) {
+      if (b.abort) break;
+      const cand = chunk[j];
+      try {
+        const res = await resolveOne(cand);
+        if (res) {
+          b.results.push(res);
+        } else {
+          b.errors += 1;
+        }
+        // Kurzes Rate-Limit-Delay bei echten Nominatim-Abrufen
+        if (res && !res.fromCache && (i + j < queue.length - 1) && !b.abort) {
+          await new Promise(r => setTimeout(r, 900));
+        }
+      } catch (e) {
+        b.errors += 1;
+      }
+      b.done += 1;
+      b.notice = `Löse auf: ${b.done} / ${b.total}${b.errors ? ` · ${b.errors} Fehler` : ''}`;
+      const el = typeof document !== 'undefined' ? document.getElementById('placesBatchProgressText') : null;
+      if (el) el.textContent = b.notice;
+    }
+    render();
+  }
+
+  b.running = false;
+  if (b.results.length > 0) {
+    b.notice = b.abort
+      ? `Abgebrochen (${b.results.length} Vorschläge bereit zur Prüfung).`
+      : `✓ ${b.results.length} Vorschläge bereit${b.errors ? ` (${b.errors} ohne Treffer)` : ''}.`;
+    render();
+    placesOpenBatchReviewModal();
+  } else {
+    b.notice = b.abort
+      ? 'Batch abgebrochen – keine neuen Vorschläge.'
+      : `Keine neuen Vorschläge gefunden (${b.errors} Fehler/ohne Treffer).`;
+    render();
+  }
+}
+
+function placesToggleBatchResult(idx) {
+  const item = placesViewState.batch.results[idx];
+  if (!item) return;
+  item.checked = !item.checked;
+  placesOpenBatchReviewModal();
+}
+
+function placesOpenBatchReviewModal() {
+  if (typeof openModal !== 'function') return;
+  const results = placesViewState.batch.results || [];
+  if (!results.length) return;
+  const selectedCount = results.filter(r => r.checked).length;
+
+  const rowsHtml = results.map((r, idx) => `
+    <label class="flex items-start gap-2.5 rounded-xl bg-zinc-950/70 border border-border px-3 py-2 cursor-pointer hover:bg-zinc-900 transition">
+      <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="placesToggleBatchResult(${idx})"
+        class="mt-0.5 accent-amber-500 rounded shrink-0" />
+      <div class="min-w-0 flex-1">
+        <div class="flex items-center gap-1.5 flex-wrap">
+          <span class="text-[10px] font-semibold px-1.5 py-0 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">${placesEsc(r.source)}</span>
+          <span class="text-[10px] text-zinc-500">${r.count}×</span>
+        </div>
+        <div class="text-[11px] text-zinc-400 truncate mt-0.5">${placesEsc(r.rawLabel)}</div>
+        <div class="text-xs font-semibold text-white truncate">→ ${placesEsc(r.suggestion)}</div>
+      </div>
+    </label>
+  `).join('');
+
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-bold text-white">Ortsvorschläge prüfen (${results.length})</h3>
+          <p class="text-xs text-zinc-400 mt-0.5">Auswahl wird in <code class="text-zinc-300">placeLabels</code> gespeichert &amp; gesynct</p>
+        </div>
+        <button type="button" onclick="placesDiscardBatchReview()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+      <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
+      <div class="flex items-center justify-between gap-2 pt-1">
+        <button type="button" onclick="placesDiscardBatchReview()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">Verwerfen</button>
+        <button type="button" onclick="placesApplyBatchReview()" ${selectedCount === 0 ? 'disabled' : ''}
+          class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-xs font-bold transition">
+          ${selectedCount === results.length ? `Alle übernehmen (${selectedCount})` : `Auswahl übernehmen (${selectedCount})`}
+        </button>
+      </div>
+    </div>
+  `);
+}
+
+function placesDiscardBatchReview() {
+  placesViewState.batch.results = [];
+  placesViewState.batch.notice = '';
+  if (typeof closeModal === 'function') closeModal();
+  render();
+}
+
+function placesApplyBatchReview() {
+  if (typeof state === 'undefined' || !state) return;
+  const chosen = (placesViewState.batch.results || []).filter(r => r.checked && r.key && r.suggestion);
+  if (!chosen.length) return;
+  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
+    state.placeLabels = {};
+  }
+  const nowIso = new Date().toISOString();
+  chosen.forEach(r => {
+    state.placeLabels[r.key] = {
+      ...(state.placeLabels[r.key] || {}),
+      name: r.suggestion,
+      updatedAt: nowIso
+    };
+  });
+  if (typeof saveState === 'function') saveState();
+  placesViewState.batch.results = [];
+  placesViewState.batch.notice = `✓ ${chosen.length} Ortsname${chosen.length === 1 ? '' : 'n'} übernommen & gespeichert.`;
+  if (typeof closeModal === 'function') closeModal();
+  if (typeof showToast === 'function') showToast(`${chosen.length} Orte übernommen`);
+  render();
+}
+
 async function placesLookupName(placeKey, lat, lng) {
   if (typeof resolvePlaceNameViaNominatim !== 'function') return;
   try {
@@ -1228,6 +1515,9 @@ function renderPlacesMoreSection() {
 
   const filtered = placesBuildFilteredDays(visitMap, placesViewState, labels);
   const topPlaces = placesAggregateTopPlaces(filtered.days);
+  const isFilterActive = placesIsAnyFilterActive(filtered.parsedQuery);
+  const batchInfo = isFilterActive ? placesCollectBatchCandidates(filtered.days) : { candidates: [], totalVisits: 0 };
+  const batch = placesViewState.batch;
   const activeFilterCount = (placesViewState.year !== 'all' ? 1 : 0)
     + (placesViewState.fromDate ? 1 : 0)
     + (placesViewState.toDate ? 1 : 0)
@@ -1426,6 +1716,22 @@ function renderPlacesMoreSection() {
             class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-400 hover:text-white transition">×</button>
         </div>` : ''}
 
+      ${batch.running ? `
+        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-amber-300 border-t-transparent animate-spin shrink-0" aria-hidden="true"></span>
+            <span id="placesBatchProgressText" class="text-[11px] font-medium text-amber-200 truncate">${placesEsc(batch.notice)}</span>
+          </div>
+          <button type="button" onclick="placesAbortBatchResolve()" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200 transition">Abbrechen</button>
+        </div>` : (isFilterActive && batchInfo.candidates.length > 0 ? `
+        <div class="flex items-center justify-between gap-2">
+          <button type="button" onclick="placesOpenBatchConfirmModal()"
+            class="flex-1 sm:flex-initial px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 inline-flex items-center justify-center gap-1.5 transition">
+            ${placesIcon('sparkles', 'w-3.5 h-3.5')}<span>Gefilterte Orte per KI auflösen (${batchInfo.candidates.length})</span>
+          </button>
+          ${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">Review (${batch.results.length})</button>` : ''}
+        </div>` : (batch.notice ? `<div class="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2"><span>${placesEsc(batch.notice)}</span>${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="text-amber-300 hover:underline font-semibold">Review öffnen</button>` : ''}</div>` : ''))}
+
       ${placesViewState.showFilters ? `
         <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
           <div class="space-y-1.5">
@@ -1492,6 +1798,7 @@ if (typeof module !== 'undefined' && module.exports) {
     placesParseSimpleCsvToVisits,
     placesIsCrypticLabel,
     placesCoordClusterKey,
-    placesParseQuery
+    placesParseQuery,
+    placesCollectBatchCandidates
   };
 }
