@@ -657,21 +657,89 @@ async function sfPush(ex, cfg) {
 function sfOpenExportModal() {
   const finOn = typeof isModuleEnabled === 'function' ? (isModuleEnabled('finance') || isModuleEnabled('co2')) : false;
   if (!finOn && !saEnabled()) return;
-  sfExportMonth = sfCurrentMonthStr();
+  const curMonth = sfCurrentMonthStr();
+  sfExportMonth = curMonth;
   sfExportStatus = 'unbooked';
   sfExportHideZero = true;
   sfExportTab = 'receipts';
   sfAllocEdit = sfAllocEmptyState();
+  // Konsistenz mit Kachel-Badge: Falls der aktuelle Monat keine offenen/unvollständigen Bons hat,
+  // aber andere Monate noch Aufmerksamkeit brauchen, automatisch „Alle Monate“ vorauswählen.
+  if (typeof flSummarizeExportStatus === 'function') {
+    const curSum = flSummarizeExportStatus(sfBuildExport(curMonth, sfExportLegacy));
+    if (curSum.openAttention === 0) {
+      const allSum = flSummarizeExportStatus(sfBuildExport('', sfExportLegacy));
+      if (allSum.openAttention > 0) {
+        sfExportMonth = '';
+        if (allSum.pendingBooking === 0 && allSum.incompleteSplits > 0) sfExportStatus = 'all';
+      }
+    }
+  }
   if (typeof flSession === 'function' && flSession() && typeof flSyncStatus === 'function' && typeof flState !== 'undefined' && !flState.statusLoaded && !flState.syncingStatus) {
     setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
   }
   sfRenderExport();
 }
 
+function sfBuildLockedLines(p) {
+  const snap = (p && p.finStashSnapshot && Array.isArray(p.finStashSnapshot.items)) ? p.finStashSnapshot.items : null;
+  if (snap && snap.length) {
+    return snap.map(it => ({
+      accountTag: 'OTHER',
+      accountId: String(it.account_id || it.accountId || ''),
+      costObjectId: String(it.cost_object_id || it.costObjectId || ''),
+      grossAmount: invRound(Number(it.amount) || 0, 2),
+      taxRate: null,
+      description: String(it.description || '').trim(),
+      lineItemIndices: [],
+      _fromStashSnapshot: true
+    }));
+  }
+  if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
+    const receiptItems = sfGetReceiptLineItems(p);
+    return p.finAllocations.map(l => ({
+      ...l,
+      lineItemIndices: Array.isArray(l.lineItemIndices)
+        ? [...new Set(l.lineItemIndices.map(Number).filter(i => Number.isInteger(i) && i >= 0 && i < receiptItems.length))]
+        : []
+    }));
+  }
+  const src = p.header ? (p.splits || []) : sfDerive(p).splits;
+  return (src.length ? src : [{ accountTag: 'OTHER', grossAmount: invRound(Number(p.totalAmount) || 0, 2), taxRate: null }]).map(s => {
+    const tag = s.accountTag || 'OTHER';
+    return {
+      accountTag: tag,
+      accountId: s.accountId || (typeof flAccountFor === 'function' ? flAccountFor(tag) : ''),
+      costObjectId: s.costObjectId !== undefined ? (s.costObjectId || '') : (typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : ''),
+      grossAmount: invRound(Number(s.grossAmount) || 0, 2),
+      taxRate: s.taxRate ?? null,
+      description: String(s.description || '').trim(),
+      lineItemIndices: []
+    };
+  });
+}
+
+function sfRefreshAllocIfOpen() {
+  if (!sfAllocEdit || !sfAllocEdit.id) return;
+  const p = (state.purchases || []).find(x => x && x.id === sfAllocEdit.id);
+  if (!p || !p.finDocId) return;
+  sfAllocEdit.lines = sfBuildLockedLines(p);
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+}
+
 function sfOpenAlloc(id) {
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return;
   const receiptItems = sfGetReceiptLineItems(p);
+  if (p.finDocId) {
+    sfAllocEdit = {
+      ...sfAllocEmptyState(),
+      id,
+      lines: sfBuildLockedLines(p)
+    };
+    sfRenderExport();
+    return;
+  }
   if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
     sfAllocEdit = {
       ...sfAllocEmptyState(),
@@ -1509,6 +1577,7 @@ function sfRenderAllocEditor(p) {
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white focus:outline-none focus:border-sky-400/60';
   const coLabel = o => (typeof flCostObjectLabel === 'function' ? flCostObjectLabel(o) : (o.code || o.name || o.id));
   const locked = !!p.finDocId;
+  const stEval = typeof flEvaluatePurchaseStatus === 'function' ? flEvaluatePurchaseStatus(p) : null;
   const receiptItems = sfGetReceiptLineItems(p);
   const itemOwnerMap = new Map();
   lines.forEach((l, sIdx) => {
@@ -1517,14 +1586,30 @@ function sfRenderAllocEditor(p) {
     });
   });
   const assignedCount = itemOwnerMap.size;
+  const hasSnapshot = Boolean(stEval && stEval.hasStashSnapshot);
+  const lockedIncompleteBanner = (locked && stEval && !stEval.splitsComplete)
+    ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-200 space-y-1">
+        <div class="font-semibold">⚠ Kontierung in Stash noch unvollständig (bereits gebucht – keine Doppelbuchung)</div>
+        <div>${invEsc(stEval.incompleteReasons.join(' · ') || 'Mindestens eine Position hat kein gültiges Sachkonto oder keine erforderliche Kostenstelle.')}</div>
+        ${loggedIn && typeof flSyncStatus === 'function' ? `<button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? 'Prüfe …' : 'Jetzt mit Stash abgleichen'}</button>` : ''}
+      </div>`
+    : '';
+  const lockedSnapshotHint = (locked && loggedIn && !hasSnapshot && typeof flSyncStatus === 'function')
+    ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800 px-2.5 py-1.5 text-[10px] text-zinc-400 flex items-center justify-between gap-2">
+        <span>Zeigt lokalen Stand – Stash-Positionen wurden noch nicht frisch geladen.</span>
+        <button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-sky-300 hover:text-sky-200 underline shrink-0 disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>
+      </div>`
+    : '';
   return `<div class="rounded-2xl bg-zinc-900/95 border border-sky-500/40 p-3 space-y-2.5">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-semibold text-white truncate">Kontierungsaufteilung: ${invEsc(p.date)} · ${invEsc(p.store || 'Bon')}</div>
-        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ' · <span class="text-amber-300">bereits in Stash gebucht (nur Ansicht)</span>' : ''}</div>
+        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ` · <span class="text-amber-300">bereits in Stash gebucht (nur Ansicht)</span>${stEval && stEval.label ? ` · <span class="text-zinc-300">${invEsc(stEval.label)}</span>` : ''}` : ''}</div>
       </div>
       <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
     </div>
+    ${lockedIncompleteBanner}
+    ${lockedSnapshotHint}
     ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Stash bitte unten anmelden.</div>' : ''}
     ${receiptItems.length ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 overflow-hidden">
       <button type="button" onclick="sfAllocToggleReceiptItems()" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900/80 transition">
@@ -1600,6 +1685,7 @@ function sfRenderAllocEditor(p) {
         <div class="grid ${costObjs.length || loggedIn ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
           <select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'accountId', this.value); sfRenderExport()" class="${inp}">
             <option value="">– Konto wählen –</option>
+            ${l.accountId && !accounts.some(a => String(a.id) === String(l.accountId)) ? `<option value="${invEsc(l.accountId)}" selected>${invEsc(l.accountId)}</option>` : ''}
             ${accounts.map(a => `<option value="${invEsc(a.id)}" ${String(a.id) === String(l.accountId || '') ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}
           </select>
           ${costObjs.length || loggedIn ? coControl : ''}
@@ -1681,10 +1767,17 @@ function sfRenderExport() {
 
   const nonZeroHeaders = sfExportHideZero ? ex.headers.filter(h => !isZeroAmt(h.totalAmount)) : ex.headers;
   const zeroHiddenCount = sfExportHideZero ? (ex.headers.length - nonZeroHeaders.length) : 0;
+  const allMonthSum = typeof flSummarizeExportStatus === 'function' ? flSummarizeExportStatus(sfBuildExport('', sfExportLegacy)) : null;
+  const curExportSum = typeof flSummarizeExportStatus === 'function' ? flSummarizeExportStatus(ex) : null;
+  const otherMonthOpenCount = (sfExportMonth && allMonthSum && curExportSum) ? Math.max(0, allMonthSum.openAttention - curExportSum.openAttention) : 0;
 
   const visibleHeaders = nonZeroHeaders.filter(h => {
     if (sfExportStatus === 'unbooked') {
       const pur = byPurId.get(h.id);
+      if (typeof flEvaluatePurchaseStatus === 'function') {
+        const st = flEvaluatePurchaseStatus(pur, h);
+        return st.isPendingBooking || st.isResyncNeeded;
+      }
       if (typeof flIsPurchasePending === 'function') return flIsPurchasePending(pur, h);
       return !!pur && !pur.finDocId && !pur.finSkipped && Number(h.totalAmount) > 0;
     }
@@ -1729,8 +1822,8 @@ function sfRenderExport() {
         ${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
       </select>
       <div class="inline-flex items-center rounded-xl bg-zinc-950 border border-border p-0.5 shrink-0">
-        <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">Alle</button>
-        <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">Nicht in Stash</button>
+        <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">Alle${curExportSum ? ` (${nonZeroHeaders.length})` : ''}</button>
+        <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">Nicht in Stash${curExportSum ? ` (${curExportSum.pendingBooking})` : ''}</button>
       </div>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-300">
@@ -1748,7 +1841,7 @@ function sfRenderExport() {
   const summaryCardHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
     <div class="flex items-baseline justify-between gap-2">
       <div class="text-xs text-zinc-400 min-w-0">
-        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}
+        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}${otherMonthOpenCount ? ` <button type="button" onclick="sfExportMonth=''; sfRenderExport()" class="text-[10px] text-amber-300 hover:underline">· ${otherMonthOpenCount} offen in anderen Monaten</button>` : ''}
       </div>
       <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
     </div>
@@ -1774,6 +1867,7 @@ function sfRenderExport() {
           <div class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</div>
           <div class="flex flex-wrap items-center gap-1">
             ${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
+            ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 text-amber-300 border-amber-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
             ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
           </div>
         </div>

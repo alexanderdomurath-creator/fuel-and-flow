@@ -1086,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261219-515';
+const APP_VERSION = 'v20261219-516';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25523,10 +25523,28 @@ function renderMoreTab() {
   }
 
   if (isModuleEnabled('finance') || isModuleEnabled('co2')) {
-    const openFin = (typeof sfBuildExport === 'function' && typeof flPending === 'function')
-      ? flPending(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true)).length
-      : (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
-    const badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
+    let badge = '';
+    if (typeof sfBuildExport === 'function' && typeof flSummarizeExportStatus === 'function') {
+      const finSum = flSummarizeExportStatus(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true));
+      const parts = [];
+      if (finSum.pendingBooking > 0) parts.push(`${finSum.pendingBooking} nicht in Stash`);
+      if (finSum.incompleteSplits > 0) parts.push(`${finSum.incompleteSplits} unvollst. Kontierung`);
+      if (finSum.clearingOpen1900 > 0) parts.push(`${finSum.clearingOpen1900} offen (1900)`);
+      const titleAttr = parts.length ? ` title="${parts.join(' · ')}"` : '';
+      if (finSum.openAttention > 0) {
+        const lbl = finSum.pendingBooking > 0 && finSum.incompleteSplits === 0
+          ? `${finSum.pendingBooking} offen`
+          : (finSum.pendingBooking === 0 && finSum.incompleteSplits > 0
+            ? `${finSum.incompleteSplits} unvollst.`
+            : `${finSum.openAttention} offen`);
+        badge = `<span${titleAttr} class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${lbl}</span>`;
+      } else if (finSum.clearingOpen1900 > 0) {
+        badge = `<span${titleAttr} class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 text-[11px] font-semibold">${finSum.clearingOpen1900}× 1900</span>`;
+      }
+    } else {
+      const openFin = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
+      badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-amber-500/15 text-amber-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
+    }
     items.push(card(
       'sfOpenExportModal()',
       uiIcon('receipt', 'w-5 h-5'),

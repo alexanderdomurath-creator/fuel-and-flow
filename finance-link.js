@@ -576,22 +576,195 @@ function flAgeDays(dateStr) {
   return Math.max(0, Math.floor((today - dt) / 86400000));
 }
 
+function flGetStashSnapshotLines(p) {
+  if (!p || !p.finStashSnapshot || !Array.isArray(p.finStashSnapshot.items)) return null;
+  return p.finStashSnapshot.items;
+}
+
+function flEvaluatePurchaseStatus(p, header = null, splits = null) {
+  if (!p) {
+    return {
+      bookedInStash: false, reversed: false, skipped: false, zeroAmount: true,
+      splitsComplete: false, clearingOpen1900: false,
+      isPendingBooking: false, isResyncNeeded: false, isOpenAttention: false,
+      missingAccountCount: 0, missingCostObjectCount: 0, incompleteReasons: [],
+      age: 0, overdue: false, status: 'none', label: '', cls: ''
+    };
+  }
+  const amt = header ? Number(header.totalAmount) : Number(p.totalAmount);
+  const zeroAmount = Math.abs(amt || 0) < 0.005;
+  const skipped = !!p.finSkipped;
+  const reversed = p.finStatus === 'reversed';
+  const eligible = typeof sfIsEmberStashEligible === 'function' ? sfIsEmberStashEligible(p) : true;
+  const bookedInStash = Boolean(p.finDocId) && !reversed;
+  const clearingOpen1900 = bookedInStash && p.finStatus === 'open';
+  const age = flAgeDays(p.date);
+  const overdue = clearingOpen1900 && age > 14;
+
+  // Quelle für Split-Prüfung: Bei gebuchten Bons mit Stash-Snapshot immer der echte Stash-Stand
+  const snapLines = bookedInStash ? flGetStashSnapshotLines(p) : null;
+  let splitSource = [];
+  if (snapLines !== null) {
+    splitSource = snapLines;
+  } else if (Array.isArray(splits) && splits.length) {
+    splitSource = splits;
+  } else if (Array.isArray(p.finAllocations) && p.finAllocations.length) {
+    splitSource = p.finAllocations;
+  } else if (Array.isArray(p.splits) && p.splits.length) {
+    splitSource = p.splits;
+  }
+
+  let missingAccountCount = 0;
+  let missingCostObjectCount = 0;
+  const incompleteReasons = [];
+  const hasLoadedAccounts = Array.isArray(flState.accounts) && flState.accounts.length > 0;
+  const activeCostObjs = typeof flActiveCostObjects === 'function' ? flActiveCostObjects() : [];
+  const accById = new Map(hasLoadedAccounts ? flState.accounts.map(a => [String(a.id), a]) : []);
+
+  if (bookedInStash) {
+    if (snapLines !== null) {
+      if (!snapLines.length) {
+        missingAccountCount = 1;
+        incompleteReasons.push('Keine Aufwands-/Split-Positionen in Stash gefunden');
+      } else {
+        snapLines.forEach(line => {
+          const accId = String(line.account_id || line.accountId || '').trim();
+          const coId = String(line.cost_object_id || line.costObjectId || '').trim();
+          if (!accId || flIsSummaryAccount(accById.get(accId) || accId)) {
+            missingAccountCount++;
+          } else if (hasLoadedAccounts && !accById.has(accId)) {
+            missingAccountCount++;
+          }
+          if (line.needsCostAssignment && !coId) {
+            missingCostObjectCount++;
+          }
+        });
+      }
+      // Falls lokal für DIRECT_FOOD/needsCostAssignment markiert wurde, aber Stash nun gültige Kostenstelle hat, gilt Stash!
+      const allLinesHaveCo = snapLines.length > 0 && snapLines.every(line => Boolean(String(line.cost_object_id || line.costObjectId || '').trim()));
+      if (!allLinesHaveCo && p.finNeedsCostAssignment && missingCostObjectCount === 0) {
+        // Prüfen, ob noch eine Position ohne Kostenstelle in Stash existiert
+        const hasMissingCo = snapLines.some(line => !String(line.cost_object_id || line.costObjectId || '').trim());
+        if (hasMissingCo && activeCostObjs.length > 0) missingCostObjectCount++;
+      }
+    } else {
+      // Kein Snapshot geladen (z. B. vor dem ersten „Status abgleichen“ oder Offline)
+      if (p.finNeedsCostAssignment && activeCostObjs.length > 0) {
+        missingCostObjectCount = 1;
+      }
+      if (splitSource.length) {
+        splitSource.forEach(s => {
+          const accId = String(s.accountId || s.account_id || (s.accountTag ? flAccountFor(s.accountTag) : '') || '').trim();
+          if (s.accountTag && !accId && hasLoadedAccounts) missingAccountCount++;
+        });
+      }
+    }
+  } else if (!reversed && !skipped && !zeroAmount && splitSource.length) {
+    splitSource.forEach(s => {
+      const accId = String(s.accountId || s.account_id || (s.accountTag ? flAccountFor(s.accountTag) : '') || '').trim();
+      const coId = String(s.costObjectId !== undefined ? s.costObjectId : (s.cost_object_id !== undefined ? s.cost_object_id : (s.accountTag ? flCostObjectFor(s.accountTag) : '')) || '').trim();
+      if (!accId || flIsSummaryAccount(accById.get(accId) || accId)) {
+        missingAccountCount++;
+      }
+      if ((s.needsCostAssignment || s.accountTag === 'DIRECT_FOOD') && !coId && activeCostObjs.length > 0) {
+        missingCostObjectCount++;
+      }
+    });
+  }
+
+  if (missingAccountCount > 0 && !incompleteReasons.length) {
+    incompleteReasons.push(`${missingAccountCount} Position${missingAccountCount === 1 ? '' : 'en'} ohne gültiges Konto`);
+  }
+  if (missingCostObjectCount > 0) {
+    incompleteReasons.push(`${missingCostObjectCount} Position${missingCostObjectCount === 1 ? '' : 'en'} ohne erforderliche Kostenstelle`);
+  }
+  const splitsComplete = missingAccountCount === 0 && missingCostObjectCount === 0;
+  const isPendingBooking = !bookedInStash && !reversed && !skipped && !zeroAmount && eligible;
+  const isResyncNeeded = bookedInStash && !p.finStashSnapshot && Boolean(flResolveVersionInfo(p, header, splits).isResync);
+  const isOpenAttention = isPendingBooking || (bookedInStash && !splitsComplete);
+
+  let status = 'none', label = '', cls = '';
+  if (!p.finDocId) {
+    if (skipped) {
+      status = 'skipped'; label = '⊘ Übersprungen (Stash)'; cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
+    } else if (!zeroAmount && eligible) {
+      status = 'unbooked'; label = '○ Nicht in Stash'; cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
+    }
+  } else if (reversed) {
+    status = 'reversed'; label = '↺ Storniert (Stash)'; cls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+  } else if (p.finStatus === 'cleared') {
+    status = 'cleared'; label = '✓ Ausgeglichen (Stash)'; cls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+  } else if (p.finStatus === 'open') {
+    if (overdue) {
+      status = 'open'; label = `${age}T offen (1900)`; cls = 'bg-amber-500/15 text-amber-300 border-amber-500/35';
+    } else {
+      status = 'open'; label = 'Offen (1900)'; cls = 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+    }
+  } else {
+    status = 'unknown'; label = '✓ Gebucht (Stash)'; cls = 'bg-zinc-800 text-zinc-300 border-zinc-700';
+  }
+
+  return {
+    bookedInStash, reversed, skipped, zeroAmount, eligible,
+    splitsComplete, clearingOpen1900,
+    isPendingBooking, isResyncNeeded, isOpenAttention,
+    missingAccountCount, missingCostObjectCount, incompleteReasons,
+    age, overdue, status, label, cls,
+    hasStashSnapshot: snapLines !== null
+  };
+}
+
+function flSummarizeExportStatus(ex) {
+  const byId = new Map((state.purchases || []).map(p => [p.id, p]));
+  const splitsByRec = new Map();
+  ((ex && ex.splits) || []).forEach(s => {
+    if (!s || !s.receiptId) return;
+    const arr = splitsByRec.get(s.receiptId) || [];
+    arr.push(s);
+    splitsByRec.set(s.receiptId, arr);
+  });
+  const res = {
+    total: 0, booked: 0, pendingBooking: 0, incompleteSplits: 0,
+    clearingOpen1900: 0, cleared: 0, reversed: 0, unknown: 0,
+    openAttention: 0, overdue: 0,
+    pendingHeaders: [], incompleteHeaders: [], attentionHeaders: []
+  };
+  ((ex && ex.headers) || []).forEach(h => {
+    const p = byId.get(h.id);
+    if (!p || p.excludedFromEmber || p.deleted_at || p.finSkipped) return;
+    const amt = Number(h.totalAmount);
+    if (Math.abs(amt || 0) < 0.005) return;
+    const st = flEvaluatePurchaseStatus(p, h, splitsByRec.get(h.id) || []);
+    res.total++;
+    if (st.bookedInStash) res.booked++;
+    if (st.isPendingBooking) { res.pendingBooking++; res.pendingHeaders.push(h); }
+    if (st.bookedInStash && !st.splitsComplete) { res.incompleteSplits++; res.incompleteHeaders.push(h); }
+    if (st.clearingOpen1900) res.clearingOpen1900++;
+    if (st.status === 'cleared') res.cleared++;
+    else if (st.status === 'reversed') res.reversed++;
+    else if (st.status === 'unknown') res.unknown++;
+    if (st.overdue) res.overdue++;
+    if (st.isOpenAttention) { res.openAttention++; res.attentionHeaders.push(h); }
+  });
+  return res;
+}
+
 function flPurchaseStatusInfo(p) {
   if (!p) return null;
-  if (!p.finDocId) {
-    if (p.finSkipped) return { status: 'skipped', label: '⊘ Übersprungen (Stash)', cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80', overdue: false };
-    if (Number(p.totalAmount) > 0) return { status: 'unbooked', label: '○ Nicht in Stash', cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80', overdue: false };
-    return null;
-  }
-  const st = p.finStatus || '';
-  if (st === 'cleared') return { status: 'cleared', label: '✓ Ausgeglichen (Stash)', cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30', overdue: false };
-  if (st === 'reversed') return { status: 'reversed', label: '↺ Storniert (Stash)', cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30', overdue: false };
-  if (st === 'open') {
-    const age = flAgeDays(p.date);
-    if (age > 14) return { status: 'open', label: `${age}T offen (1900)`, cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35', overdue: true, age };
-    return { status: 'open', label: 'Offen (1900)', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30', overdue: false, age };
-  }
-  return { status: 'unknown', label: '✓ Gebucht (Stash)', cls: 'bg-zinc-800 text-zinc-300 border-zinc-700', overdue: false };
+  const st = flEvaluatePurchaseStatus(p);
+  if (st.status === 'none') return null;
+  return {
+    status: st.status,
+    label: st.label,
+    cls: st.cls,
+    overdue: st.overdue,
+    age: st.age,
+    bookedInStash: st.bookedInStash,
+    splitsComplete: st.splitsComplete,
+    clearingOpen1900: st.clearingOpen1900,
+    incompleteReasons: st.incompleteReasons,
+    isOpenAttention: st.isOpenAttention
+  };
 }
 
 function flUpdateArchiveStashBtn() {
@@ -614,6 +787,13 @@ function flShowStatusHelp(focusStatus = '') {
       cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80',
       why: 'Der Bon ist in Ember gespeichert, aber noch nicht als Beleg nach Stash übertragen.',
       next: 'Unten auf „Finanz-Export (Bons & Konto-Splits)“ tippen, bei Stash anmelden und „Bons als offene Belege buchen“ ausführen. (Falls bereits auf einem anderen Gerät gebucht: „↻ Stash“ klicken.)'
+    },
+    {
+      key: 'incomplete',
+      badge: '⚠ Kontierung unvollständig',
+      cls: 'bg-amber-500/15 text-amber-300 border-amber-500/35',
+      why: 'Der Beleg ist bereits in Stash gebucht (keine Doppelbuchung), aber mindestens eine Split-Position hat noch kein gültiges Sachkonto oder keine erforderliche Kostenstelle.',
+      next: 'Die fehlende Kontierung direkt in Stash nachtragen und danach hier auf „Status abgleichen“ tippen.'
     },
     {
       key: 'open',
@@ -722,12 +902,13 @@ async function flSyncStatus(silent = false, opts = {}) {
     const consumedDocIds = new Set();
     const nowIso = new Date().toISOString();
     let changed = false;
-    const tot = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
+    const tot = { cleared: 0, open: 0, reversed: 0, overdue: 0, incomplete: 0 };
     const arch = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const eat = { cleared: 0, open: 0, reversed: 0, overdue: 0 };
     const isEatOutFn = typeof invIsEatOutPurchase === 'function' ? invIsEatOutPurchase : () => false;
     const unmatched = [];
     const missingDmsPurs = [];
+    const matchedPairs = [];
     candidates.forEach(p => {
       const doc = (p.finDocId && FL_UUID.test(String(p.finDocId)) ? byId.get(String(p.finDocId)) : null) || byHash.get('ember:' + p.id);
       if (!doc) {
@@ -738,6 +919,7 @@ async function flSyncStatus(silent = false, opts = {}) {
       if ((!p.finDocId || !FL_UUID.test(String(p.finDocId))) && doc.id) { p.finDocId = String(doc.id); changed = true; }
       if (p.finStatus !== doc.status) { p.finStatus = doc.status; changed = true; }
       p.finStatusAt = nowIso;
+      if (doc.id) matchedPairs.push({ p, doc });
       if (p.dmsRef && doc.id && !doc.dms_ref && doc.status !== 'reversed') missingDmsPurs.push(p);
       const bucket = isEatOutFn(p) ? eat : arch;
       if (doc.status === 'cleared') { tot.cleared++; bucket.cleared++; }
@@ -773,6 +955,7 @@ async function flSyncStatus(silent = false, opts = {}) {
       p.finStatus = best.status || 'open';
       p.finStatusAt = nowIso;
       p.finMatchedBy = 'stash_sync';
+      matchedPairs.push({ p, doc: best });
       changed = true;
       if (p.dmsRef && !best.dms_ref && best.status !== 'reversed') missingDmsPurs.push(p);
       const bucket = isEatOutFn(p) ? eat : arch;
@@ -782,22 +965,108 @@ async function flSyncStatus(silent = false, opts = {}) {
         if (flAgeDays(p.date) > 14) { tot.overdue++; bucket.overdue++; }
       }
     });
+    // Dritter Durchgang (Re-Sync der Kontierung): Split-Positionen (fin_document_items) für alle gebuchten/gematchten Bons neu laden
+    let itemsFetchFailed = false;
+    const docIdsToFetch = [...new Set(matchedPairs.map(x => String(x.doc.id)).filter(id => FL_UUID.test(id)))];
+    const itemsByDoc = new Map();
+    if (docIdsToFetch.length) {
+      const CHUNK = 40;
+      for (let i = 0; i < docIdsToFetch.length; i += CHUNK) {
+        const chunk = docIdsToFetch.slice(i, i + CHUNK);
+        try {
+          const inList = chunk.map(encodeURIComponent).join(',');
+          const itemRows = await flRest(`fin_document_items?select=id,document_id,account_id,cost_object_id,amount,description&document_id=in.(${inList})&limit=2000`);
+          if (Array.isArray(itemRows)) {
+            chunk.forEach(id => { if (!itemsByDoc.has(id)) itemsByDoc.set(id, []); });
+            itemRows.forEach(it => {
+              if (!it || !it.document_id) return;
+              const k = String(it.document_id);
+              const arr = itemsByDoc.get(k) || [];
+              arr.push(it);
+              itemsByDoc.set(k, arr);
+            });
+          }
+        } catch (itemErr) {
+          itemsFetchFailed = true;
+          console.warn('Kontierungen (fin_document_items) konnten nicht vollständig geladen werden:', itemErr && itemErr.message ? itemErr.message : itemErr);
+        }
+      }
+    }
+    const hasLoadedAccounts = Array.isArray(flState.accounts) && flState.accounts.length > 0;
+    const accById = new Map(hasLoadedAccounts ? flState.accounts.map(a => [String(a.id), a]) : []);
+    matchedPairs.forEach(({ p, doc }) => {
+      const docId = String(doc.id);
+      if (!itemsByDoc.has(docId)) return; // Bei Fehler bestehenden Snapshot unangetastet lassen!
+      const rawItems = itemsByDoc.get(docId) || [];
+      // Verrechnungskonto 1900 (Gegenzeile) aus Split-Liste herausfiltern, aber Clearing-Status separat merken
+      const nonClearingItems = rawItems
+        .filter(it => String(it.account_id || '') !== FL_CLEARING_ACCOUNT)
+        .map(it => ({
+          id: it.id ? String(it.id) : '',
+          account_id: it.account_id ? String(it.account_id) : '',
+          cost_object_id: it.cost_object_id ? String(it.cost_object_id) : '',
+          amount: Math.round((Number(it.amount) || 0) * 100) / 100,
+          description: String(it.description || '').trim()
+        }))
+        .sort((a, b) => a.account_id.localeCompare(b.account_id) || a.amount - b.amount || a.description.localeCompare(b.description));
+      let missingAcc = 0;
+      if (!nonClearingItems.length && doc.status !== 'reversed') {
+        missingAcc = 1;
+      } else {
+        nonClearingItems.forEach(it => {
+          if (!it.account_id || flIsSummaryAccount(accById.get(it.account_id) || it.account_id)) missingAcc++;
+          else if (hasLoadedAccounts && !accById.has(it.account_id)) missingAcc++;
+        });
+      }
+      const nextSnap = {
+        docId,
+        status: doc.status,
+        syncedAt: nowIso,
+        items: nonClearingItems,
+        clearingOpen1900: doc.status === 'open',
+        splitsComplete: doc.status === 'reversed' ? true : (missingAcc === 0),
+        missingAccountCount: missingAcc
+      };
+      const prevSnap = p.finStashSnapshot;
+      const prevKey = prevSnap ? JSON.stringify({ d: prevSnap.docId, s: prevSnap.status, i: prevSnap.items, c: prevSnap.splitsComplete }) : '';
+      const nextKey = JSON.stringify({ d: nextSnap.docId, s: nextSnap.status, i: nextSnap.items, c: nextSnap.splitsComplete });
+      p.finStashSnapshot = nextSnap;
+      // Lokale Legacy-Markierung bereinigen, sobald Stash gültige Konten & Kostenstellen liefert
+      if (doc.status !== 'reversed' && nonClearingItems.length) {
+        const hasMissingCo = nonClearingItems.some(it => !it.cost_object_id);
+        const nextNeedsCo = hasMissingCo && p.finNeedsCostAssignment === true;
+        if (p.finNeedsCostAssignment && !hasMissingCo) {
+          delete p.finNeedsCostAssignment;
+          changed = true;
+        } else if (nextNeedsCo !== Boolean(p.finNeedsCostAssignment)) {
+          changed = true;
+        }
+      }
+      if (prevKey !== nextKey) changed = true;
+      if (!nextSnap.splitsComplete && doc.status !== 'reversed') tot.incomplete++;
+    });
     flState.statusLoaded = true;
     if (changed) saveState();
+    // Ggf. offene Read-Only-Ansicht im Finanz-Export sofort mit frischen Stash-Splits aktualisieren
+    if (typeof sfRefreshAllocIfOpen === 'function') {
+      try { sfRefreshAllocIfOpen(); } catch (_) {}
+    }
     if (missingDmsPurs.length) {
       flSyncDmsBatch(missingDmsPurs).catch(err => console.warn('DMS-Ref-Nachsync fehlgeschlagen:', err && err.message ? err.message : err));
     }
     const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
     if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
+    if (tot.incomplete) aParts.push(`${tot.incomplete} unvollst. Kontierung`);
     const eParts = [];
     if (eat.cleared) eParts.push(`${eat.cleared} ausgeglichen`);
     if (eat.open) eParts.push(`${eat.open} offen`);
     if (eat.reversed) eParts.push(`${eat.reversed} storniert`);
-    const statusText = eParts.length
+    let statusText = eParts.length
       ? `Stash (Einkäufe): ${aParts.join(' · ')} · Direktverzehr: ${eParts.join(', ')}`
       : `Stash-Status: ${aParts.join(' · ')}`;
+    if (itemsFetchFailed) statusText += ' · ⚠ Kontierungen nicht vollständig geladen';
     if (!silent) {
-      flMsg(statusText, tot.overdue > 0);
+      flMsg(statusText, tot.overdue > 0 || tot.incomplete > 0 || itemsFetchFailed);
     } else if (changed) {
       sfRenderExport();
     }
@@ -1150,36 +1419,43 @@ async function flPool(items, concurrency, worker) {
   await Promise.all(runners);
 }
 
-// Bereits gebuchte Bons ohne Positionen nachtragen (Beleg-ID ggf. über raw_hash 'ember:<id>' ermitteln)
+// Bereits gebuchte Bons ohne Positionen nachtragen (idempotent über document_id,line_no, ohne Duplikate)
 async function flBackfillLines() {
   if (flState.busy) return;
-  const todo = (state.purchases || []).filter(p => p.finDocId && !p.finLinesAt && (p.items || []).length);
+  const todo = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && p.finDocId && p.finStatus !== 'reversed' && !p.finLinesAt && (p.items || []).length);
   if (!todo.length) return flMsg('Alle gebuchten Bons haben ihre Positionen in Stash.');
   flState.busy = true; flMsg(`Trage Positionen nach 0/${todo.length} …`);
-  let ok = 0, fail = 0;
+  const seenDocIds = new Set();
+  let ok = 0, skipped = 0, fail = 0;
   for (const p of todo) {
-    let docId = FL_UUID.test(String(p.finDocId)) ? p.finDocId : null;
+    let docId = FL_UUID.test(String(p.finDocId)) ? String(p.finDocId) : null;
     if (!docId) {
       const f = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + p.id)}&limit=1`).catch(() => []);
-      docId = f && f[0] ? f[0].id : null;
+      docId = f && f[0] ? String(f[0].id) : null;
     }
-    if (docId && await flPostLines(docId, p)) ok++; else fail++;
-    flState.msg = `Trage Positionen nach ${ok + fail}/${todo.length} …`; sfRenderExport();
+    if (docId && seenDocIds.has(docId)) {
+      p.finLinesAt = new Date().toISOString();
+      skipped++;
+    } else if (docId && await flPostLines(docId, p)) {
+      seenDocIds.add(docId);
+      ok++;
+    } else {
+      fail++;
+    }
+    flState.msg = `Trage Positionen nach ${ok + skipped + fail}/${todo.length} …`; sfRenderExport();
   }
   flState.busy = false;
-  if (ok) saveState();
-  flMsg(`${ok} Bons nachgetragen` + (fail ? ` · ${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)` : ''), fail > 0);
+  if (ok || skipped) saveState();
+  const parts = [`${ok} Bons nachgetragen`];
+  if (skipped) parts.push(`${skipped} bereits im Lauf abgedeckt`);
+  if (fail) parts.push(`${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)`);
+  flMsg(parts.join(' · '), fail > 0);
 }
 
 function flIsPurchasePending(p, h, splits = null) {
-  if (!p || p.excludedFromEmber || p.deleted_at || p.finSkipped) return false;
-  const amt = h ? Number(h.totalAmount) : Number(p.totalAmount);
-  if (!(amt > 0)) return false;
-  if (typeof sfIsEmberStashEligible === 'function' && !sfIsEmberStashEligible(p)) return false;
-  if (!p.finDocId) return true;
-  if (p.finStatus === 'reversed') return false;
-  const vInfo = flResolveVersionInfo(p, h, splits);
-  return vInfo.isResync;
+  if (!p) return false;
+  const st = flEvaluatePurchaseStatus(p, h, splits);
+  return st.isPendingBooking || st.isResyncNeeded;
 }
 
 function flPending(ex) {
@@ -1494,20 +1770,21 @@ function flRenderBookingSection(ex) {
   }
   if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
+  const sum = flSummarizeExportStatus(ex);
   const pending = flPending(ex);
   const donePurs = ex.headers.map(h => byId.get(h.id)).filter(p => p && p.finDocId);
   const done = donePurs.length;
-  const stCounts = { cleared: 0, open: 0, reversed: 0, unknown: 0 };
+  const stCounts = { cleared: sum.cleared, open: sum.clearingOpen1900, reversed: sum.reversed, unknown: sum.unknown, incomplete: sum.incompleteSplits };
   const overdueList = [];
   donePurs.forEach(p => {
     const info = flPurchaseStatusInfo(p);
     if (!info) return;
-    stCounts[info.status] = (stCounts[info.status] || 0) + 1;
     if (info.overdue) overdueList.push({ p, age: info.age });
   });
   const statusSummary = done ? [
     stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
     stCounts.open ? `<span class="text-sky-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${stCounts.open} offen (1900)</span></span>` : '',
+    stCounts.incomplete ? `<span class="text-amber-300 font-semibold">⚠ ${stCounts.incomplete} unvollst. Kontierung</span>` : '',
     stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
     stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
   ].filter(Boolean).join(' · ') : '';
@@ -1559,7 +1836,7 @@ function flRenderBookingSection(ex) {
       </div>
       ${mapHtml}
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${pending.length} nicht in Stash · ${done} gebucht</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${sum.pendingBooking} nicht in Stash · ${done} gebucht${sum.incompleteSplits ? ` · <span class="text-amber-300">${sum.incompleteSplits} unvollst.</span>` : ''}</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
     ${flQueueHtml()}
@@ -1569,7 +1846,7 @@ function flRenderBookingSection(ex) {
         ? `<button type="button" onclick="flUpgradeOpenLegacy()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-[11px] font-medium disabled:opacity-40">Offene Alt-Bons auf v2 auffrischen (${legacyOpen.length})</button>`
         : '';
     })()}
-    ${(state.purchases || []).some(p => p.finDocId && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
+    ${(state.purchases || []).some(p => p && !p.excludedFromEmber && !p.deleted_at && p.finDocId && p.finStatus !== 'reversed' && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
     ${msg}</div>`;
 }
 
@@ -1621,13 +1898,19 @@ function flFooterHtml(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
   const s = flSession();
   if (!s) return '';
+  const sum = flSummarizeExportStatus(ex);
   const pending = flPending(ex);
   const coBtn = flState.accounts
     ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: 'Kostenstellen & Innenaufträge' })" class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-semibold shrink-0 whitespace-nowrap">Innenaufträge</button>`
     : '';
-  const postLabel = pending.length
-    ? `Ins Finance-Modul (Stash) buchen (${pending.length})`
-    : 'Alles in Stash gebucht';
+  let postLabel = 'Alles in Stash gebucht';
+  if (pending.length) {
+    postLabel = `Ins Finance-Modul (Stash) buchen (${pending.length})`;
+  } else if (sum.incompleteSplits > 0) {
+    postLabel = `Alle gebucht · ${sum.incompleteSplits} unvollständig`;
+  } else if (sum.clearingOpen1900 > 0) {
+    postLabel = `Alles in Stash gebucht (${sum.clearingOpen1900}× offen 1900)`;
+  }
   return `<div class="flex flex-wrap sm:flex-nowrap items-stretch gap-2">
     ${coBtn}
     <button type="button" onclick="flPostConfirm()" ${flState.busy || !flState.accounts || !pending.length ? 'disabled' : ''} class="flex-1 min-w-[200px] py-2.5 px-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-zinc-950 text-xs font-semibold text-center leading-snug disabled:opacity-40">${postLabel}</button>
