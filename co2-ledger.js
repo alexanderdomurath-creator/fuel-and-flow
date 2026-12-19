@@ -155,8 +155,72 @@ const co2State = {
   dashboardRows: null,
   dashboardRange: '',
   dashboardLoading: false,
-  dashboardErr: ''
+  dashboardErr: '',
+  journalInfoOpen: false,
+  batchBusy: false,
+  batchSummary: '',
+  batchErrs: {},
+  remoteFilter: 'all'
 };
+
+// Minimalistische 1,5px-Stroke-SVG-Icons (ohne gefüllte Flächen / Emojis)
+const CO2_SVG_PATHS = {
+  leaf: '<path d="M11 20A7 7 0 0 1 9.8 6.1C15.5 5 17 4.48 19 2c1 2 2 4.18 2 8 0 5.5-4.78 10-10 10Z"/><path d="M2 21c0-3 1.85-5.36 5.08-6C9.5 14.52 12 13 13 12"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  clock: '<circle cx="12" cy="12" r="9"/><polyline points="12 7 12 12 15 14"/>',
+  info: '<circle cx="12" cy="12" r="9"/><path d="M12 11v5"/><path d="M12 8h.01"/>',
+  upload: '<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/>',
+  refresh: '<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>',
+  undo: '<path d="M3 10h10a5 5 0 0 1 0 10h-2"/><polyline points="7 6 3 10 7 14"/>',
+  alert: '<path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/>',
+  recycle: '<path d="M7 19H4.815a1.83 1.83 0 0 1-1.57-.881 1.785 1.785 0 0 1-.004-1.784L7.196 9.5"/><path d="M11 19h8.203a1.83 1.83 0 0 0 1.556-.89 1.784 1.784 0 0 0 0-1.775l-1.226-2.12"/><path d="m14 16-3 3 3 3"/><path d="M8.293 13.596 7.196 9.5 3.1 10.598"/><path d="m9.344 5.811 1.093-1.892A1.83 1.83 0 0 1 11.985 3a1.784 1.784 0 0 1 1.546.888l3.943 6.843"/><path d="m13.378 9.633 4.096 1.098 1.097-4.096"/>',
+  chart: '<line x1="6" y1="20" x2="6" y2="14"/><line x1="12" y1="20" x2="12" y2="6"/><line x1="18" y1="20" x2="18" y2="10"/>',
+  bookOpen: '<path d="M2 4h6a4 4 0 0 1 4 4v12a3 3 0 0 0-3-3H2Z"/><path d="M22 4h-6a4 4 0 0 0-4 4v12a3 3 0 0 1 3-3h7Z"/>',
+  wrench: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  arrowLeft: '<path d="m15 18-6-6 6-6"/>',
+  x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
+  scale: '<rect x="3" y="4" width="18" height="16" rx="3"/><path d="M7 10a5 5 0 0 1 10 0"/><path d="M12 10l2-2"/>',
+  train: '<rect x="5" y="3" width="14" height="14" rx="3"/><path d="M5 11h14"/><path d="M8 17l-2 4"/><path d="M16 17l2 4"/><circle cx="8.5" cy="14" r=".75"/><circle cx="15.5" cy="14" r=".75"/>',
+  pin: '<path d="M12 21s-6-5.3-6-10a6 6 0 1 1 12 0c0 4.7-6 10-6 10Z"/><circle cx="12" cy="11" r="2"/>',
+  chevronLeft: '<path d="m15 18-6-6 6-6"/>',
+  chevronRight: '<path d="m9 18 6-6-6-6"/>'
+};
+
+function co2Svg(name, cls = 'w-3.5 h-3.5 shrink-0') {
+  const path = CO2_SVG_PATHS[name];
+  if (!path) return '';
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+}
+
+function co2FmtKgOrHint(v, opts = {}) {
+  const num = Number(v) || 0;
+  const hasMissing = Array.isArray(opts.missingFactors) && opts.missingFactors.length > 0;
+  if (num <= 0) {
+    const title = hasMissing
+      ? `Kein Emissionsfaktor hinterlegt (${opts.missingFactors.join(', ')})`
+      : 'Kein Emissionsfaktor hinterlegt oder Wert = 0,00 kg';
+    return {
+      text: '—',
+      sub: hasMissing ? 'Kein Faktor' : '0,00 kg',
+      title,
+      isZero: true
+    };
+  }
+  if (num < 0.005) {
+    return {
+      text: '< 0,01 kg',
+      sub: `${num.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg`,
+      title: `Rundung: tatsächlicher Wert ${num.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg CO₂e`,
+      isZero: false
+    };
+  }
+  return {
+    text: co2FmtKg(num),
+    sub: '',
+    title: `${num.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} kg CO₂e`,
+    isZero: false
+  };
+}
 
 function co2Cfg() {
   state.settings = state.settings || {};
@@ -641,9 +705,10 @@ async function co2SyncAllPending() {
   const pending = co2PendingPurchases(state.purchases || []);
   const pendingCons = co2PendingConsumptionDocs();
   const pendingConsRev = co2ConsumptionReversalQueue();
-  if (!pending.length && !pendingCons.length && !pendingConsRev.length) return;
+  const pendingLocal = co2JournalBuildLocalEntries().filter(e => !e.synced && (e.kind === 'household' || e.kind === 'waste') && Number(e.totalKg) > 0);
+  if (!pending.length && !pendingCons.length && !pendingConsRev.length && !pendingLocal.length) return;
   co2State.busy = true;
-  co2State.msg = `Sende CO₂-Buchungen (0/${pending.length + pendingCons.length}) …`;
+  co2State.msg = `Sende CO₂-Buchungen (0/${pending.length + pendingCons.length + pendingLocal.length}) …`;
   co2State.msgErr = false;
   if (typeof sfRenderExport === 'function') sfRenderExport();
   if (document.getElementById('co2SplitModal')) co2RenderSplitModal();
@@ -651,12 +716,17 @@ async function co2SyncAllPending() {
     await co2PullCostObjectsFromStash(false).catch(() => {});
     const res = pending.length ? await co2SyncPurchases(pending) : { ok: 0, dup: 0, fail: 0, co2Total: 0 };
     const consRes = pendingCons.length ? await co2SyncConsumptionDocs(pendingCons, { silent: true }) : { ok: 0, dup: 0, co2Total: 0 };
+    const hhRes = typeof hhSyncPending === 'function' ? await hhSyncPending(true).catch(() => ({ co2: 0 })) : { co2: 0 };
+    const wlRes = typeof wlSyncPending === 'function' ? await wlSyncPending(true).catch(() => ({ co2: 0 })) : { co2: 0 };
     if (pendingConsRev.length) await co2ProcessConsumptionReversals().catch(() => {});
     const parts = [];
-    const totalOk = res.ok + consRes.ok;
+    const totalOk = res.ok + consRes.ok + (hhRes.co2 || 0) + (wlRes.co2 || 0);
     const totalCo2 = invRound(res.co2Total + consRes.co2Total, 3);
-    if (totalOk) parts.push(`${totalOk} Beleg(e) gebucht (${totalCo2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)`);
+    if (totalOk) {
+      parts.push(`${totalOk} Beleg(e) gebucht${totalCo2 > 0 ? ` (${totalCo2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)` : ''}`);
+    }
     if (res.dup + consRes.dup) parts.push(`${res.dup + consRes.dup} bereits im Ledger`);
+    co2State.remoteRows = null;
     co2State.msg = parts.join(' · ') || 'Alles aktuell.';
     co2State.msgErr = false;
     if (typeof showToast === 'function' && parts.length) showToast('CO₂-Ledger: ' + parts.join(' · '));
@@ -1143,7 +1213,10 @@ function co2Section(ex) {
   const exIds = new Set((ex && ex.headers ? ex.headers : []).map(h => h.id));
   const scoped = exIds.size ? allPurchases.filter(p => exIds.has(p.id)) : allPurchases;
   const pending = co2PendingPurchases(scoped);
-  const syncedCount = scoped.filter(p => p.co2SyncedAt).length;
+  // Einheitliche Datenquelle wie in der Detailansicht ("Lokal", Scope: Alle Monate)
+  const allLocal = co2JournalBuildLocalEntries();
+  const syncedCount = allLocal.filter(e => e.synced).length;
+  const openCount = allLocal.length - syncedCount;
 
   const activeObjs = (co2State.costObjects || []).filter(o => o && o.is_active !== false);
   const curObj = co2DefaultCostObject(false);
@@ -1191,39 +1264,44 @@ function co2Section(ex) {
       <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-500">
         <span>${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv</span>
         ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 font-semibold inline-flex items-center gap-1">
-          ${uiIcon('scale', 'w-3 h-3')}<span>Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} ✓` : ''}</span>
+          ${co2Svg('scale', 'w-3 h-3')}<span>Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} angepasst` : ''}</span>
         </button>` : ''}
       </div>`;
   }
 
-  const msg = co2State.msg ? `<div class="text-[11px] ${co2State.msgErr ? 'text-amber-300' : 'text-amber-300'}">${invEsc(co2State.msg)}</div>` : '';
+  const msg = co2State.msg ? `<div class="text-[11px] text-amber-300">${invEsc(co2State.msg)}</div>` : '';
 
   return `<div class="rounded-2xl bg-zinc-900/90 border border-amber-500/30 p-3 space-y-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('leaf', 'w-3.5 h-3.5 text-emerald-400')}<span>CO₂-Ledger (Stash)</span></div>
-      <span class="text-[10px] text-zinc-400">${pending.length} offen · ${syncedCount} gebucht</span>
+      <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${co2Svg('leaf', 'w-3.5 h-3.5 text-zinc-300')}<span>CO₂-Ledger (Stash)</span></div>
+      <span class="text-[10px] text-zinc-400 inline-flex items-center gap-1.5 whitespace-nowrap" title="Alle lokalen CO₂-Belege (Einkäufe, Haushalt, Abfall – Alle Monate)">
+        <span class="inline-flex items-center gap-1">${co2Svg('clock', 'w-3 h-3 text-amber-300')}<span>${openCount} offen</span></span>
+        <span class="text-zinc-600">·</span>
+        <span class="inline-flex items-center gap-1">${co2Svg('check', 'w-3 h-3 text-emerald-400')}<span>${syncedCount} gebucht</span></span>
+      </span>
     </div>
     ${metaHtml}
     <div class="flex flex-wrap gap-2">
-      <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !pending.length ? 'disabled' : ''}
-        class="w-full sm:w-auto sm:flex-1 py-2 px-3 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-semibold disabled:opacity-40">
-        ${pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}
+      <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !openCount ? 'disabled' : ''}
+        class="w-full sm:w-auto sm:flex-1 py-2 px-3 rounded-2xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
+        ${co2Svg(openCount ? 'upload' : 'check', 'w-3.5 h-3.5')}
+        <span>${openCount ? `${openCount} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}</span>
       </button>
       ${typeof tmPendingDays === 'function' && tmPendingDays().length ? `<button type="button" onclick="tmSyncButton()" ${co2State.busy || !co2State.costObjects ? 'disabled' : ''}
         class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-40" title="Timeline-Mobilität (UBA) ins CO₂-Ledger senden">
-        ${uiIcon('train', 'w-3.5 h-3.5')}<span>${tmPendingDays().length} Tage</span>
+        ${co2Svg('train', 'w-3.5 h-3.5')}<span>${tmPendingDays().length} Tage</span>
       </button>` : ''}
       <label class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1 cursor-pointer" title="Google Timeline.json importieren (UBA-Emissionen, Rad-Dedup gegen Workouts)">
-        ${uiIcon('pin', 'w-3.5 h-3.5')}<span>Timeline</span>
+        ${co2Svg('pin', 'w-3.5 h-3.5')}<span>Timeline</span>
         <input type="file" accept=".json,application/json" class="hidden" onchange="importGoogleTimelineJson(event)" />
       </label>
       <button type="button" onclick="co2OpenJournalModal()"
         class="flex-1 sm:flex-initial px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1">
-        ${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>Journal</span>
+        ${co2Svg('bookOpen', 'w-3.5 h-3.5')}<span>Journal</span>
       </button>
       <button type="button" onclick="co2OpenCorrectionModal()"
         class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1" title="CO₂e-Korrekturlauf mit Vorschau">
-        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>Korrekturlauf</span>
+        ${co2Svg('wrench', 'w-3.5 h-3.5')}<span>Korrekturlauf</span>
       </button>
     </div>
     ${msg}
@@ -1567,10 +1645,23 @@ function co2PurchaseCostObjLabel(p, lines, isFuel = false) {
   return co2JournalCostObjLabel(p && p.co2CostObjectId, isFuel);
 }
 
+function co2IsCycleWasteFraction(fraction) {
+  const f = String(fraction || '').toLowerCase();
+  return f === 'worm' || f === 'organic' || f === 'recycling' || f === 'paper';
+}
+
+function co2IsAvoidableWasteEntry(e) {
+  if (!e || e.kind !== 'waste') return false;
+  if (e.subKind === 'spoilage_551') return true;
+  if (co2IsCycleWasteFraction(e.fraction)) return false;
+  return e.accountId === '4900';
+}
+
 function co2JournalBuildLocalEntries() {
   const entries = [];
   (state.purchases || []).forEach(p => {
-    if (!p || (!co2PurchaseHasRelevantItems(p) && !p.co2SyncedAt)) return;
+    if (!p || p.excludedFromEmber || p.deleted_at) return;
+    if (!co2PurchaseHasRelevantItems(p) && !p.co2SyncedAt) return;
     const prev = co2JournalPreviewPurchase(p);
     entries.push({
       kind: 'purchase',
@@ -1634,6 +1725,192 @@ function co2JournalBuildLocalEntries() {
 
   entries.sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.id).localeCompare(String(a.id)));
   return entries;
+}
+
+async function co2SyncSingleEntry(kind, id, rerender = 'journal') {
+  if (co2State.journalBusyId || co2State.batchBusy) return;
+  if (kind === 'purchase') return co2SyncSingle(id, rerender);
+  if (typeof flSession !== 'function' || !flSession()) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst bei Stash anmelden.');
+    return;
+  }
+  co2State.journalBusyId = id;
+  delete co2State.batchErrs[id];
+  co2RenderJournal();
+  try {
+    let ok = false;
+    if (kind === 'household') {
+      const log = (state.householdLogs || []).find(l => l && l.id === id);
+      if (!log) throw new Error('Haushalts-Beleg nicht gefunden.');
+      if (typeof hhPostCo2Log !== 'function') throw new Error('hhPostCo2Log nicht verfügbar.');
+      ok = await hhPostCo2Log(log);
+      if (ok) {
+        saveState();
+        co2State.remoteRows = null;
+        if (typeof showToast === 'function') showToast(`Haushalts-Beleg gebucht (${co2FmtKg(log.co2Kg)} CO₂e)`);
+      } else {
+        throw new Error('Kein Faktor / Kostenträger oder Wert = 0,00 kg.');
+      }
+    } else if (kind === 'waste') {
+      const log = (state.wasteLogs || []).find(l => l && l.id === id);
+      if (!log) throw new Error('Abfall-Beleg nicht gefunden.');
+      if (typeof wlPostCo2Log !== 'function') throw new Error('wlPostCo2Log nicht verfügbar.');
+      if (!(Number(log.co2Kg) > 0)) {
+        throw new Error('Kein Emissionsfaktor / Wert = 0,00 kg – nicht übergeleitet.');
+      }
+      ok = await wlPostCo2Log(log);
+      if (ok) {
+        saveState();
+        co2State.remoteRows = null;
+        if (typeof showToast === 'function') showToast(`Abfall-Beleg gebucht (${co2FmtKg(log.co2Kg)} CO₂e)`);
+      } else {
+        throw new Error('Kostenträger nicht gefunden.');
+      }
+    }
+  } catch (e) {
+    const msg = e && e.message ? e.message : String(e);
+    co2State.batchErrs[id] = msg;
+    if (typeof showToast === 'function') showToast('Überleitung fehlgeschlagen: ' + msg);
+  } finally {
+    co2State.journalBusyId = '';
+    co2RenderJournal();
+  }
+}
+
+function co2ConfirmBatchTransfer(entryKeys) {
+  if (co2State.batchBusy) return;
+  if (typeof flSession !== 'function' || !flSession()) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst bei Stash anmelden.');
+    return;
+  }
+  const all = co2JournalBuildLocalEntries();
+  const keySet = Array.isArray(entryKeys) && entryKeys.length ? new Set(entryKeys) : null;
+  const targets = all.filter(e => !e.synced && (!keySet || keySet.has(`${e.kind}:${e.id}`)));
+  if (!targets.length) {
+    if (typeof showToast === 'function') showToast('Keine offenen Belege zum Überleiten vorhanden.');
+    return;
+  }
+  const totalKg = invRound(targets.reduce((s, e) => s + (Number(e.totalKg) || 0), 0), 2);
+  const scopeLabel = co2State.journalMonth
+    ? `Monat ${co2State.journalMonth.slice(5)}/${co2State.journalMonth.slice(0, 4)}`
+    : 'Alle Monate';
+  const zeroCount = targets.filter(e => !(Number(e.totalKg) > 0)).length;
+  const detailParts = [
+    `Scope: ${scopeLabel} · Die Buchungen werden idempotent in das Stash-Ledger (carbon_ledger) übergeleitet (keine Doppeltbuchung bei erneutem Klick).`
+  ];
+  if (zeroCount > 0) {
+    detailParts.push(`Hinweis: ${zeroCount} Beleg(e) haben 0,00 kg / fehlenden Faktor und werden ggf. übersprungen.`);
+  }
+  const run = () => co2BatchTransferOpen(targets.map(e => `${e.kind}:${e.id}`));
+  if (typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: `${targets.length} offene Belege überleiten?`,
+      message: `Gesamt: ${co2FmtKg(totalKg)} CO₂e (${targets.length} Einträge)`,
+      detail: detailParts.join(' '),
+      confirmLabel: 'Jetzt überleiten',
+      onConfirm: run
+    });
+  } else {
+    run();
+  }
+}
+
+async function co2BatchTransferOpen(entryKeys) {
+  if (co2State.batchBusy) return;
+  if (typeof flSession !== 'function' || !flSession()) {
+    if (typeof showToast === 'function') showToast('Bitte zuerst bei Stash anmelden.');
+    return;
+  }
+  const all = co2JournalBuildLocalEntries();
+  const keySet = Array.isArray(entryKeys) && entryKeys.length ? new Set(entryKeys) : null;
+  const targets = all.filter(e => !e.synced && (!keySet || keySet.has(`${e.kind}:${e.id}`)));
+  if (!targets.length) return;
+
+  co2State.batchBusy = true;
+  co2State.batchSummary = '';
+  co2RenderJournal();
+
+  let okCount = 0;
+  let dupCount = 0;
+  let skipCount = 0;
+  let failCount = 0;
+  let totalCo2 = 0;
+
+  try {
+    if (!co2State.factors || !co2State.costObjects) {
+      await co2LoadMeta(true).catch(() => {});
+    }
+    if (typeof co2PullCostObjectsFromStash === 'function') {
+      await co2PullCostObjectsFromStash(false).catch(() => {});
+    }
+
+    for (const e of targets) {
+      delete co2State.batchErrs[e.id];
+      try {
+        if (e.kind === 'purchase') {
+          const p = (state.purchases || []).find(x => x && x.id === e.id);
+          if (!p) { skipCount++; continue; }
+          if (p.co2SyncedAt) { dupCount++; continue; }
+          const res = await co2SyncPurchases([p], { silent: true });
+          if (res.ok > 0) { okCount++; totalCo2 = invRound(totalCo2 + (Number(res.co2Total) || 0), 3); }
+          else if (res.dup > 0) { dupCount++; }
+          else {
+            skipCount++;
+            co2State.batchErrs[e.id] = 'Kein Faktor / Wert = 0,00 kg';
+          }
+        } else if (e.kind === 'household') {
+          const log = (state.householdLogs || []).find(l => l && l.id === e.id);
+          if (!log || log.isReversed) { skipCount++; continue; }
+          if (log.co2SyncedAt) { dupCount++; continue; }
+          if (typeof hhPostCo2Log !== 'function') throw new Error('hhPostCo2Log nicht verfügbar');
+          const ok = await hhPostCo2Log(log);
+          if (ok) { okCount++; totalCo2 = invRound(totalCo2 + (Number(log.co2Kg) || 0), 3); }
+          else {
+            skipCount++;
+            co2State.batchErrs[e.id] = 'Kostenträger fehlt oder 0,00 kg';
+          }
+        } else if (e.kind === 'waste') {
+          const log = (state.wasteLogs || []).find(l => l && l.id === e.id);
+          if (!log || log.isReversed) { skipCount++; continue; }
+          if (log.co2SyncedAt) { dupCount++; continue; }
+          if (!(Number(log.co2Kg) > 0)) {
+            skipCount++;
+            co2State.batchErrs[e.id] = 'Kein Emissionsfaktor / 0,00 kg';
+            continue;
+          }
+          if (typeof wlPostCo2Log !== 'function') throw new Error('wlPostCo2Log nicht verfügbar');
+          const ok = await wlPostCo2Log(log);
+          if (ok) { okCount++; totalCo2 = invRound(totalCo2 + (Number(log.co2Kg) || 0), 3); }
+          else {
+            skipCount++;
+            co2State.batchErrs[e.id] = 'Kostenträger fehlt';
+          }
+        }
+      } catch (err) {
+        failCount++;
+        co2State.batchErrs[e.id] = (err && err.message) ? err.message : String(err);
+      }
+    }
+
+    if (okCount > 0 || dupCount > 0) {
+      saveState();
+      co2State.remoteRows = null;
+    }
+
+    const parts = [];
+    if (okCount > 0) parts.push(`${okCount} Beleg(e) übergeleitet (${co2FmtKg(totalCo2)} CO₂e)`);
+    if (dupCount > 0) parts.push(`${dupCount} bereits gebucht`);
+    if (skipCount > 0) parts.push(`${skipCount} übersprungen`);
+    if (failCount > 0) parts.push(`${failCount} fehlgeschlagen`);
+    co2State.batchSummary = parts.join(' · ') || 'Keine Änderungen.';
+    if (typeof showToast === 'function') showToast('CO₂-Ledger: ' + co2State.batchSummary);
+  } finally {
+    co2State.batchBusy = false;
+    co2RenderJournal();
+    if (typeof sfRenderExport === 'function' && !document.getElementById('co2JournalSearch')) {
+      sfRenderExport();
+    }
+  }
 }
 
 async function co2SyncSingle(purId, rerender = 'journal') {
@@ -1749,17 +2026,34 @@ function co2RenderJournal(keepSearchFocus = false) {
 
   const headerHtml = `
     <div class="flex items-start justify-between gap-2">
-      <div>
-        <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('leaf', 'w-4 h-4 text-emerald-400')}<span>CO₂-Ledger &amp; Dashboard</span></h3>
+      <div class="min-w-0">
+        <div class="flex items-center gap-1.5">
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2 min-w-0">${co2Svg('leaf', 'w-4 h-4 text-zinc-300')}<span class="truncate">CO₂-Ledger &amp; Dashboard</span></h3>
+          <button type="button" onclick="co2State.journalInfoOpen=!co2State.journalInfoOpen; co2RenderJournal()" aria-label="Prozesshilfe anzeigen" title="Was bedeuten Offen, Gebucht, 0,00 kg und Konto 4900?"
+            class="p-1 rounded-lg transition ${co2State.journalInfoOpen ? 'text-amber-300 bg-amber-500/15' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}">
+            ${co2Svg('info', 'w-4 h-4')}
+          </button>
+        </div>
         <p class="text-[11px] text-zinc-400">Monatsauswertung, Belegjournal &amp; Stash-Einträge</p>
       </div>
       <div class="flex items-center gap-1 shrink-0">
-        <button type="button" onclick="sfRenderExport()" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white">← Export</button>
-        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="sfRenderExport()" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white inline-flex items-center gap-1">${co2Svg('arrowLeft', 'w-3 h-3')}<span>Export</span></button>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white p-1.5 rounded-lg hover:bg-zinc-800">${co2Svg('x', 'w-4 h-4')}</button>
       </div>
     </div>
+    ${co2State.journalInfoOpen ? `
+      <div class="rounded-xl bg-zinc-900/95 border border-amber-500/30 p-3 text-[11px] text-zinc-300 leading-relaxed space-y-1.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="font-semibold text-amber-200 inline-flex items-center gap-1.5">${co2Svg('info', 'w-3.5 h-3.5')}<span>So funktioniert das CO₂-Ledger</span></span>
+          <button type="button" onclick="co2State.journalInfoOpen=false; co2RenderJournal()" class="text-zinc-500 hover:text-zinc-300">${co2Svg('x', 'w-3.5 h-3.5')}</button>
+        </div>
+        <p><b class="text-white">Offen / Gebucht:</b> <b class="text-amber-300">Offen</b> bedeutet, der Beleg liegt nur lokal in Ember. <b class="text-emerald-300">Gebucht</b> bedeutet, er wurde bereits ins Stash-Ledger (<code class="text-zinc-200">carbon_ledger</code>) übergeleitet.</p>
+        <p><b class="text-white">Überleitung:</b> Über <b class="text-amber-200">Alle offenen überleiten</b> werden alle aktuell offenen Einträge (gemäß aktivem Filter) idempotent nach Stash übertragen – doppelte Buchungen werden automatisch verhindert.</p>
+        <p><b class="text-white">0,00 kg / „—“:</b> Erscheint, wenn noch kein Emissionsfaktor in <code class="text-zinc-200">emission_factors</code> hinterlegt ist oder der berechnete Wert unter 0,01 kg CO₂e liegt (z. B. Kleinmengen oder Rundung).</p>
+        <p><b class="text-white">Konto 4900 &amp; Kreislauf:</b> <code class="text-zinc-200">4900</code> steht in der Finanzbuchung für <i>Inventurdifferenzen &amp; Verderb</i> (vermeidbare Verluste). Kompost- und Kreislaufbuchungen (z. B. Wurmkiste, Papier, Glas) sind davon getrennt als <b class="text-emerald-300">Kreislauf</b> gekennzeichnet.</p>
+      </div>` : ''}
     <div class="flex gap-1.5">
-      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)} inline-flex items-center justify-center gap-1">${uiIcon('chart', 'w-3.5 h-3.5')}<span>Dashboard</span></button>
+      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)} inline-flex items-center justify-center gap-1">${co2Svg('chart', 'w-3.5 h-3.5')}<span>Dashboard</span></button>
       <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isDashboard && !isRemote)}">Lokal</button>
       <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger</button>
     </div>`;
@@ -1771,11 +2065,12 @@ function co2RenderJournal(keepSearchFocus = false) {
     const q = String(co2State.journalQ || '').trim().toLowerCase();
     const months = [...new Set((co2State.remoteRows || []).map(r => String(r.booking_date || '').slice(0, 7)).filter(Boolean))].sort().reverse();
     const isWasteRow = r => r && (r.category === 'waste_scope_3_5' || /^waste_/.test(String(r.activity_type || '')));
-    const is4900Row = r => isWasteRow(r) && (/4900|Verderb/i.test(String(r.notes || '')) || r.fraction === 'worm' || r.fraction === 'organic');
-    const rChips = [['all', 'Alle'], ['waste', 'Entsorgung (3.5)'], ['waste_4900', 'Vermeidbar (4900)']];
+    const isCycleRow = r => isWasteRow(r) && co2IsCycleWasteFraction(r.fraction);
+    const is4900Row = r => isWasteRow(r) && !isCycleRow(r) && /4900|Verderb|551/i.test(String(r.notes || ''));
+    const rChips = [['all', 'Alle'], ['waste', 'Entsorgung (3.5)'], ['waste_4900', 'Verderb · Kto 4900']];
     const rChipCls = id => (co2State.remoteFilter || 'all') === id
-      ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold'
-      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px]';
+      ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold whitespace-nowrap'
+      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px] whitespace-nowrap';
     const rows = (co2State.remoteRows || []).filter(r => {
       if (co2State.journalMonth && String(r.booking_date || '').slice(0, 7) !== co2State.journalMonth) return false;
       if (co2State.remoteFilter === 'waste' && !isWasteRow(r)) return false;
@@ -1797,7 +2092,7 @@ function co2RenderJournal(keepSearchFocus = false) {
         </select>
         <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Notiz, Aktivität, KST)…"
           class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60" />
-        <button type="button" onclick="co2LoadRemoteJournal()" ${co2State.remoteLoading ? 'disabled' : ''} class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">↻</button>
+        <button type="button" onclick="co2LoadRemoteJournal()" ${co2State.remoteLoading ? 'disabled' : ''} title="Stash-Ledger neu laden" class="p-2 rounded-xl bg-zinc-900 border border-border text-zinc-200 hover:bg-zinc-800 disabled:opacity-40">${co2Svg('refresh', `w-3.5 h-3.5 ${co2State.remoteLoading ? 'animate-spin' : ''}`)}</button>
       </div>
       <div class="flex flex-wrap gap-1.5">
         ${rChips.map(([id, lbl]) => `<button type="button" onclick="co2State.remoteFilter='${id}'; co2RenderJournal()" class="${rChipCls(id)}">${lbl}</button>`).join('')}
@@ -1813,23 +2108,24 @@ function co2RenderJournal(keepSearchFocus = false) {
           ${rows.length ? rows.map(r => {
             const actLabel = CO2_ACTIVITIES[r.activity_type]?.short || r.activity_type || '–';
             const stCls = r.status === 'verified'
-              ? 'bg-sky-500/15 border-sky-500/35 text-sky-300'
-              : 'bg-zinc-800 border-border text-zinc-300';
+              ? 'border-sky-500/40 text-sky-300'
+              : 'border-zinc-700 text-zinc-300';
             const srcBadge = r.source_system === 'amber_inventory'
-              ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">Amber</span>'
+              ? '<span class="px-1.5 py-0.5 rounded border border-amber-500/30 text-amber-300 text-[9px] whitespace-nowrap shrink-0">Amber</span>'
               : r.source_system === 'google_timeline'
-                ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">Timeline</span>'
+                ? '<span class="px-1.5 py-0.5 rounded border border-sky-500/30 text-sky-300 text-[9px] whitespace-nowrap shrink-0">Timeline</span>'
                 : r.source_system === 'health_connect'
-                  ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">Health Connect</span>'
-                  : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">${invEsc(r.source_system || 'Stash')}</span>`;
+                  ? '<span class="px-1.5 py-0.5 rounded border border-emerald-500/30 text-emerald-300 text-[9px] whitespace-nowrap shrink-0">Health Connect</span>'
+                  : `<span class="px-1.5 py-0.5 rounded border border-zinc-700 text-zinc-400 text-[9px] whitespace-nowrap shrink-0">${invEsc(r.source_system || 'Stash')}</span>`;
+            const valFmt = co2FmtKgOrHint(r.co2e_kg);
             return `<div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
                   <span class="font-semibold text-white truncate">${invEsc(actLabel)}</span>
                   ${srcBadge}
-                  <span class="px-1.5 py-0.5 rounded border text-[9px] ${stCls}">${invEsc(r.status || 'estimated')}</span>
+                  <span class="px-1.5 py-0.5 rounded border text-[9px] whitespace-nowrap shrink-0 ${stCls}">${invEsc(r.status || 'estimated')}</span>
                 </div>
-                <span class="font-bold text-amber-300 shrink-0">${r.is_offset_or_feedin ? '−' : ''}${co2FmtKg(r.co2e_kg)}</span>
+                <span class="font-bold shrink-0 whitespace-nowrap ${valFmt.isZero ? 'text-zinc-500' : 'text-amber-300'}" title="${invEsc(valFmt.title)}">${r.is_offset_or_feedin && !valFmt.isZero ? '−' : ''}${invEsc(valFmt.text)}</span>
               </div>
               <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
                 <span>${invEsc(String(r.booking_date || '').slice(0, 10))} · ${Number(r.quantity || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invEsc(r.unit || '')} · KST ${invEsc(r.cost_object_id || '–')}</span>
@@ -1851,7 +2147,7 @@ function co2RenderJournal(keepSearchFocus = false) {
       if (co2State.journalFilter === 'food' && (e.kind !== 'purchase' || e.isFuel)) return false;
       if (co2State.journalFilter === 'household' && e.kind !== 'household') return false;
       if (co2State.journalFilter === 'waste' && e.kind !== 'waste') return false;
-      if (co2State.journalFilter === 'waste_4900' && !(e.kind === 'waste' && (e.subKind === 'spoilage_551' || e.accountId === '4900'))) return false;
+      if (co2State.journalFilter === 'waste_4900' && !co2IsAvoidableWasteEntry(e)) return false;
       if (q) {
         const lineTxt = e.lines.map(l => CO2_ACTIVITIES[l.actId]?.label || l.actId).join(' ');
         const hay = `${e.date} ${e.title} ${e.costObj} ${lineTxt}`.toLowerCase();
@@ -1862,7 +2158,9 @@ function co2RenderJournal(keepSearchFocus = false) {
 
     const totalKg = invRound(filtered.reduce((s, e) => s + (Number(e.totalKg) || 0), 0), 2);
     const syncedCount = filtered.filter(e => e.synced).length;
-    const pendingCount = filtered.length - syncedCount;
+    const openEntries = filtered.filter(e => !e.synced);
+    const pendingCount = openEntries.length;
+    const openKeysArg = JSON.stringify(openEntries.map(e => `${e.kind}:${e.id}`)).replace(/"/g, '&quot;');
     const byAct = {};
     filtered.forEach(e => {
       if (e.kind === 'household') {
@@ -1881,18 +2179,30 @@ function co2RenderJournal(keepSearchFocus = false) {
       .join(' · ');
 
     const chips = [
-      ['all', 'Alle'],
-      ['pending', 'Offen'],
-      ['synced', 'Gebucht'],
-      ['fuel', 'Tank'],
-      ['food', 'Essen'],
-      ['household', 'Haushalt'],
-      ['waste', 'Entsorgung (3.5)'],
-      ['waste_4900', 'Vermeidbar (4900)']
+      ['all', 'Alle', ''],
+      ['pending', 'Offen', 'Noch nicht ins Stash-Ledger übergeleitet'],
+      ['synced', 'Gebucht', 'Ins Stash-Ledger (carbon_ledger) übergeleitet'],
+      ['fuel', 'Tank', ''],
+      ['food', 'Essen', ''],
+      ['household', 'Haushalt', ''],
+      ['waste', 'Entsorgung (3.5)', 'Scope 3.5 Abfall- und Kreislaufbuchungen'],
+      ['waste_4900', 'Verderb · Kto 4900', 'Vermeidbare Verluste auf Konto 4900 (Inventurdifferenzen & Verderb), ohne Kompost/Kreislauf']
     ];
     const chipCls = id => co2State.journalFilter === id
-      ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold'
-      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px]';
+      ? 'px-2.5 py-1 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-200 text-[11px] font-semibold whitespace-nowrap'
+      : 'px-2.5 py-1 rounded-xl bg-zinc-900 border border-border text-zinc-400 hover:text-white text-[11px] whitespace-nowrap';
+
+    const batchBtnHtml = pendingCount > 0
+      ? `<div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="text-[10px] text-zinc-500">${co2State.journalMonth ? `Filter: ${co2State.journalMonth.slice(5)}/${co2State.journalMonth.slice(0, 4)}` : 'Scope: Alle Monate'}</span>
+          <button type="button" onclick="co2ConfirmBatchTransfer(${openKeysArg})" ${co2State.batchBusy || !co2State.costObjects ? 'disabled' : ''}
+            title="Alle aktuell offenen Belege im aktiven Filter idempotent ins Stash-Ledger überleiten"
+            class="px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-amber-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 transition">
+            ${co2Svg(co2State.batchBusy ? 'refresh' : 'upload', `w-3.5 h-3.5 ${co2State.batchBusy ? 'animate-spin' : ''}`)}
+            <span>${co2State.batchBusy ? 'Überleite …' : `Alle offenen überleiten (${pendingCount})`}</span>
+          </button>
+        </div>`
+      : '';
 
     bodyHtml = `
       <div class="flex gap-2 items-center">
@@ -1904,27 +2214,47 @@ function co2RenderJournal(keepSearchFocus = false) {
           class="flex-1 min-w-0 bg-zinc-950 border border-border rounded-xl px-3 py-1.5 text-xs text-white focus:outline-none focus:border-amber-400/60" />
       </div>
       <div class="flex flex-wrap gap-1.5">
-        ${chips.map(([id, lbl]) => `<button type="button" onclick="co2State.journalFilter='${id}'; co2RenderJournal()" class="${chipCls(id)}">${lbl}</button>`).join('')}
+        ${chips.map(([id, lbl, tip]) => `<button type="button" onclick="co2State.journalFilter='${id}'; co2RenderJournal()" ${tip ? `title="${invEsc(tip)}"` : ''} class="${chipCls(id)}">${lbl}</button>`).join('')}
       </div>
+      ${batchBtnHtml}
+      ${co2State.batchSummary ? `<div class="rounded-xl bg-zinc-900 border border-amber-500/30 px-2.5 py-1.5 text-[11px] text-amber-200 flex items-center justify-between gap-2"><span>${invEsc(co2State.batchSummary)}</span><button type="button" onclick="co2State.batchSummary=''; co2RenderJournal()" class="text-zinc-500 hover:text-white">${co2Svg('x', 'w-3 h-3')}</button></div>` : ''}
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-1">
         <div class="grid grid-cols-3 gap-2 text-center">
           <div><div class="text-[10px] text-zinc-500">Belege</div><div class="text-xs font-bold text-white">${filtered.length}</div></div>
           <div><div class="text-[10px] text-zinc-500">Gesamt CO₂e</div><div class="text-xs font-bold text-amber-300">${co2FmtKg(totalKg)}</div></div>
-          <div><div class="text-[10px] text-zinc-500">Status</div><div class="text-xs font-bold text-zinc-200">${syncedCount}✓ · ${pendingCount}⏳</div></div>
+          <div>
+            <div class="text-[10px] text-zinc-500">Status</div>
+            <div class="text-xs font-bold text-zinc-200 inline-flex items-center justify-center gap-1.5 whitespace-nowrap">
+              <span class="inline-flex items-center gap-0.5 text-emerald-300" title="Gebucht">${co2Svg('check', 'w-3 h-3')}<span>${syncedCount}</span></span>
+              <span class="text-zinc-600">·</span>
+              <span class="inline-flex items-center gap-0.5 text-amber-300" title="Offen">${co2Svg('clock', 'w-3 h-3')}<span>${pendingCount}</span></span>
+            </div>
+          </div>
         </div>
         ${actSummary ? `<div class="text-[10px] text-zinc-400 border-t border-zinc-800 pt-1 text-center">${invEsc(actSummary)}</div>` : ''}
       </div>
       <div class="space-y-1.5 max-h-[45vh] overflow-y-auto pr-0.5">
         ${filtered.length ? filtered.map(e => {
-          const busy = co2State.journalBusyId === e.id;
+          const busy = co2State.journalBusyId === e.id || co2State.batchBusy;
+          const rowErr = co2State.batchErrs[e.id] || '';
           const statusBadge = e.synced
-            ? `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 border-amber-500/35 text-amber-300">✓ Gebucht</span>`
-            : `<span class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 border-amber-500/35 text-amber-300">⏳ Offen</span>`;
-          const kindBadge = e.kind === 'household'
-            ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-300 text-[9px]">Haushalt</span>'
-            : (e.kind === 'waste'
-              ? `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px]">Scope 3.5</span>${e.accountId === '4900' ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">4900</span>' : ''}`
-              : (e.isFuel ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">verified</span>' : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">estimated</span>'));
+            ? `<span title="Ins Stash-Ledger (carbon_ledger) übergeleitet" class="px-1.5 py-0.5 rounded-md border text-[9px] font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1 border-emerald-500/35 text-emerald-300">${co2Svg('check', 'w-2.5 h-2.5')}<span>Gebucht</span></span>`
+            : `<span title="Noch nicht ins Stash-Ledger übergeleitet" class="px-1.5 py-0.5 rounded-md border text-[9px] font-medium whitespace-nowrap shrink-0 inline-flex items-center gap-1 border-amber-500/35 text-amber-300">${co2Svg('clock', 'w-2.5 h-2.5')}<span>Offen</span></span>`;
+          let kindBadge = '';
+          if (e.kind === 'household') {
+            kindBadge = '<span class="px-1.5 py-0.5 rounded border border-zinc-700 text-zinc-300 text-[9px] whitespace-nowrap shrink-0">Haushalt</span>';
+          } else if (e.kind === 'waste') {
+            const isCycle = co2IsCycleWasteFraction(e.fraction) && e.subKind !== 'spoilage_551';
+            const isAvoidable = co2IsAvoidableWasteEntry(e);
+            kindBadge = `<span class="px-1.5 py-0.5 rounded border border-zinc-700 text-zinc-300 text-[9px] whitespace-nowrap shrink-0">Scope 3.5</span>`
+              + (isCycle ? `<span title="Kompost- / Kreislauf-Fraktion (kein vermeidbarer Verlust)" class="px-1.5 py-0.5 rounded border border-emerald-500/35 text-emerald-300 text-[9px] whitespace-nowrap shrink-0 inline-flex items-center gap-0.5">${co2Svg('recycle', 'w-2.5 h-2.5')}<span>Kreislauf</span></span>` : '')
+              + (isAvoidable ? `<span title="Konto 4900 – Inventurdifferenzen &amp; Verderb" class="px-1.5 py-0.5 rounded border border-rose-500/35 text-rose-300 text-[9px] whitespace-nowrap shrink-0">Verderb · 4900</span>` : '');
+          } else if (e.isFuel) {
+            kindBadge = '<span class="px-1.5 py-0.5 rounded border border-sky-500/35 text-sky-300 text-[9px] whitespace-nowrap shrink-0">verified</span>';
+          } else {
+            kindBadge = '<span class="px-1.5 py-0.5 rounded border border-zinc-700 text-zinc-400 text-[9px] whitespace-nowrap shrink-0">estimated</span>';
+          }
+          const valFmt = co2FmtKgOrHint(e.totalKg, { missingFactors: e.missingFactors });
           const lineHtml = e.lines.length
             ? `<div class="flex flex-wrap gap-1.5 text-[10px] text-zinc-400">${e.lines.map(l => {
                 const act = CO2_ACTIVITIES[l.actId];
@@ -1940,21 +2270,28 @@ function co2RenderJournal(keepSearchFocus = false) {
                 ${co2CostObjectOptionsHtml(e.co2CostObjectId || '', e.date)}
               </select>`
             : '';
-          const actionHtml = e.kind === 'purchase'
-            ? (e.synced
-              ? `<button type="button" onclick="co2DeleteSingleConfirm('${invEsc(e.id)}')" ${busy ? 'disabled' : ''} class="text-[10px] text-rose-300 hover:text-rose-200 underline disabled:opacity-40">${busy ? '…' : '↺ Aus Ledger entfernen'}</button>`
-              : `<button type="button" onclick="co2SyncSingle('${invEsc(e.id)}')" ${busy || !co2State.costObjects ? 'disabled' : ''} class="text-[10px] text-amber-300 hover:text-amber-200 underline disabled:opacity-40">${busy ? 'Sende…' : '↑ Jetzt senden'}</button>`)
-            : '';
-          return `<div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1.5">
-            <div class="flex items-center justify-between gap-2">
-              <div class="flex items-center gap-1.5 min-w-0">
-                <span class="font-semibold text-white truncate">${invEsc(e.title)}</span>
+          let actionHtml = '';
+          if (e.kind === 'purchase') {
+            actionHtml = e.synced
+              ? `<button type="button" onclick="co2DeleteSingleConfirm('${invEsc(e.id)}')" ${busy ? 'disabled' : ''} class="text-[10px] text-rose-300 hover:text-rose-200 inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40">${co2Svg('undo', 'w-3 h-3')}<span>${busy ? '…' : 'Entfernen'}</span></button>`
+              : `<button type="button" onclick="co2SyncSingleEntry('purchase', '${invEsc(e.id)}')" ${busy || !co2State.costObjects ? 'disabled' : ''} class="text-[10px] text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40">${co2Svg('upload', 'w-3 h-3')}<span>${busy ? 'Sende…' : 'Jetzt senden'}</span></button>`;
+          } else if (!e.synced) {
+            actionHtml = `<button type="button" onclick="co2SyncSingleEntry('${invEsc(e.kind)}', '${invEsc(e.id)}')" ${busy || !co2State.costObjects || valFmt.isZero ? 'disabled' : ''} title="${valFmt.isZero ? 'Kein Emissionsfaktor / 0,00 kg – nicht überleitbar' : 'Einzeln ins Stash-Ledger überleiten'}" class="text-[10px] text-amber-300 hover:text-amber-200 inline-flex items-center gap-1 whitespace-nowrap disabled:opacity-40">${co2Svg('upload', 'w-3 h-3')}<span>${busy ? 'Sende…' : 'Jetzt senden'}</span></button>`;
+          }
+          return `<div class="rounded-xl bg-zinc-900/75 border ${rowErr ? 'border-rose-500/40' : 'border-border'} p-2.5 text-xs space-y-1.5">
+            <div class="flex items-start justify-between gap-2">
+              <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                <span class="font-semibold text-white truncate max-w-full">${invEsc(e.title)}</span>
                 ${statusBadge}
                 ${kindBadge}
               </div>
-              <span class="font-bold text-amber-300 shrink-0">${co2FmtKg(e.totalKg)}</span>
+              <div class="text-right shrink-0 whitespace-nowrap" title="${invEsc(valFmt.title)}">
+                <span class="font-bold ${valFmt.isZero ? 'text-zinc-500' : 'text-amber-300'}">${invEsc(valFmt.text)}</span>
+                ${valFmt.sub ? `<div class="text-[9px] text-zinc-500 leading-tight">${invEsc(valFmt.sub)}</div>` : ''}
+              </div>
             </div>
             ${lineHtml}
+            ${rowErr ? `<div class="text-[10px] text-rose-300 inline-flex items-center gap-1">${co2Svg('alert', 'w-3 h-3 shrink-0')}<span>${invEsc(rowErr)}</span></div>` : ''}
             <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500">
               <span>${invEsc(e.date)}${kstSelect ? '' : ` · KST ${invEsc(e.costObj)}`}${e.syncedAt ? ` · Sync ${invEsc(String(e.syncedAt).slice(0, 10))}` : ''}</span>
               <div class="flex items-center gap-2 shrink-0">
