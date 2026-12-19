@@ -15,8 +15,90 @@ const placesViewState = {
   syncStatus: '',
   syncBusy: false,
   importNotice: '',
-  topLimit: 20
+  topLimit: 20,
+  resolvingRowId: '',
+  pendingResolve: null, // { rowId, placeKey, suggestion, source }
+  rowError: null        // { rowId, message }
 };
+
+const PLACES_RESOLVE_CACHE_KEY = 'ff_places_resolve_cache_v1';
+const PLACES_RESOLVE_CACHE_MAX = 200;
+let placesResolveMemCache = null;
+
+function placesLoadResolveCache() {
+  if (placesResolveMemCache) return placesResolveMemCache;
+  let loaded = {};
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem(PLACES_RESOLVE_CACHE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) loaded = parsed;
+      }
+    }
+  } catch (e) {}
+  placesResolveMemCache = loaded;
+  return loaded;
+}
+
+function placesSaveResolveCache(cache) {
+  const keys = Object.keys(cache || {});
+  if (keys.length > PLACES_RESOLVE_CACHE_MAX) {
+    keys
+      .sort((a, b) => String(cache[a]?.at || '').localeCompare(String(cache[b]?.at || '')))
+      .slice(0, keys.length - PLACES_RESOLVE_CACHE_MAX)
+      .forEach(k => delete cache[k]);
+  }
+  try {
+    if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(PLACES_RESOLVE_CACHE_KEY, JSON.stringify(cache));
+    }
+  } catch (e) {}
+}
+
+function placesCoordClusterKey(v) {
+  if (!v || v.lat == null || v.lng == null) return '';
+  const lat = Number(v.lat);
+  const lng = Number(v.lng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return '';
+  return `coord:${lat.toFixed(4)},${lng.toFixed(4)}`;
+}
+
+function placesCacheGet(placeKey, v) {
+  const cache = placesLoadResolveCache();
+  if (placeKey && cache[placeKey] && cache[placeKey].name) return cache[placeKey];
+  const ck = placesCoordClusterKey(v);
+  if (ck && cache[ck] && cache[ck].name) return cache[ck];
+  return null;
+}
+
+function placesCacheSet(placeKey, v, name, source) {
+  if (!name) return;
+  const cache = placesLoadResolveCache();
+  const entry = { name: String(name).trim(), source: source || 'KI', at: new Date().toISOString() };
+  if (placeKey) cache[placeKey] = entry;
+  const ck = placesCoordClusterKey(v);
+  if (ck) cache[ck] = entry;
+  placesSaveResolveCache(cache);
+}
+
+// Erkennt kryptische Ortsnamen/IDs/Koordinaten/Plus-Codes, blockiert aber keine validen Adressen.
+function placesIsCrypticLabel(label, v) {
+  const s = String(label || '').trim();
+  if (!s) return true;
+  if (/^(unbekannter ort|gesuchte adresse|ort)$/i.test(s)) return true;
+  if (/^ort\s*\([^)]{3,}\)$/i.test(s)) return true;
+  // Reiner Koordinaten-String (z. B. "52.5200, 13.4050")
+  if (/^-?\d{1,3}\.\d{2,}\s*,\s*-?\d{1,3}\.\d{2,}$/.test(s)) return true;
+  // Google Place ID (z. B. "ChIJ...")
+  if (/^ChIJ[A-Za-z0-9_-]{10,}$/.test(s)) return true;
+  // Plus-Code (z. B. "9F4M+2X" oder "9F4M+2X Berlin")
+  if (/^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?:\s|$)/i.test(s)) return true;
+  // Langer Hash / Token ohne Leerzeichen
+  if (!/\s/.test(s) && s.length >= 16 && /^[A-Za-z0-9_-]+$/.test(s)) return true;
+  if (v && v.placeId && s === String(v.placeId).trim()) return true;
+  return false;
+}
 
 const PLACES_MONTH_NAMES_DE = [
   'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
@@ -694,6 +776,169 @@ function placesSaveDetail(placeKey) {
   render();
 }
 
+// --- KI-Ortsauflösung pro Zeile (kein Batch-Spam, mit Cache & Bestätigung) ---
+
+function placesGetGeminiApiKey() {
+  try {
+    const k = typeof GEMINI_KEY_STORAGE !== 'undefined' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
+    if (typeof localStorage !== 'undefined') return String(localStorage.getItem(k) || '').trim();
+  } catch (e) {}
+  return '';
+}
+
+async function placesResolveViaGemini(ctx) {
+  const apiKey = placesGetGeminiApiKey();
+  if (!apiKey) return '';
+  if (typeof isModuleEnabled === 'function' && !isModuleEnabled('ai')) return '';
+  const models = (typeof GEMINI_MODELS_TO_TRY !== 'undefined' && Array.isArray(GEMINI_MODELS_TO_TRY) && GEMINI_MODELS_TO_TRY.length)
+    ? GEMINI_MODELS_TO_TRY
+    : ['gemini-2.5-flash'];
+
+  const lines = [
+    'Ermittle für diesen Standort-Aufenthalt genau EINE kurze, gut lesbare deutsche Ortsbezeichnung oder Adresse (z. B. "Wittinger Straße 115, Celle" oder "Hauptbahnhof München").',
+    'Antworte ausschließlich mit der Bezeichnung in einer einzigen Zeile – ohne Anführungszeichen, ohne Erklärung, ohne Aufzählung.',
+    ctx.nominatim ? `Reverse-Geocoding-Treffer: ${ctx.nominatim}` : '',
+    ctx.rawLabel ? `Rohlabel / ID: ${ctx.rawLabel}` : '',
+    (ctx.lat != null && ctx.lng != null) ? `Koordinaten: ${ctx.lat.toFixed(5)}, ${ctx.lng.toFixed(5)}` : '',
+    ctx.date ? `Datum/Zeit: ${ctx.date} ${ctx.timeRange || ''}`.trim() : '',
+    ctx.category ? `Kategorie: ${ctx.category}` : '',
+    ctx.neighbors ? `Nachbaraufenthalte am selben Tag: ${ctx.neighbors}` : ''
+  ].filter(Boolean).join('\n');
+
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: lines }] }],
+          generationConfig: { temperature: 0.1, maxOutputTokens: 60 }
+        })
+      });
+      if (!res.ok) continue;
+      const data = await res.json();
+      const txt = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      const cleaned = String(txt || '').trim().split(/\r?\n/)[0].replace(/^["„']|["“']$/g, '').trim();
+      if (cleaned && cleaned.length >= 2 && cleaned.length <= 120) return cleaned;
+    } catch (e) {}
+  }
+  return '';
+}
+
+async function placesResolveRow(date, idx, evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  if (placesViewState.resolvingRowId) return;
+  const map = placesGetVisitMap();
+  const list = Array.isArray(map[date]) ? map[date] : [];
+  const v = list[idx];
+  if (!v || typeof v !== 'object') return;
+
+  const rowId = `${date}:${idx}`;
+  const placeKey = placesGetVisitKey(v);
+  const rawLabel = placesGetDisplayName(v);
+  placesViewState.rowError = null;
+  placesViewState.pendingResolve = null;
+
+  // 1) Cache-Treffer (keine erneute API-Quota)
+  const cached = placesCacheGet(placeKey, v);
+  if (cached && cached.name && cached.name !== rawLabel) {
+    placesViewState.pendingResolve = { rowId, placeKey, suggestion: cached.name, source: `${cached.source} (Cache)` };
+    render();
+    return;
+  }
+
+  const offline = typeof isAppOffline === 'function'
+    ? isAppOffline()
+    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (offline) {
+    placesViewState.rowError = { rowId, message: 'Offline – Ortsauflösung nicht möglich.' };
+    if (typeof showToast === 'function') showToast('Offline – bitte später erneut versuchen');
+    render();
+    return;
+  }
+
+  placesViewState.resolvingRowId = rowId;
+  render();
+
+  try {
+    let geoName = '';
+    const hasCoords = v.lat != null && v.lng != null && Number.isFinite(Number(v.lat)) && Number.isFinite(Number(v.lng));
+    if (hasCoords && typeof resolvePlaceNameViaNominatim === 'function') {
+      try {
+        geoName = await resolvePlaceNameViaNominatim(Number(v.lat), Number(v.lng));
+      } catch (e) {}
+    }
+
+    const neighbors = list
+      .filter((_, j) => j !== idx)
+      .slice(0, 3)
+      .map(n => placesGetDisplayName(n))
+      .filter(n => n && !placesIsCrypticLabel(n))
+      .join(', ');
+
+    const timeRange = (v.start || v.end) ? `${v.start || '??:??'}–${v.end || '??:??'}` : '';
+    const aiName = await placesResolveViaGemini({
+      nominatim: geoName,
+      rawLabel,
+      lat: hasCoords ? Number(v.lat) : null,
+      lng: hasCoords ? Number(v.lng) : null,
+      date,
+      timeRange,
+      category: placesCategoryMeta(placesClassifyCategory(v, rawLabel, '')).label,
+      neighbors
+    });
+
+    const suggestion = String(aiName || geoName || '').trim();
+    const source = aiName ? 'KI' : (geoName ? 'Geocoding' : '');
+
+    if (!suggestion) {
+      const hint = !hasCoords && !placesGetGeminiApiKey()
+        ? 'Keine Koordinaten & kein Gemini-Key hinterlegt.'
+        : 'Kein passender Ort gefunden.';
+      placesViewState.rowError = { rowId, message: hint };
+      if (typeof showToast === 'function') showToast(hint);
+    } else {
+      placesCacheSet(placeKey, v, suggestion, source);
+      placesViewState.pendingResolve = { rowId, placeKey, suggestion, source };
+    }
+  } catch (err) {
+    const msg = `Auflösung fehlgeschlagen: ${err?.message || 'Fehler'}`;
+    placesViewState.rowError = { rowId, message: msg };
+    if (typeof showToast === 'function') showToast(msg);
+  } finally {
+    placesViewState.resolvingRowId = '';
+    render();
+  }
+}
+
+function placesAcceptResolve(rowId, evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  const pr = placesViewState.pendingResolve;
+  if (!pr || pr.rowId !== rowId || !pr.placeKey || !pr.suggestion) return;
+  if (typeof state === 'undefined' || !state) return;
+  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
+    state.placeLabels = {};
+  }
+  state.placeLabels[pr.placeKey] = {
+    ...(state.placeLabels[pr.placeKey] || {}),
+    name: pr.suggestion,
+    updatedAt: new Date().toISOString()
+  };
+  if (typeof saveState === 'function') saveState();
+  placesViewState.pendingResolve = null;
+  placesViewState.rowError = null;
+  if (typeof showToast === 'function') showToast(`Ort übernommen: ${pr.suggestion}`);
+  render();
+}
+
+function placesDiscardResolve(evt) {
+  if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
+  placesViewState.pendingResolve = null;
+  placesViewState.rowError = null;
+  render();
+}
+
 async function placesLookupName(placeKey, lat, lng) {
   if (typeof resolvePlaceNameViaNominatim !== 'function') return;
   try {
@@ -852,20 +1097,68 @@ function renderPlacesMoreSection() {
         const meta = placesCategoryMeta(en.cat);
         const timeRange = (en.v.start || en.v.end) ? `${en.v.start || '??:??'}–${en.v.end || '??:??'}` : 'Tag';
         const safeKey = placesEsc(en.key).replace(/'/g, '&#39;');
+        const rowId = `${en.date}:${en.idx}`;
+        const isCryptic = placesIsCrypticLabel(en.label, en.v);
+        const isBusy = placesViewState.resolvingRowId === rowId;
+        const pending = (placesViewState.pendingResolve && placesViewState.pendingResolve.rowId === rowId)
+          ? placesViewState.pendingResolve
+          : null;
+        const rowErr = (placesViewState.rowError && placesViewState.rowError.rowId === rowId)
+          ? placesViewState.rowError
+          : null;
+        const btnCls = isBusy
+          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 opacity-80 cursor-wait'
+          : (isCryptic
+            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
+            : 'bg-zinc-900/70 hover:bg-zinc-800 border-border text-zinc-400 hover:text-amber-300');
+        const btnContent = isBusy
+          ? `<span class="inline-block w-3 h-3 rounded-full border-2 border-amber-300 border-t-transparent animate-spin" aria-hidden="true"></span>`
+          : placesIcon('sparkles', 'w-3.5 h-3.5');
+
         return `
-          <button type="button" onclick="placesOpenDetailModal('${safeKey}', '${en.date}', ${en.idx})"
-            class="w-full text-left flex items-center justify-between gap-2.5 rounded-xl bg-zinc-950/60 hover:bg-zinc-900 border border-border/80 px-3 py-2 transition">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5 flex-wrap">
-                <span class="text-[11px] font-mono text-zinc-400 tabular-nums">${placesEsc(timeRange)}</span>
-                <span class="px-1.5 py-0 rounded-md border text-[10px] font-medium ${meta.cls}">${placesEsc(meta.short)}</span>
-                ${en.durMin > 0 ? `<span class="text-[10px] text-zinc-500">${placesEsc(placesFmtDur(en.durMin))}</span>` : ''}
+          <div class="rounded-xl bg-zinc-950/60 border border-border/80 overflow-hidden">
+            <div class="flex items-center justify-between gap-2 px-3 py-2 hover:bg-zinc-900/70 transition">
+              <button type="button" onclick="placesOpenDetailModal('${safeKey}', '${en.date}', ${en.idx})"
+                class="min-w-0 flex-1 text-left">
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <span class="text-[11px] font-mono text-zinc-400 tabular-nums">${placesEsc(timeRange)}</span>
+                  <span class="px-1.5 py-0 rounded-md border text-[10px] font-medium ${meta.cls}">${placesEsc(meta.short)}</span>
+                  ${en.durMin > 0 ? `<span class="text-[10px] text-zinc-500">${placesEsc(placesFmtDur(en.durMin))}</span>` : ''}
+                </div>
+                <div class="text-xs font-semibold text-white truncate mt-0.5">${placesEsc(en.label)}</div>
+                ${en.note ? `<div class="text-[10px] text-amber-300/90 truncate mt-0.5">${placesEsc(en.note)}</div>` : ''}
+              </button>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <button type="button" onclick="placesResolveRow('${en.date}', ${en.idx}, event)"
+                  ${isBusy ? 'disabled' : ''}
+                  aria-label="Ort per KI ermitteln"
+                  title="${isCryptic ? 'Ort per KI ermitteln' : 'Ort per KI prüfen / neu ermitteln'}"
+                  class="w-7 h-7 rounded-lg border flex items-center justify-center transition ${btnCls}">
+                  ${btnContent}
+                </button>
+                <button type="button" onclick="placesOpenDetailModal('${safeKey}', '${en.date}', ${en.idx})"
+                  aria-label="Details öffnen"
+                  class="text-zinc-600 hover:text-zinc-300 text-base leading-none px-0.5">›</button>
               </div>
-              <div class="text-xs font-semibold text-white truncate mt-0.5">${placesEsc(en.label)}</div>
-              ${en.note ? `<div class="text-[10px] text-amber-300/90 truncate mt-0.5">${placesEsc(en.note)}</div>` : ''}
             </div>
-            <span class="text-zinc-600 text-base shrink-0" aria-hidden="true">›</span>
-          </button>`;
+            ${pending ? `
+              <div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between gap-2 flex-wrap">
+                <div class="min-w-0 flex-1">
+                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)}</span>
+                  <div class="text-xs font-semibold text-white truncate">${placesEsc(pending.suggestion)}</div>
+                </div>
+                <div class="flex items-center gap-1.5 shrink-0">
+                  <button type="button" onclick="placesAcceptResolve('${rowId}', event)"
+                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
+                  <button type="button" onclick="placesDiscardResolve(event)"
+                    class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">Verwerfen</button>
+                </div>
+              </div>` : ''}
+            ${rowErr ? `
+              <div class="px-3 py-1.5 bg-rose-500/10 border-t border-rose-500/25 text-[11px] text-rose-300">
+                ${placesEsc(rowErr.message)}
+              </div>` : ''}
+          </div>`;
       }).join('');
 
       chunks.push(`
@@ -999,6 +1292,8 @@ if (typeof module !== 'undefined' && module.exports) {
     placesDashboardTileSummary,
     placesGetMobilityCo2Summary,
     placesDedupeMergeVisits,
-    placesParseSimpleCsvToVisits
+    placesParseSimpleCsvToVisits,
+    placesIsCrypticLabel,
+    placesCoordClusterKey
   };
 }

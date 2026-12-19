@@ -6,7 +6,9 @@ const {
   placesDashboardTileSummary,
   placesGetMobilityCo2Summary,
   placesDedupeMergeVisits,
-  placesParseSimpleCsvToVisits
+  placesParseSimpleCsvToVisits,
+  placesIsCrypticLabel,
+  placesCoordClusterKey
 } = require('../places.js');
 
 function test(name, fn) {
@@ -137,6 +139,26 @@ test('Performance: 1500 Tage / 4500 Aufenthalte aggregieren schnell (< 250ms)', 
   assert.strictEqual(filtered.totalVisits, 4500);
   assert.ok(top.length === 41);
   assert.ok(dt < 500, `Aggregation dauerte zu lange: ${dt}ms`);
+});
+
+test('placesIsCrypticLabel erkennt IDs/Koordinaten/Plus-Codes, aber keine validen Adressen', () => {
+  assert.strictEqual(placesIsCrypticLabel(''), true);
+  assert.strictEqual(placesIsCrypticLabel('Unbekannter Ort'), true);
+  assert.strictEqual(placesIsCrypticLabel('Ort (AB12CD)'), true);
+  assert.strictEqual(placesIsCrypticLabel('52.5200, 13.4050'), true);
+  assert.strictEqual(placesIsCrypticLabel('ChIJAVkDPzdOqEcRcDteW0YgIQQ'), true);
+  assert.strictEqual(placesIsCrypticLabel('9F4M+2X Berlin'), true);
+  assert.strictEqual(placesIsCrypticLabel('abc123def4567890xyz'), true);
+
+  assert.strictEqual(placesIsCrypticLabel('Wittinger Straße 115, Celle'), false);
+  assert.strictEqual(placesIsCrypticLabel('Zuhause'), false);
+  assert.strictEqual(placesIsCrypticLabel('Barcelona Trip'), false);
+  assert.strictEqual(placesIsCrypticLabel('Cafe El Born'), false);
+});
+
+test('placesCoordClusterKey bildet stabile Cluster-Keys', () => {
+  assert.strictEqual(placesCoordClusterKey({ lat: 52.52001, lng: 13.40504 }), 'coord:52.5200,13.4050');
+  assert.strictEqual(placesCoordClusterKey({ lat: null, lng: 13.4 }), '');
 });
 
 console.log('Alle Standorte & Reisen Tests bestanden!');
