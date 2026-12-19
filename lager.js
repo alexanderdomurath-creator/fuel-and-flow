@@ -34,9 +34,9 @@ function invDonutHtml(n) {
   const p = (Number(n.p100) || 0) * 4, c = (Number(n.c100) || 0) * 4, f = (Number(n.f100) || 0) * 9;
   const total = p + c + f;
   const segs = [
-    { label: 'Protein', g: n.p100 || 0, v: p, color: '#38bdf8' },
-    { label: 'Kohlenhydrate', g: n.c100 || 0, v: c, color: '#fbbf24' },
-    { label: 'Fett', g: n.f100 || 0, v: f, color: '#fb7185' }
+    { label: 'Protein', g: n.p100 || 0, v: p, color: '#34C786' },
+    { label: 'Kohlenhydrate', g: n.c100 || 0, v: c, color: '#FBBF24' },
+    { label: 'Fett', g: n.f100 || 0, v: f, color: '#D08A54' }
   ];
   let off = 0;
   const arcs = total > 0 ? segs.map(s => {
@@ -208,16 +208,16 @@ function invSaveItemMaster(key) {
 // Die Namen entsprechen den Kategorien der Kassenbon-Auswertung (Gemini).
 // =====================================================================
 const INV_CATEGORIES = [
-  { id: 'Obst & Gemüse', color: '#fbbf24', icon: 'leaf', words: ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'koriander', 'basilikum', 'manzana', 'pera ', 'plátano', 'platano', 'fruta', 'verdura', 'ensalada', 'pepino', 'limón', 'limon', 'naranja', 'pimiento', 'patata', 'cebolla', 'zanahoria', 'espinaca', 'brócoli', 'brocoli', 'fresa', 'arándano', 'arandano', 'ajo ', 'champiñón', 'champinon', 'seta', 'aguacate', 'puerro', 'col ', 'calabacín', 'calabacin', 'uva', 'perejil', 'jengibre', 'cilantro', 'albahaca', 'lechuga', 'melón', 'sandía', 'sandia', 'hierbas'] },
-  { id: 'Milchprodukte', color: '#38bdf8', icon: 'milk', words: ['milch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'margarine', 'becel', 'frischkäse', 'ei ', 'eier', 'parmesan', 'leche', 'yogur', 'queso', 'mantequilla', 'nata ', 'requesón', 'requeson', 'huevo', 'kéfir', 'kefir'] },
-  { id: 'Fleisch & Fisch', color: '#fb7185', icon: 'meat', words: ['fleisch', 'hähnchen', 'huhn', 'hack', 'wurst', 'schinken', 'salami', 'speck', 'rind', 'schwein', 'pute', 'steak', 'fisch', 'lachs', 'thunfisch', 'garnele', 'forelle', 'hering', 'tofu', 'tempeh', 'seitan', 'pescado', 'salmón', 'salmon', 'atún', 'atun', 'gamba', 'merluza', 'bacalao', 'sardina', 'trucha', 'mejillón', 'mejillon', 'carne', 'pollo', 'pavo', 'jamón', 'jamon', 'salchicha', 'chorizo', 'ternera', 'cerdo', 'cordero', 'panceta', 'bacon', 'pechuga', 'lomo', 'filete', 'hamburguesa'] },
-  { id: 'Backwaren', color: '#fbbf24', icon: 'bread', words: ['brot', 'brötchen', 'toast', 'wrap', 'croissant', 'bagel', 'baguette', 'pan ', 'tostada', 'bollo', 'bocadillo', 'napolitana', 'barra de pan'] },
-  { id: 'Getränke', color: '#a78bfa', icon: 'cup', words: ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink', 'proteinshake', 'agua ', 'zumo', 'cerveza', 'vino', 'té ', 'café', 'refresco', 'bebida', 'limonada', 'batido', 'infusi'] },
-  { id: 'Tiefkühl', color: '#67e8f9', icon: 'snow', words: ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes', 'congelado', 'helado'] },
-  { id: 'Vorrat', color: '#f97316', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'harina', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre'] },
-  { id: 'Süßes & Snacks', color: '#f472b6', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo'] },
-  { id: 'Haushalt & Hygiene', color: '#2dd4bf', icon: 'box', words: ['seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion'] },
-  { id: 'Sonstiges', color: '#a1a1aa', icon: 'box', words: [] }
+  { id: 'Obst & Gemüse', color: '#34C786', icon: 'leaf', words: ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'koriander', 'basilikum', 'manzana', 'pera ', 'plátano', 'platano', 'fruta', 'verdura', 'ensalada', 'pepino', 'limón', 'limon', 'naranja', 'pimiento', 'patata', 'cebolla', 'zanahoria', 'espinaca', 'brócoli', 'brocoli', 'fresa', 'arándano', 'arandano', 'ajo ', 'champiñón', 'champinon', 'seta', 'aguacate', 'puerro', 'col ', 'calabacín', 'calabacin', 'uva', 'perejil', 'jengibre', 'cilantro', 'albahaca', 'lechuga', 'melón', 'sandía', 'sandia', 'hierbas'] },
+  { id: 'Milchprodukte', color: '#E8E1D5', icon: 'milk', words: ['milch', 'joghurt', 'quark', 'käse', 'kaese', 'butter', 'sahne', 'skyr', 'mozzarella', 'margarine', 'becel', 'frischkäse', 'ei ', 'eier', 'parmesan', 'leche', 'yogur', 'queso', 'mantequilla', 'nata ', 'requesón', 'requeson', 'huevo', 'kéfir', 'kefir'] },
+  { id: 'Fleisch & Fisch', color: '#D95C5C', icon: 'meat', words: ['fleisch', 'hähnchen', 'huhn', 'hack', 'wurst', 'schinken', 'salami', 'speck', 'rind', 'schwein', 'pute', 'steak', 'fisch', 'lachs', 'thunfisch', 'garnele', 'forelle', 'hering', 'tofu', 'tempeh', 'seitan', 'pescado', 'salmón', 'salmon', 'atún', 'atun', 'gamba', 'merluza', 'bacalao', 'sardina', 'trucha', 'mejillón', 'mejillon', 'carne', 'pollo', 'pavo', 'jamón', 'jamon', 'salchicha', 'chorizo', 'ternera', 'cerdo', 'cordero', 'panceta', 'bacon', 'pechuga', 'lomo', 'filete', 'hamburguesa'] },
+  { id: 'Backwaren', color: '#FBBF24', icon: 'bread', words: ['brot', 'brötchen', 'toast', 'wrap', 'croissant', 'bagel', 'baguette', 'pan ', 'tostada', 'bollo', 'bocadillo', 'napolitana', 'barra de pan'] },
+  { id: 'Getränke', color: '#968E81', icon: 'cup', words: ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink', 'proteinshake', 'agua ', 'zumo', 'cerveza', 'vino', 'té ', 'café', 'refresco', 'bebida', 'limonada', 'batido', 'infusi'] },
+  { id: 'Tiefkühl', color: '#C9C2B6', icon: 'snow', words: ['tiefkühl', 'tk ', 'eis ', 'eiscreme', 'pizza', 'pommes', 'congelado', 'helado'] },
+  { id: 'Vorrat', color: '#D08A54', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'harina', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre'] },
+  { id: 'Süßes & Snacks', color: '#E09145', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo'] },
+  { id: 'Haushalt & Hygiene', color: '#70695E', icon: 'box', words: ['seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion'] },
+  { id: 'Sonstiges', color: '#968E81', icon: 'box', words: [] }
 ];
 // Eigene Kategorien: state.settings.invCategories = [{ id, color }] (id = Anzeigename). Sie werden vor „Sonstiges“
 // in INV_CATEGORIES eingehängt (Sonstiges bleibt der Rückfall = letzter Eintrag). Die KI-Bonauswertung kennt nur die festen.
@@ -330,7 +330,7 @@ function invItemCategory(it) {
 }
 
 // ---------- Kategorien verwalten (nur eigene; die festen sind nicht änderbar) ----------
-const INV_CAT_COLORS = ['#22c55e', '#06b6d4', '#3b82f6', '#8b5cf6', '#ec4899', '#ef4444', '#eab308', '#14b8a6'];
+const INV_CAT_COLORS = ['#34C786', '#FBBF24', '#D08A54', '#E09145', '#D95C5C', '#C9C2B6', '#968E81', '#22A86E'];
 
 function invOpenCategoryModal(msg) {
   invEnsureState();
@@ -1159,7 +1159,7 @@ function invRenderItemPage() {
     const lo = Math.min(...prices.map(x => x.p)), hi = Math.max(...prices.map(x => x.p));
     const span = hi - lo || 1;
     const pts = prices.map((x, i) => `${(i / (prices.length - 1)) * 196 + 2},${36 - ((x.p - lo) / span) * 30}`).join(' ');
-    sparkHtml = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#38bdf8" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+    sparkHtml = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#FBBF24" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   const lastP = prices.length ? prices[prices.length - 1] : null;
 
@@ -1970,7 +1970,7 @@ function invRenderReport() {
   const lo = Math.min(...levels), hi = Math.max(...levels);
   const span = hi - lo || 1;
   const pts = levels.map((v, i) => `${(i / (levels.length - 1)) * 196 + 2},${36 - ((v - lo) / span) * 30}`).join(' ');
-  const levelSvg = `<svg viewBox="0 0 200 40" class="w-full h-12" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#a78bfa" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+  const levelSvg = `<svg viewBox="0 0 200 40" class="w-full h-12" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#D08A54" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
 
   // Kritische Bestände (unter Mindestbestand oder Reichweite <= 7 Tage)
   const since30 = invDaysAgoStr(30);

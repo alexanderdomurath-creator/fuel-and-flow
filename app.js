@@ -1068,8 +1068,8 @@ function generateAppIconDataUrl(size) {
   ctx.closePath();
 
   const grad = ctx.createLinearGradient(0, 0, size, size);
-  grad.addColorStop(0, '#1c1009');
-  grad.addColorStop(1, '#09090b');
+  grad.addColorStop(0, '#211D19');
+  grad.addColorStop(1, '#100E0C');
   ctx.fillStyle = grad;
   ctx.fill();
 
@@ -1086,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261219-512';
+const APP_VERSION = 'v20261219-513';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -4271,7 +4271,7 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
       : 'Profilwerte';
     const rows = [
       {
-        dot: '#38bdf8',
+        dot: '#34C786',
         title: 'Basis- / Grundumsatz',
         value: hasHc ? `${t.baseTdee.toLocaleString('de-DE')} kcal` : `${(t ? t.fallbackBaseTdee : 0).toLocaleString('de-DE')} kcal`,
         sub: hasHc
@@ -4289,14 +4289,14 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
     ];
     if (t && Number(t.offset) !== 0) {
       rows.push({
-        dot: '#a78bfa',
+        dot: '#D08A54',
         title: 'Ziel-Offset',
         value: `${t.offset > 0 ? '+' : ''}${t.offset} kcal`,
         sub: 'Defizit / Überschuss aus deinen Tageszielen'
       });
     }
     rows.push({
-      dot: '#34d399',
+      dot: '#34C786',
       title: 'Verzehrt',
       value: `${meals.total.toLocaleString('de-DE')} kcal`,
       sub: meals.count > 0 ? `${meals.count} Einträge am ${dateLabel}` : `Noch keine Mahlzeiten am ${dateLabel}`,
@@ -4313,9 +4313,9 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
   }
 
   const macroMap = {
-    protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#38bdf8' },
-    carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#fbbf24' },
-    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#a78bfa' }
+    protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#34C786' },
+    carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#FBBF24' },
+    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#D08A54' }
   };
   const cfg = macroMap[key] || macroMap.protein;
   const meals = buildMealSourceBreakdown(log, cfg.field, 'g');
@@ -9810,20 +9810,20 @@ function selectChartDay(dateStr) {
 }
 
 const FITDAYS_METRICS = [
-  { key: 'weight',          label: 'Gewicht',          unit: 'kg',       decimals: 1, color: '#f59e0b', cols: ['Weight', 'Gewicht'] },
-  { key: 'bioAge',          label: 'Biol. Alter',      unit: 'J.',       decimals: 0, color: '#a855f7', cols: ['Body age', 'Körperalter'] },
-  { key: 'bmi',             label: 'BMI',              unit: '',         decimals: 1, color: '#3b82f6', cols: ['BMI'] },
-  { key: 'bodyFat',         label: 'Körperfett',       unit: '%',        decimals: 1, color: '#f59e0b', cols: ['Body Fat', 'Körperfett'] },
-  { key: 'subcutaneousFat', label: 'Subkutanfett',     unit: '%',        decimals: 1, color: '#fb923c', cols: ['Subcutaneous fat', 'Subkutanes Fett'] },
-  { key: 'visceralFat',     label: 'Viszeralfett',     unit: '',         decimals: 1, color: '#ef4444', cols: ['Visceral Fat', 'Viszerales Fett'] },
-  { key: 'bodyWater',       label: 'Körperwasser',     unit: '%',        decimals: 1, color: '#06b6d4', cols: ['Body Water', 'Körperwasser'] },
-  { key: 'skeletalMuscle',  label: 'Skelettmuskel',    unit: '%',        decimals: 1, color: '#14b8a6', cols: ['Skeletal Muscle', 'Skelettmuskulatur'] },
-  { key: 'muscle',          label: 'Muskelmasse',      unit: 'kg',       decimals: 1, color: '#22c55e', cols: ['Muscle Mass', 'Muskelmasse'] },
-  { key: 'boneMass',        label: 'Knochenmasse',     unit: 'kg',       decimals: 1, color: '#94a3b8', cols: ['Bone Mass', 'Knochenmasse'] },
-  { key: 'protein',         label: 'Protein',          unit: '%',        decimals: 1, color: '#6366f1', cols: ['Protein', 'Eiweiß'] },
-  { key: 'bmr',             label: 'Grundumsatz (BMR)',unit: 'kcal',     decimals: 0, color: '#eab308', cols: ['BMR', 'Grundumsatz'] },
-  { key: 'heartRate',       label: 'Herzfrequenz',     unit: 'bpm',      decimals: 0, color: '#f43f5e', cols: ['Heart Rate', 'Herzfrequenz'] },
-  { key: 'cardiacIndex',    label: 'Herzindex',        unit: 'L/min/m²', decimals: 1, color: '#ec4899', cols: ['Cardiac Index', 'Herzindex'] }
+  { key: 'weight',          label: 'Gewicht',          unit: 'kg',       decimals: 1, color: '#F59E0B', cols: ['Weight', 'Gewicht'] },
+  { key: 'bioAge',          label: 'Biol. Alter',      unit: 'J.',       decimals: 0, color: '#D08A54', cols: ['Body age', 'Körperalter'] },
+  { key: 'bmi',             label: 'BMI',              unit: '',         decimals: 1, color: '#C9C2B6', cols: ['BMI'] },
+  { key: 'bodyFat',         label: 'Körperfett',       unit: '%',        decimals: 1, color: '#F59E0B', cols: ['Body Fat', 'Körperfett'] },
+  { key: 'subcutaneousFat', label: 'Subkutanfett',     unit: '%',        decimals: 1, color: '#D08A54', cols: ['Subcutaneous fat', 'Subkutanes Fett'] },
+  { key: 'visceralFat',     label: 'Viszeralfett',     unit: '',         decimals: 1, color: '#D95C5C', cols: ['Visceral Fat', 'Viszerales Fett'] },
+  { key: 'bodyWater',       label: 'Körperwasser',     unit: '%',        decimals: 1, color: '#968E81', cols: ['Body Water', 'Körperwasser'] },
+  { key: 'skeletalMuscle',  label: 'Skelettmuskel',    unit: '%',        decimals: 1, color: '#34C786', cols: ['Skeletal Muscle', 'Skelettmuskulatur'] },
+  { key: 'muscle',          label: 'Muskelmasse',      unit: 'kg',       decimals: 1, color: '#34C786', cols: ['Muscle Mass', 'Muskelmasse'] },
+  { key: 'boneMass',        label: 'Knochenmasse',     unit: 'kg',       decimals: 1, color: '#C9C2B6', cols: ['Bone Mass', 'Knochenmasse'] },
+  { key: 'protein',         label: 'Protein',          unit: '%',        decimals: 1, color: '#34C786', cols: ['Protein', 'Eiweiß'] },
+  { key: 'bmr',             label: 'Grundumsatz (BMR)',unit: 'kcal',     decimals: 0, color: '#FBBF24', cols: ['BMR', 'Grundumsatz'] },
+  { key: 'heartRate',       label: 'Herzfrequenz',     unit: 'bpm',      decimals: 0, color: '#D95C5C', cols: ['Heart Rate', 'Herzfrequenz'] },
+  { key: 'cardiacIndex',    label: 'Herzindex',        unit: 'L/min/m²', decimals: 1, color: '#D08A54', cols: ['Cardiac Index', 'Herzindex'] }
 ];
 
 const FITDAYS_METRIC_GROUPS = [
@@ -10211,9 +10211,9 @@ function renderWeightCalorieChart() {
           return `
           <g style="cursor:pointer" onpointerdown="event.stopPropagation(); sfOpenModal('${escapeHtmlAttr(recs[0].id)}')" ontouchstart="event.stopPropagation()" ontouchmove="event.stopPropagation()">
             <title>${escapeHtmlAttr(recs.map(r => r.title).join(', '))}</title>
-            <line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${padT}" y2="${padT + plotH}" stroke="#38bdf8" stroke-opacity="0.45" stroke-dasharray="2 3" />
-            <path d="M${(x - 5).toFixed(1)} 3 L${(x + 5).toFixed(1)} 3 L${x.toFixed(1)} 12 Z" fill="#38bdf8" />
-            ${recs.length > 1 ? `<text x="${(x + 8).toFixed(1)}" y="11" fill="#38bdf8" font-size="8">${recs.length}</text>` : ''}
+            <line x1="${x.toFixed(1)}" x2="${x.toFixed(1)}" y1="${padT}" y2="${padT + plotH}" stroke="#E8E1D5" stroke-opacity="0.45" stroke-dasharray="2 3" />
+            <path d="M${(x - 5).toFixed(1)} 3 L${(x + 5).toFixed(1)} 3 L${x.toFixed(1)} 12 Z" fill="#E8E1D5" />
+            ${recs.length > 1 ? `<text x="${(x + 8).toFixed(1)}" y="11" fill="#E8E1D5" font-size="8">${recs.length}</text>` : ''}
             <rect x="${(x - 10).toFixed(1)}" y="0" width="20" height="${padT + 6}" fill="transparent" />
           </g>`;
         }).join('')}
@@ -10546,15 +10546,15 @@ function renderCalorieMacroHistoryCard() {
         const yP = baseY - pH;
         const yC = yP - cH;
         const yF = yC - fH;
-        if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#71717a" rx="1.5" />`);
-        if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#38bdf8" rx="1.2" />`);
-        if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#fbbf24" />`);
-        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#fb7185" rx="1.5" />`);
+        if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#70695E" rx="1.5" />`);
+        if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#34C786" rx="1.2" />`);
+        if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#FBBF24" />`);
+        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#D08A54" rx="1.5" />`);
       } else {
-        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#f59e0b" rx="2" />`);
+        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#F59E0B" rx="2" />`);
       }
     } else {
-      barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" fill="#27272a" rx="1.5" />`);
+      barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" fill="#26211C" rx="1.5" />`);
     }
 
     if (idx % labelStep === 0 || idx === days.length - 1) {
@@ -10625,13 +10625,13 @@ function renderCalorieMacroHistoryCard() {
             width="${slotW.toFixed(1)}" height="${plotH}"
             fill="rgba(255,255,255,0.06)" rx="4" />
           ${barSvgParts.join('')}
-          ${tdeePathParts.length ? `<path fill="none" stroke="#f59e0b" stroke-width="1.8" d="${tdeePathParts.join(' ')}" />` : ''}
-          ${expectedPathParts.length ? `<path fill="none" stroke="#38bdf8" stroke-width="1.6" stroke-dasharray="4 3" d="${expectedPathParts.join(' ')}" />` : ''}
+          ${tdeePathParts.length ? `<path fill="none" stroke="#F59E0B" stroke-width="1.8" d="${tdeePathParts.join(' ')}" />` : ''}
+          ${expectedPathParts.length ? `<path fill="none" stroke="#E8E1D5" stroke-width="1.6" stroke-dasharray="4 3" d="${expectedPathParts.join(' ')}" />` : ''}
           ${sportDots.join('')}
           <circle id="cal-chart-expected-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.expectedY ?? (padT + plotH)).toFixed(1)}"
-            r="3" fill="#38bdf8" stroke="#09090b" stroke-width="1.2" style="${activePt.hasHealth && activePt.expectedY != null ? '' : 'display:none'}" />
+            r="3" fill="#E8E1D5" stroke="#100E0C" stroke-width="1.2" style="${activePt.hasHealth && activePt.expectedY != null ? '' : 'display:none'}" />
           <circle id="cal-chart-tdee-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.tdeeY ?? (padT + plotH)).toFixed(1)}"
-            r="3.5" fill="#f59e0b" stroke="#09090b" stroke-width="1.5" style="${activePt.hasHealth && activePt.tdeeY != null ? '' : 'display:none'}" />
+            r="3.5" fill="#F59E0B" stroke="#100E0C" stroke-width="1.5" style="${activePt.hasHealth && activePt.tdeeY != null ? '' : 'display:none'}" />
           ${xLabels.join('')}
         </svg>
       </div>
@@ -12087,8 +12087,8 @@ function renderDashboard() {
   const bilanzRingOffset = bilanzRingCirc * (1 - bilanzRingPct / 100);
   const bilanzHitGoal = hasHealthCalories && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
   const bilanzGradColors = isOverKcal
-    ? ['#f97316', '#f43f5e']
-    : (bilanzHitGoal ? ['#10b981', '#34d399'] : ['#f59e0b', '#fb923c']);
+    ? ['#E09145', '#D95C5C']
+    : (bilanzHitGoal ? ['#22A86E', '#34C786'] : ['#F59E0B', '#FBBF24']);
   const bilanzRingLabel = !hasHealthCalories
     ? 'aufgenommen'
     : (isOverKcal ? 'drüber' : (kcalDiff === 0 ? 'Ziel erreicht' : 'Übrig'));
@@ -12101,7 +12101,7 @@ function renderDashboard() {
     const angleRad = (expPct / 100) * 2 * Math.PI;
     const mx = 90 + bilanzRingR * Math.cos(angleRad);
     const my = 90 + bilanzRingR * Math.sin(angleRad);
-    bilanzExpectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5" fill="#38bdf8" stroke="#0C0A09" stroke-width="2.5" />`;
+    bilanzExpectedMarkerSvg = `<circle cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="5" fill="#E8E1D5" stroke="#100E0C" stroke-width="2.5" />`;
   }
   const pIsHit = pGoalVal > 0 && pGramsVal >= pGoalVal;
   const cIsOver = cGoalVal > 0 && cGramsVal > cGoalVal;
@@ -12116,8 +12116,8 @@ function renderDashboard() {
       rawPct: pRawPct,
       barPct: pBarPct,
       barCls: pIsHit ? 'ember-macro-bar-protein-hit' : 'ember-macro-bar-protein',
-      iconColorCls: pIsHit ? 'text-emerald-400' : 'text-sky-400',
-      pctColorCls: pIsHit ? 'text-emerald-400' : 'text-sky-300'
+      iconColorCls: 'text-emerald-400',
+      pctColorCls: pIsHit ? 'text-emerald-400' : 'text-emerald-300'
     },
     {
       key: 'carbs',
@@ -12140,8 +12140,8 @@ function renderDashboard() {
       rawPct: fRawPct,
       barPct: fBarPct,
       barCls: fIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-fat',
-      iconColorCls: fIsOver ? 'text-rose-400' : 'text-violet-400',
-      pctColorCls: fIsOver ? 'text-rose-400' : 'text-violet-300'
+      iconColorCls: fIsOver ? 'text-rose-400' : 'text-copper-400',
+      pctColorCls: fIsOver ? 'text-rose-400' : 'text-copper-300'
     }
   ];
 
@@ -12149,9 +12149,9 @@ function renderDashboard() {
     ? `
       <div class="rounded-xl bg-zinc-900/75 border border-border px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 sm:gap-2 text-xs tabular-nums">
         <div class="flex items-center gap-1.5">
-          <span class="w-1.5 h-3.5 rounded-full bg-sky-400 shrink-0" aria-hidden="true"></span>
+          <span class="w-1.5 h-3.5 rounded-full bg-[#E8E1D5] shrink-0" aria-hidden="true"></span>
           <span class="text-zinc-400">${expectedBurn.isToday ? 'Angenommen bis jetzt' : 'Tageskurve'}:</span>
-          <strong class="text-sky-300">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
+          <strong class="text-zinc-200">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
         </div>
         <div class="text-zinc-400">
           Health: <strong class="text-zinc-100">${dynTarget.totalBurned.toLocaleString('de-DE')} kcal</strong>
@@ -12172,7 +12172,7 @@ function renderDashboard() {
   const dayCostChipHtml = typeof invRenderDayCostChip === 'function' ? invRenderDayCostChip(state.selectedDate) : '';
   const bilanzSectionHtml = `
     <!-- Calories & Macros Card -->
-    <section id="sec-dash-bilanz" class="bg-card ${isOverKcal ? 'ring-1 ring-rose-500/35' : ''} rounded-[28px] p-4 sm:p-5 space-y-5">
+    <section id="sec-dash-bilanz" class="bg-card rounded-[28px] p-4 sm:p-5 space-y-5">
       <div class="space-y-2">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
@@ -19292,9 +19292,9 @@ function renderFoodHistoryAndReporting() {
     return `
       <g onclick="selectFoodHistoryDate('${d.dateStr}')" class="cursor-pointer">
         <rect x="${x.toFixed(1)}" y="0" width="${barW.toFixed(1)}" height="${chartH}" fill="${isSel ? 'rgba(245,158,11,0.14)' : 'transparent'}" rx="2" />
-        ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#f59e0b" rx="1" />` : ''}
-        ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#38bdf8" />` : ''}
-        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#f59e0b" rx="1" />` : ''}
+        ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#D08A54" rx="1" />` : ''}
+        ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#FBBF24" />` : ''}
+        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#34C786" rx="1" />` : ''}
       </g>
     `;
   }).join('');
@@ -27139,49 +27139,49 @@ function openAiMealModal(source) {
     modal.id = 'aiMealModal';
     modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.78);z-index:9999;display:flex;align-items:center;justify-content:center;padding:16px;';
     modal.innerHTML = `
-      <div style="background:#18181b;color:#f4f4f5;border:1px solid #27272a;border-radius:16px;max-width:480px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,0.6);">
+      <div style="background:#181512;color:#F5F2EC;border:1px solid #39332D;border-radius:16px;max-width:480px;width:100%;max-height:92vh;overflow-y:auto;padding:20px;box-shadow:0 20px 40px rgba(0,0,0,0.6);">
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
-          <h3 style="margin:0;font-size:1.1rem;display:flex;align-items:center;gap:8px;">${uiIcon('sparkles', 'w-4 h-4 text-violet-400')}<span>KI-Mahlzeit scannen</span></h3>
-          <button type="button" onclick="closeAiMealModal()" style="background:none;border:none;color:#a1a1aa;font-size:1.3rem;cursor:pointer;">✕</button>
+          <h3 style="margin:0;font-size:1.1rem;display:flex;align-items:center;gap:8px;">${uiIcon('sparkles', 'w-4 h-4 text-amber-400')}<span>KI-Mahlzeit scannen</span></h3>
+          <button type="button" onclick="closeAiMealModal()" style="background:none;border:none;color:#968E81;font-size:1.3rem;cursor:pointer;">✕</button>
         </div>
 
-        <details id="aiKeyDetails" style="margin-bottom:12px;background:#09090b;border:1px solid #27272a;border-radius:10px;padding:8px 12px;">
-          <summary style="cursor:pointer;font-size:0.8rem;color:#a1a1aa;"><span style="display:inline-flex;align-items:center;gap:6px;">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Gemini API Key konfigurieren</span></span></summary>
+        <details id="aiKeyDetails" style="margin-bottom:12px;background:#141210;border:1px solid #39332D;border-radius:10px;padding:8px 12px;">
+          <summary style="cursor:pointer;font-size:0.8rem;color:#968E81;"><span style="display:inline-flex;align-items:center;gap:6px;">${uiIcon('key', 'w-3.5 h-3.5 text-amber-400')}<span>Gemini API Key konfigurieren</span></span></summary>
           <div style="display:flex;gap:6px;margin-top:8px;">
             <input type="password" id="aiApiKeyInput" name="ff_gemini_token" autocomplete="new-password" data-lpignore="true" data-1p-ignore="true" placeholder="AIzaSy..."
-              style="flex:1;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 8px;font-size:0.8rem;">
-            <button type="button" onclick="saveGeminiApiKey()" style="background:#27272a;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:6px 10px;font-size:0.8rem;cursor:pointer;">
+              style="flex:1;background:#181512;color:#F5F2EC;border:1px solid #39332D;border-radius:6px;padding:6px 8px;font-size:0.8rem;">
+            <button type="button" onclick="saveGeminiApiKey()" style="background:#26211C;color:#F5F2EC;border:1px solid #39332D;border-radius:6px;padding:6px 10px;font-size:0.8rem;cursor:pointer;">
               Speichern
             </button>
           </div>
           <div style="margin-top:8px;">
-            <button type="button" onclick="openGeminiKeyHelpModal()" style="background:none;border:none;padding:0;color:#38bdf8;font-size:0.74rem;cursor:pointer;text-decoration:underline;display:inline-flex;align-items:center;gap:4px;">
+            <button type="button" onclick="openGeminiKeyHelpModal()" style="background:none;border:none;padding:0;color:#FBBF24;font-size:0.74rem;cursor:pointer;text-decoration:underline;display:inline-flex;align-items:center;gap:4px;">
               ${uiIcon('info', 'w-3.5 h-3.5')}<span>Wie bekomme ich einen kostenlosen Gemini API-Key? (Anleitung)</span>
             </button>
           </div>
         </details>
 
         <div style="display:flex;gap:8px;margin-bottom:10px;">
-          <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
+          <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#26211C;color:#F5F2EC;border:1px dashed #524C44;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
             ${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
             <input type="file" id="aiCameraInput" accept="image/*" capture="environment" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
-          <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#27272a;color:#fff;border:1px dashed #52525b;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
+          <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#26211C;color:#F5F2EC;border:1px dashed #524C44;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
             ${uiIcon('image', 'w-4 h-4')}<span>Galerie</span>
             <input type="file" id="aiPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
         </div>
 
         <div id="aiPhotoPreviewWrap" style="display:none;margin-bottom:10px;text-align:center;">
-          <img id="aiPhotoPreviewImg" style="max-height:180px;border-radius:10px;border:1px solid #3f3f46;object-fit:cover;margin:0 auto;" />
+          <img id="aiPhotoPreviewImg" style="max-height:180px;border-radius:10px;border:1px solid #39332D;object-fit:cover;margin:0 auto;" />
         </div>
-        <div id="aiPhotoStatus" style="display:none;margin-bottom:10px;font-size:0.78rem;color:#a1a1aa;text-align:center;"></div>
+        <div id="aiPhotoStatus" style="display:none;margin-bottom:10px;font-size:0.78rem;color:#968E81;text-align:center;"></div>
 
         <input type="text" id="aiMealHintInput" placeholder="Optionaler Hinweis (z. B. 'in 1 EL Olivenöl gebraten' oder nur Text)"
-          style="width:100%;box-sizing:border-box;background:#09090b;color:#e4e4e7;border:1px solid #3f3f46;border-radius:10px;padding:10px;font-size:0.85rem;margin-bottom:10px;">
+          style="width:100%;box-sizing:border-box;background:#141210;color:#F5F2EC;border:1px solid #39332D;border-radius:10px;padding:10px;font-size:0.85rem;margin-bottom:10px;">
 
         <button type="button" id="aiAnalyzeBtn" onclick="analyzeMealWithGemini()"
-          style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,#6366f1,#8b5cf6);color:#fff;border:none;border-radius:10px;padding:11px;font-weight:600;font-size:0.92rem;cursor:pointer;">
+          style="width:100%;display:flex;align-items:center;justify-content:center;gap:6px;background:linear-gradient(135deg,#F59E0B,#D08A54);color:#100E0C;border:none;border-radius:10px;padding:11px;font-weight:600;font-size:0.92rem;cursor:pointer;">
           ${uiIcon('sparkles', 'w-4 h-4')}<span>Jetzt analysieren</span>
         </button>
 
@@ -27241,7 +27241,7 @@ function saveGeminiApiKey() {
   if (!val) return;
   localStorage.setItem(GEMINI_KEY_STORAGE, val);
   document.getElementById('aiKeyDetails').open = false;
-  document.getElementById('aiMealPreview').innerHTML = '<div style="color:#4ade80;font-size:0.82rem;">✓ API Key lokal gespeichert.</div>';
+  document.getElementById('aiMealPreview').innerHTML = '<div style="color:#34C786;font-size:0.82rem;">✓ API Key lokal gespeichert.</div>';
 }
 
 function readFileAsDataUrl(file) {
@@ -27363,7 +27363,7 @@ function handleAiPhotoSelect(event) {
       }
       if (photoStatus) {
         photoStatus.style.display = 'block';
-        photoStatus.style.color = '#4ade80';
+        photoStatus.style.color = '#34C786';
         photoStatus.textContent = `✓ Foto bereit (${approxKb} KB)`;
       }
       if (aiAutoAnalyzeAfterPhoto) {
@@ -27375,7 +27375,7 @@ function handleAiPhotoSelect(event) {
       aiSelectedImageBase64 = null;
       if (photoStatus) {
         photoStatus.style.display = 'block';
-        photoStatus.style.color = '#f87171';
+        photoStatus.style.color = '#D95C5C';
         photoStatus.textContent = `Foto-Fehler: ${err.message || 'Unbekannter Fehler'}`;
       }
     } finally {
@@ -27410,7 +27410,7 @@ async function analyzeMealWithGemini() {
   if (!apiKey) {
     const det = document.getElementById('aiKeyDetails');
     if (det) det.open = true;
-    preview.innerHTML = '<div style="color:#f87171;font-size:0.84rem;">Bitte zuerst deinen Gemini API Key oben speichern.</div>';
+    preview.innerHTML = '<div style="color:#D95C5C;font-size:0.84rem;">Bitte zuerst deinen Gemini API Key oben speichern.</div>';
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     return;
   }
@@ -27425,7 +27425,7 @@ async function analyzeMealWithGemini() {
   }
 
   if (!aiSelectedImageBase64 && !hint) {
-    preview.innerHTML = '<div style="color:#f87171;font-size:0.84rem;">Bitte ein Foto aufnehmen oder zumindest kurz beschreiben, was du gegessen hast.</div>';
+    preview.innerHTML = '<div style="color:#D95C5C;font-size:0.84rem;">Bitte ein Foto aufnehmen oder zumindest kurz beschreiben, was du gegessen hast.</div>';
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
     return;
   }
@@ -27585,7 +27585,7 @@ ${catalogCtx.promptBlock}`;
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } catch (err) {
     if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
-    preview.innerHTML = `<div style="color:#f87171;font-size:0.83rem;">Fehler bei der Analyse: ${escapeHtmlAttr(err.message)}</div>`;
+    preview.innerHTML = `<div style="color:#D95C5C;font-size:0.83rem;">Fehler bei der Analyse: ${escapeHtmlAttr(err.message)}</div>`;
     preview.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   } finally {
     if (runId === aiAnalyzeRunId) {
@@ -27668,13 +27668,13 @@ function renderAiMealPreview() {
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
         ${conv ? `<input type="number" step="${uwRes.round_step || 0.5}" min="0" value="${conv.pieces}" onchange="updateAiItemPieces(${idx}, this.value)" title="Stückzahl bearbeiten"
-          style="width:46px;background:#09090b;color:#34d399;border:1px solid #065f46;border-radius:6px;padding:4px 4px;text-align:right;font-size:0.78rem;">
+          style="width:46px;background:#141210;color:#34C786;border:1px solid #0B5E3D;border-radius:6px;padding:4px 4px;text-align:right;font-size:0.78rem;">
         <span style="color:#34d399;font-size:0.72rem;margin-right:2px;">Stk</span>` : ''}
         <input type="number" value="${it.grams}" onchange="updateAiItemGrams(${idx}, this.value)"
           style="width:58px;background:#09090b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:4px 6px;text-align:right;font-size:0.82rem;">
         <span style="color:#a1a1aa;font-size:0.78rem;">g</span>
         <button type="button" onclick="removeAiMealItem(${idx})" title="Zutat entfernen"
-          style="background:none;border:none;color:#f87171;cursor:pointer;padding:2px 4px;font-size:0.85rem;">✕</button>
+          style="background:none;border:none;color:#D95C5C;cursor:pointer;padding:2px 4px;font-size:0.85rem;">✕</button>
       </div>
     </div>
   `;
@@ -27697,7 +27697,7 @@ function renderAiMealPreview() {
       </div>
       ${typeof invAiDirectHtml === 'function' ? invAiDirectHtml() : ''}
       <div style="display:flex;gap:8px;margin-top:12px;">
-        <button type="button" onclick="saveAiMealToLog(false)" style="flex:1;background:#6366f1;color:#fff;border:none;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
+        <button type="button" onclick="saveAiMealToLog(false)" style="flex:1;background:#F59E0B;color:#100E0C;border:none;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
           Als Einzelzutaten
         </button>
         <button type="button" onclick="saveAiMealToLog(true)" style="flex:1;background:#27272a;color:#f4f4f5;border:1px solid #3f3f46;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">

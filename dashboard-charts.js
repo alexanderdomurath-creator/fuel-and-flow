@@ -686,12 +686,12 @@ function dashRenderSevenDayTrendCard(endDateStr) {
             const fY = y;
             barContent = `
               <g clip-path="url(#${clipId})" opacity="${barOp}">
-                ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#38bdf8" />` : ''}
-                ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#fbbf24" />` : ''}
-                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#a78bfa" />` : ''}
+                ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#34C786" />` : ''}
+                ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#FBBF24" />` : ''}
+                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#D08A54" />` : ''}
               </g>`;
           } else {
-            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#f59e0b" opacity="${barOp}" />`;
+            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#F59E0B" opacity="${barOp}" />`;
           }
         }
 
@@ -724,7 +724,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
         }
       });
       const expectedLineSvg = expectedCurveParts.length
-        ? `<path fill="none" stroke="#38bdf8" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.9" d="${expectedCurveParts.join(' ')}" />`
+        ? `<path fill="none" stroke="#E8E1D5" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.9" d="${expectedCurveParts.join(' ')}" />`
         : '';
 
       svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}${avgGoal > 0 ? `<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#fbbf24" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />` : ''}${barsSvg}${expectedLineSvg}`;
@@ -774,7 +774,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
         const isSel = i === activeIdx;
         const tip = s.weight !== null ? `${s.weight.toFixed(1)} kg` : 'Keine Messung';
         const dot = s.weight !== null
-          ? `<circle cx="${cx}" cy="${yOf(s.weight)}" r="${isSel ? 4.5 : 3.5}" fill="#a855f7" stroke="#ffffff" stroke-width="${isSel ? 1.8 : 1}" />`
+          ? `<circle cx="${cx}" cy="${yOf(s.weight)}" r="${isSel ? 4.5 : 3.5}" fill="#D08A54" stroke="#F5F2EC" stroke-width="${isSel ? 1.8 : 1}" />`
           : '';
         return `
           <g class="cursor-pointer"
@@ -788,7 +788,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
           </g>`;
       }).join('');
 
-      svgInner = `<defs><linearGradient id="emberWeightArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#a855f7" stop-opacity="0.35" /><stop offset="100%" stop-color="#a855f7" stop-opacity="0.02" /></linearGradient></defs>${gridSvg}${areaPath ? `<path d="${areaPath}" fill="url(#emberWeightArea)" />` : ''}${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#c084fc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}${dotsAndLabels}`;
+      svgInner = `<defs><linearGradient id="emberWeightArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#D08A54" stop-opacity="0.35" /><stop offset="100%" stop-color="#D08A54" stop-opacity="0.02" /></linearGradient></defs>${gridSvg}${areaPath ? `<path d="${areaPath}" fill="url(#emberWeightArea)" />` : ''}${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#DFA678" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}${dotsAndLabels}`;
       const sel = series[activeIdx];
       const delta = valid.length >= 2 ? (valid[valid.length - 1].weight - valid[0].weight) : 0;
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.weight !== null ? `${sel.weight.toFixed(1)} kg` : '—'}</span>
@@ -825,9 +825,9 @@ function dashRenderSevenDayTrendCard(endDateStr) {
             onmouseleave="dashHideChartTip('dashTrendTip')"
             onclick="dashSelectTrendDay(${i}); dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)">
             <rect x="${cx - slotW / 2}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent" />
-            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${val > 0 ? '#14b8a6' : '#27272a'}" opacity="${isSel ? '1' : '0.82'}"
+            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${val > 0 ? '#34C786' : '#26211C'}" opacity="${isSel ? '1' : '0.82'}"
               ${isSel ? 'stroke="#ffffff" stroke-width="1.1"' : ''} />
-            ${s.workoutCount > 0 ? `<circle cx="${cx}" cy="${Math.max(padT + 3, y - 5)}" r="2.5" fill="#2dd4bf" />` : ''}
+            ${s.workoutCount > 0 ? `<circle cx="${cx}" cy="${Math.max(padT + 3, y - 5)}" r="2.5" fill="#6EE7B0" />` : ''}
             <text x="${cx}" y="${H - 4}" text-anchor="middle" font-size="9" font-weight="${isSel ? '700' : '500'}" fill="currentColor"
               class="${isSel ? 'text-white' : 'text-zinc-400'}">${s.wd}</text>
           </g>`;
@@ -871,7 +871,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
             onmouseleave="dashHideChartTip('dashTrendTip')"
             onclick="dashSelectTrendDay(${i}); dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)">
             <rect x="${cx - slotW / 2}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent" />
-            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${s.co2Kg > 0 ? '#10b981' : '#27272a'}" opacity="${isSel ? '1' : '0.82'}"
+            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${s.co2Kg > 0 ? '#34C786' : '#26211C'}" opacity="${isSel ? '1' : '0.82'}"
               ${isSel ? 'stroke="#ffffff" stroke-width="1.1"' : ''} />
             <text x="${cx}" y="${H - 4}" text-anchor="middle" font-size="9" font-weight="${isSel ? '700' : '500'}" fill="currentColor"
               class="${isSel ? 'text-white' : 'text-zinc-400'}">${s.wd}</text>

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <title>Ember — Kalorien, Rezepte & Habits</title>
   <meta name="google" content="notranslate" />
-  <meta name="theme-color" content="#0C0A09" />
+  <meta name="theme-color" content="#100E0C" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -20,22 +20,177 @@
       theme: {
         extend: {
           colors: {
-            bg: '#0C0A09',
-            card: '#161311',
-            cardHover: '#1F1B18',
-            border: 'rgba(255, 244, 224, 0.08)'
+            bg: '#100E0C',
+            card: '#181512',
+            cardHover: '#211D19',
+            border: 'rgba(255, 240, 220, 0.12)',
+            zinc: {
+              50: '#FAF8F4',
+              100: '#F5F2EC',
+              200: '#E8E2D8',
+              300: '#C9C2B6',
+              400: '#968E81',
+              500: '#70695E',
+              600: '#524C44',
+              700: '#39332D',
+              800: '#26211C',
+              900: '#1D1915',
+              950: '#141210'
+            },
+            emerald: {
+              200: '#A7F3D0',
+              300: '#6EE7B0',
+              400: '#34C786',
+              500: '#22A86E',
+              600: '#0E7A4F',
+              700: '#0B5E3D',
+              800: '#09472E',
+              900: '#063322',
+              950: '#042217'
+            },
+            rose: {
+              100: '#FCE8E8',
+              200: '#F5C2C2',
+              300: '#F0A0A0',
+              400: '#D95C5C',
+              500: '#C44A4A',
+              600: '#B33A3A',
+              700: '#922E2E',
+              800: '#6E2323',
+              900: '#4A1818',
+              950: '#2D0F0F'
+            },
+            copper: {
+              200: '#EBC29F',
+              300: '#DFA678',
+              400: '#D08A54',
+              500: '#B9723C',
+              600: '#A05626'
+            },
+            sky: {
+              200: '#A7F3D0',
+              300: '#6EE7B0',
+              400: '#34C786',
+              500: '#22A86E',
+              600: '#0E7A4F',
+              700: '#0B5E3D',
+              800: '#09472E',
+              900: '#063322',
+              950: '#042217'
+            },
+            teal: {
+              200: '#A7F3D0',
+              300: '#6EE7B0',
+              400: '#34C786',
+              500: '#22A86E',
+              600: '#0E7A4F',
+              700: '#0B5E3D',
+              800: '#09472E',
+              900: '#063322',
+              950: '#042217'
+            },
+            violet: {
+              200: '#EBC29F',
+              300: '#DFA678',
+              400: '#D08A54',
+              500: '#B9723C',
+              600: '#A05626',
+              700: '#85461F',
+              800: '#683619',
+              900: '#4A2612',
+              950: '#2E170B'
+            },
+            indigo: {
+              200: '#EBC29F',
+              300: '#DFA678',
+              400: '#D08A54',
+              500: '#B9723C',
+              600: '#A05626'
+            },
+            cyan: {
+              200: '#FDE68A',
+              300: '#FCD34D',
+              400: '#FBBF24',
+              500: '#F59E0B',
+              600: '#D97706',
+              700: '#B45309'
+            }
           }
         }
       }
     };
   </script>
   <style>
+    :root {
+      --surface-bg: #100E0C;
+      --surface-card: #181512;
+      --surface-card-hover: #211D19;
+      --surface-elevated: #26211C;
+      --surface-input: #141210;
+      --border-subtle: rgba(255, 240, 220, 0.09);
+      --border-default: rgba(255, 240, 220, 0.14);
+      --border-strong: rgba(255, 240, 220, 0.24);
+      --text-primary: #F5F2EC;
+      --text-secondary: #C9C2B6;
+      --text-muted: #968E81;
+      --text-dim: #70695E;
+      --accent: #F59E0B;
+      --accent-bright: #FBBF24;
+      --accent-soft: rgba(245, 158, 11, 0.14);
+      --accent-text: #FCD34D;
+      --positive: #34C786;
+      --positive-strong: #22A86E;
+      --positive-text: #6EE7B0;
+      --positive-soft: rgba(52, 199, 134, 0.14);
+      --macro-protein: #34C786;
+      --macro-carbs: #FBBF24;
+      --macro-fat: #D08A54;
+      --marker-expected: #E8E1D5;
+      --warning: #E09145;
+      --danger: #D95C5C;
+      --danger-text: #F0A0A0;
+      --danger-soft: rgba(217, 92, 92, 0.14);
+      --danger-border: rgba(217, 92, 92, 0.35);
+      --track-subtle: rgba(255, 240, 220, 0.08);
+    }
+    html.light {
+      --surface-bg: #F6F4EF;
+      --surface-card: #FFFFFF;
+      --surface-card-hover: #FAF8F4;
+      --surface-elevated: #EDEAE2;
+      --surface-input: #F2EFE8;
+      --border-subtle: rgba(24, 22, 19, 0.08);
+      --border-default: rgba(24, 22, 19, 0.14);
+      --border-strong: rgba(24, 22, 19, 0.24);
+      --text-primary: #181614;
+      --text-secondary: #3F3B34;
+      --text-muted: #645E54;
+      --text-dim: #8C857A;
+      --accent: #B45309;
+      --accent-bright: #D97706;
+      --accent-soft: rgba(217, 119, 6, 0.12);
+      --accent-text: #92400E;
+      --positive: #0E7A4F;
+      --positive-strong: #0B5E3D;
+      --positive-text: #0E7A4F;
+      --positive-soft: rgba(14, 122, 79, 0.10);
+      --macro-protein: #0E7A4F;
+      --macro-carbs: #D97706;
+      --macro-fat: #A05626;
+      --marker-expected: #3F3B34;
+      --warning: #B45309;
+      --danger: #B33A3A;
+      --danger-text: #9B2C2C;
+      --danger-soft: rgba(179, 58, 58, 0.10);
+      --danger-border: rgba(179, 58, 58, 0.30);
+      --track-subtle: rgba(24, 22, 19, 0.09);
+    }
     html {
       font-size: 17px;
     }
     body {
-      background-color: #0C0A09;
-      color: #f4f4f5;
+      background-color: var(--surface-bg);
+      color: var(--text-primary);
       font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       -webkit-tap-highlight-color: transparent;
       font-variant-numeric: tabular-nums;
@@ -45,78 +200,85 @@
       font-variant-numeric: tabular-nums;
     }
     ::-webkit-scrollbar { width: 6px; height: 6px; }
-    ::-webkit-scrollbar-track { background: #0C0A09; }
-    ::-webkit-scrollbar-thumb { background: #2d251e; border-radius: 9999px; }
+    ::-webkit-scrollbar-track { background: var(--surface-bg); }
+    ::-webkit-scrollbar-thumb { background: #39332D; border-radius: 9999px; }
 
     /* Bright Mode (Warm Alabaster) */
-    html.light body { background-color: #F6F4EF; color: #18181B; }
-    html.light ::-webkit-scrollbar-track { background: #F6F4EF; }
+    html.light body { background-color: var(--surface-bg); color: var(--text-primary); }
+    html.light ::-webkit-scrollbar-track { background: var(--surface-bg); }
     html.light ::-webkit-scrollbar-thumb { background: #D6D1C7; }
-    html.light .bg-bg { background-color: #F6F4EF !important; }
+    html.light .bg-bg { background-color: var(--surface-bg) !important; }
     html.light .bg-bg\/85 { background-color: rgba(246, 244, 239, 0.88) !important; }
     html.light .bg-bg\/90 { background-color: rgba(246, 244, 239, 0.92) !important; }
     html.light .bg-bg\/95 { background-color: rgba(246, 244, 239, 0.96) !important; }
-    html.light .bg-card { background-color: #FFFFFF !important; box-shadow: 0 1px 3px rgba(24, 24, 21, 0.05), 0 1px 2px rgba(24, 24, 21, 0.03); }
-    html.light .bg-cardHover, html.light .hover\:bg-cardHover:hover { background-color: #FAF8F4 !important; }
-    html.light .border-border { border-color: rgba(24, 24, 21, 0.08) !important; }
+    html.light .bg-card { background-color: var(--surface-card) !important; box-shadow: 0 1px 3px rgba(24, 22, 19, 0.05), 0 1px 2px rgba(24, 22, 19, 0.03); }
+    html.light .bg-cardHover, html.light .hover\:bg-cardHover:hover { background-color: var(--surface-card-hover) !important; }
+    html.light .border-border { border-color: var(--border-subtle) !important; }
     html.light .border-zinc-700, html.light .border-zinc-800, html.light .border-zinc-900 { border-color: #DFDBD2 !important; }
     html.light .bg-zinc-900, html.light .bg-zinc-900\/90, html.light .bg-zinc-900\/85, html.light .bg-zinc-900\/80, html.light .bg-zinc-900\/75, html.light .bg-zinc-900\/70, html.light .bg-zinc-900\/60, html.light .bg-zinc-900\/50 { background-color: #EDEAE2 !important; }
     html.light .bg-zinc-950, html.light .bg-zinc-950\/80, html.light .bg-zinc-950\/75, html.light .bg-zinc-950\/70, html.light .bg-zinc-950\/60 { background-color: #E5E1D8 !important; }
     html.light .bg-zinc-800, html.light .bg-zinc-800\/90, html.light .bg-zinc-800\/80, html.light .hover\:bg-zinc-800:hover { background-color: #E2DDD3 !important; }
     html.light .hover\:bg-zinc-700:hover { background-color: #D5CFC3 !important; }
-    html.light .text-white, html.light .text-zinc-100 { color: #18181B !important; }
+    html.light .text-white, html.light .text-zinc-100 { color: #181614 !important; }
     html.light .bg-rose-500.text-white, html.light .bg-violet-500.text-white, html.light .bg-amber-500.text-white, html.light .bg-orange-500.text-white, html.light .bg-emerald-500.text-white { color: #ffffff !important; }
-    html.light .text-zinc-200 { color: #27272A !important; }
-    html.light .text-zinc-300 { color: #3F3F46 !important; }
-    html.light .text-zinc-400 { color: #615E57 !important; }
-    html.light .text-zinc-500 { color: #7C786F !important; }
-    html.light .text-emerald-300, html.light .text-emerald-400 { color: #047857 !important; }
-    html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: #0369A1 !important; }
-    html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: #B45309 !important; }
-    html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: #C2410C !important; }
+    html.light .text-zinc-200 { color: #2A2723 !important; }
+    html.light .text-zinc-300 { color: #3F3B34 !important; }
+    html.light .text-zinc-400 { color: #645E54 !important; }
+    html.light .text-zinc-500 { color: #7C756A !important; }
+    html.light .text-emerald-300, html.light .text-emerald-400 { color: var(--positive) !important; }
+    html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: var(--positive) !important; }
+    html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: var(--accent) !important; }
+    html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: var(--macro-fat) !important; }
+    html.light .text-copper-200, html.light .text-copper-300, html.light .text-copper-400 { color: var(--macro-fat) !important; }
     html.light .text-yellow-200, html.light .text-yellow-300, html.light .text-yellow-400 { color: #A16207 !important; }
-    html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: #6D28D9 !important; }
-    html.light .text-teal-300, html.light .text-teal-400 { color: #0F766E !important; }
-    html.light .text-rose-300, html.light .text-rose-400 { color: #BE123C !important; }
+    html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: var(--macro-fat) !important; }
+    html.light .text-teal-300, html.light .text-teal-400 { color: var(--positive) !important; }
+    html.light .text-rose-300, html.light .text-rose-400 { color: var(--danger) !important; }
     /* Hero Ring & Calm Macro Strips */
-    .ember-ring-track { color: rgba(255, 255, 255, 0.08); }
-    html.light .ember-ring-track { color: #E8E3D9 !important; }
+    .ember-ring-track { color: var(--track-subtle); }
     .ember-macro-strip {
-      background-color: rgba(24, 24, 27, 0.55);
+      background-color: rgba(29, 25, 21, 0.72);
+      border: 1px solid var(--border-subtle);
       border-radius: 16px;
     }
     html.light .ember-macro-strip {
       background-color: #F4F1EA;
+      border-color: var(--border-subtle);
     }
     .ember-macro-bar-track {
       height: 6px;
       width: 100%;
       border-radius: 9999px;
       overflow: hidden;
-      background-color: rgba(255, 255, 255, 0.08);
-    }
-    html.light .ember-macro-bar-track {
-      background-color: rgba(24, 24, 27, 0.09);
+      background-color: var(--track-subtle);
     }
     .ember-macro-bar-fill {
       height: 100%;
       border-radius: 9999px;
       transition: width 0.55s cubic-bezier(0.22, 1, 0.36, 1);
     }
-    .ember-macro-bar-protein { background-color: #38bdf8; }
-    .ember-macro-bar-protein-hit { background-color: #34d399; }
-    .ember-macro-bar-carbs { background-color: #fbbf24; }
-    .ember-macro-bar-fat { background-color: #a78bfa; }
-    .ember-macro-bar-over { background-color: #fb7185; }
+    .ember-macro-bar-protein { background-color: var(--macro-protein); }
+    .ember-macro-bar-protein-hit { background-color: var(--positive); }
+    .ember-macro-bar-carbs { background-color: var(--macro-carbs); }
+    .ember-macro-bar-fat { background-color: var(--macro-fat); }
+    .ember-macro-bar-over { background-color: var(--danger); }
+    /* Avoid-Habit Badge: gedämpftes Rot mit klarem Unterschied zu Systemfehlern */
+    .ember-habit-avoid-consumed {
+      background-color: var(--danger-soft);
+      color: var(--danger-text);
+      border: 1px solid var(--danger-border);
+    }
+    /* Lager: zurückgenommene Leer-Einträge */
+    .ember-inv-empty {
+      opacity: 0.58;
+      color: var(--text-dim);
+    }
     /* Energy & Macro Budget Rail */
     .ember-rail-track {
       position: relative;
       width: 100%;
       border-radius: 9999px;
-      background-color: rgba(255, 255, 255, 0.07);
-    }
-    html.light .ember-rail-track {
-      background-color: rgba(24, 24, 27, 0.08);
+      background-color: var(--track-subtle);
     }
     .ember-rail-tick {
       position: absolute;
@@ -124,24 +286,14 @@
       bottom: -2px;
       width: 2px;
       border-radius: 9999px;
-      background-color: rgba(244, 244, 245, 0.55);
+      background-color: var(--marker-expected);
       pointer-events: none;
       z-index: 3;
     }
-    html.light .ember-rail-tick {
-      background-color: rgba(24, 24, 27, 0.45);
-    }
     .ember-rail-tick-base {
-      background-color: rgba(161, 161, 170, 0.55);
+      background-color: var(--text-muted);
+      opacity: 0.7;
     }
-    html.light .ember-rail-tick-base {
-      background-color: rgba(113, 113, 122, 0.55);
-    }
-    html.light .ember-macro-bar-protein { background-color: #0284c7; }
-    html.light .ember-macro-bar-protein-hit { background-color: #059669; }
-    html.light .ember-macro-bar-carbs { background-color: #d97706; }
-    html.light .ember-macro-bar-fat { background-color: #7c3aed; }
-    html.light .ember-macro-bar-over { background-color: #e11d48; }
     /* Datenquellen- & Herkunfts-Popover */
     .ember-src-info-btn {
       width: 16px;
@@ -189,12 +341,12 @@
       max-height: min(72vh, 460px);
       overflow-y: auto;
       border-radius: 16px;
-      background-color: rgba(20, 20, 22, 0.97);
-      border: 1px solid rgba(63, 63, 70, 0.85);
-      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.62), 0 0 0 1px rgba(255, 255, 255, 0.03) inset;
+      background-color: rgba(24, 21, 18, 0.97);
+      border: 1px solid var(--border-default);
+      box-shadow: 0 18px 44px rgba(0, 0, 0, 0.58), 0 0 0 1px rgba(255, 240, 220, 0.04) inset;
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
-      color: #e4e4e7;
+      color: var(--text-primary);
       opacity: 0;
       transform: translateY(4px) scale(0.985);
       transition: opacity 0.14s ease, transform 0.14s ease;
@@ -226,10 +378,10 @@
     .barcode-scan-line {
       animation: barcodeScanLine 2.2s ease-in-out infinite;
     }
-    .anatomy-body-base { fill: #17171f; stroke: #3b3b47; stroke-width: 1.15; }
-    .anatomy-muscle-idle { fill: #252530; stroke: #3f3f4c; stroke-width: 0.85; }
-    html.light .anatomy-body-base { fill: #e4e4e7; stroke: #a1a1aa; }
-    html.light .anatomy-muscle-idle { fill: #d4d4d8; stroke: #a1a1aa; }
+    .anatomy-body-base { fill: #1D1915; stroke: #4A433B; stroke-width: 1.15; }
+    .anatomy-muscle-idle { fill: #2A251F; stroke: #4E473E; stroke-width: 0.85; }
+    html.light .anatomy-body-base { fill: #E5E1D8; stroke: #A8A095; }
+    html.light .anatomy-muscle-idle { fill: #D5CFC3; stroke: #A8A095; }
 
     /* Einheitliche Formularfelder (statt Browser-Standard): Fokus, Dropdown-Pfeil, Zahlenfelder, Datum/Zeit */
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea {
@@ -247,8 +399,8 @@
       background-repeat: no-repeat; background-position: right .55rem center; background-size: .9rem;
       padding-right: 1.9rem; cursor: pointer;
     }
-    select option { background: #18181b; color: #f4f4f5; }
-    html.light select option { background: #ffffff; color: #18181b; }
+    select option { background: var(--surface-elevated); color: var(--text-primary); }
+    html.light select option { background: #ffffff; color: #181614; }
     textarea { resize: vertical; }
     input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
     input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -420,12 +572,12 @@
   <script src="demo-storage.js?v=20261217-468"></script>
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261218-499"></script>
-  <script src="app.js?v=20261219-512"></script>
-  <script src="dashboard-charts.js?v=20261218-496"></script>
+  <script src="app.js?v=20261219-513"></script>
+  <script src="dashboard-charts.js?v=20261219-513"></script>
   <script src="dms.js?v=20261214-434"></script>
   <script src="sport.js?v=20261218-505"></script>
   <script src="inventory.js?v=20261218-510"></script>
-  <script src="lager.js?v=20261217-480"></script>
+  <script src="lager.js?v=20261219-513"></script>
   <script src="nonfood.js?v=20261215-446"></script>
   <script src="belege.js?v=20261217-470"></script>
   <script src="materials.js?v=20261218-505"></script>
