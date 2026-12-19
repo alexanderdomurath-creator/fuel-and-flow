@@ -59,6 +59,72 @@ function co2NormalizeSector(raw, fallback = 'consumption', activityType = '') {
   return CO2_VALID_SECTOR_SET.has(fb) ? fb : 'consumption';
 }
 
+// Kanonische Supabase-/Stash-Einheiten (public.carbon_ledger.unit CHECK-Constraint)
+const CO2_VALID_UNITS = ['km', 'liter', 'kwh', 'eur', 'kg'];
+const CO2_VALID_UNIT_SET = new Set(CO2_VALID_UNITS);
+const CO2_UNIT_RULES = {
+  km:     { unit: 'km',    qtyScale: 1,     factorScale: 1 },
+  kilometer: { unit: 'km', qtyScale: 1,     factorScale: 1 },
+  pkm:    { unit: 'km',    qtyScale: 1,     factorScale: 1 },
+  m:      { unit: 'km',    qtyScale: 0.001, factorScale: 1000 },
+  meter:  { unit: 'km',    qtyScale: 0.001, factorScale: 1000 },
+  liter:  { unit: 'liter', qtyScale: 1,     factorScale: 1 },
+  litre:  { unit: 'liter', qtyScale: 1,     factorScale: 1 },
+  l:      { unit: 'liter', qtyScale: 1,     factorScale: 1 },
+  lt:     { unit: 'liter', qtyScale: 1,     factorScale: 1 },
+  ltr:    { unit: 'liter', qtyScale: 1,     factorScale: 1 },
+  ml:     { unit: 'liter', qtyScale: 0.001, factorScale: 1000, foodUnit: 'kg' },
+  kwh:    { unit: 'kwh',   qtyScale: 1,     factorScale: 1 },
+  mwh:    { unit: 'kwh',   qtyScale: 1000,  factorScale: 0.001 },
+  eur:    { unit: 'eur',   qtyScale: 1,     factorScale: 1 },
+  euro:   { unit: 'eur',   qtyScale: 1,     factorScale: 1 },
+  '€':    { unit: 'eur',   qtyScale: 1,     factorScale: 1 },
+  kg:     { unit: 'kg',    qtyScale: 1,     factorScale: 1 },
+  kilogram:  { unit: 'kg', qtyScale: 1,     factorScale: 1 },
+  kilogramm: { unit: 'kg', qtyScale: 1,     factorScale: 1 },
+  g:      { unit: 'kg',    qtyScale: 0.001, factorScale: 1000 },
+  gr:     { unit: 'kg',    qtyScale: 0.001, factorScale: 1000 },
+  gram:   { unit: 'kg',    qtyScale: 0.001, factorScale: 1000 },
+  gramm:  { unit: 'kg',    qtyScale: 0.001, factorScale: 1000 },
+  '100g': { unit: 'kg',    qtyScale: 0.1,   factorScale: 10 },
+  '100ml':{ unit: 'liter', qtyScale: 0.1,   factorScale: 10, foodUnit: 'kg' },
+  t:      { unit: 'kg',    qtyScale: 1000,  factorScale: 0.001 },
+  to:     { unit: 'kg',    qtyScale: 1000,  factorScale: 0.001 },
+  tonne:  { unit: 'kg',    qtyScale: 1000,  factorScale: 0.001 }
+};
+
+function co2UnitRule(rawUnit, fallback = 'kg', isFuel = false) {
+  const key = rawUnit == null ? '' : String(rawUnit).trim().toLowerCase().replace(/\s+/g, '');
+  if (key && CO2_UNIT_RULES[key]) {
+    const r = CO2_UNIT_RULES[key];
+    const unit = (!isFuel && r.foodUnit) ? r.foodUnit : r.unit;
+    return { unit, qtyScale: r.qtyScale, factorScale: r.factorScale, known: true };
+  }
+  const fbKey = fallback == null ? '' : String(fallback).trim().toLowerCase().replace(/\s+/g, '');
+  if (fbKey && CO2_UNIT_RULES[fbKey]) {
+    const r = CO2_UNIT_RULES[fbKey];
+    const unit = (!isFuel && r.foodUnit) ? r.foodUnit : r.unit;
+    return { unit, qtyScale: 1, factorScale: 1, known: false };
+  }
+  return { unit: isFuel ? 'liter' : 'kg', qtyScale: 1, factorScale: 1, known: false };
+}
+
+// Normalisiert eine Einheit auf einen der 5 kanonischen Stash-Werte (ohne Skalierung).
+function co2NormalizeUnit(rawUnit, fallback = 'kg', isFuel = false) {
+  return co2UnitRule(rawUnit, fallback, isFuel).unit;
+}
+
+// Normalisiert eine Einheit UND skaliert den zugehörigen Mengenwert konsistent (z. B. 500 g -> 0.5 kg).
+function co2NormalizeQtyUnit(qty, rawUnit, fallback = 'kg', isFuel = false) {
+  const rule = co2UnitRule(rawUnit, fallback, isFuel);
+  const n = Number(qty);
+  return {
+    quantity: Number.isFinite(n) ? n * rule.qtyScale : 0,
+    unit: rule.unit,
+    factorScale: rule.factorScale
+  };
+}
+
 const CO2_ACTIVITY_IDS = Object.keys(CO2_ACTIVITIES);
 // Reine Richtwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet); Buchungen ins Ledger nutzen ausschließlich Supabase emission_factors.
 const CO2_REPORT_FALLBACK = {
@@ -69,8 +135,8 @@ const CO2_REPORT_FALLBACK = {
 
 function co2ReportFactorVal(actId, dateStr) {
   const f = co2FindFactor(actId, dateStr);
-  if (f) return { val: co2FactorValue(f), unit: f.unit || (CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg'), fromDb: true };
-  return { val: CO2_REPORT_FALLBACK[actId] || 0, unit: CO2_ACTIVITIES[actId]?.isFuel ? 'l' : 'kg', fromDb: false };
+  if (f) return { val: co2FactorValue(f), unit: co2NormalizeUnit(f.unit, CO2_ACTIVITIES[actId]?.isFuel ? 'liter' : 'kg', !!CO2_ACTIVITIES[actId]?.isFuel), fromDb: true };
+  return { val: CO2_REPORT_FALLBACK[actId] || 0, unit: CO2_ACTIVITIES[actId]?.isFuel ? 'liter' : 'kg', fromDb: false };
 }
 
 function co2UnitDivisor(unit) {
@@ -542,11 +608,10 @@ function co2ItemRawQty(it, actId) {
 }
 
 function co2ConvertQty(rawQty, itemUnit, targetUnit, isFuel) {
-  const uSrc = String(itemUnit || (isFuel ? 'l' : 'g')).toLowerCase();
-  const uDst = String(targetUnit || (isFuel ? 'l' : 'kg')).toLowerCase();
+  const uSrc = String(itemUnit || (isFuel ? 'liter' : 'kg')).trim().toLowerCase().replace(/\s+/g, '');
+  const uDst = co2NormalizeUnit(targetUnit, isFuel ? 'liter' : 'kg', isFuel);
   if (isFuel) {
-    if (uSrc === 'ml' && (uDst === 'l' || uDst === 'liter')) return rawQty / 1000;
-    if ((uSrc === 'l' || uSrc === 'liter') && uDst === 'ml') return rawQty * 1000;
+    if (uSrc === 'ml' && uDst === 'liter') return rawQty / 1000;
     return rawQty;
   }
   return rawQty / co2UnitDivisor(uDst);
@@ -603,11 +668,13 @@ function co2BuildRowsForPurchase(p) {
       return;
     }
     const effAct = CO2_ACTIVITIES[effActId] || act;
-    const targetUnit = factor.unit || (effAct.isFuel ? 'l' : 'kg');
+    const rawTargetUnit = factor.unit || (effAct.isFuel ? 'liter' : 'kg');
+    const uRule = co2UnitRule(rawTargetUnit, effAct.isFuel ? 'liter' : 'kg', effAct.isFuel);
+    const targetUnit = uRule.unit;
     const qty = co2ConvertQty(rawQty * ownShare, it.unit, targetUnit, effAct.isFuel);
     if (qty <= 0) return;
 
-    const prev = grouped.get(effActId) || { actId: effActId, act: effAct, factor, targetUnit, qty: 0, names: [] };
+    const prev = grouped.get(effActId) || { actId: effActId, act: effAct, factor, targetUnit, factorScale: uRule.factorScale, qty: 0, names: [] };
     prev.qty += qty;
     if (it.name) prev.names.push(String(it.name));
     grouped.set(effActId, prev);
@@ -617,7 +684,7 @@ function co2BuildRowsForPurchase(p) {
   const missingFactors = [];
   grouped.forEach(g => {
     if (g.missing) { missingFactors.push(g.missing); return; }
-    const fVal = co2FactorValue(g.factor);
+    const fVal = co2FactorValue(g.factor) * (Number(g.factorScale) || 1);
     const qty = invRound(g.qty, 3);
     const co2e = invRound(qty * fVal, 3);
     if (qty <= 0 || co2e <= 0) return;
@@ -634,7 +701,7 @@ function co2BuildRowsForPurchase(p) {
       cost_object_id: costObj.id,
       activity_type: g.actId,
       quantity: qty,
-      unit: g.targetUnit,
+      unit: co2NormalizeUnit(g.targetUnit, g.act.isFuel ? 'liter' : 'kg', g.act.isFuel),
       co2e_kg: co2e,
       is_offset_or_feedin: false,
       status: g.act.isFuel ? 'verified' : 'estimated',
@@ -866,8 +933,10 @@ function co2BuildRowsForConsumptionDoc(doc) {
       const fb = co2FindFactor(act.stashFallback, date);
       if (fb) { effActId = act.stashFallback; factor = fb; }
     }
-    const fVal = factor ? co2FactorValue(factor) : (CO2_REPORT_FALLBACK[effActId] || CO2_REPORT_FALLBACK[actId] || 0);
-    const targetUnit = (factor && factor.unit) || 'kg';
+    const rawFVal = factor ? co2FactorValue(factor) : (CO2_REPORT_FALLBACK[effActId] || CO2_REPORT_FALLBACK[actId] || 0);
+    const uRule = co2UnitRule(factor && factor.unit, 'kg', false);
+    const targetUnit = uRule.unit;
+    const fVal = rawFVal * uRule.factorScale;
     const qty = grams / co2UnitDivisor(targetUnit);
     if (!(qty > 0) || !(fVal > 0)) return;
 
@@ -893,7 +962,7 @@ function co2BuildRowsForConsumptionDoc(doc) {
       cost_object_id: costObj ? costObj.id : null,
       activity_type: g.actId,
       quantity: qty,
-      unit: g.targetUnit,
+      unit: co2NormalizeUnit(g.targetUnit, 'kg', false),
       emission_factor: g.fVal,
       co2e_kg: co2e,
       from_db_factor: g.fromDb,
@@ -1028,13 +1097,14 @@ function co2OnConsumptionDocReversed(origDoc, revDoc) {
       if (seen.has(refId)) return;
       seen.add(refId);
       const act = CO2_ACTIVITIES[l.activity_type] || {};
+      const norm = co2NormalizeQtyUnit(l.quantity, l.unit, act.isFuel ? 'liter' : 'kg', !!act.isFuel);
       q.push({
         booking_date: revDate,
         sector: co2NormalizeSector(act.sector, 'nutrition', l.activity_type),
         cost_object_id: costObj ? costObj.id : null,
         activity_type: l.activity_type,
-        quantity: l.quantity,
-        unit: l.unit || 'kg',
+        quantity: invRound(norm.quantity, 4),
+        unit: norm.unit,
         co2e_kg: l.co2e_kg,
         is_offset_or_feedin: true,
         status: 'estimated',
@@ -1055,7 +1125,16 @@ async function co2ProcessConsumptionReversals() {
   if (!q.length || typeof flSession !== 'function' || !flSession()) return { ok: 0 };
   if (!co2State.costObjects) await co2LoadMeta(true).catch(() => {});
   const fallbackCo = co2DefaultCostObject(false);
-  const prepared = q.map(r => ({ ...r, cost_object_id: r.cost_object_id || (fallbackCo && fallbackCo.id) || null })).filter(r => r.cost_object_id);
+  const prepared = q.map(r => {
+    const act = CO2_ACTIVITIES[r.activity_type] || {};
+    const norm = co2NormalizeQtyUnit(r.quantity, r.unit, act.isFuel ? 'liter' : 'kg', !!act.isFuel);
+    return {
+      ...r,
+      cost_object_id: r.cost_object_id || (fallbackCo && fallbackCo.id) || null,
+      quantity: invRound(norm.quantity, 4),
+      unit: norm.unit
+    };
+  }).filter(r => r.cost_object_id);
   if (!prepared.length) return { ok: 0 };
 
   const existingRefs = new Set();

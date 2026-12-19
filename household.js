@@ -278,6 +278,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
     timestamp: new Date().toISOString(),
     matDocId,
     totalValue: invRound(totalValue, 2),
+    kwh: invRound(Number(variant.kwh) || 0, 3),
     co2Kg: invRound((Number(variant.co2Kg) || 0) + extraCo2Kg, 3),
     costCenter,
     expenseAccount,
@@ -343,6 +344,16 @@ async function hhPostCo2Log(log) {
   const refId = 'amber_hh:' + log.id;
   const existing = await flRest(`carbon_ledger?select=source_ref_id&source_system=eq.amber_inventory&source_ref_id=eq.${encodeURIComponent(refId)}&limit=1`).catch(() => []);
   if (!existing || !existing.length) {
+    let kwh = Number(log.kwh);
+    if (!(kwh > 0)) {
+      const actions = (typeof hhCfg === 'function' ? hhCfg()?.actions : null) || (typeof hhDefaultActions === 'function' ? hhDefaultActions() : []);
+      const act = actions.find(a => a && a.id === log.actionId);
+      const vr = act && Array.isArray(act.variants) ? act.variants.find(v => v && v.id === log.variantId) : null;
+      if (vr && Number(vr.kwh) > 0) kwh = Number(vr.kwh);
+    }
+    const useKwh = Number.isFinite(kwh) && kwh > 0;
+    const rawQty = useKwh ? invRound(kwh, 3) : invRound(Number(log.co2Kg), 3);
+    const rawUnit = useKwh ? 'kwh' : 'kg';
     await flRest('carbon_ledger', {
       method: 'POST',
       body: [{
@@ -354,8 +365,8 @@ async function hhPostCo2Log(log) {
             : 'housing'),
         cost_object_id: costObj.id,
         activity_type: `household_${log.actionId === 'hh_laundry' ? 'laundry' : (log.actionId === 'hh_handwash' ? 'handwash' : 'dishes')}_${log.variantId}`,
-        quantity: 1,
-        unit: 'Vorgang',
+        quantity: rawQty,
+        unit: typeof co2NormalizeUnit === 'function' ? co2NormalizeUnit(rawUnit, 'kwh', false) : rawUnit,
         co2e_kg: invRound(Number(log.co2Kg), 3),
         is_offset_or_feedin: false,
         status: 'estimated',

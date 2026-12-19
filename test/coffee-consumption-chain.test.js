@@ -255,7 +255,7 @@ test('Sichtbarkeit am Log-Eintrag & Materialbeleg, Einheitenumrechnung & Auto-Sy
 
   const doc = ctx.eval('state.materialDocuments[0]');
   assert.equal(doc.co2Consumption.status, 'synced');
-  assert.equal(doc.co2Consumption.lines[0].unit, 'l');
+  assert.equal(doc.co2Consumption.lines[0].unit, 'liter');
   assert.equal(doc.co2Consumption.lines[0].emission_factor, 0.6);
   assert.equal(doc.co2Consumption.lines[0].quantity, 0.015);
   assert.equal(doc.co2Consumption.lines[0].co2e_kg, 0.009);
