@@ -1086,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261219-513';
+const APP_VERSION = 'v20261219-514';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -21072,12 +21072,16 @@ function saveEditedRecipe(asCopy) {
     delete cleanRec.wasteGrams;
     delete cleanRec.wasteFraction;
   }
+  const prevRecipes = Array.isArray(state.recipes) ? state.recipes.slice() : [];
+  const prevMaterials = Array.isArray(state.materials) ? state.materials.slice() : null;
+  const prevEans = Array.isArray(state.materialEans) ? state.materialEans.slice() : null;
+  let removedOldMat = false;
   if (asCopy) {
     cleanRec.id = 'rec_' + Date.now();
     cleanRec.name = cleanRec.name + (appLang === 'es' ? ' (Copia)' : ' (Kopie)');
     state.recipes.push(cleanRec);
   } else {
-    const idx = state.recipes.findIndex(r => r.id === cleanRec.id);
+    const idx = state.recipes.findIndex(r => r && r.id === cleanRec.id);
     if (idx >= 0) state.recipes[idx] = cleanRec;
     else state.recipes.push(cleanRec);
     if (convertFromMatId && Array.isArray(state.materials)) {
@@ -21088,31 +21092,55 @@ function saveEditedRecipe(asCopy) {
       if (newRecMatId && typeof mdRepoint === 'function') {
         [state.logs, state.materialDocuments, state.purchases].forEach(root => mdRepoint(root, convertFromMatId, newRecMatId));
       }
+      const eansToDrop = (state.materialEans || []).filter(e => e && e.materialId === convertFromMatId);
+      eansToDrop.forEach(e => {
+        if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
+      });
+      if (Array.isArray(state.materialEans)) {
+        state.materialEans = state.materialEans.filter(e => !(e && e.materialId === convertFromMatId));
+      }
+      const beforeMatLen = state.materials.length;
       state.materials = state.materials.filter(m => m.id !== convertFromMatId);
+      removedOldMat = state.materials.length < beforeMatLen;
       if (typeof markDeletedId === 'function') markDeletedId(convertFromMatId);
     }
   }
   const savedOk = saveState();
-  if (!savedOk) return false;
+  if (!savedOk) {
+    state.recipes = prevRecipes;
+    if (prevMaterials !== null) state.materials = prevMaterials;
+    if (prevEans !== null) state.materialEans = prevEans;
+    return false;
+  }
   editingRecipe = null;
   render();
+  if (removedOldMat && typeof showToast === 'function') {
+    showToast(`✓ Rezept „${cleanRec.name}“ gespeichert · Artikelstamm-Eintrag entfernt`);
+  }
   return true;
 }
 
 function deleteRecipeById(id) {
-  const rec = state.recipes.find(r => r.id === id);
+  const rec = (state.recipes || []).find(r => r && r.id === id);
   if (!rec) return;
   showConfirmDialog({
     title: 'Rezept löschen?',
-    message: 'Das Rezept wird dauerhaft gelöscht. Das lässt sich nicht rückgängig machen.',
+    message: 'Das Rezept wird dauerhaft gelöscht. Bestehende Tageslogs bleiben erhalten. Das lässt sich nicht rückgängig machen.',
     detail: rec.name,
     confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
-      state.recipes = state.recipes.filter(r => r.id !== id);
+      const prevRecipes = (state.recipes || []).slice();
+      state.recipes = prevRecipes.filter(r => r && r.id !== id);
       if (viewingRecipeId === id) viewingRecipeId = null;
       markDeletedId(id);
-      saveState();
+      const savedOk = saveState();
+      if (savedOk === false) {
+        state.recipes = prevRecipes;
+        if (typeof showToast === 'function') showToast('⚠️ Löschen fehlgeschlagen – Rezept wurde behalten.');
+        return;
+      }
       render();
+      if (typeof showToast === 'function') showToast(`✓ Rezept „${rec.name}“ gelöscht`);
     }
   });
 }

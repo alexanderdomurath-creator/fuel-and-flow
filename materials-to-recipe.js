@@ -284,6 +284,39 @@ function mtrBuildRecipeObject() {
   };
 }
 
+function mtrNormName(name) {
+  const clean = String(name || '').trim();
+  if (!clean) return '';
+  if (typeof matSlug === 'function') return matSlug(clean);
+  return clean.toLowerCase().replace(/\s+/g, ' ');
+}
+
+function mtrFindExistingRecipe(name) {
+  const key = mtrNormName(name);
+  if (!key || !Array.isArray(state.recipes)) return null;
+  return state.recipes.find(r => r && mtrNormName(r.name) === key) || null;
+}
+
+function mtrPurgeOldRaw(oldMatId, newRecId) {
+  if (!oldMatId) return false;
+  const newRecMatId = newRecId && typeof matUuid === 'function' ? matUuid('material:R-' + newRecId) : '';
+  if (newRecMatId && typeof mdRepoint === 'function') {
+    [state.logs, state.materialDocuments, state.purchases].forEach(root => mdRepoint(root, oldMatId, newRecMatId));
+  }
+  const eansToDrop = (state.materialEans || []).filter(e => e && e.materialId === oldMatId);
+  eansToDrop.forEach(e => {
+    if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
+  });
+  if (Array.isArray(state.materialEans)) {
+    state.materialEans = state.materialEans.filter(e => !(e && e.materialId === oldMatId));
+  }
+  const beforeLen = (state.materials || []).length;
+  state.materials = (state.materials || []).filter(m => m.id !== oldMatId);
+  const removed = (state.materials || []).length < beforeLen;
+  if (typeof markDeletedId === 'function') markDeletedId(oldMatId);
+  return removed;
+}
+
 async function mtrSave(openInEditor = false) {
   if (!mtrState) return;
   const rec = mtrBuildRecipeObject();
@@ -294,46 +327,87 @@ async function mtrSave(openInEditor = false) {
 
   const removeOld = !!(mtrState.removeOld && !mtrState.hasStock);
   const oldMatId = mtrState.matId;
+  const existingRec = mtrFindExistingRecipe(rec.name);
 
   if (openInEditor) {
+    const draftRec = existingRec ? { ...existingRec, ...rec, id: existingRec.id } : rec;
     mtrClose();
     if (typeof currentTab !== 'undefined') currentTab = 'food';
     if (typeof foodSubTab !== 'undefined') foodSubTab = 'recipes';
     if (typeof viewingRecipeId !== 'undefined') viewingRecipeId = null;
     if (typeof editingRecipe !== 'undefined') {
       editingRecipe = {
-        ...rec,
-        _isNew: true,
+        ...draftRec,
+        _isNew: !existingRec,
         ...(removeOld && oldMatId ? { _convertFromMatId: oldMatId } : {})
       };
     }
     if (typeof render === 'function') render();
-    if (typeof showToast === 'function') showToast(`✎ Entwurf „${rec.name}“ im Rezept-Editor geöffnet`);
+    if (typeof showToast === 'function') {
+      showToast(existingRec
+        ? `✎ Vorhandenes Rezept „${draftRec.name}“ zum Aktualisieren im Editor geöffnet`
+        : `✎ Entwurf „${draftRec.name}“ im Rezept-Editor geöffnet`);
+    }
     return;
   }
 
-  if (removeOld && typeof matBackupState === 'function') {
-    try { await matBackupState('pre-to-recipe'); } catch (e) {}
-  }
-
-  if (!Array.isArray(state.recipes)) state.recipes = [];
-  state.recipes.push(rec);
-
-  if (removeOld && oldMatId) {
-    const newRecMatId = typeof matUuid === 'function' ? matUuid('material:R-' + rec.id) : '';
-    if (newRecMatId && typeof mdRepoint === 'function') {
-      [state.logs, state.materialDocuments, state.purchases].forEach(root => mdRepoint(root, oldMatId, newRecMatId));
+  const commitSave = async (replaceExisting) => {
+    if (removeOld && typeof matBackupState === 'function') {
+      try { await matBackupState('pre-to-recipe'); } catch (e) {}
     }
-    state.materials = (state.materials || []).filter(m => m.id !== oldMatId);
-    if (typeof markDeletedId === 'function') markDeletedId(oldMatId);
+
+    if (!Array.isArray(state.recipes)) state.recipes = [];
+    const prevRecipes = state.recipes.slice();
+    const prevMaterials = Array.isArray(state.materials) ? state.materials.slice() : null;
+    const prevEans = Array.isArray(state.materialEans) ? state.materialEans.slice() : null;
+
+    let finalRec = rec;
+    let actionLabel = 'angelegt';
+    if (replaceExisting && existingRec) {
+      finalRec = { ...existingRec, ...rec, id: existingRec.id };
+      const idx = state.recipes.findIndex(r => r && r.id === existingRec.id);
+      if (idx >= 0) state.recipes[idx] = finalRec;
+      else state.recipes.push(finalRec);
+      actionLabel = 'aktualisiert';
+    } else {
+      state.recipes.push(finalRec);
+    }
+
+    let removedOld = false;
+    if (removeOld && oldMatId) {
+      removedOld = mtrPurgeOldRaw(oldMatId, finalRec.id);
+    }
+
+    const savedOk = typeof saveState === 'function' ? saveState() !== false : true;
+    if (!savedOk) {
+      state.recipes = prevRecipes;
+      if (prevMaterials !== null) state.materials = prevMaterials;
+      if (prevEans !== null) state.materialEans = prevEans;
+      if (typeof showToast === 'function') showToast('⚠️ Speichern fehlgeschlagen – Änderungen wurden verworfen.');
+      return;
+    }
+
+    mtrClose();
+    if (typeof render === 'function') render();
+    if (typeof showToast === 'function') {
+      const removedNote = removedOld ? ' · Artikelstamm-Eintrag entfernt' : '';
+      showToast(`✓ Rezept „${finalRec.name}“ ${actionLabel} (${finalRec.items.length} Zutaten)${removedNote}`);
+    }
+  };
+
+  if (existingRec && typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: 'Gleichnamiges Rezept vorhanden',
+      message: `Es existiert bereits ein Rezept „${existingRec.name}“. Möchtest du es mit den neuen Zutaten aktualisieren (kein Duplikat)?`,
+      detail: removeOld ? 'Der alte Artikelstamm-Eintrag wird dabei automatisch entfernt.' : undefined,
+      confirmLabel: 'Bestehendes aktualisieren',
+      cancelLabel: 'Abbrechen',
+      onConfirm: () => commitSave(true)
+    });
+    return;
   }
 
-  if (typeof saveState === 'function') saveState();
-  mtrClose();
-  if (typeof render === 'function') render();
-  if (typeof showToast === 'function') {
-    showToast(`✓ Rezept „${rec.name}“ mit ${rec.items.length} Zutaten angelegt`);
-  }
+  await commitSave(!!existingRec);
 }
 
 function mtrRenderModal() {

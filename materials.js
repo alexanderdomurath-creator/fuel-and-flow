@@ -2206,18 +2206,36 @@ async function matDeleteRaw(id) {
     if (typeof showToast === 'function') showToast('⚠️ Wird noch als Zutat in einem Rezept verwendet');
     return;
   }
-  matEanStop();
-  try { await matBackupState('pre-delete'); } catch (e) {}
-  (state.materialEans || []).filter(e => e && e.materialId === m.id).forEach(e => {
-    if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
-  });
-  state.materialEans = (state.materialEans || []).filter(e => !(e && e.materialId === m.id));
-  state.materials = (state.materials || []).filter(x => x.id !== m.id);
-  if (typeof markDeletedId === 'function') markDeletedId(m.id);
-  saveState();
-  closeModal();
-  render();
-  if (typeof showToast === 'function') showToast(`Stammsatz „${m.name}“ entfernt`);
+  const doDelete = async () => {
+    const cur = matById(id);
+    if (!cur || cur.materialType !== 'RAW') return;
+    matEanStop();
+    try { await matBackupState('pre-delete'); } catch (e) {}
+    (state.materialEans || []).filter(e => e && e.materialId === cur.id).forEach(e => {
+      if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
+    });
+    state.materialEans = (state.materialEans || []).filter(e => !(e && e.materialId === cur.id));
+    state.materials = (state.materials || []).filter(x => x.id !== cur.id);
+    if (typeof markDeletedId === 'function') markDeletedId(cur.id);
+    saveState();
+    closeModal();
+    render();
+    if (typeof showToast === 'function') showToast(`✓ Artikel „${cur.name}“ aus dem Artikelstamm entfernt`);
+  };
+  if (typeof showConfirmDialog === 'function') {
+    showConfirmDialog({
+      title: 'Artikel löschen?',
+      message: 'Der Artikel wird dauerhaft aus dem Artikelstamm entfernt. Historische Tageslogs und Belege bleiben erhalten.',
+      detail: m.name,
+      confirmLabel: 'Löschen',
+      cancelLabel: 'Behalten',
+      icon: typeof uiIcon === 'function' ? uiIcon('trash', 'w-6 h-6 text-rose-400') : '🗑️',
+      danger: true,
+      onConfirm: doDelete
+    });
+  } else {
+    await doDelete();
+  }
 }
 
 // Einstieg aus den Einstellungen
