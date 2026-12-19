@@ -1521,11 +1521,11 @@ function sfRenderAllocEditor(p) {
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-semibold text-white truncate">Kontierungsaufteilung: ${invEsc(p.date)} · ${invEsc(p.store || 'Bon')}</div>
-        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ' · <span class="text-amber-300">bereits in Dash gebucht (nur Ansicht)</span>' : ''}</div>
+        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ' · <span class="text-amber-300">bereits in Stash gebucht (nur Ansicht)</span>' : ''}</div>
       </div>
       <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
     </div>
-    ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Dash bitte unten anmelden.</div>' : ''}
+    ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Stash bitte unten anmelden.</div>' : ''}
     ${receiptItems.length ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 overflow-hidden">
       <button type="button" onclick="sfAllocToggleReceiptItems()" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900/80 transition">
         <span class="font-medium truncate">🧾 Bon-Positionen (${receiptItems.length}) · ${assignedCount}/${receiptItems.length} zugeordnet</span>
