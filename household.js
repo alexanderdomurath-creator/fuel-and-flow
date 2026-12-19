@@ -347,7 +347,11 @@ async function hhPostCo2Log(log) {
       method: 'POST',
       body: [{
         booking_date: log.date,
-        sector: String(costObj.default_sector || 'HOUSEHOLD'),
+        sector: typeof co2NormalizeSector === 'function'
+          ? co2NormalizeSector(costObj.default_sector, 'housing', 'household_')
+          : (['mobility', 'housing', 'nutrition', 'consumption'].includes(String(costObj.default_sector || '').trim().toLowerCase())
+            ? String(costObj.default_sector).trim().toLowerCase()
+            : 'housing'),
         cost_object_id: costObj.id,
         activity_type: `household_${log.actionId === 'hh_laundry' ? 'laundry' : (log.actionId === 'hh_handwash' ? 'handwash' : 'dishes')}_${log.variantId}`,
         quantity: 1,

@@ -449,7 +449,11 @@ function tmLedgerRowsForDay(date, day, costObj, opts = {}) {
     const meta = day.meta || {};
     rows.push({
       booking_date: date,
-      sector: (costObj && costObj.default_sector) || 'MOBILITY',
+      sector: typeof co2NormalizeSector === 'function'
+        ? co2NormalizeSector(costObj && costObj.default_sector, 'mobility', act)
+        : (['mobility', 'housing', 'nutrition', 'consumption'].includes(String((costObj && costObj.default_sector) || '').trim().toLowerCase())
+          ? String(costObj.default_sector).trim().toLowerCase()
+          : 'mobility'),
       cost_object_id: costObj ? costObj.id : null,
       ...(internalOrderId ? { internal_order_id: internalOrderId } : {}),
       activity_type: act,

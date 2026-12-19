@@ -107,12 +107,12 @@ CREATE INDEX IF NOT EXISTS idx_carbon_ledger_category_fraction
   ON public.carbon_ledger (category, fraction);
 
 -- Optionale Emissionsfaktoren für Abfall-Fraktionen (kg CO2e / kg)
--- INSERT INTO public.emission_factors (activity_type, sector, unit, factor_kg_co2e, valid_from, is_active) VALUES
---   ('waste_residual',  'HOUSEHOLD', 'kg', 0.35, '2026-01-01', true),
---   ('waste_worm',      'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
---   ('waste_recycling', 'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
---   ('waste_paper',     'HOUSEHOLD', 'kg', 0.03, '2026-01-01', true),
---   ('waste_bulky',     'HOUSEHOLD', 'kg', 0.50, '2026-01-01', true);`;
+-- INSERT INTO public.emission_factors (category, unit, factor_kg_co2e, valid_from, source_note) VALUES
+--   ('waste_residual',  'kg', 0.35, '2026-01-01', 'Scope 3.5 Restmüll'),
+--   ('waste_worm',      'kg', 0.03, '2026-01-01', 'Scope 3.5 Wurmkiste'),
+--   ('waste_recycling', 'kg', 0.03, '2026-01-01', 'Scope 3.5 Wertstoff'),
+--   ('waste_paper',     'kg', 0.03, '2026-01-01', 'Scope 3.5 Altpapier'),
+--   ('waste_bulky',     'kg', 0.50, '2026-01-01', 'Scope 3.5 Sperrmüll');`;
 
 const wlState = {
   syncBusy: false,
@@ -849,7 +849,11 @@ async function wlPostCo2Log(log) {
       : ` · Kto ${log.accountId || def.accountId}`;
     const baseRow = {
       booking_date: log.date,
-      sector: String(costObj.default_sector || 'HOUSEHOLD'),
+      sector: typeof co2NormalizeSector === 'function'
+        ? co2NormalizeSector(costObj.default_sector, 'housing', def.activityType)
+        : (['mobility', 'housing', 'nutrition', 'consumption'].includes(String(costObj.default_sector || '').trim().toLowerCase())
+          ? String(costObj.default_sector).trim().toLowerCase()
+          : 'housing'),
       cost_object_id: costObj.id,
       activity_type: def.activityType,
       category: 'waste_scope_3_5',

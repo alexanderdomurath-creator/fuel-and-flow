@@ -15,17 +15,49 @@
 // =====================================================================
 
 const CO2_ACTIVITIES = {
-  food_beef:        { label: 'Fleisch (Rind & Lamm)',                   short: 'Rind/Lamm',       sector: 'FOOD',     isFuel: false },
-  food_meat_other:  { label: 'Fleisch & Fisch (Geflügel/Schwein/Fisch)', short: 'Geflügel/Fisch', sector: 'FOOD',     isFuel: false, stashFallback: 'food_beef' },
-  food_dairy:       { label: 'Milchprodukte & Eier',                    short: 'Milch/Eier',      sector: 'FOOD',     isFuel: false },
-  food_plant_alt:   { label: 'Pflanzl. Alternativen (Tofu, Plant-Based)', short: 'Pflanzl. Alt.', sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
-  food_convenience: { label: 'Fertiggerichte, Fast Food & Snacks',      short: 'Snacks/FastFood', sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
-  food_grains:      { label: 'Brot, Backwaren & Getreide',              short: 'Backw./Getr.',    sector: 'FOOD',     isFuel: false, stashFallback: 'food_veg' },
-  food_veg:         { label: 'Obst & Gemüse',                           short: 'Obst/Gemüse',     sector: 'FOOD',     isFuel: false },
-  food_drinks:      { label: 'Getränke',                                short: 'Getränke',        sector: 'FOOD',     isFuel: false },
-  car_petrol:       { label: 'Benzin (PKW)',                            short: 'Benzin',          sector: 'MOBILITY', isFuel: true },
-  car_diesel:       { label: 'Diesel (PKW)',                            short: 'Diesel',          sector: 'MOBILITY', isFuel: true }
+  food_beef:        { label: 'Fleisch (Rind & Lamm)',                   short: 'Rind/Lamm',       sector: 'nutrition', isFuel: false },
+  food_meat_other:  { label: 'Fleisch & Fisch (Geflügel/Schwein/Fisch)', short: 'Geflügel/Fisch', sector: 'nutrition', isFuel: false, stashFallback: 'food_beef' },
+  food_dairy:       { label: 'Milchprodukte & Eier',                    short: 'Milch/Eier',      sector: 'nutrition', isFuel: false },
+  food_plant_alt:   { label: 'Pflanzl. Alternativen (Tofu, Plant-Based)', short: 'Pflanzl. Alt.', sector: 'nutrition', isFuel: false, stashFallback: 'food_veg' },
+  food_convenience: { label: 'Fertiggerichte, Fast Food & Snacks',      short: 'Snacks/FastFood', sector: 'nutrition', isFuel: false, stashFallback: 'food_veg' },
+  food_grains:      { label: 'Brot, Backwaren & Getreide',              short: 'Backw./Getr.',    sector: 'nutrition', isFuel: false, stashFallback: 'food_veg' },
+  food_veg:         { label: 'Obst & Gemüse',                           short: 'Obst/Gemüse',     sector: 'nutrition', isFuel: false },
+  food_drinks:      { label: 'Getränke',                                short: 'Getränke',        sector: 'nutrition', isFuel: false },
+  car_petrol:       { label: 'Benzin (PKW)',                            short: 'Benzin',          sector: 'mobility',  isFuel: true },
+  car_diesel:       { label: 'Diesel (PKW)',                            short: 'Diesel',          sector: 'mobility',  isFuel: true }
 };
+
+// Kanonische Supabase-/Stash-Sektoren (public.carbon_ledger.sector CHECK-Constraint)
+const CO2_VALID_SECTORS = ['mobility', 'housing', 'nutrition', 'consumption'];
+const CO2_VALID_SECTOR_SET = new Set(CO2_VALID_SECTORS);
+const CO2_SECTOR_ALIASES = {
+  mobility: 'mobility', mobilitaet: 'mobility', 'mobilität': 'mobility',
+  transport: 'mobility', travel: 'mobility', reise: 'mobility', reisen: 'mobility',
+  auto: 'mobility', pkw: 'mobility', fuel: 'mobility', sprit: 'mobility', tank: 'mobility', verkehr: 'mobility',
+  housing: 'housing', wohnen: 'housing', household: 'housing', haushalt: 'housing',
+  home: 'housing', energy: 'housing', energie: 'housing', strom: 'housing', heizung: 'housing',
+  waste: 'housing', 'müll': 'housing', muell: 'housing', abfall: 'housing',
+  nutrition: 'nutrition', food: 'nutrition', 'ernährung': 'nutrition', ernaehrung: 'nutrition',
+  lebensmittel: 'nutrition', essen: 'nutrition', 'getränke': 'nutrition', getraenke: 'nutrition',
+  consumption: 'consumption', konsum: 'consumption', nonfood: 'consumption', 'non-food': 'consumption',
+  other: 'consumption', sonstiges: 'consumption', services: 'consumption',
+  dienstleistung: 'consumption', dienstleistungen: 'consumption'
+};
+
+function co2NormalizeSector(raw, fallback = 'consumption', activityType = '') {
+  const key = raw == null ? '' : String(raw).trim().toLowerCase();
+  if (key && CO2_SECTOR_ALIASES[key]) return CO2_SECTOR_ALIASES[key];
+  const act = String(activityType || '').trim().toLowerCase();
+  if (act) {
+    if (CO2_ACTIVITIES[act]) return CO2_ACTIVITIES[act].sector === 'mobility' ? 'mobility' : 'nutrition';
+    if (/^(car_|public_transit|train_|flight|cycling|running|walking|bus|tram|rail|bike|mobility_)/.test(act)) return 'mobility';
+    if (/^food_/.test(act)) return 'nutrition';
+    if (/^(waste_|household_|heating_|electricity|energy_)/.test(act)) return 'housing';
+  }
+  const fb = fallback == null ? '' : String(fallback).trim().toLowerCase();
+  if (fb && CO2_SECTOR_ALIASES[fb]) return CO2_SECTOR_ALIASES[fb];
+  return CO2_VALID_SECTOR_SET.has(fb) ? fb : 'consumption';
+}
 
 const CO2_ACTIVITY_IDS = Object.keys(CO2_ACTIVITIES);
 // Reine Richtwerte für die lokale Verbrauchs-/Rezept-Auswertung (offline/abgemeldet); Buchungen ins Ledger nutzen ausschließlich Supabase emission_factors.
@@ -598,7 +630,7 @@ function co2BuildRowsForPurchase(p) {
     const noteBody = uniqNames.slice(0, 4).join(', ') + (uniqNames.length > 4 ? ' …' : '');
     rows.push({
       booking_date: date,
-      sector: String(g.factor.sector || costObj.default_sector || g.act.sector),
+      sector: co2NormalizeSector(g.factor.sector || costObj.default_sector || g.act.sector, g.act.isFuel ? 'mobility' : 'nutrition', g.actId),
       cost_object_id: costObj.id,
       activity_type: g.actId,
       quantity: qty,
@@ -857,7 +889,7 @@ function co2BuildRowsForConsumptionDoc(doc) {
     const noteBody = uniqNames.slice(0, 4).join(', ') + (uniqNames.length > 4 ? ' …' : '');
     rows.push({
       booking_date: date,
-      sector: String((g.factor && g.factor.sector) || (costObj && costObj.default_sector) || g.act.sector || 'FOOD'),
+      sector: co2NormalizeSector((g.factor && g.factor.sector) || (costObj && costObj.default_sector) || g.act.sector, 'nutrition', g.actId),
       cost_object_id: costObj ? costObj.id : null,
       activity_type: g.actId,
       quantity: qty,
@@ -998,7 +1030,7 @@ function co2OnConsumptionDocReversed(origDoc, revDoc) {
       const act = CO2_ACTIVITIES[l.activity_type] || {};
       q.push({
         booking_date: revDate,
-        sector: act.sector || 'FOOD',
+        sector: co2NormalizeSector(act.sector, 'nutrition', l.activity_type),
         cost_object_id: costObj ? costObj.id : null,
         activity_type: l.activity_type,
         quantity: l.quantity,
@@ -2673,7 +2705,7 @@ function co2DashboardCategory(row) {
   if (!row || typeof row !== 'object') return 'CONSUMPTION';
   const act = String(row.activity_type || '').toLowerCase().trim();
   if (act) {
-    if (CO2_ACTIVITIES[act]) return CO2_ACTIVITIES[act].sector === 'MOBILITY' ? 'MOBILITY' : 'FOOD';
+    if (CO2_ACTIVITIES[act]) return co2NormalizeSector(CO2_ACTIVITIES[act].sector, 'nutrition', act) === 'mobility' ? 'MOBILITY' : 'FOOD';
     if (/^(car_|public_transit|train_|flight|cycling|running|walking|bus|tram|rail|bike|mobility_)/.test(act)) return 'MOBILITY';
     if (/^food_/.test(act)) return 'FOOD';
     if (/^(household_|waste_|electricity|energy_|nonfood_|consumption_)/.test(act)) return 'CONSUMPTION';
