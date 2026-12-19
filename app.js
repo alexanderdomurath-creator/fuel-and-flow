@@ -1086,7 +1086,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261218-511';
+const APP_VERSION = 'v20261219-512';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -4186,6 +4186,383 @@ function hideHabitDotTooltip() {
   const tip = document.getElementById('habit-dot-tooltip');
   if (tip) {
     tip.style.display = 'none';
+  }
+}
+
+// ---------- DATENQUELLEN- & HERKUNFTS-POPOVER (Kalorien & Makros) ----------
+const _srcPopState = {
+  key: null,
+  triggerEl: null,
+  pinned: false,
+  openTimer: null,
+  closeTimer: null,
+  listenersBound: false
+};
+
+function renderSourceInfoBtn(key, ariaLabel) {
+  const safeKey = escapeHtmlAttr(key);
+  const safeLabel = escapeHtmlAttr(ariaLabel || 'Datenquellen & Herkunft anzeigen');
+  return `<button type="button" class="ember-src-info-btn" data-src-trigger="${safeKey}"
+    aria-label="${safeLabel}" aria-haspopup="dialog" aria-expanded="false" aria-controls="ember-src-popover"
+    onmouseenter="scheduleSourcePopoverOpen('${safeKey}', this)"
+    onmouseleave="scheduleSourcePopoverClose()"
+    onfocus="scheduleSourcePopoverOpen('${safeKey}', this)"
+    onblur="scheduleSourcePopoverClose()"
+    onclick="toggleSourcePopover('${safeKey}', this, event)">i</button>`;
+}
+
+function fmtSrcSyncTime(iso) {
+  if (!iso) return 'Kein Sync';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return 'Kein Sync';
+  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+}
+
+function classifyEntryOrigin(entry) {
+  if (!entry || typeof entry !== 'object') return 'Manuell';
+  const src = String(entry.source || '').trim();
+  const srcLow = src.toLowerCase();
+  if (srcLow === 'ai_receipt_estimate' || srcLow.includes('bon') || srcLow.includes('receipt')) return 'KI (Bon)';
+  if (entry.recipeId) return 'Rezept';
+  if (entry.barcode || entry.ean || srcLow.includes('barcode') || srcLow.includes('open food')) return 'Barcode';
+  if (entry.snackId || srcLow.includes('snack') || srcLow.includes('favorit')) return 'Snack / Favorit';
+  if (srcLow.includes('gemini') || srcLow.includes('ki')) return 'KI-Schätzung';
+  if (srcLow.includes('usda') || srcLow.includes('extern')) return 'Katalog';
+  if (srcLow.includes('stamm') || srcLow.includes('material')) return 'Stammsatz';
+  if (src && srcLow !== 'manual' && srcLow !== 'manuell') return src;
+  if (Array.isArray(entry.inv) && entry.inv.length > 0) return 'Lager / Rezept';
+  return 'Manuell';
+}
+
+function buildMealSourceBreakdown(log, field, unit) {
+  const entries = (log && Array.isArray(log.entries)) ? log.entries : [];
+  const total = entries.reduce((s, e) => s + (Number(e && e[field]) || 0), 0);
+  const groups = (Array.isArray(MEAL_GROUPS) ? MEAL_GROUPS : []).map(g => {
+    const list = entries.filter(e => getEntryMealGroup(e) === g.id);
+    if (!list.length) return null;
+    const sum = list.reduce((s, e) => s + (Number(e && e[field]) || 0), 0);
+    const originSet = new Set();
+    list.forEach(e => originSet.add(classifyEntryOrigin(e)));
+    const origins = Array.from(originSet).slice(0, 3);
+    return {
+      label: g.label,
+      count: list.length,
+      value: Math.round(sum),
+      unit,
+      origins: origins.length ? origins.join(', ') : 'Manuell'
+    };
+  }).filter(Boolean);
+  return { total: Math.round(total), count: entries.length, groups };
+}
+
+function buildSourcePopoverData(key, dateStr = state.selectedDate) {
+  const log = ensureDayLog(dateStr);
+  const t = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr) : null;
+  const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(dateStr) : null;
+  const syncTs = fmtSrcSyncTime((hm && hm.updated_at) || (typeof _hcLastSuccessAt !== 'undefined' ? _hcLastSuccessAt : null));
+  const dateLabel = formatDisplayDate(dateStr);
+
+  if (key === 'kcal') {
+    const meals = buildMealSourceBreakdown(log, 'kcal', 'kcal');
+    const hasHc = !!(t && t.hasHealthCalories);
+    const sexLabel = t && t.sex === 'female' ? 'w' : 'm';
+    const profileMeta = t
+      ? `Profil: ${Math.round(Number(t.weightKg) || 0)} kg · ${Math.round(Number(t.heightCm) || 0)} cm · ${Math.round(Number(t.age) || 0)} J. (${sexLabel})`
+      : 'Profilwerte';
+    const rows = [
+      {
+        dot: '#38bdf8',
+        title: 'Basis- / Grundumsatz',
+        value: hasHc ? `${t.baseTdee.toLocaleString('de-DE')} kcal` : `${(t ? t.fallbackBaseTdee : 0).toLocaleString('de-DE')} kcal`,
+        sub: hasHc
+          ? (t.hasTotal && t.hasActive ? 'Google Health (Gesamt − Aktivität)' : (t.hasTotal ? 'Google Health (total_calories)' : 'Google Health (ausstehend)'))
+          : `Mifflin-St Jeor Schätzung · ${profileMeta}`
+      },
+      {
+        dot: '#f59e0b',
+        title: 'Aktivität / Sport',
+        value: hasHc ? `+${t.effectiveActiveKcal.toLocaleString('de-DE')} kcal` : 'Kein Sync',
+        sub: hasHc
+          ? `Google Health · ${t.activeFactor < 1 ? `Faktor ${Math.round(t.activeFactor * 100)} % · ` : ''}Sync: ${syncTs}`
+          : `Kein Google-Health-Sync für ${dateLabel}`
+      }
+    ];
+    if (t && Number(t.offset) !== 0) {
+      rows.push({
+        dot: '#a78bfa',
+        title: 'Ziel-Offset',
+        value: `${t.offset > 0 ? '+' : ''}${t.offset} kcal`,
+        sub: 'Defizit / Überschuss aus deinen Tageszielen'
+      });
+    }
+    rows.push({
+      dot: '#34d399',
+      title: 'Verzehrt',
+      value: `${meals.total.toLocaleString('de-DE')} kcal`,
+      sub: meals.count > 0 ? `${meals.count} Einträge am ${dateLabel}` : `Noch keine Mahlzeiten am ${dateLabel}`,
+      groups: meals.groups
+    });
+    return {
+      key,
+      title: 'Datenquellen & Herkunft',
+      subtitle: 'Woher stammen diese Werte? (Kalorien)',
+      rows,
+      actionLabel: 'Datenquellen verwalten',
+      actionHint: 'Tippen für Details · Esc schließt'
+    };
+  }
+
+  const macroMap = {
+    protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#38bdf8' },
+    carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#fbbf24' },
+    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#a78bfa' }
+  };
+  const cfg = macroMap[key] || macroMap.protein;
+  const meals = buildMealSourceBreakdown(log, cfg.field, 'g');
+  const pct = cfg.goal > 0 ? Math.round((meals.total / cfg.goal) * 100) : 0;
+
+  return {
+    key,
+    title: 'Datenquellen & Herkunft',
+    subtitle: `Woher stammen diese Werte? (${cfg.label})`,
+    rows: [
+      {
+        dot: cfg.dot,
+        title: `${cfg.label} (Ist-Wert)`,
+        value: `${meals.total.toLocaleString('de-DE')} g${cfg.goal > 0 ? ` (${pct} %)` : ''}`,
+        sub: meals.count > 0 ? `Summe aus ${meals.count} Einträgen am ${dateLabel}` : `Noch keine Einträge am ${dateLabel}`,
+        groups: meals.groups
+      },
+      {
+        dot: '#71717a',
+        title: 'Zielwert-Quelle',
+        value: cfg.goal > 0 ? `${Math.round(cfg.goal).toLocaleString('de-DE')} g` : 'Kein Ziel',
+        sub: cfg.goal > 0 ? 'Profil & Tagesziele (manuell / Ziel-Setup)' : 'Noch kein Tagesziel im Profil festgelegt'
+      }
+    ],
+    actionLabel: 'Datenquellen verwalten',
+    actionHint: 'Tippen für Details · Esc schließt'
+  };
+}
+
+function renderSourcePopoverHtml(data) {
+  const rowsHtml = data.rows.map(r => {
+    const groupsHtml = Array.isArray(r.groups) && r.groups.length > 0
+      ? `<div class="mt-1.5 ml-3.5 pl-2.5 border-l border-zinc-800/90 space-y-1">
+          ${r.groups.map(g => `
+            <div class="flex items-start justify-between gap-2 text-[11px] leading-snug">
+              <div class="min-w-0">
+                <span class="text-zinc-200 font-medium">${escapeHtmlAttr(g.label)}</span>
+                <span class="text-zinc-500"> · ${escapeHtmlAttr(g.origins)}</span>
+              </div>
+              <span class="text-zinc-300 font-semibold tabular-nums shrink-0">${g.value.toLocaleString('de-DE')} ${g.unit}</span>
+            </div>
+          `).join('')}
+        </div>`
+      : '';
+    return `
+      <div class="py-2 border-t border-zinc-800/80 first:border-t-0 first:pt-0">
+        <div class="flex items-start gap-2">
+          <span class="ember-src-dot" style="background-color:${r.dot}" aria-hidden="true"></span>
+          <div class="min-w-0 flex-1">
+            <div class="flex items-baseline justify-between gap-2">
+              <span class="text-[12px] font-semibold text-zinc-100 leading-tight">${escapeHtmlAttr(r.title)}</span>
+              <span class="text-[12px] font-bold text-white tabular-nums shrink-0">${escapeHtmlAttr(r.value)}</span>
+            </div>
+            <div class="text-[10.5px] text-zinc-400 leading-snug mt-0.5">${escapeHtmlAttr(r.sub)}</div>
+          </div>
+        </div>
+        ${groupsHtml}
+      </div>`;
+  }).join('');
+
+  return `
+    <div class="p-3.5 space-y-2.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[12.5px] font-bold text-white leading-tight">${escapeHtmlAttr(data.title)}</div>
+          <div class="text-[10.5px] text-zinc-400 mt-0.5 leading-snug">${escapeHtmlAttr(data.subtitle)}</div>
+        </div>
+        <button type="button" onclick="hideSourcePopover(true)" aria-label="Schließen"
+          class="w-6 h-6 -mr-1 -mt-0.5 rounded-full hover:bg-zinc-800 text-zinc-400 hover:text-white inline-flex items-center justify-center text-xs shrink-0 transition">✕</button>
+      </div>
+      <div class="space-y-0.5">
+        ${rowsHtml}
+      </div>
+      <div class="pt-2 border-t border-zinc-800/80 flex items-center justify-between gap-2 flex-wrap">
+        <span class="text-[10px] text-zinc-500">${escapeHtmlAttr(data.actionHint)}</span>
+        <button type="button" onclick="manageDataSourcesFromPopover('${escapeHtmlAttr(data.key)}')"
+          class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 transition whitespace-nowrap">
+          ${escapeHtmlAttr(data.actionLabel)} →
+        </button>
+      </div>
+    </div>
+  `;
+}
+
+function getOrCreateSourcePopover() {
+  let pop = document.getElementById('ember-src-popover');
+  if (!pop) {
+    pop = document.createElement('div');
+    pop.id = 'ember-src-popover';
+    pop.className = 'ember-src-popover';
+    pop.setAttribute('role', 'dialog');
+    pop.setAttribute('aria-label', 'Datenquellen & Herkunft');
+    pop.style.display = 'none';
+    pop.addEventListener('mouseenter', () => {
+      if (_srcPopState.closeTimer) {
+        clearTimeout(_srcPopState.closeTimer);
+        _srcPopState.closeTimer = null;
+      }
+    });
+    pop.addEventListener('mouseleave', () => {
+      if (!_srcPopState.pinned) scheduleSourcePopoverClose();
+    });
+    document.body.appendChild(pop);
+  }
+  return pop;
+}
+
+function bindSourcePopoverGlobalListeners() {
+  if (_srcPopState.listenersBound) return;
+  _srcPopState.listenersBound = true;
+  document.addEventListener('click', (ev) => {
+    if (!_srcPopState.key) return;
+    const pop = document.getElementById('ember-src-popover');
+    if (pop && pop.contains(ev.target)) return;
+    if (_srcPopState.triggerEl && _srcPopState.triggerEl.contains(ev.target)) return;
+    if (ev.target && ev.target.closest && ev.target.closest('[data-src-trigger]')) return;
+    hideSourcePopover(true);
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape' && _srcPopState.key) {
+      const prev = _srcPopState.triggerEl;
+      hideSourcePopover(true);
+      if (prev && typeof prev.focus === 'function') prev.focus();
+    }
+  });
+  const onViewportChange = () => {
+    if (!_srcPopState.key || !_srcPopState.triggerEl) return;
+    if (!document.body.contains(_srcPopState.triggerEl)) {
+      hideSourcePopover(true);
+      return;
+    }
+    const pop = document.getElementById('ember-src-popover');
+    if (pop && pop.style.display !== 'none') positionSourcePopover(pop, _srcPopState.triggerEl);
+  };
+  window.addEventListener('resize', onViewportChange, { passive: true });
+  window.addEventListener('orientationchange', onViewportChange, { passive: true });
+  window.addEventListener('scroll', onViewportChange, { passive: true });
+}
+
+function setSourceTriggerExpanded(el, expanded) {
+  document.querySelectorAll('[data-src-trigger][aria-expanded="true"]').forEach(btn => {
+    if (btn !== el) btn.setAttribute('aria-expanded', 'false');
+  });
+  if (el && el.setAttribute) {
+    el.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+  }
+}
+
+function positionSourcePopover(pop, triggerEl) {
+  if (!pop || !triggerEl) return;
+  const margin = 8;
+  const rect = triggerEl.getBoundingClientRect();
+  const popRect = pop.getBoundingClientRect();
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  let left = rect.left + rect.width / 2 - popRect.width / 2;
+  left = Math.max(margin, Math.min(vw - popRect.width - margin, left));
+
+  let top = rect.bottom + 8;
+  if (top + popRect.height > vh - margin) {
+    const aboveTop = rect.top - popRect.height - 8;
+    if (aboveTop >= margin) {
+      top = aboveTop;
+    } else {
+      top = Math.max(margin, vh - popRect.height - margin);
+    }
+  }
+  pop.style.left = `${Math.round(left)}px`;
+  pop.style.top = `${Math.round(top)}px`;
+}
+
+function showSourcePopover(key, triggerEl, opts = {}) {
+  if (!key || !triggerEl) return;
+  bindSourcePopoverGlobalListeners();
+  if (_srcPopState.openTimer) { clearTimeout(_srcPopState.openTimer); _srcPopState.openTimer = null; }
+  if (_srcPopState.closeTimer) { clearTimeout(_srcPopState.closeTimer); _srcPopState.closeTimer = null; }
+
+  const pop = getOrCreateSourcePopover();
+  const data = buildSourcePopoverData(key, state.selectedDate);
+  pop.innerHTML = renderSourcePopoverHtml(data);
+  pop.style.display = 'block';
+  pop.classList.remove('is-open');
+
+  _srcPopState.key = key;
+  _srcPopState.triggerEl = triggerEl;
+  _srcPopState.pinned = !!opts.pinned;
+  setSourceTriggerExpanded(triggerEl, true);
+
+  positionSourcePopover(pop, triggerEl);
+  requestAnimationFrame(() => pop.classList.add('is-open'));
+}
+
+function hideSourcePopover(immediate = false) {
+  if (_srcPopState.openTimer) { clearTimeout(_srcPopState.openTimer); _srcPopState.openTimer = null; }
+  if (_srcPopState.closeTimer) { clearTimeout(_srcPopState.closeTimer); _srcPopState.closeTimer = null; }
+  const pop = document.getElementById('ember-src-popover');
+  const prevEl = _srcPopState.triggerEl;
+  _srcPopState.key = null;
+  _srcPopState.triggerEl = null;
+  _srcPopState.pinned = false;
+  setSourceTriggerExpanded(null, false);
+  if (prevEl) prevEl.setAttribute('aria-expanded', 'false');
+  if (!pop) return;
+  pop.classList.remove('is-open');
+  if (immediate) {
+    pop.style.display = 'none';
+  } else {
+    setTimeout(() => {
+      if (!_srcPopState.key && pop) pop.style.display = 'none';
+    }, 150);
+  }
+}
+
+function scheduleSourcePopoverOpen(key, triggerEl) {
+  if (_srcPopState.closeTimer) { clearTimeout(_srcPopState.closeTimer); _srcPopState.closeTimer = null; }
+  if (_srcPopState.pinned && _srcPopState.key === key) return;
+  if (_srcPopState.openTimer) clearTimeout(_srcPopState.openTimer);
+  _srcPopState.openTimer = setTimeout(() => {
+    showSourcePopover(key, triggerEl, { pinned: false });
+  }, 130);
+}
+
+function scheduleSourcePopoverClose() {
+  if (_srcPopState.openTimer) { clearTimeout(_srcPopState.openTimer); _srcPopState.openTimer = null; }
+  if (_srcPopState.pinned) return;
+  if (_srcPopState.closeTimer) clearTimeout(_srcPopState.closeTimer);
+  _srcPopState.closeTimer = setTimeout(() => {
+    hideSourcePopover(false);
+  }, 180);
+}
+
+function toggleSourcePopover(key, triggerEl, ev) {
+  if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+  if (_srcPopState.key === key && _srcPopState.pinned) {
+    hideSourcePopover(true);
+    return;
+  }
+  showSourcePopover(key, triggerEl, { pinned: true });
+}
+
+function manageDataSourcesFromPopover(key) {
+  hideSourcePopover(true);
+  if (key === 'kcal') {
+    if (typeof openCalorieInfoModal === 'function') openCalorieInfoModal();
+  } else {
+    if (typeof openGoalModal === 'function') openGoalModal();
   }
 }
 
@@ -11731,6 +12108,7 @@ function renderDashboard() {
   const fIsOver = fGoalVal > 0 && fGramsVal > fGoalVal;
   const bilanzMacroRows = [
     {
+      key: 'protein',
       label: 'Protein',
       icon: 'meat',
       grams: pGramsVal,
@@ -11742,6 +12120,7 @@ function renderDashboard() {
       pctColorCls: pIsHit ? 'text-emerald-400' : 'text-sky-300'
     },
     {
+      key: 'carbs',
       label: 'Kohlenhydrate',
       icon: 'bread',
       grams: cGramsVal,
@@ -11753,6 +12132,7 @@ function renderDashboard() {
       pctColorCls: cIsOver ? 'text-rose-400' : 'text-amber-300'
     },
     {
+      key: 'fat',
       label: 'Fett',
       icon: 'droplet',
       grams: fGramsVal,
@@ -11848,19 +12228,32 @@ function renderDashboard() {
           </button>
           ${(hasHealthCalories && effectiveCalorieGoal > 0) ? `
             <div class="text-center tabular-nums leading-tight space-y-0.5">
-              <div class="text-[11px] font-medium text-zinc-400 whitespace-nowrap">${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</div>
+              <div class="inline-flex items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap"
+                onmouseenter="scheduleSourcePopoverOpen('kcal', this)" onmouseleave="scheduleSourcePopoverClose()">
+                <span>${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
+                ${renderSourceInfoBtn('kcal', 'Datenquellen & Herkunft für Kalorien')}
+              </div>
               <div class="text-[10.5px] text-zinc-500 whitespace-nowrap">${rawKcalPct}% des Bedarfs</div>
             </div>
-          ` : ''}
+          ` : `
+            <div class="inline-flex items-center justify-center gap-1 text-[10.5px] text-zinc-400">
+              <span>Herkunft</span>
+              ${renderSourceInfoBtn('kcal', 'Datenquellen & Herkunft für Kalorien')}
+            </div>
+          `}
         </div>
 
         <div class="flex-1 w-full min-w-0 flex flex-col gap-2 tabular-nums">
           ${bilanzMacroRows.map(m => `
-            <div class="ember-macro-strip px-3 py-2.5 space-y-1.5 min-w-0">
+            <div class="ember-macro-strip px-3 py-2.5 space-y-1.5 min-w-0"
+              onmouseenter="scheduleSourcePopoverOpen('${m.key}', this)"
+              onmouseleave="scheduleSourcePopoverClose()"
+              onclick="toggleSourcePopover('${m.key}', this, event)">
               <div class="flex items-center justify-between gap-2 min-w-0">
                 <div class="flex items-center gap-1.5 min-w-0 flex-1">
                   <span class="${m.iconColorCls} shrink-0">${uiIcon(m.icon, 'w-3.5 h-3.5')}</span>
-                  <span class="text-[12.5px] sm:text-[13px] font-medium text-zinc-200 leading-tight">${m.label}</span>
+                  <span class="text-[12.5px] sm:text-[13px] font-medium text-zinc-200 leading-tight truncate">${m.label}</span>
+                  ${renderSourceInfoBtn(m.key, `Datenquellen & Herkunft für ${m.label}`)}
                 </div>
                 <span class="text-[11.5px] font-semibold ${m.pctColorCls} tabular-nums whitespace-nowrap shrink-0">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>
               </div>
