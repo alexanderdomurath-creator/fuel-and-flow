@@ -105,6 +105,169 @@ const PLACES_MONTH_NAMES_DE = [
   'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
 ];
 
+const PLACES_MONTH_LOOKUP = {
+  jan: 1, januar: 1, january: 1,
+  feb: 2, februar: 2, february: 2,
+  mrz: 3, maerz: 3, marz: 3, mar: 3, march: 3,
+  apr: 4, april: 4,
+  mai: 5, may: 5,
+  jun: 6, juni: 6, june: 6,
+  jul: 7, juli: 7, july: 7,
+  aug: 8, august: 8,
+  sep: 9, sept: 9, september: 9,
+  okt: 10, oktober: 10, oct: 10, october: 10,
+  nov: 11, november: 11,
+  dez: 12, dezember: 12, dec: 12, december: 12
+};
+
+let placesSearchDebounceTimer = null;
+
+function placesDaysInMonth(year, month) {
+  const y = Number(year);
+  const m = Number(month);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || m < 1 || m > 12) return 31;
+  if (m === 2) {
+    const leap = (y % 4 === 0 && y % 100 !== 0) || (y % 400 === 0);
+    return leap ? 29 : 28;
+  }
+  return [4, 6, 9, 11].includes(m) ? 30 : 31;
+}
+
+function placesPad2(n) {
+  return String(Number(n)).padStart(2, '0');
+}
+
+function placesNormalizeMonthToken(tok) {
+  return String(tok || '')
+    .toLowerCase()
+    .replace(/ä/g, 'ae')
+    .replace(/ö/g, 'oe')
+    .replace(/ü/g, 'ue')
+    .replace(/\.$/, '');
+}
+
+// Parst natürliche & numerische Datums-Tokens aus der Suchleiste (ohne UTC-Zeitzonenversatz).
+// Rückgabe: { raw, text, year, month, fromDate, toDate, label, hasDateFilter }
+function placesParseQuery(rawQuery) {
+  const raw = String(rawQuery || '').replace(/\s+/g, ' ').trim();
+  const out = { raw, text: raw, year: '', month: '', fromDate: '', toDate: '', label: '', hasDateFilter: false };
+  if (!raw) return out;
+
+  // Volles Einzeldatum (DD.MM.YYYY oder YYYY-MM-DD) nicht zerschneiden
+  if (/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(raw) || /^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    return out;
+  }
+
+  let work = ` ${raw} `;
+  const labels = [];
+
+  // 1) Zeitraum: 2025-01..2025-03 oder 2025-01-10..2025-02-05
+  work = work.replace(/(^|\s)(\d{4})-(\d{2})(?:-(\d{2}))?\s*\.\.\s*(\d{4})-(\d{2})(?:-(\d{2}))?(?=\s|$)/g, (_, pre, y1, m1, d1, y2, m2, d2) => {
+    const m1n = Number(m1), m2n = Number(m2);
+    if (m1n < 1 || m1n > 12 || m2n < 1 || m2n > 12) return `${pre}${y1}-${m1}..${y2}-${m2}`;
+    const start = `${y1}-${placesPad2(m1n)}-${d1 ? placesPad2(d1) : '01'}`;
+    const end = `${y2}-${placesPad2(m2n)}-${d2 ? placesPad2(d2) : placesPad2(placesDaysInMonth(y2, m2n))}`;
+    out.fromDate = start <= end ? start : end;
+    out.toDate = start <= end ? end : start;
+    out.hasDateFilter = true;
+    labels.push(`${d1 ? `${d1}.${m1}.${y1}` : `${PLACES_MONTH_NAMES_DE[m1n - 1]} ${y1}`} – ${d2 ? `${d2}.${m2}.${y2}` : `${PLACES_MONTH_NAMES_DE[m2n - 1]} ${y2}`}`);
+    return pre;
+  });
+
+  // 2) Quartal: Q1 2025 | Q1/2025 | 2025 Q1
+  if (!out.hasDateFilter) {
+    work = work.replace(/(^|\s)(?:q([1-4])\s*[\/-]?\s*((?:19|20)\d{2})|((?:19|20)\d{2})\s*[\/-]?\s*q([1-4]))(?=\s|$)/gi, (full, pre, q1, y1, y2, q2) => {
+      const q = Number(q1 || q2);
+      const y = String(y1 || y2);
+      const mStart = (q - 1) * 3 + 1;
+      const mEnd = mStart + 2;
+      out.year = y;
+      out.fromDate = `${y}-${placesPad2(mStart)}-01`;
+      out.toDate = `${y}-${placesPad2(mEnd)}-${placesPad2(placesDaysInMonth(y, mEnd))}`;
+      out.hasDateFilter = true;
+      labels.push(`Q${q} ${y}`);
+      return pre;
+    });
+  }
+
+  // 3) Numerischer Monat + Jahr: 01.2025 | 1/2025 | 2025-01 | 2025/01
+  if (!out.hasDateFilter) {
+    work = work.replace(/(^|\s)(?:(\d{1,2})[./]((?:19|20)\d{2})|((?:19|20)\d{2})[-/](\d{1,2}))(?=\s|$)/g, (full, pre, m1, y1, y2, m2) => {
+      const m = Number(m1 || m2);
+      const y = String(y1 || y2);
+      if (m < 1 || m > 12) return full;
+      out.year = y;
+      out.month = placesPad2(m);
+      out.fromDate = `${y}-${out.month}-01`;
+      out.toDate = `${y}-${out.month}-${placesPad2(placesDaysInMonth(y, m))}`;
+      out.hasDateFilter = true;
+      labels.push(`${PLACES_MONTH_NAMES_DE[m - 1]} ${y}`);
+      return pre;
+    });
+  }
+
+  // 4) Monatname + optionales Jahr (z. B. "Januar 2025", "maerz 2024", "2025 Feb", "Oktober")
+  if (!out.hasDateFilter) {
+    const tokens = work.trim().split(/\s+/).filter(Boolean);
+    const keep = [];
+    let foundMonth = 0;
+    let foundYear = '';
+    for (let i = 0; i < tokens.length; i++) {
+      const tok = tokens[i];
+      const next = tokens[i + 1] || '';
+      const mNum = PLACES_MONTH_LOOKUP[placesNormalizeMonthToken(tok)];
+      if (mNum && !foundMonth) {
+        if (/^(19|20)\d{2}$/.test(next)) {
+          foundMonth = mNum;
+          foundYear = next;
+          i += 1;
+          continue;
+        }
+        foundMonth = mNum;
+        continue;
+      }
+      if (/^(19|20)\d{2}$/.test(tok) && !foundYear) {
+        const nextM = PLACES_MONTH_LOOKUP[placesNormalizeMonthToken(next)];
+        if (nextM && !foundMonth) {
+          foundYear = tok;
+          foundMonth = nextM;
+          i += 1;
+          continue;
+        }
+        foundYear = tok;
+        continue;
+      }
+      keep.push(tok);
+    }
+
+    if (foundMonth && foundYear) {
+      out.year = foundYear;
+      out.month = placesPad2(foundMonth);
+      out.fromDate = `${foundYear}-${out.month}-01`;
+      out.toDate = `${foundYear}-${out.month}-${placesPad2(placesDaysInMonth(foundYear, foundMonth))}`;
+      out.hasDateFilter = true;
+      labels.push(`${PLACES_MONTH_NAMES_DE[foundMonth - 1]} ${foundYear}`);
+      work = keep.join(' ');
+    } else if (foundMonth) {
+      out.month = placesPad2(foundMonth);
+      out.hasDateFilter = true;
+      labels.push(`${PLACES_MONTH_NAMES_DE[foundMonth - 1]} (alle Jahre)`);
+      work = keep.join(' ');
+    } else if (foundYear) {
+      out.year = foundYear;
+      out.fromDate = `${foundYear}-01-01`;
+      out.toDate = `${foundYear}-12-31`;
+      out.hasDateFilter = true;
+      labels.push(foundYear);
+      work = keep.join(' ');
+    }
+  }
+
+  out.text = String(work || '').replace(/\s+/g, ' ').trim();
+  out.label = labels.join(' · ');
+  return out;
+}
+
 const PLACES_WEEKDAYS_SHORT_DE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
 
 function placesEsc(str) {
@@ -237,11 +400,17 @@ function placesMatchQuery(date, v, label, note, rawQuery) {
 // Reine Aggregations- und Filterfunktion (ohne DOM, testbar)
 function placesBuildFilteredDays(visitMap, opts = {}, placeLabels = {}) {
   const dates = placesGetSortedDates(visitMap);
-  const year = opts.year && opts.year !== 'all' ? String(opts.year) : '';
-  const fromDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.fromDate || '') ? opts.fromDate : '';
-  const toDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.toDate || '') ? opts.toDate : '';
+  const parsed = placesParseQuery(opts.query || '');
+  const manualYear = opts.year && opts.year !== 'all' ? String(opts.year) : '';
+  const manualFrom = /^\d{4}-\d{2}-\d{2}$/.test(opts.fromDate || '') ? opts.fromDate : '';
+  const manualTo = /^\d{4}-\d{2}-\d{2}$/.test(opts.toDate || '') ? opts.toDate : '';
+
+  const year = parsed.year || (parsed.fromDate ? '' : manualYear);
+  const month = parsed.month || '';
+  const fromDate = parsed.fromDate || manualFrom;
+  const toDate = parsed.toDate || manualTo;
   const category = (opts.category && opts.category !== 'all') ? opts.category : 'all';
-  const query = String(opts.query || '').trim();
+  const queryText = parsed.hasDateFilter ? parsed.text : String(opts.query || '').trim();
 
   const days = [];
   let totalVisits = 0;
@@ -249,6 +418,7 @@ function placesBuildFilteredDays(visitMap, opts = {}, placeLabels = {}) {
   for (let i = dates.length - 1; i >= 0; i--) {
     const date = dates[i];
     if (year && !date.startsWith(`${year}-`)) continue;
+    if (month && date.slice(5, 7) !== month) continue;
     if (fromDate && date < fromDate) continue;
     if (toDate && date > toDate) continue;
 
@@ -265,7 +435,7 @@ function placesBuildFilteredDays(visitMap, opts = {}, placeLabels = {}) {
       const note = (lblObj && lblObj.note) ? String(lblObj.note) : '';
       const cat = placesClassifyCategory(v, label, lblObj ? lblObj.category : '');
       if (category !== 'all' && cat !== category) continue;
-      if (query && !placesMatchQuery(date, v, label, note, query)) continue;
+      if (queryText && !placesMatchQuery(date, v, label, note, queryText)) continue;
       const durMin = Math.max(0, Number(v.durMin) || 0);
       dayMin += durMin;
       entries.push({ date, idx: j, v, key, label, note, cat, durMin });
@@ -277,7 +447,7 @@ function placesBuildFilteredDays(visitMap, opts = {}, placeLabels = {}) {
     }
   }
 
-  return { days, totalVisits };
+  return { days, totalVisits, parsedQuery: parsed };
 }
 
 // Reine Top-Orte-Aggregation über gefilterte Tage
@@ -426,15 +596,29 @@ function placesSetDateRange(which, val) {
 function placesSetQuery(val) {
   placesViewState.query = String(val || '');
   placesViewState.limit = 25;
-  render();
-  if (typeof document !== 'undefined') {
-    const inp = document.getElementById('placesSearchInput');
-    if (inp) {
-      inp.focus();
-      const len = inp.value.length;
-      try { inp.setSelectionRange(len, len); } catch (e) {}
+  if (placesSearchDebounceTimer) clearTimeout(placesSearchDebounceTimer);
+  placesSearchDebounceTimer = setTimeout(() => {
+    placesSearchDebounceTimer = null;
+    render();
+    if (typeof document !== 'undefined') {
+      const inp = document.getElementById('placesSearchInput');
+      if (inp && document.activeElement !== inp) {
+        inp.focus();
+        const len = inp.value.length;
+        try { inp.setSelectionRange(len, len); } catch (e) {}
+      }
     }
+  }, 130);
+}
+
+function placesClearQuery() {
+  if (placesSearchDebounceTimer) {
+    clearTimeout(placesSearchDebounceTimer);
+    placesSearchDebounceTimer = null;
   }
+  placesViewState.query = '';
+  placesViewState.limit = 25;
+  render();
 }
 
 function placesToggleFilters() {
@@ -1220,7 +1404,7 @@ function renderPlacesMoreSection() {
         <div class="flex-1 min-w-0 relative">
           <input id="placesSearchInput" type="search" value="${placesEsc(placesViewState.query)}"
             oninput="placesSetQuery(this.value)"
-            placeholder="Ort, Datum oder Notiz suchen …"
+            placeholder="Ort, Monat/Jahr (z. B. Januar 2025, Q1 2025) oder Notiz …"
             class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
         </div>
         <button type="button" onclick="placesToggleFilters()"
@@ -1228,6 +1412,19 @@ function renderPlacesMoreSection() {
           <span>Filter</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-amber-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
         </button>
       </div>
+
+      ${(filtered.parsedQuery && filtered.parsedQuery.hasDateFilter) ? `
+        <div class="flex items-center gap-1.5 flex-wrap px-0.5">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-medium text-amber-300">
+            ${placesIcon('calendar', 'w-3 h-3')}<span>${placesEsc(filtered.parsedQuery.label)}</span>
+          </span>
+          ${filtered.parsedQuery.text ? `
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium text-zinc-200">
+              ${placesIcon('search', 'w-3 h-3 text-zinc-400')}<span>${placesEsc(filtered.parsedQuery.text)}</span>
+            </span>` : ''}
+          <button type="button" onclick="placesClearQuery()" aria-label="Suchfilter löschen"
+            class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-400 hover:text-white transition">×</button>
+        </div>` : ''}
 
       ${placesViewState.showFilters ? `
         <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
@@ -1294,6 +1491,7 @@ if (typeof module !== 'undefined' && module.exports) {
     placesDedupeMergeVisits,
     placesParseSimpleCsvToVisits,
     placesIsCrypticLabel,
-    placesCoordClusterKey
+    placesCoordClusterKey,
+    placesParseQuery
   };
 }

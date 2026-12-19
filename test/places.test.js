@@ -8,7 +8,8 @@ const {
   placesDedupeMergeVisits,
   placesParseSimpleCsvToVisits,
   placesIsCrypticLabel,
-  placesCoordClusterKey
+  placesCoordClusterKey,
+  placesParseQuery
 } = require('../places.js');
 
 function test(name, fn) {
@@ -159,6 +160,69 @@ test('placesIsCrypticLabel erkennt IDs/Koordinaten/Plus-Codes, aber keine valide
 test('placesCoordClusterKey bildet stabile Cluster-Keys', () => {
   assert.strictEqual(placesCoordClusterKey({ lat: 52.52001, lng: 13.40504 }), 'coord:52.5200,13.4050');
   assert.strictEqual(placesCoordClusterKey({ lat: null, lng: 13.4 }), '');
+});
+
+test('placesParseQuery erkennt deutsche Monate, Zahlenformate, Quartale, Zeiträume & Kombi-Suchen', () => {
+  const jan = placesParseQuery('Januar 2025');
+  assert.strictEqual(jan.hasDateFilter, true);
+  assert.strictEqual(jan.fromDate, '2025-01-01');
+  assert.strictEqual(jan.toDate, '2025-01-31');
+  assert.strictEqual(jan.text, '');
+
+  const maerz = placesParseQuery('maerz 2024');
+  assert.strictEqual(maerz.fromDate, '2024-03-01');
+  assert.strictEqual(maerz.toDate, '2024-03-31');
+
+  const febLeap = placesParseQuery('02.2024');
+  assert.strictEqual(febLeap.fromDate, '2024-02-01');
+  assert.strictEqual(febLeap.toDate, '2024-02-29');
+
+  const slash = placesParseQuery('1/2025');
+  assert.strictEqual(slash.fromDate, '2025-01-01');
+  assert.strictEqual(slash.toDate, '2025-01-31');
+
+  const isoYm = placesParseQuery('2025-07');
+  assert.strictEqual(isoYm.fromDate, '2025-07-01');
+  assert.strictEqual(isoYm.toDate, '2025-07-31');
+
+  const yearOnly = placesParseQuery('2025');
+  assert.strictEqual(yearOnly.year, '2025');
+  assert.strictEqual(yearOnly.fromDate, '2025-01-01');
+  assert.strictEqual(yearOnly.toDate, '2025-12-31');
+
+  const monthOnly = placesParseQuery('Juli');
+  assert.strictEqual(monthOnly.month, '07');
+  assert.strictEqual(monthOnly.year, '');
+
+  const q1 = placesParseQuery('Q1 2025');
+  assert.strictEqual(q1.fromDate, '2025-01-01');
+  assert.strictEqual(q1.toDate, '2025-03-31');
+
+  const range = placesParseQuery('2025-01..2025-03');
+  assert.strictEqual(range.fromDate, '2025-01-01');
+  assert.strictEqual(range.toDate, '2025-03-31');
+
+  const combo = placesParseQuery('Juli 2025 Barcelona');
+  assert.strictEqual(combo.fromDate, '2025-07-01');
+  assert.strictEqual(combo.toDate, '2025-07-31');
+  assert.strictEqual(combo.text, 'Barcelona');
+
+  const exactDe = placesParseQuery('10.06.2024');
+  assert.strictEqual(exactDe.hasDateFilter, false);
+  assert.strictEqual(exactDe.text, '10.06.2024');
+});
+
+test('placesBuildFilteredDays kombiniert geparsten Zeitraum und Ortstext', () => {
+  const comboRes = placesBuildFilteredDays(sampleVisits, { query: 'Juli 2025 Barcelona' }, sampleLabels);
+  assert.strictEqual(comboRes.days.length, 2);
+  assert.strictEqual(comboRes.totalVisits, 2);
+
+  const yearRes = placesBuildFilteredDays(sampleVisits, { query: '2025' }, sampleLabels);
+  assert.strictEqual(yearRes.days.length, 2);
+  assert.strictEqual(yearRes.totalVisits, 3);
+
+  const emptyRes = placesBuildFilteredDays(sampleVisits, { query: 'Januar 2025' }, sampleLabels);
+  assert.strictEqual(emptyRes.totalVisits, 0);
 });
 
 console.log('Alle Standorte & Reisen Tests bestanden!');
