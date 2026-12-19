@@ -2850,5 +2850,11 @@ function co2RenderDashboardBody() {
         <div class="text-xs font-semibold text-white">Reise-Innenaufträge</div>
         ${ioHtml}
       </div>
+      ${(typeof isModuleEnabled === 'function' ? isModuleEnabled('places') : true) && typeof openMoreSection === 'function' ? `
+      <button type="button" onclick="if (typeof closeModal === 'function') closeModal(); openMoreSection('places')"
+        class="w-full rounded-2xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-border px-3 py-2.5 flex items-center justify-between gap-2 text-left transition">
+        <span class="text-[11px] text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('compass', 'w-3.5 h-3.5 text-amber-400')}<span>Standorte &amp; Reisen (historische Aufenthalte, read-only)</span></span>
+        <span class="text-[11px] font-semibold text-amber-300 shrink-0">Öffnen →</span>
+      </button>` : ''}
     </div>`;
 }

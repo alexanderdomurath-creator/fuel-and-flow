@@ -570,6 +570,7 @@ const APP_MODULES = [
   { id: 'sport', group: 'core', label: 'Sport & Training', desc: 'Workouts, Übungen, Trainingspläne & Pausen-Timer', defaultOn: true, requires: [], tabId: 'sport' },
   { id: 'habits', group: 'core', label: 'Habits & Routinen', desc: 'Tägliche Gewohnheiten, Streaks & Erinnerungen', defaultOn: true, requires: [], tabId: 'habits' },
   { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Körperwerte (über Mehr / Google Health)', defaultOn: true, requires: [] },
+  { id: 'places', group: 'core', label: 'Standorte & Reisen', desc: 'Historische Aufenthalte, Zeitachse & häufigste Orte', defaultOn: true, requires: [] },
   { id: 'inventory', group: 'household', label: 'Warenwirtschaft & Lager', desc: 'Bestände, Barcode-Zugang, Einkaufslisten-Abgleich & Non-Food', defaultOn: false, requires: ['food'], tabId: 'inventory' },
   { id: 'receipts', group: 'household', label: 'Kassenbon-Scanner & Archiv', desc: 'Bon-OCR per Foto, Einkaufshistorie & Gäste-Aufteilung', defaultOn: false, requires: [] },
   { id: 'recipeCosting', group: 'household', label: 'Rezept-Kalkulation & Vorkochen', desc: 'Stücklisten-Preise, Kochzeit-Bewertung & Portionen vorkochen', defaultOn: false, requires: ['food', 'inventory'] },
@@ -1086,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261219-516';
+const APP_VERSION = 'v20261219-517';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3679,6 +3680,7 @@ function getAppViewBackLabel(snap = null) {
   if (s.tab === 'habits') return 'Habits';
   if (s.tab === 'more') {
     if (s.moreSection === 'assets') return 'Geräte';
+    if (s.moreSection === 'places') return 'Standorte & Reisen';
     return 'Mehr';
   }
   return 'Zurück';
@@ -25438,6 +25440,16 @@ function renderMoreTab() {
       </div>`;
   }
 
+  if (moreSection === 'places' && typeof renderPlacesMoreSection === 'function') {
+    return `
+      <div class="space-y-3.5">
+        <button type="button" onclick="goBack()" class="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400 hover:text-white transition">
+          ${uiIcon('chevronLeft', 'w-4 h-4')}<span>${escapeHtmlAttr(typeof getPreviousNavLabel === 'function' ? `Zurück zu ${getPreviousNavLabel('Mehr')}` : 'Zurück zu Mehr')}</span>
+        </button>
+        ${renderPlacesMoreSection()}
+      </div>`;
+  }
+
   const card = (onclick, icon, title, sub, badge = '') => `
     <button type="button" onclick="${onclick}" class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-4 flex items-center justify-between gap-3 transition">
       <div class="flex items-center gap-3 min-w-0">
@@ -25519,6 +25531,18 @@ function renderMoreTab() {
       uiIcon('activity', 'w-5 h-5'),
       'Diagnostik &amp; Körperwerte',
       `${recCount} ${recCount === 1 ? 'Beleg' : 'Belege'} · Laborwerte &amp; Körperverlauf`
+    ));
+  }
+
+  if (isModuleEnabled('places') && typeof renderPlacesMoreSection === 'function') {
+    const pSum = typeof placesDashboardTileSummary === 'function'
+      ? placesDashboardTileSummary()
+      : { sub: 'Historische Aufenthalte &amp; Zeitachse' };
+    items.push(card(
+      "openMoreSection('places')",
+      uiIcon('compass', 'w-5 h-5'),
+      'Standorte &amp; Reisen',
+      escapeHtmlAttr(pSum.sub || 'Historische Aufenthalte & Zeitachse')
     ));
   }
 

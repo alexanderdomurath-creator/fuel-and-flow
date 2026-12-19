@@ -1,0 +1,1004 @@
+// === STANDORTE & REISEN (Read-only Zeitachse, Top-Orte, Filter & CO₂e-Querverweis) ===
+// Nutzt bestehende Strukturen: state.timelineVisits, state.placeLabels, state.mobilityCo2
+// sowie vorhandene Sync-/Import-Helfer (syncTimelineVisits*, importGoogleTimelineJson).
+// Rendert niemals tausende Rohpunkte auf einmal (Aggregation + Paginierung).
+
+const placesViewState = {
+  subView: 'timeline', // 'timeline' | 'top'
+  year: 'all',         // 'all' | 'YYYY'
+  fromDate: '',        // 'YYYY-MM-DD'
+  toDate: '',          // 'YYYY-MM-DD'
+  category: 'all',     // 'all' | 'home' | 'work' | 'trip'
+  query: '',
+  limit: 25,
+  showFilters: false,
+  syncStatus: '',
+  syncBusy: false,
+  importNotice: '',
+  topLimit: 20
+};
+
+const PLACES_MONTH_NAMES_DE = [
+  'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni',
+  'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'
+];
+
+const PLACES_WEEKDAYS_SHORT_DE = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+
+function placesEsc(str) {
+  return String(str == null ? '' : str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function placesIcon(name, cls = 'w-4 h-4') {
+  return typeof uiIcon === 'function' ? uiIcon(name, cls) : '';
+}
+
+function placesFmtDur(min) {
+  const m = Math.max(0, Math.round(Number(min) || 0));
+  if (m === 0) return '';
+  if (m < 60) return `${m} Min`;
+  const h = Math.floor(m / 60);
+  const r = m % 60;
+  return r > 0 ? `${h} Std ${r} Min` : `${h} Std`;
+}
+
+function placesFmtDateDe(iso) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso || '');
+  const [y, m, d] = String(iso).split('-').map(Number);
+  const wd = PLACES_WEEKDAYS_SHORT_DE[new Date(y, m - 1, d).getDay()] || '';
+  return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
+}
+
+function placesFmtMonthYear(ym) {
+  if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return String(ym || '');
+  const [y, m] = String(ym).split('-').map(Number);
+  return `${PLACES_MONTH_NAMES_DE[m - 1] || m} ${y}`;
+}
+
+function placesGetVisitKey(v) {
+  if (typeof getTimelinePlaceKey === 'function') return getTimelinePlaceKey(v);
+  if (!v || typeof v !== 'object') return '';
+  if (v.placeId) return String(v.placeId);
+  if (v.lat != null && v.lng != null) return `${v.lat},${v.lng}`;
+  return String(v.name || v.type || '').trim();
+}
+
+function placesGetLabelObj(key) {
+  if (!key || typeof state === 'undefined' || !state || !state.placeLabels || typeof state.placeLabels !== 'object') {
+    return null;
+  }
+  const obj = state.placeLabels[key];
+  return (obj && typeof obj === 'object') ? obj : null;
+}
+
+function placesGetDisplayName(v) {
+  if (typeof getTimelinePlaceDisplayName === 'function') return getTimelinePlaceDisplayName(v);
+  if (!v || typeof v !== 'object') return 'Unbekannter Ort';
+  const key = placesGetVisitKey(v);
+  const lbl = placesGetLabelObj(key);
+  if (lbl && lbl.name) return lbl.name;
+  if (v.name) return String(v.name);
+  const t = String(v.type || '').toUpperCase();
+  if (t === 'INFERRED_HOME' || t === 'HOME') return 'Zuhause';
+  if (t === 'INFERRED_WORK' || t === 'WORK') return 'Arbeit';
+  if (v.lat != null && v.lng != null) return `${Number(v.lat).toFixed(4)}, ${Number(v.lng).toFixed(4)}`;
+  return 'Unbekannter Ort';
+}
+
+function placesClassifyCategory(v, label, customCategory) {
+  if (customCategory === 'home' || customCategory === 'work' || customCategory === 'trip') {
+    return customCategory;
+  }
+  if (typeof classifyMobilityVisitRole === 'function') {
+    const r = classifyMobilityVisitRole(v, label);
+    if (r === 'home') return 'home';
+    if (r === 'work') return 'work';
+    return 'trip';
+  }
+  const t = String((v && v.type) || '').toUpperCase();
+  if (t === 'INFERRED_HOME' || t === 'HOME') return 'home';
+  if (t === 'INFERRED_WORK' || t === 'WORK') return 'work';
+  const low = String(label || '').trim().toLowerCase();
+  if (/^(zuhause|home|daheim)$/.test(low)) return 'home';
+  if (/^(arbeit|work|büro|office)$/.test(low)) return 'work';
+  return 'trip';
+}
+
+function placesCategoryMeta(cat) {
+  if (cat === 'home') return { label: 'Alltag / Wohnort', short: 'Zuhause', cls: 'bg-zinc-800/90 text-zinc-300 border-zinc-700/80' };
+  if (cat === 'work') return { label: 'Arbeit / Projekt', short: 'Arbeit', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
+  return { label: 'Aufenthalt / Reise', short: 'Reise / Ort', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
+}
+
+function placesGetVisitMap(st) {
+  const s = st || (typeof state !== 'undefined' ? state : null);
+  return (s && s.timelineVisits && typeof s.timelineVisits === 'object' && !Array.isArray(s.timelineVisits))
+    ? s.timelineVisits
+    : {};
+}
+
+function placesGetSortedDates(visitMap) {
+  const map = visitMap || placesGetVisitMap();
+  return Object.keys(map)
+    .filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k) && Array.isArray(map[k]) && map[k].length > 0)
+    .sort();
+}
+
+function placesGetAvailableYears(dates) {
+  const set = new Set();
+  (dates || []).forEach(d => set.add(String(d).slice(0, 4)));
+  return Array.from(set).sort((a, b) => b.localeCompare(a));
+}
+
+function placesMatchQuery(date, v, label, note, rawQuery) {
+  const q = String(rawQuery || '').trim().toLowerCase();
+  if (!q) return true;
+  if (String(label || '').toLowerCase().includes(q)) return true;
+  if (String(note || '').toLowerCase().includes(q)) return true;
+  if (String(v && v.placeId || '').toLowerCase().includes(q)) return true;
+  if (String(v && v.name || '').toLowerCase().includes(q)) return true;
+  if (String(date || '').includes(q)) return true;
+  const parts = String(date || '').split('-');
+  if (parts.length === 3) {
+    const dePadded = `${parts[2]}.${parts[1]}.${parts[0]}`;
+    const deCompact = `${Number(parts[2])}.${Number(parts[1])}.${parts[0]}`;
+    if (dePadded.includes(q) || deCompact.includes(q)) return true;
+  }
+  return false;
+}
+
+// Reine Aggregations- und Filterfunktion (ohne DOM, testbar)
+function placesBuildFilteredDays(visitMap, opts = {}, placeLabels = {}) {
+  const dates = placesGetSortedDates(visitMap);
+  const year = opts.year && opts.year !== 'all' ? String(opts.year) : '';
+  const fromDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.fromDate || '') ? opts.fromDate : '';
+  const toDate = /^\d{4}-\d{2}-\d{2}$/.test(opts.toDate || '') ? opts.toDate : '';
+  const category = (opts.category && opts.category !== 'all') ? opts.category : 'all';
+  const query = String(opts.query || '').trim();
+
+  const days = [];
+  let totalVisits = 0;
+
+  for (let i = dates.length - 1; i >= 0; i--) {
+    const date = dates[i];
+    if (year && !date.startsWith(`${year}-`)) continue;
+    if (fromDate && date < fromDate) continue;
+    if (toDate && date > toDate) continue;
+
+    const list = Array.isArray(visitMap[date]) ? visitMap[date] : [];
+    const entries = [];
+    let dayMin = 0;
+
+    for (let j = 0; j < list.length; j++) {
+      const v = list[j];
+      if (!v || typeof v !== 'object') continue;
+      const key = placesGetVisitKey(v);
+      const lblObj = (key && placeLabels && placeLabels[key] && typeof placeLabels[key] === 'object') ? placeLabels[key] : null;
+      const label = (lblObj && lblObj.name) ? lblObj.name : placesGetDisplayName(v);
+      const note = (lblObj && lblObj.note) ? String(lblObj.note) : '';
+      const cat = placesClassifyCategory(v, label, lblObj ? lblObj.category : '');
+      if (category !== 'all' && cat !== category) continue;
+      if (query && !placesMatchQuery(date, v, label, note, query)) continue;
+      const durMin = Math.max(0, Number(v.durMin) || 0);
+      dayMin += durMin;
+      entries.push({ date, idx: j, v, key, label, note, cat, durMin });
+    }
+
+    if (entries.length > 0) {
+      totalVisits += entries.length;
+      days.push({ date, ym: date.slice(0, 7), entries, totalMin: dayMin });
+    }
+  }
+
+  return { days, totalVisits };
+}
+
+// Reine Top-Orte-Aggregation über gefilterte Tage
+function placesAggregateTopPlaces(days) {
+  const map = new Map();
+  (days || []).forEach(day => {
+    const seenToday = new Set();
+    (day.entries || []).forEach(en => {
+      const key = en.key || `${en.label}`;
+      let cur = map.get(key);
+      if (!cur) {
+        cur = {
+          key,
+          label: en.label,
+          cat: en.cat,
+          note: en.note || '',
+          visits: 0,
+          days: 0,
+          totalMin: 0,
+          firstDate: en.date,
+          lastDate: en.date,
+          lat: en.v && en.v.lat != null ? Number(en.v.lat) : null,
+          lng: en.v && en.v.lng != null ? Number(en.v.lng) : null,
+          placeId: en.v && en.v.placeId ? String(en.v.placeId) : ''
+        };
+        map.set(key, cur);
+      }
+      cur.visits += 1;
+      cur.totalMin += en.durMin;
+      if (en.date < cur.firstDate) cur.firstDate = en.date;
+      if (en.date > cur.lastDate) cur.lastDate = en.date;
+      if ((cur.lat == null || cur.lng == null) && en.v && en.v.lat != null && en.v.lng != null) {
+        cur.lat = Number(en.v.lat);
+        cur.lng = Number(en.v.lng);
+      }
+      if (!seenToday.has(key)) {
+        cur.days += 1;
+        seenToday.add(key);
+      }
+    });
+  });
+
+  return Array.from(map.values()).sort((a, b) => {
+    if (b.days !== a.days) return b.days - a.days;
+    if (b.visits !== a.visits) return b.visits - a.visits;
+    return b.totalMin - a.totalMin;
+  });
+}
+
+// Kompakte Zusammenfassung für die Kachel unter „Mehr“
+function placesDashboardTileSummary(st) {
+  const s = st || (typeof state !== 'undefined' ? state : null);
+  const map = placesGetVisitMap(s);
+  const dates = placesGetSortedDates(map);
+  if (!dates.length) {
+    return { days: 0, visits: 0, range: '', lastPlace: '', sub: 'Noch keine Standortdaten · Import & Sync' };
+  }
+  let visits = 0;
+  dates.forEach(d => {
+    visits += Array.isArray(map[d]) ? map[d].length : 0;
+  });
+  const firstYear = dates[0].slice(0, 4);
+  const lastDate = dates[dates.length - 1];
+  const lastYear = lastDate.slice(0, 4);
+  const range = firstYear === lastYear ? firstYear : `${firstYear}–${lastYear}`;
+  const lastList = Array.isArray(map[lastDate]) ? map[lastDate] : [];
+  const lastVisit = lastList.length ? lastList[lastList.length - 1] : null;
+  const lastPlace = lastVisit ? placesGetDisplayName(lastVisit) : '';
+  const parts = [
+    `${visits.toLocaleString('de-DE')} Aufenthalte`,
+    range
+  ];
+  if (lastPlace) parts.push(`zuletzt: ${lastPlace}`);
+  return {
+    days: dates.length,
+    visits,
+    range,
+    lastPlace,
+    sub: parts.join(' · ')
+  };
+}
+
+// Read-only Mobilitäts-CO₂e-Zusammenfassung aus state.mobilityCo2 (nie rohe GPS-Punkte!)
+function placesGetMobilityCo2Summary(st) {
+  const s = st || (typeof state !== 'undefined' ? state : null);
+  const mob = (s && s.mobilityCo2 && typeof s.mobilityCo2 === 'object' && !Array.isArray(s.mobilityCo2))
+    ? s.mobilityCo2
+    : {};
+  const dates = Object.keys(mob).filter(k => /^\d{4}-\d{2}-\d{2}$/.test(k)).sort();
+  if (!dates.length) return { days: 0, totalKg: 0, totalKm: 0, latestYm: '' };
+  let totalGrams = 0;
+  let totalKm = 0;
+  dates.forEach(d => {
+    const rec = mob[d];
+    if (!rec || typeof rec !== 'object') return;
+    if (rec.co2Grams != null) totalGrams += Math.max(0, Number(rec.co2Grams) || 0);
+    else if (rec.co2_g != null) totalGrams += Math.max(0, Number(rec.co2_g) || 0);
+    else if (rec.byMode && typeof rec.byMode === 'object') {
+      Object.values(rec.byMode).forEach(m => {
+        if (m && typeof m === 'object') totalGrams += Math.max(0, Number(m.co2_g || m.co2Grams) || 0);
+      });
+    }
+    if (rec.km && typeof rec.km === 'object') {
+      Object.values(rec.km).forEach(v => { totalKm += Math.max(0, Number(v) || 0); });
+    } else if (rec.byMode && typeof rec.byMode === 'object') {
+      Object.values(rec.byMode).forEach(m => {
+        if (m && typeof m === 'object') totalKm += Math.max(0, Number(m.km) || 0);
+      });
+    }
+  });
+  return {
+    days: dates.length,
+    totalKg: totalGrams / 1000,
+    totalKm,
+    latestYm: dates[dates.length - 1].slice(0, 7)
+  };
+}
+
+// --- UI-Aktionen ---
+
+function placesSetSubView(view) {
+  placesViewState.subView = view === 'top' ? 'top' : 'timeline';
+  render();
+}
+
+function placesSetYear(year) {
+  placesViewState.year = year || 'all';
+  placesViewState.limit = 25;
+  render();
+}
+
+function placesSetCategory(cat) {
+  placesViewState.category = ['all', 'home', 'work', 'trip'].includes(cat) ? cat : 'all';
+  placesViewState.limit = 25;
+  render();
+}
+
+function placesSetDateRange(which, val) {
+  const clean = /^\d{4}-\d{2}-\d{2}$/.test(String(val || '')) ? String(val) : '';
+  if (which === 'from') placesViewState.fromDate = clean;
+  if (which === 'to') placesViewState.toDate = clean;
+  placesViewState.limit = 25;
+  render();
+}
+
+function placesSetQuery(val) {
+  placesViewState.query = String(val || '');
+  placesViewState.limit = 25;
+  render();
+  if (typeof document !== 'undefined') {
+    const inp = document.getElementById('placesSearchInput');
+    if (inp) {
+      inp.focus();
+      const len = inp.value.length;
+      try { inp.setSelectionRange(len, len); } catch (e) {}
+    }
+  }
+}
+
+function placesToggleFilters() {
+  placesViewState.showFilters = !placesViewState.showFilters;
+  render();
+}
+
+function placesResetFilters() {
+  placesViewState.year = 'all';
+  placesViewState.fromDate = '';
+  placesViewState.toDate = '';
+  placesViewState.category = 'all';
+  placesViewState.query = '';
+  placesViewState.limit = 25;
+  render();
+}
+
+function placesLoadMore() {
+  placesViewState.limit += 25;
+  render();
+}
+
+function placesLoadMoreTop() {
+  placesViewState.topLimit += 20;
+  render();
+}
+
+function placesFilterByPlace(label) {
+  placesViewState.query = String(label || '');
+  placesViewState.subView = 'timeline';
+  placesViewState.limit = 25;
+  render();
+}
+
+async function placesSyncCloud(direction = 'both') {
+  if (placesViewState.syncBusy) return;
+  const offline = typeof isAppOffline === 'function'
+    ? isAppOffline()
+    : (typeof navigator !== 'undefined' && navigator.onLine === false);
+  if (offline) {
+    placesViewState.syncStatus = 'Offline – lokale Daten bleiben verfügbar.';
+    render();
+    return;
+  }
+  placesViewState.syncBusy = true;
+  placesViewState.syncStatus = 'Synchronisiere mit Supabase …';
+  render();
+
+  try {
+    let pulled = 0;
+    let pushed = 0;
+    if ((direction === 'pull' || direction === 'both') && typeof syncTimelineVisitsFromCloud === 'function') {
+      const pullRes = await syncTimelineVisitsFromCloud(true);
+      if (!pullRes || !pullRes.ok) {
+        if (pullRes && pullRes.reason === 'missing_table') {
+          placesViewState.syncStatus = 'MISSING_TABLE';
+          placesViewState.syncBusy = false;
+          render();
+          return;
+        }
+        throw new Error((pullRes && (pullRes.message || pullRes.reason || `HTTP ${pullRes.status}`)) || 'Abruf fehlgeschlagen');
+      }
+      pulled = Number(pullRes.count) || 0;
+    }
+    if ((direction === 'push' || direction === 'both') && typeof syncTimelineVisitsToCloud === 'function') {
+      const pushRes = await syncTimelineVisitsToCloud(null, (done, total) => {
+        placesViewState.syncStatus = `Sichere Tage … ${done}/${total}`;
+        const el = typeof document !== 'undefined' ? document.getElementById('placesSyncStatus') : null;
+        if (el) el.textContent = placesViewState.syncStatus;
+      });
+      if (!pushRes || !pushRes.ok) {
+        if (pushRes && pushRes.reason === 'missing_table') {
+          placesViewState.syncStatus = 'MISSING_TABLE';
+          placesViewState.syncBusy = false;
+          render();
+          return;
+        }
+        throw new Error((pushRes && (pushRes.message || pushRes.reason || `HTTP ${pushRes.status}`)) || 'Upload fehlgeschlagen');
+      }
+      pushed = Number(pushRes.uploaded) || 0;
+    }
+    placesViewState.syncStatus = `✓ Sync abgeschlossen (${pulled} Tage geladen, ${pushed} gesichert).`;
+  } catch (err) {
+    placesViewState.syncStatus = `Sync-Fehler: ${err?.message || String(err)} (lokaler Stand aktiv)`;
+  } finally {
+    placesViewState.syncBusy = false;
+    render();
+  }
+}
+
+// Import: Google Timeline.json (über bestehenden Importer) oder generische CSV/JSON-Städteliste mit Dedup
+function placesTriggerImport() {
+  if (typeof document === 'undefined') return;
+  const inp = document.getElementById('placesImportFileInput');
+  if (inp) {
+    inp.value = '';
+    inp.click();
+  }
+}
+
+function placesDedupeMergeVisits(targetMap, incomingMap) {
+  let added = 0;
+  let skipped = 0;
+  Object.keys(incomingMap || {}).forEach(date => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return;
+    const incoming = Array.isArray(incomingMap[date]) ? incomingMap[date] : [];
+    if (!incoming.length) return;
+    const existing = Array.isArray(targetMap[date]) ? targetMap[date] : [];
+    const seen = new Set(existing.map(v => `${placesGetVisitKey(v)}|${v.start || ''}|${v.end || ''}`));
+    const merged = [...existing];
+    incoming.forEach(v => {
+      const sig = `${placesGetVisitKey(v)}|${v.start || ''}|${v.end || ''}`;
+      if (seen.has(sig)) {
+        skipped += 1;
+        return;
+      }
+      seen.add(sig);
+      merged.push(v);
+      added += 1;
+    });
+    merged.sort((a, b) => String(a.start || '').localeCompare(String(b.start || '')));
+    targetMap[date] = merged;
+  });
+  return { added, skipped };
+}
+
+function placesParseSimpleCsvToVisits(text) {
+  const lines = String(text || '').split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+  if (lines.length < 2) return {};
+  const sep = lines[0].includes(';') ? ';' : ',';
+  const headers = lines[0].split(sep).map(h => h.trim().toLowerCase().replace(/^"|"$/g, ''));
+  const idx = (names) => headers.findIndex(h => names.includes(h));
+  const iDate = idx(['date', 'datum']);
+  const iName = idx(['name', 'ort', 'place', 'label']);
+  const iLat = idx(['lat', 'latitude']);
+  const iLng = idx(['lng', 'lon', 'longitude']);
+  const iStart = idx(['start', 'von', 'start_time']);
+  const iEnd = idx(['end', 'bis', 'end_time']);
+  const iDur = idx(['durmin', 'duration', 'dauer', 'minutes']);
+  const iType = idx(['type', 'kategorie', 'category']);
+  if (iDate === -1) return {};
+
+  const out = {};
+  for (let i = 1; i < lines.length; i++) {
+    const cols = lines[i].split(sep).map(c => c.trim().replace(/^"|"$/g, ''));
+    const rawDate = (cols[iDate] || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate)) continue;
+    const visit = {
+      name: iName !== -1 ? (cols[iName] || '') : '',
+      start: iStart !== -1 ? (cols[iStart] || '') : '',
+      end: iEnd !== -1 ? (cols[iEnd] || '') : '',
+      durMin: iDur !== -1 ? (Number(cols[iDur]) || 0) : 0,
+      type: iType !== -1 ? (cols[iType] || '') : ''
+    };
+    if (iLat !== -1 && iLng !== -1 && cols[iLat] !== '' && cols[iLng] !== '') {
+      const lat = Number(cols[iLat].replace(',', '.'));
+      const lng = Number(cols[iLng].replace(',', '.'));
+      if (Number.isFinite(lat) && Number.isFinite(lng)) {
+        visit.lat = lat;
+        visit.lng = lng;
+      }
+    }
+    if (!out[rawDate]) out[rawDate] = [];
+    out[rawDate].push(visit);
+  }
+  return out;
+}
+
+async function placesHandleImportFile(event) {
+  const file = event && event.target && event.target.files ? event.target.files[0] : null;
+  if (!file) return;
+  const lower = String(file.name || '').toLowerCase();
+
+  try {
+    if (lower.endsWith('.csv')) {
+      const text = await file.text();
+      const parsed = placesParseSimpleCsvToVisits(text);
+      const dayCount = Object.keys(parsed).length;
+      if (!dayCount) {
+        placesViewState.importNotice = 'CSV konnte nicht gelesen werden (erwartet mindestens Spalte „date“ im Format JJJJ-MM-TT).';
+        render();
+        return;
+      }
+      if (!state.timelineVisits || typeof state.timelineVisits !== 'object') state.timelineVisits = {};
+      const res = placesDedupeMergeVisits(state.timelineVisits, parsed);
+      if (typeof saveState === 'function') saveState();
+      placesViewState.importNotice = `✓ CSV importiert: ${res.added} neue Aufenthalte (${res.skipped} Duplikate übersprungen).`;
+      render();
+      return;
+    }
+
+    if (typeof importGoogleTimelineJson === 'function') {
+      placesViewState.importNotice = 'Importiere Timeline.json …';
+      render();
+      await importGoogleTimelineJson(event);
+      placesViewState.importNotice = '✓ Timeline.json verarbeitet.';
+      render();
+      return;
+    }
+
+    placesViewState.importNotice = 'Timeline-Importer nicht verfügbar.';
+    render();
+  } catch (err) {
+    placesViewState.importNotice = `Import-Fehler: ${err?.message || String(err)}`;
+    render();
+  }
+}
+
+// --- Detail-Modal ---
+
+function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
+  if (typeof openModal !== 'function') return;
+  const map = placesGetVisitMap();
+  const labels = (typeof state !== 'undefined' && state && state.placeLabels) ? state.placeLabels : {};
+  const allDays = placesBuildFilteredDays(map, {}, labels).days;
+  const agg = placesAggregateTopPlaces(allDays).find(p => p.key === placeKey);
+
+  let sample = null;
+  if (sampleDate && sampleIdx >= 0 && Array.isArray(map[sampleDate]) && map[sampleDate][sampleIdx]) {
+    sample = map[sampleDate][sampleIdx];
+  }
+
+  const lblObj = placesGetLabelObj(placeKey) || {};
+  const displayName = lblObj.name || (agg ? agg.label : (sample ? placesGetDisplayName(sample) : placeKey));
+  const noteVal = lblObj.note || '';
+  const catVal = placesClassifyCategory(sample || (agg ? { type: '' } : {}), displayName, lblObj.category || '');
+  const catMeta = placesCategoryMeta(catVal);
+  const lat = (sample && sample.lat != null) ? Number(sample.lat) : (agg ? agg.lat : null);
+  const lng = (sample && sample.lng != null) ? Number(agg ? agg.lng : null) : null;
+  const hasCoords = Number.isFinite(lat) && Number.isFinite(lng);
+  const mapsUrl = hasCoords
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${lat},${lng}`)}`
+    : ((agg && agg.placeId) ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(displayName)}&query_place_id=${encodeURIComponent(agg.placeId)}` : '');
+  const safeKey = placesEsc(placeKey).replace(/'/g, '&#39;');
+
+  const sampleInfo = sample ? `
+    <div class="rounded-xl bg-zinc-950/70 border border-border p-3 text-xs space-y-1">
+      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Ausgewählter Aufenthalt</div>
+      <div class="text-white font-medium">${placesEsc(placesFmtDateDe(sampleDate))}</div>
+      <div class="text-zinc-400 font-mono text-[11px]">${placesEsc((sample.start || '??:??') + '–' + (sample.end || '??:??'))}${sample.durMin > 0 ? ` · ${placesEsc(placesFmtDur(sample.durMin))}` : ''}</div>
+    </div>` : '';
+
+  openModal(`
+    <div class="space-y-3.5">
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <span class="inline-flex items-center px-2 py-0.5 rounded-lg border text-[10px] font-semibold ${catMeta.cls}">${placesEsc(catMeta.label)}</span>
+          <h3 class="text-base font-bold text-white mt-1.5 break-words">${placesEsc(displayName)}</h3>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+      </div>
+
+      ${sampleInfo}
+
+      <div class="grid grid-cols-3 gap-2 text-center">
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-sm font-bold text-white">${agg ? agg.visits.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-[10px] text-zinc-400">Besuche</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-sm font-bold text-white">${agg ? agg.days.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-[10px] text-zinc-400">Tage</div>
+        </div>
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
+          <div class="text-sm font-bold text-white">${agg && agg.totalMin > 0 ? placesEsc(placesFmtDur(agg.totalMin)) : '—'}</div>
+          <div class="text-[10px] text-zinc-400">Gesamt</div>
+        </div>
+      </div>
+
+      ${hasCoords || (agg && agg.firstDate) ? `
+        <div class="rounded-xl bg-zinc-950/60 border border-border p-3 space-y-1.5 text-xs">
+          ${agg && agg.firstDate ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Zeitraum</span><span class="text-zinc-200 font-medium">${placesEsc(placesFmtDateDe(agg.firstDate))} – ${placesEsc(placesFmtDateDe(agg.lastDate))}</span></div>` : ''}
+          ${hasCoords ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Koordinaten</span><span class="text-zinc-200 font-mono text-[11px]">${lat.toFixed(5)}, ${lng.toFixed(5)}</span></div>` : ''}
+          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1.5 text-amber-300 hover:underline text-[11px] font-semibold">${placesIcon('map', 'w-3.5 h-3.5')}<span>In Google Maps öffnen</span></a>` : ''}
+        </div>` : ''}
+
+      <div class="space-y-2.5 pt-1">
+        <div>
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Ortsname</label>
+          <input id="placeDetailNameInput" type="text" value="${placesEsc(lblObj.name || '')}" placeholder="${placesEsc(displayName)}"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Kategorie</label>
+          <select id="placeDetailCatSelect" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50">
+            <option value="" ${!lblObj.category ? 'selected' : ''}>Automatisch (${placesEsc(catMeta.short)})</option>
+            <option value="home" ${lblObj.category === 'home' ? 'selected' : ''}>Alltag / Wohnort</option>
+            <option value="work" ${lblObj.category === 'work' ? 'selected' : ''}>Arbeit / Projekt</option>
+            <option value="trip" ${lblObj.category === 'trip' ? 'selected' : ''}>Aufenthalt / Reise</option>
+          </select>
+        </div>
+        <div>
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Notiz</label>
+          <textarea id="placeDetailNoteInput" rows="2" placeholder="Optional: Reiseanlass, Projekt, Hinweis …"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50">${placesEsc(noteVal)}</textarea>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+        <div class="flex items-center gap-1.5">
+          <button type="button" onclick="closeModal(); placesFilterByPlace('${placesEsc(displayName).replace(/'/g, '&#39;')}')"
+            class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Filtern</button>
+          ${hasCoords && typeof resolvePlaceNameViaNominatim === 'function' ? `
+            <button type="button" onclick="placesLookupName('${safeKey}', ${lat}, ${lng})"
+              class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition">${placesIcon('sparkles', 'w-3.5 h-3.5 text-amber-400')}<span>Adresse</span></button>
+          ` : ''}
+        </div>
+        <button type="button" onclick="placesSaveDetail('${safeKey}')"
+          class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
+      </div>
+    </div>
+  `);
+}
+
+function placesSaveDetail(placeKey) {
+  if (!placeKey || typeof state === 'undefined' || !state) return;
+  if (!state.placeLabels || typeof state.placeLabels !== 'object' || Array.isArray(state.placeLabels)) {
+    state.placeLabels = {};
+  }
+  const nameEl = document.getElementById('placeDetailNameInput');
+  const catEl = document.getElementById('placeDetailCatSelect');
+  const noteEl = document.getElementById('placeDetailNoteInput');
+  const name = nameEl ? nameEl.value.trim() : '';
+  const category = catEl ? catEl.value.trim() : '';
+  const note = noteEl ? noteEl.value.trim() : '';
+
+  if (!name && !category && !note) {
+    delete state.placeLabels[placeKey];
+  } else {
+    const entry = { ...(state.placeLabels[placeKey] || {}), updatedAt: new Date().toISOString() };
+    if (name) entry.name = name; else delete entry.name;
+    if (category) entry.category = category; else delete entry.category;
+    if (note) entry.note = note; else delete entry.note;
+    state.placeLabels[placeKey] = entry;
+  }
+  if (typeof saveState === 'function') saveState();
+  if (typeof closeModal === 'function') closeModal();
+  if (typeof showToast === 'function') showToast('Standort gespeichert');
+  render();
+}
+
+async function placesLookupName(placeKey, lat, lng) {
+  if (typeof resolvePlaceNameViaNominatim !== 'function') return;
+  try {
+    const name = await resolvePlaceNameViaNominatim(lat, lng);
+    const inp = document.getElementById('placeDetailNameInput');
+    if (name && inp) {
+      inp.value = name;
+      if (typeof showToast === 'function') showToast('Adresse ermittelt – bitte speichern');
+    } else if (typeof showToast === 'function') {
+      showToast('Keine Adresse gefunden');
+    }
+  } catch (e) {
+    if (typeof showToast === 'function') showToast('Adress-Abruf fehlgeschlagen (offline?)');
+  }
+}
+
+// --- Haupt-Renderer (unter Mehr → Standorte & Reisen) ---
+
+function renderPlacesMoreSection() {
+  const visitMap = placesGetVisitMap();
+  const labels = (typeof state !== 'undefined' && state && state.placeLabels) ? state.placeLabels : {};
+  const allDates = placesGetSortedDates(visitMap);
+  const years = placesGetAvailableYears(allDates);
+  const mobCo2 = placesGetMobilityCo2Summary();
+  const co2On = typeof isModuleEnabled === 'function' ? isModuleEnabled('co2') : true;
+
+  const co2LinkCard = (co2On && typeof co2OpenDashboardModal === 'function') ? `
+    <div class="rounded-2xl bg-card border border-border p-3.5 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 flex items-center justify-center shrink-0">
+          ${placesIcon('leaf', 'w-4 h-4')}
+        </div>
+        <div class="min-w-0">
+          <div class="text-xs font-semibold text-white">Mobilitäts-CO₂e (Read-only)</div>
+          <div class="text-[11px] text-zinc-400 truncate">
+            ${mobCo2.days > 0
+              ? `${mobCo2.totalKm.toLocaleString('de-DE', { maximumFractionDigits: 0 })} km · ${mobCo2.totalKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e (${mobCo2.days} Tage) – keine Roh-GPS im Ledger`
+              : 'Keine Roh-GPS-Punkte im CO₂-Ledger – Auswertung erfolgt über Tages-km'}
+          </div>
+        </div>
+      </div>
+      <button type="button" onclick="co2OpenDashboardModal('${placesEsc(mobCo2.latestYm || '')}')"
+        class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-amber-300 transition">
+        CO₂e →
+      </button>
+    </div>` : '';
+
+  const hiddenImportInput = `<input id="placesImportFileInput" type="file" accept=".json,.csv,application/json,text/csv" class="hidden" onchange="placesHandleImportFile(event)" />`;
+
+  const syncNoticeHtml = placesViewState.syncStatus === 'MISSING_TABLE'
+    ? `<div id="placesSyncStatus" class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 text-[11px] text-amber-200 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <span>Tabelle <code class="text-amber-100">timeline_visits</code> fehlt in Supabase.</span>
+          <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-100 font-semibold">SQL kopieren</button>
+        </div>
+      </div>`
+    : (placesViewState.syncStatus ? `<div id="placesSyncStatus" class="text-[11px] text-zinc-400 px-1">${placesEsc(placesViewState.syncStatus)}</div>` : '');
+
+  const importNoticeHtml = placesViewState.importNotice
+    ? `<div class="rounded-xl bg-zinc-900/80 border border-border px-3 py-2 text-[11px] text-zinc-200">${placesEsc(placesViewState.importNotice)}</div>`
+    : '';
+
+  if (!allDates.length) {
+    return `
+      <div class="space-y-4">
+        ${hiddenImportInput}
+        <div class="flex items-center justify-between gap-2">
+          <div>
+            <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-amber-400')}<span>Standorte &amp; Reisen</span></h2>
+            <p class="text-xs text-zinc-400">Historische Aufenthalte &amp; Zeitachse</p>
+          </div>
+          <button type="button" onclick="placesSyncCloud('pull')" ${placesViewState.syncBusy ? 'disabled' : ''}
+            class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition disabled:opacity-50">
+            ${placesIcon('cloud', 'w-3.5 h-3.5')}<span>Laden</span>
+          </button>
+        </div>
+        ${syncNoticeHtml}
+        ${importNoticeHtml}
+        <div class="rounded-3xl bg-card border border-border p-6 text-center space-y-3">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-zinc-900 border border-border text-amber-400 flex items-center justify-center">
+            ${placesIcon('pin', 'w-6 h-6')}
+          </div>
+          <div class="space-y-1">
+            <h3 class="text-sm font-semibold text-white">Noch keine Standortdaten geladen</h3>
+            <p class="text-xs text-zinc-400 max-w-sm mx-auto">
+              Lade deine historischen Aufenthalte aus Supabase (<code class="text-zinc-300">timeline_visits</code>) oder importiere eine Google <code class="text-zinc-300">Timeline.json</code> bzw. CSV-Datei (inkl. Deduplizierung).
+            </p>
+          </div>
+          <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
+            <button type="button" onclick="placesSyncCloud('pull')" ${placesViewState.syncBusy ? 'disabled' : ''}
+              class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition">
+              ${placesIcon('cloud', 'w-4 h-4')}<span>Aus Supabase laden</span>
+            </button>
+            <button type="button" onclick="placesTriggerImport()"
+              class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 transition">
+              ${placesIcon('map', 'w-4 h-4')}<span>Timeline.json / CSV importieren</span>
+            </button>
+          </div>
+        </div>
+        ${co2LinkCard}
+      </div>`;
+  }
+
+  const filtered = placesBuildFilteredDays(visitMap, placesViewState, labels);
+  const topPlaces = placesAggregateTopPlaces(filtered.days);
+  const activeFilterCount = (placesViewState.year !== 'all' ? 1 : 0)
+    + (placesViewState.fromDate ? 1 : 0)
+    + (placesViewState.toDate ? 1 : 0)
+    + (placesViewState.category !== 'all' ? 1 : 0);
+
+  const visibleDays = filtered.days.slice(0, placesViewState.limit);
+  const remainingDays = Math.max(0, filtered.days.length - visibleDays.length);
+
+  let bodyHtml = '';
+  if (placesViewState.subView === 'top') {
+    const visibleTop = topPlaces.slice(0, placesViewState.topLimit);
+    const remTop = Math.max(0, topPlaces.length - visibleTop.length);
+    bodyHtml = `
+      <div class="space-y-2">
+        ${visibleTop.length ? visibleTop.map((p, idx) => {
+          const meta = placesCategoryMeta(p.cat);
+          const safeKey = placesEsc(p.key).replace(/'/g, '&#39;');
+          return `
+            <button type="button" onclick="placesOpenDetailModal('${safeKey}')"
+              class="w-full text-left rounded-2xl bg-card hover:bg-cardHover border border-border p-3.5 flex items-center justify-between gap-3 transition">
+              <div class="flex items-center gap-3 min-w-0">
+                <div class="w-8 h-8 rounded-xl bg-zinc-900 border border-border text-xs font-bold text-amber-400 flex items-center justify-center shrink-0">${idx + 1}</div>
+                <div class="min-w-0">
+                  <div class="text-sm font-semibold text-white truncate">${placesEsc(p.label)}</div>
+                  <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-zinc-400">
+                    <span class="px-1.5 py-0.2 rounded-md border text-[10px] font-medium ${meta.cls}">${placesEsc(meta.short)}</span>
+                    <span>${p.days} ${p.days === 1 ? 'Tag' : 'Tage'} · ${p.visits}×</span>
+                    ${p.totalMin > 0 ? `<span>· ${placesEsc(placesFmtDur(p.totalMin))}</span>` : ''}
+                  </div>
+                </div>
+              </div>
+              <span class="text-zinc-500 text-lg shrink-0" aria-hidden="true">›</span>
+            </button>`;
+        }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Orte für den aktuellen Filter.</p>'}
+        ${remTop > 0 ? `
+          <button type="button" onclick="placesLoadMoreTop()"
+            class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            Weitere ${Math.min(20, remTop)} von ${remTop} Orten anzeigen
+          </button>` : ''}
+      </div>`;
+  } else {
+    // Nach Jahr/Monat gruppiert
+    let lastYm = '';
+    const chunks = [];
+    visibleDays.forEach(day => {
+      if (day.ym !== lastYm) {
+        lastYm = day.ym;
+        chunks.push(`<div class="pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wider text-zinc-500">${placesEsc(placesFmtMonthYear(day.ym))}</div>`);
+      }
+      const rows = day.entries.map(en => {
+        const meta = placesCategoryMeta(en.cat);
+        const timeRange = (en.v.start || en.v.end) ? `${en.v.start || '??:??'}–${en.v.end || '??:??'}` : 'Tag';
+        const safeKey = placesEsc(en.key).replace(/'/g, '&#39;');
+        return `
+          <button type="button" onclick="placesOpenDetailModal('${safeKey}', '${en.date}', ${en.idx})"
+            class="w-full text-left flex items-center justify-between gap-2.5 rounded-xl bg-zinc-950/60 hover:bg-zinc-900 border border-border/80 px-3 py-2 transition">
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center gap-1.5 flex-wrap">
+                <span class="text-[11px] font-mono text-zinc-400 tabular-nums">${placesEsc(timeRange)}</span>
+                <span class="px-1.5 py-0 rounded-md border text-[10px] font-medium ${meta.cls}">${placesEsc(meta.short)}</span>
+                ${en.durMin > 0 ? `<span class="text-[10px] text-zinc-500">${placesEsc(placesFmtDur(en.durMin))}</span>` : ''}
+              </div>
+              <div class="text-xs font-semibold text-white truncate mt-0.5">${placesEsc(en.label)}</div>
+              ${en.note ? `<div class="text-[10px] text-amber-300/90 truncate mt-0.5">${placesEsc(en.note)}</div>` : ''}
+            </div>
+            <span class="text-zinc-600 text-base shrink-0" aria-hidden="true">›</span>
+          </button>`;
+      }).join('');
+
+      chunks.push(`
+        <div class="rounded-2xl bg-card border border-border p-3 space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="text-xs font-semibold text-white">${placesEsc(placesFmtDateDe(day.date))}</span>
+            <span class="text-[10px] text-zinc-500">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
+          </div>
+          <div class="space-y-1.5">${rows}</div>
+        </div>`);
+    });
+
+    bodyHtml = `
+      <div class="space-y-2">
+        ${visibleDays.length ? chunks.join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Aufenthalte für die aktuelle Suche/Filterung.</p>'}
+        ${remainingDays > 0 ? `
+          <button type="button" onclick="placesLoadMore()"
+            class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+            Mehr laden (${Math.min(25, remainingDays)} weitere · ${remainingDays} offen)
+          </button>` : ''}
+      </div>`;
+  }
+
+  return `
+    <div class="space-y-3.5">
+      ${hiddenImportInput}
+      <div class="flex items-start justify-between gap-2">
+        <div class="min-w-0">
+          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-amber-400')}<span>Standorte &amp; Reisen</span></h2>
+          <p class="text-xs text-zinc-400 truncate">${allDates.length.toLocaleString('de-DE')} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}</p>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          <button type="button" onclick="placesTriggerImport()" title="Timeline.json oder CSV importieren"
+            class="px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition">Import</button>
+          <button type="button" onclick="placesSyncCloud('both')" ${placesViewState.syncBusy ? 'disabled' : ''} title="Mit Supabase (timeline_visits) synchronisieren"
+            class="px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition disabled:opacity-50">${placesIcon('cloud', 'w-3.5 h-3.5')}<span>Sync</span></button>
+        </div>
+      </div>
+
+      ${syncNoticeHtml}
+      ${importNoticeHtml}
+
+      <div class="grid grid-cols-3 gap-2">
+        <div class="rounded-2xl bg-card border border-border p-3 text-center">
+          <div class="text-base font-bold text-white">${filtered.days.length.toLocaleString('de-DE')}</div>
+          <div class="text-[10px] text-zinc-400">Tage</div>
+        </div>
+        <div class="rounded-2xl bg-card border border-border p-3 text-center">
+          <div class="text-base font-bold text-white">${filtered.totalVisits.toLocaleString('de-DE')}</div>
+          <div class="text-[10px] text-zinc-400">Aufenthalte</div>
+        </div>
+        <div class="rounded-2xl bg-card border border-border p-3 text-center">
+          <div class="text-base font-bold text-amber-400">${topPlaces.length.toLocaleString('de-DE')}</div>
+          <div class="text-[10px] text-zinc-400">Orte</div>
+        </div>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <div class="flex-1 min-w-0 relative">
+          <input id="placesSearchInput" type="search" value="${placesEsc(placesViewState.query)}"
+            oninput="placesSetQuery(this.value)"
+            placeholder="Ort, Datum oder Notiz suchen …"
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
+        </div>
+        <button type="button" onclick="placesToggleFilters()"
+          class="shrink-0 px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${placesViewState.showFilters || activeFilterCount > 0 ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:bg-cardHover'}">
+          <span>Filter</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-amber-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
+        </button>
+      </div>
+
+      ${placesViewState.showFilters ? `
+        <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Jahr</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="placesSetYear('all')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === 'all' ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">Alle</button>
+              ${years.map(y => `<button type="button" onclick="placesSetYear('${y}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === y ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${y}</button>`).join('')}
+            </div>
+          </div>
+          <div class="space-y-1.5">
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Kategorie</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${[
+                { id: 'all', label: 'Alle' },
+                { id: 'trip', label: 'Reise / Ort' },
+                { id: 'work', label: 'Arbeit' },
+                { id: 'home', label: 'Zuhause' }
+              ].map(c => `<button type="button" onclick="placesSetCategory('${c.id}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.category === c.id ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${c.label}</button>`).join('')}
+            </div>
+          </div>
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Von</label>
+              <input type="date" value="${placesEsc(placesViewState.fromDate)}" onchange="placesSetDateRange('from', this.value)"
+                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50" />
+            </div>
+            <div>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Bis</label>
+              <input type="date" value="${placesEsc(placesViewState.toDate)}" onchange="placesSetDateRange('to', this.value)"
+                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50" />
+            </div>
+          </div>
+          ${(activeFilterCount > 0 || placesViewState.query) ? `
+            <div class="flex justify-end">
+              <button type="button" onclick="placesResetFilters()" class="text-[11px] font-semibold text-amber-300 hover:underline">Filter zurücksetzen</button>
+            </div>` : ''}
+        </div>` : ''}
+
+      <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
+        <button type="button" onclick="placesSetSubView('timeline')"
+          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'timeline' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          ${placesIcon('calendar', 'w-3.5 h-3.5')}<span>Zeitachse</span>
+        </button>
+        <button type="button" onclick="placesSetSubView('top')"
+          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'top' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          ${placesIcon('pin', 'w-3.5 h-3.5')}<span>Häufigste Orte</span>
+        </button>
+      </div>
+
+      ${bodyHtml}
+
+      ${co2LinkCard}
+    </div>`;
+}
+
+if (typeof module !== 'undefined' && module.exports) {
+  module.exports = {
+    placesClassifyCategory,
+    placesBuildFilteredDays,
+    placesAggregateTopPlaces,
+    placesDashboardTileSummary,
+    placesGetMobilityCo2Summary,
+    placesDedupeMergeVisits,
+    placesParseSimpleCsvToVisits
+  };
+}
