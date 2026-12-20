@@ -48,6 +48,7 @@ function createDashboardSandbox(customState = {}) {
     getCustomHabitValue: (log, h) => (log && log.customHabits ? log.customHabits[h.id] : null),
     matRepConsumptionDocs: () => [],
     co2EstimateGrams: () => null,
+    renderDashboardHabitsTile: (_log, _dateStr, cls) => `<div class="${cls || ''}">Habits</div>`,
     document: { getElementById: () => null, addEventListener: () => {} },
     render: () => {}
   };
@@ -80,7 +81,7 @@ function createDashboardSandbox(customState = {}) {
 
   const ring = sb.dashRenderCalorieMacroVisualCard(emptyCtx);
   assert(ring.includes('sec-dash-cal-ring'), 'Calorie ring rendered');
-  assert(ring.includes('+ Meal'), 'Quick meal button shown when 0 kcal');
+  assert(ring.includes('+ Erfassen'), 'Quick meal button shown when 0 kcal');
 
   for (const metric of ['calories', 'weight', 'activity', 'co2']) {
     sb.dashSetTrendMetric(metric);
@@ -150,7 +151,7 @@ function createDashboardSandbox(customState = {}) {
 
   const ring = sb.dashRenderCalorieMacroVisualCard(ctx);
   assert(ring.includes('2.150'), 'Formatted calories in hero energy ring');
-  assert(ring.includes('<svg') && ring.includes('emberCalRingGrad'), 'Calorie SVG ring rendered');
+  assert(ring.includes('<svg') && ring.includes('telBmrGrad') && ring.includes('telIntakeGrad'), 'Calorie SVG ring rendered');
   assert(ring.includes('Protein') && ring.includes('Carbs') && ring.includes('Fette'), 'Macro bars rendered');
 
   for (const metric of ['calories', 'weight', 'activity', 'co2']) {

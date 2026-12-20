@@ -51,6 +51,7 @@ const sandbox = {
 };
 
 const scriptCode = [
+  extractFunction('getHcActiveFactor'),
   extractFunction('getDailyCalorieCurveProgress'),
   extractFunction('getExpectedCalorieBurn'),
   extractFunction('getDynamicCalorieTarget')
@@ -125,7 +126,31 @@ vm.runInContext(scriptCode, sandbox);
   assert.strictEqual(future.expectedTotal, 0);
 }
 
-// 5. getSportActivityKcal entfernt
+// 5. getHcActiveFactor Edge Cases (fehlend, 0, Teilfaktor, ungültig)
+{
+  delete sandbox.state.settings;
+  assert.strictEqual(sandbox.getHcActiveFactor(), 1);
+  sandbox.state.settings = { hcActiveFactor: 0 };
+  assert.strictEqual(sandbox.getHcActiveFactor(), 0);
+  sandbox.state.healthMetrics = {
+    '2026-12-15': { date: '2026-12-15', total_calories: 2400, active_calories: 600 }
+  };
+  sandbox.state.calorieOffset = 0;
+  const zeroFactor = sandbox.getDynamicCalorieTarget('2026-12-15');
+  assert.strictEqual(zeroFactor.baseTdee, 1800);
+  assert.strictEqual(zeroFactor.effectiveActiveKcal, 0);
+  assert.strictEqual(zeroFactor.total, 1800);
+  sandbox.state.settings = { hcActiveFactor: 0.5 };
+  assert.strictEqual(sandbox.getHcActiveFactor(), 0.5);
+  assert.strictEqual(sandbox.getDynamicCalorieTarget('2026-12-15').effectiveActiveKcal, 300);
+  sandbox.state.settings = { hcActiveFactor: NaN };
+  assert.strictEqual(sandbox.getHcActiveFactor(), 1);
+  sandbox.state.settings = { hcActiveFactor: 1.5 };
+  assert.strictEqual(sandbox.getHcActiveFactor(), 1);
+  sandbox.state.settings = {};
+}
+
+// 6. getSportActivityKcal entfernt
 assert.strictEqual(appCode.includes('function getSportActivityKcal('), false);
 
 console.log('health-calories-curve: alle Tests ok');

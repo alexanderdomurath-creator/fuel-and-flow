@@ -22,7 +22,11 @@ Vollautomatischer Sync von Körperdaten (FitDays) und täglichen Aktivitäten (G
   `https://odaxtofsxgzptrmwmpge.supabase.co/rest/v1/daily_health_metrics?on_conflict=sync_key,date`
 - **Primary Key:** `(sync_key, date)`
 - **RLS-Policy:** Mandantentrennung über Header `x-sync-key` (`sync_key = current_setting('request.headers', true)::json ->> 'x-sync-key'`).
-- **Spalten:** `sync_key`, `date` (`YYYY-MM-DD`), `weight_kg`, `body_fat_pct`, `muscle_mass_kg`, `steps`, `walking_km`, `running_km`, `cycling_km`, `updated_at`.
+- **Spalten (`public.daily_health_metrics`):**
+  - Composite Primary Key: `sync_key` (`text`), `date` (`date`, `YYYY-MM-DD`)
+  - Körper & Aktivität: `weight_kg` (`numeric`), `body_fat_pct` (`numeric`), `muscle_mass_kg` (`numeric`), `steps` (`int4`), `walking_km` (`numeric`), `running_km` (`numeric`), `cycling_km` (`numeric`)
+  - Kalorien: `active_calories` (`int4`, nullable), `total_calories` (`int4`, nullable)
+  - Audit: `updated_at` (`timestamptz`, non-null)
 
 ---
 
@@ -200,13 +204,13 @@ var http_body = JSON.stringify(payload);
 
 ## 5. Kalorien (Kalorien-Bilanz-Widget): `active_calories` & `total_calories`
 
-> **Audit-Stand:** Die obigen Tasker-Tasks senden **keine** Kalorien. Die PWA liest `active_calories` / `total_calories` aus `daily_health_metrics` (`syncHealthMetricsFromCloud`, `select=*`), sobald die Spalten existieren und befüllt werden. Wer die Werte bereits sieht, hat sie über einen anderen Weg (manuell/anderer Task) eingespielt.
+> **Schema-Abgleich:** `public.daily_health_metrics` enthält die Spalten `active_calories` (`int4`, nullable) und `total_calories` (`int4`, nullable) bereits (PK: `(sync_key, date)`, `updated_at` `timestamptz` non-null). Die oben dokumentierten Tasker-Tasks senden jedoch **keine** Kalorien. Die PWA liest beide Primärspalten über `syncHealthMetricsFromCloud` (`select=*`, gefiltert nach `sync_key`).
 
-**Supabase (einmalig im SQL-Editor):**
+**Supabase (nur für Neu-Installationen nötig):**
 ```sql
 alter table public.daily_health_metrics
-  add column if not exists active_calories integer,
-  add column if not exists total_calories  integer;
+  add column if not exists active_calories int4,
+  add column if not exists total_calories  int4;
 ```
 
 **Tasker – `Amber_Sync_Activity`, zusätzliche Read-Data-Aktionen** (gleiche Zeitfenster `%start_ms`/`%end_ms`, jeweils danach `Variable Set`):
@@ -236,6 +240,6 @@ if (act > 0) payload.active_calories = act;
 if (tot > 0) payload.total_calories = tot;
 ```
 
-**Frontend-Vertrag:** `Basis = max(0, total_calories − active_calories)`; Aktivität = `active_calories`. Die PWA akzeptiert zusätzlich die Alias-Spalten `active_kcal`, `active_calories_burned`, `total_kcal`, `total_calories_burned` (`hmPickCalories`). `date` ist das **lokale** Tasker-Datum (`YYYY-MM-DD`), die PWA vergleicht gegen ihr lokales `getTodayStr()` – keine UTC-Umrechnung nötig, solange Tasker lokal rechnet (siehe Aktion 1).
+**Frontend-Vertrag:** Primäre Spalten sind `active_calories` und `total_calories` (`int4`, nullable). Es gilt `Basis = max(0, total_calories − active_calories)`; Aktivität = `active_calories`. Defensiv nachgelagerte Fallbacks (`activeCalories`, `active_kcal`, `active_calories_burned`, `calories_burned` bzw. `totalCalories`, `total_kcal`, `total_calories_burned`) greifen über `hmPickCalories` nur, falls die Primärspalten fehlen. Upserts nutzen `on_conflict=sync_key,date` (`Prefer: resolution=merge-duplicates,return=minimal`) mit `updated_at`. `date` ist das **lokale** Tasker-Datum (`YYYY-MM-DD`), die PWA vergleicht gegen ihr lokales `getTodayStr()` – keine UTC-Umrechnung nötig, solange Tasker lokal rechnet (siehe Aktion 1).
 
 > Hinweis: Summiert Tasker die Rohdatensätze mehrerer Apps (z. B. Google Fit + Uhr), kann es zu Doppelzählungen kommen – dann nur eine Datenquelle in Health Connect priorisieren.
