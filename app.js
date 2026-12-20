@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-528';
+const APP_VERSION = 'v20261220-529';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3918,9 +3918,9 @@ function restoreActiveViewState() {
   let targetSportMobilityTab = null;
   const sv = readSavedViewState();
   if (sv && typeof sv === 'object') {
-    const sameDay = !sv.savedAtDate || sv.savedAtDate === getTodayStr();
-    if (sameDay && typeof sv.selectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(sv.selectedDate) && typeof state !== 'undefined' && state) {
-      state.selectedDate = sv.selectedDate;
+    // Beim App-Start / Reload immer auf dem heutigen Tag ("Heute") starten
+    if (typeof state !== 'undefined' && state) {
+      state.selectedDate = getTodayStr();
     }
     if (['overview', 'bilanz', 'koerper', 'mobilitaet'].includes(sv.dashboardSection)) {
       dashboardSection = sv.dashboardSection;
@@ -4315,9 +4315,9 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
   }
 
   const macroMap = {
-    protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#34C786' },
-    carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#FBBF24' },
-    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#D08A54' }
+    protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#F46B7A' },
+    carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#22D3EE' },
+    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#F5B700' }
   };
   const cfg = macroMap[key] || macroMap.protein;
   const meals = buildMealSourceBreakdown(log, cfg.field, 'g');
@@ -10548,19 +10548,19 @@ function renderCalorieMacroHistoryCard() {
         const yP = baseY - pH;
         const yC = yP - cH;
         const yF = yC - fH;
-        if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#70695E" rx="1.5" />`);
-        if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#34C786" rx="1.2" />`);
-        if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#FBBF24" />`);
-        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#D08A54" rx="1.5" />`);
+        if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#64748B" rx="1.5" />`);
+        if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#F46B7A" rx="1.2" />`);
+        if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#22D3EE" />`);
+        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#F5B700" rx="1.5" />`);
       } else {
-        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#F59E0B" rx="2" />`);
+        barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#22D3EE" rx="2" />`);
       }
     } else {
-      barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" fill="#26211C" rx="1.5" />`);
+      barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - 3).toFixed(1)}" width="${barW.toFixed(1)}" height="3" fill="#26323F" rx="1.5" />`);
     }
 
     if (idx % labelStep === 0 || idx === days.length - 1) {
-      xLabels.push(`<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#a1a1aa" font-size="14.5">${d.shortLabel}</text>`);
+      xLabels.push(`<text x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle" fill="#94A3B8" font-size="14.5">${d.shortLabel}</text>`);
     }
 
     metaPoints.push({ dateStr: d.dateStr, cx, hasHealth: d.hasHealth, tdeeY, expectedY, html: buildReadoutHtml(d) });
@@ -10574,8 +10574,8 @@ function renderCalorieMacroHistoryCard() {
     const y = yOf(v);
     const lbl = v === 0 ? '0' : (v >= 1000 ? (v / 1000).toFixed(1).replace('.0', '') + 'k' : String(v));
     return `
-      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#27272a" stroke-width="1" />
-      <text x="${padL - 7}" y="${(y + 5).toFixed(1)}" text-anchor="end" fill="#a1a1aa" font-size="14.5">${lbl}</text>
+      <line x1="${padL}" y1="${y.toFixed(1)}" x2="${W - padR}" y2="${y.toFixed(1)}" stroke="#26323F" stroke-width="1" />
+      <text x="${padL - 7}" y="${(y + 5).toFixed(1)}" text-anchor="end" fill="#94A3B8" font-size="14.5">${lbl}</text>
     `;
   }).join('');
 
@@ -10603,7 +10603,7 @@ function renderCalorieMacroHistoryCard() {
           ${[7, 14, 30].map(r => `
             <button onclick="setCalorieHistoryDays(${r})"
               class="px-3 py-1.5 sm:px-2 sm:py-1 rounded-lg text-xs sm:text-[11px] font-semibold tabular-nums transition ${
-                range === r ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'
+                range === r ? 'bg-cyan-400 text-zinc-950' : 'text-zinc-400 hover:text-white'
               }">${r}T</button>
           `).join('')}
         </div>
@@ -10627,13 +10627,13 @@ function renderCalorieMacroHistoryCard() {
             width="${slotW.toFixed(1)}" height="${plotH}"
             fill="rgba(255,255,255,0.06)" rx="4" />
           ${barSvgParts.join('')}
-          ${tdeePathParts.length ? `<path fill="none" stroke="#F59E0B" stroke-width="1.8" d="${tdeePathParts.join(' ')}" />` : ''}
-          ${expectedPathParts.length ? `<path fill="none" stroke="#E8E1D5" stroke-width="1.6" stroke-dasharray="4 3" d="${expectedPathParts.join(' ')}" />` : ''}
+          ${tdeePathParts.length ? `<path fill="none" stroke="#22D3EE" stroke-width="1.8" d="${tdeePathParts.join(' ')}" />` : ''}
+          ${expectedPathParts.length ? `<path fill="none" stroke="#F46B7A" stroke-width="1.6" stroke-dasharray="4 3" d="${expectedPathParts.join(' ')}" />` : ''}
           ${sportDots.join('')}
           <circle id="cal-chart-expected-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.expectedY ?? (padT + plotH)).toFixed(1)}"
-            r="3" fill="#E8E1D5" stroke="#100E0C" stroke-width="1.2" style="${activePt.hasHealth && activePt.expectedY != null ? '' : 'display:none'}" />
+            r="3" fill="#F46B7A" stroke="#0B1118" stroke-width="1.2" style="${activePt.hasHealth && activePt.expectedY != null ? '' : 'display:none'}" />
           <circle id="cal-chart-tdee-dot" cx="${activePt.cx.toFixed(1)}" cy="${(activePt.tdeeY ?? (padT + plotH)).toFixed(1)}"
-            r="3.5" fill="#F59E0B" stroke="#100E0C" stroke-width="1.5" style="${activePt.hasHealth && activePt.tdeeY != null ? '' : 'display:none'}" />
+            r="3.5" fill="#22D3EE" stroke="#0B1118" stroke-width="1.5" style="${activePt.hasHealth && activePt.tdeeY != null ? '' : 'display:none'}" />
           ${xLabels.join('')}
         </svg>
       </div>
@@ -27567,11 +27567,11 @@ async function analyzeMealWithGemini() {
     const secs = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
     btn.textContent = `⏳ Analysiere (${secs}s)...`;
     preview.innerHTML = `
-      <div style="background:#09090b;border:1px solid #27272a;border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
-        <div style="font-size:0.82rem;color:#d4d4d8;">
+      <div style="background:#0B1118;border:1px solid #26323F;border-radius:10px;padding:10px 12px;display:flex;align-items:center;justify-content:space-between;gap:10px;">
+        <div style="font-size:0.82rem;color:#CBD5E1;">
           ⏳ Analysiere Gericht mit <strong>${activeModel}</strong> (${secs}s)...
         </div>
-        <button type="button" onclick="cancelAiMealAnalysis()" style="background:#27272a;color:#e4e4e7;border:1px solid #3f3f46;border-radius:6px;padding:4px 9px;font-size:0.75rem;cursor:pointer;flex-shrink:0;">
+        <button type="button" onclick="cancelAiMealAnalysis()" style="background:#1C2530;color:#F8FAFC;border:1px solid #334155;border-radius:6px;padding:4px 9px;font-size:0.75rem;cursor:pointer;flex-shrink:0;">
           Abbrechen
         </button>
       </div>
@@ -27780,58 +27780,58 @@ function renderAiMealPreview() {
       ? uwGramsToPieces(it.grams, uw, { mode: 'recipe', roundStep: uwRes.round_step })
       : null;
     return `
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #27272a;font-size:0.84rem;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #26323F;font-size:0.84rem;">
       <div style="flex:1;min-width:0;">
         <div style="display:flex;align-items:center;gap:6px;min-width:0;">
           <span style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${escapeHtmlAttr(it.name)}</span>
           ${renderIngredientOriginBadge(it)}
         </div>
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#a1a1aa;font-size:0.76rem;margin-top:2px;">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;color:#94A3B8;font-size:0.76rem;margin-top:2px;">
           <span>${it.kcal} kcal · P ${it.p}g · C ${it.c}g · F ${it.f}g</span>
           ${conv ? `<span style="color:#34d399;">· ${conv.approx ? '~' : ''}${uwFmtPieces(conv.pieces)} Stk (à ${Math.round(uw)} g)</span>` : ''}
-          ${it.sourceType !== 'local' ? `<button type="button" onclick="adoptAiMealItemToCatalog(${idx})" style="background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:5px;padding:1px 6px;font-size:0.68rem;font-weight:600;cursor:pointer;">+ In Stamm</button>` : ''}
+          ${it.sourceType !== 'local' ? `<button type="button" onclick="adoptAiMealItemToCatalog(${idx})" style="background:rgba(34,211,238,0.14);color:#22D3EE;border:1px solid rgba(34,211,238,0.45);border-radius:5px;padding:1px 6px;font-size:0.68rem;font-weight:600;cursor:pointer;">+ In Stamm</button>` : ''}
         </div>
       </div>
       <div style="display:flex;align-items:center;gap:4px;flex-shrink:0;">
         ${conv ? `<input type="number" step="${uwRes.round_step || 0.5}" min="0" value="${conv.pieces}" onchange="updateAiItemPieces(${idx}, this.value)" title="Stückzahl bearbeiten"
-          style="width:46px;background:#141210;color:#34C786;border:1px solid #0B5E3D;border-radius:6px;padding:4px 4px;text-align:right;font-size:0.78rem;">
+          style="width:46px;background:#0B1118;color:#34D399;border:1px solid #0B5E3D;border-radius:6px;padding:4px 4px;text-align:right;font-size:0.78rem;">
         <span style="color:#34d399;font-size:0.72rem;margin-right:2px;">Stk</span>` : ''}
         <input type="number" value="${it.grams}" onchange="updateAiItemGrams(${idx}, this.value)"
-          style="width:58px;background:#09090b;color:#fff;border:1px solid #3f3f46;border-radius:6px;padding:4px 6px;text-align:right;font-size:0.82rem;">
-        <span style="color:#a1a1aa;font-size:0.78rem;">g</span>
+          style="width:58px;background:#0B1118;color:#F8FAFC;border:1px solid #334155;border-radius:6px;padding:4px 6px;text-align:right;font-size:0.82rem;">
+        <span style="color:#94A3B8;font-size:0.78rem;">g</span>
         <button type="button" onclick="removeAiMealItem(${idx})" title="Zutat entfernen"
-          style="background:none;border:none;color:#D95C5C;cursor:pointer;padding:2px 4px;font-size:0.85rem;">✕</button>
+          style="background:none;border:none;color:#F46B7A;cursor:pointer;padding:2px 4px;font-size:0.85rem;">✕</button>
       </div>
     </div>
   `;
   }).join('');
 
   preview.innerHTML = `
-    <div style="background:#09090b;border:1px solid #27272a;border-radius:10px;padding:12px;">
+    <div style="background:#0B1118;border:1px solid #26323F;border-radius:10px;padding:12px;">
       <input type="text" value="${aiParsedMeal.mealName.replace(/"/g, '&quot;')}"
         oninput="aiParsedMeal.mealName = this.value"
-        style="width:100%;box-sizing:border-box;background:#18181b;color:#fff;border:1px solid #3f3f46;border-radius:8px;padding:6px 8px;font-weight:700;font-size:0.9rem;margin-bottom:8px;" />
-      ${rowsHtml || '<div style="color:#71717a;font-size:0.8rem;padding:6px 0;">Keine Zutaten mehr in der Liste.</div>'}
+        style="width:100%;box-sizing:border-box;background:#151C24;color:#F8FAFC;border:1px solid #334155;border-radius:8px;padding:6px 8px;font-weight:700;font-size:0.9rem;margin-bottom:8px;" />
+      ${rowsHtml || '<div style="color:#64748B;font-size:0.8rem;padding:6px 0;">Keine Zutaten mehr in der Liste.</div>'}
       ${missingCatalogCount > 0 ? `
         <button type="button" onclick="adoptAllAiMealItemsToCatalog()"
-          style="width:100%;margin-top:8px;background:rgba(245,158,11,0.12);color:#fbbf24;border:1px solid rgba(245,158,11,0.35);border-radius:7px;padding:6px 8px;font-size:0.75rem;font-weight:600;cursor:pointer;">
+          style="width:100%;margin-top:8px;background:rgba(34,211,238,0.14);color:#22D3EE;border:1px solid rgba(34,211,238,0.45);border-radius:7px;padding:6px 8px;font-size:0.75rem;font-weight:600;cursor:pointer;">
           + Alle neuen Zutaten in Artikelstamm übernehmen (${missingCatalogCount})
         </button>
       ` : ''}
-      <div style="margin-top:10px;font-size:0.85rem;font-weight:600;color:#a5b4fc;">
+      <div style="margin-top:10px;font-size:0.85rem;font-weight:600;color:#22D3EE;">
         Gesamt: ${Math.round(totals.kcal)} kcal · P ${totals.p.toFixed(1)}g · C ${totals.c.toFixed(1)}g · F ${totals.f.toFixed(1)}g
       </div>
       ${typeof invAiDirectHtml === 'function' ? invAiDirectHtml() : ''}
       <div style="display:flex;gap:8px;margin-top:12px;">
-        <button type="button" onclick="saveAiMealToLog(false)" style="flex:1;background:#F59E0B;color:#100E0C;border:none;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
+        <button type="button" onclick="saveAiMealToLog(false)" style="flex:1;background:#22D3EE;color:#0B1118;border:none;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
           Als Einzelzutaten
         </button>
-        <button type="button" onclick="saveAiMealToLog(true)" style="flex:1;background:#27272a;color:#f4f4f5;border:1px solid #3f3f46;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
+        <button type="button" onclick="saveAiMealToLog(true)" style="flex:1;background:#1C2530;color:#F8FAFC;border:1px solid #334155;border-radius:8px;padding:9px;font-weight:600;font-size:0.82rem;cursor:pointer;">
           Als 1 Gericht
         </button>
       </div>
       <button type="button" onclick="saveAiMealAsRecipe()"
-        style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(245,158,11,0.16);color:#fbbf24;border:1px solid rgba(245,158,11,0.4);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
+        style="width:100%;margin-top:8px;display:flex;align-items:center;justify-content:center;gap:6px;background:rgba(34,211,238,0.14);color:#22D3EE;border:1px solid rgba(34,211,238,0.45);border-radius:8px;padding:9px;font-weight:600;font-size:0.83rem;cursor:pointer;">
         ${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>${aiSelectedImageDataUrl ? 'Als Rezept speichern (inkl. Foto)' : 'Als Rezept speichern'}</span>
       </button>
     </div>
@@ -32034,7 +32034,7 @@ function applyAppTheme() {
   });
   const metaTheme = document.querySelector?.('meta[name="theme-color"]');
   if (metaTheme && typeof metaTheme.setAttribute === 'function') {
-    metaTheme.setAttribute('content', appTheme === 'light' ? '#f4f4f5' : '#09090b');
+    metaTheme.setAttribute('content', appTheme === 'light' ? '#eef3f8' : '#0D151E');
   }
 }
 

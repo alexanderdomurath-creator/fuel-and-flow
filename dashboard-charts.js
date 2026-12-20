@@ -136,7 +136,7 @@ function dashFormatHcSyncTime(isoStr) {
 function dashGetWeekDates(anchorDateStr) {
   const safe = anchorDateStr && /^\d{4}-\d{2}-\d{2}$/.test(anchorDateStr)
     ? anchorDateStr
-    : (typeof getTodayStr === 'function' ? getTodayStr() : '2026-12-20');
+    : (typeof getTodayStr === 'function' ? getTodayStr() : (typeof formatDateStr === 'function' ? formatDateStr(new Date()) : ''));
   const [y, m, d] = safe.split('-').map(Number);
   const dt = new Date(y, m - 1, d, 12, 0, 0);
   const jsDay = dt.getDay(); // 0=So..6=Sa
@@ -265,7 +265,7 @@ function dashBuildSparklineSvg(actualTotal, expectedTotal) {
     </defs>
     ${gridLines}
     ${safeActual > 0 ? `<path d="${actArea}" fill="url(#telSparkCyanFill)" />` : ''}
-    ${safeExpected > 0 ? `<path d="${expPath}" fill="none" stroke="#f87171" stroke-width="1.25" stroke-dasharray="2.4 2.2" opacity="0.88" />` : `<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#f87171" stroke-width="1" stroke-dasharray="2.4 2.2" opacity="0.35" />`}
+    ${safeExpected > 0 ? `<path d="${expPath}" fill="none" stroke="#F46B7A" stroke-width="1.25" stroke-dasharray="2.4 2.2" opacity="0.88" />` : `<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#F46B7A" stroke-width="1" stroke-dasharray="2.4 2.2" opacity="0.35" />`}
     ${safeActual > 0 ? `<path d="${actPath}" fill="none" stroke="#22d3ee" stroke-width="1.75" stroke-linecap="round" />` : `<line x1="${padL}" y1="${baseY}" x2="${W - padR}" y2="${baseY}" stroke="#22d3ee" stroke-width="1.2" opacity="0.35" />`}
     ${xLabels}
   </svg>`;
@@ -453,8 +453,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                     <stop offset="100%" stop-color="#38bdf8" />
                   </linearGradient>
                   <linearGradient id="telCoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#fb7185" />
-                    <stop offset="100%" stop-color="#f87171" />
+                    <stop offset="0%" stop-color="#F46B7A" />
+                    <stop offset="100%" stop-color="#F46B7A" />
                   </linearGradient>
                   <filter id="telCyanGlow" x="-30%" y="-30%" width="160%" height="160%">
                     <feGaussianBlur stdDeviation="3.1" result="blur" />
@@ -500,7 +500,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 </div>
               </div>
               <div class="flex items-start gap-1.5 min-w-0">
-                <span class="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#f87171] mt-1 shrink-0" aria-hidden="true"></span>
+                <span class="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#F46B7A] mt-1 shrink-0" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
                   <div class="text-[11.5px] sm:text-xs font-bold text-rose-400 tabular-nums whitespace-nowrap">${expectedBurn.toLocaleString('de-DE')} kcal</div>
                   <div class="text-[9.5px] sm:text-[10px] text-zinc-400 leading-tight">Erwarteter Verbrauch</div>
@@ -971,12 +971,12 @@ function dashRenderSevenDayTrendCard(endDateStr) {
             const fY = y;
             barContent = `
               <g clip-path="url(#${clipId})" opacity="${barOp}">
-                ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#f87171" />` : ''}
-                ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#22d3ee" />` : ''}
-                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#fbbf24" />` : ''}
+                ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#F46B7A" />` : ''}
+                ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#22D3EE" />` : ''}
+                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#F5B700" />` : ''}
               </g>`;
           } else {
-            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#F59E0B" opacity="${barOp}" />`;
+            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#F5B700" opacity="${barOp}" />`;
           }
         }
 
@@ -1009,7 +1009,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
         }
       });
       const expectedLineSvg = expectedCurveParts.length
-        ? `<path fill="none" stroke="#f87171" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.9" d="${expectedCurveParts.join(' ')}" />`
+        ? `<path fill="none" stroke="#F46B7A" stroke-width="1.5" stroke-dasharray="4 3" opacity="0.9" d="${expectedCurveParts.join(' ')}" />`
         : '';
 
       svgInner = `${clipDefs.length ? `<defs>${clipDefs.join('')}</defs>` : ''}${gridSvg}${avgGoal > 0 ? `<line x1="${padL}" y1="${goalY}" x2="${W - padR}" y2="${goalY}" stroke="#22d3ee" stroke-width="1.3" stroke-dasharray="4 3" opacity="0.85" />` : ''}${barsSvg}${expectedLineSvg}`;
