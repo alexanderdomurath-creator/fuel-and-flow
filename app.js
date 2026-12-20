@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-542';
+const APP_VERSION = 'v20261220-543';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -4553,7 +4553,7 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
   const macroMap = {
     protein: { label: 'Protein', field: 'p', goal: Number(state.proteinGoal) || 0, dot: '#F46B7A' },
     carbs: { label: 'Kohlenhydrate', field: 'c', goal: Number(state.carbsGoal) || 0, dot: '#22D3EE' },
-    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#60a5fa' }
+    fat: { label: 'Fett', field: 'f', goal: Number(state.fatGoal) || 0, dot: '#60A5FA' }
   };
   const cfg = macroMap[key] || macroMap.protein;
   const meals = buildMealSourceBreakdown(log, cfg.field, 'g');
@@ -9827,7 +9827,7 @@ function renderWeeklyRecapCard() {
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
           <div class="text-xs sm:text-[11px] text-zinc-400">Ø Protein</div>
-          <div class="text-lg sm:text-sm font-bold tabular-nums text-sky-400 mt-1 sm:mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP} g` : '—'}</div>
+          <div class="text-lg sm:text-sm font-bold tabular-nums macro-text-protein mt-1 sm:mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP} g` : '—'}</div>
           <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.proteinHitDays}/7 Tage Ziel</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
@@ -9944,17 +9944,17 @@ function openWeeklyRecapModal(weekOffset = 0) {
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
             <div class="text-[10px] text-zinc-500">Ø Protein</div>
-            <div class="text-xs font-bold text-sky-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP}g` : '—'}</div>
+            <div class="text-xs font-bold macro-text-protein mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP}g` : '—'}</div>
             <div class="text-[9px] text-zinc-500">${r.proteinHitDays}/7 Ziel</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
             <div class="text-[10px] text-zinc-500">Ø Carbs</div>
-            <div class="text-xs font-bold text-cyan-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgC}g` : '—'}</div>
+            <div class="text-xs font-bold macro-text-carbs mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgC}g` : '—'}</div>
             <div class="text-[9px] text-zinc-500">${r.kcalInRangeDays}/${r.loggedFoodDays || 7} im Ziel</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
             <div class="text-[10px] text-zinc-500">Ø Fett</div>
-            <div class="text-xs font-bold text-rose-400 mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgF}g` : '—'}</div>
+            <div class="text-xs font-bold macro-text-fat mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgF}g` : '—'}</div>
             <div class="text-[9px] text-zinc-500">pro Tag</div>
           </div>
         </div>
@@ -10712,23 +10712,23 @@ function renderCalorieMacroHistoryCard() {
       ` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3 text-xs tabular-nums">
         <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2 sm:px-2.5 sm:py-1.5 flex items-baseline justify-between gap-2">
-          <span class="text-sky-400 font-semibold">Protein ${d.p}g</span>
+          <span class="macro-text-protein font-semibold">Protein ${d.p}g</span>
           <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.pPct + ' %' : '—'}</span>
         </div>
         <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2 sm:px-2.5 sm:py-1.5 flex items-baseline justify-between gap-2">
-          <span class="text-cyan-400 font-semibold">Carbs ${d.c}g</span>
+          <span class="macro-text-carbs font-semibold">Carbs ${d.c}g</span>
           <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.cPct + ' %' : '—'}</span>
         </div>
         <div class="bg-zinc-950/60 border border-zinc-800/80 rounded-xl px-3 py-2 sm:px-2.5 sm:py-1.5 flex items-baseline justify-between gap-2">
-          <span class="text-rose-400 font-semibold">Fett ${d.f}g</span>
+          <span class="macro-text-fat font-semibold">Fett ${d.f}g</span>
           <span class="text-zinc-400 text-[11px]">${hasLog && d.mSum > 0 ? d.fPct + ' %' : '—'}</span>
         </div>
       </div>
       ${hasLog && d.mSum > 0 ? `
         <div class="w-full h-1.5 rounded-full overflow-hidden flex bg-zinc-800 mt-2">
-          <div style="width:${d.pPct}%" class="bg-sky-400"></div>
-          <div style="width:${d.cPct}%" class="bg-cyan-400"></div>
-          <div style="width:${d.fPct}%" class="bg-rose-400"></div>
+          <div style="width:${d.pPct}%" class="macro-bg-protein"></div>
+          <div style="width:${d.cPct}%" class="macro-bg-carbs"></div>
+          <div style="width:${d.fPct}%" class="macro-bg-fat"></div>
           ${d.restKcal > 0 ? `<div style="width:${d.restPct}%" class="bg-zinc-500"></div>` : ''}
         </div>
         ${d.restKcal >= 1 ? `<div class="text-[11px] text-zinc-500 mt-1.5 tabular-nums">Rest ${Math.round(d.restKcal)} kcal (${d.restPct}%) – nicht aus P/C/F (z. B. Ballaststoffe, Alkohol)</div>` : ''}
@@ -10787,7 +10787,7 @@ function renderCalorieMacroHistoryCard() {
         if (rH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(yF - rH).toFixed(1)}" width="${barW.toFixed(1)}" height="${rH.toFixed(1)}" fill="#64748B" rx="1.5" />`);
         if (pH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${pH.toFixed(1)}" fill="#F46B7A" rx="1.2" />`);
         if (cH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${cH.toFixed(1)}" fill="#22D3EE" />`);
-        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#60a5fa" rx="1.5" />`);
+        if (fH > 0.3) barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${fH.toFixed(1)}" fill="#60A5FA" rx="1.5" />`);
       } else {
         barSvgParts.push(`<rect x="${bx.toFixed(1)}" y="${(baseY - totalH).toFixed(1)}" width="${barW.toFixed(1)}" height="${totalH.toFixed(1)}" fill="#22D3EE" rx="2" />`);
       }
@@ -10883,17 +10883,17 @@ function renderCalorieMacroHistoryCard() {
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2">
             <div class="text-xs sm:text-[11px] text-zinc-400">Ø Protein</div>
-            <div class="text-lg sm:text-sm font-bold text-sky-400 mt-1 sm:mt-0.5">${avgP}g</div>
+            <div class="text-lg sm:text-sm font-bold macro-text-protein mt-1 sm:mt-0.5">${avgP}g</div>
             <div class="text-[11px] text-zinc-400 mt-0.5">${avgPPct}%</div>
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2">
             <div class="text-xs sm:text-[11px] text-zinc-400">Ø Carbs</div>
-            <div class="text-lg sm:text-sm font-bold text-cyan-400 mt-1 sm:mt-0.5">${avgC}g</div>
+            <div class="text-lg sm:text-sm font-bold macro-text-carbs mt-1 sm:mt-0.5">${avgC}g</div>
             <div class="text-[11px] text-zinc-400 mt-0.5">${avgCPct}%</div>
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2">
             <div class="text-xs sm:text-[11px] text-zinc-400">Ø Fett</div>
-            <div class="text-lg sm:text-sm font-bold text-rose-400 mt-1 sm:mt-0.5">${avgF}g</div>
+            <div class="text-lg sm:text-sm font-bold macro-text-fat mt-1 sm:mt-0.5">${avgF}g</div>
             <div class="text-[11px] text-zinc-400 mt-0.5">${avgFPct}%</div>
           </div>
         </div>
@@ -12419,8 +12419,8 @@ function renderDashboard() {
       rawPct: fRawPct,
       barPct: fBarPct,
       barCls: fIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-fat',
-      iconColorCls: fIsOver ? 'text-rose-400' : 'text-cyan-400',
-      pctColorCls: fIsOver ? 'text-rose-400' : 'text-cyan-300'
+      iconColorCls: fIsOver ? 'macro-text-over' : 'macro-text-fat',
+      pctColorCls: fIsOver ? 'macro-text-over' : 'macro-text-fat'
     }
   ];
 
@@ -19573,9 +19573,9 @@ function renderFoodHistoryAndReporting() {
     return `
       <g onclick="selectFoodHistoryDate('${d.dateStr}')" class="cursor-pointer">
         <rect x="${x.toFixed(1)}" y="0" width="${barW.toFixed(1)}" height="${chartH}" fill="${isSel ? 'rgba(34,211,238,0.14)' : 'transparent'}" rx="2" />
-        ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#60a5fa" rx="1" />` : ''}
-        ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#22d3ee" />` : ''}
-        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#34C786" rx="1" />` : ''}
+        ${hF > 0 ? `<rect x="${x.toFixed(1)}" y="${yF.toFixed(1)}" width="${barW.toFixed(1)}" height="${hF.toFixed(1)}" fill="#60A5FA" rx="1" />` : ''}
+        ${hC > 0 ? `<rect x="${x.toFixed(1)}" y="${yC.toFixed(1)}" width="${barW.toFixed(1)}" height="${hC.toFixed(1)}" fill="#22D3EE" />` : ''}
+        ${hP > 0 ? `<rect x="${x.toFixed(1)}" y="${yP.toFixed(1)}" width="${barW.toFixed(1)}" height="${hP.toFixed(1)}" fill="#F46B7A" rx="1" />` : ''}
       </g>
     `;
   }).join('');
@@ -19605,15 +19605,15 @@ function renderFoodHistoryAndReporting() {
           <div class="text-sm font-bold text-white">${avgKcal}</div>
         </div>
         <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
-          <div class="text-[10px] text-cyan-400">Ø Protein</div>
+          <div class="text-[10px] macro-text-protein">Ø Protein</div>
           <div class="text-sm font-bold text-white">${avgP}g</div>
         </div>
         <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
-          <div class="text-[10px] text-sky-400">Ø Carbs</div>
+          <div class="text-[10px] macro-text-carbs">Ø Carbs</div>
           <div class="text-sm font-bold text-white">${avgC}g</div>
         </div>
         <div class="bg-zinc-900/90 border border-border rounded-2xl p-2">
-          <div class="text-[10px] text-cyan-400">Ø Fett</div>
+          <div class="text-[10px] macro-text-fat">Ø Fett</div>
           <div class="text-sm font-bold text-white">${avgF}g</div>
         </div>
       </div>
@@ -19625,9 +19625,9 @@ function renderFoodHistoryAndReporting() {
         <div class="flex items-center justify-between text-[10px] text-zinc-500">
           <span>${days[0]?.label || ''}</span>
           <div class="flex items-center gap-3">
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-500 inline-block"></span>Protein</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-400 inline-block"></span>Carbs</span>
-            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-cyan-400 inline-block"></span>Fett</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full macro-bg-protein inline-block"></span>Protein</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full macro-bg-carbs inline-block"></span>Carbs</span>
+            <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full macro-bg-fat inline-block"></span>Fett</span>
           </div>
           <span>${days[days.length - 1]?.label || ''}</span>
         </div>
