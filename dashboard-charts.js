@@ -955,10 +955,10 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
   // Delta-Teile als geschlossene Ringsektoren (Füllung) + gestrichelter Außenrahmen.
   // Winkelabstand zu den hellen Segmenten (Round-Caps ragen ~4,25px über).
-  const GAP_START_PX = 7;
-  const GAP_END_PX = 8;
-  const GAP_FILL_HW = 4;
-  const GAP_BORDER_HW = 5.2;
+  const GAP_START_PX = 8.5;
+  const GAP_END_PX = 8.5;
+  const GAP_FILL_HW = 3.6;
+  const GAP_BORDER_HW = 4.8;
   const ptAt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
   const gapSector = (hw, a1, a2) => {
     const ro = outerR + hw, ri = outerR - hw;
@@ -979,13 +979,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const tickLines = seg.ticks.map(t => {
     const a = t.frac * 2 * Math.PI;
     const col = t.kind === 'act' ? '#a7f3d0' : '#bae6fd';
-    const [x1, y1] = ptAt(outerR - 8.5, a).split(' ');
-    const [x2, y2] = ptAt(outerR + 8.5, a).split(' ');
-    return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2.4" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
+    const [x1, y1] = ptAt(outerR - 6.5, a).split(' ');
+    const [x2, y2] = ptAt(outerR + 6.5, a).split(' ');
+    return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="1.8" stroke-opacity="0.85" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
   }).join('');
 
   const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * bal.intakeArcRatio) : 0;
-  const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * bal.overflowRatio) : 0;
+  const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * Math.min(1, bal.overflowRatio)) : 0;
+  const overflowOffset = -(innerCirc * Math.min(1, bal.intakeArcRatio));
 
   const fmt = n => Math.round(Number(n) || 0).toLocaleString('de-DE');
   const totalNeedFmt = fmt(bal.totalNeed);
@@ -1110,8 +1111,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="#22d3ee" />
                 </linearGradient>
                 <linearGradient id="telActGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#2dd4bf" />
-                  <stop offset="100%" stop-color="#34d399" />
+                  <stop offset="0%" stop-color="#2ee6a8" />
+                  <stop offset="100%" stop-color="#7af5cf" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38bdf8" />
@@ -1161,7 +1162,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 stroke-dasharray="${intakeLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" filter="url(#telInnerGlow)" />` : ''}
               ${overflowLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telOverflowGrad)" stroke-width="7.5" stroke-linecap="round"
-                stroke-dasharray="${overflowLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" opacity="0.92" />` : ''}
+                stroke-dasharray="${overflowLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="${overflowOffset.toFixed(2)}" opacity="0.92" />` : ''}
 
               <!-- Transparent Interactive Hit-Areas (Desktop Hover, Mobile Tap & Keyboard) -->
               ${bmrLen > 0 ? `<circle class="tel-seg-hit ${activeKey === 'bmr' ? 'is-active' : ''}" data-ring-key="bmr"
