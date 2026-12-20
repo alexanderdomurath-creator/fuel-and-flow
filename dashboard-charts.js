@@ -892,13 +892,14 @@ function dashComputeRingSegments(bal) {
   const act = n(bal && bal.activityKcal);
   const total = bmr + act;
   if (total <= 0) return empty;
+  // Make sure we form a continuous full circle (sum of fractions = 1.0)
   const showActual = !!(bal && bal.showActual);
   const aBmr = showActual ? Math.min(bmr, n(bal.actualBmrKcal)) : bmr;
   const aAct = showActual ? Math.min(act, n(bal.actualActKcal)) : act;
   const f = v => Math.min(1, Math.max(0, v / total));
-  const r = (s, e) => ((e - s) > 1e-6 ? { s, e } : null);
   const bmrFrac = f(bmr);
   const actFrac = f(act);
+  const r = (s, e) => ((e - s) > 1e-6 ? { s, e } : null);
   const bmrBright = r(0, f(aBmr));
   const bmrGap = r(f(aBmr), bmrFrac);
   const actBright = r(bmrFrac, f(bmr + aAct));
@@ -1092,9 +1093,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
             class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
             <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1.5">
               <span>Aktivität:</span>
-              <span class="w-2 h-2 rounded-full ${bal.activityKcal > 0 ? 'bg-[#34e3b0] shadow-[0_0_6px_#34e3b0]' : 'bg-zinc-600'} shrink-0" aria-hidden="true"></span>
+              <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee] shrink-0" aria-hidden="true"></span>
             </div>
-            <div class="text-xs sm:text-[13px] font-bold ${bal.activityKcal > 0 ? 'text-[#5df0c0]' : 'text-zinc-500'} tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
+            <div class="text-xs sm:text-[13px] font-bold text-cyan-300 tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
             ${showActual ? `<div class="tel-callout-sub tabular-nums pr-3.5">(aktuell ${actualActFmt} kcal)</div>` : ''}
           </button>
         </div>
@@ -1109,12 +1110,13 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="#22d3ee" />
                 </linearGradient>
                 <linearGradient id="telActGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#2ee6a8" />
-                  <stop offset="100%" stop-color="#7af5cf" />
+                  <stop offset="0%" stop-color="#2dd4bf" />
+                  <stop offset="100%" stop-color="#34d399" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38bdf8" />
-                  <stop offset="50%" stop-color="#f46b7a" />
+                  <stop offset="40%" stop-color="#fb923c" />
+                  <stop offset="80%" stop-color="#f43f5e" />
                   <stop offset="100%" stop-color="#fb7185" />
                 </linearGradient>
                 <linearGradient id="telOverflowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
@@ -1152,8 +1154,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
               <!-- Trennstrich zwischen erfasstem und noch offenem Teil -->
               ${tickLines}
 
-              <!-- Inner Dashed Track & Aufnahme Arc -->
-              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-dasharray="3 4.5" />
+              <!-- Inner Continuous Track & Aufnahme Arc -->
+              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3.5" />
               ${intakeLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telIntakeGrad)" stroke-width="7" stroke-linecap="round"
                 stroke-dasharray="${intakeLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" filter="url(#telInnerGlow)" />` : ''}
@@ -1204,7 +1206,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
               </div>
               <span class="telemetry-ring-label font-semibold text-cyan-300/95 truncate max-w-full">${bal.isExpected ? 'Erwarteter Bedarf' : 'Gesamtbedarf'}</span>
-              ${showActual ? `<span class="telemetry-ring-actual text-zinc-500 tabular-nums whitespace-nowrap">(aktuell: ${actualFmt} kcal)</span>` : ''}
+              ${showActual ? `<span class="telemetry-ring-actual text-zinc-400 tabular-nums whitespace-nowrap">(aktuell: ${actualFmt} kcal)</span>` : ''}
               <span class="telemetry-ring-intake text-zinc-300 tabular-nums whitespace-nowrap">
                 <span class="font-bold text-rose-300">${eatenFmt} kcal</span> Aufnahme
               </span>
