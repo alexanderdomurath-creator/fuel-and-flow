@@ -1178,9 +1178,13 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const segF = totalMacroKcal > 0 ? Math.max(0, 100 - segC - segP) : 33.34;
   const hasMacroSum = totalMacroKcal > 0;
 
-  const pctC = cGoal > 0 ? Math.min(100, Math.round((cGrams / cGoal) * 100)) : 0;
-  const pctP = pGoal > 0 ? Math.min(100, Math.round((pGrams / pGoal) * 100)) : 0;
-  const pctF = fGoal > 0 ? Math.min(100, Math.round((fGrams / fGoal) * 100)) : 0;
+  const rawPctC = cGoal > 0 ? Math.round((cGrams / cGoal) * 100) : 0;
+  const rawPctP = pGoal > 0 ? Math.round((pGrams / pGoal) * 100) : 0;
+  const rawPctF = fGoal > 0 ? Math.round((fGrams / fGoal) * 100) : 0;
+
+  const pctC = Math.min(100, Math.max(0, rawPctC));
+  const pctP = Math.min(100, Math.max(0, rawPctP));
+  const pctF = Math.min(100, Math.max(0, rawPctF));
 
   const shareC = hasMacroSum ? Math.round((cKcal / totalMacroKcal) * 100) : 0;
   const shareP = hasMacroSum ? Math.round((pKcal / totalMacroKcal) * 100) : 0;
@@ -1205,9 +1209,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     else mealKcal.snack += k;
   });
 
-  const wheatIcon = `<svg class="w-4 h-4 ${cIsOver ? 'macro-text-over' : 'macro-text-carbs'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/></svg>`;
+  const wheatIcon = `<svg class="w-4 h-4 macro-text-carbs" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/></svg>`;
   const meatIcon = `<svg class="w-4 h-4 ${pIsHit ? 'macro-text-hit' : 'macro-text-protein'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.5c0-4.5-4-8.5-9-8.5-3.2 0-5.5 2.2-5.5 5.2 0 1.4.4 2.5.4 3.8 0 3.8 2.9 7 6.8 7 4.2 0 7.3-3.1 7.3-7.5Z"/><circle cx="11.5" cy="12" r="2.2"/></svg>`;
-  const avoIcon = `<svg class="w-4 h-4 ${fIsOver ? 'macro-text-over' : 'macro-text-fat'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
+  const avoIcon = `<svg class="w-4 h-4 macro-text-fat" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
 
   return `
     <div id="sec-dash-telemetry" class="space-y-3.5">
@@ -1443,28 +1447,31 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           <button type="button" onclick="openQuickLogModal()" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 whitespace-nowrap transition">+ Erfassen</button>
         </div>
 
-        <!-- Stacked Macro Distribution Bar -->
+        <!-- Stacked Macro Distribution Bar: Makro-Identität bleibt stets eindeutig (Cyan / Koralle / Blau) -->
         <div class="h-3.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5 p-0.5">
-          <div class="h-full rounded-l-full ${hasMacroSum ? (cIsOver ? 'macro-bg-over' : 'macro-bg-carbs') : 'macro-bg-carbs opacity-25'} transition-all duration-500" style="width:${segC.toFixed(1)}%"></div>
+          <div class="h-full rounded-l-full ${hasMacroSum ? 'macro-bg-carbs' : 'macro-bg-carbs opacity-25'} transition-all duration-500" style="width:${segC.toFixed(1)}%"></div>
           <div class="h-full ${hasMacroSum ? (pIsHit ? 'macro-bg-hit' : 'macro-bg-protein') : 'macro-bg-protein opacity-25'} transition-all duration-500" style="width:${segP.toFixed(1)}%"></div>
-          <div class="h-full rounded-r-full ${hasMacroSum ? (fIsOver ? 'macro-bg-over' : 'macro-bg-fat') : 'macro-bg-fat opacity-25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
+          <div class="h-full rounded-r-full ${hasMacroSum ? 'macro-bg-fat' : 'macro-bg-fat opacity-25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
         </div>
 
-        <!-- 3 Macro Cards (zero truncation on 360-430px) -->
+        <!-- 3 Macro Cards (Makro-Identität bleibt bei Überziehung erhalten; Überziehung als separates Pill-Badge) -->
         <div class="grid grid-cols-3 gap-1.5 sm:gap-2 min-w-0">
           <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-carbs ${cIsOver ? 'is-over' : ''} rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full ${cIsOver ? 'macro-badge-over' : 'macro-badge-carbs'} flex items-center justify-center shrink-0">${wheatIcon}</span>
+              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full macro-badge-carbs flex items-center justify-center shrink-0">${wheatIcon}</span>
               <div class="min-w-0 leading-tight max-w-full">
                 <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Kohlenhydrate</div>
-                <div class="text-[9px] sm:text-[9.5px] ${cIsOver ? 'macro-text-over' : 'macro-text-carbs'} opacity-80">Carbs</div>
+                <div class="text-[9px] sm:text-[9.5px] macro-text-carbs opacity-80">Carbs</div>
               </div>
             </div>
             <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${cGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${cGoal > 0 ? `${cGoal} g` : '—'}</span></div>
             <div class="ember-macro-bar-track">
-              <div class="ember-macro-bar-fill ${cIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-carbs'}" style="width:${pctC}%"></div>
+              <div class="ember-macro-bar-fill ember-macro-bar-carbs" style="width:${pctC}%"></div>
             </div>
-            <div class="text-[8.5px] sm:text-[9.5px] ${cIsOver ? 'macro-text-over font-semibold' : 'text-zinc-300'} tabular-nums leading-tight">${hasMacroSum ? `${shareC}% vom Ziel` : `${pctC}% vom Ziel`}</div>
+            <div class="flex flex-wrap items-center gap-1 text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">
+              <span>${hasMacroSum ? `${shareC}% vom Ziel` : `${pctC}% vom Ziel`}</span>
+              ${cIsOver ? `<span class="macro-over-pill">${rawPctC}% · drüber</span>` : ''}
+            </div>
           </button>
 
           <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-protein ${pIsHit ? 'is-hit' : ''} rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
@@ -1484,17 +1491,20 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
           <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-fat ${fIsOver ? 'is-over' : ''} rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full ${fIsOver ? 'macro-badge-over' : 'macro-badge-fat'} flex items-center justify-center shrink-0">${avoIcon}</span>
+              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full macro-badge-fat flex items-center justify-center shrink-0">${avoIcon}</span>
               <div class="min-w-0 leading-tight max-w-full">
                 <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Fette</div>
-                <div class="text-[9px] sm:text-[9.5px] ${fIsOver ? 'macro-text-over' : 'macro-text-fat'} opacity-80">Fats</div>
+                <div class="text-[9px] sm:text-[9.5px] macro-text-fat opacity-80">Fats</div>
               </div>
             </div>
             <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${fGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${fGoal > 0 ? `${fGoal} g` : '—'}</span></div>
             <div class="ember-macro-bar-track">
-              <div class="ember-macro-bar-fill ${fIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-fat'}" style="width:${pctF}%"></div>
+              <div class="ember-macro-bar-fill ember-macro-bar-fat" style="width:${pctF}%"></div>
             </div>
-            <div class="text-[8.5px] sm:text-[9.5px] ${fIsOver ? 'macro-text-over font-semibold' : 'text-zinc-300'} tabular-nums leading-tight">${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</div>
+            <div class="flex flex-wrap items-center gap-1 text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">
+              <span>${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</span>
+              ${fIsOver ? `<span class="macro-over-pill">${rawPctF}% · drüber</span>` : ''}
+            </div>
           </button>
         </div>
 

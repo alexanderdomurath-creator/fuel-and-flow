@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-545';
+const APP_VERSION = 'v20261220-546';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -12400,9 +12400,10 @@ function renderDashboard() {
       goal: cGoalVal,
       rawPct: cRawPct,
       barPct: cBarPct,
-      barCls: cIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-carbs',
-      iconColorCls: cIsOver ? 'macro-text-over' : 'macro-text-carbs',
-      pctColorCls: cIsOver ? 'macro-text-over' : 'macro-text-carbs'
+      barCls: 'ember-macro-bar-carbs',
+      iconColorCls: 'macro-text-carbs',
+      pctColorCls: 'macro-text-carbs',
+      isOver: cIsOver
     },
     {
       key: 'protein',
@@ -12414,7 +12415,8 @@ function renderDashboard() {
       barPct: pBarPct,
       barCls: pIsHit ? 'ember-macro-bar-protein-hit' : 'ember-macro-bar-protein',
       iconColorCls: pIsHit ? 'macro-text-hit' : 'macro-text-protein',
-      pctColorCls: pIsHit ? 'macro-text-hit' : 'macro-text-protein'
+      pctColorCls: pIsHit ? 'macro-text-hit' : 'macro-text-protein',
+      isOver: false
     },
     {
       key: 'fat',
@@ -12424,9 +12426,10 @@ function renderDashboard() {
       goal: fGoalVal,
       rawPct: fRawPct,
       barPct: fBarPct,
-      barCls: fIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-fat',
-      iconColorCls: fIsOver ? 'macro-text-over' : 'macro-text-fat',
-      pctColorCls: fIsOver ? 'macro-text-over' : 'macro-text-fat'
+      barCls: 'ember-macro-bar-fat',
+      iconColorCls: 'macro-text-fat',
+      pctColorCls: 'macro-text-fat',
+      isOver: fIsOver
     }
   ];
 
@@ -12540,7 +12543,9 @@ function renderDashboard() {
                   <span class="text-[12.5px] sm:text-[13px] font-medium text-zinc-200 leading-tight truncate">${m.label}</span>
                   ${renderSourceInfoBtn(m.key, `Datenquellen & Herkunft für ${m.label}`)}
                 </div>
-                <span class="text-[11.5px] font-semibold ${m.pctColorCls} tabular-nums whitespace-nowrap shrink-0">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>
+                ${m.isOver
+                  ? `<span class="macro-over-pill shrink-0">${m.rawPct}% · drüber</span>`
+                  : `<span class="text-[11.5px] font-semibold ${m.pctColorCls} tabular-nums whitespace-nowrap shrink-0">${m.goal > 0 ? `${m.rawPct}%` : '—'}</span>`}
               </div>
               <div class="text-[13px] sm:text-[14px] font-bold text-white tabular-nums whitespace-nowrap leading-snug">
                 ${m.grams}g <span class="font-normal text-zinc-400 text-[11.5px]">/ ${m.goal > 0 ? `${m.goal}g` : '—'}</span>
