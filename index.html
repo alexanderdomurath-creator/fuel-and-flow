@@ -406,6 +406,23 @@
       line-height: 1.1;
       margin-top: clamp(2px, 1.4cqw, 4px);
     }
+    /* Erwarteter Bedarf: "(aktuell …)" unter dem Ring-Label, Callout-Nebenwerte, Delta-Bogen */
+    .telemetry-ring-actual {
+      font-size: clamp(0.46rem, 4.8cqw, 0.68rem);
+      line-height: 1.15;
+      margin-top: 1px;
+      max-width: 96%;
+    }
+    .tel-callout-sub {
+      font-size: 9.5px;
+      line-height: 1.15;
+      color: rgba(161, 161, 170, 0.85);
+      white-space: nowrap;
+    }
+    @media (max-width: 380px) {
+      .tel-callout-sub { font-size: 8.5px; }
+    }
+    .tel-gap-arc { filter: none; }
     .telemetry-ring-intake {
       font-size: clamp(0.54rem, 5.4cqw, 0.74rem);
       line-height: 1.15;
@@ -894,39 +911,39 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="demo-storage.js?v=20261220-532"></script>
-  <script src="ui-select.js?v=20261220-532"></script>
-  <script src="unit-weights.js?v=20261220-532"></script>
-  <script src="app.js?v=20261220-532"></script>
-  <script src="dashboard-charts.js?v=20261220-532"></script>
-  <script src="dms.js?v=20261220-532"></script>
-  <script src="sport.js?v=20261220-532"></script>
-  <script src="inventory.js?v=20261220-532"></script>
-  <script src="lager.js?v=20261220-532"></script>
-  <script src="nonfood.js?v=20261220-532"></script>
-  <script src="belege.js?v=20261220-532"></script>
-  <script src="materials.js?v=20261220-532"></script>
-  <script src="materials-sync.js?v=20261220-532"></script>
-  <script src="materials-report.js?v=20261220-532"></script>
-  <script src="materials-prices.js?v=20261220-532"></script>
-  <script src="materials-ean.js?v=20261220-532"></script>
-  <script src="materials-dupes.js?v=20261220-532"></script>
-  <script src="materials-check.js?v=20261220-532"></script>
-  <script src="materials-to-recipe.js?v=20261220-532"></script>
-  <script src="assets.js?v=20261220-532"></script>
-  <script src="finance-export.js?v=20261220-532"></script>
-  <script src="recipe-extras.js?v=20261220-532"></script>
-  <script src="recipe-costing.js?v=20261220-532"></script>
-  <script src="recipe-overhead-report.js?v=20261220-532"></script>
-  <script src="recipe-import.js?v=20261220-532"></script>
-  <script src="finance-link.js?v=20261220-532"></script>
-  <script src="co2-ledger.js?v=20261220-532"></script>
-  <script src="timeline-mobility.js?v=20261220-532"></script>
-  <script src="places.js?v=20261220-532"></script>
-  <script src="household.js?v=20261220-532"></script>
-  <script src="waste-ledger.js?v=20261220-532"></script>
-  <script src="inventur.js?v=20261220-532"></script>
-  <script src="bio-qm.js?v=20261220-532"></script>
+  <script src="demo-storage.js?v=20261220-533"></script>
+  <script src="ui-select.js?v=20261220-533"></script>
+  <script src="unit-weights.js?v=20261220-533"></script>
+  <script src="app.js?v=20261220-533"></script>
+  <script src="dashboard-charts.js?v=20261220-533"></script>
+  <script src="dms.js?v=20261220-533"></script>
+  <script src="sport.js?v=20261220-533"></script>
+  <script src="inventory.js?v=20261220-533"></script>
+  <script src="lager.js?v=20261220-533"></script>
+  <script src="nonfood.js?v=20261220-533"></script>
+  <script src="belege.js?v=20261220-533"></script>
+  <script src="materials.js?v=20261220-533"></script>
+  <script src="materials-sync.js?v=20261220-533"></script>
+  <script src="materials-report.js?v=20261220-533"></script>
+  <script src="materials-prices.js?v=20261220-533"></script>
+  <script src="materials-ean.js?v=20261220-533"></script>
+  <script src="materials-dupes.js?v=20261220-533"></script>
+  <script src="materials-check.js?v=20261220-533"></script>
+  <script src="materials-to-recipe.js?v=20261220-533"></script>
+  <script src="assets.js?v=20261220-533"></script>
+  <script src="finance-export.js?v=20261220-533"></script>
+  <script src="recipe-extras.js?v=20261220-533"></script>
+  <script src="recipe-costing.js?v=20261220-533"></script>
+  <script src="recipe-overhead-report.js?v=20261220-533"></script>
+  <script src="recipe-import.js?v=20261220-533"></script>
+  <script src="finance-link.js?v=20261220-533"></script>
+  <script src="co2-ledger.js?v=20261220-533"></script>
+  <script src="timeline-mobility.js?v=20261220-533"></script>
+  <script src="places.js?v=20261220-533"></script>
+  <script src="household.js?v=20261220-533"></script>
+  <script src="waste-ledger.js?v=20261220-533"></script>
+  <script src="inventur.js?v=20261220-533"></script>
+  <script src="bio-qm.js?v=20261220-533"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
