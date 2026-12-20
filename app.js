@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-527';
+const APP_VERSION = 'v20261220-528';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -12393,8 +12393,8 @@ function renderDashboard() {
   // ---- Kachel-Übersicht: nur aktive Module/Tracker (kompakt ohne Scrollen, gut lesbar) ----
   const hasVisualDash = typeof dashRenderHeroKpis === 'function';
   const tileBase = hasVisualDash
-    ? 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-2.5 space-y-1 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60'
-    : 'text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-3.5 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500/60';
+    ? 'text-left telemetry-card hover:brightness-110 rounded-2xl p-3.5 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 min-w-0'
+    : 'text-left telemetry-card hover:brightness-110 rounded-2xl p-3.5 space-y-1.5 cursor-pointer active:scale-[0.98] transition focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 min-w-0';
   const tileHead = (icon, label) => `
     <div class="flex items-center justify-between gap-1.5">
       <span class="inline-flex items-center gap-1.5 text-xs uppercase tracking-wider text-zinc-400 font-semibold min-w-0">${icon}<span class="truncate">${label}</span></span>
@@ -12633,10 +12633,10 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
         : 'bg-zinc-900/60 border-border text-zinc-500 hover:border-zinc-700 hover:text-zinc-200');
     const stateLabel = it.status === 'ok' ? 'erledigt' : (it.status === 'bad' ? 'verpasst' : 'offen');
     const tip = `${it.label} (${stateLabel}${it.streak >= 2 ? ` · 🔥${it.streak}` : ''})`;
-    const sizeCls = it.wide ? 'min-w-[40px] px-1.5 h-9' : 'w-9 h-9';
+    const sizeCls = it.wide ? 'w-full h-9 px-1' : 'w-full h-9';
     return `
       <button type="button" onclick="${it.onclick}" title="${escapeHtmlAttr(tip)}" aria-label="${escapeHtmlAttr(tip)}"
-        class="${sizeCls} shrink-0 rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
+        class="${sizeCls} rounded-xl border flex items-center justify-center active:scale-95 transition ${cls}">
         ${it.iconHtml}
       </button>`;
   }).join('');
@@ -12644,22 +12644,22 @@ function renderDashboardHabitsTile(log, dateStr, extraCardCls = 'col-span-2') {
   const bodyHtml = total === 0
     ? `<div class="flex items-center justify-between gap-2 py-0.5">
         <span class="text-xs text-zinc-400">Keine aktiven Habits konfiguriert.</span>
-        <button type="button" onclick="event.stopPropagation();switchTab('habits')" class="text-xs font-semibold text-amber-400 hover:text-amber-300 shrink-0">Einrichten →</button>
+        <button type="button" onclick="event.stopPropagation();switchTab('habits')" class="text-xs font-semibold text-cyan-300 hover:text-cyan-200 shrink-0">Einrichten →</button>
       </div>`
-    : `<div class="flex items-center gap-1.5 overflow-x-auto pt-0.5 pb-0.5">${chipsHtml}</div>`;
+    : `<div class="grid grid-cols-7 sm:grid-cols-8 gap-1.5 pt-0.5">${chipsHtml}</div>`;
 
   return `
-    <div id="sec-dash-habits-tile" class="${extraCardCls} rounded-2xl bg-card border border-border p-3 space-y-2">
+    <div id="sec-dash-habits-tile" class="${extraCardCls} telemetry-card rounded-2xl p-3.5 space-y-2.5 min-w-0">
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-400 hover:text-white transition min-w-0">
-          ${uiIcon('check', 'w-3.5 h-3.5 text-amber-400 shrink-0')}
+        <button type="button" onclick="switchTab('habits')" class="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wide text-zinc-300 hover:text-white transition min-w-0">
+          ${uiIcon('check', 'w-3.5 h-3.5 text-cyan-400 shrink-0')}
           <span>Habits</span>
           <span class="text-xs font-bold tabular-nums text-white ml-1">${okCount}<span class="text-[11px] font-normal text-zinc-500">/${total}</span></span>
           ${total > 0 ? `<span class="text-[11px] font-semibold tabular-nums text-zinc-400">· ${pct}%</span>` : ''}
         </button>
-        <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-amber-400 hover:text-amber-300 shrink-0 px-1">Alle ›</button>
+        <button type="button" onclick="switchTab('habits')" aria-label="Alle Habits öffnen" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 shrink-0 px-1 whitespace-nowrap">Alle ›</button>
       </div>
-      ${total > 0 ? `<div class="w-full h-1 bg-zinc-800/80 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct === 100 ? 'bg-emerald-400' : 'bg-amber-400'} transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
+      ${total > 0 ? `<div class="w-full h-1.5 bg-white/10 rounded-full overflow-hidden"><div class="h-full rounded-full ${pct === 100 ? 'bg-emerald-400' : 'bg-cyan-400'} transition-all duration-200" style="width:${pct}%"></div></div>` : ''}
       ${bodyHtml}
     </div>`;
 }
