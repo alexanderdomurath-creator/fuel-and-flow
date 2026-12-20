@@ -182,6 +182,11 @@ function placesIsCrypticLabel(label, v) {
   if (/^[23456789CFGHJMPQRVWX]{4,8}\+[23456789CFGHJMPQRVWX]{2,3}(?:\s|$)/i.test(s)) return true;
   // Langer Hash / Token ohne Leerzeichen
   if (!/\s/.test(s) && s.length >= 16 && /^[A-Za-z0-9_-]+$/.test(s)) return true;
+  // Alphanumerische Stations-/POI-/Ladesäulen-IDs (z. B. "DEALLEGO000181 (Berlin)")
+  const baseToken = s.replace(/\s*\([^)]*\)\s*$/, '').trim();
+  if (baseToken.length >= 10 && /^[A-Z0-9*_-]+$/.test(baseToken) && /[A-Z]{2,}/.test(baseToken) && /\d{3,}/.test(baseToken)) {
+    return true;
+  }
   if (v && v.placeId && s === String(v.placeId).trim()) return true;
   return false;
 }
@@ -1673,7 +1678,7 @@ function placesCollectDayTargets(date, dayEntries, placeLabels = {}, rowErrors =
   return { targets, skipped };
 }
 
-async function placesResolveDay(date, evt) {
+async function placesResolveDay(date, evt, opts = {}) {
   if (evt && typeof evt.stopPropagation === 'function') evt.stopPropagation();
   placesEnsureRowMaps();
   const cur = placesViewState.dayBatch[date];
@@ -1690,7 +1695,8 @@ async function placesResolveDay(date, evt) {
     return { date, idx, v, key, label };
   });
 
-  const { targets, skipped } = placesCollectDayTargets(date, entries, labels, placesViewState.rowErrors, { includeErrors: true });
+  const forceAll = Boolean(opts && opts.forceAll);
+  const { targets, skipped } = placesCollectDayTargets(date, entries, labels, placesViewState.rowErrors, { includeErrors: true, forceAll });
   if (!targets.length) {
     if (typeof showToast === 'function') showToast('Alle Orte dieses Tages sind bereits entschlüsselt');
     return;
@@ -1724,6 +1730,7 @@ async function placesResolveDay(date, evt) {
 
   let cursor = 0;
   let sawRateLimit = false;
+  let rateLimitHits = 0;
   const runWorker = async () => {
     while (cursor < targets.length) {
       const target = targets[cursor++];
@@ -1737,7 +1744,10 @@ async function placesResolveDay(date, evt) {
       else if (res && (res.status === 'ambiguous' || res.status === 'pending')) st.ambiguous += 1;
       else if (res && res.status === 'error') {
         st.failed += 1;
-        if (res.kind === 'rate_limit') sawRateLimit = true;
+        if (res.kind === 'rate_limit') {
+          sawRateLimit = true;
+          rateLimitHits += 1;
+        }
       }
       st.notice = `${st.done}/${st.total}${st.failed ? ` · ${st.failed} offen` : ''}`;
       render();
@@ -1755,6 +1765,7 @@ async function placesResolveDay(date, evt) {
     if (st.ok) parts.push(`${st.ok} aufgelöst`);
     if (st.ambiguous) parts.push(`${st.ambiguous} prüfen`);
     if (st.failed) parts.push(`${st.failed} offen/Fehler`);
+    if (rateLimitHits > 0) parts.push(`Rate-Limit: ${rateLimitHits}×`);
     st.notice = parts.length ? parts.join(' · ') : 'Fertig';
     if (st.ok > 0) placesScheduleSave(true);
     if (typeof showToast === 'function') showToast(`Tag ${placesFmtDateDe(date)}: ${st.notice}`);
@@ -2320,24 +2331,32 @@ function renderPlacesMoreSection() {
       const dayTargets = placesCollectDayTargets(day.date, day.entries, labels, placesViewState.rowErrors, { includeErrors: true });
       const dayBatchState = (placesViewState.dayBatch && placesViewState.dayBatch[day.date]) ? placesViewState.dayBatch[day.date] : null;
       const dayBtnHtml = dayBatchState && dayBatchState.running
-        ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 shrink-0">
+        ? `<button type="button" disabled
+            aria-label="Tag wird entschlüsselt (${placesEsc(dayBatchState.notice)})"
+            class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 opacity-80 cursor-wait shrink-0 whitespace-nowrap">
             <span class="inline-block w-2.5 h-2.5 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin" aria-hidden="true"></span>
             <span>${placesEsc(dayBatchState.notice)}</span>
-          </span>`
+          </button>`
         : (dayTargets.targets.length > 0
           ? `<button type="button" onclick="placesResolveDay('${day.date}', event)"
               title="Alle offenen und fehlgeschlagenen Orte dieses Tages entschlüsseln"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition shrink-0">
+              aria-label="Tag entschlüsseln (${dayTargets.targets.length})"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition shrink-0 whitespace-nowrap">
               ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag entschlüsseln (${dayTargets.targets.length})</span>
             </button>`
-          : '');
+          : `<button type="button" onclick="placesResolveDay('${day.date}', event, { forceAll: true })"
+              title="Alle Orte dieses Tages erneut prüfen / entschlüsseln"
+              aria-label="Tag erneut prüfen / entschlüsseln"
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-border text-[10px] font-medium text-zinc-400 hover:text-cyan-300 transition shrink-0 whitespace-nowrap">
+              ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag prüfen</span>
+            </button>`);
 
       chunks.push(`
         <div class="rounded-2xl bg-card border border-border p-3 space-y-2">
           <div class="flex items-center justify-between gap-2 flex-wrap">
-            <div class="min-w-0">
-              <span class="text-xs font-semibold text-white">${placesEsc(placesFmtDateDe(day.date))}</span>
-              <span class="text-[10px] text-zinc-500 ml-1.5">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
+            <div class="min-w-0 flex items-baseline gap-1.5 flex-wrap">
+              <span class="text-xs font-semibold text-white whitespace-nowrap">${placesEsc(placesFmtDateDe(day.date))}</span>
+              <span class="text-[10px] text-zinc-500 whitespace-nowrap">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
             </div>
             ${dayBtnHtml}
           </div>
