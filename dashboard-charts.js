@@ -1127,18 +1127,17 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     const dBorder = gapSector(GAP_BORDER_HW, deltaArc.a1, deltaArc.a2);
     const bracketR = outerR + 8.5;
     const large = deltaArc.spanRad > Math.PI ? 1 : 0;
-    const dBracket = `M ${ptAt(bracketR, deltaArc.a1)} A ${bracketR} ${bracketR} 0 ${large} 1 ${ptAt(bracketR, deltaArc.a2)}`;
     const tIn = outerR - 5.5;
     const tOut = outerR + 11.5;
     const [t1x1, t1y1] = ptAt(tIn, deltaArc.a1).split(' ');
     const [t1x2, t1y2] = ptAt(tOut, deltaArc.a1).split(' ');
     const [t2x1, t2y1] = ptAt(tIn, deltaArc.a2).split(' ');
     const [t2x2, t2y2] = ptAt(tOut, deltaArc.a2).split(' ');
-    const [lx1, ly1] = ptAt(bracketR, deltaArc.centerAngle).split(' ');
+    const [lx1, ly1] = ptAt(outerR + GAP_BORDER_HW, deltaArc.centerAngle).split(' ');
     const [lx2, ly2] = ptAt(bracketR + 7.5, deltaArc.centerAngle).split(' ');
     const [tx, ty] = ptAt(bracketR + 11, deltaArc.centerAngle).split(' ');
     const dHit = `M ${ptAt(outerR + 2, deltaArc.a1)} A ${outerR + 2} ${outerR + 2} 0 ${large} 1 ${ptAt(outerR + 2, deltaArc.a2)}`;
-    return { dFill, dBorder, dBracket, t1x1, t1y1, t1x2, t1y2, t2x1, t2y1, t2x2, t2y2, lx1, ly1, lx2, ly2, tx, ty, dHit };
+    return { dFill, dBorder, t1x1, t1y1, t1x2, t1y2, t2x1, t2y1, t2x2, t2y2, lx1, ly1, lx2, ly2, tx, ty, dHit };
   })() : null;
 
   const totalNeedFmt = fmt(bal.totalNeed);
@@ -1315,7 +1314,6 @@ function dashRenderCalorieMacroVisualCard(ctx) {
               ${deltaArcSvg ? `<g class="tel-seg-visual tel-delta-overlay ${deltaArc.isSurplus ? 'is-surplus' : 'is-deficit'} ${activeKey === 'delta' ? 'is-active' : ''}" data-seg-visual="delta" pointer-events="none">
                 <path d="${deltaArcSvg.dFill}" fill="${deltaAccent.fill}" fill-opacity="0.18" stroke="none" />
                 <path d="${deltaArcSvg.dBorder}" fill="none" stroke="${deltaAccent.stroke}" stroke-opacity="0.88" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="3.2 2.4" filter="${deltaAccent.filter}" />
-                <path d="${deltaArcSvg.dBracket}" fill="none" stroke="${deltaAccent.stroke}" stroke-opacity="0.58" stroke-width="0.9" stroke-dasharray="2.4 2.2" />
                 <line x1="${deltaArcSvg.t1x1}" y1="${deltaArcSvg.t1y1}" x2="${deltaArcSvg.t1x2}" y2="${deltaArcSvg.t1y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
                 <line x1="${deltaArcSvg.t2x1}" y1="${deltaArcSvg.t2y1}" x2="${deltaArcSvg.t2x2}" y2="${deltaArcSvg.t2y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
                 <line x1="${deltaArcSvg.lx1}" y1="${deltaArcSvg.ly1}" x2="${deltaArcSvg.lx2}" y2="${deltaArcSvg.ly2}" stroke="${deltaAccent.stroke}" stroke-width="0.9" stroke-opacity="0.72" />
