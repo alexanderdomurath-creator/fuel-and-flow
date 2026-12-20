@@ -887,8 +887,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   // Innerer Ring (r=77) = Aufnahme im Verhältnis zum Gesamtbedarf (inkl. Überlauf-Highlight bei >100%)
   const cx = 110;
   const cy = 110;
-  const outerR = 94;
-  const innerR = 77;
+  const outerR = 99; // größerer Radius => mehr lichter Innenraum für die Textgruppe
+  const innerR = 83;
   const outerCirc = 2 * Math.PI * outerR;
   const innerCirc = 2 * Math.PI * innerR;
 
@@ -914,6 +914,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   // Delta-Bogen als <path> (Dash-Muster + begrenzte Bogenlänge). Winkel im ungedrehten SVG-Raum, Start oben via -rotate-90.
   const hasGapArc = bal.gapKcal > 0 && aFrac < 0.995;
   const gapStartFrac = hasGapArc ? Math.min(0.995, aFrac + (hasBothOuter ? 3 : 2) / outerCirc) : 0;
+  // Markierung (Tick) am Beginn des Delta-Bogens = aktueller Ist-Stand
+  const gapTick = (() => {
+    if (!hasGapArc) return { x1: 0, y1: 0, x2: 0, y2: 0 };
+    const a = aFrac * 2 * Math.PI;
+    const pt = rr => `${(cx + rr * Math.cos(a)).toFixed(2)}`;
+    const py = rr => `${(cy + rr * Math.sin(a)).toFixed(2)}`;
+    return { x1: pt(outerR - 6), y1: py(outerR - 6), x2: pt(outerR + 6), y2: py(outerR + 6) };
+  })();
   const gapArcPath = (() => {
     if (!hasGapArc) return '';
     const a1 = gapStartFrac * 2 * Math.PI;
@@ -990,7 +998,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
   const wheatIcon = `<svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/></svg>`;
   const meatIcon = `<svg class="w-4 h-4 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.5c0-4.5-4-8.5-9-8.5-3.2 0-5.5 2.2-5.5 5.2 0 1.4.4 2.5.4 3.8 0 3.8 2.9 7 6.8 7 4.2 0 7.3-3.1 7.3-7.5Z"/><circle cx="11.5" cy="12" r="2.2"/></svg>`;
-  const avoIcon = `<svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
+  const avoIcon = `<svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
 
   return `
     <div id="sec-dash-telemetry" class="space-y-3.5">
@@ -1085,7 +1093,10 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
               <!-- Delta-Bogen: erwarteter Bedarf minus aktueller Health-Stand (gedämpft, fein gestrichelt) -->
               ${gapArcPath ? `<path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
-                d="${gapArcPath}" fill="none" stroke="#67b7d1" stroke-opacity="0.5" stroke-width="6" stroke-linecap="butt" stroke-dasharray="2.4 3.4" />` : ''}
+                d="${gapArcPath}" fill="none" stroke="#38bdf8" stroke-opacity="0.2" stroke-width="7" stroke-linecap="butt" />
+                <path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
+                d="${gapArcPath}" fill="none" stroke="#7dd3fc" stroke-opacity="0.65" stroke-width="1.1" stroke-dasharray="3 3" />
+                <line class="tel-seg-visual tel-gap-arc" data-seg-visual="gap" x1="${gapTick.x1}" y1="${gapTick.y1}" x2="${gapTick.x2}" y2="${gapTick.y2}" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" />` : ''}
 
               <!-- Inner Dashed Track & Aufnahme Arc -->
               <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-dasharray="3 4.5" />
@@ -1153,7 +1164,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}
               </button>
               <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap" title="${dashEscapeRingHtml(bal.isExpected ? (hasHealth ? `Erwartungswert (${bal.expectedSourceLabel}) · Health bisher: ${fmt(bal.rawHcTotal)} kcal` : `Geschätzt (${bal.expectedSourceLabel})`) : 'Gemessener Health-Connect-Tagesbedarf')}">
-                ${bal.intakePct}% gedeckt · ${dashEscapeRingHtml(bal.statusBadge)}
+                ${bal.intakePct}% gedeckt · ${hasHealth ? 'Health' : 'Schätzung'}
               </div>
             </div>
           </div>
@@ -1187,7 +1198,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
         <div class="h-3.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5 p-0.5">
           <div class="h-full rounded-l-full ${hasMacroSum ? 'bg-cyan-400' : 'bg-cyan-400/25'} transition-all duration-500" style="width:${segC.toFixed(1)}%"></div>
           <div class="h-full ${hasMacroSum ? 'bg-rose-400' : 'bg-rose-400/25'} transition-all duration-500" style="width:${segP.toFixed(1)}%"></div>
-          <div class="h-full rounded-r-full ${hasMacroSum ? 'bg-cyan-400' : 'bg-cyan-400/25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
+          <div class="h-full rounded-r-full ${hasMacroSum ? 'bg-amber-400' : 'bg-amber-400/25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
         </div>
 
         <!-- 3 Macro Cards (zero truncation on 360-430px) -->
@@ -1224,15 +1235,15 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
           <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-fat rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-400/20 flex items-center justify-center shrink-0">${avoIcon}</span>
+              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-400/20 flex items-center justify-center shrink-0">${avoIcon}</span>
               <div class="min-w-0 leading-tight max-w-full">
                 <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Fette</div>
-                <div class="text-[9px] sm:text-[9.5px] text-cyan-200/80">Fats</div>
+                <div class="text-[9px] sm:text-[9.5px] text-amber-200/80">Fats</div>
               </div>
             </div>
             <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${fGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${fGoal > 0 ? `${fGoal} g` : '—'}</span></div>
             <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-              <div class="h-full rounded-full bg-cyan-400 transition-all duration-500" style="width:${pctF}%"></div>
+              <div class="h-full rounded-full bg-amber-400 transition-all duration-500" style="width:${pctF}%"></div>
             </div>
             <div class="text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</div>
           </button>
