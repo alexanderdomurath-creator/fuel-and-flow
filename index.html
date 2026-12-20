@@ -348,6 +348,53 @@
     .telemetry-ring-card {
       overflow: visible;
     }
+    .telemetry-ring-btn {
+      container-type: inline-size;
+      container-name: telemetry-ring;
+    }
+    .telemetry-ring-center {
+      /* Strikter Innenbereich innerhalb des inneren Korall-Rings (71.25% lichter Durchmesser) */
+      position: absolute;
+      inset: 16%;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .telemetry-ring-value {
+      font-size: clamp(0.88rem, 12.2cqw, 1.72rem);
+      line-height: 1.02;
+      font-weight: 800;
+      letter-spacing: -0.025em;
+    }
+    .telemetry-ring-value.is-long {
+      font-size: clamp(0.76rem, 10.4cqw, 1.48rem);
+    }
+    .telemetry-ring-unit {
+      font-size: clamp(0.5rem, 6cqw, 0.72rem);
+      line-height: 1;
+      font-weight: 600;
+    }
+    .telemetry-ring-label {
+      font-size: clamp(0.52rem, 6.2cqw, 0.7rem);
+      line-height: 1.1;
+      margin-top: clamp(1px, 1.4cqw, 4px);
+    }
+    .telemetry-ring-pill {
+      font-size: clamp(0.48rem, 5.8cqw, 0.68rem);
+      line-height: 1.15;
+      padding: clamp(1.5px, 1.2cqw, 3px) clamp(5px, 4.5cqw, 10px);
+      margin-top: clamp(2px, 2.2cqw, 6px);
+    }
+    .telemetry-ring-sub {
+      font-size: clamp(0.44rem, 5.1cqw, 0.6rem);
+      line-height: 1.15;
+      margin-top: clamp(1.5px, 1.6cqw, 5px);
+      max-width: 92%;
+    }
     .tel-date-short { display: none; }
     .tel-date-long { display: inline; }
     .tel-meal-short { display: none; }
@@ -741,7 +788,7 @@
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261218-499"></script>
   <script src="app.js?v=20261220-529"></script>
-  <script src="dashboard-charts.js?v=20261220-529"></script>
+  <script src="dashboard-charts.js?v=20261220-530"></script>
   <script src="dms.js?v=20261214-434"></script>
   <script src="sport.js?v=20261218-505"></script>
   <script src="inventory.js?v=20261218-510"></script>

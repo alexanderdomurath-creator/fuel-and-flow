@@ -351,9 +351,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const deltaAbs = Math.abs(deltaBurn);
   const isPositiveDelta = deltaBurn >= 0;
 
-  // Doppelter Glow-Ring (SVG): sicher gegen 0 und NaN
-  const outerR = 72;
-  const innerR = 57;
+  // Doppelter Glow-Ring (SVG 200x200): größerer Innenradius (71.25% lichter Ø) für überlappungsfreien Text
+  const outerR = 88;
+  const innerR = 74;
   const outerCirc = 2 * Math.PI * outerR;
   const innerCirc = 2 * Math.PI * innerR;
   const ringMax = Math.max(actualBurn, expectedBurn, 1);
@@ -362,6 +362,20 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const outerOffset = outerCirc * (1 - outerFillPct);
   const innerOffset = innerCirc * (1 - innerFillPct);
   const actualBarPct = expectedBurn > 0 ? Math.min(100, Math.max(0, Math.round((actualBurn / expectedBurn) * 100))) : (actualBurn > 0 ? 100 : 0);
+  const actualFmt = actualBurn.toLocaleString('de-DE');
+  const expectedFmt = expectedBurn.toLocaleString('de-DE');
+  const isLongActual = actualFmt.length >= 6;
+  const ringTicks = Array.from({ length: 24 }, (_, i) => {
+    const angle = (i * 15 * Math.PI) / 180;
+    const isMajor = i % 6 === 0;
+    const r1 = isMajor ? 79.2 : 79.8;
+    const r2 = isMajor ? 82.0 : 81.4;
+    const x1 = (100 + r1 * Math.cos(angle)).toFixed(1);
+    const y1 = (100 + r1 * Math.sin(angle)).toFixed(1);
+    const x2 = (100 + r2 * Math.cos(angle)).toFixed(1);
+    const y2 = (100 + r2 * Math.sin(angle)).toFixed(1);
+    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(148,163,184,${isMajor ? '0.42' : '0.2'})" stroke-width="${isMajor ? '1.1' : '0.75'}" stroke-linecap="round" />`;
+  }).join('');
 
   const sparkSvg = dashBuildSparklineSvg(actualBurn, expectedBurn);
 
@@ -431,7 +445,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       ${dashRenderTelemetryHeaderAndWeek(activeDateStr)}
 
       <!-- Section 1: KALORIENVERBRAUCH -->
-      <section id="sec-dash-cal-ring" class="telemetry-card telemetry-ring-card rounded-3xl p-3.5 sm:p-5 space-y-3">
+      <section id="sec-dash-cal-ring" class="telemetry-card telemetry-ring-card rounded-3xl p-3 sm:p-5 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-[11.5px] sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">Kalorienverbrauch</h2>
           <div class="flex items-center gap-1.5 shrink-0">
@@ -441,12 +455,12 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           </div>
         </div>
 
-        <div class="grid grid-cols-[minmax(0,1.06fr)_minmax(0,1fr)] gap-2.5 sm:gap-4 items-center">
-          <!-- Left: Double Glow Ring (prominent & clipping-free) -->
-          <div class="relative flex items-center justify-center p-1 sm:p-2 min-w-0">
+        <div class="grid grid-cols-[minmax(0,1.06fr)_minmax(0,1fr)] gap-2 sm:gap-4 items-center">
+          <!-- Left: Double Glow Ring (container-scaled, strict inner text bounds) -->
+          <div class="relative flex items-center justify-center p-0.5 sm:p-1.5 min-w-0">
             <button type="button" onclick="openDashboardSection('bilanz')" aria-label="Tagesbilanz öffnen"
-              class="relative w-full max-w-[186px] sm:max-w-[208px] aspect-square focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 rounded-full active:scale-[0.985] transition">
-              <svg viewBox="0 0 180 180" class="w-full h-full telemetry-ring-svg -rotate-90 block" role="img" aria-label="Kalorienverbrauch Ring">
+              class="telemetry-ring-btn relative w-full max-w-[196px] sm:max-w-[216px] aspect-square focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 rounded-full active:scale-[0.985] transition">
+              <svg viewBox="0 0 200 200" class="w-full h-full telemetry-ring-svg -rotate-90 block" role="img" aria-label="Kalorienverbrauch Ring">
                 <defs>
                   <linearGradient id="telCyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                     <stop offset="0%" stop-color="#22d3ee" />
@@ -457,87 +471,89 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                     <stop offset="100%" stop-color="#F46B7A" />
                   </linearGradient>
                   <filter id="telCyanGlow" x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="3.1" result="blur" />
+                    <feGaussianBlur stdDeviation="2.8" result="blur" />
                     <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                   </filter>
                   <filter id="telCoralGlow" x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="2.4" result="blur" />
+                    <feGaussianBlur stdDeviation="2.1" result="blur" />
                     <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                   </filter>
                 </defs>
                 <!-- Outer Track & Cyan Glow Arc -->
-                <circle cx="90" cy="90" r="${outerR}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="8" />
-                ${outerFillPct > 0 ? `<circle cx="90" cy="90" r="${outerR}" fill="none" stroke="url(#telCyanGrad)" stroke-width="8.5" stroke-linecap="round"
+                <circle cx="100" cy="100" r="${outerR}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="7" />
+                ${outerFillPct > 0 ? `<circle cx="100" cy="100" r="${outerR}" fill="none" stroke="url(#telCyanGrad)" stroke-width="7.5" stroke-linecap="round"
                   stroke-dasharray="${outerCirc.toFixed(2)}" stroke-dashoffset="${outerOffset.toFixed(2)}" filter="url(#telCyanGlow)" />` : ''}
+                <!-- Subtle Telemetry Ticks between Rings -->
+                ${ringTicks}
                 <!-- Inner Dashed Track & Coral Glow Arc -->
-                <circle cx="90" cy="90" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="5" stroke-dasharray="2.5 3.5" />
-                ${innerFillPct > 0 ? `<circle cx="90" cy="90" r="${innerR}" fill="none" stroke="url(#telCoralGrad)" stroke-width="6.5" stroke-linecap="round"
+                <circle cx="100" cy="100" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4" stroke-dasharray="2.5 3.5" />
+                ${innerFillPct > 0 ? `<circle cx="100" cy="100" r="${innerR}" fill="none" stroke="url(#telCoralGrad)" stroke-width="5.5" stroke-linecap="round"
                   stroke-dasharray="${innerCirc.toFixed(2)}" stroke-dashoffset="${innerOffset.toFixed(2)}" filter="url(#telCoralGlow)" />` : ''}
               </svg>
-              <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
-                <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none">
-                  <span class="text-[clamp(1.22rem,5.2vw,1.8rem)] font-extrabold text-white tracking-tight">${actualBurn.toLocaleString('de-DE')}</span>
-                  <span class="text-[10px] sm:text-[11px] font-semibold text-zinc-300">kcal</span>
+              <div class="telemetry-ring-center">
+                <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
+                  <span class="telemetry-ring-value ${isLongActual ? 'is-long' : ''} text-white">${actualFmt}</span>
+                  <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
                 </div>
-                <span class="text-[10px] sm:text-[11px] text-zinc-300 mt-1 leading-none">Tatsächlich</span>
-                <span class="telemetry-delta-badge ${isPositiveDelta ? '' : 'is-under'} mt-1.5 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold tabular-nums leading-tight whitespace-nowrap">
+                <span class="telemetry-ring-label text-zinc-300 truncate max-w-full">Tatsächlich</span>
+                <span class="telemetry-delta-badge telemetry-ring-pill ${isPositiveDelta ? '' : 'is-under'} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
                   ${deltaSign}${deltaAbs.toLocaleString('de-DE')} kcal
                 </span>
-                <span class="text-[9px] sm:text-[9.5px] text-zinc-400 mt-1 leading-tight tabular-nums">vs. Erwartung (${ratioPct}%)</span>
+                <span class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap">vs. Erwartung (${ratioPct}%)</span>
               </div>
             </button>
           </div>
 
           <!-- Right: Legend Callouts + 2 KPI Mini-Cards + Sparkline -->
           <div class="space-y-2 min-w-0">
-            <!-- Legend Callouts (clean non-truncated wrap on mobile) -->
-            <div class="space-y-1.5 min-w-0">
+            <!-- Legend Callouts (clean alignment & spacing) -->
+            <div class="space-y-1.5 min-w-0 pb-1.5 border-b border-white/[0.06]">
               <div class="flex items-start gap-1.5 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee] mt-1 shrink-0" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11.5px] sm:text-xs font-bold text-cyan-300 tabular-nums whitespace-nowrap">${actualBurn.toLocaleString('de-DE')} kcal</div>
-                  <div class="text-[9.5px] sm:text-[10px] text-zinc-400 leading-tight">Tatsächlicher Verbrauch</div>
+                  <div class="text-[11px] sm:text-xs font-bold text-cyan-300 tabular-nums leading-tight">${actualFmt} kcal</div>
+                  <div class="text-[9px] sm:text-[10px] text-zinc-400 leading-tight">Tatsächlicher Verbrauch</div>
                 </div>
               </div>
               <div class="flex items-start gap-1.5 min-w-0">
                 <span class="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#F46B7A] mt-1 shrink-0" aria-hidden="true"></span>
                 <div class="min-w-0 leading-tight">
-                  <div class="text-[11.5px] sm:text-xs font-bold text-rose-400 tabular-nums whitespace-nowrap">${expectedBurn.toLocaleString('de-DE')} kcal</div>
-                  <div class="text-[9.5px] sm:text-[10px] text-zinc-400 leading-tight">Erwarteter Verbrauch</div>
+                  <div class="text-[11px] sm:text-xs font-bold text-rose-400 tabular-nums leading-tight">${expectedFmt} kcal</div>
+                  <div class="text-[9px] sm:text-[10px] text-zinc-400 leading-tight">Erwarteter Verbrauch</div>
                 </div>
               </div>
             </div>
 
             <!-- 2 KPI Mini-Cards -->
             <div class="grid grid-cols-2 gap-1.5 min-w-0">
-              <div class="telemetry-subcard rounded-2xl p-2 space-y-1 min-w-0">
+              <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
                 <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-orange-500/15 text-orange-400 flex items-center justify-center">
                   <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
                 </div>
-                <div class="text-[9.5px] text-zinc-400 leading-tight">Tatsächlich</div>
-                <div class="text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-none whitespace-nowrap">${actualBurn.toLocaleString('de-DE')} <span class="text-[9px] font-normal text-zinc-400">kcal</span></div>
+                <div class="text-[9px] sm:text-[9.5px] text-zinc-400 leading-tight truncate">Tatsächlich</div>
+                <div class="flex flex-wrap items-baseline gap-x-0.5 text-[10.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${actualFmt}</span><span class="text-[8.5px] sm:text-[9px] font-normal text-zinc-400">kcal</span></div>
                 <div class="flex items-center gap-1 pt-0.5">
                   <div class="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden min-w-0">
                     <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-400" style="width:${actualBarPct}%"></div>
                   </div>
-                  <span class="text-[9px] text-zinc-400 tabular-nums shrink-0">${actualBarPct}%</span>
+                  <span class="text-[8.5px] sm:text-[9px] text-zinc-400 tabular-nums shrink-0">${actualBarPct}%</span>
                 </div>
               </div>
-              <div class="telemetry-subcard rounded-2xl p-2 space-y-1 min-w-0">
+              <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
                 <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
                   <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 14 3-3 2 2 3-3"/></svg>
                 </div>
-                <div class="text-[9.5px] text-zinc-400 leading-tight">Erwartet</div>
-                <div class="text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-none whitespace-nowrap">${expectedBurn.toLocaleString('de-DE')} <span class="text-[9px] font-normal text-zinc-400">kcal</span></div>
-                <div class="text-[9px] text-zinc-400 pt-0.5 leading-tight">Prognose</div>
+                <div class="text-[9px] sm:text-[9.5px] text-zinc-400 leading-tight truncate">Erwartet</div>
+                <div class="flex flex-wrap items-baseline gap-x-0.5 text-[10.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${expectedFmt}</span><span class="text-[8.5px] sm:text-[9px] font-normal text-zinc-400">kcal</span></div>
+                <div class="text-[8.5px] sm:text-[9px] text-zinc-400 pt-0.5 leading-tight truncate">Prognose</div>
               </div>
             </div>
 
             <!-- Sparkline -->
-            <div class="telemetry-subcard rounded-2xl p-2 space-y-1 min-w-0 overflow-hidden">
-              <div class="flex items-center gap-1.5 text-[9.5px] text-zinc-300 font-medium min-w-0">
+            <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
+              <div class="flex items-center gap-1.5 text-[9px] sm:text-[9.5px] text-zinc-300 font-medium min-w-0">
                 <span class="w-2.5 h-0.5 rounded-full bg-cyan-400 shrink-0"></span>
-                <span class="leading-tight">Tatsächlich vs. Erwartet</span>
+                <span class="leading-tight truncate">Tatsächlich vs. Erwartet</span>
               </div>
               ${sparkSvg}
             </div>
@@ -546,10 +562,10 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       </section>
 
       <!-- Section 2: AUFGENOMMENE MAKROS -->
-      <section id="sec-dash-macros" class="telemetry-card rounded-3xl p-4 sm:p-5 space-y-3.5">
+      <section id="sec-dash-macros" class="telemetry-card rounded-3xl p-3 sm:p-5 space-y-3.5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-xs sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">Aufgenommene Makros</h2>
-          <button type="button" onclick="openQuickLogModal()" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 transition">+ Erfassen</button>
+          <button type="button" onclick="openQuickLogModal()" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 whitespace-nowrap transition">+ Erfassen</button>
         </div>
 
         <!-- Stacked Macro Distribution Bar -->
@@ -561,73 +577,73 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
         <!-- 3 Macro Cards (zero truncation on 360-430px) -->
         <div class="grid grid-cols-3 gap-1.5 sm:gap-2 min-w-0">
-          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-carbs rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0">
+          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-carbs rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
               <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-400/20 flex items-center justify-center shrink-0">${wheatIcon}</span>
-              <div class="min-w-0 leading-tight">
-                <div class="text-[10.5px] sm:text-[11px] font-semibold text-white tracking-tight whitespace-nowrap">Kohlenhydrate</div>
+              <div class="min-w-0 leading-tight max-w-full">
+                <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Kohlenhydrate</div>
                 <div class="text-[9px] sm:text-[9.5px] text-cyan-200/80">Carbs</div>
               </div>
             </div>
-            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${cGrams} g</span><span class="font-normal text-zinc-400 text-[9.5px] sm:text-[10px]">/ ${cGoal > 0 ? `${cGoal} g` : '—'}</span></div>
+            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${cGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${cGoal > 0 ? `${cGoal} g` : '—'}</span></div>
             <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
               <div class="h-full rounded-full bg-cyan-400 transition-all duration-500" style="width:${pctC}%"></div>
             </div>
-            <div class="text-[9px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareC}% vom Ziel` : `${pctC}% vom Ziel`}</div>
+            <div class="text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareC}% vom Ziel` : `${pctC}% vom Ziel`}</div>
           </button>
 
-          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-protein rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0">
+          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-protein rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
               <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-rose-400/20 flex items-center justify-center shrink-0">${meatIcon}</span>
-              <div class="min-w-0 leading-tight">
-                <div class="text-[10.5px] sm:text-[11px] font-semibold text-white tracking-tight whitespace-nowrap">Proteine</div>
+              <div class="min-w-0 leading-tight max-w-full">
+                <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Proteine</div>
                 <div class="text-[9px] sm:text-[9.5px] text-rose-200/80">Protein</div>
               </div>
             </div>
-            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${pGrams} g</span><span class="font-normal text-zinc-400 text-[9.5px] sm:text-[10px]">/ ${pGoal > 0 ? `${pGoal} g` : '—'}</span></div>
+            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${pGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${pGoal > 0 ? `${pGoal} g` : '—'}</span></div>
             <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
               <div class="h-full rounded-full bg-rose-400 transition-all duration-500" style="width:${pctP}%"></div>
             </div>
-            <div class="text-[9px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareP}% vom Ziel` : `${pctP}% vom Ziel`}</div>
+            <div class="text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareP}% vom Ziel` : `${pctP}% vom Ziel`}</div>
           </button>
 
-          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-fat rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0">
+          <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-fat rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
               <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-400/20 flex items-center justify-center shrink-0">${avoIcon}</span>
-              <div class="min-w-0 leading-tight">
-                <div class="text-[10.5px] sm:text-[11px] font-semibold text-white tracking-tight whitespace-nowrap">Fette</div>
+              <div class="min-w-0 leading-tight max-w-full">
+                <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Fette</div>
                 <div class="text-[9px] sm:text-[9.5px] text-amber-200/80">Fats</div>
               </div>
             </div>
-            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${fGrams} g</span><span class="font-normal text-zinc-400 text-[9.5px] sm:text-[10px]">/ ${fGoal > 0 ? `${fGoal} g` : '—'}</span></div>
+            <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${fGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${fGoal > 0 ? `${fGoal} g` : '—'}</span></div>
             <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
               <div class="h-full rounded-full bg-amber-400 transition-all duration-500" style="width:${pctF}%"></div>
             </div>
-            <div class="text-[9px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</div>
+            <div class="text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</div>
           </button>
         </div>
 
-        <div class="flex items-center justify-between gap-2 pt-2.5 border-t border-white/[0.08] text-sm tabular-nums">
+        <div class="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5 pt-2.5 border-t border-white/[0.08] text-[12.5px] sm:text-sm tabular-nums">
           <span class="text-zinc-300 font-medium">Kalorienaufnahme:</span>
-          <span><strong class="text-white font-bold">${safeEaten.toLocaleString('de-DE')}</strong> <span class="text-zinc-400">/ ${intakeGoal.toLocaleString('de-DE')} kcal</span></span>
+          <span class="whitespace-nowrap"><strong class="text-white font-bold">${safeEaten.toLocaleString('de-DE')}</strong> <span class="text-zinc-400">/ ${intakeGoal.toLocaleString('de-DE')} kcal</span></span>
         </div>
       </section>
 
       <!-- Section 3: AKTIVITÄT & MAHLZEITEN -->
-      <section id="sec-dash-activity-meals" class="telemetry-card rounded-3xl p-4 sm:p-5 space-y-3">
+      <section id="sec-dash-activity-meals" class="telemetry-card rounded-3xl p-3 sm:p-5 space-y-3">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-xs sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">Aktivität &amp; Mahlzeiten</h2>
-          <button type="button" onclick="openDashboardSection('bilanz')" class="text-[11px] font-semibold text-zinc-400 hover:text-cyan-300 transition">Details ›</button>
+          <button type="button" onclick="openDashboardSection('bilanz')" class="text-[11px] font-semibold text-zinc-400 hover:text-cyan-300 whitespace-nowrap transition">Details ›</button>
         </div>
-        <div class="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] gap-2.5 sm:gap-3 text-xs tabular-nums min-w-0">
+        <div class="grid grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] gap-2 sm:gap-3 text-[11.5px] sm:text-xs tabular-nums min-w-0">
           <div class="space-y-2.5 min-w-0 pr-2 border-r border-white/[0.08]">
             <div class="pl-2.5 border-l-2 border-cyan-400 space-y-0.5 min-w-0">
-              <div class="text-zinc-400 text-[11px]">Schritte:</div>
-              <div class="text-[12px] sm:text-[12.5px] text-white font-semibold leading-snug">${stepsVal.toLocaleString('de-DE')} <span class="font-normal text-zinc-400 text-[11px]">/ ${stepsGoal.toLocaleString('de-DE')}${stepsReached ? ' ✓' : ''}</span></div>
+              <div class="text-zinc-400 text-[10.5px] sm:text-[11px]">Schritte:</div>
+              <div class="text-[11.5px] sm:text-[12.5px] text-white font-semibold leading-snug">${stepsVal.toLocaleString('de-DE')} <span class="font-normal text-zinc-400 text-[10.5px] sm:text-[11px]">/ ${stepsGoal.toLocaleString('de-DE')}${stepsReached ? ' ✓' : ''}</span></div>
             </div>
             <div class="pl-2.5 border-l-2 border-rose-400 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 min-w-0">
-              <span class="text-zinc-400 text-[11px]">Aktivzeit:</span>
-              <span class="text-[12px] sm:text-[12.5px] text-white font-semibold whitespace-nowrap">${workoutMinutes} Min.</span>
+              <span class="text-zinc-400 text-[10.5px] sm:text-[11px]">Aktivzeit:</span>
+              <span class="text-[11.5px] sm:text-[12.5px] text-white font-semibold whitespace-nowrap">${workoutMinutes} Min.</span>
             </div>
           </div>
           <div class="space-y-1.5 min-w-0">
