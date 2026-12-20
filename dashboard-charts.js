@@ -300,18 +300,26 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
   return `
     <div id="sec-dash-telemetry-top" class="space-y-3 pt-0.5">
       <div class="flex items-center justify-between gap-2 min-w-0">
-        <button type="button" onclick="openProfileModal()" class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left group">
-          <div class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full overflow-hidden bg-gradient-to-br from-slate-600 to-slate-800 border border-white/15 flex items-center justify-center shadow-lg">
+        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left">
+          <button type="button" onclick="openProfileModal()" class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full overflow-hidden bg-gradient-to-br from-slate-600 to-slate-800 border border-white/15 flex items-center justify-center shadow-lg hover:border-cyan-400/40 transition" aria-label="Profil öffnen">
             ${avatarInner}
-          </div>
+          </button>
           <div class="min-w-0 flex-1">
-            <div class="text-[clamp(1.02rem,4.4vw,1.35rem)] font-bold text-white leading-tight truncate group-hover:text-cyan-200 transition">Hallo, ${escapeHtmlAttr(userName)}!</div>
-            <div class="text-[11.5px] sm:text-xs text-zinc-400 mt-0.5 whitespace-nowrap">
-              <span class="tel-date-long">${escapeHtmlAttr(longDate)}</span>
-              <span class="tel-date-short">${escapeHtmlAttr(shortDate)}</span>
+            <button type="button" onclick="openProfileModal()" class="block max-w-full text-left text-[clamp(1.02rem,4.4vw,1.35rem)] font-bold text-white leading-tight truncate hover:text-cyan-200 transition">Hallo, ${escapeHtmlAttr(userName)}!</button>
+            <div class="flex items-center gap-1.5 mt-0.5 min-w-0">
+              <button type="button" onclick="openProfileModal()" class="text-[11.5px] sm:text-xs text-zinc-400 hover:text-zinc-200 whitespace-nowrap transition">
+                <span class="tel-date-long">${escapeHtmlAttr(longDate)}</span>
+                <span class="tel-date-short">${escapeHtmlAttr(shortDate)}</span>
+              </button>
+              <span class="text-zinc-600 text-[10px] leading-none shrink-0" aria-hidden="true">·</span>
+              <button type="button" id="telemetryVersionBtn" onclick="onHeaderVersionClick()" title="Versionsstatus prüfen" aria-label="Versionsstatus"
+                class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0">
+                <span id="telemetryVersionDot" class="w-1.5 h-1.5 rounded-full bg-zinc-500"></span>
+                <span id="telemetryVersionLabel"></span>
+              </button>
             </div>
           </div>
-        </button>
+        </div>
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button type="button" onclick="switchTab('habits')" class="telemetry-streak-pill inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 hover:border-cyan-400/40 transition">
             <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>

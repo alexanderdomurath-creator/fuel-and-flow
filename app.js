@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-537';
+const APP_VERSION = 'v20261220-538';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1098,35 +1098,48 @@ function getShortAppVersion(v) {
 }
 
 function updateHeaderVersionUi() {
-  const btn = document.getElementById('headerVersionBtn');
-  const dot = document.getElementById('headerVersionDot');
-  const lbl = document.getElementById('headerVersionLabel');
+  const targets = [
+    {
+      btn: document.getElementById('headerVersionBtn'),
+      dot: document.getElementById('headerVersionDot'),
+      lbl: document.getElementById('headerVersionLabel')
+    },
+    {
+      btn: document.getElementById('telemetryVersionBtn'),
+      dot: document.getElementById('telemetryVersionDot'),
+      lbl: document.getElementById('telemetryVersionLabel')
+    }
+  ];
   const badge = document.getElementById('appVersionBadge');
   const shortV = getShortAppVersion(APP_VERSION);
 
-  if (dot && lbl && btn) {
-    if (appVersionStatus === 'current') {
-      dot.className = 'w-1.5 h-1.5 rounded-full bg-emerald-400/85';
-      lbl.textContent = shortV;
-      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0';
-      btn.title = `Aktuellste Version geladen (${APP_VERSION}) — Tippen zum Prüfen`;
-    } else if (appVersionStatus === 'outdated') {
-      dot.className = 'w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse';
-      lbl.textContent = 'Update';
-      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 transition shrink-0';
-      btn.title = `Neue Version verfügbar (${appRemoteVersion || 'neu'}) — Tippen zum Aktualisieren`;
-    } else if (appVersionStatus === 'offline') {
-      dot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-600';
-      lbl.textContent = shortV;
-      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-600 hover:text-zinc-400 transition shrink-0';
-      btn.title = `Offline / nicht prüfbar (${APP_VERSION}) — Tippen zum Prüfen`;
-    } else {
-      dot.className = 'w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse';
-      lbl.textContent = shortV;
-      btn.className = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono text-zinc-500 transition shrink-0';
-      btn.title = `Prüfe Version (${APP_VERSION})…`;
-    }
+  let dotClass = 'w-1.5 h-1.5 rounded-full bg-zinc-500 animate-pulse';
+  let labelText = shortV;
+  let btnClass = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums text-zinc-500 transition shrink-0';
+  let btnTitle = `Prüfe Version (${APP_VERSION})…`;
+
+  if (appVersionStatus === 'current') {
+    dotClass = 'w-1.5 h-1.5 rounded-full bg-emerald-400/85';
+    btnClass = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums text-zinc-500 hover:text-zinc-300 hover:bg-card/80 transition shrink-0';
+    btnTitle = `Aktuellste Version geladen (${APP_VERSION}) — Tippen zum Prüfen`;
+  } else if (appVersionStatus === 'outdated') {
+    dotClass = 'w-1.5 h-1.5 rounded-full bg-cyan-400 animate-pulse';
+    labelText = 'Update';
+    btnClass = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-cyan-500/15 text-cyan-300 border border-cyan-500/35 hover:bg-cyan-500/25 transition shrink-0';
+    btnTitle = `Neue Version verfügbar (${appRemoteVersion || 'neu'}) — Tippen zum Aktualisieren`;
+  } else if (appVersionStatus === 'offline') {
+    dotClass = 'w-1.5 h-1.5 rounded-full bg-zinc-600';
+    btnClass = 'inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-mono tabular-nums text-zinc-600 hover:text-zinc-400 transition shrink-0';
+    btnTitle = `Offline / nicht prüfbar (${APP_VERSION}) — Tippen zum Prüfen`;
   }
+
+  targets.forEach(({ btn, dot, lbl }) => {
+    if (!dot || !lbl || !btn) return;
+    dot.className = dotClass;
+    lbl.textContent = labelText;
+    btn.className = btnClass;
+    btn.title = btnTitle;
+  });
   if (badge) {
     const suffix = appVersionStatus === 'current'
       ? ' · Aktuell'
@@ -10934,6 +10947,9 @@ function render() {
     applyI18nToSubtree(container, false);
   }
   updateFioriAnchorBar();
+  if (typeof updateHeaderVersionUi === 'function') {
+    updateHeaderVersionUi();
+  }
   if (typeof updateReminderBellBadge === 'function') {
     updateReminderBellBadge();
   }
