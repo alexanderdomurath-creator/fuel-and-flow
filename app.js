@@ -544,17 +544,27 @@ function normalizeHeaderPins(raw) {
 }
 
 // ---------- ANPASSBARE TABS & HEUTE-KACHELN (state.navConfig, geräteübergreifend per Sync) ----------
-// order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Heute bleibt immer sichtbar),
-// tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt alles sichtbar in Standardreihenfolge.
-const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'];
+// order: Reihenfolge der Tabs, hidden: ausgeblendete Tabs (Dashboard bleibt immer sichtbar),
+// tiles: Ein-/Ausschalter der Tracker-Kacheln auf dem Heute-Tab. Fehlt navConfig, gilt Standard (4 Kern-Tabs).
+const NAV_MAX_TABS = 4;
+const NAV_CORE_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'];
+const NAV_MORE_TAB_IDS = ['assets', 'householdWaste', 'diagnostics', 'places', 'finance', 'co2Dashboard', 'co2Journal'];
+const NAV_TAB_IDS = [...NAV_CORE_TAB_IDS, ...NAV_MORE_TAB_IDS];
 const NAV_TILE_IDS = ['calories', 'sport', 'habits', 'inventory', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
-  dashboard: { label: 'Dashboard', icon: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>' },
-  food: { label: 'Ernährung', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
-  sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
-  more: { label: 'Fortschritt', icon: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>' },
-  habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
-  inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
+  dashboard: { label: 'Dashboard', shortLabel: 'Dashboard', icon: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>', action: 'openDashboardHome()' },
+  food: { label: 'Ernährung & Küche', shortLabel: 'Ernährung', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>', action: "switchTab('food')" },
+  sport: { label: 'Training', shortLabel: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>', action: "switchTab('sport')" },
+  more: { label: 'Fortschritt / Mehr', shortLabel: 'Fortschritt', icon: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>', action: 'openMoreHome()' },
+  habits: { label: 'Habits & Wochenmatrix', shortLabel: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>', action: "switchTab('habits')" },
+  inventory: { label: 'Lager & Warenwirtschaft', shortLabel: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>', action: "switchTab('inventory')" },
+  assets: { label: 'Geräte & Instandhaltung', shortLabel: 'Geräte', icon: UI_ICONS.wrench, action: "openMoreSection('assets')" },
+  householdWaste: { label: 'Haushalt & Abfall', shortLabel: 'Haushalt', icon: UI_ICONS.sparkles, action: 'hhWlOpenQuickModal()' },
+  diagnostics: { label: 'Diagnostik & Körperwerte', shortLabel: 'Diagnostik', icon: UI_ICONS.activity, action: "openDashboardSection('koerper')" },
+  places: { label: 'Standorte & Reisen', shortLabel: 'Standorte', icon: UI_ICONS.compass, action: "openMoreSection('places')" },
+  finance: { label: 'Stash-Sync & Export', shortLabel: 'Stash', icon: UI_ICONS.receipt, action: 'sfOpenExportModal()' },
+  co2Dashboard: { label: 'CO₂e-Dashboard & Reporting', shortLabel: 'CO₂e', icon: UI_ICONS.chart, action: 'co2OpenDashboardModal()' },
+  co2Journal: { label: 'CO₂-Ledger & Belegjournal', shortLabel: 'CO₂-Ledger', icon: UI_ICONS.leaf, action: 'co2OpenJournalModal()' }
 };
 
 // ---------- MODUL-SYSTEM (einzeln ein-/ausschaltbare Funktionsbereiche) ----------
@@ -669,16 +679,26 @@ function applyModulePreset(presetId) {
 
 function normalizeNavConfig(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
-  const order = Array.isArray(raw.order)
-    ? raw.order.filter((id, i, arr) => NAV_TAB_IDS.includes(id) && arr.indexOf(id) === i)
-    : [];
+  const rawOrder = Array.isArray(raw.order) ? raw.order : [];
+  const rawHidden = Array.isArray(raw.hidden) ? raw.hidden : [];
+  const order = rawOrder.filter((id, i, arr) => NAV_TAB_IDS.includes(id) && arr.indexOf(id) === i);
+  const newlyAdded = [];
   NAV_TAB_IDS.forEach(id => {
     if (order.includes(id)) return;
     // Neuer Lager-Tab direkt hinter Food einsortieren
     if (id === 'inventory' && order.includes('food')) order.splice(order.indexOf('food') + 1, 0, id);
     else order.push(id);
+    if (NAV_MORE_TAB_IDS.includes(id) && !rawHidden.includes(id)) newlyAdded.push(id);
   });
-  const hidden = Array.isArray(raw.hidden) ? NAV_TAB_IDS.filter(id => id !== 'dashboard' && raw.hidden.includes(id)) : [];
+  const hiddenSet = new Set(NAV_TAB_IDS.filter(id => id !== 'dashboard' && (rawHidden.includes(id) || newlyAdded.includes(id))));
+  // Deterministisches Hard-Cap: max. NAV_MAX_TABS (4) aktive Tabs inkl. Dashboard behalten
+  let kept = 1; // Dashboard ist immer sichtbar
+  order.forEach(id => {
+    if (id === 'dashboard' || hiddenSet.has(id)) return;
+    if (kept < NAV_MAX_TABS) kept++;
+    else hiddenSet.add(id);
+  });
+  const hidden = NAV_TAB_IDS.filter(id => hiddenSet.has(id));
   const rawTiles = raw.tiles && typeof raw.tiles === 'object' ? raw.tiles : {};
   const tiles = {};
   NAV_TILE_IDS.forEach(id => { tiles[id] = rawTiles[id] !== false; });
@@ -1087,7 +1107,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-546';
+const APP_VERSION = 'v20261220-547';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25593,8 +25613,19 @@ function saveNavConfig(cfg) {
 let navSettingsModalTab = 'modules';
 
 function isTabModuleActive(id) {
-  if (id === 'dashboard') return true;
+  if (id === 'dashboard' || id === 'more') return true;
   if (id === 'food' || id === 'sport' || id === 'habits' || id === 'inventory') return isModuleEnabled(id);
+  if (id === 'assets') return isModuleEnabled('sportEquipment');
+  if (id === 'householdWaste') {
+    const hasHh = typeof hhDashboardTileSummary === 'function' && !!hhDashboardTileSummary();
+    const hasWl = typeof wlDashboardTileSummary === 'function' && !!wlDashboardTileSummary();
+    return hasHh || hasWl;
+  }
+  if (id === 'diagnostics') return isModuleEnabled('sportDiagnostics') || isModuleEnabled('bioQm');
+  if (id === 'places') return isModuleEnabled('places') && typeof renderPlacesMoreSection === 'function';
+  if (id === 'finance') return isModuleEnabled('finance') || isModuleEnabled('co2');
+  if (id === 'co2Dashboard') return isModuleEnabled('co2') && typeof co2OpenDashboardModal === 'function';
+  if (id === 'co2Journal') return isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function';
   return true;
 }
 
@@ -25613,10 +25644,12 @@ function isTileEnabled(id) {
   return getNavConfig().tiles[id] !== false;
 }
 
-// Sichtbare Tabs in der gewählten Reihenfolge
+// Sichtbare Tabs in der gewählten Reihenfolge (striktes Hard-Cap: max. NAV_MAX_TABS = 4)
 function getVisibleTabs() {
   const cfg = getNavConfig();
-  return cfg.order.filter(id => isTabModuleActive(id) && !cfg.hidden.includes(id));
+  const active = cfg.order.filter(id => isTabModuleActive(id) && !cfg.hidden.includes(id));
+  if (!active.includes('dashboard')) active.unshift('dashboard');
+  return active.slice(0, NAV_MAX_TABS);
 }
 
 let moreSection = 'overview';
@@ -25927,6 +25960,22 @@ function getBottomBarTabs() {
   return ['dashboard'];
 }
 
+function isNavTabActiveNow(id, visibleTabs) {
+  if (id === 'assets') return currentTab === 'more' && moreSection === 'assets';
+  if (id === 'places') return currentTab === 'more' && moreSection === 'places';
+  if (id === 'diagnostics') return currentTab === 'dashboard' && dashboardSection === 'koerper';
+  if (id === 'dashboard') return currentTab === 'dashboard' && !(dashboardSection === 'koerper' && visibleTabs.includes('diagnostics'));
+  if (id === 'more') {
+    if (currentTab === 'more') {
+      if (moreSection === 'assets' && visibleTabs.includes('assets')) return false;
+      if (moreSection === 'places' && visibleTabs.includes('places')) return false;
+      return true;
+    }
+    return (currentTab === 'habits' || currentTab === 'inventory') && !visibleTabs.includes(currentTab);
+  }
+  return id === currentTab;
+}
+
 function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
@@ -25939,30 +25988,25 @@ function renderBottomNav() {
   }
   if (isLiveFocus) return;
   const tabs = getBottomBarTabs();
-  const isDense = tabs.length >= 5;
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
-    const isMoreSub = id === 'more' && (
-      currentTab === 'more' ||
-      ((currentTab === 'habits' || currentTab === 'inventory') && !tabs.includes(currentTab))
-    );
-    const active = id === currentTab || isMoreSub;
-    const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
-    const labelSizeCls = isDense ? 'text-[9.5px]' : 'text-[10.5px]';
-    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl ${labelSizeCls} font-medium transition ${
+    if (!def) return '';
+    const active = isNavTabActiveNow(id, tabs);
+    const handler = def.action || `switchTab('${id}')`;
+    const shortTxt = def.shortLabel || def.label;
+    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
       active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
       <svg class="w-5 h-5 mb-0.5 shrink-0 ${active ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="${active && id === 'dashboard' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${active ? '2.1' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
-      <span class="max-w-full truncate leading-tight ${active ? 'font-semibold text-white' : ''}">${def.label}</span>
+      <span class="max-w-full truncate leading-tight whitespace-nowrap ${active ? 'font-semibold text-white' : ''}">${shortTxt}</span>
     </button>`;
   };
-  const plusSizeCls = isDense ? 'w-11 h-11' : 'w-12 h-12';
   const plusBtnHtml = `
     <div class="flex items-center justify-center min-w-0">
       <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
-        class="telemetry-plus-btn ${plusSizeCls} -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center shrink-0 transition">
-        ${uiIcon('plus', isDense ? 'w-5 h-5' : 'w-6 h-6')}
+        class="telemetry-plus-btn w-12 h-12 -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center shrink-0 transition">
+        ${uiIcon('plus', 'w-6 h-6')}
       </button>
     </div>`;
   const items = [
@@ -26023,16 +26067,34 @@ function moveNavTab(id, dir) {
 function toggleNavTab(id) {
   if (id === 'dashboard') return;
   const cfg = getNavConfig();
-  cfg.hidden = cfg.hidden.includes(id) ? cfg.hidden.filter(x => x !== id) : [...cfg.hidden, id];
+  const isCurrentlyHidden = cfg.hidden.includes(id);
+  if (isCurrentlyHidden) {
+    const activeVisibleCount = cfg.order.filter(x => isTabModuleActive(x) && !cfg.hidden.includes(x)).length;
+    if (activeVisibleCount >= NAV_MAX_TABS) {
+      if (typeof showToast === 'function') {
+        showToast(`Maximal ${NAV_MAX_TABS} Tabs in der Hauptleiste – bitte zuerst einen anderen Tab abwählen.`);
+      }
+      openNavSettingsModal('layout');
+      return;
+    }
+    cfg.hidden = cfg.hidden.filter(x => x !== id);
+  } else {
+    cfg.hidden = [...cfg.hidden, id];
+  }
   saveNavConfig(cfg);
   // Wird der gerade offene Tab ausgeblendet, zurück zur Übersicht
-  if (cfg.hidden.includes(id) && currentTab === id) {
+  const isOpenView = currentTab === id
+    || (id === 'assets' && currentTab === 'more' && moreSection === 'assets')
+    || (id === 'places' && currentTab === 'more' && moreSection === 'places')
+    || (id === 'diagnostics' && currentTab === 'dashboard' && dashboardSection === 'koerper');
+  if (cfg.hidden.includes(id) && isOpenView) {
     dashboardSection = 'overview';
+    moreSection = 'overview';
     switchTab('dashboard');
   } else {
     render();
   }
-  openNavSettingsModal();
+  openNavSettingsModal('layout');
 }
 
 function toggleNavTile(id) {
@@ -26148,6 +26210,8 @@ function openNavSettingsModal(tabOverride) {
   } else {
     const cfg = getNavConfig();
     const activeOrder = cfg.order.filter(id => isTabModuleActive(id));
+    const visibleCount = activeOrder.filter(id => !cfg.hidden.includes(id)).length;
+    const atCap = visibleCount >= NAV_MAX_TABS;
     const tileDefs = [
       ...(isModuleEnabled('food') ? [{ id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' }] : []),
       ...(isModuleEnabled('sport') ? [{ id: 'sport', label: 'Training', hint: 'Wochenziel & heutige Einheit, Sprung zum Training-Tab' }] : []),
@@ -26158,17 +26222,18 @@ function openNavSettingsModal(tabOverride) {
       const def = NAV_TAB_DEFS[id];
       const fixed = id === 'dashboard';
       const on = !cfg.hidden.includes(id);
+      const capBlocked = !on && atCap;
       const arrowCls = 'w-8 h-8 flex items-center justify-center rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs disabled:opacity-30 disabled:hover:bg-zinc-800 transition';
       return `
-        <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border">
+        <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border ${capBlocked ? 'opacity-65' : ''}">
           <svg class="w-5 h-5 shrink-0 ${on ? 'text-cyan-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
           <span class="min-w-0 flex-1">
-            <span class="block text-sm ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
-            ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : ''}
+            <span class="block text-sm truncate ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
+            ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : (NAV_MORE_TAB_IDS.includes(id) ? '<span class="block text-[10px] text-zinc-500">Aus „Mehr“ · Daten bleiben beim Ausblenden erhalten</span>' : '')}
           </span>
           <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
           <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === activeOrder.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
-          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-cyan-500" />
+          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-cyan-500 ${capBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}" />
         </div>`;
     }).join('');
     const tileRows = tileDefs.length ? tileDefs.map(t => `
@@ -26181,7 +26246,11 @@ function openNavSettingsModal(tabOverride) {
         </label>`).join('') : '<p class="text-xs text-zinc-500 px-1">Keine Tracker-Kacheln für die aktuell aktiven Module.</p>';
     bodyHtml = `
       <div class="space-y-1.5">
-        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tabs</div>
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tabs</span>
+          <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${atCap ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'}">${visibleCount} / ${NAV_MAX_TABS} aktiv</span>
+        </div>
+        ${atCap ? `<p class="text-[10.5px] text-zinc-400 leading-snug">Maximal ${NAV_MAX_TABS} Tabs in der Hauptleiste. Wähle zuerst einen Tab ab, um ein anderes Modul anzupinnen.</p>` : ''}
         ${tabRows}
       </div>
       <div class="space-y-1.5">
@@ -26192,6 +26261,16 @@ function openNavSettingsModal(tabOverride) {
         <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">Tab-Layout zurücksetzen</button>
       </div>`;
   }
+
+  const quickLinksHtml = `
+    <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-2 border-t border-border">
+      <button type="button" onclick="closeModal(); openProfileModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Mein Profil</button>
+      <button type="button" onclick="closeModal(); openBackupModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Backup &amp; Sync</button>
+      <button type="button" onclick="closeModal(); openHeaderCustomizeModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Header-Icons</button>
+      <button type="button" onclick="toggleAppTheme(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Hell / Dunkel</button>
+      <button type="button" onclick="toggleAppLanguage(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">DE / ES</button>
+      <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${APP_VERSION}</button>
+    </div>`;
 
   openModal(`
     <div class="space-y-4">
@@ -26204,6 +26283,7 @@ function openNavSettingsModal(tabOverride) {
       </div>
       ${tabSwitcher}
       <div class="space-y-4">${bodyHtml}</div>
+      ${quickLinksHtml}
       <div class="flex justify-end pt-1">
         <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">Fertig</button>
       </div>
