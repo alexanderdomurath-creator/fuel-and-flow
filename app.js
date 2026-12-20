@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-539';
+const APP_VERSION = 'v20261220-540';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1822,14 +1822,23 @@ const SYNC_META_KEY = 'fuel_and_flow_sync_meta';
 const RECOVERY_SNAPSHOT_KEY = 'fuel_and_flow_recovery_snapshots';
 const RECOVERY_SNAPSHOT_MAX = 3;
 const SYNC_FETCH_TIMEOUT_MS = 15000;
+const SYNC_HEAD_TIMEOUT_MS = 12000;
+const SYNC_PULL_TIMEOUT_MS = 35000;
+const SYNC_PUSH_MIN_TIMEOUT_MS = 25000;
+const SYNC_PUSH_MAX_TIMEOUT_MS = 90000;
+const SYNC_PUSH_MAX_RETRIES = 2;
 const TOMBSTONE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
 let syncTimer = null;
 let syncRetryTimer = null;
 let syncRetryAttempt = 0;
 let isSyncInFlight = false;
+let isPushInFlight = false;
+let pendingPushAfterFlight = false;
+let localChangeSeq = 0;
 let lastSyncStatusMsg = '';
 let lastSyncStatusErr = false;
+let lastSyncDiagnostics = null;
 
 function loadSyncMeta() {
   try {
@@ -1866,19 +1875,37 @@ function persistSyncMeta() {
   } catch (e) {}
 }
 
-function setPendingLocalPush(isPending, increment = false) {
-  hasPendingLocalPush = Boolean(isPending);
-  if (hasPendingLocalPush) {
+function setPendingLocalPush(isPending, increment = false, syncedSeq = null) {
+  const wantPending = Boolean(isPending);
+  if (wantPending) {
+    hasPendingLocalPush = true;
     if (!syncMeta.pendingSince) syncMeta.pendingSince = new Date().toISOString();
-    if (increment) syncMeta.pendingCount = (syncMeta.pendingCount || 0) + 1;
-    else if (!syncMeta.pendingCount) syncMeta.pendingCount = 1;
+    if (increment) {
+      localChangeSeq += 1;
+      syncMeta.pendingCount = (syncMeta.pendingCount || 0) + 1;
+    } else if (!syncMeta.pendingCount) {
+      syncMeta.pendingCount = 1;
+    }
   } else {
+    // Datenrettung: Wenn während eines laufenden Uploads neue lokale Änderungen entstanden sind,
+    // die Queue nicht blind leeren!
+    if (syncedSeq !== null && syncedSeq < localChangeSeq) {
+      const remaining = Math.max(1, localChangeSeq - syncedSeq);
+      hasPendingLocalPush = true;
+      syncMeta.pendingCount = remaining;
+      if (!syncMeta.pendingSince) syncMeta.pendingSince = new Date().toISOString();
+      persistSyncMeta();
+      updateOfflineBanner();
+      return false;
+    }
+    hasPendingLocalPush = false;
     syncMeta.pendingCount = 0;
     syncMeta.pendingSince = null;
     syncMeta.lastSyncedAt = new Date().toISOString();
   }
   persistSyncMeta();
   updateOfflineBanner();
+  return true;
 }
 
 function setLastSyncedRemoteTs(ts) {
@@ -2997,8 +3024,13 @@ function updateOfflineBanner() {
   } else if (offline) {
     detail = `<div><strong>Offline-Modus</strong> · ${countTxt} – Auto-Merge sobald wieder online.</div>`;
   } else {
-    detail = `<div>${countTxt} – noch nicht in der Cloud${lastSyncStatusErr ? ' (' + String(lastSyncStatusMsg).slice(0, 60) + ')' : ''}.</div>
-      <button type="button" onclick="syncNowWithMerge()" class="mt-2 px-2 py-0.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 text-cyan-100 font-semibold">Jetzt senden</button>`;
+    const busy = isSyncInFlight || isPushInFlight;
+    const diagHint = (lastSyncStatusErr && lastSyncDiagnostics)
+      ? `<div class="mt-1 text-[10px] opacity-80 font-mono break-words">${escapeHtmlAttr(formatSyncDiagnosticSummary(lastSyncDiagnostics))}</div>`
+      : '';
+    detail = `<div>${countTxt} – noch nicht in der Cloud${lastSyncStatusErr ? ' (' + escapeHtmlAttr(String(lastSyncStatusMsg).slice(0, 140)) + ')' : ''}.</div>
+      ${diagHint}
+      <button type="button" onclick="syncNowWithMerge()" ${busy ? 'disabled' : ''} class="mt-2 px-2 py-0.5 rounded-lg bg-cyan-500/25 hover:bg-cyan-500/35 disabled:opacity-50 text-cyan-100 font-semibold">${busy ? 'Sende…' : 'Jetzt senden'}</button>`;
   }
   banner.innerHTML = `
     <button type="button" onclick="toggleSyncPopover()" aria-label="Sync-Status"
@@ -3053,7 +3085,64 @@ function nextMonotonicIsoTs() {
   return new Date(Math.max(Date.now(), prevMs + 1000)).toISOString();
 }
 
-async function fetchSyncWithTimeout(url, options = {}, timeoutMs = SYNC_FETCH_TIMEOUT_MS) {
+function calcSyncPushTimeoutMs(payloadBytes) {
+  const kb = Math.max(0, Number(payloadBytes) || 0) / 1024;
+  return Math.min(
+    SYNC_PUSH_MAX_TIMEOUT_MS,
+    Math.max(SYNC_PUSH_MIN_TIMEOUT_MS, 20000 + Math.ceil(kb / 256) * 5000)
+  );
+}
+
+function isTransientSyncError(err) {
+  if (!err) return true;
+  if (err.isTimeout) return true;
+  const status = Number(err.status) || 0;
+  if (status === 408 || status === 429 || status === 502 || status === 503 || status === 504) return true;
+  if (status >= 400 && status < 500) return false;
+  return true;
+}
+
+function recordSyncDiagnostic(entry) {
+  // Niemals Auth-Header, apikey oder syncKey protokollieren!
+  const clean = {
+    op: entry.op || 'sync',
+    table: entry.table || 'fuel_sync',
+    method: entry.method || 'GET',
+    status: entry.status ?? null,
+    durationMs: Math.max(0, Math.round(Number(entry.durationMs) || 0)),
+    payloadKB: Number.isFinite(entry.payloadKB) ? entry.payloadKB : null,
+    attempt: Number(entry.attempt) || 1,
+    isTimeout: Boolean(entry.isTimeout),
+    error: entry.error ? String(entry.error).slice(0, 180) : null,
+    at: new Date().toISOString()
+  };
+  lastSyncDiagnostics = clean;
+  if (clean.error) {
+    try { console.warn('[ember-sync]', clean); } catch (e) {}
+  }
+  return clean;
+}
+
+function formatSyncDiagnosticSummary(diag) {
+  if (!diag) return '';
+  const parts = [`${diag.method} ${diag.table}`];
+  if (diag.isTimeout) parts.push(`Timeout ${(diag.durationMs / 1000).toFixed(1)}s`);
+  else if (diag.status) parts.push(`HTTP ${diag.status} · ${(diag.durationMs / 1000).toFixed(1)}s`);
+  else parts.push(`${(diag.durationMs / 1000).toFixed(1)}s`);
+  if (diag.payloadKB !== null && diag.payloadKB > 0) parts.push(`${diag.payloadKB} KB`);
+  if (diag.attempt > 1) parts.push(`Versuch ${diag.attempt}`);
+  return parts.join(' · ');
+}
+
+function sleepMs(ms) {
+  return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+async function fetchSyncWithTimeout(url, options = {}, timeoutMs = SYNC_FETCH_TIMEOUT_MS, meta = null) {
+  const startedAt = Date.now();
+  const op = (meta && meta.op) || 'request';
+  const table = (meta && meta.table) || 'fuel_sync';
+  const payloadKB = (meta && Number.isFinite(meta.payloadKB)) ? meta.payloadKB : null;
   if (typeof AbortController === 'undefined' || options.keepalive) {
     return fetch(url, options);
   }
@@ -3064,8 +3153,24 @@ async function fetchSyncWithTimeout(url, options = {}, timeoutMs = SYNC_FETCH_TI
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } catch (err) {
+    const durationMs = Date.now() - startedAt;
     if (err && err.name === 'AbortError') {
-      throw new Error('Zeitüberschreitung bei Cloud-Sync');
+      const secs = (timeoutMs / 1000).toFixed(0);
+      const sizePart = payloadKB !== null ? `, ${payloadKB} KB` : '';
+      const timeoutErr = new Error(`Zeitüberschreitung bei ${table} (${op}, ${secs}s${sizePart})`);
+      timeoutErr.isTimeout = true;
+      timeoutErr.durationMs = durationMs;
+      timeoutErr.timeoutMs = timeoutMs;
+      timeoutErr.syncOp = op;
+      timeoutErr.syncTable = table;
+      timeoutErr.payloadKB = payloadKB;
+      throw timeoutErr;
+    }
+    if (err && typeof err === 'object') {
+      err.durationMs = durationMs;
+      err.syncOp = op;
+      err.syncTable = table;
+      err.payloadKB = payloadKB;
     }
     throw err;
   } finally {
@@ -3075,24 +3180,32 @@ async function fetchSyncWithTimeout(url, options = {}, timeoutMs = SYNC_FETCH_TI
 
 function scheduleSyncRetry() {
   clearTimeout(syncRetryTimer);
+  syncRetryTimer = null;
   const cfg = getSyncConfig();
   if (!cfg || !cfg.syncKey || !hasPendingLocalPush) return;
-  const delays = [3000, 8000, 20000, 60000];
-  const delay = delays[Math.min(syncRetryAttempt, delays.length - 1)];
-  syncRetryAttempt = Math.min(syncRetryAttempt + 1, delays.length);
+  const baseDelays = [3000, 8000, 20000, 60000];
+  const baseDelay = baseDelays[Math.min(syncRetryAttempt, baseDelays.length - 1)];
+  const jitter = Math.round(Math.random() * 1000);
+  syncRetryAttempt = Math.min(syncRetryAttempt + 1, baseDelays.length);
   syncRetryTimer = setTimeout(() => {
     syncRetryTimer = null;
-    if (hasPendingLocalPush && !isAppOffline()) {
+    if (hasPendingLocalPush && !isAppOffline() && !isSyncInFlight && !isPushInFlight) {
       pullStateFromCloud(false);
     }
-  }, delay);
+  }, baseDelay + jitter);
 }
 
 async function syncNowWithMerge() {
+  if (isSyncInFlight || isPushInFlight) {
+    setSyncStatusText('Sync läuft bereits – bitte kurz warten…');
+    return;
+  }
   syncRetryAttempt = 0;
   clearTimeout(syncRetryTimer);
-  await pullStateFromCloud(false);
-  if (hasPendingLocalPush && !isAppOffline()) {
+  syncRetryTimer = null;
+  const pullRes = await pullStateFromCloud(false);
+  const alreadyPushed = pullRes && (pullRes.action === 'merged' || pullRes.action === 'pushed_initial');
+  if (!alreadyPushed && hasPendingLocalPush && !isAppOffline()) {
     await pushStateToCloud(false, false);
   }
 }
@@ -3124,7 +3237,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
   // Vor dem ersten erfolgreichen Cloud-Abgleich niemals blind überschreiben!
   if (!showAlert && !lastRemoteTimestamp) {
     setPendingLocalPush(true);
-    if (isSyncInFlight) {
+    if (isSyncInFlight || isPushInFlight) {
       syncTimer = setTimeout(() => pushStateToCloud(false, false), 800);
     } else {
       await pullStateFromCloud(false);
@@ -3132,92 +3245,169 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
     return;
   }
 
+  // Verhindert parallele Uploads über mobile Verbindungen (Hauptursache für Bandbreiten-Stau & Timeouts)
+  if (isPushInFlight || isSyncInFlight) {
+    if (!useKeepalive) pendingPushAfterFlight = true;
+    return;
+  }
+
+  isPushInFlight = true;
   const baseUrl = `${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync?sync_key=eq.${encodeURIComponent(cfg.syncKey)}`;
   const wasOfflineQueue = hasPendingLocalPush && (syncMeta.pendingCount > 0) && syncRetryAttempt > 0;
+  let lastAttemptErr = null;
 
-  // Konflikt-Schutz (Pull-before-Push): Prüfen ob ein anderes Gerät zwischenzeitlich geschrieben hat
-  if (!useKeepalive && !showAlert && lastRemoteTimestamp) {
-    try {
-      const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
-        method: 'GET',
-        cache: 'no-store',
-        headers: buildSyncHeaders(cfg)
-      });
-      if (headRes.ok) {
-        const headRows = await headRes.json();
-        const remoteHeadTs = headRows?.[0]?.updated_at || '';
-        if (remoteHeadTs && parseSyncTs(remoteHeadTs) > parseSyncTs(lastRemoteTimestamp)) {
-          setSyncStatusText('Konflikt erkannt – führe Cloud-Daten zusammen…');
-          const fullRes = await fetchSyncWithTimeout(`${baseUrl}&select=payload,updated_at`, {
-            method: 'GET',
-            cache: 'no-store',
-            headers: buildSyncHeaders(cfg)
-          });
-          if (fullRes.ok) {
-            const fullRows = await fullRes.json();
-            const remotePayload = fullRows?.[0]?.payload;
-            if (remotePayload && typeof remotePayload === 'object') {
-              state = mergeCloudStates(state, remotePayload);
-              try { persistStateLocal(); } catch (e) {}
-              setLastSyncedRemoteTs(fullRows[0].updated_at || remoteHeadTs);
-              render();
+  try {
+    // Konflikt-Schutz (Pull-before-Push): Prüfen ob ein anderes Gerät zwischenzeitlich geschrieben hat
+    if (!useKeepalive && !showAlert && lastRemoteTimestamp) {
+      try {
+        const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
+          method: 'GET',
+          cache: 'no-store',
+          headers: buildSyncHeaders(cfg)
+        }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_before_push', table: 'fuel_sync' });
+        if (headRes.ok) {
+          const headRows = await headRes.json();
+          const remoteHeadTs = headRows?.[0]?.updated_at || '';
+          if (remoteHeadTs && parseSyncTs(remoteHeadTs) > parseSyncTs(lastRemoteTimestamp)) {
+            setSyncStatusText('Konflikt erkannt – führe Cloud-Daten zusammen…');
+            const fullRes = await fetchSyncWithTimeout(`${baseUrl}&select=payload,updated_at`, {
+              method: 'GET',
+              cache: 'no-store',
+              headers: buildSyncHeaders(cfg)
+            }, SYNC_PULL_TIMEOUT_MS, { op: 'conflict_pull', table: 'fuel_sync' });
+            if (fullRes.ok) {
+              const fullRows = await fullRes.json();
+              const remotePayload = fullRows?.[0]?.payload;
+              if (remotePayload && typeof remotePayload === 'object') {
+                state = mergeCloudStates(state, remotePayload);
+                try { persistStateLocal(); } catch (e) {}
+                setLastSyncedRemoteTs(fullRows[0].updated_at || remoteHeadTs);
+                render();
+              }
             }
           }
         }
+      } catch (e) {
+        // Bei Timeout/Netzwerkfehler beim Vorab-Check unten normal weiter bzw. als Fehler abfangen
+        recordSyncDiagnostic({
+          op: 'head_before_push',
+          table: 'fuel_sync',
+          method: 'GET',
+          status: e && e.status ? e.status : null,
+          durationMs: e && e.durationMs ? e.durationMs : 0,
+          isTimeout: Boolean(e && e.isTimeout),
+          error: e && e.message ? e.message : 'Vorab-Check fehlgeschlagen'
+        });
       }
-    } catch (e) {
-      // Bei Offline/Netzwerkfehler unten sauber als Pending-Queue abfangen
     }
-  }
 
-  const updatedAt = nextMonotonicIsoTs();
-  state._updatedAt = updatedAt;
-  try { persistStateLocal(); } catch (e) {}
-  const { timelineVisits: _omitTimelineVisits, ...cloudStatePayload } = state;
-  const bodyStr = JSON.stringify({
-    sync_key: cfg.syncKey,
-    payload: cloudStatePayload,
-    updated_at: updatedAt
-  });
-  // Chrome bricht fetch mit keepalive:true bei >64KB Body hart ab!
-  const safeKeepalive = Boolean(useKeepalive) && bodyStr.length < 50000;
-
-  try {
-    setSyncStatusText('Sende in Cloud...');
-    const res = await fetchSyncWithTimeout(`${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync`, {
-      method: 'POST',
-      keepalive: safeKeepalive,
-      headers: buildSyncHeaders(cfg, {
-        'Content-Type': 'application/json',
-        'Prefer': 'resolution=merge-duplicates'
-      }),
-      body: bodyStr
+    // Sequenznummer vor dem Serialisieren merken, damit Änderungen während des Uploads nicht verloren gehen
+    const pushSeq = localChangeSeq;
+    const updatedAt = nextMonotonicIsoTs();
+    state._updatedAt = updatedAt;
+    try { persistStateLocal(); } catch (e) {}
+    const { timelineVisits: _omitTimelineVisits, ...cloudStatePayload } = state;
+    const bodyStr = JSON.stringify({
+      sync_key: cfg.syncKey,
+      payload: cloudStatePayload,
+      updated_at: updatedAt
     });
-    if (!res.ok) {
-      const errBody = await res.json().catch(() => ({}));
-      throw new Error(errBody.message || `HTTP ${res.status}`);
+    const payloadBytes = (typeof TextEncoder !== 'undefined') ? new TextEncoder().encode(bodyStr).length : bodyStr.length;
+    const payloadKB = Math.round(payloadBytes / 1024);
+    const pushTimeoutMs = calcSyncPushTimeoutMs(payloadBytes);
+    // Chrome bricht fetch mit keepalive:true bei >64KB Body hart ab!
+    const safeKeepalive = Boolean(useKeepalive) && payloadBytes < 50000;
+    const maxAttempts = safeKeepalive ? 1 : (1 + SYNC_PUSH_MAX_RETRIES);
+
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      const attemptStartedAt = Date.now();
+      try {
+        setSyncStatusText(
+          attempt > 1
+            ? `Sende erneut (${attempt}/${maxAttempts}, ${payloadKB} KB)…`
+            : `Sende in Cloud (${payloadKB} KB)…`
+        );
+        const res = await fetchSyncWithTimeout(`${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync`, {
+          method: 'POST',
+          keepalive: safeKeepalive,
+          headers: buildSyncHeaders(cfg, {
+            'Content-Type': 'application/json',
+            'Prefer': 'resolution=merge-duplicates,return=minimal'
+          }),
+          body: bodyStr
+        }, pushTimeoutMs, { op: 'push', table: 'fuel_sync', payloadKB });
+        if (!res.ok) {
+          const errBody = await res.json().catch(() => ({}));
+          const httpErr = new Error(errBody.message || `HTTP ${res.status}`);
+          httpErr.status = res.status;
+          httpErr.durationMs = Date.now() - attemptStartedAt;
+          httpErr.payloadKB = payloadKB;
+          throw httpErr;
+        }
+        syncRetryAttempt = 0;
+        clearTimeout(syncRetryTimer);
+        syncRetryTimer = null;
+        lastSyncDiagnostics = null;
+        const fullyCleared = setPendingLocalPush(false, false, pushSeq);
+        setLastSyncedRemoteTs(updatedAt);
+        const wCount = Array.isArray(state.workouts) ? state.workouts.length : 0;
+        const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        if (fullyCleared) {
+          setSyncStatusText(`Gesendet (${wCount} Wo., ${payloadKB} KB · ${timeStr})`);
+        } else {
+          setSyncStatusText(`Gesendet · ${syncMeta.pendingCount} neue offen (${payloadKB} KB)`);
+          pendingPushAfterFlight = true;
+        }
+        if (wasOfflineQueue && fullyCleared && typeof showToast === 'function') {
+          showToast('☁️ Offline-Änderungen erfolgreich synchronisiert');
+        }
+        if (showAlert) alert(`✅ In Cloud gesichert: ${wCount} Workouts, ${(state.weightHistory || []).length} Gewichtstage, ${(state.recipes || []).length} Rezepte (${payloadKB} KB).`);
+        lastAttemptErr = null;
+        break;
+      } catch (err) {
+        lastAttemptErr = err;
+        const durationMs = (err && err.durationMs) ? err.durationMs : (Date.now() - attemptStartedAt);
+        recordSyncDiagnostic({
+          op: 'push',
+          table: 'fuel_sync',
+          method: 'POST',
+          status: err && err.status ? err.status : null,
+          durationMs,
+          payloadKB,
+          attempt,
+          isTimeout: Boolean(err && err.isTimeout),
+          error: err && err.message ? err.message : 'Unbekannter Fehler'
+        });
+        if (attempt < maxAttempts && !isAppOffline() && isTransientSyncError(err)) {
+          const backoffMs = (attempt === 1 ? 1500 : 4000) + Math.round(Math.random() * 500);
+          await sleepMs(backoffMs);
+          continue;
+        }
+        break;
+      }
     }
-    syncRetryAttempt = 0;
-    clearTimeout(syncRetryTimer);
-    setPendingLocalPush(false);
-    setLastSyncedRemoteTs(updatedAt);
-    const kb = Math.round(bodyStr.length / 1024);
-    const wCount = Array.isArray(state.workouts) ? state.workouts.length : 0;
-    const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
-    setSyncStatusText(`Gesendet (${wCount} Wo., ${kb} KB · ${timeStr})`);
-    if (wasOfflineQueue && typeof showToast === 'function') {
-      showToast('☁️ Offline-Änderungen erfolgreich synchronisiert');
+
+    if (lastAttemptErr) {
+      // Queue niemals bei Fehler/Teilfehler leeren!
+      setPendingLocalPush(true);
+      if (isAppOffline()) {
+        setSyncStatusText(`Offline · lokal gespeichert (${syncMeta.pendingCount} offen)`, false, 'offline');
+      } else {
+        const diagTxt = formatSyncDiagnosticSummary(lastSyncDiagnostics);
+        setSyncStatusText(`Push-Fehler: ${lastAttemptErr.message}`, true);
+        if (isTransientSyncError(lastAttemptErr)) scheduleSyncRetry();
+        if (showAlert) {
+          alert(`❌ Cloud-Upload fehlgeschlagen: ${lastAttemptErr.message}${diagTxt ? `\n\nDiagnose: ${diagTxt}` : ''}`);
+        }
+      }
     }
-    if (showAlert) alert(`✅ In Cloud gesichert: ${wCount} Workouts, ${(state.weightHistory || []).length} Gewichtstage, ${(state.recipes || []).length} Rezepte.`);
-  } catch (err) {
-    setPendingLocalPush(true);
-    if (isAppOffline()) {
-      setSyncStatusText(`Offline · lokal gespeichert (${syncMeta.pendingCount} offen)`, false, 'offline');
-    } else {
-      setSyncStatusText(`Push-Fehler: ${err.message}`, true);
-      scheduleSyncRetry();
+  } finally {
+    isPushInFlight = false;
+    if (pendingPushAfterFlight && hasPendingLocalPush && !isAppOffline() && !isSyncInFlight) {
+      pendingPushAfterFlight = false;
+      clearTimeout(syncTimer);
+      syncTimer = setTimeout(() => { pushStateToCloud(false, false); }, 600);
     }
-    if (showAlert) alert(`❌ Cloud-Upload fehlgeschlagen: ${err.message}`);
   }
 }
 
@@ -3242,7 +3432,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     if (forceOverwrite || fromLogin) alert('📡 Du bist aktuell offline – Cloud-Download nicht möglich.');
     return { ok: false, reason: 'offline' };
   }
-  if (isSyncInFlight) {
+  if (isSyncInFlight || isPushInFlight) {
     if (forceOverwrite || fromLogin) setSyncStatusText('Sync läuft bereits – bitte kurz warten…');
     return { ok: false, reason: 'in_flight' };
   }
@@ -3251,18 +3441,26 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
   try {
     const baseUrl = `${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync?sync_key=eq.${encodeURIComponent(cfg.syncKey)}`;
 
-    // Bei normalem Hintergrund-Check erst winzigen Zeitstempel prüfen (~40 Bytes)
-    if (!forceOverwrite && !fromLogin && !hasPendingLocalPush && lastRemoteTimestamp) {
+    // Bei normalem Hintergrund-Check oder Pending-Push erst winzigen Zeitstempel prüfen (~40 Bytes).
+    // Spart den kompletten MB-Download, wenn sich in der Cloud seit dem letzten Sync nichts geändert hat!
+    if (!forceOverwrite && !fromLogin && lastRemoteTimestamp) {
       const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
         method: 'GET',
         cache: 'no-store',
         headers: buildSyncHeaders(cfg)
-      });
+      }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_check', table: 'fuel_sync' });
       if (headRes.ok) {
         const headRows = await headRes.json();
-        if (headRows.length && headRows[0].updated_at && parseSyncTs(headRows[0].updated_at) === parseSyncTs(lastRemoteTimestamp)) {
-          setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
-          return { ok: true, action: 'unchanged' };
+        const headTs = headRows && headRows.length ? headRows[0].updated_at : '';
+        if (headTs && parseSyncTs(headTs) === parseSyncTs(lastRemoteTimestamp)) {
+          if (!hasPendingLocalPush) {
+            setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+            return { ok: true, action: 'unchanged' };
+          }
+          // Cloud ist unverändert, aber lokal liegen Änderungen vor -> direkt pushen ohne MB-Download!
+          isSyncInFlight = false;
+          await pushStateToCloud(false, false);
+          return { ok: !lastSyncStatusErr, action: 'merged' };
         }
       }
     }
@@ -3271,7 +3469,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       method: 'GET',
       cache: 'no-store',
       headers: buildSyncHeaders(cfg)
-    });
+    }, SYNC_PULL_TIMEOUT_MS, { op: 'pull', table: 'fuel_sync' });
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(errBody.message || `HTTP ${res.status}`);
@@ -3419,11 +3617,20 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       const cnt = syncMeta.pendingCount;
       setSyncStatusText(cnt > 0 ? `Offline · lokal gespeichert (${cnt} offen)` : 'Offline · lokal gespeichert', false, 'offline');
     } else {
+      recordSyncDiagnostic({
+        op: 'pull',
+        table: 'fuel_sync',
+        method: 'GET',
+        status: err && err.status ? err.status : null,
+        durationMs: err && err.durationMs ? err.durationMs : 0,
+        isTimeout: Boolean(err && err.isTimeout),
+        error: err && err.message ? err.message : 'Unbekannter Pull-Fehler'
+      });
       setSyncStatusText(`Pull-Fehler: ${err.message}`, true);
       if (forceOverwrite || fromLogin) {
         alert(`❌ Cloud-Download fehlgeschlagen: ${err.message}\n\nDeine lokalen Daten wurden nicht verändert.`);
       }
-      if (hasPendingLocalPush) scheduleSyncRetry();
+      if (hasPendingLocalPush && isTransientSyncError(err)) scheduleSyncRetry();
     }
     return { ok: false, reason: 'error', message: err.message };
   } finally {
@@ -23834,6 +24041,7 @@ function openBackupModal() {
           <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
           <span class="text-zinc-500 font-mono shrink-0">${APP_VERSION}</span>
         </div>
+        ${(lastSyncStatusErr && lastSyncDiagnostics) ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[10px] font-mono text-rose-200 break-words">${escapeHtmlAttr(formatSyncDiagnosticSummary(lastSyncDiagnostics))}</div>` : ''}
         ${isDemoActive ? `
         <div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-2 text-[11px] text-cyan-200 flex items-center justify-between gap-2">
           <span><strong>Sandbox-Modus aktiv:</strong> Cloud-Sync &amp; Stash laufen nur lokal simuliert. Ein Abmelden bei Stash beendet die Sandbox nicht.</span>
@@ -32145,7 +32353,9 @@ window.addEventListener('pagehide', () => {
 setInterval(() => {
   if (document.visibilityState === 'visible' && !isAppOffline()) {
     syncTodaySelectionIfRollover();
-    pullStateFromCloud();
+    if (!isSyncInFlight && !isPushInFlight && !syncRetryTimer) {
+      pullStateFromCloud();
+    }
     syncHealthMetricsFromCloud({ daysBack: 14 });
   }
   updateOfflineBanner();
