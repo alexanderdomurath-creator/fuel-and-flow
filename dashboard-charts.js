@@ -975,18 +975,18 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       hit: `M ${ptAt(outerR, a1)} A ${outerR} ${outerR} 0 ${(a2 - a1) > Math.PI ? 1 : 0} 1 ${ptAt(outerR, a2)}`
     };
   }).filter(Boolean);
-  // Trennstrich (radialer Tick) an jeder Grenze erfasst → noch offen
+  // Trennstrich (radialer Tick) an jeder Grenze erfasst → noch offen (innerhalb outerR - 4.5 .. outerR - 1.5 to not touch outer activity arc at outerR)
   const tickLines = seg.ticks.map(t => {
     const a = t.frac * 2 * Math.PI;
     const col = t.kind === 'act' ? '#a7f3d0' : '#bae6fd';
-    const [x1, y1] = ptAt(outerR - 6.5, a).split(' ');
-    const [x2, y2] = ptAt(outerR + 6.5, a).split(' ');
+    const [x1, y1] = ptAt(outerR - 5.5, a).split(' ');
+    const [x2, y2] = ptAt(outerR - 1.5, a).split(' ');
     return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="1.8" stroke-opacity="0.85" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
   }).join('');
 
-  const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * bal.intakeArcRatio) : 0;
+  const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * Math.min(1, bal.intakeArcRatio)) : 0;
   const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * Math.min(1, bal.overflowRatio)) : 0;
-  const overflowOffset = -(innerCirc * Math.min(1, bal.intakeArcRatio));
+  const overflowOffset = bal.isOverNeed ? -(innerCirc * Math.min(1, bal.intakeArcRatio)) : 0;
 
   const fmt = n => Math.round(Number(n) || 0).toLocaleString('de-DE');
   const totalNeedFmt = fmt(bal.totalNeed);

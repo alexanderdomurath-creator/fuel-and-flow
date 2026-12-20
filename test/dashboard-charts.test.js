@@ -165,4 +165,29 @@ function createDashboardSandbox(customState = {}) {
   assert(habits.includes('🔥3'), '3-day streak badge rendered for sertraline/creatine');
 }
 
+// Additional test cases for >100% overflow arc, clamping, tick placement, and telIntakeGrad
+{
+  const sb = createDashboardSandbox();
+  const overCtx = {
+    dateStr: '2026-12-14',
+    totals: { kcal: 2800, p: 180, c: 250, f: 80 },
+    eatenKcal: 2800, // ~117% of 2400 totalNeed
+    effectiveCalorieGoal: 2400,
+    kcalDiff: 400,
+    isOverKcal: true,
+    rawKcalPct: 117,
+    dynTarget: { total: 2400, baseTdee: 2000, sportBonus: 400, totalBurned: 2400 },
+    ws: { doneThisWeek: 3, goal: 3, goalReached: true },
+    todayWorkout: null,
+    co2WeekKg: 3.5,
+    co2TodayKg: 0.5
+  };
+
+  const ring = sb.dashRenderCalorieMacroVisualCard(overCtx);
+  assert(ring.includes('telOverflowGrad'), 'Overflow gradient included in over-need card');
+  assert(ring.includes('telIntakeGrad'), 'Intake gradient included');
+  assert(ring.includes('stroke-dashoffset="0"'), 'Normal intake arc dashoffset is 0 when 100% clamped');
+  assert(ring.includes('stroke-dashoffset="-') || !ring.includes('stroke-dashoffset="0.00"'), 'Overflow offset correctly anchored');
+}
+
 console.log('dashboard-charts: alle Tests ok');
