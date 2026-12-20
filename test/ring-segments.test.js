@@ -149,4 +149,32 @@ const close = (a, b, label) => assert(Math.abs(a - b) < 1e-9, `${label}: ${a} �
   assert.strictEqual(ctx.f({ total_calories: 'abc' }, 'total'), null);
 }
 
+// 10) Kompakte, kontextbezogene Mini-Pop-ups (keine Fließtext-Blöcke, max. 3 Zeilen, XSS-sicher)
+{
+  const s3 = sandbox('2026-12-20');
+  s3.state.healthMetrics['2026-12-20'] = { total_calories: 2139, active_calories: 231 };
+  const bal = s3.dashComputeBalanceModel({
+    dateStr: '2026-12-20',
+    eatenKcal: 2949,
+    effectiveCalorieGoal: 2495,
+    dynTarget: { hasHealthCalories: true, hasTotal: true, hasActive: true, baseTdee: 1908, bmr: 1908, sportBonus: 231, totalBurned: 2139, steps: 4200, weightKg: 75 },
+    todayWorkout: null
+  });
+  for (const key of ['bmr', 'activity', 'intake', 'gap', 'delta']) {
+    const d = bal.details[key];
+    assert(d, `detail ${key} vorhanden`);
+    assert(!d.rows, `${key}: keine überladene rows-Tabelle mehr`);
+    assert(!d.note, `${key}: kein Fließtext-note-Block mehr`);
+    const html = s3.renderBalancePopover({ ...d, isPinned: true });
+    assert(html.includes('aria-label="Details schließen"'), `${key}: Schließen-Button im pinned Pop-up`);
+    assert(!/NaN|undefined|Infinity/.test(html), `${key}: kein NaN im Pop-up`);
+  }
+  const deltaHtml = s3.renderBalancePopover(bal.details.delta);
+  assert(deltaHtml.includes('Kalorienüberschuss') && deltaHtml.includes('vs.'), 'delta zeigt Titel und kurze Gegenüberstellung');
+  assert(!deltaHtml.includes('Verhältnis zum Grundbedarf'), 'delta ohne Nebenkennzahlen');
+  assert(!deltaHtml.includes('Health Connect bisher'), 'delta ohne Health-Connect-Fließtext');
+  const xssHtml = s3.renderBalancePopover({ title: '<script>alert(1)</script>', headline: '100 kcal', color: '#22d3ee' });
+  assert(!xssHtml.includes('<script>'), 'XSS wird escaped');
+}
+
 console.log('ring-segments: alle Tests ok');

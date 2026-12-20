@@ -339,9 +339,9 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
     </div>`;
 }
 
-let _dashRingState = { active: null, hovered: null, hideTimer: null };
+let _dashRingState = { active: null, hovered: null, hideTimer: null, anchorEl: null, pointer: null };
 let _dashRingDetails = {};
-let _dashRingListenersBound = false;
+let _dashRingAbort = null;
 
 function dashEscapeRingHtml(s) {
   return String(s == null ? '' : s)
@@ -352,9 +352,22 @@ function dashEscapeRingHtml(s) {
     .replace(/'/g, '&#39;');
 }
 
+function dashCleanupRingListeners() {
+  dashCancelHideRingDetail();
+  if (_dashRingAbort) {
+    try { _dashRingAbort.abort(); } catch (e) {}
+    _dashRingAbort = null;
+  }
+}
+
 function dashEnsureRingListeners() {
-  if (_dashRingListenersBound || typeof document === 'undefined') return;
-  _dashRingListenersBound = true;
+  if (typeof document === 'undefined') return;
+  if (_dashRingAbort) return;
+  const controller = typeof AbortController === 'function' ? new AbortController() : null;
+  _dashRingAbort = controller || { abort() {} };
+  const opts = controller ? { signal: controller.signal } : undefined;
+  const passiveOpts = controller ? { signal: controller.signal, passive: true } : { passive: true };
+
   document.addEventListener('click', (ev) => {
     if (!_dashRingState.active) return;
     const target = ev && ev.target;
@@ -362,41 +375,124 @@ function dashEnsureRingListeners() {
       if (target.closest('[data-ring-key]') || target.closest('#dashRingTooltip')) return;
     }
     dashCloseRingDetail();
-  });
+  }, opts);
+
   document.addEventListener('keydown', (ev) => {
     if (ev && ev.key === 'Escape' && (_dashRingState.active || _dashRingState.hovered)) {
       dashCloseRingDetail();
     }
-  });
+  }, opts);
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('scroll', () => {
+      if (_dashRingState.active || _dashRingState.hovered) dashCloseRingDetail();
+    }, passiveOpts);
+    window.addEventListener('resize', () => {
+      if (_dashRingState.active || _dashRingState.hovered) dashCloseRingDetail();
+    }, passiveOpts);
+  }
+}
+
+/**
+ * Zentraler Renderer für die kompakten, kontextbezogenen Mini-Pop-ups
+ * der Kalorien-Bilanz (max. 1–3 Zeilen, ohne Fließtext-Block).
+ */
+function renderBalancePopover(payload) {
+  if (!payload) return '';
+  const color = dashEscapeRingHtml(payload.color || '#22d3ee');
+  const title = dashEscapeRingHtml(payload.title || '');
+  const headline = dashEscapeRingHtml(payload.headline || '');
+  const subtitle = payload.subtitle ? dashEscapeRingHtml(payload.subtitle) : '';
+  const detailLine = payload.detail ? dashEscapeRingHtml(payload.detail) : '';
+  const isPinned = !!payload.isPinned;
+
+  return `
+    <div class="flex items-center justify-between gap-2.5">
+      <div class="flex items-center gap-1.5 min-w-0">
+        <span class="w-2 h-2 rounded-full shrink-0" style="background:${color};box-shadow:0 0 6px ${color}" aria-hidden="true"></span>
+        <span class="text-[11.5px] font-semibold text-white leading-tight truncate">${title}</span>
+      </div>
+      <div class="flex items-center gap-1 shrink-0">
+        <span class="text-[12px] font-extrabold tabular-nums leading-tight whitespace-nowrap" style="color:${color}">${headline}</span>
+        ${isPinned ? `<button type="button" onclick="dashCloseRingDetail()" aria-label="Details schließen" class="w-4 h-4 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 text-[10px] leading-none flex items-center justify-center transition">×</button>` : ''}
+      </div>
+    </div>
+    ${subtitle ? `<div class="mt-0.5 pl-3.5 text-[10.5px] text-zinc-300/90 tabular-nums leading-snug truncate">${subtitle}</div>` : ''}
+    ${detailLine ? `<div class="mt-0.5 pl-3.5 text-[10px] text-zinc-400 tabular-nums leading-snug truncate">${detailLine}</div>` : ''}`;
 }
 
 function dashRenderRingTooltipContent(key) {
   const d = _dashRingDetails && _dashRingDetails[key];
   if (!d) return '';
-  const rowsHtml = (d.rows || []).map(r => `
-    <div class="flex items-center justify-between gap-2 text-[11px] leading-snug">
-      <span class="text-zinc-400 truncate">${dashEscapeRingHtml(r.label)}</span>
-      <span class="font-semibold text-zinc-100 tabular-nums whitespace-nowrap">${dashEscapeRingHtml(r.value)}</span>
-    </div>`).join('');
-  const noteHtml = d.note
-    ? `<div class="pt-1.5 mt-1.5 border-t border-white/[0.08] text-[10.5px] leading-snug text-zinc-300">${dashEscapeRingHtml(d.note)}</div>`
-    : '';
-  return `
-    <div class="flex items-start justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/[0.08]">
-      <div class="flex items-center gap-2 min-w-0">
-        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${dashEscapeRingHtml(d.color)};box-shadow:0 0 8px ${dashEscapeRingHtml(d.color)}"></span>
-        <div class="min-w-0">
-          <div class="text-xs font-bold text-white leading-tight truncate">${dashEscapeRingHtml(d.title)}</div>
-          <div class="text-[10px] text-zinc-400 leading-tight truncate">${dashEscapeRingHtml(d.subtitle || '')}</div>
-        </div>
-      </div>
-      <div class="flex items-center gap-1.5 shrink-0">
-        <span class="text-xs font-extrabold tabular-nums" style="color:${dashEscapeRingHtml(d.color)}">${dashEscapeRingHtml(d.headline)}</span>
-        ${_dashRingState.active === key ? `<button type="button" onclick="dashCloseRingDetail()" aria-label="Details schließen" class="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] leading-none flex items-center justify-center transition">×</button>` : ''}
-      </div>
-    </div>
-    <div class="space-y-1">${rowsHtml}</div>
-    ${noteHtml}`;
+  return renderBalancePopover({
+    color: d.color,
+    title: d.title,
+    headline: d.headline,
+    subtitle: d.subtitle || '',
+    detail: d.detail || '',
+    isPinned: _dashRingState.active === key
+  });
+}
+
+function dashFindRingAnchor(key) {
+  if (typeof document === 'undefined' || !key) return null;
+  if (_dashRingState.anchorEl && document.contains(_dashRingState.anchorEl) && _dashRingState.anchorEl.getAttribute('data-ring-key') === key) {
+    return _dashRingState.anchorEl;
+  }
+  return document.querySelector(`#sec-dash-cal-ring [data-ring-key="${key}"]`);
+}
+
+function dashPositionBalancePopover(tip, anchorEl, pointer) {
+  if (!tip || typeof window === 'undefined') return;
+  const vw = window.innerWidth || 0;
+  const vh = window.innerHeight || 0;
+  if (!vw || !vh) return;
+
+  const rect = tip.getBoundingClientRect();
+  const tw = rect.width || 190;
+  const th = rect.height || 48;
+  const margin = 10;
+  const offset = 12;
+
+  let ax = vw / 2;
+  let ay = vh / 2;
+  let anchorRect = null;
+
+  if (pointer && Number.isFinite(pointer.x) && Number.isFinite(pointer.y)) {
+    ax = pointer.x;
+    ay = pointer.y;
+  } else if (anchorEl && typeof anchorEl.getBoundingClientRect === 'function') {
+    anchorRect = anchorEl.getBoundingClientRect();
+    ax = anchorRect.left + anchorRect.width / 2;
+    ay = anchorRect.top + anchorRect.height / 2;
+  }
+
+  let left = ax - tw / 2;
+  let top;
+
+  if (anchorRect && !pointer) {
+    // Bei Klick/Tastatur bevorzugt unterhalb des Ziels (oder oberhalb, falls unten zu wenig Platz)
+    const spaceAbove = anchorRect.top - margin;
+    const spaceBelow = vh - anchorRect.bottom - margin;
+    if (anchorRect.top < vh * 0.45 && spaceBelow >= th + offset) {
+      top = anchorRect.bottom + 8;
+    } else if (spaceAbove >= th + offset) {
+      top = anchorRect.top - th - 8;
+    } else {
+      top = anchorRect.bottom + 8;
+    }
+  } else {
+    // Bei Maus-Hover bevorzugt knapp oberhalb des Zeigers
+    top = ay - th - offset;
+    if (top < margin) top = ay + offset + 4;
+  }
+
+  // Viewport-Clamping (nie abschneiden)
+  left = Math.max(margin, Math.min(vw - tw - margin, left));
+  top = Math.max(margin, Math.min(vh - th - margin, top));
+
+  tip.style.left = `${Math.round(left)}px`;
+  tip.style.top = `${Math.round(top)}px`;
 }
 
 function dashApplyRingVisualState() {
@@ -423,6 +519,9 @@ function dashApplyRingVisualState() {
     tip.innerHTML = dashRenderRingTooltipContent(activeKey);
     tip.classList.add('is-visible');
     tip.setAttribute('aria-hidden', 'false');
+    const anchorEl = dashFindRingAnchor(activeKey);
+    const pointer = _dashRingState.active === activeKey ? null : _dashRingState.pointer;
+    dashPositionBalancePopover(tip, anchorEl, pointer);
   } else {
     tip.classList.remove('is-visible');
     tip.setAttribute('aria-hidden', 'true');
@@ -436,29 +535,51 @@ function dashCancelHideRingDetail() {
   }
 }
 
-function dashHoverRingDetail(key) {
+function dashHoverRingDetail(key, ev) {
   dashCancelHideRingDetail();
   if (!_dashRingDetails[key]) return;
   _dashRingState.hovered = key;
+  if (ev && ev.currentTarget) _dashRingState.anchorEl = ev.currentTarget;
+  if (ev && Number.isFinite(ev.clientX) && Number.isFinite(ev.clientY) && (ev.clientX || ev.clientY)) {
+    _dashRingState.pointer = { x: ev.clientX, y: ev.clientY };
+  } else {
+    _dashRingState.pointer = null;
+  }
   dashApplyRingVisualState();
+}
+
+function dashMoveRingDetail(key, ev) {
+  if (!_dashRingState.hovered || _dashRingState.hovered !== key || _dashRingState.active === key) return;
+  if (ev && Number.isFinite(ev.clientX) && Number.isFinite(ev.clientY)) {
+    _dashRingState.pointer = { x: ev.clientX, y: ev.clientY };
+    const tip = typeof document !== 'undefined' ? document.getElementById('dashRingTooltip') : null;
+    if (tip && tip.classList.contains('is-visible')) {
+      dashPositionBalancePopover(tip, _dashRingState.anchorEl, _dashRingState.pointer);
+    }
+  }
 }
 
 function dashScheduleHideRingDetail() {
   dashCancelHideRingDetail();
   _dashRingState.hideTimer = setTimeout(() => {
     _dashRingState.hovered = null;
+    _dashRingState.pointer = null;
     dashApplyRingVisualState();
   }, 140);
 }
 
-function dashToggleRingDetail(key) {
+function dashToggleRingDetail(key, ev) {
   dashCancelHideRingDetail();
   if (!_dashRingDetails[key]) return;
   if (_dashRingState.active === key) {
     _dashRingState.active = null;
     _dashRingState.hovered = null;
+    _dashRingState.anchorEl = null;
+    _dashRingState.pointer = null;
   } else {
     _dashRingState.active = key;
+    _dashRingState.anchorEl = (ev && ev.currentTarget) ? ev.currentTarget : dashFindRingAnchor(key);
+    _dashRingState.pointer = null;
   }
   dashApplyRingVisualState();
 }
@@ -467,6 +588,8 @@ function dashCloseRingDetail() {
   dashCancelHideRingDetail();
   _dashRingState.active = null;
   _dashRingState.hovered = null;
+  _dashRingState.anchorEl = null;
+  _dashRingState.pointer = null;
   dashApplyRingVisualState();
 }
 
@@ -742,103 +865,56 @@ function dashComputeBalanceModel(ctx) {
   const goalDiff = intakeGoal > 0 ? safeEaten - intakeGoal : 0;
   const hcRawTotalDisplay = hasHealth ? (rawTotal > 0 ? rawTotal : rawBmr + rawActivity) : 0;
 
-  const expectedTooltipHint = isExpected
-    ? (hasHealth
-      ? `Aktueller Health-Connect-Stand: ${fmt(hcRawTotalDisplay)} kcal. Der Erwartungswert (${est.expectedSourceLabel}) gilt, bis der tatsächliche Tagesbedarf ihn erreicht.`
-      : `Basis: ${est.expectedSourceLabel}. Sobald Health Connect Daten liefert, nähert sich die Bilanz automatisch an.`)
-    : '';
+  const actParts = [];
+  if (stepsVal > 0) actParts.push(`${fmt(stepsVal)} Schritte`);
+  if (workoutMinutes > 0) actParts.push(`${workoutMinutes} min Training`);
+  const actSourceShort = (hasHealth && isExpected && rawActivity !== activityKcal)
+    ? `aktuell ${fmt(rawActivity)} kcal`
+    : (actParts.length > 0 ? actParts.join(' · ') : (isExpected ? est.expectedSourceLabel : `${activitySharePct}% vom Bedarf`));
+
+  const intakeDetailShort = safeEaten === 0
+    ? 'Noch nichts erfasst'
+    : (isOverNeed
+      ? `+${fmt(safeEaten - totalNeed)} kcal über Bedarf`
+      : `${fmt(Math.max(0, totalNeed - safeEaten))} kcal bis Bedarf`);
 
   const details = {
     bmr: {
-      title: 'Grundbedarf (BMR / Basis)',
-      subtitle: sourceLabel,
-      headline: `${isExpected ? '~ ' : ''}${fmt(bmrKcal)} kcal`,
-      color: '#22d3ee',
-      rows: [
-        { label: 'Anteil am Gesamtbedarf', value: `${bmrSharePct}%` },
-        ...(hasHealth && dynTarget.hasTotal && dynTarget.hasActive ? [{ label: 'Total − Aktiv = Basis', value: `${fmt(rawTotal)} − ${fmt(rawActivity)} = ${fmt(rawBmr)} kcal` }] : []),
-        { label: 'Gesamtbedarf heute', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
-        ...(hasHealth && isExpected ? [{ label: 'Health Connect bisher', value: `${fmt(rawBmr)} kcal` }] : []),
-        { label: 'Status', value: isExpected ? (hasHealth ? 'Erwartet (Sync läuft)' : 'Geschätzt') : 'Gemessen' }
-      ],
-      note: isExpected
-        ? expectedTooltipHint
-        : (activityKcal > 0
-          ? 'Basisenergieumsatz ohne zusätzliche Aktivitätskalorien.'
-          : 'Aktuell keine separaten Aktivitätskalorien erfasst – Grundbedarf bildet den gesamten Ring.')
+      title: 'Grundbedarf',
+      headline: `${isExpected ? '~' : ''}${fmt(bmrKcal)} kcal`,
+      subtitle: hasHealth && isExpected
+        ? `aktuell ${fmt(rawBmr)} kcal`
+        : `${bmrSharePct}% vom Gesamtbedarf`,
+      detail: hasHealth && isExpected ? `${bmrSharePct}% vom Bedarf` : '',
+      color: '#22d3ee'
     },
     activity: {
-      title: 'Aktivität & Bewegung',
-      subtitle: isExpected && activityKcal > 0
-        ? `Erwartet · ${est.expectedSourceLabel}`
-        : (activityKcal > 0 ? 'Zusätzlicher Verbrauch heute' : 'Keine Aktivitätsdaten'),
-      headline: `${isExpected && activityKcal > 0 ? '~ ' : ''}${fmt(activityKcal)} kcal`,
-      color: '#34e3b0',
-      rows: [
-        { label: 'Anteil am Gesamtbedarf', value: `${activitySharePct}%` },
-        { label: 'Gesamtbedarf (Total)', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
-        ...(hasHealth && isExpected && rawActivity !== activityKcal ? [{ label: 'Health Connect bisher', value: `${fmt(rawActivity)} kcal` }] : []),
-        { label: 'Schritte heute', value: stepsVal > 0 ? fmt(stepsVal) : '—' },
-        { label: 'Training heute', value: workoutMinutes > 0 ? `${workoutMinutes} min` : '—' }
-      ],
-      note: isExpected && activityKcal > 0
-        ? 'Typischer Aktivitätsanteil bis deine heutige Bewegung diesen Wert übersteigt.'
-        : (activityKcal > 0
-          ? 'Erhöht deinen Gesamtbedarf über den Grundbedarf hinaus.'
-          : 'Sobald Health Connect aktive Kalorien liefert, wird dieses Segment im äußeren Ring eingeblendet.')
+      title: 'Aktivität',
+      headline: `${isExpected && activityKcal > 0 ? '~' : ''}${fmt(activityKcal)} kcal`,
+      subtitle: actSourceShort,
+      detail: (hasHealth && isExpected && rawActivity !== activityKcal && actParts.length > 0) ? actParts.join(' · ') : '',
+      color: '#34e3b0'
     },
     intake: {
-      title: 'Kalorienaufnahme',
-      subtitle: safeEaten === 0 ? 'Noch nichts erfasst' : `${intakePct}% vom ${isExpected ? 'erwarteten ' : ''}Gesamtbedarf`,
+      title: 'Aufnahme',
       headline: `${fmt(safeEaten)} kcal`,
-      color: isOverNeed ? '#fb7185' : '#f46b7a',
-      rows: [
-        { label: isExpected ? 'Erwarteter Bedarf' : 'Gesamtbedarf', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
-        { label: 'Tagesziel (Referenz)', value: intakeGoal > 0 ? `${fmt(intakeGoal)} kcal` : '—' },
-        { label: isOverNeed ? 'Über Bedarf' : 'Offen bis Bedarf', value: `${fmt(Math.abs(totalNeed - safeEaten))} kcal` }
-      ],
-      note: safeEaten === 0
-        ? 'Noch 0 kcal geloggt – erfasse Mahlzeiten über „+ Erfassen“.'
-        : (intakeGoal > 0
-          ? `Gegenüber deinem Tagesziel liegst du ${goalDiff > 0 ? `+${fmt(goalDiff)}` : (goalDiff < 0 ? `−${fmt(Math.abs(goalDiff))}` : '0')} kcal.`
-          : 'Vergleich basiert auf deinem heutigen Gesamtbedarf.')
+      subtitle: safeEaten === 0 ? 'Noch nichts erfasst' : `${intakePct}% vom Bedarf`,
+      detail: safeEaten === 0 ? '' : intakeDetailShort,
+      color: isOverNeed ? '#fb7185' : '#f46b7a'
     },
     gap: {
-      title: 'Offenes Delta zum Erwartungswert',
-      subtitle: `Erwartet · ${est.expectedSourceLabel}`,
+      title: 'Offenes Delta',
       headline: `${fmt(gapKcal)} kcal`,
-      color: '#67b7d1',
-      rows: [
-        { label: 'Erwartet', value: `~ ${fmt(expectedKcal)} kcal` },
-        { label: 'Aktuell (Health)', value: `${fmt(actualKcal)} kcal` },
-        { label: 'Delta', value: `${fmt(gapKcal)} kcal` },
-        { label: 'davon Grundbedarf / Aktivität', value: `${fmt(Math.max(0, bmrKcal - actualBmrKcal))} / ${fmt(Math.max(0, activityKcal - actualActKcal))} kcal` }
-      ],
-      note: 'Noch nicht von Health Connect erfasster Teil des erwarteten Tagesbedarfs. Löst sich auf, sobald der Ist-Wert den Erwartungswert erreicht.'
+      subtitle: `${fmt(actualKcal)} vs. ~${fmt(expectedKcal)} kcal`,
+      detail: '',
+      color: '#67b7d1'
     },
     delta: {
       title: isEven ? 'Ausgeglichene Bilanz' : (isDeficit ? 'Kaloriendefizit' : 'Kalorienüberschuss'),
-      subtitle: `${fmt(safeEaten)} vs. ${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal`,
       headline: `${deltaSign}${fmt(deltaAbs)} kcal`,
-      color: isSurplus ? '#f46b7a' : (isDeficit ? '#22d3ee' : '#94a3b8'),
-      rows: [
-        { label: 'Aufnahme (Intake)', value: `${fmt(safeEaten)} kcal` },
-        { label: isExpected ? 'Erwarteter Bedarf (Total)' : 'Gesamtbedarf (Total)', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
-        { label: 'Grundbedarf / Aktivität', value: `${fmt(bmrKcal)} / ${fmt(activityKcal)} kcal` },
-        { label: 'Verhältnis zum Grundbedarf', value: bmrKcal > 0 ? `${deltaVsBmr}%` : '—' },
-        { label: 'Verhältnis zur Aktivität', value: deltaVsAct != null ? `${deltaVsAct}%` : '—' },
-        { label: 'Aufnahme / Bedarf', value: `${intakePct}%` },
-        ...(hasHealth && isExpected ? [{ label: 'Health Connect bisher', value: `${fmt(hcRawTotalDisplay)} kcal` }] : [])
-      ],
-      note: isExpected
-        ? expectedTooltipHint
-        : (safeEaten === 0
-          ? 'Ohne erfasste Mahlzeiten entspricht das Defizit dem gesamten Tagesbedarf.'
-          : (isDeficit
-            ? 'Aufnahme liegt unter dem Gesamtbedarf (Defizit).'
-            : (isSurplus
-              ? 'Aufnahme übersteigt den Gesamtbedarf (Überschuss).'
-              : 'Aufnahme entspricht exakt dem Gesamtbedarf.')))
+      subtitle: `${fmt(safeEaten)} vs. ${isExpected ? '~' : ''}${fmt(totalNeed)} kcal`,
+      detail: '',
+      color: isSurplus ? '#f46b7a' : (isDeficit ? '#22d3ee' : '#94a3b8')
     }
   };
 
@@ -1149,8 +1225,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
         <!-- Corner Callouts (klick- & hoverbar für schnellen Zugriff, auch bei 0 kcal Aktivität) -->
         <div class="flex items-start justify-between gap-2 -mb-1">
           <button type="button" data-ring-key="bmr"
-            onmouseenter="dashHoverRingDetail('bmr')" onmouseleave="dashScheduleHideRingDetail()"
-            onclick="dashToggleRingDetail('bmr')" onkeydown="dashRingKeydown(event,'bmr')"
+            onmouseenter="dashHoverRingDetail('bmr', event)" onmousemove="dashMoveRingDetail('bmr', event)" onmouseleave="dashScheduleHideRingDetail()"
+            onclick="dashToggleRingDetail('bmr', event)" onkeydown="dashRingKeydown(event,'bmr')"
             aria-label="Grundbedarf ${bmrFmt} kcal, ${bal.bmrSharePct}% vom Gesamtbedarf"
             aria-pressed="${_dashRingState.active === 'bmr' ? 'true' : 'false'}"
             class="tel-callout-btn text-left ${activeKey === 'bmr' ? 'is-active' : ''}">
@@ -1163,8 +1239,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           </button>
 
           <button type="button" data-ring-key="activity"
-            onmouseenter="dashHoverRingDetail('activity')" onmouseleave="dashScheduleHideRingDetail()"
-            onclick="dashToggleRingDetail('activity')" onkeydown="dashRingKeydown(event,'activity')"
+            onmouseenter="dashHoverRingDetail('activity', event)" onmousemove="dashMoveRingDetail('activity', event)" onmouseleave="dashScheduleHideRingDetail()"
+            onclick="dashToggleRingDetail('activity', event)" onkeydown="dashRingKeydown(event,'activity')"
             aria-label="Aktivität ${actFmt} kcal, ${bal.activitySharePct}% vom Gesamtbedarf"
             aria-pressed="${_dashRingState.active === 'activity' ? 'true' : 'false'}"
             class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
@@ -1261,42 +1337,42 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 stroke-dasharray="${bmrLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${bmrOffset.toFixed(2)}"
                 role="button" tabindex="0" aria-label="Grundbedarf ${bmrFmt} kcal (${bal.bmrSharePct}%)"
                 aria-pressed="${_dashRingState.active === 'bmr' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('bmr')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('bmr')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('bmr')" onkeydown="dashRingKeydown(event,'bmr')" />` : ''}
+                onmouseenter="dashHoverRingDetail('bmr', event)" onmousemove="dashMoveRingDetail('bmr', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('bmr', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('bmr', event)" onkeydown="dashRingKeydown(event,'bmr')" />` : ''}
 
               ${actLen > 0 ? `<circle class="tel-seg-hit ${activeKey === 'activity' ? 'is-active' : ''}" data-ring-key="activity"
                 cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="transparent" stroke-width="18" stroke-linecap="round"
                 stroke-dasharray="${actLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${actOffset.toFixed(2)}"
                 role="button" tabindex="0" aria-label="Aktivität ${actFmt} kcal (${bal.activitySharePct}%)"
                 aria-pressed="${_dashRingState.active === 'activity' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('activity')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('activity')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('activity')" onkeydown="dashRingKeydown(event,'activity')" />` : ''}
+                onmouseenter="dashHoverRingDetail('activity', event)" onmousemove="dashMoveRingDetail('activity', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('activity', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('activity', event)" onkeydown="dashRingKeydown(event,'activity')" />` : ''}
 
               ${gapShapes.map(g => `<path class="tel-seg-hit ${activeKey === 'gap' ? 'is-active' : ''}" data-ring-key="gap"
                 d="${g.hit}" fill="none" stroke="transparent" stroke-width="18"
                 role="button" tabindex="0" aria-label="Delta ${fmt(bal.gapKcal)} kcal bis zum erwarteten Bedarf"
                 aria-pressed="${_dashRingState.active === 'gap' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('gap')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('gap')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('gap')" onkeydown="dashRingKeydown(event,'gap')" />`).join('')}
+                onmouseenter="dashHoverRingDetail('gap', event)" onmousemove="dashMoveRingDetail('gap', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('gap', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('gap', event)" onkeydown="dashRingKeydown(event,'gap')" />`).join('')}
 
               ${deltaArcSvg ? `<path class="tel-seg-hit ${activeKey === 'delta' ? 'is-active' : ''}" data-ring-key="delta"
                 d="${deltaArcSvg.dHit}" fill="none" stroke="transparent" stroke-width="20"
                 role="button" tabindex="0" aria-label="Differenz ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}"
                 aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('delta')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('delta')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('delta')" onkeydown="dashRingKeydown(event,'delta')" />` : ''}
+                onmouseenter="dashHoverRingDetail('delta', event)" onmousemove="dashMoveRingDetail('delta', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('delta', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('delta', event)" onkeydown="dashRingKeydown(event,'delta')" />` : ''}
 
               <circle class="tel-seg-hit ${activeKey === 'intake' ? 'is-active' : ''}" data-ring-key="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="18"
                 role="button" tabindex="0" aria-label="Aufnahme ${eatenFmt} kcal (${bal.intakePct}% vom Gesamtbedarf)"
                 aria-pressed="${_dashRingState.active === 'intake' ? 'true' : 'false'}"
-                onmouseenter="dashHoverRingDetail('intake')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('intake')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('intake')" onkeydown="dashRingKeydown(event,'intake')" />
+                onmouseenter="dashHoverRingDetail('intake', event)" onmousemove="dashMoveRingDetail('intake', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('intake', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('intake', event)" onkeydown="dashRingKeydown(event,'intake')" />
             </svg>
 
             <!-- Center Content: High-Intake (Aufnahme) oder Bedarf im Fokus -->
@@ -1320,9 +1396,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 </span>
               `}
               <button type="button" data-ring-key="delta"
-                onmouseenter="dashHoverRingDetail('delta')" onmouseleave="dashScheduleHideRingDetail()"
-                onfocus="dashHoverRingDetail('delta')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('delta')" onkeydown="dashRingKeydown(event,'delta')"
+                onmouseenter="dashHoverRingDetail('delta', event)" onmousemove="dashMoveRingDetail('delta', event)" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('delta', event)" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('delta', event)" onkeydown="dashRingKeydown(event,'delta')"
                 aria-label="Differenz ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}"
                 aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
                 class="telemetry-delta-badge telemetry-delta-btn telemetry-ring-pill ${deltaClass} ${activeKey === 'delta' ? 'is-active' : ''} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
