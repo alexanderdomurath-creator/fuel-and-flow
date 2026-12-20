@@ -356,7 +356,7 @@
           ${bodyHtml}
           <div class="flex gap-2">
             <a href="${dmsEsc(loaded.blobUrl)}" target="_blank" rel="noopener" class="flex-1 text-center py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-sky-300 inline-flex items-center justify-center gap-1">${uiIcon('external', 'w-3.5 h-3.5')}<span>In neuem Tab öffnen</span></a>
-            <a href="${dmsEsc(loaded.blobUrl)}" download="${dmsEsc(loaded.fileName)}" class="flex-1 text-center py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950">Herunterladen</a>
+            <a href="${dmsEsc(loaded.blobUrl)}" download="${dmsEsc(loaded.fileName)}" class="flex-1 text-center py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950">Herunterladen</a>
           </div>
         </div>
       `);

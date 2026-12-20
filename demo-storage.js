@@ -660,12 +660,12 @@
       el.innerHTML = `
         <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-2 text-xs">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500 text-zinc-950 font-bold text-[10px] uppercase tracking-wider shrink-0">Demo</span>
-            <span class="text-amber-100 font-medium truncate">Isolierter Sandbox-Modus · Vorlage v${v} (Stash-Sync aktiv)</span>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500 text-zinc-950 font-bold text-[10px] uppercase tracking-wider shrink-0">Demo</span>
+            <span class="text-cyan-100 font-medium truncate">Isolierter Sandbox-Modus · Vorlage v${v} (Stash-Sync aktiv)</span>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="DemoStorage.reset()" class="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-amber-500/40 text-amber-200 font-semibold transition">Reset</button>
-            <button type="button" onclick="DemoStorage.exportSeed()" class="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-amber-500/40 text-amber-200 font-semibold transition">Seed-JSON</button>
+            <button type="button" onclick="DemoStorage.reset()" class="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-cyan-500/40 text-cyan-200 font-semibold transition">Reset</button>
+            <button type="button" onclick="DemoStorage.exportSeed()" class="px-2.5 py-1 rounded-lg bg-zinc-900/90 hover:bg-zinc-800 border border-cyan-500/40 text-cyan-200 font-semibold transition">Seed-JSON</button>
             <button type="button" onclick="DemoStorage.exit()" class="px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 font-semibold transition">Beenden</button>
           </div>
         </div>

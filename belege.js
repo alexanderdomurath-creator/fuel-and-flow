@@ -7,12 +7,12 @@
 // =====================================================================
 
 const INV_DOC_TYPES = {
-  GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
-  GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
+  GR_PURCHASE: { badge: '+ WE Einkauf', short: 'WE', cls: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' },
+  GI_CONSUMPTION: { badge: '− WA Verbrauch', short: 'WA', cls: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' },
   INV_ADJUSTMENT: { badge: '± Inventur', short: 'INV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
-  DIRECT_CONSUMPTION: { badge: '→ Direktverzehr', short: 'DV', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
-  PRODUCTION: { badge: 'Vorkochen', short: 'VK', cls: 'bg-orange-500/15 border-orange-500/35 text-orange-300' },
-  REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-violet-500/15 border-violet-500/35 text-violet-300' }
+  DIRECT_CONSUMPTION: { badge: '→ Direktverzehr', short: 'DV', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
+  PRODUCTION: { badge: 'Vorkochen', short: 'VK', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' },
+  REVERSAL: { badge: '↺ Storno', short: 'ST', cls: 'bg-sky-500/15 border-sky-500/35 text-sky-300' }
 };
 
 const INV_DOC_HIDE_REV_KEY = 'ff_inv_doc_hide_reversals';
@@ -440,7 +440,7 @@ function invRenderDocs() {
   const hasReceipts = typeof isModuleEnabled !== 'function' || isModuleEnabled('receipts');
   if (invDocFilter === 'purchases' && !hasReceipts) invDocFilter = 'all';
   const chip = (id, label) => `<button type="button" onclick="invDocFilter='${id}'; invDocLimit=40; invDocRefresh(true)"
-    class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocFilter === id ? 'bg-amber-500 text-zinc-950 border-amber-500' : 'bg-card border-border text-zinc-300 hover:text-white'}">${label}</button>`;
+    class="px-3 py-1.5 rounded-xl border text-xs font-semibold whitespace-nowrap transition ${invDocFilter === id ? 'bg-cyan-500 text-zinc-950 border-cyan-500' : 'bg-card border-border text-zinc-300 hover:text-white'}">${label}</button>`;
   const chipsBar = `
       <div class="flex gap-1.5 overflow-x-auto pb-0.5 no-scrollbar">
         ${chip('all', 'Alle')}${hasReceipts ? chip('purchases', 'Einkäufe') : ''}${chip('waste', 'Verderb')}${chip('in', 'Eingänge')}${chip('out', 'Ausgänge')}${chip('adj', 'Korrekturen')}
@@ -471,7 +471,7 @@ function invRenderDocs() {
             class="${String(invDocQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
         </div>
         <button id="invDocRevToggle" type="button" onclick="invDocToggleReversals()" aria-pressed="${invDocHideReversals}" title="Stornierte Belege und Stornobelege aus- oder einblenden"
-          class="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>Ohne Storno</span></button>
+          class="shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}">${uiIcon('ban', 'w-3.5 h-3.5')}<span>Ohne Storno</span></button>
       </div>
       <div id="invDocList">${invDocRowsHtml()}</div>
     </div>`;
@@ -495,7 +495,7 @@ function invDocSetHideReversals(hide) {
   const btn = document.getElementById('invDocRevToggle');
   if (btn) {
     btn.setAttribute('aria-pressed', invDocHideReversals ? 'true' : 'false');
-    btn.className = `shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
+    btn.className = `shrink-0 inline-flex items-center gap-1 px-2.5 py-2 rounded-2xl border text-xs font-semibold whitespace-nowrap transition ${invDocHideReversals ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-400 hover:text-white'}`;
   }
 }
 
@@ -657,7 +657,7 @@ function invDocRowsHtml() {
       if (hiddenReversals > 0) {
         return `<div class="text-xs text-zinc-500 text-center py-6 space-y-2">
           <p>Keine sichtbaren Belege (${hiddenReversals} stornierte/Stornobelege ausgeblendet).</p>
-          <button type="button" onclick="invDocToggleReversals()" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-amber-300 transition">Stornierte einblenden</button>
+          <button type="button" onclick="invDocToggleReversals()" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-cyan-300 transition">Stornierte einblenden</button>
         </div>`;
       }
     }
@@ -671,18 +671,18 @@ function invDocRowsHtml() {
     const lines = (d.items || []).map((l, lineIdx) => {
       const target = invDocLineTarget(l);
       const unvalued = invDocLineIsUnvalued(d, l);
-      const rowCls = `flex-1 min-w-0 text-left grid grid-cols-[1fr_auto] gap-x-2 py-1.5 px-1.5 rounded-lg text-[11px] ${unvalued ? 'bg-amber-500/10 border-l-2 border-l-amber-400 ' : ''}${target ? 'hover:bg-zinc-800/60 transition cursor-pointer' : ''}`;
+      const rowCls = `flex-1 min-w-0 text-left grid grid-cols-[1fr_auto] gap-x-2 py-1.5 px-1.5 rounded-lg text-[11px] ${unvalued ? 'bg-cyan-500/10 border-l-2 border-l-amber-400 ' : ''}${target ? 'hover:bg-zinc-800/60 transition cursor-pointer' : ''}`;
       const inner = `
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="${unvalued ? 'text-amber-100 font-medium' : 'text-zinc-200'} truncate">${l.line}. ${invEsc(l.foodName)}</span>
-            ${unvalued ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[9px] font-semibold text-amber-300 shrink-0">unbewertet</span>' : ''}
+            <span class="${unvalued ? 'text-cyan-100 font-medium' : 'text-zinc-200'} truncate">${l.line}. ${invEsc(l.foodName)}</span>
+            ${unvalued ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300 shrink-0">unbewertet</span>' : ''}
           </div>
-          <div class="text-[10px] ${unvalued ? 'text-amber-300/80' : 'text-zinc-500'}">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+          <div class="text-[10px] ${unvalued ? 'text-cyan-300/80' : 'text-zinc-500'}">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
           <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? (l.noStock && d.movementType !== 'DIRECT_CONSUMPTION' ? invFmtGrams(Math.abs(l.quantityGrams), l.unit) : invSignedGrams(l.quantityGrams, l.unit)) : '–'}</div>
-          <div class="text-[10px] ${unvalued ? 'text-amber-300 font-semibold' : 'text-zinc-500'}">${invSignedEur(l.totalValue)}</div>
+          <div class="text-[10px] ${unvalued ? 'text-cyan-300 font-semibold' : 'text-zinc-500'}">${invSignedEur(l.totalValue)}</div>
         </div>`;
       const mainEl = target
         ? `<button type="button" onclick="invDocOpenLine('${invEsc(l.foodId || '')}','${invEsc(l.materialId || '')}')" class="${rowCls}">${inner}</button>`
@@ -701,7 +701,7 @@ function invDocRowsHtml() {
     const rec = invDocRecipe(d);
     const canReverse = !d.isReversed && d.movementType !== 'REVERSAL' && !d.opening;
     const recBtn = rec
-      ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); openRecipeDetail('${invEsc(rec.id)}','inventory')" title="Rezeptstammsatz öffnen: ${invEsc(rec.name)}" class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition"><span>Rezept</span>${uiIcon('external', 'w-3 h-3')}</button>`
+      ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); openRecipeDetail('${invEsc(rec.id)}','inventory')" title="Rezeptstammsatz öffnen: ${invEsc(rec.name)}" class="shrink-0 inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition"><span>Rezept</span>${uiIcon('external', 'w-3 h-3')}</button>`
       : '';
     const linkedPur = d.referenceId && Array.isArray(state.purchases)
       ? state.purchases.find(p => p && (p.id === d.referenceId || (Array.isArray(p.materialDocIds) && p.materialDocIds.includes(d.docId))))
@@ -711,7 +711,7 @@ function invDocRowsHtml() {
     const dmsBtn = dmsRef && typeof dmsOpenPreview === 'function'
       ? `<button type="button" onclick="invDocOpenDms('${invEsc(d.docId)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Originalbeleg öffnen</span></button>`
       : (dmsQueued
-        ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] text-amber-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>DMS-Upload ausstehend</span></button>`
+        ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>DMS-Upload ausstehend</span></button>`
         : (d.movementType !== 'REVERSAL' && !d.opening && typeof dmsPickAndAttach === 'function'
           ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(linkedPur ? linkedPur.id : '')}', docIds: ['${invEsc(d.docId)}'], dateStr: '${invEsc(d.postingDate || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('paperclip', 'w-3 h-3')}<span>Beleg anhängen</span></button>`
           : ''));
@@ -739,7 +739,7 @@ function invDocRowsHtml() {
             <div class="text-[11px] text-zinc-400 truncate mt-0.5">${invDocFmtDate(d.postingDate)} · ${itemCount} Pos.${d.isReversed ? ' · storniert' : ''}</div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
-            <span class="text-xs font-bold text-amber-300">${invSignedEur(sum)}</span>
+            <span class="text-xs font-bold text-cyan-300">${invSignedEur(sum)}</span>
             <span class="text-zinc-500 transition-transform duration-150 group-open:rotate-90">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
           </div>
         </summary>
@@ -831,7 +831,7 @@ function invDocReassignRenderList(docId, lineIdx) {
         <div class="text-xs font-semibold text-white truncate">${invEsc(c.name)}</div>
         <div class="text-[10px] text-zinc-500">${invEsc(c.unit)}${c.ean ? ' · EAN ' + invEsc(c.ean) : ''}</div>
       </div>
-      <span class="text-[11px] font-semibold shrink-0 ${c.stock > 0 ? 'text-amber-300' : 'text-zinc-500'}">${c.stock > 0 ? invFmtGrams(c.stock, c.unit) : 'kein Bestand'}</span>
+      <span class="text-[11px] font-semibold shrink-0 ${c.stock > 0 ? 'text-cyan-300' : 'text-zinc-500'}">${c.stock > 0 ? invFmtGrams(c.stock, c.unit) : 'kein Bestand'}</span>
     </button>`).join('');
 }
 
@@ -850,7 +850,7 @@ function invDocReassignOpen(docId, lineIdx) {
       </div>
       <p class="text-[11px] text-zinc-400">Wähle den Ziel-Artikelstamm. Bestand und gleitender Durchschnittspreis (GLD) beider Artikel werden neu berechnet.</p>
       <input id="invReassignSearch" type="text" placeholder="Ziel-Artikel suchen …" oninput="invDocReassignRenderList('${invEsc(docId)}', ${lineIdx})"
-        class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-amber-500" />
+        class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500" />
       <div id="invReassignList" class="space-y-1.5 max-h-[45vh] overflow-y-auto pr-0.5"></div>
     </div>
   `);
@@ -950,7 +950,7 @@ function invRecipeDocsCardHtml(rec) {
           <div class="text-[10px] text-zinc-400 truncate mt-0.5">${invDocFmtDate(d.postingDate)}${d.referenceLabel ? ' · ' + invEsc(d.referenceLabel) : ''}</div>
         </div>
         <div class="text-right shrink-0">
-          <div class="text-xs font-semibold ${sum < 0 ? 'text-amber-300' : 'text-amber-300'}">${invSignedEur(sum)}</div>
+          <div class="text-xs font-semibold ${sum < 0 ? 'text-cyan-300' : 'text-cyan-300'}">${invSignedEur(sum)}</div>
           <div class="text-[10px] text-zinc-500">${(d.items || []).length} Pos.</div>
         </div>
       </button>`;
@@ -983,7 +983,7 @@ function invItemDocsCardHtml(it) {
   if (series.length >= 2) {
     const lo = Math.min(...series), hi = Math.max(...series), span = hi - lo || 1;
     const pts = series.map((v, i) => `${(i / (series.length - 1)) * 196 + 2},${36 - ((v - lo) / span) * 30}`).join(' ');
-    spark = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#fbbf24" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
+    spark = `<svg viewBox="0 0 200 40" class="w-full h-10" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="#22d3ee" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/></svg>`;
   }
   const shown = invItemDocsShowAll ? rows : rows.slice(0, 10);
   const body = rows.length ? `
@@ -1082,7 +1082,7 @@ function invDocMigrateAsk() {
     message: `${plan.drafts.length} Belege werden erzeugt.`,
     detail: `Der Bestand ändert sich nicht. ${plan.openingCount ? plan.openingCount + ' Artikel erhalten einen Anfangsbestand-Beleg für nicht protokollierte Altbewegungen. ' : ''}Das geht nur einmal.`,
     confirmLabel: 'Nachtragen',
-    icon: uiIcon('receipt', 'w-6 h-6 text-amber-400'),
+    icon: uiIcon('receipt', 'w-6 h-6 text-cyan-400'),
     onConfirm: invDocMigrateApply
   });
 }

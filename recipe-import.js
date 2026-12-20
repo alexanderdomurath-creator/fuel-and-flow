@@ -623,14 +623,14 @@ function riRenderModal() {
               <span>JSON-Datei</span>
               <input type="file" accept=".json,application/json" onchange="riOnFileSelected(this)" class="hidden" />
             </label>
-            <button type="button" onclick="riLoadExample()" class="px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] text-amber-300 font-medium transition">
+            <button type="button" onclick="riLoadExample()" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-300 font-medium transition">
               Beispiel laden
             </button>
           </div>
         </div>
         <textarea id="ri-json-input" rows="5" placeholder='{"name": "...", "servings": 2, "ingredients": [{"item": "...", "amount": 200, "unit": "g"}]}'
           oninput="if(riModalState) riModalState.rawJson = this.value;"
-          class="w-full px-3 py-2 rounded-2xl bg-zinc-950 border border-border text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-amber-500">${riEsc(riModalState.rawJson)}</textarea>
+          class="w-full px-3 py-2 rounded-2xl bg-zinc-950 border border-border text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-500">${riEsc(riModalState.rawJson)}</textarea>
         <div class="flex justify-end">
           <button type="button" onclick="riParseFromState()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition">
             JSON prüfen &amp; Vorschau laden
@@ -650,23 +650,23 @@ function riRenderModal() {
             <div class="sm:col-span-2">
               <label class="text-[10px] text-zinc-400">Rezeptname</label>
               <input type="text" value="${riEsc(pv.name)}" oninput="riUpdatePreviewField('name', this.value)"
-                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
             <div>
               <label class="text-[10px] text-zinc-400">Portionen</label>
               <input type="number" min="0.25" step="0.5" value="${riEsc(pv.servings)}" oninput="riUpdatePreviewField('servings', this.value)"
-                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
             <div>
               <label class="text-[10px] text-zinc-400">Zeit (Min.)</label>
               <input type="number" min="0" step="1" value="${pv.prepMinutes ? riEsc(pv.prepMinutes) : ''}" placeholder="—" oninput="riUpdatePreviewField('prepMinutes', this.value)"
-                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+                class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
           </div>
 
           ${pv.tags.length ? `
             <div class="flex flex-wrap gap-1">
-              ${pv.tags.map(t => `<span class="px-2 py-0.5 rounded-lg bg-amber-500/10 border border-amber-500/30 text-[10px] text-amber-300">#${riEsc(t)}</span>`).join('')}
+              ${pv.tags.map(t => `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/10 border border-cyan-500/30 text-[10px] text-cyan-300">#${riEsc(t)}</span>`).join('')}
             </div>
           ` : ''}
 
@@ -683,7 +683,7 @@ function riRenderModal() {
 
           <div class="flex flex-wrap items-center gap-2 text-[11px] bg-zinc-900/90 border border-border rounded-xl px-3 py-2">
             <span class="text-zinc-400">Pro Portion:</span>
-            <span class="font-semibold text-amber-400">${macros.kcal} kcal</span>
+            <span class="font-semibold text-cyan-400">${macros.kcal} kcal</span>
             <span class="font-semibold text-sky-400">${macros.p} g Protein</span>
             <span class="text-zinc-400">${macros.c} g KH · ${macros.f} g F</span>
             ${pv.proteinEst !== null ? `<span class="ml-auto text-[10px] text-zinc-400">JSON-Schätzung: ${riEsc(pv.proteinEst)} g Protein/Portion</span>` : ''}
@@ -709,12 +709,12 @@ function riRenderModal() {
                   <div class="grid grid-cols-12 gap-1.5 items-center">
                     <input type="number" min="0.01" step="any" value="${riEsc(row.amount)}"
                       onchange="riUpdateIngredientField(${idx}, 'amount', this.value)"
-                      class="col-span-3 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+                      class="col-span-3 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
                     <input type="text" value="${riEsc(row.unit)}"
                       onchange="riUpdateIngredientField(${idx}, 'unit', this.value)"
-                      class="col-span-2 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-amber-500" />
+                      class="col-span-2 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
                     <select onchange="riUpdateIngredientField(${idx}, 'candidate', this.value)"
-                      class="col-span-7 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-amber-500">
+                      class="col-span-7 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
                       <option value="" ${!row.selectedCandidateId ? 'selected' : ''}>— Neu / Unmapped belassen —</option>
                       ${inStockList.length ? `
                         <optgroup label="Auf Lager (Bestand &gt; 0)">
@@ -728,7 +728,7 @@ function riRenderModal() {
                       ` : ''}
                     </select>
                   </div>
-                  ${mismatch ? `<div class="text-[10px] text-amber-300">${riEsc(mismatch)}</div>` : ''}
+                  ${mismatch ? `<div class="text-[10px] text-cyan-300">${riEsc(mismatch)}</div>` : ''}
                 </div>
               `;
             }).join('')}
@@ -740,7 +740,7 @@ function riRenderModal() {
               <div class="flex items-center gap-1">
                 ${[0.5, 1, 2].map(p => `
                   <button type="button" onclick="if(riModalState){riModalState.portions=${p}; riRenderModal();}"
-                    class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${Math.abs((riModalState.portions || 1) - p) < 0.01 ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-950 border-border text-zinc-400'}">
+                    class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${Math.abs((riModalState.portions || 1) - p) < 0.01 ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-zinc-950 border-border text-zinc-400'}">
                     ${p} Port.
                   </button>
                 `).join('')}
@@ -749,7 +749,7 @@ function riRenderModal() {
             <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
               <input type="checkbox" ${riModalState.deductInventory ? 'checked' : ''}
                 onchange="if(riModalState) riModalState.deductInventory = this.checked;"
-                class="rounded border-border bg-zinc-950 text-amber-500" />
+                class="rounded border-border bg-zinc-950 text-cyan-500" />
               <span>Verknüpfte Lagerartikel beim Loggen entsprechend abbuchen</span>
             </label>
           </div>
@@ -758,7 +758,7 @@ function riRenderModal() {
             <button type="button" onclick="riConfirmSave(false)" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition">
               Als Rezept speichern
             </button>
-            <button type="button" onclick="riConfirmSave(true)" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-xs font-semibold text-zinc-950 transition">
+            <button type="button" onclick="riConfirmSave(true)" class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 transition">
               Speichern &amp; ins Meal-Log (${riEsc(riModalState.portions)} Port.)
             </button>
           </div>

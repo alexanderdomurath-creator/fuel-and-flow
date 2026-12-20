@@ -272,13 +272,13 @@ function wlUpdateCardDom(fractionId) {
     const btn = document.getElementById(`wl-preset-${fractionId}-${p.id}`);
     if (!btn) return;
     const isActive = !hasManual && selId === p.id;
-    btn.className = `px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${isActive ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}`;
+    btn.className = `px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${isActive ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}`;
   });
 
   const inputEl = document.getElementById(`wl-manual-input-${fractionId}`);
   if (inputEl) {
-    const borderCls = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-amber-500/50' : 'border-border');
-    inputEl.className = `w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${borderCls} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 transition`;
+    const borderCls = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-cyan-500/50' : 'border-border');
+    inputEl.className = `w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${borderCls} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/70 transition`;
   }
 
   const errEl = document.getElementById(`wl-manual-err-${fractionId}`);
@@ -341,7 +341,7 @@ function wlOpenQuickModal() {
     <div id="wl-quick-modal" class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
-          <span class="text-amber-400">${uiIcon('trash', 'w-4 h-4')}</span>
+          <span class="text-cyan-400">${uiIcon('trash', 'w-4 h-4')}</span>
           <h3 class="text-base font-bold text-white">Müll &amp; Abfall</h3>
         </div>
         <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
@@ -1052,13 +1052,13 @@ function wlRenderQuickBar(opts = {}) {
     const submitLabel = co2 !== null
       ? `+${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`
       : 'Menge prüfen';
-    const inputBorder = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-amber-500/50' : 'border-border');
+    const inputBorder = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-cyan-500/50' : 'border-border');
 
     return `
       <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-amber-400')}<span class="truncate">${invEsc(def.label)}</span></span>
+            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-cyan-400')}<span class="truncate">${invEsc(def.label)}</span></span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
           <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
@@ -1067,10 +1067,10 @@ function wlRenderQuickBar(opts = {}) {
           <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
             ${def.presets.map(p => `
               <button id="wl-preset-${fid}-${p.id}" type="button" onclick="wlSelectPreset('${fid}', '${p.id}')" title="${invEsc(p.label)} (${wlPresetWeight(fid, p.id).toLocaleString('de-DE')} kg)"
-                class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${!hasManual && selId === p.id ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(p.short)}</button>`).join('')}
+                class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${!hasManual && selId === p.id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(p.short)}</button>`).join('')}
           </div>
           <button id="wl-submit-btn-${fid}" type="button" onclick="wlTriggerBag('${fid}')"
-            class="flex-1 py-2 px-2.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/45 text-amber-300 text-xs font-semibold transition truncate">
+            class="flex-1 py-2 px-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-300 text-xs font-semibold transition truncate">
             ${submitLabel}
           </button>
         </div>
@@ -1082,7 +1082,7 @@ function wlRenderQuickBar(opts = {}) {
               aria-label="${invEsc(def.label)} manuell in kg"
               oninput="wlOnManualKgInput('${fid}', this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault();wlTriggerBag('${fid}');}"
-              class="w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${inputBorder} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/70 transition" />
+              class="w-full pl-2.5 pr-8 py-1.5 rounded-xl bg-zinc-900 border ${inputBorder} text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/70 transition" />
             <span class="pointer-events-none absolute right-2.5 text-[11px] font-semibold text-zinc-400">kg</span>
           </div>
           <div id="wl-manual-err-${fid}" class="text-[10px] text-rose-400 ${mState.error ? '' : 'hidden'}">${invEsc(mState.error || '')}</div>
@@ -1099,7 +1099,7 @@ function wlRenderQuickBar(opts = {}) {
         <div class="flex items-center gap-1.5 shrink-0">
           ${pendingCount > 0 && typeof flSession === 'function' && flSession()
             ? `<button type="button" onclick="wlSyncPending(false).then(()=>{render();wlRefreshQuickModalIfOpen();})" class="px-2 py-1 rounded-lg bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-semibold">↻ ${pendingCount} Sync</button>`
-            : (pendingCount > 0 && typeof flOpenAuthModal === 'function' ? `<button type="button" onclick="flOpenAuthModal()" class="px-2 py-1 rounded-lg bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">Anmelden &amp; Sync (${pendingCount})</button>` : '')}
+            : (pendingCount > 0 && typeof flOpenAuthModal === 'function' ? `<button type="button" onclick="flOpenAuthModal()" class="px-2 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">Anmelden &amp; Sync (${pendingCount})</button>` : '')}
           <button type="button" onclick="wlOpenHistoryModal()" class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] text-zinc-300">Verlauf</button>
           <button type="button" onclick="wlOpenConfigModal()" title="Dichten &amp; Emissionsfaktoren anpassen" class="w-7 h-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white">${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-3.5 h-3.5') : '⚙'}</button>
         </div>
@@ -1110,7 +1110,7 @@ function wlRenderQuickBar(opts = {}) {
       </div>
 
       ${wlState.schemaNeedsMigration ? `
-        <div class="flex items-center justify-between gap-2 rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-1.5 text-[10px] text-amber-200">
+        <div class="flex items-center justify-between gap-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-1.5 text-[10px] text-cyan-200">
           <span>Stash-Spalten <code>category</code>/<code>fraction</code> fehlen noch in <code>carbon_ledger</code>.</span>
           <button type="button" onclick="wlOpenConfigModal()" class="underline font-semibold shrink-0">SQL anzeigen</button>
         </div>` : ''}
@@ -1118,7 +1118,7 @@ function wlRenderQuickBar(opts = {}) {
       ${lastBag ? `
         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 border-t border-zinc-800/80">
           <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastBag.label)}</b> (${lastBag.date.slice(5)} · ${Number(lastBag.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${Number(lastBag.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)</span>
-          ${lastBag.kind === 'bag' ? `<button type="button" onclick="wlReverseLog('${invEsc(lastBag.id)}')" class="text-violet-300 hover:text-violet-200 underline shrink-0">↺ Storno</button>` : ''}
+          ${lastBag.kind === 'bag' ? `<button type="button" onclick="wlReverseLog('${invEsc(lastBag.id)}')" class="text-sky-300 hover:text-sky-200 underline shrink-0">↺ Storno</button>` : ''}
         </div>` : ''}`;
 
   if (opts.inModal) return inner;
@@ -1136,7 +1136,7 @@ function wlOpenConfigModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-amber-400')}<span>Müll &amp; Abfall · Konfiguration</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-cyan-400')}<span>Müll &amp; Abfall · Konfiguration</span></h3>
           <p class="text-[11px] text-zinc-400">Volumen-zu-Gewicht-Heuristik, Faktoren (Scope 3.5) &amp; Stash-Kontierung</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1149,7 +1149,7 @@ function wlOpenConfigModal() {
           return `
             <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 text-amber-400')}<span>${invEsc(def.label)}</span></span>
+                <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 text-cyan-400')}<span>${invEsc(def.label)}</span></span>
                 <span class="text-[10px] text-zinc-400">Kto ${def.accountId} · KST ${def.costCenter}</span>
               </div>
               <div class="grid grid-cols-2 gap-2 text-[11px]">
@@ -1179,7 +1179,7 @@ function wlOpenConfigModal() {
           <summary class="text-xs font-semibold text-zinc-200 cursor-pointer">Supabase-Migration (carbon_ledger Scope 3.5)</summary>
           <p class="text-[11px] text-zinc-400 mt-1.5">Einmalig im Stash Supabase SQL-Editor ausführen, damit <code>category</code> und <code>fraction</code> gespeichert werden:</p>
           <pre class="mt-2 p-2.5 rounded-xl bg-zinc-950 border border-border text-[10px] text-zinc-300 overflow-x-auto">${invEsc(WL_MIGRATION_SQL)}</pre>
-          <button type="button" onclick="wlCopySql()" class="mt-2 px-3 py-1.5 rounded-xl bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[11px] font-semibold">SQL kopieren</button>
+          <button type="button" onclick="wlCopySql()" class="mt-2 px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[11px] font-semibold">SQL kopieren</button>
         </details>
       </div>
     </div>
@@ -1225,7 +1225,7 @@ function wlOpenPaperHintModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('file', 'w-4 h-4 text-amber-400')}<span>Altpapier-Gewicht schätzen</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('file', 'w-4 h-4 text-cyan-400')}<span>Altpapier-Gewicht schätzen</span></h3>
           <p class="text-[11px] text-zinc-400">Faustregeln ohne Waage (Faktor 0,03 kg CO₂e/kg)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1264,7 +1264,7 @@ function wlOpenHistoryModal() {
     <div class="space-y-3 wl-history">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-amber-400')}<span>Abfall- &amp; Entsorgungs-Verlauf</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-cyan-400')}<span>Abfall- &amp; Entsorgungs-Verlauf</span></h3>
           <p class="text-[11px] text-zinc-400">Monat: ${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e (Scope 3.5)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1291,7 +1291,7 @@ function wlOpenHistoryModal() {
             ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500 text-[9px]">Storniert</span>'
             : (l.co2SyncedAt
               ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-300 text-[9px]">✓ Ledger</span>'
-              : `<span class="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[9px] inline-flex items-center gap-1">${uiIcon('hourglass', 'w-2.5 h-2.5')}<span>Offen</span></span>`);
+              : `<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-300 text-[9px] inline-flex items-center gap-1">${uiIcon('hourglass', 'w-2.5 h-2.5')}<span>Offen</span></span>`);
           const b551 = l.kind === 'spoilage_551'
             ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">551 · 4900</span>'
             : (l.kind === 'recipe_waste'
@@ -1308,7 +1308,7 @@ function wlOpenHistoryModal() {
                   <span class="font-semibold text-white truncate">${invEsc(l.label)}</span>
                   ${b551}${syncBadge}
                 </div>
-                <span class="font-bold text-amber-300 shrink-0">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg CO₂e</span>
+                <span class="font-bold text-cyan-300 shrink-0">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg CO₂e</span>
               </div>
               <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
                 <span>${invEsc(l.date)} · ${Number(l.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg${offText} · Kto ${invEsc(l.accountId)} · KST ${invEsc(l.costCenter)}${l.purchaseCo2Kg > 0 ? ` · Einkauf ${Number(l.purchaseCo2Kg).toFixed(2)} kg` : ''}</span>

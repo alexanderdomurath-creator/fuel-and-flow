@@ -354,7 +354,7 @@ function mdButtonHtml() {
   return `
     <div class="grid grid-cols-2 gap-2">
       <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('search')}<span>Dubletten prüfen</span></button>
-      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('link')}<span>Artikel harmonisieren</span></button>
+      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('link')}<span>Artikel harmonisieren</span></button>
     </div>`;
 }
 
@@ -377,7 +377,7 @@ function mdOpen(msg = '') {
       <div class="text-[10px] text-zinc-500">Gemeinsamer Kern: <span class="text-zinc-300">${invEsc(p.core)}</span>${p.note ? ' · ' + invEsc(p.note) : ''}</div>
       ${mdSideHtml(p.a)}${mdSideHtml(p.b)}
       <div class="flex flex-wrap gap-1.5">
-        <button type="button" onclick="mdDoMerge('${k}','${l}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold">„${invEsc(p.a.name.slice(0, 18))}“ behalten</button>
+        <button type="button" onclick="mdDoMerge('${k}','${l}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">„${invEsc(p.a.name.slice(0, 18))}“ behalten</button>
         <button type="button" onclick="mdDoMerge('${l}','${k}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">„${invEsc(p.b.name.slice(0, 18))}“ behalten</button>
         <button type="button" onclick="mdIgnore('${k}','${l}')" class="w-full py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 text-[11px] font-semibold">Kein Duplikat</button>
       </div>
@@ -392,12 +392,12 @@ function mdOpen(msg = '') {
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${msg ? `<div class="text-[11px] text-amber-300">${invEsc(msg)}</div>` : ''}
+      ${msg ? `<div class="text-[11px] text-cyan-300">${invEsc(msg)}</div>` : ''}
       <div class="text-[11px] text-zinc-400">${pairs.length ? `${pairs.length} Kandidat${pairs.length === 1 ? '' : 'en'}` : 'Keine Dubletten gefunden.'}</div>
       <div class="space-y-2 max-h-[55vh] overflow-y-auto">${cards}</div>
       <label class="block text-[11px] text-zinc-400">Eigene Marken (kommagetrennt, werden nie zusammengeführt)
         <input id="mdBrandInput" type="text" value="${invEsc(custom)}" placeholder="z. B. Seitenbacher, Bauer"
-          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+          class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
       </label>
       <button type="button" onclick="mdSaveBrands()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Marken speichern &amp; neu prüfen</button>
     </div>`);
@@ -546,16 +546,16 @@ function mdHarmAiStatusHtml() {
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     const batchInfo = p.totalBatches > 1 ? ` · Batch ${Math.min(p.doneBatches + 1, p.totalBatches)}/${p.totalBatches}` : '';
     return `
-      <div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2.5 text-xs text-amber-200 space-y-2">
+      <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/35 px-3 py-2.5 text-xs text-cyan-200 space-y-2">
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="inline-block w-2 h-2 rounded-full bg-amber-400 animate-ping shrink-0"></span>
+            <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0"></span>
             <span class="truncate">KI prüft Artikel: <b>${done} / ${total}</b> (${pct}%)${batchInfo}</span>
           </div>
-          <button type="button" onclick="mdHarmAiCancel()" class="shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-amber-500/35 text-amber-300 font-semibold">Abbrechen</button>
+          <button type="button" onclick="mdHarmAiCancel()" class="shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-cyan-500/35 text-cyan-300 font-semibold">Abbrechen</button>
         </div>
         <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-          <div class="h-full bg-amber-400 transition-all duration-200" style="width: ${pct}%"></div>
+          <div class="h-full bg-cyan-400 transition-all duration-200" style="width: ${pct}%"></div>
         </div>
       </div>`;
   }
@@ -574,7 +574,7 @@ function mdHarmAiStatusHtml() {
     return `
       <div class="flex items-center justify-between gap-2 text-[11px] rounded-xl bg-zinc-900/80 border border-border px-3 py-2">
         <span class="text-zinc-300">KI-Suche abgebrochen${progressTxt}${matchTxt}.</span>
-        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ Erneut</button>
+        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">✨ Erneut</button>
       </div>`;
   }
   const summaryText = mdHarmState.aiDone
@@ -583,7 +583,7 @@ function mdHarmAiStatusHtml() {
   return `
     <div class="flex items-center justify-between gap-2 text-[11px]">
       <span class="text-zinc-400 min-w-0">${invEsc(summaryText)}</span>
-      <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
+      <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
     </div>`;
 }
 
@@ -1249,15 +1249,15 @@ function mdHarmDropRowsHtml() {
     const checked = mdHarmState.dropIds.includes(m.id);
     return `
       <label class="flex items-center gap-3 rounded-2xl border px-3.5 py-2.5 cursor-pointer transition ${
-        unitMismatch ? 'opacity-45 cursor-not-allowed bg-zinc-900/50 border-border' : (checked ? 'bg-amber-500/15 border-amber-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700')
+        unitMismatch ? 'opacity-45 cursor-not-allowed bg-zinc-900/50 border-border' : (checked ? 'bg-cyan-500/15 border-cyan-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700')
       }">
         <input type="checkbox" ${checked ? 'checked' : ''} ${unitMismatch ? 'disabled' : ''} onchange="mdHarmToggleDrop('${invEsc(m.id)}')"
-          class="w-4 h-4 shrink-0 accent-amber-500" />
+          class="w-4 h-4 shrink-0 accent-cyan-500" />
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium text-white truncate">${invEsc(m.name)}</div>
           <div class="text-xs text-zinc-400">
             ${stock > 0 ? invFmtGrams(stock, u) : 'kein Bestand'}${avg > 0 ? ` · Ø ${invEur(avg * 10)}/${u === 'ml' ? 'l' : 'kg'}` : ''}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
-            ${unitMismatch ? ' · <span class="text-rose-400">andere Einheit</span>' : (eanDiff ? ' · <span class="text-amber-300">andere EAN</span>' : '')}
+            ${unitMismatch ? ' · <span class="text-rose-400">andere Einheit</span>' : (eanDiff ? ' · <span class="text-cyan-300">andere EAN</span>' : '')}
           </div>
         </div>
         ${keep && !unitMismatch ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); mdHarmIgnoreOne('${invEsc(keep.id)}','${invEsc(m.id)}')" title="Als unterschiedlichen Stammsatz trennen"
@@ -1275,7 +1275,7 @@ function mdHarmRender(msg = '') {
       const chips = g.members.map((m, idx) => {
         const it = matInvItem(m);
         const st = it && it.currentGrams > 0 ? ` · ${invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit))}` : '';
-        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] border ${idx === 0 ? 'bg-amber-500/15 border-amber-500/35 text-amber-200 font-semibold' : 'bg-zinc-900 border-border text-zinc-300'}">${idx === 0 ? 'Master: ' : ''}${invEsc(m.name)}${st}</span>`;
+        return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[11px] border ${idx === 0 ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-200 font-semibold' : 'bg-zinc-900 border-border text-zinc-300'}">${idx === 0 ? 'Master: ' : ''}${invEsc(m.name)}${st}</span>`;
       }).join('');
       return `
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
@@ -1285,7 +1285,7 @@ function mdHarmRender(msg = '') {
               <button type="button" onclick="mdHarmIgnoreGroup('${invEsc(allIds)}')" title="Alle Artikel dieser Gruppe als unterschiedlich markieren"
                 class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 text-[11px] font-semibold">✕ Trennen</button>
               <button type="button" onclick="mdHarmPickGroup('${invEsc(g.keep.id)}','${invEsc(dropIds)}')"
-                class="px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-semibold">Auswählen →</button>
+                class="px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">Auswählen →</button>
             </div>
           </div>
           <div class="flex flex-wrap gap-1.5">${chips}</div>
@@ -1297,13 +1297,13 @@ function mdHarmRender(msg = '') {
       <div class="space-y-3.5">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-amber-400')}<span>Artikel harmonisieren</span></h3>
+            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>Artikel harmonisieren</span></h3>
             <p class="text-xs text-zinc-400 mt-0.5">Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder markiere sie als unterschiedlich.</p>
           </div>
           <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
-        ${msg ? `<div class="rounded-xl ${msg.startsWith('✓') ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-amber-500/15 border-amber-500/35 text-amber-300'} border px-3 py-2 text-xs">${invEsc(msg)}</div>` : ''}
-        <div class="text-xs font-semibold ${groups.length ? 'text-amber-300' : 'text-zinc-400'}">${groups.length ? `✨ ${groups.length} Harmonisierungsvorschlag${groups.length === 1 ? '' : 'e'} gefunden` : 'Keine weiteren Harmonisierungsvorschläge gefunden.'}</div>
+        ${msg ? `<div class="rounded-xl ${msg.startsWith('✓') ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'} border px-3 py-2 text-xs">${invEsc(msg)}</div>` : ''}
+        <div class="text-xs font-semibold ${groups.length ? 'text-cyan-300' : 'text-zinc-400'}">${groups.length ? `✨ ${groups.length} Harmonisierungsvorschlag${groups.length === 1 ? '' : 'e'} gefunden` : 'Keine weiteren Harmonisierungsvorschläge gefunden.'}</div>
         ${groups.length ? `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${cards}</div>` : ''}
         <button type="button" onclick="mdHarmSetMode('manual')"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">
@@ -1349,8 +1349,8 @@ function mdHarmRender(msg = '') {
     <div class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 flex items-center justify-between gap-2 text-xs">
       <div class="min-w-0 truncate text-zinc-300">
         ${mdHarmState.sourceAsKeep
-          ? `Ziel (Master): <b class="text-amber-300">${invEsc(srcItem.name)}</b>`
-          : `Quelle: <b class="text-amber-300">${invEsc(srcItem.name)}</b> → Ziel suchen`}
+          ? `Ziel (Master): <b class="text-cyan-300">${invEsc(srcItem.name)}</b>`
+          : `Quelle: <b class="text-cyan-300">${invEsc(srcItem.name)}</b> → Ziel suchen`}
       </div>
       <button type="button" onclick="mdHarmFlipDirection()"
         class="shrink-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] font-semibold text-zinc-200">
@@ -1360,18 +1360,18 @@ function mdHarmRender(msg = '') {
 
   const keepSuggestionsHtml = (mdHarmState.fromItem && mdHarmState.sourceAsKeep && srcItem) ? `
     <div class="space-y-1">
-      <span class="text-xs font-semibold text-amber-300">1. Ziel-Artikel (Ausgangsartikel wird Master)</span>
-      <div class="rounded-2xl border bg-amber-500/15 border-amber-500/45 px-3 py-2 flex items-center justify-between gap-2">
+      <span class="text-xs font-semibold text-cyan-300">1. Ziel-Artikel (Ausgangsartikel wird Master)</span>
+      <div class="rounded-2xl border bg-cyan-500/15 border-cyan-500/45 px-3 py-2 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-semibold text-white truncate">${invEsc(srcItem.name)}</div>
           <div class="text-[10px] text-zinc-400">${(() => { const it = matInvItem(srcItem); return it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(srcItem.baseUnit)) : 'kein Bestand'; })()}${srcItem.barcode ? ` · EAN ${invEsc(srcItem.barcode)}` : ''}</div>
         </div>
-        <span class="text-xs font-semibold shrink-0 text-amber-300">✓ Ziel</span>
+        <span class="text-xs font-semibold shrink-0 text-cyan-300">✓ Ziel</span>
       </div>
     </div>` : (keepList.length && !mdHarmState.showAllKeep) ? `
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-amber-300">${groupKeepList.length ? '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)' : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)'}</span>
+        <span class="text-xs font-semibold text-cyan-300">${groupKeepList.length ? '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)' : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)'}</span>
         <button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-sky-300 underline">Freie Auswahl</button>
       </div>
       <div class="space-y-1.5 max-h-[26vh] overflow-y-auto pr-0.5">
@@ -1381,12 +1381,12 @@ function mdHarmRender(msg = '') {
           const reason = simReasonById.get(m.id);
           const sel = m.id === mdHarmState.keepId;
           return `<button type="button" onclick="mdHarmSetKeep('${invEsc(m.id)}')"
-            class="w-full text-left rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 transition ${sel ? 'bg-amber-500/15 border-amber-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700'}">
+            class="w-full text-left rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 transition ${sel ? 'bg-cyan-500/15 border-cyan-500/45' : 'bg-zinc-900/80 border-border hover:border-zinc-700'}">
             <div class="min-w-0">
               <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-              <div class="text-[10px] text-zinc-400">${st}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}${reason ? ` · <span class="text-amber-300">✨ ${invEsc(reason)}</span>` : ''}</div>
+              <div class="text-[10px] text-zinc-400">${st}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}${reason ? ` · <span class="text-cyan-300">✨ ${invEsc(reason)}</span>` : ''}</div>
             </div>
-            <span class="text-xs font-semibold shrink-0 ${sel ? 'text-amber-300' : 'text-zinc-500'}">${sel ? '✓ Ziel' : 'Wählen'}</span>
+            <span class="text-xs font-semibold shrink-0 ${sel ? 'text-cyan-300' : 'text-zinc-500'}">${sel ? '✓ Ziel' : 'Wählen'}</span>
           </button>`;
         }).join('')}
       </div>
@@ -1394,7 +1394,7 @@ function mdHarmRender(msg = '') {
     <label class="block space-y-1">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-zinc-300">1. Ziel-Artikel (Master behalten)</span>
-        ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-amber-300 underline">✨ Nur Vorschläge</button>` : ''}
+        ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-cyan-300 underline">✨ Nur Vorschläge</button>` : ''}
       </div>
       ${mdHarmState.fromItem && !similar.length && !mdHarmState.aiLoading ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Artikel gefunden – freie Auswahl:</div>' : ''}
       ${!mdHarmState.fromItem && !groups.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Begriffsgruppen gefunden – freie Auswahl:</div>' : ''}
@@ -1412,13 +1412,13 @@ function mdHarmRender(msg = '') {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-amber-400')}<span>Artikel harmonisieren</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>Artikel harmonisieren</span></h3>
           <p class="text-xs text-zinc-400 mt-0.5">Führe doppelte oder ähnlich benannte Artikel auf einen Master-Artikel zusammen. Bestände, MAP, Belege, Rezepte, Bon-Aliase &amp; Einkaufsliste werden umgebucht.</p>
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-amber-300 underline">← Zurück zu den Vorschlägen (${groups.length})</button>` : ''}
-      ${msg ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-3 py-2 text-xs text-amber-300">${invEsc(msg)}</div>` : ''}
+      ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-cyan-300 underline">← Zurück zu den Vorschlägen (${groups.length})</button>` : ''}
+      ${msg ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-3 py-2 text-xs text-cyan-300">${invEsc(msg)}</div>` : ''}
       ${aiStatusHtml}
       ${directionBarHtml}
       ${keepSuggestionsHtml}
@@ -1427,7 +1427,7 @@ function mdHarmRender(msg = '') {
           <span class="text-xs font-semibold text-zinc-300">${hasScopedDrops && !mdHarmState.showAllDrops ? '✨ 2. Passende Quell-Artikel' : '2. Quell-Artikel wählen (werden zusammengeführt)'}</span>
           <div class="flex items-center gap-2.5">
             ${hasScopedDrops ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? 'Nur Gruppe / Vorschläge' : 'Alle Artikel'}</button>` : ''}
-            <span class="text-xs text-amber-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
+            <span class="text-xs text-cyan-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
           </div>
         </div>
         <input type="text" value="${invEsc(mdHarmState.filter)}" oninput="mdHarmFilter(this.value)" placeholder="Quell-Artikel filtern …"
@@ -1435,13 +1435,13 @@ function mdHarmRender(msg = '') {
         <div id="mdHarmDropList" class="space-y-1.5 max-h-[30vh] overflow-y-auto pr-0.5">${mdHarmDropRowsHtml()}</div>
       </div>
       ${keep && mdHarmState.dropIds.length > 0 ? `
-        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/35 p-3 space-y-1 text-xs">
-          <div class="font-semibold text-amber-300">Ergebnis in „${invEsc(keep.name)}“:</div>
+        <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/35 p-3 space-y-1 text-xs">
+          <div class="font-semibold text-cyan-300">Ergebnis in „${invEsc(keep.name)}“:</div>
           <div class="text-zinc-200">Bestand: <b>${invFmtGrams(sumG, keepUnit)}</b> · Wert: <b>${invEur(sumV)}</b> · Neuer MAP: <b>Ø ${invEur(newAvg100 * 10)}/${keepUnit === 'ml' ? 'l' : 'kg'}</b></div>
         </div>
       ` : ''}
       <button type="button" onclick="mdHarmExecute()" ${!keep || !mdHarmState.dropIds.length ? 'disabled' : ''}
-        class="w-full py-3 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition">
+        class="w-full py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition">
         ${uiIcon('link', 'w-4 h-4')}<span>${mdHarmState.dropIds.length} Artikel in Master zusammenführen</span>
       </button>
     </div>`);

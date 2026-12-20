@@ -228,7 +228,7 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const dayRows = daily.rows.slice(0, 31).map(r => `
       <div class="py-1.5 border-t border-zinc-800 text-[11px]">
         <div class="flex items-center justify-between gap-2"><span class="text-zinc-200">${matRepDateLabel(r.date)}</span><span class="text-white font-semibold">${r.kcal > 0 ? fmtNum(r.kcal, 0) + ' kcal' : '–'} · ${invEur(r.cost)}</span></div>
-        <div class="h-1.5 rounded bg-zinc-800 mt-1 overflow-hidden"><div class="h-full bg-amber-400/80" style="width:${Math.round((r.kcal / maxKcal) * 100)}%"></div></div>
+        <div class="h-1.5 rounded bg-zinc-800 mt-1 overflow-hidden"><div class="h-full bg-cyan-400/80" style="width:${Math.round((r.kcal / maxKcal) * 100)}%"></div></div>
         <div class="text-[10px] text-zinc-500 mt-0.5">E ${fmtNum(r.protein, 0)} g · KH ${fmtNum(r.carbs, 0)} g · F ${fmtNum(r.fat, 0)} g</div>
       </div>`).join('');
   const dailyHtml = n ? `
@@ -264,8 +264,8 @@ function matRepSections(card, balanceSince, balanceLabel) {
       const cmp = lp && lp.diff !== null ? ` · vorgekocht ${lp.date.split('-').reverse().join('.')} ${invEur(lp.cost)} (${lp.diff >= 0 ? '+' : '−'}${invEur(Math.abs(lp.diff))} seitdem)` : '';
       return `
       <div class="py-1.5 border-t border-zinc-800 text-[11px]">
-        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-amber-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
-        ${r.complete ? '' : `<div class="text-[10px] text-amber-300/90">Preis fehlt für: ${r.missing.map(invEsc).join(', ')}</div>`}
+        <div class="flex items-center justify-between gap-2"><span class="text-zinc-200 truncate">${invEsc(r.name)}</span><span class="${r.cost > 0 ? 'text-white' : 'text-cyan-300'} font-semibold shrink-0">${r.cost > 0 ? (r.complete ? ((r.estimated || []).length ? '≈ ' : '') + invEur(r.cost) : '≥ ' + invEur(r.cost)) : 'kein Preis'}</span></div>
+        ${r.complete ? '' : `<div class="text-[10px] text-cyan-300/90">Preis fehlt für: ${r.missing.map(invEsc).join(', ')}</div>`}
         ${(r.estimated || []).length ? `<div class="text-[10px] text-sky-300/90">≈ Näherungspreis für: ${r.estimated.map(invEsc).join(', ')} (wird bei Bon oder Zugang ersetzt)</div>` : ''}
         <div class="text-[10px] text-zinc-500">je 100 g: ${fmtNum(r.kcal100, 0)} kcal · E ${fmtNum(r.protein100, 1)} g · ${invEur(r.cost100)}${r.proteinPerEur ? ` · ${fmtNum(r.proteinPerEur, 0)} g Eiweiß je €` : ''}${r.co2 > 0 ? ` · ${fmtNum(r.co2, 2)} kg CO₂e` : ''}${cmp}</div>
       </div>`;
@@ -277,8 +277,8 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const busy = typeof matPriceBusy !== 'undefined' && matPriceBusy;
   const priceBar = (nMiss || nEst) ? `
     <section class="rounded-2xl bg-card border border-border p-3 space-y-2">
-      <div class="text-[11px] text-zinc-300">${nMiss ? `<b class="text-amber-300">${nMiss}</b> Zutat${nMiss === 1 ? '' : 'en'} in Rezepten ohne Preis` : 'Alle Zutaten haben einen Preis'}${nEst ? ` · ${nEst} mit Näherungspreis` : ''}</div>
-      ${nMiss ? `<button type="button" onclick="matPriceFillRun()" ${busy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 font-semibold text-[11px] transition">${busy ? 'Suche läuft …' : 'Fehlende Preise ergänzen (Näherung)'}</button>` : ''}
+      <div class="text-[11px] text-zinc-300">${nMiss ? `<b class="text-cyan-300">${nMiss}</b> Zutat${nMiss === 1 ? '' : 'en'} in Rezepten ohne Preis` : 'Alle Zutaten haben einen Preis'}${nEst ? ` · ${nEst} mit Näherungspreis` : ''}</div>
+      ${nMiss ? `<button type="button" onclick="matPriceFillRun()" ${busy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 font-semibold text-[11px] transition">${busy ? 'Suche läuft …' : 'Fehlende Preise ergänzen (Näherung)'}</button>` : ''}
       <div class="text-[10px] text-zinc-500">Näherung: Open Prices (bei Barcode), sonst typischer Supermarkt-Preis per KI. Echte Preise aus Bon, Zugang oder Bewertung ersetzen sie automatisch.</div>
     </section>` : '';
 
@@ -288,7 +288,7 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const pvHtml = pv.rows.length
     ? `<div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Einkauf</div><div class="text-xs font-bold text-sky-300">${invEur(pv.tot.buyVal)}</div></div>
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch</div><div class="text-xs font-bold text-amber-300">${invEur(pv.tot.useVal)}</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch</div><div class="text-xs font-bold text-cyan-300">${invEur(pv.tot.useVal)}</div></div>
         <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Inventur</div><div class="text-xs font-bold ${pv.tot.adjVal < 0 ? 'text-rose-300' : 'text-white'}">${pv.tot.adjVal < 0 ? '−' : pv.tot.adjVal > 0 ? '+' : ''}${invEur(Math.abs(pv.tot.adjVal))}</div></div>
       </div>`
       + pv.rows.slice(0, 20).map(r => matRepLinkRow(r, `${sgn(r.saldo)}${invFmtGrams(Math.abs(r.saldo), r.unit)}`,
@@ -300,20 +300,20 @@ function matRepSections(card, balanceSince, balanceLabel) {
   const co2 = matRepConsumptionCo2(since);
   const co2Html = co2 && co2.totalKg > 0
     ? `<div class="grid grid-cols-2 gap-2 text-center">
-        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch gesamt</div><div class="text-xs font-bold text-amber-300">${fmtNum(co2.totalKg, 2)} kg CO₂e</div></div>
+        <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Verbrauch gesamt</div><div class="text-xs font-bold text-cyan-300">${fmtNum(co2.totalKg, 2)} kg CO₂e</div></div>
         <div class="rounded-xl bg-zinc-900 border border-border py-1.5"><div class="text-[10px] text-zinc-500">Ø / Tag</div><div class="text-xs font-bold text-white">${fmtNum(co2.days ? co2.totalKg / co2.days : 0, 2)} kg CO₂e</div></div>
       </div>`
       + co2.rows.map(r => `<div class="flex items-center justify-between py-1 border-t border-zinc-800 text-[11px]"><span class="text-zinc-300">${invEsc(r.label)}</span><span class="text-white font-semibold">${fmtNum(r.kg, 2)} kg <span class="text-[10px] font-normal text-zinc-500">(${Math.round((r.kg / co2.totalKg) * 100)} %)</span></span></div>`).join('')
       + `<div class="text-[10px] text-zinc-500">${co2.allFromDb ? 'Berechnet mit Stash-Emissionsfaktoren.' : 'Berechnet mit Richtwerten (bei Stash-Login automatisch mit emission_factors).'}</div>`
       + (typeof isModuleEnabled === 'function' && isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function'
-        ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-amber-500/30 text-amber-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>CO₂-Belegjournal öffnen</span></button>`
+        ? `<button type="button" onclick="co2OpenJournalModal()" class="w-full py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-cyan-500/30 text-cyan-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('bookOpen', 'w-3.5 h-3.5')}<span>CO₂-Belegjournal öffnen</span></button>`
         : '')
       + (typeof co2OpenCorrectionModal === 'function'
-        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
         : '')
     : '<p class="text-[11px] text-zinc-500">Im Zeitraum keine CO₂-relevanten Verbrauchsbelege.</p>'
       + (typeof co2OpenCorrectionModal === 'function'
-        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full mt-2 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
+        ? `<button type="button" onclick="co2OpenCorrectionModal()" class="w-full mt-2 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO₂e-Korrekturlauf (Vorschau)</span></button>`
         : '');
 
   return {

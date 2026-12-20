@@ -345,7 +345,7 @@ function matMirrorUpdateStatusUi() {
   const el = typeof document !== 'undefined' ? document.getElementById('mat-mirror-status') : null;
   if (!el) return;
   el.textContent = matMirrorStatusText();
-  el.className = 'text-[11px] ' + (matMirrorStatus.state === 'error' || matMirrorStatus.state === 'missing' ? 'text-amber-300' : 'text-zinc-300');
+  el.className = 'text-[11px] ' + (matMirrorStatus.state === 'error' || matMirrorStatus.state === 'missing' ? 'text-cyan-300' : 'text-zinc-300');
 }
 
 function matMirrorRenderCard() {
@@ -354,7 +354,7 @@ function matMirrorRenderCard() {
     <div class="p-3.5 rounded-2xl border bg-zinc-900/90 border-border space-y-2">
       <div class="flex items-center justify-between gap-2">
         <div class="text-xs font-semibold text-white">Relationaler Spiegel (Supabase)</div>
-        <button type="button" onclick="matMirrorToggle()" class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-amber-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</button>
+        <button type="button" onclick="matMirrorToggle()" class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</button>
       </div>
       <div class="text-[10px] text-zinc-500">Stammdaten, Stücklisten und Materialbelege zusätzlich in Tabellen (Auswertungen, Power BI). Die App arbeitet weiter lokal zuerst.</div>
       <div id="mat-mirror-status" class="text-[11px] text-zinc-300">${matMirrorStatusText()}</div>
@@ -385,7 +385,7 @@ function matMirrorShowSql() {
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <pre class="max-h-72 overflow-auto rounded-xl bg-zinc-950 border border-border p-3 text-[10px] leading-snug text-zinc-300 whitespace-pre">${invEsc(MIRROR_SQL)}</pre>
-      <button type="button" onclick="matMirrorCopySql()" class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">SQL kopieren</button>
+      <button type="button" onclick="matMirrorCopySql()" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">SQL kopieren</button>
     </div>`);
 }
 

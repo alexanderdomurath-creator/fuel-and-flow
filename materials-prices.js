@@ -30,7 +30,7 @@ const MAT_PRICE_METHOD_LABELS = {
 
 const MAT_PRICE_STATUS_META = {
   plausibel: { label: 'Plausibel', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' },
-  pruefen: { label: 'Prüfen', cls: 'bg-amber-500/15 border-amber-500/35 text-amber-300' },
+  pruefen: { label: 'Prüfen', cls: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' },
   unplausibel: { label: 'Unplausibel', cls: 'bg-rose-500/15 border-rose-500/35 text-rose-300' }
 };
 
@@ -201,7 +201,7 @@ function matPriceButtonHtml() {
   const unvalued = matPriceListUnvalued().length;
   const missingApprox = matPriceMissing(true).length;
   const parts = [];
-  parts.push(`<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-3.5 h-3.5')}<span>KI-Preisermittlung &amp; Plausibilität (${unvalued} unbewertet)</span></button>`);
+  parts.push(`<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-3.5 h-3.5')}<span>KI-Preisermittlung &amp; Plausibilität (${unvalued} unbewertet)</span></button>`);
   if (missingApprox) {
     parts.push(`<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-border text-zinc-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${matPriceBusy ? 'Preise werden ermittelt …' : `${uiIcon('euro', 'w-3.5 h-3.5')}<span>Schnelle Näherungspreise (${missingApprox} ohne Preis)</span>`}</button>`);
   }
@@ -825,9 +825,9 @@ function matPriceRenderDetailCard(mat, it = null) {
     ).join('');
 
     draftHtml = `
-      <div class="rounded-xl bg-zinc-950 border border-amber-500/35 p-3 space-y-2.5">
+      <div class="rounded-xl bg-zinc-950 border border-cyan-500/35 p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="text-xs font-semibold text-amber-300">KI-Preisvorschlag</div>
+          <div class="text-xs font-semibold text-cyan-300">KI-Preisvorschlag</div>
           <div class="flex items-center gap-1.5">
             <span class="text-[10px] text-zinc-400">Konfidenz ${Math.round((d.confidence || 0) * 100)}%</span>
             ${matPriceRenderPlausibilityBadge(d.plausibility.status)}
@@ -836,15 +836,15 @@ function matPriceRenderDetailCard(mat, it = null) {
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-400">Preis (${invEsc(d.currency)})
             <input type="text" inputmode="decimal" value="${String(d.priceInput).replace('.', ',')}" oninput="matPriceDetailEdit('${escId}', 'priceInput', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border ${valCheck.ok ? 'border-zinc-700' : 'border-rose-500'} text-xs text-white focus:outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border ${valCheck.ok ? 'border-zinc-700' : 'border-rose-500'} text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-400">Bezugsmenge
             <input type="text" inputmode="decimal" value="${d.priceUnit}" oninput="matPriceDetailEdit('${escId}', 'priceUnit', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-400">Einheit
             <input type="text" value="${invEsc(d.unit)}" oninput="matPriceDetailEdit('${escId}', 'unit', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
         <div class="text-[11px] text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
@@ -859,13 +859,13 @@ function matPriceRenderDetailCard(mat, it = null) {
           ${critChips ? `<div class="flex flex-wrap gap-1">${critChips}</div>` : ''}
           ${d.plausibility.revisedPrice > 0 ? `
             <div class="pt-1 flex items-center justify-between gap-2">
-              <span class="text-[10px] text-amber-300">Korrekturvorschlag: ${invEur(d.plausibility.revisedPrice)} / ${d.priceUnit} ${invEsc(d.unit)}</span>
-              <button type="button" onclick="matPriceDetailUseRevised('${escId}')" class="px-2 py-0.5 rounded-md bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 text-amber-200 text-[10px] font-semibold">Übernehmen</button>
+              <span class="text-[10px] text-cyan-300">Korrekturvorschlag: ${invEur(d.plausibility.revisedPrice)} / ${d.priceUnit} ${invEsc(d.unit)}</span>
+              <button type="button" onclick="matPriceDetailUseRevised('${escId}')" class="px-2 py-0.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold">Übernehmen</button>
             </div>` : ''}
         </div>
         ${!valCheck.ok ? `<div class="text-[11px] text-rose-400">${invEsc(valCheck.errors.join(' '))}</div>` : ''}
         <div class="flex flex-wrap gap-1.5 pt-1">
-          <button type="button" onclick="matPriceDetailAccept('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">✓ Übernehmen &amp; speichern</button>
+          <button type="button" onclick="matPriceDetailAccept('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">✓ Übernehmen &amp; speichern</button>
           <button type="button" onclick="matPriceDetailRecheck('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">Plausibilität prüfen</button>
           <button type="button" onclick="matPriceDetailDiscard('${escId}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 text-xs transition">Verwerfen</button>
         </div>
@@ -873,26 +873,26 @@ function matPriceRenderDetailCard(mat, it = null) {
   }
 
   return `
-    <section class="rounded-2xl bg-card border ${unvalued ? 'border-amber-500/40' : 'border-border'} p-4 space-y-2.5">
+    <section class="rounded-2xl bg-card border ${unvalued ? 'border-cyan-500/40' : 'border-border'} p-4 space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
           <span class="text-sm font-semibold text-white">Bewertung &amp; KI-Preisermittlung</span>
-          ${unvalued ? '<span class="px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">Nicht bewertet</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold">Bewertet</span>'}
+          ${unvalued ? '<span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">Nicht bewertet</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold">Bewertet</span>'}
         </div>
         <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer">
-          <input type="checkbox" class="accent-amber-500" ${autoOpen ? 'checked' : ''} onchange="matPriceToggleAutoOpen(this.checked)">
+          <input type="checkbox" class="accent-cyan-500" ${autoOpen ? 'checked' : ''} onchange="matPriceToggleAutoOpen(this.checked)">
           <span>Auto beim Öffnen</span>
         </label>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
         <label class="text-[10px] text-zinc-400">Bewertungslogik
-          <select onchange="matPriceDetailSetMethod('${escId}', this.value)" class="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500">
+          <select onchange="matPriceDetailSetMethod('${escId}', this.value)" class="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
             <option value="standard_price" ${ds.targetMethod === 'standard_price' ? 'selected' : ''}>Standardpreis (Plan-/Richtwert)</option>
             <option value="moving_average_price" ${ds.targetMethod === 'moving_average_price' ? 'selected' : ''}>Gleitender Durchschnittspreis (Markt/Historie)</option>
           </select>
         </label>
         <div class="flex gap-1.5">
-          <button type="button" onclick="matPriceDetailRun('${escId}')" ${ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">
+          <button type="button" onclick="matPriceDetailRun('${escId}')" ${ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">
             ${ds.busy ? 'Ermittle Preis …' : (unvalued ? 'KI-Preis ermitteln' : 'Preis neu ermitteln')}
           </button>
           ${!unvalued && curPer100 > 0 && !ds.draft ? `<button type="button" onclick="matPriceDetailCheckCurrent('${escId}')" ${ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Plausibilität</button>` : ''}
@@ -1148,7 +1148,7 @@ function matPriceBatchRender() {
             </div>
             <div class="flex items-center gap-1">
               <input type="text" inputmode="decimal" value="${String(prop.priceInput).replace('.', ',')}" oninput="matPriceBatchEdit('${escId}', this.value)"
-                class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border ${valCheck.ok ? 'border-zinc-700' : 'border-rose-500'} text-xs text-white text-right focus:outline-none focus:border-amber-500" />
+                class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border ${valCheck.ok ? 'border-zinc-700' : 'border-rose-500'} text-xs text-white text-right focus:outline-none focus:border-cyan-500" />
               <span class="text-[10px] text-zinc-400">${invEsc(prop.currency)} / ${prop.priceUnit} ${invEsc(prop.unit)}</span>
             </div>
           </div>
@@ -1157,9 +1157,9 @@ function matPriceBatchRender() {
           ${!valCheck.ok ? `<div class="text-[10px] text-rose-400">${invEsc(valCheck.errors.join(' '))}</div>` : ''}
           ${prop.errorMsg ? `<div class="text-[10px] text-rose-400">${invEsc(prop.errorMsg)}</div>` : ''}
           <div class="flex flex-wrap items-center justify-between gap-1.5">
-            ${prop.plausibility.revisedPrice > 0 ? `<button type="button" onclick="matPriceBatchUseRevised('${escId}')" class="px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-[10px] font-semibold">Korrektur ${invEur(prop.plausibility.revisedPrice)} übernehmen</button>` : '<span></span>'}
+            ${prop.plausibility.revisedPrice > 0 ? `<button type="button" onclick="matPriceBatchUseRevised('${escId}')" class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">Korrektur ${invEur(prop.plausibility.revisedPrice)} übernehmen</button>` : '<span></span>'}
             <div class="flex items-center gap-1">
-              ${prop.state !== 'saved' ? `<button type="button" onclick="matPriceBatchAcceptOne('${escId}')" ${!valCheck.ok ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-[10px] font-semibold">Übernehmen</button>` : ''}
+              ${prop.state !== 'saved' ? `<button type="button" onclick="matPriceBatchAcceptOne('${escId}')" ${!valCheck.ok ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-[10px] font-semibold">Übernehmen</button>` : ''}
               <button type="button" onclick="matPriceBatchDiscardOne('${escId}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px]">Verwerfen</button>
             </div>
           </div>
@@ -1169,7 +1169,7 @@ function matPriceBatchRender() {
     return `
       <div class="rounded-2xl bg-zinc-900/90 border ${prop && prop.plausibility.status === 'unplausibel' ? 'border-rose-500/40' : 'border-border'} p-2.5">
         <div class="flex items-center gap-2">
-          <input type="checkbox" class="accent-amber-500 shrink-0" ${checked ? 'checked' : ''} onchange="matPriceBatchToggle('${escId}', this.checked)" />
+          <input type="checkbox" class="accent-cyan-500 shrink-0" ${checked ? 'checked' : ''} onchange="matPriceBatchToggle('${escId}', this.checked)" />
           <div class="min-w-0 flex-1">
             <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
             <div class="text-[10px] text-zinc-400 truncate">${invEsc(catLabel)} · ${uInfo.baseUnit}${curPer100 > 0 ? ` · Aktuell: ${invEur(uInfo.isMass ? curPer100 * 10 : curPer100 / 100)}/${uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit}` : ' · unbewertet'}</div>
@@ -1191,7 +1191,7 @@ function matPriceBatchRender() {
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
         <input type="text" value="${invEsc(b.q)}" oninput="matPriceBatch.q=this.value; matPriceBatchRender()" placeholder="Suchen…"
-          class="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+          class="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
         <select onchange="matPriceBatch.statusFilter=this.value; matPriceBatchRender()" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white outline-none">
           <option value="unvalued" ${b.statusFilter === 'unvalued' ? 'selected' : ''}>Nur unbewertete</option>
           <option value="approx" ${b.statusFilter === 'approx' ? 'selected' : ''}>Mit Näherungspreis</option>
@@ -1212,18 +1212,18 @@ function matPriceBatchRender() {
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
         <span>${rows.length} angezeigt · <b>${selCount}</b> ausgewählt</span>
         <div class="flex items-center gap-2">
-          <button type="button" onclick="matPriceBatchSelectAll(true)" class="text-amber-300 hover:underline">Alle wählen</button>
+          <button type="button" onclick="matPriceBatchSelectAll(true)" class="text-cyan-300 hover:underline">Alle wählen</button>
           <button type="button" onclick="matPriceBatchSelectAll(false)" class="text-zinc-400 hover:underline">Auswahl aufheben</button>
         </div>
       </div>
 
       ${b.busy ? `
-        <div class="rounded-xl bg-zinc-900 border border-amber-500/35 p-2.5 space-y-1.5">
-          <div class="flex items-center justify-between text-xs text-amber-300">
+        <div class="rounded-xl bg-zinc-900 border border-cyan-500/35 p-2.5 space-y-1.5">
+          <div class="flex items-center justify-between text-xs text-cyan-300">
             <span>Verarbeitung läuft: ${b.progressDone} / ${b.progressTotal}</span>
             <button type="button" onclick="if(matPriceBatch&&matPriceBatch.abortCtrl)matPriceBatch.abortCtrl.abort()" class="text-rose-300 hover:underline">Abbrechen</button>
           </div>
-          <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full bg-amber-400 transition-all" style="width:${pct}%"></div></div>
+          <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full bg-cyan-400 transition-all" style="width:${pct}%"></div></div>
         </div>` : ''}
 
       ${b.bannerError ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300">${invEsc(b.bannerError)}</div>` : ''}
@@ -1231,7 +1231,7 @@ function matPriceBatchRender() {
       <div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
 
       <div class="grid grid-cols-2 gap-1.5 pt-1">
-        <button type="button" onclick="matPriceBatchRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-xs font-semibold transition">KI-Preise ermitteln (${selCount})</button>
+        <button type="button" onclick="matPriceBatchRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-xs font-semibold transition">KI-Preise ermitteln (${selCount})</button>
         <button type="button" onclick="matPriceBatchPlausibilityRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">Plausibilität nachbewerten</button>
         <button type="button" onclick="matPriceBatchAcceptAll(true)" ${b.busy || !plausibleCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">Plausible übernehmen (${plausibleCount})</button>
         <button type="button" onclick="matPriceBatchAcceptAll(false)" ${b.busy || !validPropCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-zinc-200 text-xs font-semibold transition">Alle gültigen übernehmen (${validPropCount})</button>

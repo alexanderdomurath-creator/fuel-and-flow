@@ -206,7 +206,7 @@ function invCountOpenModal(countId, resumed = false) {
         <div class="min-w-0">
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="px-2 py-0.5 rounded-md bg-sky-500/15 border border-sky-500/35 text-sky-300 text-[10px] font-mono font-semibold">${invEsc(entry.docNo)}</span>
-            <span class="px-2 py-0.5 rounded-md ${isOpen ? 'bg-amber-500/15 border-amber-500/35 text-amber-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'} border text-[10px] font-semibold">${isOpen ? (resumed ? 'Offen · fortgesetzt' : 'Offen') : 'Gebucht'}</span>
+            <span class="px-2 py-0.5 rounded-md ${isOpen ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'} border text-[10px] font-semibold">${isOpen ? (resumed ? 'Offen · fortgesetzt' : 'Offen') : 'Gebucht'}</span>
           </div>
           <h3 class="text-base font-semibold text-white mt-1 truncate">Inventurerfassung: ${invEsc(entry.foodName)}</h3>
           <p class="text-[11px] text-zinc-400 truncate">
@@ -216,7 +216,7 @@ function invCountOpenModal(countId, resumed = false) {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1 shrink-0">✕</button>
       </div>
 
-      ${resumed ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200">Für diesen Artikel lag bereits eine offene Inventur (<b>${invEsc(entry.docNo)}</b>) vor – sie wurde geladen, um Duplikate zu vermeiden.</div>` : ''}
+      ${resumed ? `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-200">Für diesen Artikel lag bereits eine offene Inventur (<b>${invEsc(entry.docNo)}</b>) vor – sie wurde geladen, um Duplikate zu vermeiden.</div>` : ''}
 
       <div class="grid grid-cols-2 gap-2">
         <div class="rounded-xl bg-zinc-900 border border-border p-2.5">
@@ -240,7 +240,7 @@ function invCountOpenModal(countId, resumed = false) {
         <input id="invCountIstInput" type="text" inputmode="decimal" value="${invEsc(istInitial)}"
           oninput="invCountPreview('${invEsc(entry.id)}')"
           ${isOpen ? '' : 'disabled'}
-          class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-base font-semibold text-white focus:outline-none focus:border-amber-500" />
+          class="w-full px-3 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 text-base font-semibold text-white focus:outline-none focus:border-cyan-500" />
         <div id="invCountError" class="hidden text-[11px] text-rose-400 font-medium"></div>
       </div>
 
@@ -250,7 +250,7 @@ function invCountOpenModal(countId, resumed = false) {
         <input id="invCountManualPrice" type="text" inputmode="decimal" placeholder="leer = unbewertet (0,00 €)"
           oninput="invCountPreview('${invEsc(entry.id)}')"
           ${isOpen ? '' : 'disabled'}
-          class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
+          class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
       </div>` : ''}
 
       <div id="invCountPreviewBox" class="rounded-xl bg-zinc-900/90 border border-border p-3 space-y-1.5"></div>
@@ -258,7 +258,7 @@ function invCountOpenModal(countId, resumed = false) {
       <label class="block text-[10px] text-zinc-400">Bemerkung / Zählhinweis (optional)
         <input id="invCountNoteInput" type="text" value="${invEsc(entry.note || '')}" placeholder="z. B. Geöffnet, Restmenge gewogen …"
           ${isOpen ? '' : 'disabled'}
-          class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500" />
+          class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
       </label>
 
       <div class="text-[10px] text-zinc-500 flex flex-wrap items-center justify-between gap-1">
@@ -269,7 +269,7 @@ function invCountOpenModal(countId, resumed = false) {
       ${isOpen ? `
       <div class="flex flex-col gap-2 pt-1">
         <button id="invCountCommitBtn" type="button" onclick="invCountCommit('${invEsc(entry.id)}')"
-          class="w-full py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs transition">
+          class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs transition">
           Inventur abschließen &amp; buchen
         </button>
         <div class="flex items-center justify-between gap-2">
@@ -597,12 +597,12 @@ function invCountItemCardHtml(it) {
   if (!open && !history.length) return '';
 
   const openHtml = open ? `
-    <div class="rounded-xl bg-amber-500/10 border border-amber-500/35 p-2.5 flex items-center justify-between gap-2">
+    <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/35 p-2.5 flex items-center justify-between gap-2">
       <div class="min-w-0">
-        <div class="text-xs font-semibold text-amber-300">Offene Inventur: ${invEsc(open.docNo)}</div>
+        <div class="text-xs font-semibold text-cyan-300">Offene Inventur: ${invEsc(open.docNo)}</div>
         <div class="text-[10px] text-zinc-400">Gestartet ${invEsc(open.postingDate)} · Soll ${invFmtGrams(open.sollGrams, open.unit)}</div>
       </div>
-      <button type="button" onclick="invCountOpenModal('${invEsc(open.id)}', true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold">Fortsetzen</button>
+      <button type="button" onclick="invCountOpenModal('${invEsc(open.id)}', true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">Fortsetzen</button>
     </div>` : '';
 
   const rowsHtml = history.map(c => {
@@ -621,7 +621,7 @@ function invCountItemCardHtml(it) {
           <div class="flex items-center gap-1.5 flex-wrap">
             <span class="font-mono text-[10px] text-sky-300">${invEsc(c.docNo)}</span>
             ${c.materialDocId ? `<button type="button" onclick="invDocGoto('${invEsc(c.materialDocId)}')" class="text-[10px] text-zinc-400 underline">${invEsc(c.materialDocId)}</button>` : ''}
-            ${c.status === 'reversed' ? '<span class="text-[10px] text-violet-300">storniert</span>' : ''}
+            ${c.status === 'reversed' ? '<span class="text-[10px] text-sky-300">storniert</span>' : ''}
             ${stashBtn}
           </div>
           <div class="text-[10px] text-zinc-500 truncate">${invEsc(c.postingDate)} · Soll ${invFmtGrams(c.sollGrams, c.unit)} → Ist ${invFmtGrams(c.istGrams, c.unit)}${c.note ? ' · ' + invEsc(c.note) : ''}</div>

@@ -16,7 +16,7 @@ function recipeStarSvg(filled, cls = 'w-4 h-4') {
 function recipeFavBtn(rec) {
   const on = !!(rec && rec.isFavorite);
   return `<button type="button" onclick="toggleRecipeFavorite('${rec.id}')" title="${on ? 'Favorit entfernen' : 'Als Favorit markieren'}" aria-label="${on ? 'Favorit entfernen' : 'Als Favorit markieren'}" aria-pressed="${on}"
-    class="w-8 h-8 flex items-center justify-center rounded-xl border transition ${on ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-amber-300'}">${recipeStarSvg(on, 'w-4 h-4')}</button>`;
+    class="w-8 h-8 flex items-center justify-center rounded-xl border transition ${on ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-400 hover:text-cyan-300'}">${recipeStarSvg(on, 'w-4 h-4')}</button>`;
 }
 
 function toggleRecipeFavorite(id) {
@@ -39,7 +39,7 @@ function recipeEditorFavRowHtml(rec) {
     <div class="flex items-center justify-between gap-2">
       <span class="text-xs font-medium text-zinc-300">Favorit <span class="text-zinc-500 font-normal">· erscheint oben im Food-Tab</span></span>
       <button type="button" onclick="toggleEditingRecipeFavorite()" aria-pressed="${on}"
-        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${on ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-amber-300'}">
+        class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${on ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-cyan-300'}">
         ${recipeStarSvg(on, 'w-3.5 h-3.5')}${on ? 'Favorit' : 'Markieren'}
       </button>
     </div>`;
@@ -52,12 +52,12 @@ function renderFavoriteRecipesBar() {
   favs.sort((a, b) => (getRecipeEatenCount(b) - getRecipeEatenCount(a)) || String(a.name).localeCompare(String(b.name), 'de'));
   return `
     <div id="sec-food-favorites" class="space-y-1.5">
-      <div class="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400"><span class="text-amber-300">${recipeStarSvg(true, 'w-3.5 h-3.5')}</span>Favoriten · 1 Tipp loggt eine Portion</div>
+      <div class="flex items-center gap-1.5 text-[11px] font-semibold text-zinc-400"><span class="text-cyan-300">${recipeStarSvg(true, 'w-3.5 h-3.5')}</span>Favoriten · 1 Tipp loggt eine Portion</div>
       <div class="flex gap-2 overflow-x-auto no-scrollbar -mx-1 px-1 pb-1">
         ${favs.map(r => {
           const tot = calcRecipeTotals(r);
           return `
-          <div class="shrink-0 inline-flex items-stretch rounded-2xl bg-card border border-amber-500/25 overflow-hidden max-w-[16rem]">
+          <div class="shrink-0 inline-flex items-stretch rounded-2xl bg-card border border-cyan-500/25 overflow-hidden max-w-[16rem]">
             <button type="button" onclick="logRecipeToDay('${r.id}', 1, { undo: true })" class="min-w-0 pl-3 pr-2 py-2 text-left hover:bg-cardHover transition" title="1 Portion loggen">
               <span class="block text-xs font-semibold text-white truncate">${escapeHtmlAttr(r.name)}</span>
               <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)} g</span>
@@ -102,13 +102,13 @@ function openFavQuickSelect(recipeId) {
       </div>
       ${typeof hhLogHandwashForMeal === 'function' ? `
       <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer">
-        <input id="fav-log-handwash" type="checkbox" class="accent-amber-500" />
-        <span class="inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3.5 h-3.5 text-amber-400')}<span>Handspülen mitbuchen</span></span>
+        <input id="fav-log-handwash" type="checkbox" class="accent-cyan-500" />
+        <span class="inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3.5 h-3.5 text-cyan-400')}<span>Handspülen mitbuchen</span></span>
       </label>` : ''}
       <div class="grid grid-cols-4 gap-2">
         ${[0.5, 1, 1.5, 2].map(m => `
           <button type="button" onclick="const d=document.getElementById('fav-log-date')?.value; const hw=!!document.getElementById('fav-log-handwash')?.checked; closeFavQuickSelect(); logRecipeToDay('${rec.id}', ${m}, { undo: true, date: d, withHandwash: hw })"
-            class="py-3 rounded-2xl bg-zinc-900 hover:bg-amber-500/20 border border-border hover:border-amber-500/40 text-white transition">
+            class="py-3 rounded-2xl bg-zinc-900 hover:bg-cyan-500/20 border border-border hover:border-cyan-500/40 text-white transition">
             <span class="block text-sm font-bold">${String(m).replace('.', ',')}×</span>
             <span class="block text-[10px] text-zinc-500">${Math.round(tot.kcal * m)} kcal</span>
           </button>`).join('')}
@@ -124,10 +124,10 @@ function showUndoToast(message, undoExpr) {
   if (!el) {
     el = document.createElement('div');
     el.id = 'app-undo-toast';
-    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10001] flex items-center gap-3 pl-4 pr-2 py-2 rounded-2xl bg-amber-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-amber-500/30 max-w-[92vw]';
+    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10001] flex items-center gap-3 pl-4 pr-2 py-2 rounded-2xl bg-cyan-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-cyan-500/30 max-w-[92vw]';
     document.body.appendChild(el);
   }
-  el.innerHTML = `<span class="min-w-0 truncate">${escapeHtmlAttr(message)}</span><button type="button" onclick="${undoExpr}" class="shrink-0 px-3 py-1.5 rounded-xl bg-zinc-950/85 text-amber-300 font-bold">Rückgängig</button>`;
+  el.innerHTML = `<span class="min-w-0 truncate">${escapeHtmlAttr(message)}</span><button type="button" onclick="${undoExpr}" class="shrink-0 px-3 py-1.5 rounded-xl bg-zinc-950/85 text-cyan-300 font-bold">Rückgängig</button>`;
   el.style.display = 'flex';
   clearTimeout(recipeUndoTimer);
   recipeUndoTimer = setTimeout(hideUndoToast, 6000);
@@ -209,8 +209,8 @@ function recipeStockBadgeHtml(rec) {
   const c = recipeCoverageOf(rec);
   const miss = c.missing;
   let label, cls;
-  if (!miss.length) { label = '100 % vorrätig'; cls = 'bg-amber-500/15 border-amber-500/40 text-amber-300'; }
-  else if (miss.length === 1) { label = `1 Zutat fehlt: ${miss[0].name}${miss[0].short ? ' (zu wenig)' : ''}`; cls = 'bg-amber-500/10 border-amber-500/35 text-amber-300'; }
+  if (!miss.length) { label = '100 % vorrätig'; cls = 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'; }
+  else if (miss.length === 1) { label = `1 Zutat fehlt: ${miss[0].name}${miss[0].short ? ' (zu wenig)' : ''}`; cls = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-300'; }
   else if (miss.length <= 3) { label = `${miss.length} Zutaten fehlen: ${miss.map(m => m.name).join(', ')}`; cls = 'bg-zinc-900 border-border text-zinc-300'; }
   else { label = `${c.pct} % vorrätig · ${miss.length} fehlen`; cls = 'bg-zinc-900 border-border text-zinc-400'; }
   return `<div class="inline-flex max-w-full px-2 py-1 rounded-lg border text-[10px] font-semibold ${cls}"><span class="truncate">${escapeHtmlAttr(label)}</span></div>`;
@@ -221,11 +221,11 @@ function recipeStockToolbarHtml() {
   return `
     <div class="flex items-center gap-2">
       <button type="button" onclick="recipeStockOnly = !recipeStockOnly; if (typeof expandedRecipeId !== 'undefined') expandedRecipeId = null; render()" aria-pressed="${recipeStockOnly}"
-        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate ${recipeStockOnly ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-card hover:bg-cardHover border-border text-zinc-300'}">
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate ${recipeStockOnly ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-card hover:bg-cardHover border-border text-zinc-300'}">
         ${recipeStockOnly ? '✓ ' : ''}Mit Vorräten kochbar
       </button>
       <button type="button" onclick="openRecipeFromStockModal()"
-        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate bg-violet-500/15 hover:bg-violet-500/25 border-violet-500/35 text-violet-300 inline-flex items-center justify-center gap-1.5">
+        class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold border transition truncate bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/35 text-sky-300 inline-flex items-center justify-center gap-1.5">
         ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI-Rezept aus Vorräten</span>
       </button>
     </div>
@@ -299,13 +299,13 @@ function rsAiRender() {
           ${r.items.map(it => `
             <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-900 border border-border px-3 py-2 text-xs">
               <span class="min-w-0 truncate text-white">${escapeHtmlAttr(it.name)}</span>
-              <span class="shrink-0 text-zinc-400">${it.grams} g ${it.fromStock ? '<span class="text-amber-400">· Vorrat</span>' : '<span class="text-amber-300">· fehlt</span>'}</span>
+              <span class="shrink-0 text-zinc-400">${it.grams} g ${it.fromStock ? '<span class="text-cyan-400">· Vorrat</span>' : '<span class="text-cyan-300">· fehlt</span>'}</span>
             </div>`).join('')}
         </div>
         ${r.steps.length ? `<ol class="list-decimal list-inside space-y-1 text-[11px] text-zinc-300">${r.steps.map(s => `<li>${escapeHtmlAttr(s)}</li>`).join('')}</ol>` : ''}
         <div class="grid grid-cols-2 gap-2">
           <button type="button" onclick="rsAiGenerate()" class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Neu generieren</button>
-          <button type="button" onclick="rsAiSave()" class="py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition">Als Rezept speichern</button>
+          <button type="button" onclick="rsAiSave()" class="py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold transition">Als Rezept speichern</button>
         </div>
         <button type="button" onclick="closeModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Schließen</button>
       </div>`;
@@ -314,7 +314,7 @@ function rsAiRender() {
       <div class="space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('sparkles', 'w-4 h-4 text-violet-400')}<span>KI-Rezept aus Vorräten</span></h3>
+            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('sparkles', 'w-4 h-4 text-sky-400')}<span>KI-Rezept aus Vorräten</span></h3>
             <p class="text-[11px] text-zinc-400">Gemini schlägt ein Gericht aus deinem aktuellen Bestand vor (${stock.length} Artikel, Mengen passend zum Lager).</p>
           </div>
           <button type="button" onclick="rsAi.run++; closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -326,12 +326,12 @@ function rsAiRender() {
         <div>
           <div class="text-[10px] text-zinc-500 mb-1">Portionen</div>
           <div class="flex gap-1.5">
-            ${[1, 2, 3, 4].map(n => `<button type="button" onclick="rsAi.servings = ${n}; rsAiRender()" class="flex-1 py-2 rounded-xl text-xs font-semibold border transition ${rsAi.servings === n ? 'bg-amber-500/20 border-amber-500/50 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${n}</button>`).join('')}
+            ${[1, 2, 3, 4].map(n => `<button type="button" onclick="rsAi.servings = ${n}; rsAiRender()" class="flex-1 py-2 rounded-xl text-xs font-semibold border transition ${rsAi.servings === n ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${n}</button>`).join('')}
           </div>
         </div>
         ${rsAi.error ? `<div class="rounded-xl bg-rose-500/15 border border-rose-500/40 px-3 py-2 text-xs text-rose-300">${escapeHtmlAttr(rsAi.error)}</div>` : ''}
         ${!hasKey ? `<button type="button" onclick="openGeminiKeyHelpModal()" class="w-full py-2 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 text-xs font-semibold">Gemini API Key hinterlegen</button>` : ''}
-        <button type="button" onclick="rsAiGenerate()" ${rsAi.busy ? 'disabled' : ''} class="w-full py-3 rounded-2xl bg-violet-500 hover:bg-violet-400 disabled:opacity-60 text-zinc-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 transition">${rsAi.busy ? `${uiIcon('hourglass', 'w-4 h-4')}<span>Rezept wird erstellt …</span>` : 'Rezept generieren'}</button>
+        <button type="button" onclick="rsAiGenerate()" ${rsAi.busy ? 'disabled' : ''} class="w-full py-3 rounded-2xl bg-sky-500 hover:bg-sky-400 disabled:opacity-60 text-zinc-950 font-bold text-sm inline-flex items-center justify-center gap-1.5 transition">${rsAi.busy ? `${uiIcon('hourglass', 'w-4 h-4')}<span>Rezept wird erstellt …</span>` : 'Rezept generieren'}</button>
         <p class="text-[10px] text-zinc-600">Es werden nur Artikelnamen und Mengen aus deinem Lager an Gemini gesendet.</p>
       </div>`;
   }

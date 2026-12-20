@@ -15,13 +15,13 @@
 // =====================================================================
 
 const SA_TAGS = {
-  FOOD_STOCK: { label: 'Food', cons: 'STOCK', cls: 'bg-amber-500 text-zinc-950' },
-  DIRECT_FOOD: { label: 'Direktverzehr', cons: 'DIRECT_FOOD', cls: 'bg-orange-400 text-zinc-950', derived: true },
+  FOOD_STOCK: { label: 'Food', cons: 'STOCK', cls: 'bg-cyan-500 text-zinc-950' },
+  DIRECT_FOOD: { label: 'Direktverzehr', cons: 'DIRECT_FOOD', cls: 'bg-sky-400 text-zinc-950', derived: true },
   SUPPLEMENT_STOCK: { label: 'Supplement', cons: 'STOCK', cls: 'bg-lime-400 text-zinc-950' },
   SPORT_GEAR: { label: 'Gear', cons: 'NON_FOOD', cls: 'bg-sky-400 text-zinc-950' },
-  SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-violet-400 text-zinc-950' },
+  SPORT_EVENT: { label: 'Event', cons: 'NON_FOOD', cls: 'bg-sky-400 text-zinc-950' },
   MEDICAL_DIAGNOSTIC: { label: 'Medizin', cons: 'NON_FOOD', cls: 'bg-rose-400 text-zinc-950' },
-  FUEL: { label: 'Kraftstoff', cons: 'NON_FOOD', cls: 'bg-amber-400 text-zinc-950' },
+  FUEL: { label: 'Kraftstoff', cons: 'NON_FOOD', cls: 'bg-cyan-400 text-zinc-950' },
   DEPOSIT: { label: 'Pfand', cons: 'NON_FOOD', cls: 'bg-cyan-400 text-zinc-950' },
   OTHER: { label: 'Sonstiges', cons: 'NON_FOOD', cls: 'bg-zinc-500 text-white' },
   // Nur im Split/Export: Dritten-Anteil („Für Dritte / eingeladen“), nicht als Chip wählbar
@@ -99,13 +99,13 @@ function saRenderSportSection() {
     const u = saUnitLabel(a.unitType, true);
     const maint = saMaintenanceStatus(a);
     return `
-      <button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="w-full text-left rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border ${maint.due ? 'border-amber-500/50' : 'border-border'} p-3 space-y-1.5 transition">
+      <button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="w-full text-left rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border ${maint.due ? 'border-cyan-500/50' : 'border-border'} p-3 space-y-1.5 transition">
         <div class="flex items-center justify-between gap-2">
-          <div class="min-w-0 text-sm font-semibold text-white truncate inline-flex items-center gap-1.5"><span class="truncate">${invEsc(a.name)}</span>${a.isPrimary ? ' <span class="text-[10px] text-sky-300 shrink-0">★</span>' : ''}${a.receiptId ? ` <span class="text-zinc-500 shrink-0">${uiIcon('receipt', 'w-3 h-3')}</span>` : ''}${maint.due ? ` <span class="text-amber-300 shrink-0">${uiIcon('wrench', 'w-3 h-3')}</span>` : ''}</div>
+          <div class="min-w-0 text-sm font-semibold text-white truncate inline-flex items-center gap-1.5"><span class="truncate">${invEsc(a.name)}</span>${a.isPrimary ? ' <span class="text-[10px] text-sky-300 shrink-0">★</span>' : ''}${a.receiptId ? ` <span class="text-zinc-500 shrink-0">${uiIcon('receipt', 'w-3 h-3')}</span>` : ''}${maint.due ? ` <span class="text-cyan-300 shrink-0">${uiIcon('wrench', 'w-3 h-3')}</span>` : ''}</div>
           <div class="text-xs font-bold text-white shrink-0">${saFmtUnits(a, a.currentUnits)}</div>
         </div>
-        ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
-        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-amber-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-amber-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
+        ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-cyan-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
+        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-cyan-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-cyan-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
       </button>`;
   }).join('');
   return `
@@ -545,7 +545,7 @@ function saRenderAssetsTab() {
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-xs font-semibold text-white">Sachwerte &amp; Equipment (${state.sportAssets.length})</h3>
-          <p class="text-[11px] text-zinc-400">${afaSum > 0 ? `AfA: ${invEur(afaSum)}/Monat` : 'Nutzung, Wartung (PM) &amp; AfA (FI-AA)'}${dueCount ? ` · <span class="text-amber-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
+          <p class="text-[11px] text-zinc-400">${afaSum > 0 ? `AfA: ${invEur(afaSum)}/Monat` : 'Nutzung, Wartung (PM) &amp; AfA (FI-AA)'}${dueCount ? ` · <span class="text-cyan-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>Rad-km</span></button>` : ''}
@@ -570,7 +570,7 @@ function saAssetCardHtml(a, inline = false) {
   const id = invEsc(a.id);
   const openFn = inline ? 'saOpenDirect' : 'saShow';
   return `
-    <div id="saAsset_${id}" class="rounded-2xl border ${retired ? 'border-zinc-800 bg-zinc-950/60 opacity-75' : maint.due ? 'border-amber-500/50 bg-zinc-900/90' : a.id === saFocusId ? 'border-sky-400/70 bg-zinc-900/90' : 'border-border bg-zinc-900/90'} p-3 space-y-2">
+    <div id="saAsset_${id}" class="rounded-2xl border ${retired ? 'border-zinc-800 bg-zinc-950/60 opacity-75' : maint.due ? 'border-cyan-500/50 bg-zinc-900/90' : a.id === saFocusId ? 'border-sky-400/70 bg-zinc-900/90' : 'border-border bg-zinc-900/90'} p-3 space-y-2">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary && !retired ? ' <span class="text-[10px] text-sky-300 font-bold">★ primär</span>' : ''}</div>
@@ -578,15 +578,15 @@ function saAssetCardHtml(a, inline = false) {
         </div>
         <div class="text-right shrink-0">
           <div class="text-xs font-bold text-white">${saFmtUnits(a, a.currentUnits)}</div>
-          <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-amber-300'}">${cpu === null ? '– € je ' + uSing : invEur(cpu) + ' je ' + uSing}</div>
+          <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-cyan-300'}">${cpu === null ? '– € je ' + uSing : invEur(cpu) + ' je ' + uSing}</div>
         </div>
       </div>
       ${saReceiptLinkHtml(a)}
-      ${maint.configured ? `<div class="flex items-center justify-between gap-2 text-[10px] ${maint.due ? 'text-amber-300 font-semibold' : 'text-zinc-400'}"><span class="inline-flex items-center gap-1">${uiIcon('wrench', 'w-3 h-3 shrink-0')}<span>${invEsc(maint.reason)}${a.lastMaintDate ? ' · zuletzt ' + invEsc(a.lastMaintDate) : ''}</span></span>${!retired ? `<button type="button" onclick="saLogMaintenance('${id}', ${inline})" class="px-2 py-0.5 rounded-lg ${maint.due ? 'bg-amber-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'} font-semibold shrink-0">Wartung erledigt</button>` : ''}</div>` : ''}
+      ${maint.configured ? `<div class="flex items-center justify-between gap-2 text-[10px] ${maint.due ? 'text-cyan-300 font-semibold' : 'text-zinc-400'}"><span class="inline-flex items-center gap-1">${uiIcon('wrench', 'w-3 h-3 shrink-0')}<span>${invEsc(maint.reason)}${a.lastMaintDate ? ' · zuletzt ' + invEsc(a.lastMaintDate) : ''}</span></span>${!retired ? `<button type="button" onclick="saLogMaintenance('${id}', ${inline})" class="px-2 py-0.5 rounded-lg ${maint.due ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'} font-semibold shrink-0">Wartung erledigt</button>` : ''}</div>` : ''}
       ${a.targetLifeUnits > 0 ? `
         <div>
-          <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-amber-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>
-          <div class="mt-0.5 text-[10px] ${warn ? 'text-amber-300' : 'text-zinc-500'}">${pct}% von ${saFmtUnits(a, a.targetLifeUnits)}${warn ? ' – bald ersetzen' : ''}</div>
+          <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-cyan-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>
+          <div class="mt-0.5 text-[10px] ${warn ? 'text-cyan-300' : 'text-zinc-500'}">${pct}% von ${saFmtUnits(a, a.targetLifeUnits)}${warn ? ' – bald ersetzen' : ''}</div>
         </div>` : ''}
       <div class="flex flex-wrap gap-1.5">
         ${retired ? '' : `<button type="button" onclick="${openFn}('usage','${id}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 text-[11px] font-semibold">+ ${uSing}</button>`}
@@ -764,7 +764,7 @@ function saSetTab(t) { saTab = t; saView = { mode: 'list', id: null }; saRender(
 
 // ---------- Supplements-Tab ----------
 function saSuppHtml() {
-  if (typeof invEnabled !== 'function' || !invEnabled()) return '<p class="text-xs text-amber-300">Supplements nutzen die Food-Bestandslogik – bitte zuerst die Warenwirtschaft aktivieren.</p>';
+  if (typeof invEnabled !== 'function' || !invEnabled()) return '<p class="text-xs text-cyan-300">Supplements nutzen die Food-Bestandslogik – bitte zuerst die Warenwirtschaft aktivieren.</p>';
   const items = saSupplementItems().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const others = Object.values(state.inventory || {}).filter(it => it && !(it.supplement === true || it.sportDose)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const rows = items.map(it => {
@@ -774,11 +774,11 @@ function saSuppHtml() {
     const per100 = Number(it.avgPricePer100g) || 0;
     const low = saSupplementLow(it);
     return `
-      <div class="rounded-2xl border ${low ? 'border-amber-500/50' : 'border-border'} bg-zinc-900/90 p-3 space-y-2">
+      <div class="rounded-2xl border ${low ? 'border-cyan-500/50' : 'border-border'} bg-zinc-900/90 p-3 space-y-2">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0"><div class="text-sm font-semibold text-white truncate">${invEsc(it.name)}</div>
             <div class="text-[10px] text-zinc-500">Ø ${invEur(per100)} / 100 ${u}${dose.grams > 0 ? ' · ' + invEur(per100 * dose.grams / 100) + ' je Portion' : ''}</div></div>
-          <div class="text-right shrink-0"><div class="text-xs font-bold ${low ? 'text-amber-300' : 'text-white'}">${invRound(it.currentGrams, 0)} ${u}</div>${low ? '<div class="text-[10px] text-amber-400">⚠ wird knapp</div>' : ''}</div>
+          <div class="text-right shrink-0"><div class="text-xs font-bold ${low ? 'text-cyan-300' : 'text-white'}">${invRound(it.currentGrams, 0)} ${u}</div>${low ? '<div class="text-[10px] text-cyan-400">⚠ wird knapp</div>' : ''}</div>
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Dosis (${u})<input type="text" inputmode="decimal" value="${dose.grams || ''}" onchange="saSetDose('${k}', 'grams', this.value)" class="${saInputCls()}"></label>
@@ -924,7 +924,7 @@ function saImportsHtml() {
         <div class="text-xs font-semibold text-white truncate ${b.isReversed ? 'line-through' : ''}">${invEsc(b.label)}</div>
         <div class="text-[10px] text-zinc-500">${invEsc(b.postingDate)} · ${b.addedIds.length} neu · ${b.updatedPrev.length} aktualisiert · #${invEsc(String(b.raw_hash).slice(0, 8))}${b.isReversed ? ' · storniert' : ''}</div>
       </div>
-      ${b.isReversed ? '' : `<button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 text-[11px] font-semibold shrink-0">↺ Storno</button>`}
+      ${b.isReversed ? '' : `<button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 text-[11px] font-semibold shrink-0">↺ Storno</button>`}
     </div>`).join('');
   return `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Importe seit Aktivierung des Moduls.</p>'}</div>`;
 }
@@ -990,6 +990,6 @@ function saRenderImportHint(source) {
   return `
       <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-3 py-2">
         <span class="min-w-0 truncate">Letzter ${invEsc(source)}-Import: ${d}.${m}.${y} · ${b.addedIds.length} neu · ${b.updatedPrev.length} aktualisiert</span>
-        <button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-violet-500/20 hover:bg-violet-500/30 text-violet-200 font-semibold shrink-0">↺ Rückgängig</button>
+        <button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 font-semibold shrink-0">↺ Rückgängig</button>
       </div>`;
 }

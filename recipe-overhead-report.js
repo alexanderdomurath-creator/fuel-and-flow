@@ -157,17 +157,17 @@ function rorRenderCard() {
           <span class="tabular-nums ${over ? 'text-rose-300 font-semibold' : 'text-zinc-300'}">${fmtEur(actual)} / ${fmtEur(target)} (${fmtN(rawPct, 1)} %)</span>
         </div>
         <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden">
-          <div class="h-full rounded-full ${over ? 'bg-rose-400' : 'bg-amber-400'}" style="width:${pct}%"></div>
+          <div class="h-full rounded-full ${over ? 'bg-rose-400' : 'bg-cyan-400'}" style="width:${pct}%"></div>
         </div>
       </div>`;
   };
 
-  const inputCls = 'w-20 bg-zinc-950 border border-border rounded-lg px-2 py-1 text-xs text-right text-white tabular-nums focus:outline-none focus:border-amber-500/60';
+  const inputCls = 'w-20 bg-zinc-950 border border-border rounded-lg px-2 py-1 text-xs text-right text-white tabular-nums focus:outline-none focus:border-cyan-500/60';
   return `
     <div class="rounded-2xl bg-card border border-border p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-amber-400')}${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400')}<span>Monats-Gemeinkosten</span></div>
+          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-cyan-400')}${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400')}<span>Monats-Gemeinkosten</span></div>
           <div class="text-[10px] text-zinc-500">${agg.mealCount} ${agg.mealCount === 1 ? 'geloggte Mahlzeit' : 'geloggte Mahlzeiten'} mit Kostensplit</div>
         </div>
         <div class="inline-flex items-center gap-1 bg-zinc-950 border border-border rounded-xl p-0.5">
@@ -183,11 +183,11 @@ function rorRenderCard() {
         <div class="grid grid-cols-3 gap-1.5">
           ${tile('Strom', fmtEur(agg.energyCostEur), `${fmtN(agg.energyKwh, 2)} kWh`, 'text-sky-300')}
           ${tile('Wasser', fmtEur(agg.waterCostEur), `${fmtN(agg.waterLiters, 1)} l`, 'text-sky-200')}
-          ${tile('Verschleiß', fmtEur(agg.depreciationCostEur), 'kalk. AfA', 'text-amber-300')}
+          ${tile('Verschleiß', fmtEur(agg.depreciationCostEur), 'kalk. AfA', 'text-cyan-300')}
         </div>
         <div class="rounded-xl bg-zinc-950/70 border border-border px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
           <span class="text-zinc-400">Vollkosten (Mat. ${fmtEur(agg.materialCostEur)} + GK ${fmtEur(overheadTotal)})</span>
-          <span class="font-bold text-amber-300 tabular-nums shrink-0">${fmtEur(agg.fullCostEur)}</span>
+          <span class="font-bold text-cyan-300 tabular-nums shrink-0">${fmtEur(agg.fullCostEur)}</span>
         </div>
         ${agg.totalCo2g > 0 ? `<div class="text-[10px] text-zinc-500 flex justify-between px-0.5"><span>CO₂e gesamt (inkl. Medien)</span><span class="tabular-nums">${fmtN(agg.totalCo2g / 1000, 2)} kg</span></div>` : ''}
       `}

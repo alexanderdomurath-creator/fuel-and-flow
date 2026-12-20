@@ -165,10 +165,10 @@ function meRenderModal() {
       return `
         <button type="button" onclick="mePick('${invEsc(m.id)}','${invEsc(c.code)}')"
           class="w-full text-left rounded-xl border px-2.5 py-2 transition ${
-            active ? 'bg-amber-500/15 border-amber-500/50 text-white' : 'bg-zinc-950/70 border-border text-zinc-300 hover:border-zinc-700'
+            active ? 'bg-cyan-500/15 border-cyan-500/50 text-white' : 'bg-zinc-950/70 border-border text-zinc-300 hover:border-zinc-700'
           }">
           <div class="text-xs font-medium truncate">${active ? '✓ ' : ''}${invEsc(c.name)}</div>
-          <div class="text-[10px] ${active ? 'text-amber-300' : 'text-zinc-500'} truncate">${invEsc(meta)}</div>
+          <div class="text-[10px] ${active ? 'text-cyan-300' : 'text-zinc-500'} truncate">${invEsc(meta)}</div>
         </button>`;
     }).join('');
     return `
@@ -188,12 +188,12 @@ function meRenderModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('tag', 'w-4 h-4 text-amber-400')}<span>Fehlende EANs suchen</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('tag', 'w-4 h-4 text-cyan-400')}<span>Fehlende EANs suchen</span></h3>
           <p class="text-[11px] text-zinc-400">Vorschläge von Open Food / Beauty / Products Facts (max. ${ME_BATCH_LIMIT} Artikel je Durchlauf). Nur passende Produkte antippen und übernehmen.</p>
         </div>
         <button type="button" onclick="matEanBatchClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${meState.err ? `<div class="text-[11px] text-amber-300">${invEsc(meState.err)}</div>` : ''}
+      ${meState.err ? `<div class="text-[11px] text-cyan-300">${invEsc(meState.err)}</div>` : ''}
       <div class="text-[11px] text-zinc-400">${invEsc(statusLine)}</div>
       <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
         ${cardsHtml || (!meState.busy && meState.rows.length ? '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden EAN-Treffer gefunden.</p>' : '')}
@@ -201,7 +201,7 @@ function meRenderModal() {
       <div class="flex gap-2">
         ${meState.busy
           ? `<button type="button" onclick="matEanBatchClose()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">Abbrechen</button>`
-          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen</button>`}
+          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen</button>`}
       </div>
     </div>`);
 }
@@ -348,16 +348,16 @@ function matNewFromEanToggleKind() {
 function matOpenNewFromEanModal(draft) {
   const d = draft || {};
   const nv = v => (Number(v) > 0 ? String(v).replace('.', ',') : '');
-  const inp = 'mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500';
+  const inp = 'mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500';
   let bannerClass = 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200';
   let bannerText = `✓ Produktdaten aus ${d.source || 'Open Food Facts'} geladen – bitte prüfen und anlegen.`;
   if (d.notFound) {
-    bannerClass = 'bg-amber-500/10 border-amber-500/35 text-amber-200';
+    bannerClass = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200';
     bannerText = d.networkOk
       ? 'ℹ️ Nicht in Open Food Facts gefunden – Angaben ergänzen oder Nährwerttabelle per Foto/OCR auslesen.'
       : 'ℹ️ Keine Verbindung zu Open Food Facts – Angaben manuell oder per Foto/OCR der Nährwerttabelle erfassen.';
   } else if (d.incomplete) {
-    bannerClass = 'bg-amber-500/10 border-amber-500/35 text-amber-200';
+    bannerClass = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200';
     bannerText = `⚠️ ${d.source || 'Open Food Facts'} liefert unvollständige Daten – bitte per Foto/OCR oder manuell ergänzen.`;
   }
 
@@ -407,28 +407,28 @@ function matOpenNewFromEanModal(draft) {
       <div id="matNewNutrBox" class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2 ${d.nonFood ? 'hidden' : ''}">
         <div class="flex items-center justify-between gap-2">
           <div class="text-[11px] font-semibold text-white">Nährwerte je 100 g / 100 ml</div>
-          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-amber-400 hover:text-amber-300 inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3 h-3')}<span>KI schätzen</span></button>` : ''}
+          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3 h-3')}<span>KI schätzen</span></button>` : ''}
         </div>
         <div class="grid grid-cols-4 gap-1.5">
           <label class="text-[10px] text-zinc-400">kcal
             <input id="matNewKcal" type="text" inputmode="decimal" value="${nv(d.kcal100)}" placeholder="–"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-400">Protein
             <input id="matNewP" type="text" inputmode="decimal" value="${nv(d.p100)}" placeholder="–"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-400">KH
             <input id="matNewC" type="text" inputmode="decimal" value="${nv(d.c100)}" placeholder="–"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-400">Fett
             <input id="matNewF" type="text" inputmode="decimal" value="${nv(d.f100)}" placeholder="–"
-              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-amber-500" />
+              class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-[11px] font-semibold cursor-pointer transition text-center">
+          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold cursor-pointer transition text-center">
             ${uiIcon('camera')}<span>Nährwerttabelle (OCR)</span>
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
@@ -442,7 +442,7 @@ function matOpenNewFromEanModal(draft) {
       <div id="matNewSaveErr" class="text-[11px] text-rose-300 min-h-[1rem]"></div>
       <div class="flex gap-2">
         <button type="button" onclick="closeModal(); matStartEanCreate()" class="py-2.5 px-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">↻ Neu scannen</button>
-        <button type="button" onclick="matNewFromEanSave()" class="flex-1 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs">✓ Im Materialstamm anlegen</button>
+        <button type="button" onclick="matNewFromEanSave()" class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">✓ Im Materialstamm anlegen</button>
       </div>
     </div>`);
 }
@@ -463,7 +463,7 @@ async function matNewEanScanNutrition(ev) {
     if (!res.ok) {
       setStatus(res.reason === 'missing_key'
         ? '<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan hinterlegen).</span>'
-        : '<span class="text-amber-400">Keine Nährwerttabelle erkannt – bitte näher heran oder manuell eintragen.</span>');
+        : '<span class="text-cyan-400">Keine Nährwerttabelle erkannt – bitte näher heran oder manuell eintragen.</span>');
       return;
     }
     const fmt = v => (Number(v) > 0 ? String(invRound(Number(v), 1)).replace('.', ',') : '0');
@@ -487,14 +487,14 @@ async function matNewEanScanNutrition(ev) {
 async function matNewEanAiEstimate() {
   const name = String(document.getElementById('matNewName')?.value || '').trim();
   const setStatus = html => { const el = document.getElementById('matNewOcrStatus'); if (el) el.innerHTML = html; };
-  if (!name) { setStatus('<span class="text-amber-300">Bitte zuerst einen Produktnamen eingeben.</span>'); return; }
+  if (!name) { setStatus('<span class="text-cyan-300">Bitte zuerst einen Produktnamen eingeben.</span>'); return; }
   if (typeof invAiNutritionBatch !== 'function') return;
   setStatus('<span class="text-zinc-300">✨ Nährwerte werden per KI geschätzt …</span>');
   try {
     const res = await invAiNutritionBatch([name]);
     const r = res && res[name];
     if (!r || !(Number(r.kcal100) > 0)) {
-      setStatus('<span class="text-amber-400">Keine KI-Schätzung gefunden – bitte manuell oder per OCR erfassen.</span>');
+      setStatus('<span class="text-cyan-400">Keine KI-Schätzung gefunden – bitte manuell oder per OCR erfassen.</span>');
       return;
     }
     const fmt = v => String(invRound(Number(v) || 0, 1)).replace('.', ',');
@@ -503,7 +503,7 @@ async function matNewEanAiEstimate() {
     set('matNewP', fmt(r.p100));
     set('matNewC', fmt(r.c100));
     set('matNewF', fmt(r.f100));
-    setStatus('<span class="text-amber-300">✨ Nährwerte per KI geschätzt – bitte prüfen.</span>');
+    setStatus('<span class="text-cyan-300">✨ Nährwerte per KI geschätzt – bitte prüfen.</span>');
   } catch (err) {
     setStatus('<span class="text-rose-400">KI-Schätzung fehlgeschlagen.</span>');
   }

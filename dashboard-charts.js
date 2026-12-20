@@ -314,7 +314,7 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
         </button>
         <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button type="button" onclick="switchTab('habits')" class="telemetry-streak-pill inline-flex items-center gap-1 px-2.5 sm:px-3 py-1.5 rounded-full text-[11px] sm:text-xs font-semibold text-zinc-100 whitespace-nowrap shrink-0 hover:border-cyan-400/40 transition">
-            <svg class="w-3.5 h-3.5 text-orange-400 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
+            <svg class="w-3.5 h-3.5 text-sky-400 shrink-0" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
             <span class="tabular-nums">${streakDays} ${streakDays === 1 ? 'Tag' : 'Tage'}<span class="hidden sm:inline"> Streak</span></span>
           </button>
           <button type="button" onclick="openReminderSettingsModal('inbox')" aria-label="Erinnerungen öffnen" title="Erinnerungen &amp; Hinweise"
@@ -470,44 +470,221 @@ function dashRingKeydown(ev, key) {
   }
 }
 
+/**
+ * Ermittelt einen realistischen erwarteten Tages-Gesamtbedarf (aufgeteilt in
+ * Grundbedarf und Aktivität) mit mehrstufiger Fallback-Hierarchie:
+ * 1. Primär: Gleitender Durchschnitt der letzten bis zu 7 abgeschlossenen Tage
+ *    aus `state.healthMetrics` (nur plausible Tageswerte >= 1.200 kcal).
+ * 2. Sekundär (History-Fallback): Durchschnittliche Tages-Kalorienaufnahme
+ *    der letzten bis zu 7 Tage aus `state.logs` (falls >= 1.200 kcal).
+ * 3. Tertiär (Profil-Fallback): Profil-Grundbedarf (Mifflin-St Jeor) +
+ *    typischer Aktivitätsanteil aus `fallbackBaseTdee` bzw. `state.calorieGoal`.
+ *
+ * Alle Ausgabewerte sind ganzzahlig, >= 0 und frei von NaN/Infinity.
+ */
+function dashEstimateExpectedDailyNeed(dateStr, dynTarget, now = new Date()) {
+  const safeNum = (v, fb = 0) => {
+    const n = Number(v);
+    return Number.isFinite(n) ? n : fb;
+  };
+  const activeDate = dateStr || (typeof state !== 'undefined' && state && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr(now) : activeDate;
+  const isToday = activeDate === todayStr;
+  const isPast = activeDate < todayStr;
+  const isFuture = activeDate > todayStr;
+
+  // Profil-Basiswerte (sicher ohne NaN)
+  const weightKg = Math.max(30, safeNum(dynTarget && dynTarget.weightKg, 74));
+  const heightCm = Math.max(120, safeNum(dynTarget && dynTarget.heightCm, 175));
+  const age = Math.max(12, Math.min(110, safeNum(dynTarget && dynTarget.age, 35)));
+  const sex = (dynTarget && dynTarget.sex === 'female') ? 'female' : 'male';
+  const rawProfileBmr = 10 * weightKg + 6.25 * heightCm - 5 * age + (sex === 'female' ? -161 : 5);
+  const profileBmr = Math.max(1000, Math.round(safeNum(rawProfileBmr, 1650)));
+
+  const profileTotal = Math.max(
+    1200,
+    Math.round(safeNum(dynTarget && dynTarget.fallbackBaseTdee, safeNum(typeof state !== 'undefined' && state && state.calorieGoal, 2000)))
+  );
+  const profileActive = Math.max(0, profileTotal - profileBmr);
+
+  // 1) Primär: Plausible Health-Connect-Tageswerte der letzten 7 Tage vor activeDate
+  const hmMap = (typeof state !== 'undefined' && state && state.healthMetrics && typeof state.healthMetrics === 'object')
+    ? state.healthMetrics
+    : {};
+  const hcTotals = [];
+  const hcSplits = [];
+  for (let i = 1; i <= 7; i++) {
+    const d = dashShiftDateStr(activeDate, -i);
+    const rec = hmMap[d];
+    if (!rec) continue;
+    const tRaw = safeNum(rec.total_calories, NaN);
+    if (!Number.isFinite(tRaw) || tRaw < 1200) continue;
+    const t = Math.round(tRaw);
+    hcTotals.push(t);
+    const aRaw = safeNum(rec.active_calories, NaN);
+    if (Number.isFinite(aRaw) && aRaw >= 0 && aRaw < t) {
+      const a = Math.round(aRaw);
+      hcSplits.push({ bmr: Math.max(0, t - a), act: a });
+    }
+  }
+
+  let expectedBmrKcal = Math.min(profileBmr, profileTotal);
+  let expectedActiveKcal = profileTotal > expectedBmrKcal ? (profileTotal - expectedBmrKcal) : profileActive;
+  let expectedTotalKcal = expectedBmrKcal + expectedActiveKcal;
+  let expectedSource = 'profile';
+  let expectedSourceLabel = 'Profil & Aktivitätsfaktor';
+  let historyDaysUsed = 0;
+
+  if (hcTotals.length > 0) {
+    const avgTotal = Math.round(hcTotals.reduce((s, v) => s + v, 0) / hcTotals.length);
+    if (hcSplits.length > 0) {
+      const avgAct = Math.round(hcSplits.reduce((s, x) => s + x.act, 0) / hcSplits.length);
+      const safeAct = Math.max(0, Math.min(avgTotal, avgAct));
+      expectedBmrKcal = Math.max(0, avgTotal - safeAct);
+      expectedActiveKcal = safeAct;
+    } else {
+      expectedBmrKcal = Math.min(avgTotal, profileBmr);
+      expectedActiveKcal = Math.max(0, avgTotal - expectedBmrKcal);
+    }
+    expectedTotalKcal = expectedBmrKcal + expectedActiveKcal;
+    expectedSource = 'history_hc_avg';
+    historyDaysUsed = hcTotals.length;
+    expectedSourceLabel = `Ø letzte ${historyDaysUsed} ${historyDaysUsed === 1 ? 'Tag' : 'Tage'} (Health)`;
+  } else {
+    // 2) Fallback: Vortages-/7-Tage-Aufnahme aus state.logs
+    const logsMap = (typeof state !== 'undefined' && state && state.logs && typeof state.logs === 'object')
+      ? state.logs
+      : {};
+    const intakeTotals = [];
+    for (let i = 1; i <= 7; i++) {
+      const d = dashShiftDateStr(activeDate, -i);
+      const dayLog = logsMap[d];
+      if (!dayLog || !Array.isArray(dayLog.entries) || dayLog.entries.length === 0) continue;
+      const sum = dayLog.entries.reduce((s, e) => s + Math.max(0, safeNum(e && e.kcal, 0)), 0);
+      if (sum >= 1200) intakeTotals.push(Math.round(sum));
+    }
+    if (intakeTotals.length > 0) {
+      const avgIntake = Math.round(intakeTotals.reduce((s, v) => s + v, 0) / intakeTotals.length);
+      expectedBmrKcal = Math.min(avgIntake, profileBmr);
+      expectedActiveKcal = Math.max(0, avgIntake - expectedBmrKcal);
+      expectedTotalKcal = expectedBmrKcal + expectedActiveKcal;
+      expectedSource = 'history_intake';
+      historyDaysUsed = intakeTotals.length;
+      expectedSourceLabel = `Ø Aufnahme letzte ${historyDaysUsed} ${historyDaysUsed === 1 ? 'Tag' : 'Tage'}`;
+    }
+  }
+
+  // Tagesfortschritt (für transparente Tooltip-Info & Tagesende-Übergabe)
+  let dayFraction = isPast ? 1 : 0;
+  if (isToday) {
+    if (typeof getDailyCalorieCurveProgress === 'function') {
+      const prog = getDailyCalorieCurveProgress(activeDate, now);
+      dayFraction = Math.max(0, Math.min(1, safeNum(prog && prog.dayFraction, 0.5)));
+    } else {
+      const mins = now.getHours() * 60 + now.getMinutes();
+      dayFraction = Math.max(0, Math.min(1, mins / 1440));
+    }
+  }
+
+  return {
+    activeDate,
+    isToday,
+    isPast,
+    isFuture,
+    dayFraction,
+    expectedBmrKcal: Math.max(0, Math.round(expectedBmrKcal)),
+    expectedActiveKcal: Math.max(0, Math.round(expectedActiveKcal)),
+    expectedTotalKcal: Math.max(0, Math.round(expectedTotalKcal)),
+    expectedSource,
+    expectedSourceLabel,
+    historyDaysUsed
+  };
+}
+
 function dashComputeBalanceModel(ctx) {
   const { dateStr, eatenKcal, effectiveCalorieGoal, dynTarget, todayWorkout } = ctx;
   const activeDateStr = dateStr || (typeof state !== 'undefined' && state && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
   const hasHealth = !!(dynTarget && dynTarget.hasHealthCalories);
 
-  const fallbackBmr = Math.max(0, Math.round(Number(dynTarget && dynTarget.fallbackBaseTdee) || Number(state && state.calorieGoal) || 2000));
   const rawBmr = hasHealth ? Math.max(0, Math.round(Number(dynTarget.baseTdee != null ? dynTarget.baseTdee : dynTarget.bmr) || 0)) : 0;
   const rawActivity = hasHealth ? Math.max(0, Math.round(Number(dynTarget.sportBonus) || 0)) : 0;
+  const rawTotal = hasHealth ? Math.max(0, Math.round(Number(dynTarget.totalBurned) || (rawBmr + rawActivity))) : 0;
+
+  const est = dashEstimateExpectedDailyNeed(activeDateStr, dynTarget);
 
   let bmrKcal = 0;
   let activityKcal = 0;
+  let isExpected = false;
   let sourceLabel = 'Schätzung (Profil)';
+  let statusBadge = 'Schätzung';
+  let convergenceMode = 'none';
 
+  // Konvergenzlogik:
+  // - Vergangene Tage mit Health-Daten behalten unverändert den gemessenen Wert.
+  // - Laufende Tage (heute) nutzen erwarteten Grundbedarf/Aktivität, bis der
+  //   tatsächliche Health-Connect-Wert sie erreicht bzw. übersteigt (Math.max je
+  //   Komponente) oder der Tag kurz vor Abschluss steht (>= 23:00 Uhr bei plausiblem Wert).
   if (hasHealth) {
+    let hcBmr = 0;
+    let hcAct = 0;
+    let hcLabel = 'Health Connect';
     if (dynTarget.hasTotal && dynTarget.hasActive) {
-      bmrKcal = rawBmr;
-      activityKcal = rawActivity;
-      sourceLabel = 'Health Connect';
+      hcBmr = rawBmr;
+      hcAct = rawActivity;
+      hcLabel = 'Health Connect';
     } else if (dynTarget.hasTotal) {
-      bmrKcal = Math.max(0, Math.round(Number(dynTarget.totalBurned) || rawBmr));
-      activityKcal = 0;
-      sourceLabel = 'Health Connect (ohne Aktivitäts-Split)';
+      hcBmr = rawTotal;
+      hcAct = 0;
+      hcLabel = 'Health Connect (ohne Aktivitäts-Split)';
     } else if (dynTarget.hasActive) {
-      bmrKcal = fallbackBmr;
-      activityKcal = rawActivity;
-      sourceLabel = 'Profil-Basis + Health Aktivität';
+      hcBmr = est.expectedBmrKcal;
+      hcAct = rawActivity;
+      hcLabel = 'Erwartete Basis + Health Aktivität';
+    }
+
+    const hcCombined = hcBmr + hcAct;
+    const isDayNearlyDone = est.isToday && est.dayFraction >= 0.96 && hcCombined >= Math.round(est.expectedBmrKcal * 0.8);
+
+    if (est.isPast) {
+      // Abgeschlossene Tage nie künstlich verfälschen
+      bmrKcal = hcBmr;
+      activityKcal = hcAct;
+      isExpected = !dynTarget.hasTotal && dynTarget.hasActive;
+      sourceLabel = hcLabel;
+      statusBadge = isExpected ? '~ Health · erwartet' : 'Health';
+      convergenceMode = 'past_actual';
+    } else if (hcCombined >= est.expectedTotalKcal || isDayNearlyDone) {
+      // Tatsächlicher Health-Wert hat den Erwartungswert erreicht/übertroffen
+      bmrKcal = hcBmr;
+      activityKcal = hcAct;
+      isExpected = false;
+      sourceLabel = hcLabel;
+      statusBadge = 'Health';
+      convergenceMode = isDayNearlyDone ? 'actual_day_end' : 'actual_reached';
+    } else {
+      // Laufender Tag mit noch unvollständigem Health-Sync:
+      // Komponentenweise Annäherung per Math.max -> wächst bei steigender Aktivität sofort mit.
+      bmrKcal = Math.max(hcBmr, est.expectedBmrKcal);
+      activityKcal = Math.max(hcAct, est.expectedActiveKcal);
+      isExpected = true;
+      sourceLabel = `Erwartet · ${est.expectedSourceLabel}`;
+      statusBadge = '~ Health · erwartet';
+      convergenceMode = 'converging';
     }
   } else {
-    bmrKcal = fallbackBmr;
-    activityKcal = 0;
-    sourceLabel = 'Schätzung (Profil / Ziel)';
+    bmrKcal = est.expectedBmrKcal;
+    activityKcal = est.expectedActiveKcal;
+    isExpected = true;
+    sourceLabel = `Schätzung · ${est.expectedSourceLabel}`;
+    statusBadge = 'Schätzung';
+    convergenceMode = 'no_health';
   }
 
   const totalNeed = Math.max(0, bmrKcal + activityKcal);
   const safeEaten = Math.max(0, Math.round(Number(eatenKcal) || 0));
-  const intakeGoal = (hasHealth && effectiveCalorieGoal > 0)
+  const intakeGoal = (hasHealth && !isExpected && effectiveCalorieGoal > 0)
     ? Math.round(effectiveCalorieGoal)
-    : (Number(state && state.calorieGoal) > 0 ? Math.round(Number(state.calorieGoal)) : totalNeed);
+    : totalNeed;
 
   const deltaKcal = safeEaten - totalNeed;
   const isDeficit = deltaKcal < 0;
@@ -539,43 +716,58 @@ function dashComputeBalanceModel(ctx) {
   const deltaVsBmr = bmrKcal > 0 ? Math.round((deltaAbs / bmrKcal) * 100) : 0;
   const deltaVsAct = activityKcal > 0 ? Math.round((deltaAbs / activityKcal) * 100) : null;
   const goalDiff = intakeGoal > 0 ? safeEaten - intakeGoal : 0;
+  const hcRawTotalDisplay = hasHealth ? (rawTotal > 0 ? rawTotal : rawBmr + rawActivity) : 0;
+
+  const expectedTooltipHint = isExpected
+    ? (hasHealth
+      ? `Aktueller Health-Connect-Stand: ${fmt(hcRawTotalDisplay)} kcal. Der Erwartungswert (${est.expectedSourceLabel}) gilt, bis der tatsächliche Tagesbedarf ihn erreicht.`
+      : `Basis: ${est.expectedSourceLabel}. Sobald Health Connect Daten liefert, nähert sich die Bilanz automatisch an.`)
+    : '';
 
   const details = {
     bmr: {
       title: 'Grundbedarf (BMR / Basis)',
       subtitle: sourceLabel,
-      headline: `${fmt(bmrKcal)} kcal`,
+      headline: `${isExpected ? '~ ' : ''}${fmt(bmrKcal)} kcal`,
       color: '#22d3ee',
       rows: [
         { label: 'Anteil am Gesamtbedarf', value: `${bmrSharePct}%` },
-        { label: 'Gesamtbedarf heute', value: `${fmt(totalNeed)} kcal` },
-        { label: 'Status', value: hasHealth && dynTarget.hasTotal ? 'Gemessen' : 'Berechnet' }
+        { label: 'Gesamtbedarf heute', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
+        ...(hasHealth && isExpected ? [{ label: 'Health Connect bisher', value: `${fmt(rawBmr)} kcal` }] : []),
+        { label: 'Status', value: isExpected ? (hasHealth ? 'Erwartet (Sync läuft)' : 'Geschätzt') : 'Gemessen' }
       ],
-      note: activityKcal > 0
-        ? 'Basisenergieumsatz ohne zusätzliche Aktivitätskalorien.'
-        : 'Aktuell keine separaten Aktivitätskalorien erfasst – Grundbedarf bildet den gesamten Ring.'
+      note: isExpected
+        ? expectedTooltipHint
+        : (activityKcal > 0
+          ? 'Basisenergieumsatz ohne zusätzliche Aktivitätskalorien.'
+          : 'Aktuell keine separaten Aktivitätskalorien erfasst – Grundbedarf bildet den gesamten Ring.')
     },
     activity: {
       title: 'Aktivität & Bewegung',
-      subtitle: activityKcal > 0 ? 'Zusätzlicher Verbrauch heute' : 'Keine Aktivitätsdaten',
-      headline: `${fmt(activityKcal)} kcal`,
+      subtitle: isExpected && activityKcal > 0
+        ? `Erwartet · ${est.expectedSourceLabel}`
+        : (activityKcal > 0 ? 'Zusätzlicher Verbrauch heute' : 'Keine Aktivitätsdaten'),
+      headline: `${isExpected && activityKcal > 0 ? '~ ' : ''}${fmt(activityKcal)} kcal`,
       color: '#2dd4bf',
       rows: [
         { label: 'Anteil am Gesamtbedarf', value: `${activitySharePct}%` },
+        ...(hasHealth && isExpected && rawActivity !== activityKcal ? [{ label: 'Health Connect bisher', value: `${fmt(rawActivity)} kcal` }] : []),
         { label: 'Schritte heute', value: stepsVal > 0 ? fmt(stepsVal) : '—' },
         { label: 'Training heute', value: workoutMinutes > 0 ? `${workoutMinutes} min` : '—' }
       ],
-      note: activityKcal > 0
-        ? 'Erhöht deinen Gesamtbedarf über den Grundbedarf hinaus.'
-        : 'Sobald Health Connect aktive Kalorien liefert, wird dieses Segment im äußeren Ring eingeblendet.'
+      note: isExpected && activityKcal > 0
+        ? 'Typischer Aktivitätsanteil bis deine heutige Bewegung diesen Wert übersteigt.'
+        : (activityKcal > 0
+          ? 'Erhöht deinen Gesamtbedarf über den Grundbedarf hinaus.'
+          : 'Sobald Health Connect aktive Kalorien liefert, wird dieses Segment im äußeren Ring eingeblendet.')
     },
     intake: {
       title: 'Kalorienaufnahme',
-      subtitle: safeEaten === 0 ? 'Noch nichts erfasst' : `${intakePct}% vom Gesamtbedarf`,
+      subtitle: safeEaten === 0 ? 'Noch nichts erfasst' : `${intakePct}% vom ${isExpected ? 'erwarteten ' : ''}Gesamtbedarf`,
       headline: `${fmt(safeEaten)} kcal`,
       color: isOverNeed ? '#fb7185' : '#f46b7a',
       rows: [
-        { label: 'Gesamtbedarf', value: `${fmt(totalNeed)} kcal` },
+        { label: isExpected ? 'Erwarteter Bedarf' : 'Gesamtbedarf', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
         { label: 'Tagesziel (Referenz)', value: intakeGoal > 0 ? `${fmt(intakeGoal)} kcal` : '—' },
         { label: isOverNeed ? 'Über Bedarf' : 'Offen bis Bedarf', value: `${fmt(Math.abs(totalNeed - safeEaten))} kcal` }
       ],
@@ -587,27 +779,44 @@ function dashComputeBalanceModel(ctx) {
     },
     delta: {
       title: isEven ? 'Ausgeglichene Bilanz' : (isDeficit ? 'Kaloriendefizit' : 'Kalorienüberschuss'),
-      subtitle: `${fmt(safeEaten)} vs. ${fmt(totalNeed)} kcal`,
+      subtitle: `${fmt(safeEaten)} vs. ${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal`,
       headline: `${deltaSign}${fmt(deltaAbs)} kcal`,
       color: isSurplus ? '#f46b7a' : (isDeficit ? '#22d3ee' : '#94a3b8'),
       rows: [
         { label: 'Verhältnis zum Grundbedarf', value: bmrKcal > 0 ? `${deltaVsBmr}%` : '—' },
         { label: 'Verhältnis zur Aktivität', value: deltaVsAct != null ? `${deltaVsAct}%` : '—' },
-        { label: 'Aufnahme / Bedarf', value: `${intakePct}%` }
+        { label: 'Aufnahme / Bedarf', value: `${intakePct}%` },
+        ...(hasHealth && isExpected ? [{ label: 'Health Connect bisher', value: `${fmt(hcRawTotalDisplay)} kcal` }] : [])
       ],
-      note: safeEaten === 0
-        ? 'Ohne erfasste Mahlzeiten entspricht das Defizit dem gesamten Tagesbedarf.'
-        : (isDeficit
-          ? 'Aufnahme liegt unter dem Gesamtbedarf (Defizit).'
-          : (isSurplus
-            ? 'Aufnahme übersteigt den Gesamtbedarf (Überschuss).'
-            : 'Aufnahme entspricht exakt dem Gesamtbedarf.'))
+      note: isExpected
+        ? expectedTooltipHint
+        : (safeEaten === 0
+          ? 'Ohne erfasste Mahlzeiten entspricht das Defizit dem gesamten Tagesbedarf.'
+          : (isDeficit
+            ? 'Aufnahme liegt unter dem Gesamtbedarf (Defizit).'
+            : (isSurplus
+              ? 'Aufnahme übersteigt den Gesamtbedarf (Überschuss).'
+              : 'Aufnahme entspricht exakt dem Gesamtbedarf.')))
     }
   };
 
   return {
     activeDateStr,
     hasHealth,
+    isExpected,
+    sourceLabel,
+    statusBadge,
+    convergenceMode,
+    expectedSource: est.expectedSource,
+    expectedSourceLabel: est.expectedSourceLabel,
+    expectedTotalKcal: est.expectedTotalKcal,
+    expectedBmrKcal: est.expectedBmrKcal,
+    expectedActiveKcal: est.expectedActiveKcal,
+    rawHcTotal: hcRawTotalDisplay,
+    rawHcBmr: rawBmr,
+    rawHcActivity: rawActivity,
+    historyDaysUsed: est.historyDaysUsed,
+    dayFraction: est.dayFraction,
     bmrKcal,
     activityKcal,
     totalNeed,
@@ -721,7 +930,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
   const wheatIcon = `<svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 22 16 8"/><path d="M3.47 12.53 5 11l1.53 1.53a3.5 3.5 0 0 1 0 4.94L5 19l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M7.47 8.53 9 7l1.53 1.53a3.5 3.5 0 0 1 0 4.94L9 15l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/><path d="M11.47 4.53 13 3l1.53 1.53a3.5 3.5 0 0 1 0 4.94L13 11l-1.53-1.53a3.5 3.5 0 0 1 0-4.94Z"/></svg>`;
   const meatIcon = `<svg class="w-4 h-4 text-rose-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12.5c0-4.5-4-8.5-9-8.5-3.2 0-5.5 2.2-5.5 5.2 0 1.4.4 2.5.4 3.8 0 3.8 2.9 7 6.8 7 4.2 0 7.3-3.1 7.3-7.5Z"/><circle cx="11.5" cy="12" r="2.2"/></svg>`;
-  const avoIcon = `<svg class="w-4 h-4 text-amber-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
+  const avoIcon = `<svg class="w-4 h-4 text-cyan-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5C8 7 5.5 11.2 5.5 14.8A6.5 6.5 0 0 0 18.5 14.8C18.5 11.2 16 7 12 2.5Z"/><circle cx="12" cy="14.8" r="2.5"/></svg>`;
 
   return `
     <div id="sec-dash-telemetry" class="space-y-3.5">
@@ -782,7 +991,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="#5eead4" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#fb923c" />
+                  <stop offset="0%" stop-color="#38bdf8" />
                   <stop offset="50%" stop-color="#f46b7a" />
                   <stop offset="100%" stop-color="#fb7185" />
                 </linearGradient>
@@ -868,8 +1077,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 class="telemetry-delta-badge telemetry-delta-btn telemetry-ring-pill ${deltaClass} ${activeKey === 'delta' ? 'is-active' : ''} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
                 ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}
               </button>
-              <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap">
-                ${bal.intakePct}% gedeckt · ${hasHealth ? 'Health' : 'Schätzung'}
+              <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap" title="${dashEscapeRingHtml(bal.isExpected ? (hasHealth ? `Erwartungswert (${bal.expectedSourceLabel}) · Health bisher: ${fmt(bal.rawHcTotal)} kcal` : `Geschätzt (${bal.expectedSourceLabel})`) : 'Gemessener Health-Connect-Tagesbedarf')}">
+                ${bal.intakePct}% gedeckt · ${dashEscapeRingHtml(bal.statusBadge)}
               </div>
             </div>
           </div>
@@ -903,7 +1112,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
         <div class="h-3.5 w-full rounded-full bg-white/[0.06] overflow-hidden flex gap-0.5 p-0.5">
           <div class="h-full rounded-l-full ${hasMacroSum ? 'bg-cyan-400' : 'bg-cyan-400/25'} transition-all duration-500" style="width:${segC.toFixed(1)}%"></div>
           <div class="h-full ${hasMacroSum ? 'bg-rose-400' : 'bg-rose-400/25'} transition-all duration-500" style="width:${segP.toFixed(1)}%"></div>
-          <div class="h-full rounded-r-full ${hasMacroSum ? 'bg-amber-400' : 'bg-amber-400/25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
+          <div class="h-full rounded-r-full ${hasMacroSum ? 'bg-cyan-400' : 'bg-cyan-400/25'} transition-all duration-500" style="width:${segF.toFixed(1)}%"></div>
         </div>
 
         <!-- 3 Macro Cards (zero truncation on 360-430px) -->
@@ -940,15 +1149,15 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
           <button type="button" onclick="openDashboardSection('bilanz')" class="telemetry-macro-fat rounded-2xl p-2 sm:p-2.5 text-left space-y-1.5 hover:brightness-110 transition min-w-0 overflow-hidden">
             <div class="flex flex-col items-start sm:flex-row sm:items-center gap-1 sm:gap-1.5 min-w-0">
-              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-amber-400/20 flex items-center justify-center shrink-0">${avoIcon}</span>
+              <span class="w-6 h-6 sm:w-7 sm:h-7 rounded-full bg-cyan-400/20 flex items-center justify-center shrink-0">${avoIcon}</span>
               <div class="min-w-0 leading-tight max-w-full">
                 <div class="text-[clamp(0.58rem,2.55vw,0.69rem)] font-semibold text-white tracking-[-0.015em] leading-tight">Fette</div>
-                <div class="text-[9px] sm:text-[9.5px] text-amber-200/80">Fats</div>
+                <div class="text-[9px] sm:text-[9.5px] text-cyan-200/80">Fats</div>
               </div>
             </div>
             <div class="flex flex-wrap items-baseline gap-x-0.5 text-[11px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${fGrams} g</span><span class="font-normal text-zinc-400 text-[9px] sm:text-[10px]">/ ${fGoal > 0 ? `${fGoal} g` : '—'}</span></div>
             <div class="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
-              <div class="h-full rounded-full bg-amber-400 transition-all duration-500" style="width:${pctF}%"></div>
+              <div class="h-full rounded-full bg-cyan-400 transition-all duration-500" style="width:${pctF}%"></div>
             </div>
             <div class="text-[8.5px] sm:text-[9.5px] text-zinc-300 tabular-nums leading-tight">${hasMacroSum ? `${shareF}% vom Ziel` : `${pctF}% vom Ziel`}</div>
           </button>
@@ -1111,7 +1320,7 @@ function dashRenderHabitMatrixInner(endDateStr) {
   }
 
   if (rows.length === 0) {
-    return `<div class="py-3 text-center text-xs text-zinc-400">Keine aktiven Habits konfiguriert. <button type="button" onclick="switchTab('habits')" class="text-amber-400 font-semibold ml-1">Einrichten →</button></div>`;
+    return `<div class="py-3 text-center text-xs text-zinc-400">Keine aktiven Habits konfiguriert. <button type="button" onclick="switchTab('habits')" class="text-cyan-400 font-semibold ml-1">Einrichten →</button></div>`;
   }
 
   const evalCell = (row, dStr) => {
@@ -1139,7 +1348,7 @@ function dashRenderHabitMatrixInner(endDateStr) {
   const dayHeaders = dates.map(d => {
     const { wd } = dashShortDayInfo(d);
     const isSel = d === (endDateStr || state.selectedDate);
-    return `<div class="w-5 sm:w-6 text-center text-[9px] font-semibold ${isSel ? 'text-amber-400' : 'text-zinc-500'}">${wd}</div>`;
+    return `<div class="w-5 sm:w-6 text-center text-[9px] font-semibold ${isSel ? 'text-cyan-400' : 'text-zinc-500'}">${wd}</div>`;
   }).join('');
 
   let todayOk = 0;
@@ -1178,7 +1387,7 @@ function dashRenderHabitMatrixInner(endDateStr) {
         <div class="flex items-center gap-1 min-w-0 flex-1">
           <span class="text-xs leading-none shrink-0">${row.icon}</span>
           <span class="text-[11px] font-medium text-zinc-200 truncate">${escapeHtmlAttr(row.label)}</span>
-          ${streak >= 2 ? `<span class="text-[9px] font-semibold px-1 rounded-full bg-amber-500/15 text-amber-300 shrink-0">🔥${streak}</span>` : ''}
+          ${streak >= 2 ? `<span class="text-[9px] font-semibold px-1 rounded-full bg-cyan-500/15 text-cyan-300 shrink-0">🔥${streak}</span>` : ''}
         </div>
         <div class="flex items-center gap-1 shrink-0">${cellsHtml}</div>
       </div>`;
@@ -1192,7 +1401,7 @@ function dashRenderHabitMatrixInner(endDateStr) {
       </div>
       <div class="divide-y divide-border/50">${rowsHtml}</div>
       <div class="flex justify-end pt-0.5">
-        <button type="button" onclick="switchTab('habits')" class="text-[10px] text-amber-400 hover:text-amber-300 font-semibold">Alle Habits (${rows.length}) →</button>
+        <button type="button" onclick="switchTab('habits')" class="text-[10px] text-cyan-400 hover:text-cyan-300 font-semibold">Alle Habits (${rows.length}) →</button>
       </div>
     </div>
   `;
@@ -1205,11 +1414,11 @@ function dashRenderHabitMatrixCard(endDateStr) {
 function dashRenderSevenDayTrendCard(endDateStr) {
   const dates = dashGet7DayDates(endDateStr || state.selectedDate);
   const pills = [
-    { id: 'calories', label: 'Kcal', activeCls: 'bg-amber-500/20 border-amber-500/50 text-amber-300' },
-    { id: 'weight', label: 'Gewicht', activeCls: 'bg-violet-500/20 border-violet-500/50 text-violet-300' },
+    { id: 'calories', label: 'Kcal', activeCls: 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' },
+    { id: 'weight', label: 'Gewicht', activeCls: 'bg-sky-500/20 border-sky-500/50 text-sky-300' },
     { id: 'activity', label: 'Aktivität', activeCls: 'bg-teal-500/20 border-teal-500/50 text-teal-300' },
     { id: 'co2', label: 'CO₂e', activeCls: 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' },
-    ...(isModuleEnabled('habits') ? [{ id: 'habits', label: 'Habits', activeCls: 'bg-amber-500/20 border-amber-500/50 text-amber-300' }] : [])
+    ...(isModuleEnabled('habits') ? [{ id: 'habits', label: 'Habits', activeCls: 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' }] : [])
   ];
 
   const pillHtml = pills.map(p => {
@@ -1274,7 +1483,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     hasData = series.some(s => s.kcal > 0);
     emptyIcon = 'flame';
     emptyTitle = 'Keine Kalorien-Einträge in den letzten 7 Tagen';
-    emptyBtn = `<button type="button" onclick="openQuickLogModal()" class="px-2.5 py-1 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 text-[11px] font-semibold transition">+ Mahlzeit erfassen</button>`;
+    emptyBtn = `<button type="button" onclick="openQuickLogModal()" class="px-2.5 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[11px] font-semibold transition">+ Mahlzeit erfassen</button>`;
 
     if (hasData) {
       const maxY = Math.ceil(Math.max(2400, ...series.map(s => Math.max(s.kcal, s.goal, s.expectedKcal || 0))) / 400) * 400;
@@ -1320,10 +1529,10 @@ function dashRenderSevenDayTrendCard(endDateStr) {
               <g clip-path="url(#${clipId})" opacity="${barOp}">
                 ${pH > 0 ? `<rect x="${x}" y="${pY}" width="${barW}" height="${pH + 0.4}" fill="#F46B7A" />` : ''}
                 ${cH > 0 ? `<rect x="${x}" y="${cY}" width="${barW}" height="${cH + 0.4}" fill="#22D3EE" />` : ''}
-                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#F5B700" />` : ''}
+                ${fH > 0 ? `<rect x="${x}" y="${fY}" width="${barW}" height="${fH + 0.4}" fill="#60a5fa" />` : ''}
               </g>`;
           } else {
-            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#F5B700" opacity="${barOp}" />`;
+            barContent = `<rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="#60a5fa" opacity="${barOp}" />`;
           }
         }
 
@@ -1363,12 +1572,12 @@ function dashRenderSevenDayTrendCard(endDateStr) {
       const sel = series[activeIdx];
       const diff = sel.hasHealth && sel.goal > 0 ? (sel.kcal - sel.goal) : null;
       const macroReadout = sel.kcal > 0
-        ? `<span class="inline-flex items-center gap-1.5 font-medium"><span class="text-cyan-300">C ${sel.c}g</span><span class="text-zinc-600">·</span><span class="text-rose-400">P ${sel.p}g</span><span class="text-zinc-600">·</span><span class="text-amber-300">F ${sel.f}g</span></span>`
+        ? `<span class="inline-flex items-center gap-1.5 font-medium"><span class="text-cyan-300">C ${sel.c}g</span><span class="text-zinc-600">·</span><span class="text-rose-400">P ${sel.p}g</span><span class="text-zinc-600">·</span><span class="text-cyan-300">F ${sel.f}g</span></span>`
         : '';
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.kcal > 0 ? `${sel.kcal.toLocaleString('de-DE')} kcal` : '—'}</span>
         ${macroReadout}
         ${sel.hasHealth && sel.goal > 0
-          ? `<span class="inline-flex items-center gap-1.5 font-semibold"><span class="${diff > 0 ? 'text-rose-400' : 'text-amber-300'}">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>${sel.expectedKcal > 0 ? `<span class="text-sky-300">· Kurve: ${sel.expectedKcal.toLocaleString('de-DE')}</span>` : ''}</span>`
+          ? `<span class="inline-flex items-center gap-1.5 font-semibold"><span class="${diff > 0 ? 'text-rose-400' : 'text-cyan-300'}">Ziel: ${sel.goal.toLocaleString('de-DE')}</span>${sel.expectedKcal > 0 ? `<span class="text-sky-300">· Kurve: ${sel.expectedKcal.toLocaleString('de-DE')}</span>` : ''}</span>`
           : `<span class="text-zinc-500">Health ausstehend</span>`}`;
     }
   } else if (dashTrendMetric === 'weight') {
@@ -1376,7 +1585,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     hasData = valid.length > 0;
     emptyIcon = 'scale';
     emptyTitle = 'Keine Gewichtsmessungen in den letzten 7 Tagen';
-    emptyBtn = `<button type="button" onclick="openWeightModal()" class="px-2.5 py-1 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 text-violet-300 text-[11px] font-semibold transition">+ Gewicht</button>`;
+    emptyBtn = `<button type="button" onclick="openWeightModal()" class="px-2.5 py-1 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 text-sky-300 text-[11px] font-semibold transition">+ Gewicht</button>`;
 
     if (hasData) {
       const weights = valid.map(s => s.weight);
@@ -1406,7 +1615,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
         const isSel = i === activeIdx;
         const tip = s.weight !== null ? `${s.weight.toFixed(1)} kg` : 'Keine Messung';
         const dot = s.weight !== null
-          ? `<circle cx="${cx}" cy="${yOf(s.weight)}" r="${isSel ? 4.5 : 3.5}" fill="#D08A54" stroke="#F5F2EC" stroke-width="${isSel ? 1.8 : 1}" />`
+          ? `<circle cx="${cx}" cy="${yOf(s.weight)}" r="${isSel ? 4.5 : 3.5}" fill="#38bdf8" stroke="#f8fafc" stroke-width="${isSel ? 1.8 : 1}" />`
           : '';
         return `
           <g class="cursor-pointer"
@@ -1420,11 +1629,11 @@ function dashRenderSevenDayTrendCard(endDateStr) {
           </g>`;
       }).join('');
 
-      svgInner = `<defs><linearGradient id="emberWeightArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#D08A54" stop-opacity="0.35" /><stop offset="100%" stop-color="#D08A54" stop-opacity="0.02" /></linearGradient></defs>${gridSvg}${areaPath ? `<path d="${areaPath}" fill="url(#emberWeightArea)" />` : ''}${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#DFA678" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}${dotsAndLabels}`;
+      svgInner = `<defs><linearGradient id="emberWeightArea" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35" /><stop offset="100%" stop-color="#38bdf8" stop-opacity="0.02" /></linearGradient></defs>${gridSvg}${areaPath ? `<path d="${areaPath}" fill="url(#emberWeightArea)" />` : ''}${pts.length > 1 ? `<path d="${linePath}" fill="none" stroke="#7dd3fc" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" />` : ''}${dotsAndLabels}`;
       const sel = series[activeIdx];
       const delta = valid.length >= 2 ? (valid[valid.length - 1].weight - valid[0].weight) : 0;
       readoutHtml = `<span><strong class="text-white">${sel.wd} ${sel.dm}:</strong> ${sel.weight !== null ? `${sel.weight.toFixed(1)} kg` : '—'}</span>
-        <span class="text-violet-300 font-semibold">${valid.length >= 2 ? `7T: ${delta > 0 ? '+' : ''}${delta.toFixed(1)} kg` : `${valid.length} Messung`}</span>`;
+        <span class="text-sky-300 font-semibold">${valid.length >= 2 ? `7T: ${delta > 0 ? '+' : ''}${delta.toFixed(1)} kg` : `${valid.length} Messung`}</span>`;
     }
   } else if (dashTrendMetric === 'activity') {
     hasData = series.some(s => s.activityKcal > 0 || s.workoutCount > 0);
@@ -1503,7 +1712,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
             onmouseleave="dashHideChartTip('dashTrendTip')"
             onclick="dashSelectTrendDay(${i}); dashShowChartTip('dashTrendTip', '${s.wd} ${s.dm}', '${tip}', event)">
             <rect x="${cx - slotW / 2}" y="${padT}" width="${slotW}" height="${plotH + padB}" fill="transparent" />
-            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${s.co2Kg > 0 ? '#34C786' : '#26211C'}" opacity="${isSel ? '1' : '0.82'}"
+            <rect x="${x}" y="${y}" width="${barW}" height="${h}" rx="4" fill="${s.co2Kg > 0 ? '#34C786' : '#151c24'}" opacity="${isSel ? '1' : '0.82'}"
               ${isSel ? 'stroke="#ffffff" stroke-width="1.1"' : ''} />
             <text x="${cx}" y="${H - 4}" text-anchor="middle" font-size="9" font-weight="${isSel ? '700' : '500'}" fill="currentColor"
               class="${isSel ? 'text-white' : 'text-zinc-400'}">${s.wd}</text>

@@ -10,20 +10,20 @@
 
   const css = `
   .ffsel-menu{position:fixed;z-index:20000;min-width:8rem;max-width:min(92vw,28rem);overflow-y:auto;overscroll-behavior:contain;
-    background:#18181b;border:1px solid #2e2e38;border-radius:14px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.55);
-    font:inherit;color:#f4f4f5;-webkit-overflow-scrolling:touch}
+    background:#151c24;border:1px solid #26323f;border-radius:14px;padding:4px;box-shadow:0 12px 32px rgba(0,0,0,.55);
+    font:inherit;color:#f1f5f9;-webkit-overflow-scrolling:touch}
   .ffsel-opt{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .7rem;border-radius:10px;
-    font-size:.8125rem;line-height:1.25;cursor:pointer;color:#e4e4e7;user-select:none}
-  .ffsel-opt:hover,.ffsel-opt.ffsel-active{background:#27272f}
-  .ffsel-opt.ffsel-selected{color:#fcd34d;font-weight:600}
+    font-size:.8125rem;line-height:1.25;cursor:pointer;color:#e2e8f0;user-select:none}
+  .ffsel-opt:hover,.ffsel-opt.ffsel-active{background:#1c2530}
+  .ffsel-opt.ffsel-selected{color:#67e8f9;font-weight:600}
   .ffsel-opt.ffsel-disabled{opacity:.4;cursor:default}
-  .ffsel-group{padding:.5rem .7rem .2rem;font-size:.625rem;letter-spacing:.06em;text-transform:uppercase;color:#71717a}
-  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#fbbf24}
-  html.light .ffsel-menu{background:#fff;border-color:#e4e4e7;color:#18181b;box-shadow:0 12px 32px rgba(24,24,27,.18)}
-  html.light .ffsel-opt{color:#27272a}
-  html.light .ffsel-opt:hover,html.light .ffsel-opt.ffsel-active{background:#f4f4f5}
-  html.light .ffsel-opt.ffsel-selected{color:#b45309}
-  html.light .ffsel-group{color:#71717a}
+  .ffsel-group{padding:.5rem .7rem .2rem;font-size:.625rem;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
+  .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#22d3ee}
+  html.light .ffsel-menu{background:#fff;border-color:#e2e8f0;color:#151c24;box-shadow:0 12px 32px rgba(24,24,27,.18)}
+  html.light .ffsel-opt{color:#1c2530}
+  html.light .ffsel-opt:hover,html.light .ffsel-opt.ffsel-active{background:#f1f5f9}
+  html.light .ffsel-opt.ffsel-selected{color:#0369a1}
+  html.light .ffsel-group{color:#64748b}
   `;
   const st = document.createElement('style');
   st.textContent = css;
@@ -237,7 +237,7 @@
         <div class="px-4 pt-4 pb-3 border-b border-border flex items-start justify-between gap-2">
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
-              <span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/30 text-[10px] font-bold text-amber-300">F4</span>
+              <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-bold text-cyan-300">F4</span>
               <h3 class="text-sm font-semibold text-white truncate">${vhEsc(opts.title || 'Wertehilfe')}</h3>
             </div>
             ${opts.subtitle ? `<p class="text-[11px] text-zinc-400 mt-0.5 truncate">${vhEsc(opts.subtitle)}</p>` : ''}
@@ -246,7 +246,7 @@
         </div>
         <div class="px-4 py-2.5 border-b border-border space-y-2">
           <input type="text" data-vh-search value="${vhEsc(query)}" placeholder="${vhEsc(opts.placeholder || 'Suchen oder filtern …')}"
-            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500" />
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
           ${groups ? `<div class="flex flex-wrap gap-1.5" data-vh-groups>${groups.map(g =>
             `<button type="button" data-vh-group="${vhEsc(g.id)}" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">${vhEsc(g.label)}</button>`
           ).join('')}</div>` : ''}
@@ -283,7 +283,7 @@
       groupBtns.forEach(btn => {
         const on = btn.getAttribute('data-vh-group') === activeGroup;
         btn.className = 'px-2.5 py-1 rounded-lg text-[11px] font-medium border transition ' +
-          (on ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white');
+          (on ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:text-white');
       });
     }
 
@@ -332,14 +332,14 @@
     function rowHtml(it, idx, isRecent) {
       const isCur = opts.value !== undefined && String(opts.value) === String(it.value);
       return `<button type="button" data-vh-idx="${idx}"
-        class="w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${isCur ? 'bg-amber-500/15 border-amber-500/35 text-amber-200' : 'bg-zinc-900/60 border-transparent hover:bg-zinc-800/80 text-zinc-200'}">
+        class="w-full text-left px-3 py-2 rounded-xl border transition flex items-center justify-between gap-2 ${isCur ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-200' : 'bg-zinc-900/60 border-transparent hover:bg-zinc-800/80 text-zinc-200'}">
         <div class="min-w-0">
           <div class="text-xs font-medium truncate">${vhEsc(it.label || it.value)}</div>
           ${it.sublabel ? `<div class="text-[10px] text-zinc-400 truncate">${vhEsc(it.sublabel)}</div>` : ''}
         </div>
         <div class="shrink-0 flex items-center gap-1.5">
           ${it.badge ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">${vhEsc(it.badge)}</span>` : ''}
-          ${isRecent ? '<span class="text-[10px] text-amber-400" title="Zuletzt verwendet">★</span>' : ''}
+          ${isRecent ? '<span class="text-[10px] text-cyan-400" title="Zuletzt verwendet">★</span>' : ''}
         </div>
       </button>`;
     }
@@ -348,7 +348,7 @@
       listEl.querySelectorAll('[data-vh-idx]').forEach(el => {
         const on = Number(el.getAttribute('data-vh-idx')) === cursor;
         el.classList.toggle('ring-1', on);
-        el.classList.toggle('ring-amber-400', on);
+        el.classList.toggle('ring-cyan-400', on);
         if (on) el.scrollIntoView({ block: 'nearest' });
       });
     }

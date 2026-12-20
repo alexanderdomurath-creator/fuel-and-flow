@@ -629,7 +629,7 @@ function placesClassifyCategory(v, label, customCategory) {
 function placesCategoryMeta(cat) {
   if (cat === 'home') return { label: 'Alltag / Wohnort', short: 'Zuhause', cls: 'bg-zinc-800/90 text-zinc-300 border-zinc-700/80' };
   if (cat === 'work') return { label: 'Arbeit / Projekt', short: 'Arbeit', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
-  return { label: 'Aufenthalt / Reise', short: 'Reise / Ort', cls: 'bg-amber-500/15 text-amber-300 border-amber-500/30' };
+  return { label: 'Aufenthalt / Reise', short: 'Reise / Ort', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' };
 }
 
 function placesGetVisitMap(st) {
@@ -1164,18 +1164,18 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
         <div class="rounded-xl bg-zinc-950/60 border border-border p-3 space-y-1.5 text-xs">
           ${agg && agg.firstDate ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Zeitraum</span><span class="text-zinc-200 font-medium">${placesEsc(placesFmtDateDe(agg.firstDate))} – ${placesEsc(placesFmtDateDe(agg.lastDate))}</span></div>` : ''}
           ${hasCoords ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Koordinaten</span><span class="text-zinc-200 font-mono text-[11px]">${lat.toFixed(5)}, ${lng.toFixed(5)}</span></div>` : ''}
-          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1.5 text-amber-300 hover:underline text-[11px] font-semibold">${placesIcon('map', 'w-3.5 h-3.5')}<span>In Google Maps öffnen</span></a>` : ''}
+          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1.5 text-cyan-300 hover:underline text-[11px] font-semibold">${placesIcon('map', 'w-3.5 h-3.5')}<span>In Google Maps öffnen</span></a>` : ''}
         </div>` : ''}
 
       <div class="space-y-2.5 pt-1">
         <div>
           <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Ortsname</label>
           <input id="placeDetailNameInput" type="text" value="${placesEsc(lblObj.name || '')}" placeholder="${placesEsc(displayName)}"
-            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />
         </div>
         <div>
           <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Kategorie</label>
-          <select id="placeDetailCatSelect" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50">
+          <select id="placeDetailCatSelect" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50">
             <option value="" ${!lblObj.category ? 'selected' : ''}>Automatisch (${placesEsc(catMeta.short)})</option>
             <option value="home" ${lblObj.category === 'home' ? 'selected' : ''}>Alltag / Wohnort</option>
             <option value="work" ${lblObj.category === 'work' ? 'selected' : ''}>Arbeit / Projekt</option>
@@ -1185,7 +1185,7 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
         <div>
           <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Notiz</label>
           <textarea id="placeDetailNoteInput" rows="2" placeholder="Optional: Reiseanlass, Projekt, Hinweis …"
-            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50">${placesEsc(noteVal)}</textarea>
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50">${placesEsc(noteVal)}</textarea>
         </div>
       </div>
 
@@ -1195,11 +1195,11 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
             class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Filtern</button>
           ${hasCoords && typeof resolvePlaceNameViaNominatim === 'function' ? `
             <button type="button" onclick="placesLookupName('${safeKey}', ${lat}, ${lng})"
-              class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition">${placesIcon('sparkles', 'w-3.5 h-3.5 text-amber-400')}<span>Adresse</span></button>
+              class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition">${placesIcon('sparkles', 'w-3.5 h-3.5 text-cyan-400')}<span>Adresse</span></button>
           ` : ''}
         </div>
         <button type="button" onclick="placesSaveDetail('${safeKey}')"
-          class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
+          class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
       </div>
     </div>
   `);
@@ -1834,7 +1834,7 @@ function placesOpenBatchConfirmModal() {
       </div>
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
-          <div class="text-base font-bold text-amber-400">${candidates.length}</div>
+          <div class="text-base font-bold text-cyan-400">${candidates.length}</div>
           <div class="text-[10px] text-zinc-400">Eindeutige Orte</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
@@ -1852,7 +1852,7 @@ function placesOpenBatchConfirmModal() {
       </p>
       <div class="flex items-center justify-end gap-2 pt-1">
         <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Abbrechen</button>
-        <button type="button" onclick="closeModal(); placesRunBatchResolve()" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold transition">Auflösung starten</button>
+        <button type="button" onclick="closeModal(); placesRunBatchResolve()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">Auflösung starten</button>
       </div>
     </div>
   `);
@@ -2008,10 +2008,10 @@ function placesOpenBatchReviewModal() {
   const rowsHtml = results.map((r, idx) => `
     <label class="flex items-start gap-2.5 rounded-xl bg-zinc-950/70 border border-border px-3 py-2 cursor-pointer hover:bg-zinc-900 transition">
       <input type="checkbox" ${r.checked ? 'checked' : ''} onchange="placesToggleBatchResult(${idx})"
-        class="mt-0.5 accent-amber-500 rounded shrink-0" />
+        class="mt-0.5 accent-cyan-500 rounded shrink-0" />
       <div class="min-w-0 flex-1">
         <div class="flex items-center gap-1.5 flex-wrap">
-          <span class="text-[10px] font-semibold px-1.5 py-0 rounded bg-amber-500/15 border border-amber-500/30 text-amber-300">${placesEsc(r.source)}</span>
+          <span class="text-[10px] font-semibold px-1.5 py-0 rounded bg-cyan-500/15 border border-cyan-500/30 text-cyan-300">${placesEsc(r.source)}</span>
           <span class="text-[10px] text-zinc-500">${r.count}×</span>
         </div>
         <div class="text-[11px] text-zinc-400 truncate mt-0.5">${placesEsc(r.rawLabel)}</div>
@@ -2033,7 +2033,7 @@ function placesOpenBatchReviewModal() {
       <div class="flex items-center justify-between gap-2 pt-1">
         <button type="button" onclick="placesDiscardBatchReview()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">Verwerfen</button>
         <button type="button" onclick="placesApplyBatchReview()" ${selectedCount === 0 ? 'disabled' : ''}
-          class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-40 text-zinc-950 text-xs font-bold transition">
+          class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-xs font-bold transition">
           ${selectedCount === results.length ? `Alle übernehmen (${selectedCount})` : `Auswahl übernehmen (${selectedCount})`}
         </button>
       </div>
@@ -2113,7 +2113,7 @@ function renderPlacesMoreSection() {
         </div>
       </div>
       <button type="button" onclick="co2OpenDashboardModal('${placesEsc(mobCo2.latestYm || '')}')"
-        class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-amber-300 transition">
+        class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">
         CO₂e →
       </button>
     </div>` : '';
@@ -2121,10 +2121,10 @@ function renderPlacesMoreSection() {
   const hiddenImportInput = `<input id="placesImportFileInput" type="file" accept=".json,.csv,application/json,text/csv" class="hidden" onchange="placesHandleImportFile(event)" />`;
 
   const syncNoticeHtml = placesViewState.syncStatus === 'MISSING_TABLE'
-    ? `<div id="placesSyncStatus" class="rounded-2xl bg-amber-500/10 border border-amber-500/30 p-3 text-[11px] text-amber-200 space-y-2">
+    ? `<div id="placesSyncStatus" class="rounded-2xl bg-cyan-500/10 border border-cyan-500/30 p-3 text-[11px] text-cyan-200 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span>Tabelle <code class="text-amber-100">timeline_visits</code> fehlt in Supabase.</span>
-          <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-amber-500/20 border border-amber-500/40 text-amber-100 font-semibold">SQL kopieren</button>
+          <span>Tabelle <code class="text-cyan-100">timeline_visits</code> fehlt in Supabase.</span>
+          <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-100 font-semibold">SQL kopieren</button>
         </div>
       </div>`
     : (placesViewState.syncStatus ? `<div id="placesSyncStatus" class="text-[11px] text-zinc-400 px-1">${placesEsc(placesViewState.syncStatus)}</div>` : '');
@@ -2139,7 +2139,7 @@ function renderPlacesMoreSection() {
         ${hiddenImportInput}
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-amber-400')}<span>Standorte &amp; Reisen</span></h2>
+            <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>Standorte &amp; Reisen</span></h2>
             <p class="text-xs text-zinc-400">Historische Aufenthalte &amp; Zeitachse</p>
           </div>
           <button type="button" onclick="placesSyncCloud('pull')" ${placesViewState.syncBusy ? 'disabled' : ''}
@@ -2150,7 +2150,7 @@ function renderPlacesMoreSection() {
         ${syncNoticeHtml}
         ${importNoticeHtml}
         <div class="rounded-3xl bg-card border border-border p-6 text-center space-y-3">
-          <div class="w-12 h-12 mx-auto rounded-2xl bg-zinc-900 border border-border text-amber-400 flex items-center justify-center">
+          <div class="w-12 h-12 mx-auto rounded-2xl bg-zinc-900 border border-border text-cyan-400 flex items-center justify-center">
             ${placesIcon('pin', 'w-6 h-6')}
           </div>
           <div class="space-y-1">
@@ -2165,7 +2165,7 @@ function renderPlacesMoreSection() {
               ${placesIcon('cloud', 'w-4 h-4')}<span>Aus Supabase laden</span>
             </button>
             <button type="button" onclick="placesTriggerImport()"
-              class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 transition">
+              class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 transition">
               ${placesIcon('map', 'w-4 h-4')}<span>Timeline.json / CSV importieren</span>
             </button>
           </div>
@@ -2200,7 +2200,7 @@ function renderPlacesMoreSection() {
             <button type="button" onclick="placesOpenDetailModal('${safeKey}')"
               class="w-full text-left rounded-2xl bg-card hover:bg-cardHover border border-border p-3.5 flex items-center justify-between gap-3 transition">
               <div class="flex items-center gap-3 min-w-0">
-                <div class="w-8 h-8 rounded-xl bg-zinc-900 border border-border text-xs font-bold text-amber-400 flex items-center justify-center shrink-0">${idx + 1}</div>
+                <div class="w-8 h-8 rounded-xl bg-zinc-900 border border-border text-xs font-bold text-cyan-400 flex items-center justify-center shrink-0">${idx + 1}</div>
                 <div class="min-w-0">
                   <div class="text-sm font-semibold text-white truncate">${placesEsc(p.label)}</div>
                   <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-zinc-400">
@@ -2242,22 +2242,22 @@ function renderPlacesMoreSection() {
           ? placesViewState.rowErrors[rowId]
           : null;
         const btnCls = isBusy
-          ? 'bg-amber-500/20 border-amber-500/40 text-amber-300 opacity-80 cursor-wait'
+          ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300 opacity-80 cursor-wait'
           : (isCryptic
-            ? 'bg-amber-500/15 hover:bg-amber-500/25 border-amber-500/40 text-amber-300'
-            : 'bg-zinc-900/70 hover:bg-zinc-800 border-border text-zinc-400 hover:text-amber-300');
+            ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-300'
+            : 'bg-zinc-900/70 hover:bg-zinc-800 border-border text-zinc-400 hover:text-cyan-300');
         const btnContent = isBusy
-          ? `<span class="inline-block w-3 h-3 rounded-full border-2 border-amber-300 border-t-transparent animate-spin" aria-hidden="true"></span>`
+          ? `<span class="inline-block w-3 h-3 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin" aria-hidden="true"></span>`
           : placesIcon('sparkles', 'w-3.5 h-3.5');
         const errTone = (rowErr && (rowErr.kind === 'no_match' || rowErr.kind === 'ambiguous'))
-          ? 'bg-amber-500/10 border-amber-500/25 text-amber-200'
+          ? 'bg-cyan-500/10 border-cyan-500/25 text-cyan-200'
           : 'bg-rose-500/10 border-rose-500/25 text-rose-300';
 
         const pendingHtml = pending ? (
           pending.candidates && pending.candidates.length
-            ? `<div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 space-y-1.5">
+            ? `<div class="px-3 py-2 bg-cyan-500/10 border-t border-cyan-500/25 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)} · ${placesEsc(pending.reason || 'Kandidat wählen')}</span>
+                  <span class="text-[10px] uppercase tracking-wider text-cyan-300/90 font-semibold">${placesEsc(pending.source)} · ${placesEsc(pending.reason || 'Kandidat wählen')}</span>
                   <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
                     class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold transition">Schließen</button>
                 </div>
@@ -2265,18 +2265,18 @@ function renderPlacesMoreSection() {
                   ${pending.candidates.map(c => {
                     const safeCand = placesEsc(c).replace(/'/g, '&#39;');
                     return `<button type="button" onclick="placesAcceptResolve('${rowId}', event, '${safeCand}')"
-                      class="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-100 text-[11px] font-semibold transition">${placesEsc(c)}</button>`;
+                      class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-500/40 text-cyan-100 text-[11px] font-semibold transition">${placesEsc(c)}</button>`;
                   }).join('')}
                 </div>
               </div>`
-            : `<div class="px-3 py-2 bg-amber-500/10 border-t border-amber-500/25 flex items-center justify-between gap-2 flex-wrap">
+            : `<div class="px-3 py-2 bg-cyan-500/10 border-t border-cyan-500/25 flex items-center justify-between gap-2 flex-wrap">
                 <div class="min-w-0 flex-1">
-                  <span class="text-[10px] uppercase tracking-wider text-amber-300/90 font-semibold">${placesEsc(pending.source)}${pending.durationMs != null ? ` · ${pending.durationMs} ms` : ''}</span>
+                  <span class="text-[10px] uppercase tracking-wider text-cyan-300/90 font-semibold">${placesEsc(pending.source)}${pending.durationMs != null ? ` · ${pending.durationMs} ms` : ''}</span>
                   <div class="text-xs font-semibold text-white truncate">${placesEsc(pending.suggestion)}</div>
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button type="button" onclick="placesAcceptResolve('${rowId}', event)"
-                    class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
+                    class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
                   <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
                     class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">Verwerfen</button>
                 </div>
@@ -2294,7 +2294,7 @@ function renderPlacesMoreSection() {
                   ${en.durMin > 0 ? `<span class="text-[10px] text-zinc-500">${placesEsc(placesFmtDur(en.durMin))}</span>` : ''}
                 </div>
                 <div class="text-xs font-semibold text-white truncate mt-0.5">${placesEsc(en.label)}</div>
-                ${en.note ? `<div class="text-[10px] text-amber-300/90 truncate mt-0.5">${placesEsc(en.note)}</div>` : ''}
+                ${en.note ? `<div class="text-[10px] text-cyan-300/90 truncate mt-0.5">${placesEsc(en.note)}</div>` : ''}
               </button>
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" onclick="placesResolveRow('${en.date}', ${en.idx}, event)"
@@ -2320,14 +2320,14 @@ function renderPlacesMoreSection() {
       const dayTargets = placesCollectDayTargets(day.date, day.entries, labels, placesViewState.rowErrors, { includeErrors: true });
       const dayBatchState = (placesViewState.dayBatch && placesViewState.dayBatch[day.date]) ? placesViewState.dayBatch[day.date] : null;
       const dayBtnHtml = dayBatchState && dayBatchState.running
-        ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[10px] font-semibold text-amber-300 shrink-0">
-            <span class="inline-block w-2.5 h-2.5 rounded-full border-2 border-amber-300 border-t-transparent animate-spin" aria-hidden="true"></span>
+        ? `<span class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 shrink-0">
+            <span class="inline-block w-2.5 h-2.5 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin" aria-hidden="true"></span>
             <span>${placesEsc(dayBatchState.notice)}</span>
           </span>`
         : (dayTargets.targets.length > 0
           ? `<button type="button" onclick="placesResolveDay('${day.date}', event)"
               title="Alle offenen und fehlgeschlagenen Orte dieses Tages entschlüsseln"
-              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-[10px] font-semibold text-amber-300 transition shrink-0">
+              class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition shrink-0">
               ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag entschlüsseln (${dayTargets.targets.length})</span>
             </button>`
           : '');
@@ -2362,7 +2362,7 @@ function renderPlacesMoreSection() {
       ${hiddenImportInput}
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-amber-400')}<span>Standorte &amp; Reisen</span></h2>
+          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>Standorte &amp; Reisen</span></h2>
           <p class="text-xs text-zinc-400 truncate">${allDates.length.toLocaleString('de-DE')} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -2386,7 +2386,7 @@ function renderPlacesMoreSection() {
           <div class="text-[10px] text-zinc-400">Aufenthalte</div>
         </div>
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
-          <div class="text-base font-bold text-amber-400">${topPlaces.length.toLocaleString('de-DE')}</div>
+          <div class="text-base font-bold text-cyan-400">${topPlaces.length.toLocaleString('de-DE')}</div>
           <div class="text-[10px] text-zinc-400">Orte</div>
         </div>
       </div>
@@ -2396,17 +2396,17 @@ function renderPlacesMoreSection() {
           <input id="placesSearchInput" type="search" value="${placesEsc(placesViewState.query)}"
             oninput="placesSetQuery(this.value)"
             placeholder="Ort, Monat/Jahr (z. B. Januar 2025, Q1 2025) oder Notiz …"
-            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-amber-500/50" />
+            class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />
         </div>
         <button type="button" onclick="placesToggleFilters()"
-          class="shrink-0 px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${placesViewState.showFilters || activeFilterCount > 0 ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-card border-border text-zinc-300 hover:bg-cardHover'}">
-          <span>Filter</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-amber-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
+          class="shrink-0 px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${placesViewState.showFilters || activeFilterCount > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:bg-cardHover'}">
+          <span>Filter</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-cyan-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
         </button>
       </div>
 
       ${(filtered.parsedQuery && filtered.parsedQuery.hasDateFilter) ? `
         <div class="flex items-center gap-1.5 flex-wrap px-0.5">
-          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-amber-500/15 border border-amber-500/35 text-[11px] font-medium text-amber-300">
+          <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] font-medium text-cyan-300">
             ${placesIcon('calendar', 'w-3 h-3')}<span>${placesEsc(filtered.parsedQuery.label)}</span>
           </span>
           ${filtered.parsedQuery.text ? `
@@ -2418,28 +2418,28 @@ function renderPlacesMoreSection() {
         </div>` : ''}
 
       ${batch.running ? `
-        <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 flex items-center justify-between gap-2">
+        <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
-            <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-amber-300 border-t-transparent animate-spin shrink-0" aria-hidden="true"></span>
-            <span id="placesBatchProgressText" class="text-[11px] font-medium text-amber-200 truncate">${placesEsc(batch.notice)}</span>
+            <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin shrink-0" aria-hidden="true"></span>
+            <span id="placesBatchProgressText" class="text-[11px] font-medium text-cyan-200 truncate">${placesEsc(batch.notice)}</span>
           </div>
           <button type="button" onclick="placesAbortBatchResolve()" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200 transition">Abbrechen</button>
         </div>` : (isFilterActive && batchInfo.candidates.length > 0 ? `
         <div class="flex items-center justify-between gap-2">
           <button type="button" onclick="placesOpenBatchConfirmModal()"
-            class="flex-1 sm:flex-initial px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-xs font-semibold text-amber-300 inline-flex items-center justify-center gap-1.5 transition">
+            class="flex-1 sm:flex-initial px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 inline-flex items-center justify-center gap-1.5 transition">
             ${placesIcon('sparkles', 'w-3.5 h-3.5')}<span>Gefilterte Orte per KI auflösen (${batchInfo.candidates.length})</span>
           </button>
           ${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">Review (${batch.results.length})</button>` : ''}
-        </div>` : (batch.notice ? `<div class="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2"><span>${placesEsc(batch.notice)}</span>${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="text-amber-300 hover:underline font-semibold">Review öffnen</button>` : ''}</div>` : ''))}
+        </div>` : (batch.notice ? `<div class="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2"><span>${placesEsc(batch.notice)}</span>${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="text-cyan-300 hover:underline font-semibold">Review öffnen</button>` : ''}</div>` : ''))}
 
       ${placesViewState.showFilters ? `
         <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
           <div class="space-y-1.5">
             <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Jahr</div>
             <div class="flex flex-wrap gap-1.5">
-              <button type="button" onclick="placesSetYear('all')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === 'all' ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">Alle</button>
-              ${years.map(y => `<button type="button" onclick="placesSetYear('${y}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === y ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${y}</button>`).join('')}
+              <button type="button" onclick="placesSetYear('all')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === 'all' ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">Alle</button>
+              ${years.map(y => `<button type="button" onclick="placesSetYear('${y}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === y ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${y}</button>`).join('')}
             </div>
           </div>
           <div class="space-y-1.5">
@@ -2450,34 +2450,34 @@ function renderPlacesMoreSection() {
                 { id: 'trip', label: 'Reise / Ort' },
                 { id: 'work', label: 'Arbeit' },
                 { id: 'home', label: 'Zuhause' }
-              ].map(c => `<button type="button" onclick="placesSetCategory('${c.id}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.category === c.id ? 'bg-amber-500/20 border-amber-500/40 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${c.label}</button>`).join('')}
+              ].map(c => `<button type="button" onclick="placesSetCategory('${c.id}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.category === c.id ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${c.label}</button>`).join('')}
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Von</label>
               <input type="date" value="${placesEsc(placesViewState.fromDate)}" onchange="placesSetDateRange('from', this.value)"
-                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50" />
+                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50" />
             </div>
             <div>
               <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Bis</label>
               <input type="date" value="${placesEsc(placesViewState.toDate)}" onchange="placesSetDateRange('to', this.value)"
-                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-amber-500/50" />
+                class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50" />
             </div>
           </div>
           ${(activeFilterCount > 0 || placesViewState.query) ? `
             <div class="flex justify-end">
-              <button type="button" onclick="placesResetFilters()" class="text-[11px] font-semibold text-amber-300 hover:underline">Filter zurücksetzen</button>
+              <button type="button" onclick="placesResetFilters()" class="text-[11px] font-semibold text-cyan-300 hover:underline">Filter zurücksetzen</button>
             </div>` : ''}
         </div>` : ''}
 
       <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
         <button type="button" onclick="placesSetSubView('timeline')"
-          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'timeline' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'timeline' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
           ${placesIcon('calendar', 'w-3.5 h-3.5')}<span>Zeitachse</span>
         </button>
         <button type="button" onclick="placesSetSubView('top')"
-          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'top' ? 'bg-amber-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
+          class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'top' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
           ${placesIcon('pin', 'w-3.5 h-3.5')}<span>Häufigste Orte</span>
         </button>
       </div>

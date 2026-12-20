@@ -255,7 +255,7 @@ function mtrUpdateSummaryAndBadges() {
     if (!b) return;
     const ex = mtrFindExistingRaw(row.name);
     b.innerHTML = ex
-      ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">✓ im Stamm</span>'
+      ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">✓ im Stamm</span>'
       : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">neu im Stamm</span>';
   });
 }
@@ -418,20 +418,20 @@ function mtrRenderModal() {
   const rowsHtml = mtrState.ingredients.map((row, idx) => {
     const ex = mtrFindExistingRaw(row.name);
     const badge = ex
-      ? '<span class="px-1.5 py-0.5 rounded bg-amber-500/15 border border-amber-500/35 text-amber-300 text-[9px] font-semibold">✓ im Stamm</span>'
+      ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">✓ im Stamm</span>'
       : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">neu im Stamm</span>';
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-2">
         <div class="flex items-center gap-1.5">
           <input type="text" value="${esc(row.name)}" placeholder="Zutat (z. B. Butter)" oninput="mtrSetIng(${idx}, 'name', this.value)"
-            class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+            class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
           <div id="mtrMatchBadge_${idx}" class="shrink-0">${badge}</div>
           <button type="button" onclick="mtrRemoveIng(${idx})" title="Zutat entfernen" class="shrink-0 px-2 py-1 text-zinc-400 hover:text-rose-400 text-xs">✕</button>
         </div>
         <div class="grid grid-cols-12 gap-1.5 items-center">
           <div class="col-span-4 flex items-center gap-1">
             <input type="text" inputmode="decimal" value="${fmtDec(row.grams)}" placeholder="Menge" oninput="mtrSetIng(${idx}, 'grams', this.value)"
-              class="min-w-0 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-white outline-none focus:border-amber-500" />
+              class="min-w-0 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-xs text-white outline-none focus:border-cyan-500" />
             <select onchange="mtrSetIng(${idx}, 'unit', this.value)" class="bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none">
               <option value="g" ${row.unit !== 'ml' ? 'selected' : ''}>g</option>
               <option value="ml" ${row.unit === 'ml' ? 'selected' : ''}>ml</option>
@@ -439,14 +439,14 @@ function mtrRenderModal() {
           </div>
           <div class="col-span-8">
             <input type="text" value="${esc(row.reason)}" placeholder="Mengenbegründung (optional)" oninput="mtrSetIng(${idx}, 'reason', this.value)"
-              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-300 placeholder-zinc-600 outline-none focus:border-amber-500" />
+              class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-300 placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </div>
         </div>
         <div class="grid grid-cols-4 gap-1.5 text-[10px] text-zinc-500">
-          <label>kcal/100<input type="text" inputmode="decimal" value="${fmtDec(row.kcal100)}" oninput="mtrSetIng(${idx}, 'kcal100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500" /></label>
-          <label>P/100<input type="text" inputmode="decimal" value="${fmtDec(row.p100)}" oninput="mtrSetIng(${idx}, 'p100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500" /></label>
-          <label>KH/100<input type="text" inputmode="decimal" value="${fmtDec(row.c100)}" oninput="mtrSetIng(${idx}, 'c100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500" /></label>
-          <label>F/100<input type="text" inputmode="decimal" value="${fmtDec(row.f100)}" oninput="mtrSetIng(${idx}, 'f100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-amber-500" /></label>
+          <label>kcal/100<input type="text" inputmode="decimal" value="${fmtDec(row.kcal100)}" oninput="mtrSetIng(${idx}, 'kcal100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-cyan-500" /></label>
+          <label>P/100<input type="text" inputmode="decimal" value="${fmtDec(row.p100)}" oninput="mtrSetIng(${idx}, 'p100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-cyan-500" /></label>
+          <label>KH/100<input type="text" inputmode="decimal" value="${fmtDec(row.c100)}" oninput="mtrSetIng(${idx}, 'c100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-cyan-500" /></label>
+          <label>F/100<input type="text" inputmode="decimal" value="${fmtDec(row.f100)}" oninput="mtrSetIng(${idx}, 'f100', this.value)" class="mt-0.5 w-full bg-zinc-950 border border-zinc-800 rounded-lg px-1.5 py-1 text-[11px] text-zinc-200 outline-none focus:border-cyan-500" /></label>
         </div>
       </div>`;
   }).join('');
@@ -465,29 +465,29 @@ function mtrRenderModal() {
         <button type="button" onclick="mtrSave(true)" ${mtrState.loading ? 'disabled' : ''}
           class="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-200 text-xs font-semibold">✎ Im Editor öffnen</button>
         <button type="button" onclick="mtrSave(false)" ${mtrState.loading ? 'disabled' : ''}
-          class="py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">✓ Rezept anlegen</button>
+          class="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">✓ Rezept anlegen</button>
       </div>
 
       <div class="space-y-1.5">
         <label class="block text-[11px] text-zinc-400">Rezeptname
           <input type="text" value="${esc(mtrState.recipeName)}" oninput="mtrSetField('recipeName', this.value)"
-            class="mt-1 w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none focus:border-amber-500" />
+            class="mt-1 w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none focus:border-cyan-500" />
         </label>
         <div class="flex gap-1.5">
           <input type="text" value="${esc(mtrState.hint)}" oninput="mtrSetField('hint', this.value)" placeholder="Optionaler Hinweis (z. B. Vollkorn, 2 Scheiben Käse …)"
-            class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-amber-500" />
+            class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
           <button type="button" onclick="mtrRunAi()" ${mtrState.loading ? 'disabled' : ''}
-            class="shrink-0 px-3 py-1.5 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 disabled:opacity-50 border border-amber-500/40 text-amber-200 text-[11px] font-semibold">
+            class="shrink-0 px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold">
             ${mtrState.loading ? 'Lädt …' : '↻ KI-Vorschlag'}
           </button>
         </div>
       </div>
 
-      ${mtrState.error ? `<div class="rounded-xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200">${esc(mtrState.error)}</div>` : ''}
+      ${mtrState.error ? `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-200">${esc(mtrState.error)}</div>` : ''}
 
       ${mtrState.loading
         ? `<div class="rounded-2xl bg-zinc-900/70 border border-border p-5 text-center space-y-1.5">
-             <div class="text-sm font-semibold text-amber-300">KI zerlegt „${esc(mtrState.sourceName)}“ …</div>
+             <div class="text-sm font-semibold text-cyan-300">KI zerlegt „${esc(mtrState.sourceName)}“ …</div>
              <div class="text-[11px] text-zinc-400">Rezeptname, Zutaten und Mengenvorschläge werden ermittelt.</div>
            </div>`
         : `<div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
@@ -499,7 +499,7 @@ function mtrRenderModal() {
 
       <label class="flex items-start gap-2 rounded-xl bg-zinc-900/70 border border-border p-2.5 text-[11px] ${mtrState.hasStock ? 'opacity-70' : 'cursor-pointer'}">
         <input type="checkbox" ${mtrState.removeOld && !mtrState.hasStock ? 'checked' : ''} ${mtrState.hasStock ? 'disabled' : ''}
-          onchange="mtrSetField('removeOld', this.checked)" class="mt-0.5 accent-amber-500" />
+          onchange="mtrSetField('removeOld', this.checked)" class="mt-0.5 accent-cyan-500" />
         <span class="text-zinc-300">
           ${mtrState.hasStock
             ? `Alten Rohwaren-Stammsatz behalten (${esc(mtrState.stockLabel)} im Lagerbestand).`

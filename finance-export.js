@@ -784,7 +784,7 @@ function sfAllocUpdateSum(totalAmount) {
   const saveBtn = document.getElementById('sfAllocSaveBtn');
   if (el) {
     const ok = Math.abs(diff) < 0.01;
-    el.className = `text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}`;
+    el.className = `text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}`;
     el.textContent = ok
       ? `Summe: ${invEur(sum)} ✓`
       : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`;
@@ -1588,7 +1588,7 @@ function sfRenderAllocEditor(p) {
   const assignedCount = itemOwnerMap.size;
   const hasSnapshot = Boolean(stEval && stEval.hasStashSnapshot);
   const lockedIncompleteBanner = (locked && stEval && !stEval.splitsComplete)
-    ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/35 px-2.5 py-2 text-[11px] text-amber-200 space-y-1">
+    ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-2 text-[11px] text-cyan-200 space-y-1">
         <div class="font-semibold">⚠ Kontierung in Stash noch unvollständig (bereits gebucht – keine Doppelbuchung)</div>
         <div>${invEsc(stEval.incompleteReasons.join(' · ') || 'Mindestens eine Position hat kein gültiges Sachkonto oder keine erforderliche Kostenstelle.')}</div>
         ${loggedIn && typeof flSyncStatus === 'function' ? `<button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? 'Prüfe …' : 'Jetzt mit Stash abgleichen'}</button>` : ''}
@@ -1604,13 +1604,13 @@ function sfRenderAllocEditor(p) {
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-semibold text-white truncate">Kontierungsaufteilung: ${invEsc(p.date)} · ${invEsc(p.store || 'Bon')}</div>
-        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ` · <span class="text-amber-300">bereits in Stash gebucht (nur Ansicht)</span>${stEval && stEval.label ? ` · <span class="text-zinc-300">${invEsc(stEval.label)}</span>` : ''}` : ''}</div>
+        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ` · <span class="text-cyan-300">bereits in Stash gebucht (nur Ansicht)</span>${stEval && stEval.label ? ` · <span class="text-zinc-300">${invEsc(stEval.label)}</span>` : ''}` : ''}</div>
       </div>
       <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
     </div>
     ${lockedIncompleteBanner}
     ${lockedSnapshotHint}
-    ${!loggedIn ? '<div class="text-[11px] text-amber-300 bg-zinc-950/70 border border-amber-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Stash bitte unten anmelden.</div>' : ''}
+    ${!loggedIn ? '<div class="text-[11px] text-cyan-300 bg-zinc-950/70 border border-cyan-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Stash bitte unten anmelden.</div>' : ''}
     ${receiptItems.length ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 overflow-hidden">
       <button type="button" onclick="sfAllocToggleReceiptItems()" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900/80 transition">
         <span class="font-medium truncate">🧾 Bon-Positionen (${receiptItems.length}) · ${assignedCount}/${receiptItems.length} zugeordnet</span>
@@ -1623,7 +1623,7 @@ function sfRenderAllocEditor(p) {
           return `<div class="flex items-center justify-between gap-2 py-1 text-[10px]">
             <div class="flex items-center gap-1.5 min-w-0 flex-1">
               <span class="text-zinc-200 truncate" title="${invEsc(qtyTxt + it.name)}">${invEsc(qtyTxt + it.name)}</span>
-              <span class="shrink-0 px-1 rounded ${it.isDeposit ? 'bg-amber-500/20 text-amber-300' : 'bg-zinc-800 text-zinc-400'}">${invEsc(sfAllocTagBadgeLabel(it))}</span>
+              <span class="shrink-0 px-1 rounded ${it.isDeposit ? 'bg-cyan-500/20 text-cyan-300' : 'bg-zinc-800 text-zinc-400'}">${invEsc(sfAllocTagBadgeLabel(it))}</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
               ${owner !== undefined ? `<span class="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300 font-semibold">Pos. ${owner + 1}</span>` : '<span class="text-[9px] text-zinc-500">offen</span>'}
@@ -1691,13 +1691,13 @@ function sfRenderAllocEditor(p) {
           ${costObjs.length || loggedIn ? coControl : ''}
         </div>
         ${!kCheck.ok ? `<div class="text-[10px] text-rose-300">${invEsc(kCheck.errors.join(' '))}</div>` : ''}
-        ${kCheck.warnings.length ? `<div class="text-[10px] text-amber-300">${invEsc(kCheck.warnings.join(' '))}</div>` : ''}
+        ${kCheck.warnings.length ? `<div class="text-[10px] text-cyan-300">${invEsc(kCheck.warnings.join(' '))}</div>` : ''}
         <div class="grid grid-cols-3 gap-1.5">
           <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="Betrag €">
           <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="Verwendungszweck / Hinweis (optional)">
         </div>
         ${assignedItems.length ? `<div class="flex flex-wrap items-center gap-1 pt-0.5">
-          ${assignedItems.map(it => `<span class="inline-flex items-center gap-1 max-w-[180px] px-1.5 py-0.5 rounded-md bg-zinc-900 border ${it.isDeposit ? 'border-amber-500/40 text-amber-200' : 'border-zinc-700/80 text-zinc-300'} text-[10px]" title="${invEsc(it.name)} · ${invEur(it.totalPrice)}"><span class="truncate">${invEsc(it.name)}</span><span class="font-mono shrink-0 ${it.totalPrice < 0 ? 'text-emerald-300' : 'text-zinc-400'}">${invEur(it.totalPrice)}</span>${!locked ? `<button type="button" onclick="sfAllocToggleLineItem(${idx}, ${it.idx}, false)" class="text-zinc-500 hover:text-rose-300 shrink-0">×</button>` : ''}</span>`).join('')}
+          ${assignedItems.map(it => `<span class="inline-flex items-center gap-1 max-w-[180px] px-1.5 py-0.5 rounded-md bg-zinc-900 border ${it.isDeposit ? 'border-cyan-500/40 text-cyan-200' : 'border-zinc-700/80 text-zinc-300'} text-[10px]" title="${invEsc(it.name)} · ${invEur(it.totalPrice)}"><span class="truncate">${invEsc(it.name)}</span><span class="font-mono shrink-0 ${it.totalPrice < 0 ? 'text-emerald-300' : 'text-zinc-400'}">${invEur(it.totalPrice)}</span>${!locked ? `<button type="button" onclick="sfAllocToggleLineItem(${idx}, ${it.idx}, false)" class="text-zinc-500 hover:text-rose-300 shrink-0">×</button>` : ''}</span>`).join('')}
           ${!locked && Math.abs(assignedSum - (Number(l.grossAmount) || 0)) >= 0.01 ? `<button type="button" onclick="sfAllocUseItemsAmount(${idx})" class="text-[10px] text-sky-300 hover:text-sky-200 underline ml-1">Betrag = ${invEur(assignedSum)}</button>` : ''}
           ${!locked && !String(l.description || '').trim() ? `<button type="button" onclick="sfAllocApplyItemsNote(${idx})" class="text-[10px] text-zinc-400 hover:text-sky-300 underline ml-1">→ Hinweis</button>` : ''}
         </div>` : ''}
@@ -1733,7 +1733,7 @@ function sfRenderAllocEditor(p) {
       }).join('')}
     </div>
     <div class="flex items-center justify-between gap-2 pt-1">
-      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-amber-300' : 'text-amber-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
+      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
       ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">+ Split hinzufügen</button>` : ''}
     </div>
     ${!locked ? `<div class="flex gap-2">
@@ -1841,7 +1841,7 @@ function sfRenderExport() {
   const summaryCardHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
     <div class="flex items-baseline justify-between gap-2">
       <div class="text-xs text-zinc-400 min-w-0">
-        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}${otherMonthOpenCount ? ` <button type="button" onclick="sfExportMonth=''; sfRenderExport()" class="text-[10px] text-amber-300 hover:underline">· ${otherMonthOpenCount} offen in anderen Monaten</button>` : ''}
+        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}${otherMonthOpenCount ? ` <button type="button" onclick="sfExportMonth=''; sfRenderExport()" class="text-[10px] text-cyan-300 hover:underline">· ${otherMonthOpenCount} offen in anderen Monaten</button>` : ''}
       </div>
       <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
     </div>
@@ -1867,7 +1867,7 @@ function sfRenderExport() {
           <div class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</div>
           <div class="flex flex-wrap items-center gap-1">
             ${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
-            ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-amber-500/15 text-amber-300 border-amber-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
+            ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
             ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
           </div>
         </div>
@@ -1892,7 +1892,7 @@ function sfRenderExport() {
     ? `<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">Das Modul CO2-Ledger ist in den Einstellungen deaktiviert.</div>`
     : `${typeof co2Section === 'function' ? co2Section(ex) : ''}
       ${typeof co2OpenCorrectionModal === 'function' ? `
-      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2.5 px-3 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
+      <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
         ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO2e-Korrekturlauf (Vorschau / Dry-Run)</span>
       </button>` : ''}`;
 

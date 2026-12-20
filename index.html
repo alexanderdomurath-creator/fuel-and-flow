@@ -68,11 +68,11 @@
               600: '#e1495c'
             },
             copper: {
-              200: '#fef08a',
-              300: '#facc15',
-              400: '#facc15',
-              500: '#f5b700',
-              600: '#d99e00'
+              200: '#bae6fd',
+              300: '#7dd3fc',
+              400: '#38bdf8',
+              500: '#0ea5e9',
+              600: '#0284c7'
             },
             sky: {
               200: '#bae6fd',
@@ -129,6 +129,12 @@
   </script>
   <style>
     :root {
+      --bg-base: #0D151E;
+      --bg-surface: #151C24;
+      --bg-elevated: #243442;
+      --border-accent: rgba(34, 211, 238, 0.42);
+      --accent-primary: #22D3EE;
+      --accent-secondary: #38BDF8;
       --surface-bg: #0D151E;
       --surface-bg-deep: #0B1118;
       --surface-header: #0F202B;
@@ -139,10 +145,10 @@
       --surface-active-chip: #243442;
       --surface-elevated: #243442;
       --surface-input: #0B1118;
-      --border-subtle: rgba(255, 255, 255, 0.08);
+      --border-subtle: rgba(148, 163, 184, 0.12);
       --border-card: #26323F;
-      --border-default: rgba(255, 255, 255, 0.12);
-      --border-strong: #7C90A0;
+      --border-default: rgba(148, 163, 184, 0.20);
+      --border-strong: #64748B;
       --text-primary: #F8FAFC;
       --text-secondary: #94A3B8;
       --text-muted: #64748B;
@@ -157,27 +163,33 @@
       --telemetry-coral: #F46B7A;
       --telemetry-coral-2: #F46B7A;
       --telemetry-coral-soft: rgba(244, 107, 122, 0.14);
-      --telemetry-amber: #F5B700;
-      --telemetry-amber-2: #FACC15;
-      --telemetry-amber-soft: rgba(245, 183, 0, 0.14);
-      --telemetry-streak: #FB923C;
-      --telemetry-streak-2: #F97316;
+      --telemetry-amber: #38BDF8;
+      --telemetry-amber-2: #7DD3FC;
+      --telemetry-amber-soft: rgba(56, 189, 248, 0.14);
+      --telemetry-streak: #38BDF8;
+      --telemetry-streak-2: #0EA5E9;
       --positive: #34D399;
       --positive-strong: #10B981;
       --positive-text: #6EE7B7;
       --positive-soft: rgba(52, 211, 153, 0.14);
       --macro-carbs: #22D3EE;
       --macro-protein: #F46B7A;
-      --macro-fat: #F5B700;
+      --macro-fat: #60A5FA;
       --marker-expected: #F46B7A;
-      --warning: #FACC15;
+      --warning: #38BDF8;
       --danger: #F46B7A;
       --danger-text: #FDA4B2;
       --danger-soft: rgba(244, 107, 122, 0.14);
       --danger-border: rgba(244, 107, 122, 0.45);
-      --track-subtle: rgba(255, 255, 255, 0.08);
+      --track-subtle: rgba(148, 163, 184, 0.14);
     }
     html.light {
+      --bg-base: #eef3f8;
+      --bg-surface: #FFFFFF;
+      --bg-elevated: #e3ebf3;
+      --border-accent: rgba(8, 145, 178, 0.42);
+      --accent-primary: #0891b2;
+      --accent-secondary: #0284c7;
       --surface-bg: #eef3f8;
       --surface-card: #FFFFFF;
       --surface-card-hover: #f7fafd;
@@ -198,19 +210,19 @@
       --telemetry-cyan-2: #0284c7;
       --telemetry-coral: #e1495c;
       --telemetry-coral-2: #f46b7a;
-      --telemetry-amber: #d99e00;
-      --telemetry-amber-2: #f5b700;
-      --telemetry-streak: #ea580c;
-      --telemetry-streak-2: #f97316;
+      --telemetry-amber: #0284c7;
+      --telemetry-amber-2: #0ea5e9;
+      --telemetry-streak: #0284c7;
+      --telemetry-streak-2: #0891b2;
       --positive: #059669;
       --positive-strong: #047857;
       --positive-text: #047857;
       --positive-soft: rgba(5, 150, 105, 0.10);
       --macro-carbs: #0891b2;
       --macro-protein: #e11d48;
-      --macro-fat: #d97706;
+      --macro-fat: #2563eb;
       --marker-expected: #e11d48;
-      --warning: #b45309;
+      --warning: #0284c7;
       --danger: #dc2626;
       --danger-text: #b91c1c;
       --danger-soft: rgba(220, 38, 38, 0.10);
@@ -289,9 +301,9 @@
       box-shadow: 0 0 0 1px rgba(244, 107, 122, 0.06) inset, 0 6px 20px rgba(244, 107, 122, 0.08);
     }
     .telemetry-macro-fat {
-      background: linear-gradient(160deg, rgba(245, 183, 0, 0.14) 0%, var(--surface-card) 100%);
-      border: 1px solid rgba(245, 183, 0, 0.45);
-      box-shadow: 0 0 0 1px rgba(245, 183, 0, 0.06) inset, 0 6px 20px rgba(245, 183, 0, 0.08);
+      background: linear-gradient(160deg, rgba(96, 165, 250, 0.14) 0%, var(--surface-card) 100%);
+      border: 1px solid rgba(96, 165, 250, 0.42);
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.06) inset, 0 6px 20px rgba(96, 165, 250, 0.08);
     }
     html.light .telemetry-macro-carbs {
       background: linear-gradient(160deg, #ecfeff 0%, #f8fafc 100%);
@@ -304,8 +316,8 @@
       box-shadow: none;
     }
     html.light .telemetry-macro-fat {
-      background: linear-gradient(160deg, #fffbeb 0%, #f8fafc 100%);
-      border-color: rgba(217, 119, 6, 0.42);
+      background: linear-gradient(160deg, #eff6ff 0%, #f8fafc 100%);
+      border-color: rgba(37, 99, 235, 0.38);
       box-shadow: none;
     }
     .telemetry-nav-bar {
@@ -508,36 +520,32 @@
       .tel-meal-long { display: none; }
     }
 
-    /* Bright Mode (Warm Alabaster) */
+    /* Bright Mode (Cool Slate Light) */
     html.light body { background-color: var(--surface-bg); color: var(--text-primary); }
     html.light ::-webkit-scrollbar-track { background: var(--surface-bg); }
-    html.light ::-webkit-scrollbar-thumb { background: #D6D1C7; }
+    html.light ::-webkit-scrollbar-thumb { background: #cbd5e1; }
     html.light .bg-bg { background-color: var(--surface-bg) !important; }
-    html.light .bg-bg\/85 { background-color: rgba(246, 244, 239, 0.88) !important; }
-    html.light .bg-bg\/90 { background-color: rgba(246, 244, 239, 0.92) !important; }
-    html.light .bg-bg\/95 { background-color: rgba(246, 244, 239, 0.96) !important; }
-    html.light .bg-card { background-color: var(--surface-card) !important; box-shadow: 0 1px 3px rgba(24, 22, 19, 0.05), 0 1px 2px rgba(24, 22, 19, 0.03); }
+    html.light .bg-bg\/85 { background-color: rgba(238, 243, 248, 0.88) !important; }
+    html.light .bg-bg\/90 { background-color: rgba(238, 243, 248, 0.92) !important; }
+    html.light .bg-bg\/95 { background-color: rgba(238, 243, 248, 0.96) !important; }
+    html.light .bg-card { background-color: var(--surface-card) !important; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03); }
     html.light .bg-cardHover, html.light .hover\:bg-cardHover:hover { background-color: var(--surface-card-hover) !important; }
     html.light .border-border { border-color: var(--border-subtle) !important; }
-    html.light .border-zinc-700, html.light .border-zinc-800, html.light .border-zinc-900 { border-color: #DFDBD2 !important; }
+    html.light .border-zinc-700, html.light .border-zinc-800, html.light .border-zinc-900 { border-color: #cbd5e1 !important; }
     html.light .bg-zinc-900, html.light .bg-zinc-900\/90, html.light .bg-zinc-900\/85, html.light .bg-zinc-900\/80, html.light .bg-zinc-900\/75, html.light .bg-zinc-900\/70, html.light .bg-zinc-900\/60, html.light .bg-zinc-900\/50 { background-color: #eef3f8 !important; }
     html.light .bg-zinc-950, html.light .bg-zinc-950\/80, html.light .bg-zinc-950\/75, html.light .bg-zinc-950\/70, html.light .bg-zinc-950\/60 { background-color: #e2eaf2 !important; }
     html.light .bg-zinc-800, html.light .bg-zinc-800\/90, html.light .bg-zinc-800\/80, html.light .hover\:bg-zinc-800:hover { background-color: #dde5ee !important; }
     html.light .hover\:bg-zinc-700:hover { background-color: #cbd5e1 !important; }
-    html.light .text-white, html.light .text-zinc-100 { color: #181614 !important; }
-    html.light .bg-rose-500.text-white, html.light .bg-violet-500.text-white, html.light .bg-amber-500.text-white, html.light .bg-orange-500.text-white, html.light .bg-emerald-500.text-white { color: #ffffff !important; }
-    html.light .text-zinc-200 { color: #2A2723 !important; }
-    html.light .text-zinc-300 { color: #3F3B34 !important; }
-    html.light .text-zinc-400 { color: #645E54 !important; }
-    html.light .text-zinc-500 { color: #7C756A !important; }
+    html.light .text-white, html.light .text-zinc-100 { color: #0f172a !important; }
+    html.light .bg-rose-500.text-white, html.light .bg-cyan-500.text-white, html.light .bg-sky-500.text-white, html.light .bg-emerald-500.text-white { color: #ffffff !important; }
+    html.light .text-zinc-200 { color: #1e293b !important; }
+    html.light .text-zinc-300 { color: #334155 !important; }
+    html.light .text-zinc-400 { color: #475569 !important; }
+    html.light .text-zinc-500 { color: #64748b !important; }
     html.light .text-emerald-300, html.light .text-emerald-400 { color: var(--positive) !important; }
-    html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: var(--positive) !important; }
-    html.light .text-amber-200, html.light .text-amber-300, html.light .text-amber-400 { color: var(--accent) !important; }
-    html.light .text-orange-200, html.light .text-orange-300, html.light .text-orange-400 { color: var(--macro-fat) !important; }
-    html.light .text-copper-200, html.light .text-copper-300, html.light .text-copper-400 { color: var(--macro-fat) !important; }
-    html.light .text-yellow-200, html.light .text-yellow-300, html.light .text-yellow-400 { color: #A16207 !important; }
-    html.light .text-violet-200, html.light .text-violet-300, html.light .text-violet-400 { color: var(--macro-fat) !important; }
-    html.light .text-teal-300, html.light .text-teal-400 { color: var(--positive) !important; }
+    html.light .text-cyan-200, html.light .text-cyan-300, html.light .text-cyan-400 { color: var(--accent-text) !important; }
+    html.light .text-sky-200, html.light .text-sky-300, html.light .text-sky-400 { color: var(--accent-bright) !important; }
+    html.light .text-teal-300, html.light .text-teal-400 { color: var(--accent) !important; }
     html.light .text-rose-300, html.light .text-rose-400 { color: var(--danger) !important; }
     /* Hero Ring & Calm Macro Strips */
     .ember-ring-track { color: var(--track-subtle); }
@@ -629,15 +637,15 @@
       outline-offset: 2px;
     }
     html.light .ember-src-info-btn {
-      color: #52525b;
-      background-color: rgba(24, 24, 27, 0.05);
-      border-color: rgba(24, 24, 27, 0.16);
+      color: #475569;
+      background-color: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.14);
     }
     html.light .ember-src-info-btn:hover,
     html.light .ember-src-info-btn[aria-expanded="true"] {
-      color: #18181b;
-      background-color: rgba(217, 119, 6, 0.14);
-      border-color: rgba(217, 119, 6, 0.45);
+      color: #0f172a;
+      background-color: rgba(8, 145, 178, 0.12);
+      border-color: rgba(8, 145, 178, 0.42);
     }
     .ember-src-popover {
       position: fixed;
@@ -661,10 +669,10 @@
       transform: translateY(0) scale(1);
     }
     html.light .ember-src-popover {
-      background-color: rgba(255, 253, 249, 0.98);
-      border-color: rgba(214, 211, 204, 0.95);
-      box-shadow: 0 16px 38px rgba(24, 24, 27, 0.16);
-      color: #27272a;
+      background-color: rgba(255, 255, 255, 0.98);
+      border-color: rgba(15, 23, 42, 0.14);
+      box-shadow: 0 16px 38px rgba(15, 23, 42, 0.16);
+      color: #1e293b;
     }
     .ember-src-dot {
       width: 7px;
@@ -673,8 +681,8 @@
       flex-shrink: 0;
       margin-top: 4px;
     }
-    html.light input, html.light select, html.light textarea { color: #18181B; }
-    html.light input::placeholder, html.light textarea::placeholder { color: #7C786F !important; }
+    html.light input, html.light select, html.light textarea { color: #0f172a; }
+    html.light input::placeholder, html.light textarea::placeholder { color: #64748b !important; }
 
     @keyframes barcodeScanLine {
       0%, 100% { transform: translateY(0%); opacity: 0.55; }
@@ -685,8 +693,8 @@
     }
     .anatomy-body-base { fill: #151C24; stroke: #26323F; stroke-width: 1.15; }
     .anatomy-muscle-idle { fill: #1C2530; stroke: #334155; stroke-width: 0.85; }
-    html.light .anatomy-body-base { fill: #E5E1D8; stroke: #A8A095; }
-    html.light .anatomy-muscle-idle { fill: #D5CFC3; stroke: #A8A095; }
+    html.light .anatomy-body-base { fill: #e2e8f0; stroke: #94a3b8; }
+    html.light .anatomy-muscle-idle { fill: #cbd5e1; stroke: #94a3b8; }
 
     /* Einheitliche Formularfelder (statt Browser-Standard): Fokus, Dropdown-Pfeil, Zahlenfelder, Datum/Zeit */
     input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):not([type="file"]):not([type="color"]), select, textarea {
@@ -700,12 +708,12 @@
     }
     select {
       -webkit-appearance: none; appearance: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2371717a' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
       background-repeat: no-repeat; background-position: right .55rem center; background-size: .9rem;
       padding-right: 1.9rem; cursor: pointer;
     }
     select option { background: var(--surface-elevated); color: var(--text-primary); }
-    html.light select option { background: #ffffff; color: #181614; }
+    html.light select option { background: #ffffff; color: #0f172a; }
     textarea { resize: vertical; }
     input[type="number"] { -moz-appearance: textfield; appearance: textfield; }
     input[type="number"]::-webkit-inner-spin-button, input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
@@ -755,14 +763,14 @@
   <!-- Sticky Top Chrome: Header + SAP Fiori Anchor Bar -->
   <div id="app-top-chrome" class="sticky top-0 z-30">
   <!-- Sandbox-Banner im Demo-Modus (BL-18) -->
-  <div id="demoSandboxBanner" role="region" aria-label="Demo-Modus" class="hidden bg-amber-500/15 border-b border-amber-500/40 px-4 py-1.5 backdrop-blur-md"></div>
+  <div id="demoSandboxBanner" role="region" aria-label="Demo-Modus" class="hidden bg-sky-500/15 border-b border-sky-500/40 px-4 py-1.5 backdrop-blur-md"></div>
   <!-- Warnbalken: ohne persönlichen Sync-Key werden Daten nicht gesichert -->
-  <div id="syncWarnBanner" role="alert" class="hidden bg-amber-500/15 border-b border-amber-500/30 px-4 py-1.5">
-    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-amber-200">
+  <div id="syncWarnBanner" role="alert" class="hidden bg-sky-500/15 border-b border-sky-500/35 px-4 py-1.5">
+    <div class="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 text-xs leading-snug text-sky-200">
       <span class="flex items-center gap-1.5"><svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 2 20h20Z"/><path d="M12 10v4"/><path d="M12 17h.01"/></svg><span>Kein Sync-Key hinterlegt – neue Daten werden nicht gesichert.</span></span>
       <span class="flex items-center gap-3 shrink-0">
-        <button type="button" onclick="openBackupModal()" class="px-2.5 py-0.5 rounded-lg bg-amber-400 hover:bg-amber-300 text-zinc-950 font-semibold">Mit Sync-Key anmelden</button>
-        <button type="button" onclick="openSyncInfoModal()" class="underline font-semibold text-amber-100 hover:text-white">Wie sichere ich meine Daten?</button>
+        <button type="button" onclick="openBackupModal()" class="px-2.5 py-0.5 rounded-lg bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold">Mit Sync-Key anmelden</button>
+        <button type="button" onclick="openSyncInfoModal()" class="underline font-semibold text-sky-100 hover:text-white">Wie sichere ich meine Daten?</button>
       </span>
     </div>
   </div>
@@ -794,7 +802,7 @@
             <path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/>
             <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/>
           </svg>
-          <span id="reminderBellDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-amber-500 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
+          <span id="reminderBellDot" class="hidden absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-cyan-400 text-zinc-950 text-[10px] font-bold flex items-center justify-center leading-none"></span>
         </button>
         <div class="relative">
           <button id="headerProfileBtn" onclick="toggleHeaderMenu(event)" aria-haspopup="true" aria-expanded="false" title="Profil &amp; Einstellungen" aria-label="Profil und Einstellungen öffnen" class="w-8 h-8 shrink-0 overflow-hidden flex items-center justify-center rounded-full bg-card hover:bg-cardHover border border-border text-zinc-300 hover:text-white transition">
@@ -802,7 +810,7 @@
               <circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/>
             </svg>
           </button>
-          <span id="headerMenuDot" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-400 ring-2 ring-zinc-950 pointer-events-none"></span>
+          <span id="headerMenuDot" class="hidden absolute -top-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-cyan-400 ring-2 ring-zinc-950 pointer-events-none"></span>
           <div id="headerMenu" role="menu" class="hidden absolute right-0 top-full mt-2 w-64 z-50 rounded-2xl bg-card border border-border shadow-2xl p-1.5 space-y-0.5">
             <button type="button" role="menuitem" onclick="closeHeaderMenu(); openProfileModal()" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Mein Profil</span>
@@ -826,7 +834,7 @@
             </button>
             <button id="langToggleBtn" data-hmenu="lang" type="button" role="menuitem" onclick="closeHeaderMenu(); toggleAppLanguage()" title="Sprache wechseln / Cambiar idioma" class="w-full text-left px-3 py-2.5 rounded-xl hover:bg-cardHover text-sm text-zinc-200 flex items-center justify-between gap-2 transition">
               <span>Sprache / Idioma</span>
-              <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-amber-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
+              <span class="text-xs flex items-center gap-1"><span id="langBadgeDe" class="text-cyan-400 font-bold">DE</span><span class="text-zinc-600">/</span><span id="langBadgeEs" class="text-zinc-500">ES</span></span>
             </button>
             <div class="h-px bg-border my-1"></div>
             <button type="button" onclick="closeHeaderMenu(); onHeaderVersionClick(true)" class="w-full px-3 py-1.5 flex items-center justify-between text-[11px] text-zinc-500 hover:text-zinc-300 transition">
@@ -839,22 +847,22 @@
     </div>
   </header>
   <!-- Pausen-Fortschrittsbalken (läuft in jedem Tab, solange eine Pause aktiv ist) -->
-  <div id="restBar" class="hidden bg-amber-950/95 backdrop-blur-md border-b border-amber-500/40" role="timer" aria-live="off">
+  <div id="restBar" class="hidden bg-cyan-950/95 backdrop-blur-md border-b border-cyan-500/40" role="timer" aria-live="off">
     <div class="max-w-3xl mx-auto px-4 pt-2 pb-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-baseline gap-2 min-w-0">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-amber-300">Pause</span>
+          <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Pause</span>
           <span id="restBarTime" class="text-2xl font-extrabold tabular-nums text-white leading-none">0:00</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="restBarPipBtn" type="button" onclick="openRestPip()" class="hidden px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-200 transition" aria-label="PiP-Timer öffnen">PiP</button>
-          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden weniger">−30s</button>
-          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-amber-900/70 hover:bg-amber-800 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="30 Sekunden mehr">+30s</button>
-          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-amber-500/30 text-xs font-bold text-amber-100 transition" aria-label="Pause überspringen">Skip</button>
+          <button id="restBarPipBtn" type="button" onclick="openRestPip()" class="hidden px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-200 transition" aria-label="PiP-Timer öffnen">PiP</button>
+          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden weniger">−30s</button>
+          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden mehr">+30s</button>
+          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="Pause überspringen">Skip</button>
         </div>
       </div>
-      <div class="mt-2 h-2.5 rounded-full bg-amber-900/80 overflow-hidden">
-        <div id="restBarFill" class="h-full rounded-full bg-amber-400" style="width:100%"></div>
+      <div class="mt-2 h-2.5 rounded-full bg-cyan-900/80 overflow-hidden">
+        <div id="restBarFill" class="h-full rounded-full bg-cyan-400" style="width:100%"></div>
       </div>
     </div>
   </div>
@@ -886,39 +894,39 @@
 
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
-  <script src="demo-storage.js?v=20261217-468"></script>
-  <script src="ui-select.js?v=20261214-418"></script>
-  <script src="unit-weights.js?v=20261218-499"></script>
-  <script src="app.js?v=20261220-529"></script>
-  <script src="dashboard-charts.js?v=20261220-531"></script>
-  <script src="dms.js?v=20261214-434"></script>
-  <script src="sport.js?v=20261218-505"></script>
-  <script src="inventory.js?v=20261218-510"></script>
-  <script src="lager.js?v=20261219-513"></script>
-  <script src="nonfood.js?v=20261215-446"></script>
-  <script src="belege.js?v=20261217-470"></script>
-  <script src="materials.js?v=20261219-514"></script>
-  <script src="materials-sync.js?v=20261213-408"></script>
-  <script src="materials-report.js?v=20261215-438"></script>
-  <script src="materials-prices.js?v=20261216-452"></script>
-  <script src="materials-ean.js?v=20261214-418"></script>
-  <script src="materials-dupes.js?v=20261215-448"></script>
-  <script src="materials-check.js?v=20261214-418"></script>
-  <script src="materials-to-recipe.js?v=20261219-514"></script>
-  <script src="assets.js?v=20261215-438"></script>
-  <script src="finance-export.js?v=20261219-516"></script>
-  <script src="recipe-extras.js?v=20261215-449"></script>
-  <script src="recipe-costing.js?v=20261208-370"></script>
-  <script src="recipe-overhead-report.js?v=20261214-418"></script>
-  <script src="recipe-import.js?v=20261218-510"></script>
-  <script src="finance-link.js?v=20261219-516"></script>
-  <script src="co2-ledger.js?v=20261219-524"></script>
-  <script src="timeline-mobility.js?v=20261219-523"></script>
-  <script src="places.js?v=20261219-525"></script>
-  <script src="household.js?v=20261219-524"></script>
-  <script src="waste-ledger.js?v=20261219-523"></script>
-  <script src="inventur.js?v=20261215-443"></script>
-  <script src="bio-qm.js?v=20261215-440"></script>
+  <script src="demo-storage.js?v=20261220-532"></script>
+  <script src="ui-select.js?v=20261220-532"></script>
+  <script src="unit-weights.js?v=20261220-532"></script>
+  <script src="app.js?v=20261220-532"></script>
+  <script src="dashboard-charts.js?v=20261220-532"></script>
+  <script src="dms.js?v=20261220-532"></script>
+  <script src="sport.js?v=20261220-532"></script>
+  <script src="inventory.js?v=20261220-532"></script>
+  <script src="lager.js?v=20261220-532"></script>
+  <script src="nonfood.js?v=20261220-532"></script>
+  <script src="belege.js?v=20261220-532"></script>
+  <script src="materials.js?v=20261220-532"></script>
+  <script src="materials-sync.js?v=20261220-532"></script>
+  <script src="materials-report.js?v=20261220-532"></script>
+  <script src="materials-prices.js?v=20261220-532"></script>
+  <script src="materials-ean.js?v=20261220-532"></script>
+  <script src="materials-dupes.js?v=20261220-532"></script>
+  <script src="materials-check.js?v=20261220-532"></script>
+  <script src="materials-to-recipe.js?v=20261220-532"></script>
+  <script src="assets.js?v=20261220-532"></script>
+  <script src="finance-export.js?v=20261220-532"></script>
+  <script src="recipe-extras.js?v=20261220-532"></script>
+  <script src="recipe-costing.js?v=20261220-532"></script>
+  <script src="recipe-overhead-report.js?v=20261220-532"></script>
+  <script src="recipe-import.js?v=20261220-532"></script>
+  <script src="finance-link.js?v=20261220-532"></script>
+  <script src="co2-ledger.js?v=20261220-532"></script>
+  <script src="timeline-mobility.js?v=20261220-532"></script>
+  <script src="places.js?v=20261220-532"></script>
+  <script src="household.js?v=20261220-532"></script>
+  <script src="waste-ledger.js?v=20261220-532"></script>
+  <script src="inventur.js?v=20261220-532"></script>
+  <script src="bio-qm.js?v=20261220-532"></script>
 
 <!-- Barcode & Schnell-Portionierung Modal -->
   <div id="barcodeModal" class="hidden fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-4">
@@ -1041,7 +1049,7 @@
           <button id="btnAddScannedToDirect" onclick="confirmScannedFood('direct')" class="hidden flex-1 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">
             Gegessen · loggen (Bon folgt)
           </button>
-          <button id="btnAddScannedToStock" onclick="confirmScannedFood('stock')" class="hidden flex-1 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-400 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
+          <button id="btnAddScannedToStock" onclick="confirmScannedFood('stock')" class="hidden flex-1 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
             <svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/></svg><span>Zum Lagerbestand</span>
           </button>
           <button id="btnAddScannedToLog" onclick="confirmScannedFood('log')" class="flex-1 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 font-semibold text-xs transition">
