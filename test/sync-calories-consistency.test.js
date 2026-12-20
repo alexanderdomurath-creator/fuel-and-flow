@@ -100,6 +100,7 @@ vm.createContext(sandbox);
   'getPastDateStr',
   'getDayNutritionTotals',
   'mergeByKey',
+  'hmPickCalories',
   'mergeHealthMetricsMaps',
   'mergeCloudStates'
 ].forEach(fn => vm.runInContext(extractFunction(fn), sandbox));

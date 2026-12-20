@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-535';
+const APP_VERSION = 'v20261220-536';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2435,12 +2435,26 @@ function mergeByKey(primaryArr, secondaryArr, keyFn, preferFn = null) {
   return [...map.values()];
 }
 
+// Health-Connect-Kalorien defensiv aus einer Supabase-/State-Zeile lesen (Alias-Spalten, ''/NaN → null, 0 bleibt 0).
+function hmPickCalories(r, kind) {
+  if (!r || typeof r !== 'object') return null;
+  const keys = kind === 'total'
+    ? ['total_calories', 'totalCalories', 'total_kcal', 'total_calories_burned']
+    : ['active_calories', 'activeCalories', 'active_kcal', 'active_calories_burned', 'calories_burned'];
+  for (const k of keys) {
+    const v = r[k];
+    if (v == null || (typeof v === 'string' && v.trim() === '')) continue;
+    if (Number.isFinite(Number(v))) return Number(v);
+  }
+  return null;
+}
+
 function mergeHealthMetricsMaps(primaryMap, secondaryMap) {
   const hmMerged = {};
   const projectHm = (r) => {
     if (!r || typeof r !== 'object' || !r.date) return null;
-    const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
-    const totalCal = r.total_calories ?? r.totalCalories ?? null;
+    const activeCal = hmPickCalories(r, 'active');
+    const totalCal = hmPickCalories(r, 'total');
     const out = {
       date: r.date,
       weight_kg: r.weight_kg != null ? Number(r.weight_kg) : null,
@@ -2450,6 +2464,8 @@ function mergeHealthMetricsMaps(primaryMap, secondaryMap) {
       total_calories: totalCal != null && Number.isFinite(Number(totalCal)) ? Math.max(0, Math.round(Number(totalCal))) : null,
       updated_at: r.updated_at || null
     };
+    const stepsRaw = r.steps ?? r.step_count ?? null;
+    if (stepsRaw != null && Number.isFinite(Number(stepsRaw))) out.steps = Math.max(0, Math.round(Number(stepsRaw)));
     if (r.walking_km != null && Number.isFinite(Number(r.walking_km))) out.walking_km = Number(r.walking_km);
     if (r.cycling_km != null && Number.isFinite(Number(r.cycling_km))) out.cycling_km = Number(r.cycling_km);
     if (r.running_km != null && Number.isFinite(Number(r.running_km))) out.running_km = Number(r.running_km);
@@ -26071,8 +26087,8 @@ async function syncHealthMetricsFromCloud({ dateStr = null, daysBack = 14, force
     const rows = rawRows.map(r => {
       if (!r || !r.date) return null;
       const cleanDate = String(r.date).slice(0, 10);
-      const activeCal = r.active_calories ?? r.activeCalories ?? r.calories_burned ?? null;
-      const totalCal = r.total_calories ?? r.totalCalories ?? null;
+      const activeCal = hmPickCalories(r, 'active');
+      const totalCal = hmPickCalories(r, 'total');
       const stepsRaw = r.steps ?? r.step_count ?? null;
       return {
         date: cleanDate,

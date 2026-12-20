@@ -48,7 +48,7 @@ function createDashboardSandbox(customState = {}) {
     getCustomHabitValue: (log, h) => (log && log.customHabits ? log.customHabits[h.id] : null),
     matRepConsumptionDocs: () => [],
     co2EstimateGrams: () => null,
-    document: { getElementById: () => null },
+    document: { getElementById: () => null, addEventListener: () => {} },
     render: () => {}
   };
 

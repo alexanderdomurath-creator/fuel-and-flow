@@ -194,3 +194,48 @@ var http_body = JSON.stringify(payload);
   Prefer: resolution=merge-duplicates,return=minimal
   ```
 - **Body:** `%http_body`
+
+
+---
+
+## 5. Kalorien (Kalorien-Bilanz-Widget): `active_calories` & `total_calories`
+
+> **Audit-Stand:** Die obigen Tasker-Tasks senden **keine** Kalorien. Die PWA liest `active_calories` / `total_calories` aus `daily_health_metrics` (`syncHealthMetricsFromCloud`, `select=*`), sobald die Spalten existieren und befüllt werden. Wer die Werte bereits sieht, hat sie über einen anderen Weg (manuell/anderer Task) eingespielt.
+
+**Supabase (einmalig im SQL-Editor):**
+```sql
+alter table public.daily_health_metrics
+  add column if not exists active_calories integer,
+  add column if not exists total_calories  integer;
+```
+
+**Tasker – `Amber_Sync_Activity`, zusätzliche Read-Data-Aktionen** (gleiche Zeitfenster `%start_ms`/`%end_ms`, jeweils danach `Variable Set`):
+
+| Aktion | Record-Klasse | Zielvariable |
+|---|---|---|
+| Read Data | `ActiveCaloriesBurnedRecord` | `%hc_active` |
+| Read Data | `TotalCaloriesBurnedRecord` | `%hc_total` |
+
+Zusätzliche Berechtigungen in Health Connect: *Active calories burned*, *Total calories burned*.
+
+**Ergänzung im JavaScriptlet (vor `JSON.stringify`):**
+```javascript
+function sumKcal(jsonStr) {
+  var recs = getRecords(jsonStr), sum = 0;
+  for (var i = 0; i < recs.length; i++) {
+    var e = recs[i].energy || {};
+    var kcal = e.inKilocalories != null ? e.inKilocalories : (e.kilocalories != null ? e.kilocalories : 0);
+    sum += Number(kcal) || 0;
+  }
+  return Math.round(sum);
+}
+var act = sumKcal(typeof hc_active !== "undefined" ? hc_active : "");
+var tot = sumKcal(typeof hc_total !== "undefined" ? hc_total : "");
+// Nur senden, wenn Werte vorhanden sind – sonst bleibt der letzte Cloud-Wert erhalten (kein 0-Überschreiben).
+if (act > 0) payload.active_calories = act;
+if (tot > 0) payload.total_calories = tot;
+```
+
+**Frontend-Vertrag:** `Basis = max(0, total_calories − active_calories)`; Aktivität = `active_calories`. Die PWA akzeptiert zusätzlich die Alias-Spalten `active_kcal`, `active_calories_burned`, `total_kcal`, `total_calories_burned` (`hmPickCalories`). `date` ist das **lokale** Tasker-Datum (`YYYY-MM-DD`), die PWA vergleicht gegen ihr lokales `getTodayStr()` – keine UTC-Umrechnung nötig, solange Tasker lokal rechnet (siehe Aktion 1).
+
+> Hinweis: Summiert Tasker die Rohdatensätze mehrerer Apps (z. B. Google Fit + Uhr), kann es zu Doppelzählungen kommen – dann nur eine Datenquelle in Health Connect priorisieren.

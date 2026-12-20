@@ -745,6 +745,7 @@ function dashComputeBalanceModel(ctx) {
       color: '#22d3ee',
       rows: [
         { label: 'Anteil am Gesamtbedarf', value: `${bmrSharePct}%` },
+        ...(hasHealth && dynTarget.hasTotal && dynTarget.hasActive ? [{ label: 'Total − Aktiv = Basis', value: `${fmt(rawTotal)} − ${fmt(rawActivity)} = ${fmt(rawBmr)} kcal` }] : []),
         { label: 'Gesamtbedarf heute', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
         ...(hasHealth && isExpected ? [{ label: 'Health Connect bisher', value: `${fmt(rawBmr)} kcal` }] : []),
         { label: 'Status', value: isExpected ? (hasHealth ? 'Erwartet (Sync läuft)' : 'Geschätzt') : 'Gemessen' }
@@ -761,9 +762,10 @@ function dashComputeBalanceModel(ctx) {
         ? `Erwartet · ${est.expectedSourceLabel}`
         : (activityKcal > 0 ? 'Zusätzlicher Verbrauch heute' : 'Keine Aktivitätsdaten'),
       headline: `${isExpected && activityKcal > 0 ? '~ ' : ''}${fmt(activityKcal)} kcal`,
-      color: '#2dd4bf',
+      color: '#34e3b0',
       rows: [
         { label: 'Anteil am Gesamtbedarf', value: `${activitySharePct}%` },
+        { label: 'Gesamtbedarf (Total)', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
         ...(hasHealth && isExpected && rawActivity !== activityKcal ? [{ label: 'Health Connect bisher', value: `${fmt(rawActivity)} kcal` }] : []),
         { label: 'Schritte heute', value: stepsVal > 0 ? fmt(stepsVal) : '—' },
         { label: 'Training heute', value: workoutMinutes > 0 ? `${workoutMinutes} min` : '—' }
@@ -798,7 +800,8 @@ function dashComputeBalanceModel(ctx) {
       rows: [
         { label: 'Erwartet', value: `~ ${fmt(expectedKcal)} kcal` },
         { label: 'Aktuell (Health)', value: `${fmt(actualKcal)} kcal` },
-        { label: 'Delta', value: `${fmt(gapKcal)} kcal` }
+        { label: 'Delta', value: `${fmt(gapKcal)} kcal` },
+        { label: 'davon Grundbedarf / Aktivität', value: `${fmt(Math.max(0, bmrKcal - actualBmrKcal))} / ${fmt(Math.max(0, activityKcal - actualActKcal))} kcal` }
       ],
       note: 'Noch nicht von Health Connect erfasster Teil des erwarteten Tagesbedarfs. Löst sich auf, sobald der Ist-Wert den Erwartungswert erreicht.'
     },
@@ -808,6 +811,9 @@ function dashComputeBalanceModel(ctx) {
       headline: `${deltaSign}${fmt(deltaAbs)} kcal`,
       color: isSurplus ? '#f46b7a' : (isDeficit ? '#22d3ee' : '#94a3b8'),
       rows: [
+        { label: 'Aufnahme (Intake)', value: `${fmt(safeEaten)} kcal` },
+        { label: isExpected ? 'Erwarteter Bedarf (Total)' : 'Gesamtbedarf (Total)', value: `${isExpected ? '~ ' : ''}${fmt(totalNeed)} kcal` },
+        { label: 'Grundbedarf / Aktivität', value: `${fmt(bmrKcal)} / ${fmt(activityKcal)} kcal` },
         { label: 'Verhältnis zum Grundbedarf', value: bmrKcal > 0 ? `${deltaVsBmr}%` : '—' },
         { label: 'Verhältnis zur Aktivität', value: deltaVsAct != null ? `${deltaVsAct}%` : '—' },
         { label: 'Aufnahme / Bedarf', value: `${intakePct}%` },
@@ -873,6 +879,39 @@ function dashComputeBalanceModel(ctx) {
   };
 }
 
+/**
+ * Zerlegt den äußeren Ring in Ist-/Rest-Teile (Brüche 0..1 vom Gesamtbedarf):
+ *   Grundbedarf-Ist | Grundbedarf-Rest | Aktivität-Ist | Aktivität-Rest
+ * Der Rest (noch nicht von Health erfasst) wird gestrichelt als Delta gezeichnet;
+ * an jeder Ist→Rest-Grenze sitzt ein Trennstrich (Tick). Rein, ohne DOM, NaN-sicher.
+ */
+function dashComputeRingSegments(bal) {
+  const n = v => { const x = Number(v); return Number.isFinite(x) && x > 0 ? x : 0; };
+  const empty = { total: 0, bmrFrac: 0, actFrac: 0, bmrBright: null, bmrGap: null, actBright: null, actGap: null, gapPieces: [], ticks: [], pieceCount: 0 };
+  const bmr = n(bal && bal.bmrKcal);
+  const act = n(bal && bal.activityKcal);
+  const total = bmr + act;
+  if (total <= 0) return empty;
+  const showActual = !!(bal && bal.showActual);
+  const aBmr = showActual ? Math.min(bmr, n(bal.actualBmrKcal)) : bmr;
+  const aAct = showActual ? Math.min(act, n(bal.actualActKcal)) : act;
+  const f = v => Math.min(1, Math.max(0, v / total));
+  const r = (s, e) => ((e - s) > 1e-6 ? { s, e } : null);
+  const bmrFrac = f(bmr);
+  const actFrac = f(act);
+  const bmrBright = r(0, f(aBmr));
+  const bmrGap = r(f(aBmr), bmrFrac);
+  const actBright = r(bmrFrac, f(bmr + aAct));
+  const actGap = r(f(bmr + aAct), 1);
+  let gapPieces = [bmrGap, actGap].filter(Boolean);
+  if (!actBright && bmrGap && actGap) gapPieces = [{ s: bmrGap.s, e: actGap.e }];
+  const ticks = gapPieces
+    .filter(g => g.s > 1e-6)
+    .map(g => ({ frac: g.s, kind: g.s <= bmrFrac + 1e-6 ? 'bmr' : 'act' }));
+  const pieceCount = [bmrBright, actBright].filter(Boolean).length + gapPieces.length;
+  return { total, bmrFrac, actFrac, bmrBright, bmrGap, actBright, actGap, gapPieces, ticks, pieceCount };
+}
+
 function dashRenderCalorieMacroVisualCard(ctx) {
   const { dateStr, eatenKcal, effectiveCalorieGoal, totals, dynTarget, todayWorkout } = ctx;
   dashEnsureRingListeners();
@@ -892,50 +931,57 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const outerCirc = 2 * Math.PI * outerR;
   const innerCirc = 2 * Math.PI * innerR;
 
+  const seg = dashComputeRingSegments(bal);
   const hasBothOuter = bal.bmrKcal > 0 && bal.activityKcal > 0;
-  const segGapPx = hasBothOuter ? 12 : 0; // sichtbarer Spalt zwischen BMR und Aktivität bei round caps
-  const bmrFrac = bal.totalNeed > 0 ? bal.bmrKcal / bal.totalNeed : 0;
-  const actFrac = bal.totalNeed > 0 ? bal.activityKcal / bal.totalNeed : 0;
+  const segGapPx = hasBothOuter ? 12 : 0; // Hit-Areas: Spalt zwischen BMR und Aktivität bei round caps
+  const visGapPx = seg.pieceCount > 1 ? 12 : 0; // sichtbare Bögen: Spalt zu Nachbarsegmenten
+  const bmrFrac = seg.bmrFrac;
+  const actFrac = seg.actFrac;
 
   const bmrLen = bal.bmrKcal > 0 ? Math.max(2, outerCirc * bmrFrac - segGapPx) : 0;
   const actLen = bal.activityKcal > 0 ? Math.max(2, outerCirc * actFrac - segGapPx) : 0;
   const bmrOffset = -(hasBothOuter ? segGapPx / 2 : 0);
   const actOffset = -(outerCirc * bmrFrac + (hasBothOuter ? segGapPx / 2 : 0));
 
-  // Ist-Anteil (kräftig) vs. Delta (gedämpft, gestrichelt) im äußeren Ring.
-  // Hit-Areas bleiben auf der vollen Segmentgeometrie (bmrLen/actLen/...Offset).
-  const arcOf = (s, e, g) => {
-    const len = (e - s) * outerCirc - g;
-    return { len: len > 1 ? len : 0, off: -(s * outerCirc + g / 2) };
+  // Ist-Anteile (kräftig): Grundbedarf blau, Aktivität grün/mint. Rest = gestrichelter Delta-Bogen.
+  const arcOf = (piece, g) => {
+    if (!piece) return { len: 0, off: 0 };
+    const span = (piece.e - piece.s) * outerCirc;
+    return { len: Math.max(2, span - g), off: -(piece.s * outerCirc + g / 2) };
   };
-  const aFrac = bal.actualFrac;
-  const brightBmr = bmrFrac > 0 ? arcOf(0, Math.min(aFrac, bmrFrac), segGapPx) : { len: 0, off: 0 };
-  const brightAct = (actFrac > 0 && aFrac > bmrFrac) ? arcOf(bmrFrac, Math.min(aFrac, 1), segGapPx) : { len: 0, off: 0 };
-  // Delta-Bogen als <path> (Dash-Muster + begrenzte Bogenlänge). Winkel im ungedrehten SVG-Raum, Start oben via -rotate-90.
-  // Delta-Segment als eigener äußerer Layer: geschlossener Ringsektor (Füllung) + separater gestrichelter Außenrahmen.
-  // Winkelabstand zu den hellen Segmenten (Round-Caps ragen ~4,25px über) => kein Hineinragen in den blauen/türkisen Ring.
+  const brightBmr = arcOf(seg.bmrBright, visGapPx);
+  const brightAct = arcOf(seg.actBright, visGapPx);
+
+  // Delta-Teile als geschlossene Ringsektoren (Füllung) + gestrichelter Außenrahmen.
+  // Winkelabstand zu den hellen Segmenten (Round-Caps ragen ~4,25px über).
   const GAP_START_PX = 7;
   const GAP_END_PX = 8;
-  const GAP_FILL_HW = 4;   // halbe Bandbreite der Füllung
-  const GAP_BORDER_HW = 5.2; // Rahmen liegt knapp außerhalb der Füllung
-  const hasGapArc = bal.gapKcal > 0 && aFrac < 0.99;
-  const gapA1 = (aFrac * outerCirc + GAP_START_PX) / outerR;       // Bogenmaß = Länge / Radius
-  const gapA2 = (outerCirc - GAP_END_PX) / outerR;
-  const gapSector = (hw) => {
+  const GAP_FILL_HW = 4;
+  const GAP_BORDER_HW = 5.2;
+  const ptAt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
+  const gapSector = (hw, a1, a2) => {
     const ro = outerR + hw, ri = outerR - hw;
-    const pt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
-    const large = (gapA2 - gapA1) > Math.PI ? 1 : 0;
-    return `M ${pt(ro, gapA1)} A ${ro} ${ro} 0 ${large} 1 ${pt(ro, gapA2)} L ${pt(ri, gapA2)} A ${ri} ${ri} 0 ${large} 0 ${pt(ri, gapA1)} Z`;
+    const large = (a2 - a1) > Math.PI ? 1 : 0;
+    return `M ${ptAt(ro, a1)} A ${ro} ${ro} 0 ${large} 1 ${ptAt(ro, a2)} L ${ptAt(ri, a2)} A ${ri} ${ri} 0 ${large} 0 ${ptAt(ri, a1)} Z`;
   };
-  const gapValid = hasGapArc && gapA2 > gapA1 + 0.05;
-  const gapFillPath = gapValid ? gapSector(GAP_FILL_HW) : '';
-  const gapBorderPath = gapValid ? gapSector(GAP_BORDER_HW) : '';
-  // Mittellinie nur noch als Hit-Area
-  const gapArcPath = (() => {
-    if (!gapValid) return '';
-    const p = a => `${(cx + outerR * Math.cos(a)).toFixed(2)} ${(cy + outerR * Math.sin(a)).toFixed(2)}`;
-    return `M ${p(gapA1)} A ${outerR} ${outerR} 0 ${(gapA2 - gapA1) > Math.PI ? 1 : 0} 1 ${p(gapA2)}`;
-  })();
+  const gapShapes = seg.gapPieces.map(g => {
+    const a1 = (g.s * outerCirc + GAP_START_PX) / outerR;
+    const a2 = (g.e * outerCirc - GAP_END_PX) / outerR;
+    if (!(a2 > a1 + 0.05)) return null;
+    return {
+      fill: gapSector(GAP_FILL_HW, a1, a2),
+      border: gapSector(GAP_BORDER_HW, a1, a2),
+      hit: `M ${ptAt(outerR, a1)} A ${outerR} ${outerR} 0 ${(a2 - a1) > Math.PI ? 1 : 0} 1 ${ptAt(outerR, a2)}`
+    };
+  }).filter(Boolean);
+  // Trennstrich (radialer Tick) an jeder Grenze erfasst → noch offen
+  const tickLines = seg.ticks.map(t => {
+    const a = t.frac * 2 * Math.PI;
+    const col = t.kind === 'act' ? '#a7f3d0' : '#bae6fd';
+    const [x1, y1] = ptAt(outerR - 8.5, a).split(' ');
+    const [x2, y2] = ptAt(outerR + 8.5, a).split(' ');
+    return `<line class="tel-ring-tick" data-seg-visual="tick" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="2.4" stroke-linecap="round" filter="url(#telOuterGlow)" pointer-events="none" />`;
+  }).join('');
 
   const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * bal.intakeArcRatio) : 0;
   const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * bal.overflowRatio) : 0;
@@ -1046,9 +1092,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
             class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
             <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1.5">
               <span>Aktivität:</span>
-              <span class="w-2 h-2 rounded-full ${bal.activityKcal > 0 ? 'bg-teal-300 shadow-[0_0_6px_#2dd4bf]' : 'bg-zinc-600'} shrink-0" aria-hidden="true"></span>
+              <span class="w-2 h-2 rounded-full ${bal.activityKcal > 0 ? 'bg-[#34e3b0] shadow-[0_0_6px_#34e3b0]' : 'bg-zinc-600'} shrink-0" aria-hidden="true"></span>
             </div>
-            <div class="text-xs sm:text-[13px] font-bold ${bal.activityKcal > 0 ? 'text-teal-300' : 'text-zinc-500'} tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
+            <div class="text-xs sm:text-[13px] font-bold ${bal.activityKcal > 0 ? 'text-[#5df0c0]' : 'text-zinc-500'} tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
             ${showActual ? `<div class="tel-callout-sub tabular-nums pr-3.5">(aktuell ${actualActFmt} kcal)</div>` : ''}
           </button>
         </div>
@@ -1063,8 +1109,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="#22d3ee" />
                 </linearGradient>
                 <linearGradient id="telActGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#2dd4bf" />
-                  <stop offset="100%" stop-color="#5eead4" />
+                  <stop offset="0%" stop-color="#2ee6a8" />
+                  <stop offset="100%" stop-color="#7af5cf" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38bdf8" />
@@ -1097,11 +1143,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="url(#telActGrad)" stroke-width="8.5" stroke-linecap="round"
                 stroke-dasharray="${brightAct.len.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${brightAct.off.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
 
-              <!-- Delta-Bogen: erwarteter Bedarf minus aktueller Health-Stand (gedämpft, fein gestrichelt) -->
-              ${gapFillPath ? `<path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
-                d="${gapFillPath}" fill="#38bdf8" fill-opacity="0.16" stroke="none" />
+              <!-- Delta-Bögen: erwarteter Bedarf minus aktueller Health-Stand (gedämpft, fein gestrichelt) -->
+              ${gapShapes.map(g => `<path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
+                d="${g.fill}" fill="#38bdf8" fill-opacity="0.16" stroke="none" />
                 <path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
-                d="${gapBorderPath}" fill="none" stroke="#7dd3fc" stroke-opacity="0.7" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 2.6" />` : ''}
+                d="${g.border}" fill="none" stroke="#7dd3fc" stroke-opacity="0.7" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 2.6" />`).join('')}
+
+              <!-- Trennstrich zwischen erfasstem und noch offenem Teil -->
+              ${tickLines}
 
               <!-- Inner Dashed Track & Aufnahme Arc -->
               <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-dasharray="3 4.5" />
@@ -1131,13 +1180,13 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 onfocus="dashHoverRingDetail('activity')" onblur="dashScheduleHideRingDetail()"
                 onclick="dashToggleRingDetail('activity')" onkeydown="dashRingKeydown(event,'activity')" />` : ''}
 
-              ${gapArcPath ? `<path class="tel-seg-hit ${activeKey === 'gap' ? 'is-active' : ''}" data-ring-key="gap"
-                d="${gapArcPath}" fill="none" stroke="transparent" stroke-width="18"
+              ${gapShapes.map(g => `<path class="tel-seg-hit ${activeKey === 'gap' ? 'is-active' : ''}" data-ring-key="gap"
+                d="${g.hit}" fill="none" stroke="transparent" stroke-width="18"
                 role="button" tabindex="0" aria-label="Delta ${fmt(bal.gapKcal)} kcal bis zum erwarteten Bedarf"
                 aria-pressed="${_dashRingState.active === 'gap' ? 'true' : 'false'}"
                 onmouseenter="dashHoverRingDetail('gap')" onmouseleave="dashScheduleHideRingDetail()"
                 onfocus="dashHoverRingDetail('gap')" onblur="dashScheduleHideRingDetail()"
-                onclick="dashToggleRingDetail('gap')" onkeydown="dashRingKeydown(event,'gap')" />` : ''}
+                onclick="dashToggleRingDetail('gap')" onkeydown="dashRingKeydown(event,'gap')" />`).join('')}
 
               <circle class="tel-seg-hit ${activeKey === 'intake' ? 'is-active' : ''}" data-ring-key="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="18"
