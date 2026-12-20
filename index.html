@@ -342,58 +342,160 @@
       border-color: rgba(34, 211, 238, 0.45);
       color: #67e8f9;
     }
+    .telemetry-delta-badge.is-even {
+      background: rgba(148, 163, 184, 0.16);
+      border-color: rgba(148, 163, 184, 0.4);
+      color: #e2e8f0;
+    }
     .telemetry-ring-svg {
       overflow: visible;
     }
     .telemetry-ring-card {
+      position: relative;
       overflow: visible;
     }
-    .telemetry-ring-btn {
+    .telemetry-ring-btn,
+    .telemetry-ring-stage {
       container-type: inline-size;
       container-name: telemetry-ring;
     }
     .telemetry-ring-center {
-      /* Strikter Innenbereich innerhalb des inneren Korall-Rings (71.25% lichter Durchmesser) */
+      /* Strikter Innenbereich innerhalb des inneren Korall-Rings (~68% lichter Durchmesser) */
       position: absolute;
-      inset: 16%;
+      inset: 17%;
       display: flex;
       flex-direction: column;
       align-items: center;
       justify-content: center;
       text-align: center;
       pointer-events: none;
-      overflow: hidden;
+      overflow: visible;
+    }
+    .telemetry-ring-center .telemetry-delta-btn {
+      pointer-events: auto;
+      cursor: pointer;
     }
     .telemetry-ring-value {
-      font-size: clamp(0.88rem, 12.2cqw, 1.72rem);
+      font-size: clamp(0.95rem, 12.6cqw, 2.05rem);
       line-height: 1.02;
       font-weight: 800;
       letter-spacing: -0.025em;
     }
     .telemetry-ring-value.is-long {
-      font-size: clamp(0.76rem, 10.4cqw, 1.48rem);
+      font-size: clamp(0.82rem, 10.8cqw, 1.72rem);
     }
     .telemetry-ring-unit {
-      font-size: clamp(0.5rem, 6cqw, 0.72rem);
+      font-size: clamp(0.55rem, 6cqw, 0.82rem);
       line-height: 1;
       font-weight: 600;
     }
     .telemetry-ring-label {
-      font-size: clamp(0.52rem, 6.2cqw, 0.7rem);
+      font-size: clamp(0.56rem, 6cqw, 0.78rem);
       line-height: 1.1;
-      margin-top: clamp(1px, 1.4cqw, 4px);
+      margin-top: clamp(2px, 1.4cqw, 4px);
+    }
+    .telemetry-ring-intake {
+      font-size: clamp(0.54rem, 5.4cqw, 0.74rem);
+      line-height: 1.15;
+      margin-top: clamp(2px, 1.6cqw, 5px);
     }
     .telemetry-ring-pill {
-      font-size: clamp(0.48rem, 5.8cqw, 0.68rem);
+      font-size: clamp(0.5rem, 5.2cqw, 0.72rem);
       line-height: 1.15;
-      padding: clamp(1.5px, 1.2cqw, 3px) clamp(5px, 4.5cqw, 10px);
-      margin-top: clamp(2px, 2.2cqw, 6px);
+      padding: clamp(2px, 1.2cqw, 4px) clamp(7px, 4.5cqw, 12px);
+      margin-top: clamp(3px, 2.4cqw, 8px);
+      transition: transform 0.15s ease, filter 0.15s ease, box-shadow 0.15s ease;
+    }
+    .telemetry-ring-pill:hover,
+    .telemetry-ring-pill:focus-visible,
+    .telemetry-ring-pill.is-active {
+      transform: scale(1.03);
+      filter: brightness(1.12);
+      outline: none;
+      box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.25);
     }
     .telemetry-ring-sub {
-      font-size: clamp(0.44rem, 5.1cqw, 0.6rem);
-      line-height: 1.15;
-      margin-top: clamp(1.5px, 1.6cqw, 5px);
-      max-width: 92%;
+      font-size: clamp(0.46rem, 4.5cqw, 0.64rem);
+      line-height: 1.2;
+      margin-top: clamp(3px, 2cqw, 6px);
+      max-width: 96%;
+    }
+    .tel-seg-visual {
+      transition: opacity 0.18s ease, filter 0.18s ease;
+      pointer-events: none;
+    }
+    .tel-seg-hit {
+      cursor: pointer;
+      outline: none;
+      pointer-events: stroke;
+      touch-action: manipulation;
+    }
+    .tel-seg-hit:focus-visible {
+      outline: none;
+    }
+    .telemetry-ring-svg.has-active .tel-seg-visual {
+      opacity: 0.34;
+    }
+    .telemetry-ring-svg.has-active .tel-seg-visual.is-active {
+      opacity: 1;
+      filter: brightness(1.14);
+    }
+    .tel-callout-btn {
+      transition: opacity 0.16s ease, border-color 0.16s ease, background-color 0.16s ease;
+      border: 1px solid transparent;
+      border-radius: 0.85rem;
+      padding: 0.25rem 0.5rem;
+      cursor: pointer;
+    }
+    .tel-callout-btn:hover,
+    .tel-callout-btn:focus-visible,
+    .tel-callout-btn.is-active {
+      background: rgba(255, 255, 255, 0.06);
+      border-color: rgba(255, 255, 255, 0.16);
+      outline: none;
+    }
+    .tel-ring-tooltip {
+      position: absolute;
+      left: 50%;
+      bottom: 0.75rem;
+      transform: translateX(-50%) translateY(4px);
+      width: min(320px, calc(100% - 1rem));
+      background: rgba(11, 17, 26, 0.96);
+      border: 1px solid rgba(148, 163, 184, 0.26);
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) inset;
+      backdrop-filter: blur(12px);
+      border-radius: 1rem;
+      padding: 0.65rem 0.8rem;
+      z-index: 30;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.16s ease, transform 0.16s ease;
+    }
+    .tel-ring-tooltip.is-visible {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateX(-50%) translateY(0);
+    }
+    html.light .tel-ring-tooltip {
+      background: rgba(255, 255, 255, 0.98);
+      border-color: rgba(15, 23, 42, 0.16);
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+    }
+    html.light .tel-callout-btn:hover,
+    html.light .tel-callout-btn:focus-visible,
+    html.light .tel-callout-btn.is-active {
+      background: rgba(15, 23, 42, 0.05);
+      border-color: rgba(15, 23, 42, 0.15);
+    }
+    .telemetry-ring-stage {
+      width: 100%;
+      max-width: 268px;
+      aspect-ratio: 1 / 1;
+    }
+    @media (min-width: 640px) {
+      .telemetry-ring-stage {
+        max-width: 292px;
+      }
     }
     .tel-date-short { display: none; }
     .tel-date-long { display: inline; }
@@ -788,7 +890,7 @@
   <script src="ui-select.js?v=20261214-418"></script>
   <script src="unit-weights.js?v=20261218-499"></script>
   <script src="app.js?v=20261220-529"></script>
-  <script src="dashboard-charts.js?v=20261220-530"></script>
+  <script src="dashboard-charts.js?v=20261220-531"></script>
   <script src="dms.js?v=20261214-434"></script>
   <script src="sport.js?v=20261218-505"></script>
   <script src="inventory.js?v=20261218-510"></script>

@@ -331,53 +331,347 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
     </div>`;
 }
 
-function dashRenderCalorieMacroVisualCard(ctx) {
-  const { dateStr, eatenKcal, effectiveCalorieGoal, totals, dynTarget, todayWorkout } = ctx;
+let _dashRingState = { active: null, hovered: null, hideTimer: null };
+let _dashRingDetails = {};
+let _dashRingListenersBound = false;
+
+function dashEscapeRingHtml(s) {
+  return String(s == null ? '' : s)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function dashEnsureRingListeners() {
+  if (_dashRingListenersBound || typeof document === 'undefined') return;
+  _dashRingListenersBound = true;
+  document.addEventListener('click', (ev) => {
+    if (!_dashRingState.active) return;
+    const target = ev && ev.target;
+    if (target && typeof target.closest === 'function') {
+      if (target.closest('[data-ring-key]') || target.closest('#dashRingTooltip')) return;
+    }
+    dashCloseRingDetail();
+  });
+  document.addEventListener('keydown', (ev) => {
+    if (ev && ev.key === 'Escape' && (_dashRingState.active || _dashRingState.hovered)) {
+      dashCloseRingDetail();
+    }
+  });
+}
+
+function dashRenderRingTooltipContent(key) {
+  const d = _dashRingDetails && _dashRingDetails[key];
+  if (!d) return '';
+  const rowsHtml = (d.rows || []).map(r => `
+    <div class="flex items-center justify-between gap-2 text-[11px] leading-snug">
+      <span class="text-zinc-400 truncate">${dashEscapeRingHtml(r.label)}</span>
+      <span class="font-semibold text-zinc-100 tabular-nums whitespace-nowrap">${dashEscapeRingHtml(r.value)}</span>
+    </div>`).join('');
+  const noteHtml = d.note
+    ? `<div class="pt-1.5 mt-1.5 border-t border-white/[0.08] text-[10.5px] leading-snug text-zinc-300">${dashEscapeRingHtml(d.note)}</div>`
+    : '';
+  return `
+    <div class="flex items-start justify-between gap-2 pb-1.5 mb-1.5 border-b border-white/[0.08]">
+      <div class="flex items-center gap-2 min-w-0">
+        <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${dashEscapeRingHtml(d.color)};box-shadow:0 0 8px ${dashEscapeRingHtml(d.color)}"></span>
+        <div class="min-w-0">
+          <div class="text-xs font-bold text-white leading-tight truncate">${dashEscapeRingHtml(d.title)}</div>
+          <div class="text-[10px] text-zinc-400 leading-tight truncate">${dashEscapeRingHtml(d.subtitle || '')}</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 shrink-0">
+        <span class="text-xs font-extrabold tabular-nums" style="color:${dashEscapeRingHtml(d.color)}">${dashEscapeRingHtml(d.headline)}</span>
+        ${_dashRingState.active === key ? `<button type="button" onclick="dashCloseRingDetail()" aria-label="Details schließen" class="w-5 h-5 rounded-full bg-white/10 hover:bg-white/20 text-zinc-200 text-[11px] leading-none flex items-center justify-center transition">×</button>` : ''}
+      </div>
+    </div>
+    <div class="space-y-1">${rowsHtml}</div>
+    ${noteHtml}`;
+}
+
+function dashApplyRingVisualState() {
+  if (typeof document === 'undefined') return;
+  const activeKey = _dashRingState.active || _dashRingState.hovered || null;
+  const svg = document.getElementById('dashRingSvg');
+  if (svg) svg.classList.toggle('has-active', !!activeKey);
+
+  document.querySelectorAll('#sec-dash-cal-ring .tel-seg-visual').forEach(el => {
+    el.classList.toggle('is-active', !!activeKey && el.getAttribute('data-seg-visual') === activeKey);
+  });
+  document.querySelectorAll('#sec-dash-cal-ring [data-ring-key]').forEach(el => {
+    const k = el.getAttribute('data-ring-key');
+    const isSelected = !!activeKey && k === activeKey;
+    el.classList.toggle('is-active', isSelected);
+    if (el.getAttribute('role') === 'button' || el.tagName === 'BUTTON') {
+      el.setAttribute('aria-pressed', _dashRingState.active === k ? 'true' : 'false');
+    }
+  });
+
+  const tip = document.getElementById('dashRingTooltip');
+  if (!tip) return;
+  if (activeKey && _dashRingDetails[activeKey]) {
+    tip.innerHTML = dashRenderRingTooltipContent(activeKey);
+    tip.classList.add('is-visible');
+    tip.setAttribute('aria-hidden', 'false');
+  } else {
+    tip.classList.remove('is-visible');
+    tip.setAttribute('aria-hidden', 'true');
+  }
+}
+
+function dashCancelHideRingDetail() {
+  if (_dashRingState.hideTimer) {
+    clearTimeout(_dashRingState.hideTimer);
+    _dashRingState.hideTimer = null;
+  }
+}
+
+function dashHoverRingDetail(key) {
+  dashCancelHideRingDetail();
+  if (!_dashRingDetails[key]) return;
+  _dashRingState.hovered = key;
+  dashApplyRingVisualState();
+}
+
+function dashScheduleHideRingDetail() {
+  dashCancelHideRingDetail();
+  _dashRingState.hideTimer = setTimeout(() => {
+    _dashRingState.hovered = null;
+    dashApplyRingVisualState();
+  }, 140);
+}
+
+function dashToggleRingDetail(key) {
+  dashCancelHideRingDetail();
+  if (!_dashRingDetails[key]) return;
+  if (_dashRingState.active === key) {
+    _dashRingState.active = null;
+    _dashRingState.hovered = null;
+  } else {
+    _dashRingState.active = key;
+  }
+  dashApplyRingVisualState();
+}
+
+function dashCloseRingDetail() {
+  dashCancelHideRingDetail();
+  _dashRingState.active = null;
+  _dashRingState.hovered = null;
+  dashApplyRingVisualState();
+}
+
+function dashRingKeydown(ev, key) {
+  if (!ev) return;
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    ev.preventDefault();
+    dashToggleRingDetail(key);
+  }
+}
+
+function dashComputeBalanceModel(ctx) {
+  const { dateStr, eatenKcal, effectiveCalorieGoal, dynTarget, todayWorkout } = ctx;
   const activeDateStr = dateStr || (typeof state !== 'undefined' && state && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
   const hasHealth = !!(dynTarget && dynTarget.hasHealthCalories);
 
-  // Verbrauch: Tatsächlich (Health totalBurned oder Fallback baseGoal/eaten) & Erwartet (Prognose/Tageskurve)
-  const expectedBurnObj = (typeof getExpectedCalorieBurn === 'function') ? getExpectedCalorieBurn(activeDateStr, dynTarget) : null;
-  const actualBurn = hasHealth
-    ? Math.max(0, Math.round(Number(dynTarget.totalBurned) || 0))
-    : Math.max(0, Math.round(Number(dynTarget && dynTarget.total) || Number(effectiveCalorieGoal) || 0));
-  const expectedBurn = hasHealth && expectedBurnObj && expectedBurnObj.hasHealthCalories
-    ? Math.max(0, Math.round(Number(expectedBurnObj.expectedTotal) || 0))
-    : (hasHealth ? Math.max(0, Math.round(Number(dynTarget.baseGoal) || 0)) : 0);
+  const fallbackBmr = Math.max(0, Math.round(Number(dynTarget && dynTarget.fallbackBaseTdee) || Number(state && state.calorieGoal) || 2000));
+  const rawBmr = hasHealth ? Math.max(0, Math.round(Number(dynTarget.baseTdee != null ? dynTarget.baseTdee : dynTarget.bmr) || 0)) : 0;
+  const rawActivity = hasHealth ? Math.max(0, Math.round(Number(dynTarget.sportBonus) || 0)) : 0;
 
-  const deltaBurn = actualBurn - expectedBurn;
-  const ratioPct = expectedBurn > 0 ? Math.round((actualBurn / expectedBurn) * 100) : (actualBurn > 0 ? 100 : 0);
-  const deltaSign = deltaBurn > 0 ? '+' : (deltaBurn < 0 ? '−' : '');
-  const deltaAbs = Math.abs(deltaBurn);
-  const isPositiveDelta = deltaBurn >= 0;
+  let bmrKcal = 0;
+  let activityKcal = 0;
+  let sourceLabel = 'Schätzung (Profil)';
 
-  // Doppelter Glow-Ring (SVG 200x200): größerer Innenradius (71.25% lichter Ø) für überlappungsfreien Text
-  const outerR = 88;
-  const innerR = 74;
+  if (hasHealth) {
+    if (dynTarget.hasTotal && dynTarget.hasActive) {
+      bmrKcal = rawBmr;
+      activityKcal = rawActivity;
+      sourceLabel = 'Health Connect';
+    } else if (dynTarget.hasTotal) {
+      bmrKcal = Math.max(0, Math.round(Number(dynTarget.totalBurned) || rawBmr));
+      activityKcal = 0;
+      sourceLabel = 'Health Connect (ohne Aktivitäts-Split)';
+    } else if (dynTarget.hasActive) {
+      bmrKcal = fallbackBmr;
+      activityKcal = rawActivity;
+      sourceLabel = 'Profil-Basis + Health Aktivität';
+    }
+  } else {
+    bmrKcal = fallbackBmr;
+    activityKcal = 0;
+    sourceLabel = 'Schätzung (Profil / Ziel)';
+  }
+
+  const totalNeed = Math.max(0, bmrKcal + activityKcal);
+  const safeEaten = Math.max(0, Math.round(Number(eatenKcal) || 0));
+  const intakeGoal = (hasHealth && effectiveCalorieGoal > 0)
+    ? Math.round(effectiveCalorieGoal)
+    : (Number(state && state.calorieGoal) > 0 ? Math.round(Number(state.calorieGoal)) : totalNeed);
+
+  const deltaKcal = safeEaten - totalNeed;
+  const isDeficit = deltaKcal < 0;
+  const isSurplus = deltaKcal > 0;
+  const isEven = deltaKcal === 0;
+  const deltaSign = isSurplus ? '+' : (isDeficit ? '−' : '');
+  const deltaAbs = Math.abs(deltaKcal);
+  const deltaWord = isSurplus ? 'Überschuss' : (isDeficit ? 'Defizit' : 'Ausgeglichen');
+
+  const bmrSharePct = totalNeed > 0 ? Math.round((bmrKcal / totalNeed) * 100) : 0;
+  const activitySharePct = totalNeed > 0 ? Math.max(0, 100 - bmrSharePct) : 0;
+  const intakePct = totalNeed > 0 ? Math.round((safeEaten / totalNeed) * 100) : (safeEaten > 0 ? 100 : 0);
+  const intakeArcRatio = totalNeed > 0 ? Math.min(1, safeEaten / totalNeed) : (safeEaten > 0 ? 1 : 0);
+  const isOverNeed = totalNeed > 0 && safeEaten > totalNeed;
+  const overflowRatio = isOverNeed ? Math.min(1, (safeEaten - totalNeed) / totalNeed) : 0;
+
+  const stepsVal = dynTarget && dynTarget.steps != null && Number.isFinite(Number(dynTarget.steps))
+    ? Math.max(0, Math.round(Number(dynTarget.steps)))
+    : 0;
+  const workoutMinutes = (() => {
+    const list = (typeof getWorkouts === 'function' ? getWorkouts() : ((typeof state !== 'undefined' && state && state.workouts) || [])).filter(w => w && w.date === activeDateStr);
+    const sum = list.reduce((s, w) => s + (Number(w.durationMin) || Number(w.duration) || 0), 0);
+    if (sum > 0) return Math.round(sum);
+    if (todayWorkout) return 45;
+    return 0;
+  })();
+
+  const fmt = n => Math.round(Number(n) || 0).toLocaleString('de-DE');
+  const deltaVsBmr = bmrKcal > 0 ? Math.round((deltaAbs / bmrKcal) * 100) : 0;
+  const deltaVsAct = activityKcal > 0 ? Math.round((deltaAbs / activityKcal) * 100) : null;
+  const goalDiff = intakeGoal > 0 ? safeEaten - intakeGoal : 0;
+
+  const details = {
+    bmr: {
+      title: 'Grundbedarf (BMR / Basis)',
+      subtitle: sourceLabel,
+      headline: `${fmt(bmrKcal)} kcal`,
+      color: '#22d3ee',
+      rows: [
+        { label: 'Anteil am Gesamtbedarf', value: `${bmrSharePct}%` },
+        { label: 'Gesamtbedarf heute', value: `${fmt(totalNeed)} kcal` },
+        { label: 'Status', value: hasHealth && dynTarget.hasTotal ? 'Gemessen' : 'Berechnet' }
+      ],
+      note: activityKcal > 0
+        ? 'Basisenergieumsatz ohne zusätzliche Aktivitätskalorien.'
+        : 'Aktuell keine separaten Aktivitätskalorien erfasst – Grundbedarf bildet den gesamten Ring.'
+    },
+    activity: {
+      title: 'Aktivität & Bewegung',
+      subtitle: activityKcal > 0 ? 'Zusätzlicher Verbrauch heute' : 'Keine Aktivitätsdaten',
+      headline: `${fmt(activityKcal)} kcal`,
+      color: '#2dd4bf',
+      rows: [
+        { label: 'Anteil am Gesamtbedarf', value: `${activitySharePct}%` },
+        { label: 'Schritte heute', value: stepsVal > 0 ? fmt(stepsVal) : '—' },
+        { label: 'Training heute', value: workoutMinutes > 0 ? `${workoutMinutes} min` : '—' }
+      ],
+      note: activityKcal > 0
+        ? 'Erhöht deinen Gesamtbedarf über den Grundbedarf hinaus.'
+        : 'Sobald Health Connect aktive Kalorien liefert, wird dieses Segment im äußeren Ring eingeblendet.'
+    },
+    intake: {
+      title: 'Kalorienaufnahme',
+      subtitle: safeEaten === 0 ? 'Noch nichts erfasst' : `${intakePct}% vom Gesamtbedarf`,
+      headline: `${fmt(safeEaten)} kcal`,
+      color: isOverNeed ? '#fb7185' : '#f46b7a',
+      rows: [
+        { label: 'Gesamtbedarf', value: `${fmt(totalNeed)} kcal` },
+        { label: 'Tagesziel (Referenz)', value: intakeGoal > 0 ? `${fmt(intakeGoal)} kcal` : '—' },
+        { label: isOverNeed ? 'Über Bedarf' : 'Offen bis Bedarf', value: `${fmt(Math.abs(totalNeed - safeEaten))} kcal` }
+      ],
+      note: safeEaten === 0
+        ? 'Noch 0 kcal geloggt – erfasse Mahlzeiten über „+ Erfassen“.'
+        : (intakeGoal > 0
+          ? `Gegenüber deinem Tagesziel liegst du ${goalDiff > 0 ? `+${fmt(goalDiff)}` : (goalDiff < 0 ? `−${fmt(Math.abs(goalDiff))}` : '0')} kcal.`
+          : 'Vergleich basiert auf deinem heutigen Gesamtbedarf.')
+    },
+    delta: {
+      title: isEven ? 'Ausgeglichene Bilanz' : (isDeficit ? 'Kaloriendefizit' : 'Kalorienüberschuss'),
+      subtitle: `${fmt(safeEaten)} vs. ${fmt(totalNeed)} kcal`,
+      headline: `${deltaSign}${fmt(deltaAbs)} kcal`,
+      color: isSurplus ? '#f46b7a' : (isDeficit ? '#22d3ee' : '#94a3b8'),
+      rows: [
+        { label: 'Verhältnis zum Grundbedarf', value: bmrKcal > 0 ? `${deltaVsBmr}%` : '—' },
+        { label: 'Verhältnis zur Aktivität', value: deltaVsAct != null ? `${deltaVsAct}%` : '—' },
+        { label: 'Aufnahme / Bedarf', value: `${intakePct}%` }
+      ],
+      note: safeEaten === 0
+        ? 'Ohne erfasste Mahlzeiten entspricht das Defizit dem gesamten Tagesbedarf.'
+        : (isDeficit
+          ? 'Aufnahme liegt unter dem Gesamtbedarf (Defizit).'
+          : (isSurplus
+            ? 'Aufnahme übersteigt den Gesamtbedarf (Überschuss).'
+            : 'Aufnahme entspricht exakt dem Gesamtbedarf.'))
+    }
+  };
+
+  return {
+    activeDateStr,
+    hasHealth,
+    bmrKcal,
+    activityKcal,
+    totalNeed,
+    safeEaten,
+    intakeGoal,
+    deltaKcal,
+    deltaSign,
+    deltaAbs,
+    deltaWord,
+    isDeficit,
+    isSurplus,
+    isEven,
+    isOverNeed,
+    bmrSharePct,
+    activitySharePct,
+    intakePct,
+    intakeArcRatio,
+    overflowRatio,
+    stepsVal,
+    workoutMinutes,
+    details
+  };
+}
+
+function dashRenderCalorieMacroVisualCard(ctx) {
+  const { dateStr, eatenKcal, effectiveCalorieGoal, totals, dynTarget, todayWorkout } = ctx;
+  dashEnsureRingListeners();
+
+  const bal = dashComputeBalanceModel({ dateStr, eatenKcal, effectiveCalorieGoal, dynTarget, todayWorkout });
+  const activeDateStr = bal.activeDateStr;
+  const hasHealth = bal.hasHealth;
+  _dashRingDetails = bal.details;
+
+  // Konzentrischer Doppelring (SVG 220x220):
+  // Äußerer Ring (r=94) = Gesamtbedarf aufgeteilt in Grundbedarf (BMR) + Aktivität
+  // Innerer Ring (r=77) = Aufnahme im Verhältnis zum Gesamtbedarf (inkl. Überlauf-Highlight bei >100%)
+  const cx = 110;
+  const cy = 110;
+  const outerR = 94;
+  const innerR = 77;
   const outerCirc = 2 * Math.PI * outerR;
   const innerCirc = 2 * Math.PI * innerR;
-  const ringMax = Math.max(actualBurn, expectedBurn, 1);
-  const outerFillPct = actualBurn > 0 ? Math.min(1, Math.max(0.08, actualBurn / (ringMax * 1.15))) : 0;
-  const innerFillPct = expectedBurn > 0 ? Math.min(1, Math.max(0.08, expectedBurn / (ringMax * 1.15))) : 0;
-  const outerOffset = outerCirc * (1 - outerFillPct);
-  const innerOffset = innerCirc * (1 - innerFillPct);
-  const actualBarPct = expectedBurn > 0 ? Math.min(100, Math.max(0, Math.round((actualBurn / expectedBurn) * 100))) : (actualBurn > 0 ? 100 : 0);
-  const actualFmt = actualBurn.toLocaleString('de-DE');
-  const expectedFmt = expectedBurn.toLocaleString('de-DE');
-  const isLongActual = actualFmt.length >= 6;
-  const ringTicks = Array.from({ length: 24 }, (_, i) => {
-    const angle = (i * 15 * Math.PI) / 180;
-    const isMajor = i % 6 === 0;
-    const r1 = isMajor ? 79.2 : 79.8;
-    const r2 = isMajor ? 82.0 : 81.4;
-    const x1 = (100 + r1 * Math.cos(angle)).toFixed(1);
-    const y1 = (100 + r1 * Math.sin(angle)).toFixed(1);
-    const x2 = (100 + r2 * Math.cos(angle)).toFixed(1);
-    const y2 = (100 + r2 * Math.sin(angle)).toFixed(1);
-    return `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="rgba(148,163,184,${isMajor ? '0.42' : '0.2'})" stroke-width="${isMajor ? '1.1' : '0.75'}" stroke-linecap="round" />`;
-  }).join('');
 
-  const sparkSvg = dashBuildSparklineSvg(actualBurn, expectedBurn);
+  const hasBothOuter = bal.bmrKcal > 0 && bal.activityKcal > 0;
+  const segGapPx = hasBothOuter ? 12 : 0; // sichtbarer Spalt zwischen BMR und Aktivität bei round caps
+  const bmrFrac = bal.totalNeed > 0 ? bal.bmrKcal / bal.totalNeed : 0;
+  const actFrac = bal.totalNeed > 0 ? bal.activityKcal / bal.totalNeed : 0;
+
+  const bmrLen = bal.bmrKcal > 0 ? Math.max(2, outerCirc * bmrFrac - segGapPx) : 0;
+  const actLen = bal.activityKcal > 0 ? Math.max(2, outerCirc * actFrac - segGapPx) : 0;
+  const bmrOffset = -(hasBothOuter ? segGapPx / 2 : 0);
+  const actOffset = -(outerCirc * bmrFrac + (hasBothOuter ? segGapPx / 2 : 0));
+
+  const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * bal.intakeArcRatio) : 0;
+  const overflowLen = bal.isOverNeed && bal.overflowRatio > 0 ? Math.max(3, innerCirc * bal.overflowRatio) : 0;
+
+  const fmt = n => Math.round(Number(n) || 0).toLocaleString('de-DE');
+  const totalNeedFmt = fmt(bal.totalNeed);
+  const bmrFmt = fmt(bal.bmrKcal);
+  const actFmt = fmt(bal.activityKcal);
+  const eatenFmt = fmt(bal.safeEaten);
+  const isLongNeed = totalNeedFmt.length >= 6;
+  const deltaClass = bal.isDeficit ? 'is-under' : (bal.isEven ? 'is-even' : '');
+  const activeKey = _dashRingState.active || _dashRingState.hovered || null;
 
   // Makros: Kohlenhydrate (Cyan), Proteine (Coral), Fette (Amber)
   const cGoal = Number(state.carbsGoal) > 0 ? Math.round(Number(state.carbsGoal)) : 0;
@@ -406,25 +700,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const shareP = hasMacroSum ? Math.round((pKcal / totalMacroKcal) * 100) : 0;
   const shareF = hasMacroSum ? Math.max(0, 100 - shareC - shareP) : 0;
 
-  const intakeGoal = (hasHealth && effectiveCalorieGoal > 0)
-    ? Math.round(effectiveCalorieGoal)
-    : (Number(state.calorieGoal) > 0 ? Math.round(Number(state.calorieGoal)) : (dynTarget && dynTarget.baseGoal > 0 ? Math.round(dynTarget.baseGoal) : 2200));
-  const safeEaten = Math.max(0, Math.round(Number(eatenKcal) || 0));
+  const intakeGoal = bal.intakeGoal || (hasHealth && effectiveCalorieGoal > 0 ? Math.round(effectiveCalorieGoal) : 2200);
+  const safeEaten = bal.safeEaten;
 
   // Aktivität & Mahlzeiten Zusammenfassung
-  const stepsVal = dynTarget && dynTarget.steps != null && Number.isFinite(Number(dynTarget.steps))
-    ? Math.max(0, Math.round(Number(dynTarget.steps)))
-    : 0;
+  const stepsVal = bal.stepsVal;
   const stepsGoal = 10000;
   const stepsReached = stepsVal >= stepsGoal;
-  const workoutMinutes = (() => {
-    const list = (typeof getWorkouts === 'function' ? getWorkouts() : (state.workouts || [])).filter(w => w && w.date === activeDateStr);
-    const sum = list.reduce((s, w) => s + (Number(w.durationMin) || Number(w.duration) || 0), 0);
-    if (sum > 0) return Math.round(sum);
-    if (todayWorkout) return 45;
-    if (dynTarget && dynTarget.sportBonus > 0) return Math.min(180, Math.round(dynTarget.sportBonus / 7));
-    return 0;
-  })();
+  const workoutMinutes = bal.workoutMinutes;
 
   const dayLog = (state.logs && state.logs[activeDateStr]) || { entries: [] };
   const mealKcal = { breakfast: 0, lunch: 0, dinner: 0, snack: 0 };
@@ -444,120 +727,168 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     <div id="sec-dash-telemetry" class="space-y-3.5">
       ${dashRenderTelemetryHeaderAndWeek(activeDateStr)}
 
-      <!-- Section 1: KALORIENVERBRAUCH -->
-      <section id="sec-dash-cal-ring" class="telemetry-card telemetry-ring-card rounded-3xl p-3 sm:p-5 space-y-3">
+      <!-- Section 1: KALORIEN-BILANZ (Interaktiver Doppelkreis: Bedarf vs. Aufnahme) -->
+      <section id="sec-dash-cal-ring" class="telemetry-card telemetry-ring-card rounded-3xl p-3.5 sm:p-5 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
-          <h2 class="text-[11.5px] sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">Kalorienverbrauch</h2>
+          <h2 class="text-[11.5px] sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">Kalorien-Bilanz</h2>
           <div class="flex items-center gap-1.5 shrink-0">
             <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${activeDateStr}', force: true })" title="Health aktualisieren" aria-label="Health aktualisieren"
               class="w-7 h-7 rounded-full bg-white/5 hover:bg-white/10 text-zinc-300 hover:text-cyan-300 text-xs flex items-center justify-center transition">↻</button>
-            <button type="button" onclick="openDashboardSection('bilanz')" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 px-1.5 py-0.5 whitespace-nowrap transition">Bilanz ›</button>
+            <button type="button" onclick="openDashboardSection('bilanz')" title="Zur Tagesbilanz" aria-label="Tagesbilanz öffnen"
+              class="w-7 h-7 rounded-full border border-white/15 bg-white/[0.03] hover:bg-white/10 text-zinc-300 hover:text-cyan-300 text-xs font-serif font-semibold flex items-center justify-center transition">i</button>
           </div>
         </div>
 
-        <div class="grid grid-cols-[minmax(0,1.06fr)_minmax(0,1fr)] gap-2 sm:gap-4 items-center">
-          <!-- Left: Double Glow Ring (container-scaled, strict inner text bounds) -->
-          <div class="relative flex items-center justify-center p-0.5 sm:p-1.5 min-w-0">
-            <button type="button" onclick="openDashboardSection('bilanz')" aria-label="Tagesbilanz öffnen"
-              class="telemetry-ring-btn relative w-full max-w-[196px] sm:max-w-[216px] aspect-square focus:outline-none focus-visible:ring-2 focus-visible:ring-cyan-400/60 rounded-full active:scale-[0.985] transition">
-              <svg viewBox="0 0 200 200" class="w-full h-full telemetry-ring-svg -rotate-90 block" role="img" aria-label="Kalorienverbrauch Ring">
-                <defs>
-                  <linearGradient id="telCyanGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#22d3ee" />
-                    <stop offset="100%" stop-color="#38bdf8" />
-                  </linearGradient>
-                  <linearGradient id="telCoralGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                    <stop offset="0%" stop-color="#F46B7A" />
-                    <stop offset="100%" stop-color="#F46B7A" />
-                  </linearGradient>
-                  <filter id="telCyanGlow" x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="2.8" result="blur" />
-                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-                  </filter>
-                  <filter id="telCoralGlow" x="-30%" y="-30%" width="160%" height="160%">
-                    <feGaussianBlur stdDeviation="2.1" result="blur" />
-                    <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
-                  </filter>
-                </defs>
-                <!-- Outer Track & Cyan Glow Arc -->
-                <circle cx="100" cy="100" r="${outerR}" fill="none" stroke="rgba(255,255,255,0.09)" stroke-width="7" />
-                ${outerFillPct > 0 ? `<circle cx="100" cy="100" r="${outerR}" fill="none" stroke="url(#telCyanGrad)" stroke-width="7.5" stroke-linecap="round"
-                  stroke-dasharray="${outerCirc.toFixed(2)}" stroke-dashoffset="${outerOffset.toFixed(2)}" filter="url(#telCyanGlow)" />` : ''}
-                <!-- Subtle Telemetry Ticks between Rings -->
-                ${ringTicks}
-                <!-- Inner Dashed Track & Coral Glow Arc -->
-                <circle cx="100" cy="100" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.12)" stroke-width="4" stroke-dasharray="2.5 3.5" />
-                ${innerFillPct > 0 ? `<circle cx="100" cy="100" r="${innerR}" fill="none" stroke="url(#telCoralGrad)" stroke-width="5.5" stroke-linecap="round"
-                  stroke-dasharray="${innerCirc.toFixed(2)}" stroke-dashoffset="${innerOffset.toFixed(2)}" filter="url(#telCoralGlow)" />` : ''}
-              </svg>
-              <div class="telemetry-ring-center">
-                <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
-                  <span class="telemetry-ring-value ${isLongActual ? 'is-long' : ''} text-white">${actualFmt}</span>
-                  <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
-                </div>
-                <span class="telemetry-ring-label text-zinc-300 truncate max-w-full">Tatsächlich</span>
-                <span class="telemetry-delta-badge telemetry-ring-pill ${isPositiveDelta ? '' : 'is-under'} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
-                  ${deltaSign}${deltaAbs.toLocaleString('de-DE')} kcal
-                </span>
-                <span class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap">vs. Erwartung (${ratioPct}%)</span>
+        <!-- Corner Callouts (klick- & hoverbar für schnellen Zugriff, auch bei 0 kcal Aktivität) -->
+        <div class="flex items-start justify-between gap-2 -mb-1">
+          <button type="button" data-ring-key="bmr"
+            onmouseenter="dashHoverRingDetail('bmr')" onmouseleave="dashScheduleHideRingDetail()"
+            onclick="dashToggleRingDetail('bmr')" onkeydown="dashRingKeydown(event,'bmr')"
+            aria-label="Grundbedarf ${bmrFmt} kcal, ${bal.bmrSharePct}% vom Gesamtbedarf"
+            aria-pressed="${_dashRingState.active === 'bmr' ? 'true' : 'false'}"
+            class="tel-callout-btn text-left ${activeKey === 'bmr' ? 'is-active' : ''}">
+            <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee] shrink-0" aria-hidden="true"></span>
+              <span>Grundbedarf:</span>
+            </div>
+            <div class="text-xs sm:text-[13px] font-bold text-cyan-300 tabular-nums leading-snug pl-3.5">${bmrFmt} kcal</div>
+          </button>
+
+          <button type="button" data-ring-key="activity"
+            onmouseenter="dashHoverRingDetail('activity')" onmouseleave="dashScheduleHideRingDetail()"
+            onclick="dashToggleRingDetail('activity')" onkeydown="dashRingKeydown(event,'activity')"
+            aria-label="Aktivität ${actFmt} kcal, ${bal.activitySharePct}% vom Gesamtbedarf"
+            aria-pressed="${_dashRingState.active === 'activity' ? 'true' : 'false'}"
+            class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
+            <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1.5">
+              <span>Aktivität:</span>
+              <span class="w-2 h-2 rounded-full ${bal.activityKcal > 0 ? 'bg-teal-300 shadow-[0_0_6px_#2dd4bf]' : 'bg-zinc-600'} shrink-0" aria-hidden="true"></span>
+            </div>
+            <div class="text-xs sm:text-[13px] font-bold ${bal.activityKcal > 0 ? 'text-teal-300' : 'text-zinc-500'} tabular-nums leading-snug pr-3.5">${actFmt} kcal</div>
+          </button>
+        </div>
+
+        <!-- Centered Interactive Double Ring -->
+        <div class="relative flex flex-col items-center justify-center pt-0.5 pb-1">
+          <div class="telemetry-ring-stage relative flex items-center justify-center">
+            <svg id="dashRingSvg" viewBox="0 0 220 220" class="w-full h-full telemetry-ring-svg -rotate-90 block ${activeKey ? 'has-active' : ''}" role="group" aria-label="Interaktiver Doppelkreis Kalorien-Bilanz">
+              <defs>
+                <linearGradient id="telBmrGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#0ea5e9" />
+                  <stop offset="100%" stop-color="#22d3ee" />
+                </linearGradient>
+                <linearGradient id="telActGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#2dd4bf" />
+                  <stop offset="100%" stop-color="#5eead4" />
+                </linearGradient>
+                <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fb923c" />
+                  <stop offset="50%" stop-color="#f46b7a" />
+                  <stop offset="100%" stop-color="#fb7185" />
+                </linearGradient>
+                <linearGradient id="telOverflowGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+                  <stop offset="0%" stop-color="#fb7185" />
+                  <stop offset="100%" stop-color="#e11d48" />
+                </linearGradient>
+                <filter id="telOuterGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.8" result="blur" />
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+                <filter id="telInnerGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.2" result="blur" />
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
+              </defs>
+
+              <!-- Outer Track -->
+              <circle cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
+
+              <!-- Outer Visual Segments: Grundbedarf (BMR) & Aktivität -->
+              ${bmrLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'bmr' ? 'is-active' : ''}" data-seg-visual="bmr"
+                cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="url(#telBmrGrad)" stroke-width="8.5" stroke-linecap="round"
+                stroke-dasharray="${bmrLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${bmrOffset.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
+
+              ${actLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'activity' ? 'is-active' : ''}" data-seg-visual="activity"
+                cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="url(#telActGrad)" stroke-width="8.5" stroke-linecap="round"
+                stroke-dasharray="${actLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${actOffset.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
+
+              <!-- Inner Dashed Track & Aufnahme Arc -->
+              <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-dasharray="3 4.5" />
+              ${intakeLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
+                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telIntakeGrad)" stroke-width="7" stroke-linecap="round"
+                stroke-dasharray="${intakeLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" filter="url(#telInnerGlow)" />` : ''}
+              ${overflowLen > 0 ? `<circle class="tel-seg-visual ${activeKey === 'intake' ? 'is-active' : ''}" data-seg-visual="intake"
+                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="url(#telOverflowGrad)" stroke-width="7.5" stroke-linecap="round"
+                stroke-dasharray="${overflowLen.toFixed(2)} ${innerCirc.toFixed(2)}" stroke-dashoffset="0" opacity="0.92" />` : ''}
+
+              <!-- Transparent Interactive Hit-Areas (Desktop Hover, Mobile Tap & Keyboard) -->
+              ${bmrLen > 0 ? `<circle class="tel-seg-hit ${activeKey === 'bmr' ? 'is-active' : ''}" data-ring-key="bmr"
+                cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="transparent" stroke-width="18" stroke-linecap="round"
+                stroke-dasharray="${bmrLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${bmrOffset.toFixed(2)}"
+                role="button" tabindex="0" aria-label="Grundbedarf ${bmrFmt} kcal (${bal.bmrSharePct}%)"
+                aria-pressed="${_dashRingState.active === 'bmr' ? 'true' : 'false'}"
+                onmouseenter="dashHoverRingDetail('bmr')" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('bmr')" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('bmr')" onkeydown="dashRingKeydown(event,'bmr')" />` : ''}
+
+              ${actLen > 0 ? `<circle class="tel-seg-hit ${activeKey === 'activity' ? 'is-active' : ''}" data-ring-key="activity"
+                cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="transparent" stroke-width="18" stroke-linecap="round"
+                stroke-dasharray="${actLen.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${actOffset.toFixed(2)}"
+                role="button" tabindex="0" aria-label="Aktivität ${actFmt} kcal (${bal.activitySharePct}%)"
+                aria-pressed="${_dashRingState.active === 'activity' ? 'true' : 'false'}"
+                onmouseenter="dashHoverRingDetail('activity')" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('activity')" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('activity')" onkeydown="dashRingKeydown(event,'activity')" />` : ''}
+
+              <circle class="tel-seg-hit ${activeKey === 'intake' ? 'is-active' : ''}" data-ring-key="intake"
+                cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="18"
+                role="button" tabindex="0" aria-label="Aufnahme ${eatenFmt} kcal (${bal.intakePct}% vom Gesamtbedarf)"
+                aria-pressed="${_dashRingState.active === 'intake' ? 'true' : 'false'}"
+                onmouseenter="dashHoverRingDetail('intake')" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('intake')" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('intake')" onkeydown="dashRingKeydown(event,'intake')" />
+            </svg>
+
+            <!-- Center Content: Gesamtbedarf im Fokus + Aufnahme + interaktives Delta-Badge -->
+            <div class="telemetry-ring-center">
+              <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
+                <span class="telemetry-ring-value ${isLongNeed ? 'is-long' : ''} text-white">${totalNeedFmt}</span>
+                <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
               </div>
-            </button>
+              <span class="telemetry-ring-label font-semibold text-cyan-300/95 truncate max-w-full">Gesamtbedarf</span>
+              <span class="telemetry-ring-intake text-zinc-300 tabular-nums whitespace-nowrap">
+                <span class="font-bold text-rose-300">${eatenFmt} kcal</span> Aufnahme
+              </span>
+              <button type="button" data-ring-key="delta"
+                onmouseenter="dashHoverRingDetail('delta')" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('delta')" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('delta')" onkeydown="dashRingKeydown(event,'delta')"
+                aria-label="Differenz ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}"
+                aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
+                class="telemetry-delta-badge telemetry-delta-btn telemetry-ring-pill ${deltaClass} ${activeKey === 'delta' ? 'is-active' : ''} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
+                ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}
+              </button>
+              <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap">
+                ${bal.intakePct}% gedeckt · ${hasHealth ? 'Health' : 'Schätzung'}
+              </div>
+            </div>
           </div>
 
-          <!-- Right: Legend Callouts + 2 KPI Mini-Cards + Sparkline -->
-          <div class="space-y-2 min-w-0">
-            <!-- Legend Callouts (clean alignment & spacing) -->
-            <div class="space-y-1.5 min-w-0 pb-1.5 border-b border-white/[0.06]">
-              <div class="flex items-start gap-1.5 min-w-0">
-                <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_8px_#22d3ee] mt-1 shrink-0" aria-hidden="true"></span>
-                <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] sm:text-xs font-bold text-cyan-300 tabular-nums leading-tight">${actualFmt} kcal</div>
-                  <div class="text-[9px] sm:text-[10px] text-zinc-400 leading-tight">Tatsächlicher Verbrauch</div>
-                </div>
-              </div>
-              <div class="flex items-start gap-1.5 min-w-0">
-                <span class="w-2 h-2 rounded-full bg-rose-400 shadow-[0_0_8px_#F46B7A] mt-1 shrink-0" aria-hidden="true"></span>
-                <div class="min-w-0 leading-tight">
-                  <div class="text-[11px] sm:text-xs font-bold text-rose-400 tabular-nums leading-tight">${expectedFmt} kcal</div>
-                  <div class="text-[9px] sm:text-[10px] text-zinc-400 leading-tight">Erwarteter Verbrauch</div>
-                </div>
-              </div>
-            </div>
-
-            <!-- 2 KPI Mini-Cards -->
-            <div class="grid grid-cols-2 gap-1.5 min-w-0">
-              <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
-                <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-orange-500/15 text-orange-400 flex items-center justify-center">
-                  <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
-                </div>
-                <div class="text-[9px] sm:text-[9.5px] text-zinc-400 leading-tight truncate">Tatsächlich</div>
-                <div class="flex flex-wrap items-baseline gap-x-0.5 text-[10.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${actualFmt}</span><span class="text-[8.5px] sm:text-[9px] font-normal text-zinc-400">kcal</span></div>
-                <div class="flex items-center gap-1 pt-0.5">
-                  <div class="flex-1 h-1.5 rounded-full bg-white/10 overflow-hidden min-w-0">
-                    <div class="h-full rounded-full bg-gradient-to-r from-cyan-400 to-sky-400" style="width:${actualBarPct}%"></div>
-                  </div>
-                  <span class="text-[8.5px] sm:text-[9px] text-zinc-400 tabular-nums shrink-0">${actualBarPct}%</span>
-                </div>
-              </div>
-              <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
-                <div class="w-5 h-5 sm:w-6 sm:h-6 rounded-full bg-rose-500/15 text-rose-400 flex items-center justify-center">
-                  <svg class="w-3 h-3 sm:w-3.5 sm:h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 14 3-3 2 2 3-3"/></svg>
-                </div>
-                <div class="text-[9px] sm:text-[9.5px] text-zinc-400 leading-tight truncate">Erwartet</div>
-                <div class="flex flex-wrap items-baseline gap-x-0.5 text-[10.5px] sm:text-[12px] font-bold text-white tabular-nums leading-tight"><span>${expectedFmt}</span><span class="text-[8.5px] sm:text-[9px] font-normal text-zinc-400">kcal</span></div>
-                <div class="text-[8.5px] sm:text-[9px] text-zinc-400 pt-0.5 leading-tight truncate">Prognose</div>
-              </div>
-            </div>
-
-            <!-- Sparkline -->
-            <div class="telemetry-subcard rounded-2xl p-1.5 sm:p-2 space-y-1 min-w-0 overflow-hidden">
-              <div class="flex items-center gap-1.5 text-[9px] sm:text-[9.5px] text-zinc-300 font-medium min-w-0">
-                <span class="w-2.5 h-0.5 rounded-full bg-cyan-400 shrink-0"></span>
-                <span class="leading-tight truncate">Tatsächlich vs. Erwartet</span>
-              </div>
-              ${sparkSvg}
-            </div>
+          <div class="mt-2 flex items-center justify-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-zinc-400 tabular-nums">
+            <span>Aufnahme: <strong class="text-zinc-100">${eatenFmt} kcal</strong></span>
+            <span class="opacity-40">·</span>
+            <span>Bedarf: <strong class="text-zinc-100">${totalNeedFmt} kcal</strong></span>
           </div>
+          <div class="mt-1 text-[10px] text-zinc-500 text-center">
+            Tippe oder fahre über Ringsegmente &amp; Delta für Details
+          </div>
+        </div>
+
+        <!-- Floating Contextual Tooltip / Detail Overlay (no layout shift, no clipping on narrow screens) -->
+        <div id="dashRingTooltip" role="status" aria-live="polite" aria-hidden="${activeKey ? 'false' : 'true'}"
+          onmouseenter="dashCancelHideRingDetail()" onmouseleave="dashScheduleHideRingDetail()"
+          class="tel-ring-tooltip ${activeKey ? 'is-visible' : ''}">
+          ${activeKey ? dashRenderRingTooltipContent(activeKey) : ''}
         </div>
       </section>
 
