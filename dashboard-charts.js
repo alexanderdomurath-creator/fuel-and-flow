@@ -912,23 +912,29 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const brightBmr = bmrFrac > 0 ? arcOf(0, Math.min(aFrac, bmrFrac), segGapPx) : { len: 0, off: 0 };
   const brightAct = (actFrac > 0 && aFrac > bmrFrac) ? arcOf(bmrFrac, Math.min(aFrac, 1), segGapPx) : { len: 0, off: 0 };
   // Delta-Bogen als <path> (Dash-Muster + begrenzte Bogenlänge). Winkel im ungedrehten SVG-Raum, Start oben via -rotate-90.
-  const hasGapArc = bal.gapKcal > 0 && aFrac < 0.995;
-  const gapStartFrac = hasGapArc ? Math.min(0.995, aFrac + (hasBothOuter ? 3 : 2) / outerCirc) : 0;
-  // Markierung (Tick) am Beginn des Delta-Bogens = aktueller Ist-Stand
-  const gapTick = (() => {
-    if (!hasGapArc) return { x1: 0, y1: 0, x2: 0, y2: 0 };
-    const a = aFrac * 2 * Math.PI;
-    const pt = rr => `${(cx + rr * Math.cos(a)).toFixed(2)}`;
-    const py = rr => `${(cy + rr * Math.sin(a)).toFixed(2)}`;
-    return { x1: pt(outerR - 6), y1: py(outerR - 6), x2: pt(outerR + 6), y2: py(outerR + 6) };
-  })();
+  // Delta-Segment als eigener äußerer Layer: geschlossener Ringsektor (Füllung) + separater gestrichelter Außenrahmen.
+  // Winkelabstand zu den hellen Segmenten (Round-Caps ragen ~4,25px über) => kein Hineinragen in den blauen/türkisen Ring.
+  const GAP_START_PX = 7;
+  const GAP_END_PX = 8;
+  const GAP_FILL_HW = 4;   // halbe Bandbreite der Füllung
+  const GAP_BORDER_HW = 5.2; // Rahmen liegt knapp außerhalb der Füllung
+  const hasGapArc = bal.gapKcal > 0 && aFrac < 0.99;
+  const gapA1 = (aFrac * outerCirc + GAP_START_PX) / outerR;       // Bogenmaß = Länge / Radius
+  const gapA2 = (outerCirc - GAP_END_PX) / outerR;
+  const gapSector = (hw) => {
+    const ro = outerR + hw, ri = outerR - hw;
+    const pt = (r, a) => `${(cx + r * Math.cos(a)).toFixed(2)} ${(cy + r * Math.sin(a)).toFixed(2)}`;
+    const large = (gapA2 - gapA1) > Math.PI ? 1 : 0;
+    return `M ${pt(ro, gapA1)} A ${ro} ${ro} 0 ${large} 1 ${pt(ro, gapA2)} L ${pt(ri, gapA2)} A ${ri} ${ri} 0 ${large} 0 ${pt(ri, gapA1)} Z`;
+  };
+  const gapValid = hasGapArc && gapA2 > gapA1 + 0.05;
+  const gapFillPath = gapValid ? gapSector(GAP_FILL_HW) : '';
+  const gapBorderPath = gapValid ? gapSector(GAP_BORDER_HW) : '';
+  // Mittellinie nur noch als Hit-Area
   const gapArcPath = (() => {
-    if (!hasGapArc) return '';
-    const a1 = gapStartFrac * 2 * Math.PI;
-    const a2 = (1 - (hasBothOuter ? 3 : 2) / outerCirc) * 2 * Math.PI;
-    if (a2 <= a1) return '';
+    if (!gapValid) return '';
     const p = a => `${(cx + outerR * Math.cos(a)).toFixed(2)} ${(cy + outerR * Math.sin(a)).toFixed(2)}`;
-    return `M ${p(a1)} A ${outerR} ${outerR} 0 ${(a2 - a1) > Math.PI ? 1 : 0} 1 ${p(a2)}`;
+    return `M ${p(gapA1)} A ${outerR} ${outerR} 0 ${(gapA2 - gapA1) > Math.PI ? 1 : 0} 1 ${p(gapA2)}`;
   })();
 
   const intakeLen = bal.intakeArcRatio > 0 ? Math.max(2, innerCirc * bal.intakeArcRatio) : 0;
@@ -1092,11 +1098,10 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 stroke-dasharray="${brightAct.len.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${brightAct.off.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
 
               <!-- Delta-Bogen: erwarteter Bedarf minus aktueller Health-Stand (gedämpft, fein gestrichelt) -->
-              ${gapArcPath ? `<path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
-                d="${gapArcPath}" fill="none" stroke="#38bdf8" stroke-opacity="0.2" stroke-width="7" stroke-linecap="butt" />
+              ${gapFillPath ? `<path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
+                d="${gapFillPath}" fill="#38bdf8" fill-opacity="0.16" stroke="none" />
                 <path class="tel-seg-visual tel-gap-arc ${activeKey === 'gap' ? 'is-active' : ''}" data-seg-visual="gap"
-                d="${gapArcPath}" fill="none" stroke="#7dd3fc" stroke-opacity="0.65" stroke-width="1.1" stroke-dasharray="3 3" />
-                <line class="tel-seg-visual tel-gap-arc" data-seg-visual="gap" x1="${gapTick.x1}" y1="${gapTick.y1}" x2="${gapTick.x2}" y2="${gapTick.y2}" stroke="#7dd3fc" stroke-width="2" stroke-linecap="round" />` : ''}
+                d="${gapBorderPath}" fill="none" stroke="#7dd3fc" stroke-opacity="0.7" stroke-width="1" stroke-linejoin="round" stroke-dasharray="3 2.6" />` : ''}
 
               <!-- Inner Dashed Track & Aufnahme Arc -->
               <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.14)" stroke-width="3.5" stroke-dasharray="3 4.5" />
