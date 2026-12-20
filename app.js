@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261219-525';
+const APP_VERSION = 'v20261220-526';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -28048,15 +28048,16 @@ function openCaptureDirectHub() {
           <button type="button" onclick="openCaptureHub()" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
           <div>
             <h3 class="text-base font-semibold text-white">Direktverzehr</h3>
-            <p class="text-[11px] text-zinc-400">Erfassungsart wählen</p>
+            <p class="text-[11px] text-zinc-400">Erfassungsart wählen · Standard: Privat</p>
           </div>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       ${inv && typeof invRenderModePills === 'function' ? invRenderModePills('openCaptureDirectHub()') : ''}
       <div class="space-y-2">
+        ${captureHubOptionBtn('zap', 'Foto / Scan (ohne Lager)', 'Unbekannter Artikel per Foto, Text oder Sprache · 1-Tap Privat', "captureHubGo('quickAdhoc')")}
         ${receiptsOn ? captureHubOptionBtn('receipt', 'Bonerfassung', 'Bild oder Dokumente wie PDF', "captureHubGo('directReceipt')") : ''}
-        ${aiOn ? captureHubOptionBtn('camera', 'Bildanalyse per KI', 'Kamera oder Galerie', "captureHubGo('meal')") : ''}
+        ${aiOn ? captureHubOptionBtn('camera', 'Bildanalyse per KI', 'Kamera oder Galerie (Mahlzeit / Teller)', "captureHubGo('meal')") : ''}
         ${aiOn ? captureHubOptionBtn('mic', 'Einsprechen', 'Mahlzeiten und Habits per Sprache', "captureHubGo('voice')") : ''}
         ${aiOn ? captureHubOptionBtn('plus', 'Texteingabe', 'Freitext mit KI-Analyse', "captureHubGo('text')") : ''}
       </div>
@@ -28065,6 +28066,7 @@ function openCaptureDirectHub() {
 
 function captureHubGo(kind) {
   if (kind === 'mealLog') { openMealLogModal(); return; }
+  if (kind === 'quickAdhoc') { closeModal(); openQuickAdhocModal(); return; }
   if (kind === 'directReceipt') { openReceiptScanModal('direct'); return; }
   if (kind === 'linkReceipt') { openReceiptScanModal('link'); return; }
   if (kind === 'stockReceipt') { openReceiptScanModal('stock'); return; }
@@ -28074,6 +28076,921 @@ function captureHubGo(kind) {
   else if (kind === 'voice') openVoiceQuickLogModal('voice');
   else if (kind === 'text') openVoiceQuickLogModal('text');
   else if (kind === 'coach') openCoachModal();
+}
+
+// ---------- QUICK-SCAN & AD-HOC DIREKTVERZEHR (OHNE LAGERPFLICHT) ----------
+// Schnellerfassung unbekannter Artikel (z. B. „4x Krombacher Pils 0,33 l“) per Foto/Text/Sprache.
+// Standardmodus: Privat (HOME). Kein negativer Lagerabgang. Optionale 1-Klick-Übernahme in den Artikelstamm (stock = 0).
+const qaState = {
+  draft: null,
+  imageBase64: null,
+  imageMime: 'image/jpeg',
+  imageDataUrl: null,
+  busy: false,
+  saving: false,
+  abortCtrl: null,
+  recognition: null,
+  savedIds: new Set()
+};
+
+const QA_KNOWN_DEFAULTS = [
+  { re: /\b(alkoholfrei\w*.*bier|bier.*alkoholfrei|0[,.]0\s*%|malt|malzbier|malztrunk)\b/i, kcal100: 26, p100: 0.4, c100: 5.5, f100: 0, alk: 0, size: 330, unit: 'ml', label: 'Flasche 0,33 l' },
+  { re: /\b(radler|alster|russ|schöfferhofer\s*grapefruit)\b/i, kcal100: 36, p100: 0.3, c100: 5.8, f100: 0, alk: 2.5, size: 330, unit: 'ml', label: 'Flasche 0,33 l' },
+  { re: /\b(weizen|weißbier|weissbier|hefeweizen)\b/i, kcal100: 44, p100: 0.5, c100: 3.8, f100: 0, alk: 5.4, size: 500, unit: 'ml', label: 'Flasche 0,5 l' },
+  { re: /\b(pils|pilsener|bier|helles|lager|export|kölsch|altbier|krombacher|beck'?s|bitburger|warsteiner|jever|veltins|paulaner|augustiner|erdinger|rothaus|flensburger|radeberger|heineken|stella|corona|astra|sternen?burg|oettinger|urquell|pilsner)\b/i, kcal100: 43, p100: 0.5, c100: 3.1, f100: 0, alk: 4.8, size: 330, unit: 'ml', label: 'Flasche 0,33 l' },
+  { re: /\b(skyr|magerquark)\b/i, kcal100: 66, p100: 11.0, c100: 4.0, f100: 0.2, alk: 0, size: 250, unit: 'g', label: 'Becher 250 g' },
+  { re: /\b(cola\s*(zero|light)|pepsi\s*(max|zero)|fanta\s*zero|sprite\s*zero)\b/i, kcal100: 0, p100: 0, c100: 0, f100: 0, alk: 0, size: 330, unit: 'ml', label: 'Dose 0,33 l' },
+  { re: /\b(cola|pepsi|spezi|mezzo\s*mix|paulaner\s*spezi|fanta|sprite|limonade|eistee)\b/i, kcal100: 42, p100: 0, c100: 10.6, f100: 0, alk: 0, size: 330, unit: 'ml', label: 'Flasche 0,33 l' },
+  { re: /\b(apfelschorle|schorle|apfelsaft)\b/i, kcal100: 24, p100: 0.1, c100: 5.8, f100: 0, alk: 0, size: 500, unit: 'ml', label: 'Flasche 0,5 l' },
+  { re: /\b(red\s*bull|monster|energy)\b/i, kcal100: 45, p100: 0, c100: 11.0, f100: 0, alk: 0, size: 250, unit: 'ml', label: 'Dose 0,25 l' },
+  { re: /\b(weißwein|weisswein|rotwein|ros[eé]|wein|riesling|chardonnay|merlot|spätburgunder)\b/i, kcal100: 82, p100: 0.1, c100: 2.6, f100: 0, alk: 12.0, size: 200, unit: 'ml', label: 'Glas 0,2 l' },
+  { re: /\b(sekt|prosecco|champagner)\b/i, kcal100: 78, p100: 0.1, c100: 1.8, f100: 0, alk: 11.5, size: 100, unit: 'ml', label: 'Glas 0,1 l' },
+  { re: /\b(wasser|mineralwasser|sprudel|still)\b/i, kcal100: 0, p100: 0, c100: 0, f100: 0, alk: 0, size: 500, unit: 'ml', label: 'Flasche 0,5 l' },
+  { re: /\b(cappuccino|latte\s*macchiato|milchkaffee)\b/i, kcal100: 42, p100: 2.2, c100: 3.3, f100: 2.2, alk: 0, size: 250, unit: 'ml', label: 'Becher 0,25 l' },
+  { re: /\b(kaffee|espresso|americano)\b/i, kcal100: 2, p100: 0.1, c100: 0, f100: 0, alk: 0, size: 200, unit: 'ml', label: 'Tasse 0,2 l' },
+  { re: /\b(protein\s*shake|whey|eiweißshake)\b/i, kcal100: 65, p100: 8.0, c100: 4.5, f100: 1.5, alk: 0, size: 330, unit: 'ml', label: 'Flasche 0,33 l' },
+  { re: /\b(brezel|laugenbrezel|laugenstange)\b/i, kcal100: 265, p100: 8.5, c100: 51, f100: 2.5, alk: 0, size: 85, unit: 'g', label: 'Stück 85 g' },
+  { re: /\b(chips|kartoffelchips|nüsse|erdnüsse)\b/i, kcal100: 535, p100: 6.5, c100: 52, f100: 33, alk: 0, size: 100, unit: 'g', label: 'Portion 100 g' },
+  { re: /\b(riegel|snickers|mars|twix|schokoriegel|proteinriegel)\b/i, kcal100: 450, p100: 12, c100: 54, f100: 20, alk: 0, size: 50, unit: 'g', label: 'Riegel 50 g' }
+];
+
+function qaRound1(v) { return Math.round((Number(v) || 0) * 10) / 10; }
+function qaNum(v, fallback = 0) {
+  if (typeof v === 'number') return Number.isFinite(v) ? v : fallback;
+  const s = String(v ?? '').trim().replace(/\s+/g, '').replace(',', '.');
+  const n = parseFloat(s);
+  return Number.isFinite(n) ? n : fallback;
+}
+function qaFmtSize(size, unit) {
+  const s = Math.max(0, Number(size) || 0);
+  if (unit === 'ml') {
+    if (s >= 1000) return (s / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' l';
+    if (s >= 100 && s % 10 === 0) return (s / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' l';
+    if (s === 330 || s === 250 || s === 750 || s === 125) return (s / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' l';
+    return Math.round(s) + ' ml';
+  }
+  return Math.round(s) + ' g';
+}
+function qaMakeClientId() {
+  return 'qa_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+}
+function qaFindExistingMaterial(name) {
+  if (!name || !state || !Array.isArray(state.materials)) return null;
+  const norm = typeof matSlug === 'function' ? matSlug(name) : String(name).toLowerCase().trim();
+  if (!norm) return null;
+  return state.materials.find(m => m && m.materialType === 'RAW' && (
+    (typeof matSlug === 'function' ? matSlug(m.name) : String(m.name || '').toLowerCase().trim()) === norm ||
+    (Array.isArray(m.aliases) && m.aliases.includes(norm))
+  )) || null;
+}
+function qaContainerLabel(size, unit, hintWord) {
+  const w = String(hintWord || '').toLowerCase();
+  const prefix = w.includes('dose') ? 'Dose'
+    : w.includes('glas') ? 'Glas'
+    : w.includes('becher') ? 'Becher'
+    : w.includes('tasse') ? 'Tasse'
+    : w.includes('riegel') ? 'Riegel'
+    : w.includes('stück') || w.includes('stk') ? 'Stück'
+    : (unit === 'ml' ? 'Flasche' : 'Packung');
+  return `${prefix} ${qaFmtSize(size, unit)}`;
+}
+
+// Deterministischer lokaler Text-Parser (z. B. "4x Krombacher 0,3", "2 Flaschen Cola 0,5l", "1 Sixpack Beck's 0,33l")
+function parseQuickAdhocTextLocally(rawText) {
+  const text = String(rawText || '').trim();
+  let work = text;
+  let count = 1;
+  let isMultipack = false;
+  let containerSize = 0;
+  let containerUnit = 'ml';
+  let containerWord = '';
+
+  // Mehrfach-Gebinde erkennen (Sixpack / Kasten)
+  if (/\bsixpack\b|\b6er\b/i.test(work)) {
+    const mSix = work.match(/(\d+)\s*[x×]?\s*(?:sixpack|6er)/i);
+    const packs = mSix ? Math.max(1, parseInt(mSix[1], 10)) : 1;
+    count = packs * 6;
+    isMultipack = true;
+    work = work.replace(/(\d+\s*[x×]?\s*)?(?:sixpack|6er)\b/gi, ' ');
+  } else if (/\bkasten\b|\bkiste\b/i.test(work)) {
+    const mKas = work.match(/(\d+)\s*[x×]?\s*(?:kasten|kiste)/i);
+    const packs = mKas ? Math.max(1, parseInt(mKas[1], 10)) : 1;
+    count = packs * 20;
+    isMultipack = true;
+    work = work.replace(/(\d+\s*[x×]?\s*)?(?:kasten|kiste)\b/gi, ' ');
+  } else {
+    // Vorangestellte Stückzahl: "4x", "4 x", "4 Flaschen", "2 Dosen"
+    const mCount = work.match(/^\s*(\d+(?:[,.]\d+)?)\s*(?:[x×]|flaschen?|dosen?|gläser|glas|becher|tassen?|stück|stk\.?|riegel)?\s+/i);
+    if (mCount) {
+      const possibleCount = qaNum(mCount[1], 1);
+      // Nicht versehentlich "500 ml Cola" als count=500 parsen
+      const rest = work.slice(mCount[0].length);
+      if (possibleCount > 0 && possibleCount <= 48 && !/^(ml|l|liter|g|gr|gramm|kg)\b/i.test(rest)) {
+        count = Math.max(1, Math.round(possibleCount));
+        if (/flasche|dose|glas|becher|tasse|stück|stk|riegel/i.test(mCount[0])) {
+          containerWord = mCount[0];
+        }
+        work = rest;
+      }
+    }
+  }
+
+  // Gebindegröße mit Einheit: "0,33 l", "330ml", "0.5l", "250g", "1,5 l"
+  const mSize = work.match(/(\d+(?:[,.]\d+)?)\s*(ml|cl|dl|l|liter|kg|g|gr|gramm)\b/i);
+  if (mSize) {
+    const val = qaNum(mSize[1], 0);
+    const u = mSize[2].toLowerCase();
+    if (u === 'l' || u === 'liter') { containerSize = Math.round(val * 1000); containerUnit = 'ml'; }
+    else if (u === 'dl') { containerSize = Math.round(val * 100); containerUnit = 'ml'; }
+    else if (u === 'cl') { containerSize = Math.round(val * 10); containerUnit = 'ml'; }
+    else if (u === 'ml') { containerSize = Math.round(val); containerUnit = 'ml'; }
+    else if (u === 'kg') { containerSize = Math.round(val * 1000); containerUnit = 'g'; }
+    else { containerSize = Math.round(val); containerUnit = 'g'; }
+    work = work.replace(mSize[0], ' ');
+  } else {
+    // Einheitlose Dezimalzahl am Ende bei Getränken (z. B. "4x Krombacher 0,3" oder "Krombacher 0,33")
+    const mBareL = work.match(/(?:^|\s)(0[,.]\d{1,2}|1[,.]0|1[,.]5|2[,.]0)\s*$/);
+    if (mBareL) {
+      containerSize = Math.round(qaNum(mBareL[1], 0.33) * 1000);
+      containerUnit = 'ml';
+      work = work.slice(0, mBareL.index);
+    }
+  }
+
+  // Optionale Behältnis-Wörter für Label extrahieren
+  const mWord = work.match(/\b(flaschen?|dosen?|gläser|glas|becher|tassen?|riegel)\b/i);
+  if (mWord) {
+    containerWord = mWord[1];
+    work = work.replace(mWord[0], ' ');
+  }
+
+  const productName = work.replace(/^\s*[x×\-–·,]+\s*/, '').replace(/\s+/g, ' ').trim() || text || 'Ad-hoc Artikel';
+
+  // 1) Prüfen, ob bereits im lokalen Artikelstamm vorhanden
+  const existing = qaFindExistingMaterial(productName);
+  if (existing && existing.macrosPerYield && Number(existing.macrosPerYield.kcal) > 0) {
+    const u = existing.baseUnit === 'ml' ? 'ml' : 'g';
+    const size = containerSize > 0 ? containerSize : (Number(existing.unit_weight_g || existing.unitSize) || (u === 'ml' ? 330 : 100));
+    const yieldQ = Number(existing.yieldQuantity) || 100;
+    const f = size / yieldQ;
+    return {
+      clientId: qaMakeClientId(),
+      brand: existing.brand || '',
+      productName: existing.name,
+      displayName: existing.name,
+      count,
+      containerSize: size,
+      containerUnit: u,
+      containerLabel: qaContainerLabel(size, u, containerWord),
+      isMultipack,
+      alcoholPct: Number(existing.alcoholPct) || 0,
+      kcalPerUnit: Math.round((Number(existing.macrosPerYield.kcal) || 0) * f),
+      pPerUnit: qaRound1((Number(existing.macrosPerYield.p) || 0) * f),
+      cPerUnit: qaRound1((Number(existing.macrosPerYield.c) || 0) * f),
+      fPerUnit: qaRound1((Number(existing.macrosPerYield.f) || 0) * f),
+      price: '',
+      deposit: '',
+      store: '',
+      mode: 'HOME',
+      createMaster: false,
+      source: 'local-master',
+      estimated: false,
+      note: 'Aus deinem Artikelstamm übernommen'
+    };
+  }
+
+  // 2) Heuristik für typische Getränke/Snacks (Offline-/Fallback-Schätzung)
+  const hit = QA_KNOWN_DEFAULTS.find(h => h.re.test(text));
+  const unit = containerSize > 0 ? containerUnit : (hit ? hit.unit : 'ml');
+  const size = containerSize > 0 ? containerSize : (hit ? hit.size : (unit === 'ml' ? 330 : 100));
+  const factor = size / 100;
+  const kcal100 = hit ? hit.kcal100 : (unit === 'ml' ? 40 : 250);
+  const p100 = hit ? hit.p100 : 1;
+  const c100 = hit ? hit.c100 : (unit === 'ml' ? 6 : 30);
+  const f100 = hit ? hit.f100 : (unit === 'ml' ? 0 : 10);
+  const alk = hit ? hit.alk : 0;
+
+  return {
+    clientId: qaMakeClientId(),
+    brand: '',
+    productName,
+    displayName: productName,
+    count,
+    containerSize: size,
+    containerUnit: unit,
+    containerLabel: qaContainerLabel(size, unit, containerWord),
+    isMultipack,
+    alcoholPct: alk,
+    kcalPerUnit: Math.round(kcal100 * factor),
+    pPerUnit: qaRound1(p100 * factor),
+    cPerUnit: qaRound1(c100 * factor),
+    fPerUnit: qaRound1(f100 * factor),
+    price: '',
+    deposit: '',
+    store: '',
+    mode: 'HOME',
+    createMaster: false,
+    source: 'local-text',
+    estimated: true,
+    note: hit ? 'Lokale Schätzung – Werte bitte kurz prüfen' : 'Geschätzte Standardwerte – bitte kurz anpassen'
+  };
+}
+
+function openQuickAdhocModal() {
+  qaStopVoice();
+  if (qaState.abortCtrl) { try { qaState.abortCtrl.abort(); } catch (e) {} qaState.abortCtrl = null; }
+  qaState.draft = null;
+  qaState.imageBase64 = null;
+  qaState.imageMime = 'image/jpeg';
+  qaState.imageDataUrl = null;
+  qaState.busy = false;
+  qaState.saving = false;
+
+  let modal = document.getElementById('quickAdhocModal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'quickAdhocModal';
+    modal.className = 'fixed inset-0 z-[9999] bg-black/80 flex items-end sm:items-center justify-center p-0 sm:p-4';
+    modal.addEventListener('click', (e) => { if (e.target === modal) closeQuickAdhocModal(); });
+    document.body.appendChild(modal);
+  }
+  const hasSpeech = typeof (window.SpeechRecognition || window.webkitSpeechRecognition) === 'function';
+  const isOffline = typeof navigator !== 'undefined' && navigator.onLine === false;
+
+  modal.innerHTML = `
+    <div class="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-card border border-border p-4 sm:p-5 space-y-3 shadow-2xl">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="closeQuickAdhocModal(); openCaptureDirectHub();" aria-label="Zurück"
+            class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
+          <div>
+            <h3 class="text-base font-semibold text-white flex items-center gap-1.5">
+              ${uiIcon('zap', 'w-4 h-4 text-amber-400')}<span>Quick-Scan & Ad-hoc</span>
+            </h3>
+            <p class="text-[11px] text-zinc-400">Direktverzehr ohne Lager · Standard: <strong class="text-emerald-400">Privat</strong></p>
+          </div>
+        </div>
+        <button type="button" onclick="closeQuickAdhocModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+
+      ${isOffline ? `<div class="text-[11px] text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl px-3 py-2">Offline-Modus aktiv: Foto-KI pausiert, Text-Schnellerfassung & lokaler Stamm funktionieren sofort.</div>` : ''}
+
+      <div class="grid grid-cols-2 gap-2">
+        <label class="flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-600 px-3 py-3 text-xs font-semibold text-zinc-100 cursor-pointer">
+          ${uiIcon('camera', 'w-4 h-4 text-amber-400')}<span>Foto aufnehmen</span>
+          <input type="file" id="qaCameraInput" accept="image/*" capture="environment" onchange="qaHandlePhoto(event)" class="hidden">
+        </label>
+        <label class="flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-600 px-3 py-3 text-xs font-semibold text-zinc-100 cursor-pointer">
+          ${uiIcon('image', 'w-4 h-4 text-zinc-300')}<span>Galerie</span>
+          <input type="file" id="qaPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="qaHandlePhoto(event)" class="hidden">
+        </label>
+      </div>
+
+      <div id="qaPhotoPreviewWrap" class="hidden text-center">
+        <img id="qaPhotoPreviewImg" class="max-h-36 rounded-xl border border-border object-cover mx-auto" alt="Vorschau" />
+      </div>
+
+      <div class="flex gap-1.5 items-center">
+        <input type="text" id="qaTextInput" placeholder="z. B. 4x Krombacher Pils 0,33 l"
+          onkeydown="if(event.key==='Enter'){event.preventDefault();analyzeQuickAdhoc();}"
+          class="flex-1 min-w-0 px-3 py-2.5 rounded-xl bg-zinc-950 border border-border text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-amber-400/60" />
+        ${hasSpeech ? `<button type="button" id="qaVoiceBtn" onclick="qaToggleVoice()" title="Einsprechen"
+          class="shrink-0 w-10 h-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-amber-400 flex items-center justify-center">
+          ${uiIcon('mic', 'w-4 h-4')}
+        </button>` : ''}
+      </div>
+
+      <div class="flex gap-2">
+        <button type="button" id="qaAnalyzeBtn" onclick="analyzeQuickAdhoc()"
+          class="flex-1 py-2.5 rounded-xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-zinc-950 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
+          ${uiIcon('sparkles', 'w-4 h-4')}<span>Erkennen & prüfen</span>
+        </button>
+        <button type="button" onclick="qaUseManualFallback()"
+          class="px-3 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-xs shrink-0">
+          Manuell
+        </button>
+      </div>
+
+      <div id="qaStatus" class="hidden text-[11px] text-zinc-400 text-center"></div>
+      <div id="qaReviewWrap"></div>
+    </div>`;
+  modal.style.display = 'flex';
+}
+
+function closeQuickAdhocModal() {
+  qaStopVoice();
+  if (qaState.abortCtrl) { try { qaState.abortCtrl.abort(); } catch (e) {} qaState.abortCtrl = null; }
+  qaState.busy = false;
+  qaState.saving = false;
+  const modal = document.getElementById('quickAdhocModal');
+  if (modal) modal.style.display = 'none';
+}
+
+function qaStopVoice() {
+  if (qaState.recognition) {
+    try { qaState.recognition.onresult = null; qaState.recognition.onend = null; qaState.recognition.onerror = null; qaState.recognition.abort(); } catch (e) {}
+    qaState.recognition = null;
+  }
+  const btn = document.getElementById('qaVoiceBtn');
+  if (btn) btn.classList.remove('bg-rose-500/20', 'border-rose-500/50', 'text-rose-300');
+}
+
+function qaToggleVoice() {
+  if (qaState.recognition) { qaStopVoice(); return; }
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR) { showToast('Spracherkennung im Browser nicht verfügbar'); return; }
+  const btn = document.getElementById('qaVoiceBtn');
+  const inp = document.getElementById('qaTextInput');
+  try {
+    const rec = new SR();
+    rec.lang = appLang === 'es' ? 'es-ES' : 'de-DE';
+    rec.interimResults = false;
+    rec.maxAlternatives = 1;
+    qaState.recognition = rec;
+    if (btn) btn.classList.add('bg-rose-500/20', 'border-rose-500/50', 'text-rose-300');
+    rec.onresult = (ev) => {
+      const txt = ev.results && ev.results[0] && ev.results[0][0] ? ev.results[0][0].transcript : '';
+      if (inp && txt) inp.value = txt.trim();
+      qaStopVoice();
+      if (txt) analyzeQuickAdhoc();
+    };
+    rec.onerror = () => { qaStopVoice(); showToast('Sprache konnte nicht erkannt werden'); };
+    rec.onend = () => qaStopVoice();
+    rec.start();
+  } catch (e) {
+    qaStopVoice();
+  }
+}
+
+async function qaHandlePhoto(ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0];
+  if (ev && ev.target) ev.target.value = '';
+  if (!file) return;
+  const st = document.getElementById('qaStatus');
+  if (st) { st.classList.remove('hidden'); st.textContent = 'Foto wird vorbereitet…'; }
+  try {
+    let dataUrl = '';
+    if (typeof compressImageFile === 'function') {
+      const res = await compressImageFile(file);
+      dataUrl = res && res.dataUrl ? res.dataUrl : '';
+      qaState.imageMime = (res && res.mimeType) || 'image/jpeg';
+    } else {
+      const raw = await readFileAsDataUrl(file);
+      const img = await new Promise((resolve, reject) => {
+        const i = new Image();
+        i.onload = () => resolve(i);
+        i.onerror = () => reject(new Error('Bild konnte nicht geladen werden'));
+        i.src = raw;
+      });
+      dataUrl = compressDrawableToJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height, 1024, 0.8);
+      qaState.imageMime = 'image/jpeg';
+    }
+    if (!dataUrl || !dataUrl.includes(',')) throw new Error('Ungültige Bilddaten');
+    qaState.imageDataUrl = dataUrl;
+    qaState.imageBase64 = dataUrl.split(',')[1];
+    const wrap = document.getElementById('qaPhotoPreviewWrap');
+    const prevImg = document.getElementById('qaPhotoPreviewImg');
+    if (wrap && prevImg) { prevImg.src = dataUrl; wrap.classList.remove('hidden'); }
+    if (st) st.textContent = 'Foto bereit – Analyse startet…';
+    analyzeQuickAdhoc();
+  } catch (err) {
+    qaState.imageBase64 = null;
+    qaState.imageDataUrl = null;
+    if (st) st.textContent = 'Foto konnte nicht geladen werden – nutze einfach die Texteingabe.';
+    qaUseManualFallback('Foto nicht lesbar – bitte Artikel kurz per Text ergänzen.');
+  }
+}
+
+function qaUseManualFallback(customNote) {
+  const txt = (document.getElementById('qaTextInput')?.value || '').trim();
+  const parsed = parseQuickAdhocTextLocally(txt);
+  if (customNote) parsed.note = customNote;
+  qaState.draft = parsed;
+  const st = document.getElementById('qaStatus');
+  if (st) st.classList.add('hidden');
+  renderQuickAdhocReview();
+}
+
+async function analyzeQuickAdhoc() {
+  if (qaState.busy) return;
+  const txt = (document.getElementById('qaTextInput')?.value || '').trim();
+  const hasImg = !!qaState.imageBase64;
+  if (!txt && !hasImg) {
+    qaUseManualFallback('Gib z. B. „4x Krombacher 0,3“ ein oder nimm ein Foto auf.');
+    return;
+  }
+
+  // Bei reinem Text zuerst prüfen, ob ein exakter Artikelstammsatz existiert → sofort ohne KI-Wartezeit
+  if (!hasImg && txt) {
+    const localCheck = parseQuickAdhocTextLocally(txt);
+    if (localCheck.source === 'local-master') {
+      qaState.draft = localCheck;
+      renderQuickAdhocReview();
+      return;
+    }
+  }
+
+  const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
+  const offline = typeof navigator !== 'undefined' && navigator.onLine === false;
+  if (offline || !apiKey) {
+    const fallback = parseQuickAdhocTextLocally(txt);
+    fallback.note = offline
+      ? 'Offline – lokale Schätzung geladen (bitte prüfen)'
+      : 'Kein Gemini API-Key hinterlegt – lokale Schätzung geladen';
+    qaState.draft = fallback;
+    renderQuickAdhocReview();
+    return;
+  }
+
+  qaState.busy = true;
+  const btn = document.getElementById('qaAnalyzeBtn');
+  const st = document.getElementById('qaStatus');
+  if (btn) { btn.disabled = true; btn.innerHTML = '<span>⏳ Erkenne…</span>'; }
+  if (st) { st.classList.remove('hidden'); st.textContent = hasImg ? 'KI analysiert Foto & Gebindegröße…' : 'KI analysiert Eingabe…'; }
+
+  const prompt = `Du bist ein präziser Getränke- und Lebensmittel-Scanner für eine deutsche Ernährungs-App.
+Erkenne den Artikel${txt ? ` (Hinweis/Text: "${txt}")` : ''}.
+Achte besonders auf:
+- Marke (brand), Produktname (productName), klarer Anzeigename (displayName)
+- Anzahl (count) bei Mehrfach-Gebinden (z. B. "4x", Sixpack = 6, Kasten = 20)
+- Gebindegröße EINER einzelnen Einheit in ml oder g (containerSize, z. B. 330 für 0,33 l, 300 für 0,3 l, 500 für 0,5 l – niemals count * size als containerSize!)
+- Einheit (containerUnit: "ml" oder "g")
+- Label der Einzel-Einheit (containerLabel, z. B. "Flasche 0,33 l", "Dose 0,5 l", "Riegel 50 g")
+- isMultipack (true bei Sixpack/Kasten/Mehrfachpack)
+- alcoholPct (Alkoholgehalt in % vol, 0 falls alkoholfrei)
+- Nährwerte PRO EINZELNER EINHEIT (kcalPerUnit, pPerUnit, cPerUnit, fPerUnit)
+- Falls ein Preis/Pfand sichtbar ist, sonst 0: estimatedPrice (gesamt €), estimatedDeposit (gesamt Pfand €)
+- lowConfidence: true, falls das Foto unscharf/unleserlich ist.
+Antworte ausschließlich als JSON.`;
+
+  const parts = [{ text: prompt }];
+  if (hasImg) parts.push({ inlineData: { mimeType: qaState.imageMime || 'image/jpeg', data: qaState.imageBase64 } });
+
+  const body = JSON.stringify({
+    contents: [{ parts }],
+    generationConfig: {
+      responseMimeType: 'application/json',
+      responseJsonSchema: {
+        type: 'object',
+        properties: {
+          brand: { type: 'string' },
+          productName: { type: 'string' },
+          displayName: { type: 'string' },
+          count: { type: 'number' },
+          containerSize: { type: 'number' },
+          containerUnit: { type: 'string', enum: ['ml', 'g'] },
+          containerLabel: { type: 'string' },
+          isMultipack: { type: 'boolean' },
+          alcoholPct: { type: 'number' },
+          kcalPerUnit: { type: 'number' },
+          pPerUnit: { type: 'number' },
+          cPerUnit: { type: 'number' },
+          fPerUnit: { type: 'number' },
+          estimatedPrice: { type: 'number' },
+          estimatedDeposit: { type: 'number' },
+          lowConfidence: { type: 'boolean' }
+        },
+        required: ['productName', 'count', 'containerSize', 'containerUnit', 'kcalPerUnit', 'pPerUnit', 'cPerUnit', 'fPerUnit']
+      }
+    }
+  });
+
+  try {
+    let res = null;
+    let lastErr = 'Unbekannter Fehler';
+    for (const model of GEMINI_MODELS_TO_TRY) {
+      const ctrl = new AbortController();
+      qaState.abortCtrl = ctrl;
+      const tId = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, GEMINI_FETCH_TIMEOUT_MS);
+      try {
+        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal
+        });
+      } catch (fe) {
+        clearTimeout(tId);
+        lastErr = fe.message || 'Verbindung unterbrochen';
+        res = null;
+        continue;
+      } finally {
+        clearTimeout(tId);
+        if (qaState.abortCtrl === ctrl) qaState.abortCtrl = null;
+      }
+      if (res.ok) break;
+      const errData = await res.json().catch(() => ({}));
+      lastErr = errData.error?.message || `HTTP ${res.status}`;
+      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastErr);
+      res = null;
+    }
+    if (!res) throw new Error(lastErr);
+    const json = await res.json();
+    const data = JSON.parse(extractGeminiJsonText(json));
+    const unit = data.containerUnit === 'g' ? 'g' : 'ml';
+    const size = Math.max(1, Math.round(qaNum(data.containerSize, unit === 'ml' ? 330 : 100)));
+    const count = Math.max(1, Math.round(qaNum(data.count, 1)));
+    const pName = String(data.displayName || data.productName || txt || 'Ad-hoc Artikel').trim();
+    qaState.draft = {
+      clientId: qaMakeClientId(),
+      brand: String(data.brand || '').trim(),
+      productName: String(data.productName || pName).trim(),
+      displayName: pName,
+      count,
+      containerSize: size,
+      containerUnit: unit,
+      containerLabel: String(data.containerLabel || qaContainerLabel(size, unit, '')).trim(),
+      isMultipack: !!data.isMultipack || count > 1,
+      alcoholPct: Math.max(0, qaRound1(qaNum(data.alcoholPct, 0))),
+      kcalPerUnit: Math.max(0, Math.round(qaNum(data.kcalPerUnit, 0))),
+      pPerUnit: Math.max(0, qaRound1(qaNum(data.pPerUnit, 0))),
+      cPerUnit: Math.max(0, qaRound1(qaNum(data.cPerUnit, 0))),
+      fPerUnit: Math.max(0, qaRound1(qaNum(data.fPerUnit, 0))),
+      price: Number(data.estimatedPrice) > 0 ? String(qaRound1(data.estimatedPrice).toFixed(2)).replace('.', ',') : '',
+      deposit: Number(data.estimatedDeposit) > 0 ? String(qaRound1(data.estimatedDeposit).toFixed(2)).replace('.', ',') : '',
+      store: '',
+      mode: 'HOME',
+      createMaster: false,
+      source: hasImg ? 'vision' : 'ai-text',
+      estimated: true,
+      note: data.lowConfidence
+        ? 'Foto war etwas unscharf – bitte Werte & Gebinde kurz prüfen'
+        : (hasImg ? 'Per Foto erkannt – Werte bitte kurz prüfen' : 'Per KI geschätzt – Werte bitte kurz prüfen')
+    };
+    if (st) st.classList.add('hidden');
+  } catch (err) {
+    // Sofortiger Fallback auf lokale Text-/Manuell-Erkennung ohne Datenverlust
+    const fallback = parseQuickAdhocTextLocally(txt);
+    fallback.note = `KI-Fallback (${err && err.message ? err.message : 'Fehler'}) – bitte kurz prüfen oder anpassen`;
+    qaState.draft = fallback;
+    if (st) st.classList.add('hidden');
+  } finally {
+    qaState.busy = false;
+    if (btn) { btn.disabled = false; btn.innerHTML = `${uiIcon('sparkles', 'w-4 h-4')}<span>Erkennen & prüfen</span>`; }
+    renderQuickAdhocReview();
+  }
+}
+
+function qaStepCount(delta) {
+  if (!qaState.draft) return;
+  qaState.draft.count = Math.max(1, Math.min(99, (Number(qaState.draft.count) || 1) + delta));
+  renderQuickAdhocReview();
+}
+
+function qaSetSizePreset(size, unit) {
+  if (!qaState.draft) return;
+  const d = qaState.draft;
+  const oldSize = Math.max(1, Number(d.containerSize) || 100);
+  const ratio = size / oldSize;
+  if (d.containerUnit === unit && ratio > 0 && ratio < 20) {
+    d.kcalPerUnit = Math.round((Number(d.kcalPerUnit) || 0) * ratio);
+    d.pPerUnit = qaRound1((Number(d.pPerUnit) || 0) * ratio);
+    d.cPerUnit = qaRound1((Number(d.cPerUnit) || 0) * ratio);
+    d.fPerUnit = qaRound1((Number(d.fPerUnit) || 0) * ratio);
+  }
+  d.containerSize = size;
+  d.containerUnit = unit;
+  d.containerLabel = qaContainerLabel(size, unit, '');
+  renderQuickAdhocReview();
+}
+
+function qaUpdateField(field, val) {
+  if (!qaState.draft) return;
+  const d = qaState.draft;
+  if (field === 'displayName') { d.displayName = String(val || '').trim(); d.productName = d.displayName; return; }
+  if (field === 'brand') { d.brand = String(val || '').trim(); return; }
+  if (field === 'store') { d.store = String(val || '').trim(); return; }
+  if (field === 'price') { d.price = String(val || '').trim(); return; }
+  if (field === 'deposit') { d.deposit = String(val || '').trim(); return; }
+  if (field === 'createMaster') { d.createMaster = !!val; renderQuickAdhocReview(); return; }
+  if (field === 'mode') { d.mode = ['HOME', 'OUTSIDE', 'COMPANY'].includes(val) ? val : 'HOME'; renderQuickAdhocReview(); return; }
+  if (field === 'count') { d.count = Math.max(1, Math.min(99, Math.round(qaNum(val, 1)))); renderQuickAdhocReview(); return; }
+  if (field === 'containerSize') {
+    const newSize = Math.max(1, Math.round(qaNum(val, d.containerSize || 330)));
+    qaSetSizePreset(newSize, d.containerUnit);
+    return;
+  }
+  if (field === 'containerUnit') {
+    d.containerUnit = val === 'g' ? 'g' : 'ml';
+    d.containerLabel = qaContainerLabel(d.containerSize, d.containerUnit, '');
+    renderQuickAdhocReview();
+    return;
+  }
+  if (field === 'kcalPerUnit') d.kcalPerUnit = Math.max(0, Math.round(qaNum(val, 0)));
+  if (field === 'pPerUnit') d.pPerUnit = Math.max(0, qaRound1(qaNum(val, 0)));
+  if (field === 'cPerUnit') d.cPerUnit = Math.max(0, qaRound1(qaNum(val, 0)));
+  if (field === 'fPerUnit') d.fPerUnit = Math.max(0, qaRound1(qaNum(val, 0)));
+  if (field === 'alcoholPct') d.alcoholPct = Math.max(0, qaRound1(qaNum(val, 0)));
+  const sumEl = document.getElementById('qaTotalsLine');
+  if (sumEl) {
+    const c = Math.max(1, Number(d.count) || 1);
+    const totalKcal = Math.round(d.kcalPerUnit * c);
+    sumEl.textContent = `Gesamt: ${totalKcal} kcal · P ${qaRound1(d.pPerUnit * c)} g · C ${qaRound1(d.cPerUnit * c)} g · F ${qaRound1(d.fPerUnit * c)} g${d.alcoholPct > 0 ? ` · ${d.alcoholPct} % vol` : ''}`;
+  }
+}
+
+function renderQuickAdhocReview() {
+  const wrap = document.getElementById('qaReviewWrap');
+  if (!wrap || !qaState.draft) return;
+  const d = qaState.draft;
+  const c = Math.max(1, Number(d.count) || 1);
+  const totalVol = d.containerSize * c;
+  const modeBtn = (m, label, activeCls) => {
+    const on = d.mode === m;
+    return `<button type="button" onclick="qaUpdateField('mode','${m}')" aria-pressed="${on}"
+      class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${on ? activeCls : 'text-zinc-400 hover:text-white'}">${label}</button>`;
+  };
+  const presetBtn = (size, unit, label) => {
+    const on = Number(d.containerSize) === size && d.containerUnit === unit;
+    return `<button type="button" onclick="qaSetSizePreset(${size},'${unit}')"
+      class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${on ? 'bg-amber-500/20 border-amber-400/60 text-amber-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${label}</button>`;
+  };
+  const totalKcal = Math.round(d.kcalPerUnit * c);
+  const modeLabel = { HOME: 'Privat', OUTSIDE: 'Auswärts', COMPANY: 'Firma zahlt' }[d.mode] || 'Privat';
+
+  wrap.innerHTML = `
+    <div class="rounded-2xl bg-zinc-950 border border-amber-500/35 p-3 space-y-3">
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-[11px] font-semibold text-amber-300">Review & Confirm</span>
+        ${d.note ? `<span class="text-[10px] text-zinc-400 truncate">${escapeHtmlAttr(d.note)}</span>` : ''}
+      </div>
+
+      <div class="flex gap-1 p-1 rounded-xl bg-zinc-900 border border-border" role="group" aria-label="Verzehr-Modus">
+        ${modeBtn('HOME', 'Privat', 'bg-emerald-500 text-zinc-950')}
+        ${modeBtn('OUTSIDE', 'Auswärts', 'bg-amber-500 text-zinc-950')}
+        ${modeBtn('COMPANY', 'Firma zahlt', 'bg-sky-500 text-zinc-950')}
+      </div>
+
+      <div class="grid grid-cols-3 gap-2">
+        <label class="col-span-2 block">
+          <span class="text-[10px] text-zinc-400">Artikelname</span>
+          <input type="text" value="${escapeHtmlAttr(d.displayName)}" oninput="qaUpdateField('displayName', this.value)"
+            class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs font-semibold text-white" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">Marke</span>
+          <input type="text" value="${escapeHtmlAttr(d.brand)}" oninput="qaUpdateField('brand', this.value)" placeholder="optional"
+            class="w-full mt-0.5 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+        </label>
+      </div>
+
+      <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5 space-y-2">
+        <div class="flex items-center justify-between gap-2">
+          <div class="flex items-center gap-1.5">
+            <button type="button" onclick="qaStepCount(-1)" aria-label="Weniger"
+              class="w-8 h-8 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-white font-bold text-base leading-none">−</button>
+            <input type="number" min="1" max="99" value="${c}" onchange="qaUpdateField('count', this.value)"
+              class="w-11 text-center py-1 rounded-lg bg-zinc-950 border border-border text-sm font-bold text-white" />
+            <button type="button" onclick="qaStepCount(1)" aria-label="Mehr"
+              class="w-8 h-8 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-white font-bold text-base leading-none">+</button>
+            <span class="text-xs text-zinc-400">×</span>
+          </div>
+          <div class="flex items-center gap-1">
+            <input type="number" min="1" step="10" value="${d.containerSize}" onchange="qaUpdateField('containerSize', this.value)"
+              class="w-16 text-right px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs font-semibold text-amber-300" />
+            <select onchange="qaUpdateField('containerUnit', this.value)"
+              class="px-1.5 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200">
+              <option value="ml" ${d.containerUnit === 'ml' ? 'selected' : ''}>ml</option>
+              <option value="g" ${d.containerUnit === 'g' ? 'selected' : ''}>g</option>
+            </select>
+          </div>
+        </div>
+        <div class="flex flex-wrap items-center gap-1">
+          ${presetBtn(250, 'ml', '0,25 l')}
+          ${presetBtn(300, 'ml', '0,3 l')}
+          ${presetBtn(330, 'ml', '0,33 l')}
+          ${presetBtn(500, 'ml', '0,5 l')}
+          ${presetBtn(100, 'g', '100 g')}
+          ${presetBtn(250, 'g', '250 g')}
+        </div>
+        <div class="text-[11px] font-medium text-emerald-400">
+          ${c} × ${qaFmtSize(d.containerSize, d.containerUnit)} = <strong>${qaFmtSize(totalVol, d.containerUnit)}</strong> gesamt · kein Lagerabgang
+        </div>
+      </div>
+
+      <div class="grid grid-cols-5 gap-1.5">
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">kcal/Einh.</span>
+          <input type="number" min="0" value="${d.kcalPerUnit}" oninput="qaUpdateField('kcalPerUnit', this.value)"
+            class="w-full mt-0.5 px-1.5 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white text-right" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">P (g)</span>
+          <input type="number" min="0" step="0.1" value="${d.pPerUnit}" oninput="qaUpdateField('pPerUnit', this.value)"
+            class="w-full mt-0.5 px-1.5 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white text-right" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">C (g)</span>
+          <input type="number" min="0" step="0.1" value="${d.cPerUnit}" oninput="qaUpdateField('cPerUnit', this.value)"
+            class="w-full mt-0.5 px-1.5 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white text-right" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">F (g)</span>
+          <input type="number" min="0" step="0.1" value="${d.fPerUnit}" oninput="qaUpdateField('fPerUnit', this.value)"
+            class="w-full mt-0.5 px-1.5 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white text-right" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">Alk %</span>
+          <input type="number" min="0" step="0.1" value="${d.alcoholPct}" oninput="qaUpdateField('alcoholPct', this.value)"
+            class="w-full mt-0.5 px-1.5 py-1 rounded-lg bg-zinc-900 border border-border text-xs text-white text-right" />
+        </label>
+      </div>
+      <div id="qaTotalsLine" class="text-[11px] font-semibold text-zinc-200">
+        Gesamt: ${totalKcal} kcal · P ${qaRound1(d.pPerUnit * c)} g · C ${qaRound1(d.cPerUnit * c)} g · F ${qaRound1(d.fPerUnit * c)} g${d.alcoholPct > 0 ? ` · ${d.alcoholPct} % vol` : ''}
+      </div>
+
+      <label class="flex items-start gap-2.5 rounded-xl bg-zinc-900/70 border border-border p-2.5 cursor-pointer">
+        <input type="checkbox" ${d.createMaster ? 'checked' : ''} onchange="qaUpdateField('createMaster', this.checked)"
+          class="mt-0.5 w-4 h-4 accent-amber-400 shrink-0" />
+        <span class="text-[11px] leading-snug">
+          <strong class="text-white">Als Artikelstamm anlegen</strong>
+          <span class="block text-zinc-400">Legt Stammsatz mit Bestand 0 an (kein Wareneingang) – künftige Scans matchen direkt.</span>
+        </span>
+      </label>
+
+      <div class="grid grid-cols-3 gap-2">
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">Preis € (opt.)</span>
+          <input type="text" inputmode="decimal" value="${escapeHtmlAttr(d.price)}" oninput="qaUpdateField('price', this.value)" placeholder="z. B. 3,96"
+            class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">Pfand € (opt.)</span>
+          <input type="text" inputmode="decimal" value="${escapeHtmlAttr(d.deposit)}" oninput="qaUpdateField('deposit', this.value)" placeholder="z. B. 0,32"
+            class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+        </label>
+        <label class="block">
+          <span class="text-[10px] text-zinc-400">Markt (opt.)</span>
+          <input type="text" value="${escapeHtmlAttr(d.store)}" oninput="qaUpdateField('store', this.value)" placeholder="z. B. Rewe"
+            class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+        </label>
+      </div>
+
+      <button type="button" id="qaSaveBtn" onclick="saveQuickAdhocEntry()"
+        class="w-full py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-zinc-950 font-bold text-sm flex items-center justify-center gap-1.5 transition">
+        ${uiIcon('check', 'w-4 h-4')}<span>Direkt loggen (${modeLabel})</span>
+      </button>
+    </div>`;
+}
+
+function saveQuickAdhocEntry() {
+  const d = qaState.draft;
+  if (!d || qaState.saving || qaState.savedIds.has(d.clientId)) return;
+  const saveAction = () => saveQuickAdhocEntry();
+  if (!confirmPastDayEdit(state.selectedDate, saveAction, { onSwitchToday: saveAction })) return;
+
+  qaState.saving = true;
+  const btn = document.getElementById('qaSaveBtn');
+  if (btn) btn.disabled = true;
+
+  try {
+    const count = Math.max(1, Math.round(Number(d.count) || 1));
+    const size = Math.max(1, Math.round(Number(d.containerSize) || 100));
+    const unit = d.containerUnit === 'g' ? 'g' : 'ml';
+    const totalAmt = count * size;
+    const totalKcal = Math.round((Number(d.kcalPerUnit) || 0) * count);
+    const totalP = qaRound1((Number(d.pPerUnit) || 0) * count);
+    const totalC = qaRound1((Number(d.cPerUnit) || 0) * count);
+    const totalF = qaRound1((Number(d.fPerUnit) || 0) * count);
+    const price = d.mode === 'COMPANY' ? 0 : Math.max(0, Math.round(qaNum(d.price, 0) * 100) / 100);
+    const deposit = d.mode === 'COMPANY' ? 0 : Math.max(0, Math.round(qaNum(d.deposit, 0) * 100) / 100);
+    const baseName = String(d.displayName || d.productName || 'Ad-hoc Artikel').trim();
+    const labelAmt = `${count > 1 ? `${count}× ` : ''}${qaFmtSize(size, unit)}`;
+    const dateStr = state.selectedDate || getTodayStr();
+    const invOn = typeof invEnabled === 'function' && invEnabled();
+
+    let createdMat = null;
+    let directKey = null;
+
+    // Optional: Als Artikelstamm anlegen (Bestand = 0, kein Wareneingang!)
+    if (d.createMaster) {
+      const f100 = 100 / size;
+      const per100 = {
+        kcal100: Math.round((Number(d.kcalPerUnit) || 0) * f100),
+        p100: qaRound1((Number(d.pPerUnit) || 0) * f100),
+        c100: qaRound1((Number(d.cPerUnit) || 0) * f100),
+        f100: qaRound1((Number(d.fPerUnit) || 0) * f100)
+      };
+      if (invOn && typeof invEnsureDirectItem === 'function') {
+        directKey = invEnsureDirectItem({
+          name: baseName, unit, grams: size,
+          kcal: Number(d.kcalPerUnit) || 0, p: Number(d.pPerUnit) || 0, c: Number(d.cPerUnit) || 0, f: Number(d.fPerUnit) || 0,
+          est: !!d.estimated
+        });
+        if (state.inventory && state.inventory[directKey] && Number(state.inventory[directKey].currentGrams) < 0) {
+          state.inventory[directKey].currentGrams = 0;
+        }
+      }
+      if (typeof resolveOrCreateMaterial === 'function') {
+        createdMat = resolveOrCreateMaterial({
+          name: baseName,
+          unit,
+          unitSize: size,
+          unit_weight_g: size,
+          invKey: directKey || undefined,
+          brand: d.brand || undefined,
+          per100
+        });
+        if (createdMat) {
+          if (d.alcoholPct > 0) createdMat.alcoholPct = d.alcoholPct;
+          if (!(Number(createdMat.stockQuantity) > 0)) createdMat.stockQuantity = 0;
+        }
+      }
+    }
+
+    const log = ensureDayLog(dateStr);
+    const entry = {
+      id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      name: `${baseName} (${labelAmt})`,
+      kcal: totalKcal,
+      p: totalP,
+      c: totalC,
+      f: totalF,
+      adhoc: true,
+      noStockImpact: true,
+      skipHouseholdWaste: true,
+      consumptionMode: d.mode,
+      adhocClientId: d.clientId,
+      ...(d.brand ? { brand: d.brand } : {}),
+      ...(d.alcoholPct > 0 ? { alcoholPct: d.alcoholPct } : {}),
+      ...(d.mode === 'COMPANY' ? { payer: 'company' } : {}),
+      ...(directKey ? { directKey } : {}),
+      ...(createdMat ? { materialId: createdMat.id } : {}),
+      ...(price > 0 ? { unitPrice: Math.round((price / count) * 100) / 100 } : {}),
+      ...(deposit > 0 ? { deposit } : {}),
+      packInfo: { count, size, unit, label: d.containerLabel || qaContainerLabel(size, unit, '') }
+    };
+
+    // Optionaler Einkaufs-/Direktverzehrbeleg für finance-link.js / CO₂-Ledger (nur wenn Preis/Pfand angegeben & Modul aktiv)
+    if (invOn && (price > 0 || deposit > 0) && typeof invPostDoc === 'function' && typeof invSplitTotals === 'function') {
+      const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+      const store = d.store || (d.mode === 'COMPANY' ? 'Firma zahlt' : 'Direktverzehr');
+      const items = [];
+      if (price > 0) {
+        items.push({
+          rawName: baseName, name: baseName, normalizedName: baseName,
+          consumptionType: 'DIRECT_FOOD', isFood: false, logToDailyToday: true,
+          quantity: count, unit, packSizeGrams: size, totalPrice: price,
+          category: 'Getränke & Sonstiges',
+          ...(directKey ? { directKey } : {})
+        });
+      }
+      if (deposit > 0) {
+        items.push({
+          rawName: `Pfand (${baseName})`, name: `Pfand (${baseName})`, normalizedName: `Pfand (${baseName})`,
+          consumptionType: 'NON_FOOD', accountTag: 'DEPOSIT', isFood: false, logToDailyToday: false,
+          quantity: count, unit: 'Stk', packSizeGrams: 0, totalPrice: deposit, category: 'Pfand'
+        });
+      }
+      const split = invSplitTotals(items, Math.round((price + deposit) * 100) / 100);
+      const dcDoc = price > 0 ? invPostDoc({
+        movementType: 'DIRECT_CONSUMPTION',
+        postingDate: dateStr,
+        referenceId: purId,
+        referenceLabel: `Direktverzehr: ${baseName} (${labelAmt})`,
+        valuation: d.mode === 'COMPANY' ? 'COMPANY' : (d.mode === 'OUTSIDE' ? 'UNVALUED' : 'DIRECT'),
+        items: [{
+          foodId: directKey || invSlug(baseName),
+          foodName: baseName,
+          unit,
+          quantityGrams: totalAmt,
+          totalValue: price,
+          kcal: totalKcal,
+          ...(createdMat ? { materialId: createdMat.id } : {})
+        }],
+        save: false
+      }) : null;
+      if (!Array.isArray(state.purchases)) state.purchases = [];
+      state.purchases.push({
+        id: purId,
+        materialDocIds: dcDoc && dcDoc.doc ? [dcDoc.doc.docId] : (dcDoc && dcDoc.docId ? [dcDoc.docId] : []),
+        date: dateStr,
+        store,
+        totalAmount: split.totalAmount,
+        foodAmount: typeof invRound === 'function' ? invRound(split.stockFood + split.directFood, 2) : price,
+        splitTotals: split,
+        items,
+        adhoc: true,
+        createdAt: new Date().toISOString()
+      });
+      entry.purchaseId = purId;
+      if (dcDoc && (dcDoc.docId || (dcDoc.doc && dcDoc.doc.docId))) {
+        entry.dcDocId = dcDoc.docId || dcDoc.doc.docId;
+      }
+    }
+
+    log.entries.push(entry);
+    qaState.savedIds.add(d.clientId);
+    saveState();
+    closeQuickAdhocModal();
+    render();
+    if (typeof showToast === 'function') {
+      const msg = d.createMaster
+        ? `✓ ${entry.name} geloggt & im Artikelstamm angelegt (Bestand 0)`
+        : `✓ ${entry.name} im Modus ${d.mode === 'HOME' ? 'Privat' : (d.mode === 'COMPANY' ? 'Firma zahlt' : 'Auswärts')} geloggt`;
+      showToast(msg);
+    }
+  } finally {
+    qaState.saving = false;
+    if (btn) btn.disabled = false;
+  }
 }
 
 function openVoiceQuickLogModal(focusMode = 'voice') {
