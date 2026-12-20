@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-543';
+const APP_VERSION = 'v20261220-544';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1277,6 +1277,12 @@ function onHeaderVersionClick(forceCheck = false) {
   try {
     updateHeaderVersionUi();
     if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+      let swReloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (appUpdateInProgress || swReloading) return;
+        swReloading = true;
+        window.location.reload();
+      });
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' }).then((reg) => {
         if (reg && reg.waiting) {
           appVersionStatus = 'outdated';
@@ -12395,8 +12401,8 @@ function renderDashboard() {
       rawPct: cRawPct,
       barPct: cBarPct,
       barCls: cIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-carbs',
-      iconColorCls: cIsOver ? 'text-rose-400' : 'text-cyan-400',
-      pctColorCls: cIsOver ? 'text-rose-400' : 'text-cyan-300'
+      iconColorCls: cIsOver ? 'macro-text-over' : 'macro-text-carbs',
+      pctColorCls: cIsOver ? 'macro-text-over' : 'macro-text-carbs'
     },
     {
       key: 'protein',
@@ -12407,8 +12413,8 @@ function renderDashboard() {
       rawPct: pRawPct,
       barPct: pBarPct,
       barCls: pIsHit ? 'ember-macro-bar-protein-hit' : 'ember-macro-bar-protein',
-      iconColorCls: 'text-rose-400',
-      pctColorCls: pIsHit ? 'text-emerald-400' : 'text-rose-300'
+      iconColorCls: pIsHit ? 'macro-text-hit' : 'macro-text-protein',
+      pctColorCls: pIsHit ? 'macro-text-hit' : 'macro-text-protein'
     },
     {
       key: 'fat',
@@ -12654,9 +12660,9 @@ function renderDashboard() {
       </div>
       ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-sky-500 to-rose-500' : 'bg-gradient-to-r from-cyan-500 to-sky-400')}
       <div class="flex items-center gap-3 text-xs">
-        <span class="text-sky-400">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
-        <span class="text-cyan-400">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
-        <span class="text-rose-400">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
+        <span class="macro-text-protein">P ${Math.round(totals.p)}<span class="text-zinc-500">/${state.proteinGoal}g</span></span>
+        <span class="macro-text-carbs">C ${Math.round(totals.c)}<span class="text-zinc-500">/${state.carbsGoal}g</span></span>
+        <span class="macro-text-fat">F ${Math.round(totals.f)}<span class="text-zinc-500">/${state.fatGoal}g</span></span>
       </div>`) });
   }
   const wsSport = typeof computeSportWeeklyGoalStats === 'function' ? computeSportWeeklyGoalStats(state.selectedDate) : null;
@@ -18215,9 +18221,9 @@ function openMealPlanModal(dateOverride = null) {
           <div class="h-full bg-gradient-to-r from-cyan-500 to-sky-400 rounded-full transition-all" style="width:${kcalPct}%"></div>
         </div>
         <div class="grid grid-cols-3 gap-1.5 text-center text-[11px]">
-          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="text-sky-400 font-semibold">${Math.round(tot.p)}g</span> <span class="text-zinc-500">/ ${state.proteinGoal}g P</span></div>
-          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="text-cyan-400 font-semibold">${Math.round(tot.c)}g</span> <span class="text-zinc-500">/ ${state.carbsGoal}g C</span></div>
-          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="text-rose-400 font-semibold">${Math.round(tot.f)}g</span> <span class="text-zinc-500">/ ${state.fatGoal}g F</span></div>
+          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="macro-text-protein font-semibold">${Math.round(tot.p)}g</span> <span class="text-zinc-500">/ ${state.proteinGoal}g P</span></div>
+          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="macro-text-carbs font-semibold">${Math.round(tot.c)}g</span> <span class="text-zinc-500">/ ${state.carbsGoal}g C</span></div>
+          <div class="bg-zinc-950/80 rounded-xl py-1.5"><span class="macro-text-fat font-semibold">${Math.round(tot.f)}g</span> <span class="text-zinc-500">/ ${state.fatGoal}g F</span></div>
         </div>
       </div>
 

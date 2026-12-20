@@ -291,29 +291,43 @@
       box-shadow: 0 2px 10px rgba(15, 23, 42, 0.08);
     }
     .telemetry-macro-carbs {
+      background: linear-gradient(160deg, rgba(34, 211, 238, 0.14) 0%, var(--surface-card) 100%);
       background: linear-gradient(160deg, color-mix(in srgb, var(--macro-carbs) 14%, transparent) 0%, var(--surface-card) 100%);
-      border: 1px solid color-mix(in srgb, var(--macro-carbs) 45%, transparent);
+      border: 1px solid rgba(34, 211, 238, 0.45);
+      border-color: color-mix(in srgb, var(--macro-carbs) 45%, transparent);
+      box-shadow: 0 0 0 1px rgba(34, 211, 238, 0.06) inset, 0 6px 20px rgba(34, 211, 238, 0.08);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--macro-carbs) 6%, transparent) inset, 0 6px 20px color-mix(in srgb, var(--macro-carbs) 8%, transparent);
     }
     .telemetry-macro-protein {
+      background: linear-gradient(160deg, rgba(244, 107, 122, 0.14) 0%, var(--surface-card) 100%);
       background: linear-gradient(160deg, color-mix(in srgb, var(--macro-protein) 14%, transparent) 0%, var(--surface-card) 100%);
-      border: 1px solid color-mix(in srgb, var(--macro-protein) 45%, transparent);
+      border: 1px solid rgba(244, 107, 122, 0.45);
+      border-color: color-mix(in srgb, var(--macro-protein) 45%, transparent);
+      box-shadow: 0 0 0 1px rgba(244, 107, 122, 0.06) inset, 0 6px 20px rgba(244, 107, 122, 0.08);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--macro-protein) 6%, transparent) inset, 0 6px 20px color-mix(in srgb, var(--macro-protein) 8%, transparent);
     }
     .telemetry-macro-fat {
+      background: linear-gradient(160deg, rgba(96, 165, 250, 0.14) 0%, var(--surface-card) 100%);
       background: linear-gradient(160deg, color-mix(in srgb, var(--macro-fat) 14%, transparent) 0%, var(--surface-card) 100%);
-      border: 1px solid color-mix(in srgb, var(--macro-fat) 45%, transparent);
+      border: 1px solid rgba(96, 165, 250, 0.45);
+      border-color: color-mix(in srgb, var(--macro-fat) 45%, transparent);
+      box-shadow: 0 0 0 1px rgba(96, 165, 250, 0.06) inset, 0 6px 20px rgba(96, 165, 250, 0.08);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--macro-fat) 6%, transparent) inset, 0 6px 20px color-mix(in srgb, var(--macro-fat) 8%, transparent);
     }
     .telemetry-macro-carbs.is-over,
     .telemetry-macro-fat.is-over {
+      background: linear-gradient(160deg, rgba(244, 107, 122, 0.14) 0%, var(--surface-card) 100%);
       background: linear-gradient(160deg, color-mix(in srgb, var(--danger) 14%, transparent) 0%, var(--surface-card) 100%);
       border: 1px solid var(--danger-border);
+      box-shadow: 0 0 0 1px rgba(244, 107, 122, 0.06) inset, 0 6px 20px rgba(244, 107, 122, 0.08);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--danger) 6%, transparent) inset, 0 6px 20px color-mix(in srgb, var(--danger) 8%, transparent);
     }
     .telemetry-macro-protein.is-hit {
+      background: linear-gradient(160deg, rgba(52, 211, 153, 0.14) 0%, var(--surface-card) 100%);
       background: linear-gradient(160deg, color-mix(in srgb, var(--positive) 14%, transparent) 0%, var(--surface-card) 100%);
-      border: 1px solid color-mix(in srgb, var(--positive) 45%, transparent);
+      border: 1px solid rgba(52, 211, 153, 0.45);
+      border-color: color-mix(in srgb, var(--positive) 45%, transparent);
+      box-shadow: 0 0 0 1px rgba(52, 211, 153, 0.06) inset, 0 6px 20px rgba(52, 211, 153, 0.08);
       box-shadow: 0 0 0 1px color-mix(in srgb, var(--positive) 6%, transparent) inset, 0 6px 20px color-mix(in srgb, var(--positive) 8%, transparent);
     }
     html.light .telemetry-macro-carbs {
@@ -617,22 +631,22 @@
     html.light .text-teal-300, html.light .text-teal-400 { color: var(--accent) !important; }
     html.light .text-rose-300, html.light .text-rose-400 { color: var(--danger) !important; }
     html.light .text-blue-300, html.light .text-blue-400 { color: var(--macro-fat) !important; }
-    /* Single Source of Truth: Makro-Token-Utilities */
-    .macro-text-carbs { color: var(--macro-carbs); }
-    .macro-text-protein { color: var(--macro-protein); }
-    .macro-text-fat { color: var(--macro-fat); }
-    .macro-text-over { color: var(--danger); }
-    .macro-text-hit { color: var(--positive); }
-    .macro-bg-carbs { background-color: var(--macro-carbs); }
-    .macro-bg-protein { background-color: var(--macro-protein); }
-    .macro-bg-fat { background-color: var(--macro-fat); }
-    .macro-bg-over { background-color: var(--danger); }
-    .macro-bg-hit { background-color: var(--positive); }
-    .macro-badge-carbs { background-color: color-mix(in srgb, var(--macro-carbs) 18%, transparent); color: var(--macro-carbs); }
-    .macro-badge-protein { background-color: color-mix(in srgb, var(--macro-protein) 18%, transparent); color: var(--macro-protein); }
-    .macro-badge-fat { background-color: color-mix(in srgb, var(--macro-fat) 18%, transparent); color: var(--macro-fat); }
-    .macro-badge-over { background-color: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger); }
-    .macro-badge-hit { background-color: color-mix(in srgb, var(--positive) 18%, transparent); color: var(--positive); }
+    /* Single Source of Truth: Makro-Token-Utilities (gewinnen sicher gegen Tailwind-CDN-Utilities) */
+    .macro-text-carbs { color: var(--macro-carbs) !important; }
+    .macro-text-protein { color: var(--macro-protein) !important; }
+    .macro-text-fat { color: var(--macro-fat) !important; }
+    .macro-text-over { color: var(--danger) !important; }
+    .macro-text-hit { color: var(--positive) !important; }
+    .macro-bg-carbs { background-color: var(--macro-carbs) !important; }
+    .macro-bg-protein { background-color: var(--macro-protein) !important; }
+    .macro-bg-fat { background-color: var(--macro-fat) !important; }
+    .macro-bg-over { background-color: var(--danger) !important; }
+    .macro-bg-hit { background-color: var(--positive) !important; }
+    .macro-badge-carbs { background-color: rgba(34, 211, 238, 0.18); background-color: color-mix(in srgb, var(--macro-carbs) 18%, transparent); color: var(--macro-carbs) !important; }
+    .macro-badge-protein { background-color: rgba(244, 107, 122, 0.18); background-color: color-mix(in srgb, var(--macro-protein) 18%, transparent); color: var(--macro-protein) !important; }
+    .macro-badge-fat { background-color: rgba(96, 165, 250, 0.18); background-color: color-mix(in srgb, var(--macro-fat) 18%, transparent); color: var(--macro-fat) !important; }
+    .macro-badge-over { background-color: rgba(244, 107, 122, 0.18); background-color: color-mix(in srgb, var(--danger) 18%, transparent); color: var(--danger) !important; }
+    .macro-badge-hit { background-color: rgba(52, 211, 153, 0.18); background-color: color-mix(in srgb, var(--positive) 18%, transparent); color: var(--positive) !important; }
     /* Hero Ring & Calm Macro Strips */
     .ember-ring-track { color: var(--track-subtle); }
     .ember-macro-strip {
@@ -983,8 +997,8 @@
   <script src="demo-storage.js?v=20261220-536"></script>
   <script src="ui-select.js?v=20261220-536"></script>
   <script src="unit-weights.js?v=20261220-536"></script>
-  <script src="app.js?v=20261220-543"></script>
-  <script src="dashboard-charts.js?v=20261220-543"></script>
+  <script src="app.js?v=20261220-544"></script>
+  <script src="dashboard-charts.js?v=20261220-544"></script>
   <script src="dms.js?v=20261220-536"></script>
   <script src="sport.js?v=20261220-536"></script>
   <script src="inventory.js?v=20261220-536"></script>
