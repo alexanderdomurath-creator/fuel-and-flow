@@ -414,6 +414,20 @@
       margin-top: 1px;
       max-width: 96%;
     }
+    #sec-dash-cal-ring {
+      --tel-act-start: #2ee6a8;
+      --tel-act-end: #7af5cf;
+    }
+    .tel-activity-dot {
+      background: linear-gradient(135deg, var(--tel-act-start), var(--tel-act-end));
+      box-shadow: 0 0 6px var(--tel-act-start);
+    }
+    .tel-activity-value {
+      color: var(--tel-act-end);
+    }
+    html.light .tel-activity-value {
+      color: var(--positive) !important;
+    }
     .tel-callout-sub {
       font-size: 9.5px;
       line-height: 1.15;
@@ -928,8 +942,8 @@
   <script src="demo-storage.js?v=20261220-536"></script>
   <script src="ui-select.js?v=20261220-536"></script>
   <script src="unit-weights.js?v=20261220-536"></script>
-  <script src="app.js?v=20261220-538"></script>
-  <script src="dashboard-charts.js?v=20261220-538"></script>
+  <script src="app.js?v=20261220-539"></script>
+  <script src="dashboard-charts.js?v=20261220-539"></script>
   <script src="dms.js?v=20261220-536"></script>
   <script src="sport.js?v=20261220-536"></script>
   <script src="inventory.js?v=20261220-536"></script>

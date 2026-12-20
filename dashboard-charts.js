@@ -1169,9 +1169,9 @@ function dashRenderCalorieMacroVisualCard(ctx) {
             class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
             <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1.5">
               <span>Aktivität:</span>
-              <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee] shrink-0" aria-hidden="true"></span>
+              <span class="w-2 h-2 rounded-full tel-activity-dot shrink-0" aria-hidden="true"></span>
             </div>
-            <div class="text-xs sm:text-[13px] font-bold text-cyan-300 tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
+            <div class="text-xs sm:text-[13px] font-bold tel-activity-value tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
             ${showActual ? `<div class="tel-callout-sub tabular-nums pr-3.5">(aktuell ${actualActFmt} kcal)</div>` : ''}
           </button>
         </div>
@@ -1186,8 +1186,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <stop offset="100%" stop-color="#22d3ee" />
                 </linearGradient>
                 <linearGradient id="telActGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-                  <stop offset="0%" stop-color="#2ee6a8" />
-                  <stop offset="100%" stop-color="#7af5cf" />
+                  <stop offset="0%" stop-color="var(--tel-act-start, #2ee6a8)" />
+                  <stop offset="100%" stop-color="var(--tel-act-end, #7af5cf)" />
                 </linearGradient>
                 <linearGradient id="telIntakeGrad" x1="0%" y1="0%" x2="100%" y2="100%">
                   <stop offset="0%" stop-color="#38bdf8" />
