@@ -601,6 +601,8 @@ function dashEstimateExpectedDailyNeed(dateStr, dynTarget, now = new Date()) {
   };
 }
 
+const CALORIE_THRESHOLD = 2000;
+
 function dashComputeBalanceModel(ctx) {
   const { dateStr, eatenKcal, effectiveCalorieGoal, dynTarget, todayWorkout } = ctx;
   const activeDateStr = dateStr || (typeof state !== 'undefined' && state && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
@@ -695,6 +697,7 @@ function dashComputeBalanceModel(ctx) {
   const gapKcal = showActual ? Math.max(0, expectedKcal - actualKcal) : 0;
   const actualFrac = totalNeed > 0 ? (showActual ? Math.min(1, actualKcal / totalNeed) : 1) : 1;
   const safeEaten = Math.max(0, Math.round(Number(eatenKcal) || 0));
+  const isHighIntakeMode = safeEaten >= CALORIE_THRESHOLD;
   const intakeGoal = (hasHealth && !isExpected && effectiveCalorieGoal > 0)
     ? Math.round(effectiveCalorieGoal)
     : totalNeed;
@@ -859,6 +862,8 @@ function dashComputeBalanceModel(ctx) {
     actualBmrKcal,
     actualActKcal,
     safeEaten,
+    isHighIntakeMode,
+    calorieThreshold: CALORIE_THRESHOLD,
     intakeGoal,
     deltaKcal,
     deltaSign,
@@ -911,6 +916,41 @@ function dashComputeRingSegments(bal) {
     .map(g => ({ frac: g.s, kind: g.s <= bmrFrac + 1e-6 ? 'bmr' : 'act' }));
   const pieceCount = [bmrBright, actBright].filter(Boolean).length + gapPieces.length;
   return { total, bmrFrac, actFrac, bmrBright, bmrGap, actBright, actGap, gapPieces, ticks, pieceCount };
+}
+
+/**
+ * Berechnet den äußeren Delta-Bogen (Überschuss / Defizit) für den High-Intake-Modus
+ * (>= CALORIE_THRESHOLD) als gestrichelte Maßlinie mit End-Ticks und Callout-Label
+ * am unteren linken Ringbogen (~7:30 Uhr im -rotate-90 SVG-Koordinatensystem).
+ * Rein, ohne DOM, NaN-sicher.
+ */
+function dashComputeIntakeDeltaArc(bal) {
+  if (!bal || !bal.isHighIntakeMode) return null;
+  const totalNeed = Number(bal.totalNeed);
+  const deltaKcal = Math.round(Number(bal.deltaKcal) || 0);
+  if (!Number.isFinite(totalNeed) || totalNeed <= 0 || deltaKcal === 0) return null;
+
+  const isSurplus = deltaKcal > 0;
+  const absDelta = Math.abs(deltaKcal);
+  // Bogenanteil klemmen, damit Ticks und Callout-Label weder verschwinden noch überlappen
+  const rawFrac = absDelta / totalNeed;
+  const spanFrac = Math.min(0.42, Math.max(0.08, rawFrac));
+  const spanRad = spanFrac * 2 * Math.PI;
+  const centerAngle = 1.24 * Math.PI; // ~7:30 Uhr bei -rotate-90 SVG
+  const a1 = centerAngle - spanRad / 2;
+  const a2 = centerAngle + spanRad / 2;
+
+  return {
+    isSurplus,
+    deltaKcal,
+    absDelta,
+    spanFrac,
+    spanRad,
+    centerAngle,
+    a1,
+    a2,
+    clamped: rawFrac > 0.42
+  };
 }
 
 function dashRenderCalorieMacroVisualCard(ctx) {
@@ -989,6 +1029,33 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const overflowOffset = bal.isOverNeed ? -(innerCirc * Math.min(1, bal.intakeArcRatio)) : 0;
 
   const fmt = n => Math.round(Number(n) || 0).toLocaleString('de-DE');
+  const isHighIntakeMode = !!bal.isHighIntakeMode;
+  const deltaArc = dashComputeIntakeDeltaArc(bal);
+  const deltaAccent = deltaArc
+    ? (deltaArc.isSurplus
+      ? { stroke: '#fb7185', fill: '#fb7185', tick: '#fda4af', text: '#fda4af', filter: 'url(#telDeltaGlow)' }
+      : { stroke: '#22d3ee', fill: '#38bdf8', tick: '#7dd3fc', text: '#67e8f9', filter: 'url(#telOuterGlow)' })
+    : null;
+  const deltaLabelText = deltaArc ? `${bal.deltaSign}${fmt(deltaArc.absDelta)} kcal` : '';
+  const deltaArcSvg = deltaArc ? (() => {
+    const dFill = gapSector(GAP_FILL_HW, deltaArc.a1, deltaArc.a2);
+    const dBorder = gapSector(GAP_BORDER_HW, deltaArc.a1, deltaArc.a2);
+    const bracketR = outerR + 8.5;
+    const large = deltaArc.spanRad > Math.PI ? 1 : 0;
+    const dBracket = `M ${ptAt(bracketR, deltaArc.a1)} A ${bracketR} ${bracketR} 0 ${large} 1 ${ptAt(bracketR, deltaArc.a2)}`;
+    const tIn = outerR - 5.5;
+    const tOut = outerR + 11.5;
+    const [t1x1, t1y1] = ptAt(tIn, deltaArc.a1).split(' ');
+    const [t1x2, t1y2] = ptAt(tOut, deltaArc.a1).split(' ');
+    const [t2x1, t2y1] = ptAt(tIn, deltaArc.a2).split(' ');
+    const [t2x2, t2y2] = ptAt(tOut, deltaArc.a2).split(' ');
+    const [lx1, ly1] = ptAt(bracketR, deltaArc.centerAngle).split(' ');
+    const [lx2, ly2] = ptAt(bracketR + 7.5, deltaArc.centerAngle).split(' ');
+    const [tx, ty] = ptAt(bracketR + 11, deltaArc.centerAngle).split(' ');
+    const dHit = `M ${ptAt(outerR + 2, deltaArc.a1)} A ${outerR + 2} ${outerR + 2} 0 ${large} 1 ${ptAt(outerR + 2, deltaArc.a2)}`;
+    return { dFill, dBorder, dBracket, t1x1, t1y1, t1x2, t1y2, t2x1, t2y1, t2x2, t2y2, lx1, ly1, lx2, ly2, tx, ty, dHit };
+  })() : null;
+
   const totalNeedFmt = fmt(bal.totalNeed);
   const bmrFmt = fmt(bal.bmrKcal);
   const actFmt = fmt(bal.activityKcal);
@@ -1000,7 +1067,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
   const actualActFmt = fmt(bal.actualActKcal);
   const bmrTilde = bal.isExpected && bal.bmrKcal > 0 ? '~' : '';
   const actTilde = bal.isExpected && bal.activityKcal > 0 ? '~' : '';
-  const isLongNeed = totalNeedFmt.length >= 6;
+  const isLongNeed = (isHighIntakeMode ? eatenFmt : totalNeedFmt).length >= 6;
   const deltaClass = bal.isDeficit ? 'is-under' : (bal.isEven ? 'is-even' : '');
   const activeKey = _dashRingState.active || _dashRingState.hovered || null;
 
@@ -1132,6 +1199,10 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                   <feGaussianBlur stdDeviation="2.2" result="blur" />
                   <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
                 </filter>
+                <filter id="telDeltaGlow" x="-30%" y="-30%" width="160%" height="160%">
+                  <feGaussianBlur stdDeviation="2.4" result="blur" />
+                  <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+                </filter>
               </defs>
 
               <!-- Outer Track -->
@@ -1154,6 +1225,17 @@ function dashRenderCalorieMacroVisualCard(ctx) {
 
               <!-- Trennstrich zwischen erfasstem und noch offenem Teil -->
               ${tickLines}
+
+              <!-- High-Intake Delta-Overlay (gestrichelter Sektor, End-Ticks & Callout-Label) -->
+              ${deltaArcSvg ? `<g class="tel-seg-visual tel-delta-overlay ${deltaArc.isSurplus ? 'is-surplus' : 'is-deficit'} ${activeKey === 'delta' ? 'is-active' : ''}" data-seg-visual="delta" pointer-events="none">
+                <path d="${deltaArcSvg.dFill}" fill="${deltaAccent.fill}" fill-opacity="0.18" stroke="none" />
+                <path d="${deltaArcSvg.dBorder}" fill="none" stroke="${deltaAccent.stroke}" stroke-opacity="0.88" stroke-width="1.2" stroke-linejoin="round" stroke-dasharray="3.2 2.4" filter="${deltaAccent.filter}" />
+                <path d="${deltaArcSvg.dBracket}" fill="none" stroke="${deltaAccent.stroke}" stroke-opacity="0.58" stroke-width="0.9" stroke-dasharray="2.4 2.2" />
+                <line x1="${deltaArcSvg.t1x1}" y1="${deltaArcSvg.t1y1}" x2="${deltaArcSvg.t1x2}" y2="${deltaArcSvg.t1y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
+                <line x1="${deltaArcSvg.t2x1}" y1="${deltaArcSvg.t2y1}" x2="${deltaArcSvg.t2x2}" y2="${deltaArcSvg.t2y2}" stroke="${deltaAccent.tick}" stroke-width="1.6" stroke-linecap="round" stroke-opacity="0.92" />
+                <line x1="${deltaArcSvg.lx1}" y1="${deltaArcSvg.ly1}" x2="${deltaArcSvg.lx2}" y2="${deltaArcSvg.ly2}" stroke="${deltaAccent.stroke}" stroke-width="0.9" stroke-opacity="0.72" />
+                <text class="tel-delta-callout-text" x="${deltaArcSvg.tx}" y="${deltaArcSvg.ty}" transform="rotate(90 ${deltaArcSvg.tx} ${deltaArcSvg.ty})" text-anchor="end" dominant-baseline="middle" fill="${deltaAccent.text}">${deltaLabelText}</text>
+              </g>` : ''}
 
               <!-- Inner Continuous Track & Aufnahme Arc -->
               <circle cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="rgba(255,255,255,0.06)" stroke-width="3.5" />
@@ -1191,6 +1273,14 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 onfocus="dashHoverRingDetail('gap')" onblur="dashScheduleHideRingDetail()"
                 onclick="dashToggleRingDetail('gap')" onkeydown="dashRingKeydown(event,'gap')" />`).join('')}
 
+              ${deltaArcSvg ? `<path class="tel-seg-hit ${activeKey === 'delta' ? 'is-active' : ''}" data-ring-key="delta"
+                d="${deltaArcSvg.dHit}" fill="none" stroke="transparent" stroke-width="20"
+                role="button" tabindex="0" aria-label="Differenz ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}"
+                aria-pressed="${_dashRingState.active === 'delta' ? 'true' : 'false'}"
+                onmouseenter="dashHoverRingDetail('delta')" onmouseleave="dashScheduleHideRingDetail()"
+                onfocus="dashHoverRingDetail('delta')" onblur="dashScheduleHideRingDetail()"
+                onclick="dashToggleRingDetail('delta')" onkeydown="dashRingKeydown(event,'delta')" />` : ''}
+
               <circle class="tel-seg-hit ${activeKey === 'intake' ? 'is-active' : ''}" data-ring-key="intake"
                 cx="${cx}" cy="${cy}" r="${innerR}" fill="none" stroke="transparent" stroke-width="18"
                 role="button" tabindex="0" aria-label="Aufnahme ${eatenFmt} kcal (${bal.intakePct}% vom Gesamtbedarf)"
@@ -1200,17 +1290,26 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 onclick="dashToggleRingDetail('intake')" onkeydown="dashRingKeydown(event,'intake')" />
             </svg>
 
-            <!-- Center Content: Gesamtbedarf im Fokus + Aufnahme + interaktives Delta-Badge -->
+            <!-- Center Content: High-Intake (Aufnahme) oder Bedarf im Fokus -->
             <div class="telemetry-ring-center">
-              <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
-                <span class="telemetry-ring-value ${isLongNeed ? 'is-long' : ''} text-white">${tilde}${totalNeedFmt}</span>
-                <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
-              </div>
-              <span class="telemetry-ring-label font-semibold text-cyan-300/95 truncate max-w-full">${bal.isExpected ? 'Erwarteter Bedarf' : 'Gesamtbedarf'}</span>
-              ${showActual ? `<span class="telemetry-ring-actual text-zinc-400 tabular-nums whitespace-nowrap">(aktuell: ${actualFmt} kcal)</span>` : ''}
-              <span class="telemetry-ring-intake text-zinc-300 tabular-nums whitespace-nowrap">
-                <span class="font-bold text-rose-300">${eatenFmt} kcal</span> Aufnahme
-              </span>
+              ${isHighIntakeMode ? `
+                <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
+                  <span class="telemetry-ring-value ${isLongNeed ? 'is-long' : ''} text-white">${eatenFmt}</span>
+                  <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
+                </div>
+                <span class="telemetry-ring-label font-semibold text-zinc-100 truncate max-w-full">Aufnahme</span>
+                <span class="telemetry-ring-actual text-zinc-400 whitespace-nowrap">Aufgenommene Kalorien</span>
+              ` : `
+                <div class="flex items-baseline justify-center gap-0.5 tabular-nums leading-none max-w-full">
+                  <span class="telemetry-ring-value ${isLongNeed ? 'is-long' : ''} text-white">${tilde}${totalNeedFmt}</span>
+                  <span class="telemetry-ring-unit text-zinc-300 shrink-0">kcal</span>
+                </div>
+                <span class="telemetry-ring-label font-semibold text-cyan-300/95 truncate max-w-full">${bal.isExpected ? 'Erwarteter Bedarf' : 'Gesamtbedarf'}</span>
+                ${showActual ? `<span class="telemetry-ring-actual text-zinc-400 tabular-nums whitespace-nowrap">(aktuell: ${actualFmt} kcal)</span>` : ''}
+                <span class="telemetry-ring-intake text-zinc-300 tabular-nums whitespace-nowrap">
+                  <span class="font-bold text-rose-300">${eatenFmt} kcal</span> Aufnahme
+                </span>
+              `}
               <button type="button" data-ring-key="delta"
                 onmouseenter="dashHoverRingDetail('delta')" onmouseleave="dashScheduleHideRingDetail()"
                 onfocus="dashHoverRingDetail('delta')" onblur="dashScheduleHideRingDetail()"
@@ -1227,9 +1326,15 @@ function dashRenderCalorieMacroVisualCard(ctx) {
           </div>
 
           <div class="mt-2 flex items-center justify-center flex-wrap gap-x-2 gap-y-0.5 text-[11px] sm:text-xs text-zinc-400 tabular-nums">
-            <span>Aufnahme: <strong class="text-zinc-100">${eatenFmt} kcal</strong></span>
-            <span class="opacity-40">·</span>
-            <span>${bal.isExpected ? 'Erwartet' : 'Bedarf'}: <strong class="text-zinc-100">${tilde}${totalNeedFmt} kcal</strong>${showActual ? ` <span class="text-zinc-500">(aktuell ${actualFmt})</span>` : ''}</span>
+            ${isHighIntakeMode ? `
+              <span>Aufnahme: <strong class="text-zinc-100">${eatenFmt} kcal</strong></span>
+              <span class="opacity-40">·</span>
+              <span>${bal.deltaWord}: <strong class="${bal.isSurplus ? 'text-rose-300' : (bal.isDeficit ? 'text-cyan-300' : 'text-zinc-100')}">${bal.deltaSign}${fmt(bal.deltaAbs)} kcal</strong> <span class="text-zinc-500">(Ziel: ${totalNeedFmt} kcal)</span></span>
+            ` : `
+              <span>Aufnahme: <strong class="text-zinc-100">${eatenFmt} kcal</strong></span>
+              <span class="opacity-40">·</span>
+              <span>${bal.isExpected ? 'Erwartet' : 'Bedarf'}: <strong class="text-zinc-100">${tilde}${totalNeedFmt} kcal</strong>${showActual ? ` <span class="text-zinc-500">(aktuell ${actualFmt})</span>` : ''}</span>
+            `}
           </div>
           <div class="mt-1 text-[10px] text-zinc-500 text-center">
             Tippe oder fahre über Ringsegmente &amp; Delta für Details

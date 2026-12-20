@@ -190,4 +190,79 @@ function createDashboardSandbox(customState = {}) {
   assert(ring.includes('stroke-dashoffset="-') || !ring.includes('stroke-dashoffset="0.00"'), 'Overflow offset correctly anchored');
 }
 
+// 4. High-Intake-Modus (CALORIE_THRESHOLD = 2000): Schwelle, Delta-Overlay, Center & Footer, Edge Cases
+{
+  const sb = createDashboardSandbox();
+  const baseDyn = (total, act = 166) => ({
+    hasHealthCalories: true,
+    hasTotal: total != null,
+    hasActive: act != null && total != null,
+    baseTdee: total != null ? Math.max(0, total - act) : 0,
+    bmr: total != null ? Math.max(0, total - act) : 0,
+    sportBonus: total != null ? act : 0,
+    totalBurned: total || 0
+  });
+  const makeCtx = (eaten, target, dateStr = '2026-12-14', act = 166) => ({
+    dateStr,
+    totals: { kcal: eaten, p: 150, c: 220, f: 70 },
+    eatenKcal: eaten,
+    effectiveCalorieGoal: target,
+    kcalDiff: eaten - target,
+    isOverKcal: eaten > target,
+    rawKcalPct: target > 0 ? Math.round((eaten / target) * 100) : 0,
+    dynTarget: baseDyn(target, act),
+    ws: { doneThisWeek: 2, goal: 3, goalReached: false },
+    todayWorkout: null,
+    co2WeekKg: 1.5,
+    co2TodayKg: 0.5
+  });
+
+  // 1.999 kcal: Normalmodus bleibt erhalten
+  const html1999 = sb.dashRenderCalorieMacroVisualCard(makeCtx(1999, 2430));
+  assert(!html1999.includes('Aufgenommene Kalorien'), '1999 kcal: kein High-Intake-Center-Override');
+  assert(!html1999.includes('tel-delta-overlay'), '1999 kcal: kein High-Intake-Delta-Overlay');
+  assert(html1999.includes('Gesamtbedarf') || html1999.includes('Erwarteter Bedarf'), '1999 kcal: Bedarf-Label sichtbar');
+
+  // 2.000 kcal: Umschaltung in High-Intake-Modus
+  const html2000 = sb.dashRenderCalorieMacroVisualCard(makeCtx(2000, 2430));
+  assert(html2000.includes('Aufgenommene Kalorien'), '2000 kcal: High-Intake-Center aktiv');
+  assert(!html2000.includes('Erwarteter Bedarf'), '2000 kcal: Erwarteter Bedarf im Center ausgeblendet');
+  assert(!html2000.includes('(aktuell:'), '2000 kcal: (aktuell: ...) im Center ausgeblendet');
+  assert(html2000.includes('Ziel: 2.430 kcal'), '2000 kcal: Footer zeigt Ziel');
+  assert(html2000.includes('is-deficit'), '2000 kcal vs 2430: Defizit-Delta-Overlay aktiv');
+
+  // 2.749 kcal bei Ziel 2.430 kcal: +319 kcal Überschuss
+  const html2749 = sb.dashRenderCalorieMacroVisualCard(makeCtx(2749, 2430));
+  assert(html2749.includes('2.749'), '2749 kcal im Zentrum');
+  assert(html2749.includes('+319 kcal Überschuss'), 'Badge +319 kcal Überschuss');
+  assert(html2749.includes('tel-delta-overlay is-surplus'), 'Überschuss-Delta-Overlay aktiv');
+  assert(html2749.includes('> +319 kcal<') || html2749.includes('>+319 kcal<'), 'Callout-Label +319 kcal gerendert');
+  assert(html2749.includes('113% gedeckt · Health'), 'Deckungszeile 113% gedeckt · Health');
+  assert(html2749.includes('Überschuss:') && html2749.includes('(Ziel: 2.430 kcal)'), 'Footer mit Überschuss und Ziel');
+  assert(html2749.includes('Tippe oder fahre über Ringsegmente &amp; Delta für Details'), 'Interaktionshinweis erhalten');
+
+  // Negatives Delta ab 2.000 kcal (2.100 vs 2.430)
+  const html2100 = sb.dashRenderCalorieMacroVisualCard(makeCtx(2100, 2430));
+  assert(html2100.includes('−330 kcal Defizit'), 'Defizit-Badge bei 2100 vs 2430');
+  assert(html2100.includes('tel-delta-overlay is-deficit'), 'Defizit-Delta-Overlay aktiv');
+  assert(html2100.includes('Defizit:') && html2100.includes('(Ziel: 2.430 kcal)'), 'Footer mit Defizit und Ziel');
+
+  // Edge Cases: delta === 0, target === 0, sehr großer Überschuss (Clamping)
+  const htmlEven = sb.dashRenderCalorieMacroVisualCard(makeCtx(2430, 2430));
+  assert(htmlEven.includes('0 kcal Ausgeglichen'), 'Exakte Punktlandung zeigt Ausgeglichen');
+  assert(!htmlEven.includes('tel-delta-overlay'), 'Kein Delta-Bogen bei delta === 0');
+
+  const htmlZeroTarget = sb.dashRenderCalorieMacroVisualCard(makeCtx(2200, 0, '2026-12-14', 0));
+  assert(!/NaN|undefined|Infinity/.test(htmlZeroTarget), 'Kein NaN bei target === 0');
+  assert.strictEqual(sb.dashComputeIntakeDeltaArc({ isHighIntakeMode: true, totalNeed: 0, deltaKcal: 2200 }), null, 'Kein Delta-Bogen bei totalNeed === 0');
+
+  const hugeArc = sb.dashComputeIntakeDeltaArc({ isHighIntakeMode: true, totalNeed: 2000, deltaKcal: 5000 });
+  assert(hugeArc && hugeArc.clamped && hugeArc.spanFrac <= 0.42 + 1e-9, 'Großer Überschuss wird sicher geklemmt');
+
+  // Datumswechsel zurück auf Tag < 2.000 kcal stellt Normalzustand wieder her
+  const htmlBackLow = sb.dashRenderCalorieMacroVisualCard(makeCtx(1500, 2430, '2026-12-13'));
+  assert(!htmlBackLow.includes('Aufgenommene Kalorien'), 'Nach Datumswechsel < 2000 wieder Normalmodus');
+  assert(!htmlBackLow.includes('tel-delta-overlay'), 'Nach Datumswechsel < 2000 kein High-Intake-Overlay');
+}
+
 console.log('dashboard-charts: alle Tests ok');
