@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-544';
+const APP_VERSION = 'v20261220-545';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25917,12 +25917,9 @@ function renderMoreTab() {
 }
 
 function getBottomBarTabs() {
-  const primaries = ['dashboard', 'food', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
-  if (primaries.length === 4) return primaries;
-  if (primaries.length === 3 && isTabModuleActive('inventory')) return ['dashboard', 'inventory', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
-  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'habits', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
-  if (primaries.length % 2 === 1) return primaries.filter(id => id !== 'more').slice(0, 2);
-  return primaries;
+  const visible = getVisibleTabs();
+  if (visible.length) return visible;
+  return ['dashboard'];
 }
 
 function renderBottomNav() {
@@ -25937,24 +25934,30 @@ function renderBottomNav() {
   }
   if (isLiveFocus) return;
   const tabs = getBottomBarTabs();
+  const isDense = tabs.length >= 5;
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
-    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'inventory');
+    const isMoreSub = id === 'more' && (
+      currentTab === 'more' ||
+      ((currentTab === 'habits' || currentTab === 'inventory') && !tabs.includes(currentTab))
+    );
     const active = id === currentTab || isMoreSub;
     const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
-    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[10.5px] font-medium transition ${
+    const labelSizeCls = isDense ? 'text-[9.5px]' : 'text-[10.5px]';
+    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl ${labelSizeCls} font-medium transition ${
       active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
-      <svg class="w-5 h-5 mb-0.5 ${active ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="${active && id === 'dashboard' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${active ? '2.1' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
-      <span class="${active ? 'font-semibold text-white' : ''}">${def.label}</span>
+      <svg class="w-5 h-5 mb-0.5 shrink-0 ${active ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="${active && id === 'dashboard' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${active ? '2.1' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+      <span class="max-w-full truncate leading-tight ${active ? 'font-semibold text-white' : ''}">${def.label}</span>
     </button>`;
   };
+  const plusSizeCls = isDense ? 'w-11 h-11' : 'w-12 h-12';
   const plusBtnHtml = `
-    <div class="flex items-center justify-center">
+    <div class="flex items-center justify-center min-w-0">
       <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
-        class="telemetry-plus-btn w-12 h-12 -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center transition">
-        ${uiIcon('plus', 'w-6 h-6')}
+        class="telemetry-plus-btn ${plusSizeCls} -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center shrink-0 transition">
+        ${uiIcon('plus', isDense ? 'w-5 h-5' : 'w-6 h-6')}
       </button>
     </div>`;
   const items = [
@@ -25998,9 +26001,14 @@ function openDashboardSection(sec, anchorId) {
 
 function moveNavTab(id, dir) {
   const cfg = getNavConfig();
+  const activeOrder = cfg.order.filter(x => isTabModuleActive(x));
+  const activeIdx = activeOrder.indexOf(id);
+  const targetIdx = activeIdx + dir;
+  if (activeIdx < 0 || targetIdx < 0 || targetIdx >= activeOrder.length) return;
+  const neighborId = activeOrder[targetIdx];
   const i = cfg.order.indexOf(id);
-  const j = i + dir;
-  if (i < 0 || j < 0 || j >= cfg.order.length) return;
+  const j = cfg.order.indexOf(neighborId);
+  if (i < 0 || j < 0) return;
   [cfg.order[i], cfg.order[j]] = [cfg.order[j], cfg.order[i]];
   saveNavConfig(cfg);
   render();
