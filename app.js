@@ -549,10 +549,10 @@ function normalizeHeaderPins(raw) {
 const NAV_TAB_IDS = ['dashboard', 'food', 'sport', 'more', 'habits', 'inventory'];
 const NAV_TILE_IDS = ['calories', 'sport', 'habits', 'inventory', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
-  dashboard: { label: 'Heute', icon: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/><path d="M9.5 21v-6h5v6"/>' },
-  food: { label: 'Küche', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
+  dashboard: { label: 'Dashboard', icon: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>' },
+  food: { label: 'Ernährung', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>' },
   sport: { label: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>' },
-  more: { label: 'Mehr', icon: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>' },
+  more: { label: 'Fortschritt', icon: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>' },
   habits: { label: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>' },
   inventory: { label: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>' }
 };
@@ -1087,7 +1087,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-526';
+const APP_VERSION = 'v20261220-527';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -10899,6 +10899,12 @@ function render() {
     }
   }
 
+  // Auf der Dashboard-Übersicht übernimmt der Telemetry-Header Avatar, Begrüßung, Streak & Glocke
+  const globalHeader = document.getElementById('app-global-header');
+  if (globalHeader) {
+    const useTelemetryTop = currentTab === 'dashboard' && dashboardSection === 'overview' && typeof dashRenderTelemetryHeaderAndWeek === 'function';
+    globalHeader.classList.toggle('hidden', useTelemetryTop);
+  }
   renderBottomNav();
 
   const container = document.getElementById('app-content');
@@ -10966,8 +10972,9 @@ function normalizeUserProfile(raw) {
   const goal = ['lose', 'maintain', 'gain'].includes(src.goal) ? src.goal : '';
   const tw = Number(String(src.targetWeightKg ?? '').replace(',', '.'));
   const targetWeightKg = (isFinite(tw) && tw >= 30 && tw <= 300) ? Math.round(tw * 10) / 10 : null;
+  const name = String(src.name || '').trim().slice(0, 40);
   const hideNicotine = src.hideNicotine === true;
-  return { sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg, hideNicotine };
+  return { name, sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg, hideNicotine };
 }
 
 function getUserProfile() {
@@ -10983,6 +10990,37 @@ function getActivityFactorLabel(factor) {
   const f = Number(factor) || 1.35;
   const hit = ACTIVITY_FACTOR_PRESETS.find(p => Math.abs(p.factor - f) < 0.03);
   return hit ? hit.label : `Faktor ${String(f).replace('.', ',')}`;
+}
+
+function getAppStreakDays() {
+  try {
+    const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : '';
+    if (!todayStr) return 0;
+    const isDayActive = (dStr) => {
+      const log = state && state.logs ? state.logs[dStr] : null;
+      if (log && Array.isArray(log.entries) && log.entries.length > 0) return true;
+      if (log && log.routines && Object.values(log.routines).some(v => v === true)) return true;
+      const ws = (typeof getWorkouts === 'function' ? getWorkouts() : (state && state.workouts) || []);
+      if (Array.isArray(ws) && ws.some(w => w && w.date === dStr)) return true;
+      return false;
+    };
+    const [y, m, d] = todayStr.split('-').map(Number);
+    let streak = 0;
+    for (let i = 0; i < 365; i++) {
+      const dt = new Date(y, m - 1, d - i, 12, 0, 0);
+      const dStr = `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+      if (isDayActive(dStr)) {
+        streak++;
+      } else if (i === 0) {
+        continue; // Heute noch nichts geloggt, zähle ab gestern weiter
+      } else {
+        break;
+      }
+    }
+    return streak;
+  } catch (e) {
+    return 0;
+  }
 }
 
 function getLatestWeightKg() {
@@ -12110,18 +12148,6 @@ function renderDashboard() {
   const fIsOver = fGoalVal > 0 && fGramsVal > fGoalVal;
   const bilanzMacroRows = [
     {
-      key: 'protein',
-      label: 'Protein',
-      icon: 'meat',
-      grams: pGramsVal,
-      goal: pGoalVal,
-      rawPct: pRawPct,
-      barPct: pBarPct,
-      barCls: pIsHit ? 'ember-macro-bar-protein-hit' : 'ember-macro-bar-protein',
-      iconColorCls: 'text-emerald-400',
-      pctColorCls: pIsHit ? 'text-emerald-400' : 'text-emerald-300'
-    },
-    {
       key: 'carbs',
       label: 'Kohlenhydrate',
       icon: 'bread',
@@ -12130,8 +12156,20 @@ function renderDashboard() {
       rawPct: cRawPct,
       barPct: cBarPct,
       barCls: cIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-carbs',
-      iconColorCls: cIsOver ? 'text-rose-400' : 'text-amber-400',
-      pctColorCls: cIsOver ? 'text-rose-400' : 'text-amber-300'
+      iconColorCls: cIsOver ? 'text-rose-400' : 'text-cyan-400',
+      pctColorCls: cIsOver ? 'text-rose-400' : 'text-cyan-300'
+    },
+    {
+      key: 'protein',
+      label: 'Protein',
+      icon: 'meat',
+      grams: pGramsVal,
+      goal: pGoalVal,
+      rawPct: pRawPct,
+      barPct: pBarPct,
+      barCls: pIsHit ? 'ember-macro-bar-protein-hit' : 'ember-macro-bar-protein',
+      iconColorCls: 'text-rose-400',
+      pctColorCls: pIsHit ? 'text-emerald-400' : 'text-rose-300'
     },
     {
       key: 'fat',
@@ -12142,8 +12180,8 @@ function renderDashboard() {
       rawPct: fRawPct,
       barPct: fBarPct,
       barCls: fIsOver ? 'ember-macro-bar-over' : 'ember-macro-bar-fat',
-      iconColorCls: fIsOver ? 'text-rose-400' : 'text-copper-400',
-      pctColorCls: fIsOver ? 'text-rose-400' : 'text-copper-300'
+      iconColorCls: fIsOver ? 'text-rose-400' : 'text-amber-400',
+      pctColorCls: fIsOver ? 'text-rose-400' : 'text-amber-300'
     }
   ];
 
@@ -12432,7 +12470,9 @@ function renderDashboard() {
   }
 
   const showOverviewDateBar = !hasVisualDash || !isTileEnabled('calories');
-  const overviewTopBarHtml = `
+  const overviewTopBarHtml = (hasVisualDash && isTileEnabled('calories'))
+    ? ''
+    : `
     <div class="flex items-center ${showOverviewDateBar ? 'justify-between' : 'justify-end'} gap-2">
       ${showOverviewDateBar ? `<div class="w-8 shrink-0"></div><div class="flex-1 flex justify-center min-w-0">${dateSelectorHtml}</div>` : ''}
       <button type="button" onclick="openNavSettingsModal('layout')" title="Kacheln anpassen" aria-label="Kacheln anpassen"
@@ -12472,11 +12512,11 @@ function renderDashboard() {
       <button type="button" onclick="openNavSettingsModal('layout')" class="px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-xs transition">Anpassen</button>
     </div>` : '';
 
-  return `<div class="space-y-2">
+  return `<div class="space-y-3">
     ${overviewTopBarHtml}
     ${emptyHtml}
     ${visualDashHtml}
-    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2">${tiles.map(t => t.html).join('')}</section>` : ''}
+    ${tiles.length > 0 ? `<section id="sec-dash-tiles" class="grid grid-cols-2 gap-2.5">${tiles.map(t => t.html).join('')}</section>` : ''}
   </div>`;
 }
 
@@ -23341,6 +23381,10 @@ function openProfileModal() {
       </div>
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
+        <div>
+          <label for="pf-name" class="text-[10px] text-zinc-400">Anzeigename (Begrüßung)</label>
+          <input id="pf-name" type="text" maxlength="40" placeholder="z. B. Lukas" value="${escapeHtmlAttr(prof.name || '')}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white focus:outline-none focus:border-cyan-400" />
+        </div>
         <div class="text-xs font-semibold text-white">Körperdaten</div>
         <div class="grid grid-cols-2 gap-1.5">
           <button id="pf-sex-male" type="button" onclick="setProfileSex('male')" class="${btnCls('male')}">Männlich</button>
@@ -23490,6 +23534,7 @@ function saveProfileModal() {
   }
   state.userProfile = normalizeUserProfile({
     ...getUserProfile(),
+    name: document.getElementById('pf-name')?.value,
     sex: profileSexDraft,
     age: document.getElementById('pf-age')?.value,
     heightCm: document.getElementById('pf-height')?.value,
@@ -25453,7 +25498,7 @@ function renderMoreTab() {
   const card = (onclick, icon, title, sub, badge = '') => `
     <button type="button" onclick="${onclick}" class="w-full text-left bg-card hover:bg-cardHover border border-border rounded-2xl p-4 flex items-center justify-between gap-3 transition">
       <div class="flex items-center gap-3 min-w-0">
-        <div class="w-10 h-10 rounded-xl bg-zinc-900 border border-border flex items-center justify-center shrink-0 text-amber-400">${icon}</div>
+        <div class="w-10 h-10 rounded-xl bg-zinc-900 border border-border flex items-center justify-center shrink-0 text-cyan-300">${icon}</div>
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white truncate">${title}</div>
           <div class="text-xs text-zinc-400 truncate mt-0.5">${sub}</div>
@@ -25474,6 +25519,16 @@ function renderMoreTab() {
       uiIcon('wrench', 'w-5 h-5'),
       'Geräte &amp; Instandhaltung',
       assets.length ? `${assets.length} aktive ${assets.length === 1 ? 'Ausrüstung' : 'Geräte'} · Laufleistung &amp; Wartung` : 'Fahrrad, Schuhe &amp; Wartungsintervalle verwalten'
+    ));
+  }
+
+  if (isModuleEnabled('inventory')) {
+    const invCount = Object.values(state.inventory || {}).filter(it => it && !it.deleted_at).length;
+    items.push(card(
+      "switchTab('inventory')",
+      `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.inventory.icon}</svg>`,
+      'Lager &amp; Warenwirtschaft',
+      invCount > 0 ? `${invCount} Artikel im Bestand` : 'Bestände, Barcode &amp; Einkaufsarchiv'
     ));
   }
 
@@ -25616,9 +25671,10 @@ function renderMoreTab() {
 }
 
 function getBottomBarTabs() {
-  const primaries = ['dashboard', 'inventory', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
+  const primaries = ['dashboard', 'food', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
   if (primaries.length === 4) return primaries;
-  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'inventory', 'sport', 'habits'].filter(id => isTabModuleActive(id));
+  if (primaries.length === 3 && isTabModuleActive('inventory')) return ['dashboard', 'inventory', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
+  if (primaries.length === 3 && isTabModuleActive('habits')) return ['dashboard', 'habits', 'sport', 'more'].filter(id => id === 'more' || isTabModuleActive(id));
   if (primaries.length % 2 === 1) return primaries.filter(id => id !== 'more').slice(0, 2);
   return primaries;
 }
@@ -25638,21 +25694,21 @@ function renderBottomNav() {
   const mid = Math.floor(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
-    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'food');
+    const isMoreSub = id === 'more' && (currentTab === 'more' || currentTab === 'habits' || currentTab === 'inventory');
     const active = id === currentTab || isMoreSub;
     const handler = id === 'dashboard' ? 'openDashboardHome()' : (id === 'more' ? 'openMoreHome()' : `switchTab('${id}')`);
-    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[11px] font-medium transition ${
-      active ? 'text-amber-400' : 'text-zinc-400 hover:text-zinc-200'
+    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn flex flex-col items-center justify-center py-1 rounded-xl text-[10.5px] font-medium transition ${
+      active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
-      <svg class="w-5 h-5 mb-0.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${active ? '2.15' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
-      <span>${def.label}</span>
+      <svg class="w-5 h-5 mb-0.5 ${active ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="${active && id === 'dashboard' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${active ? '2.1' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
+      <span class="${active ? 'font-semibold text-white' : ''}">${def.label}</span>
     </button>`;
   };
   const plusBtnHtml = `
     <div class="flex items-center justify-center">
       <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
-        class="w-11 h-11 -mt-2 rounded-2xl bg-gradient-to-br from-rose-500 via-orange-500 to-amber-400 hover:brightness-110 active:scale-95 text-zinc-950 shadow-lg shadow-orange-500/25 flex items-center justify-center transition">
-        ${uiIcon('plus', 'w-5 h-5')}
+        class="telemetry-plus-btn w-12 h-12 -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center transition">
+        ${uiIcon('plus', 'w-6 h-6')}
       </button>
     </div>`;
   const items = [
