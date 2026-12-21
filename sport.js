@@ -308,15 +308,70 @@ let sportDraft = null;
 let sportLiveOpen = false;
 let sportPickerState = null; // { targetIndex: number | 'add' | 'pin', query: '', group: 'ALL' }
 let sportTemplatePickerQuery = '';
+const REST_TIMER_STORAGE_KEY = 'fuel_and_flow_rest_timer_v1';
 let sportRestEndMs = 0;
 let sportRestInterval = null;
 let sportRestTimeout = null;
 let sportRestTotalMs = 0;
 let sportRestCompletionTriggered = false;
+let sportRestRunId = '';
+let sportRestLastFiredId = '';
+let sportRestFinishedVisible = false;
 let sportRestPipVideo = null;
 let sportRestPipCanvas = null;
 let sportRestPipStream = null;
 let sportRestPipOpening = false;
+
+function persistSportRestTimerState(fired) {
+  try {
+    if (!sportRestEndMs && !fired) {
+      localStorage.removeItem(REST_TIMER_STORAGE_KEY);
+      return;
+    }
+    const payload = {
+      id: sportRestRunId || '',
+      endMs: sportRestEndMs || 0,
+      totalMs: sportRestTotalMs || 0,
+      fired: !!fired,
+      lastFiredId: sportRestLastFiredId || '',
+      nextHint: typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : ''
+    };
+    localStorage.setItem(REST_TIMER_STORAGE_KEY, JSON.stringify(payload));
+  } catch (e) {}
+}
+
+function readSportRestTimerState() {
+  try {
+    const raw = localStorage.getItem(REST_TIMER_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Offener Hook für native Wrapper, Android-Automation (z. B. Tasker) oder Browser-Erweiterungen
+function emitRestTimerEvent(phase, extra) {
+  const detail = Object.assign({
+    phase,
+    id: sportRestRunId || '',
+    endMs: sportRestEndMs || 0,
+    remainingSec: sportRestEndMs ? Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000)) : 0,
+    nextHint: typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '',
+    at: Date.now()
+  }, extra || {});
+  try {
+    if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') {
+      window.dispatchEvent(new CustomEvent('ember:rest-timer', { detail }));
+    }
+  } catch (e) {}
+  try {
+    if (typeof window !== 'undefined' && typeof window.EmberRestTimerHook === 'function') {
+      window.EmberRestTimerHook(detail);
+    }
+  } catch (e) {}
+}
 let sportProgressEx = null;
 let sportProgressGroup = 'ALL';
 let sportProgressRange = 'ALL'; // '90' | '365' | 'ALL'
@@ -1720,11 +1775,14 @@ function shiftRunningRest(deltaMs) {
   const newEnd = Math.max(now + 5000, sportRestEndMs + deltaMs);
   sportRestTotalMs = Math.max(5000, sportRestTotalMs + (newEnd - sportRestEndMs));
   sportRestEndMs = newEnd;
+  sportRestFinishedVisible = false;
+  persistSportRestTimerState(false);
   if (sportRestTimeout) clearTimeout(sportRestTimeout);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, newEnd - now + 60);
   if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound((newEnd - now) / 1000);
   showRestOngoingNotification();
   drawRestPipCanvas();
+  emitRestTimerEvent('shift', { deltaMs });
   updateSportRestTimerDom();
 }
 
@@ -1767,6 +1825,8 @@ function getNextOpenSetHint() {
 function startSportRestTimer(seconds) {
   const secs = Math.max(15, Math.min(600, Math.round(Number(seconds) || SPORT_DEFAULT_REST_SECONDS)));
   sportRestCompletionTriggered = false;
+  sportRestFinishedVisible = false;
+  sportRestRunId = 'rest_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
   sportRestEndMs = Date.now() + secs * 1000;
   sportRestTotalMs = secs * 1000;
   if (sportRestInterval) clearInterval(sportRestInterval);
@@ -1775,16 +1835,21 @@ function startSportRestTimer(seconds) {
   if (typeof primeRestAlarmAudio === 'function') primeRestAlarmAudio();
   if (typeof dismissRestAlarm === 'function') dismissRestAlarm();
   if (typeof scheduleRestAlarmSound === 'function') scheduleRestAlarmSound(secs);
+  persistSportRestTimerState(false);
+  // Kein automatisches PiP-/Overlay-Fenster mehr: Statusleiste + schlanker Header-Balken halten die App bedienbar.
   showRestOngoingNotification();
-  openRestPip(true);
+  emitRestTimerEvent('start', { seconds: secs });
   updateSportRestTimerDom();
   sportRestInterval = setInterval(updateSportRestTimerDom, 500);
   sportRestTimeout = setTimeout(updateSportRestTimerDom, secs * 1000 + 60);
 }
 
 function stopSportRestTimer() {
+  const hadTimer = !!sportRestEndMs || sportRestFinishedVisible;
   sportRestCompletionTriggered = false;
+  sportRestFinishedVisible = false;
   sportRestEndMs = 0;
+  sportRestRunId = '';
   if (sportRestInterval) {
     clearInterval(sportRestInterval);
     sportRestInterval = null;
@@ -1793,40 +1858,88 @@ function stopSportRestTimer() {
     clearTimeout(sportRestTimeout);
     sportRestTimeout = null;
   }
+  persistSportRestTimerState(false);
   if (typeof cancelRestAlarmSound === 'function') cancelRestAlarmSound();
   closeRestPip();
   closeRestOngoingNotification();
+  if (hadTimer) emitRestTimerEvent('stop', {});
   updateSportRestTimerDom();
 }
 
-// Pause ist abgelaufen: Alarm auslösen, unabhängig davon, ob die Live-Ansicht gerade offen ist
+function clearRestBarFinishedState() {
+  sportRestFinishedVisible = false;
+  updateRestBar();
+}
+
+// Pause ist abgelaufen: Alarm exakt einmal pro Lauf (Idempotenz) auslösen
 function finishSportRestTimer() {
   if (sportRestCompletionTriggered) return;
+  if (sportRestRunId && sportRestLastFiredId === sportRestRunId) return;
   sportRestCompletionTriggered = true;
+  if (sportRestRunId) sportRestLastFiredId = sportRestRunId;
   sportRestEndMs = 0;
+  sportRestFinishedVisible = true;
+  persistSportRestTimerState(true);
   if (sportRestInterval) { clearInterval(sportRestInterval); sportRestInterval = null; }
   if (sportRestTimeout) { clearTimeout(sportRestTimeout); sportRestTimeout = null; }
   closeRestPip();
-  closeRestOngoingNotification();
   updateRestBar();
   updateRestPipButton();
   const el = document.getElementById('sport-rest-display');
   if (el) {
     el.textContent = 'Pause vorbei!';
-    el.className = 'text-xs font-bold text-cyan-400 animate-pulse';
+    el.className = 'text-xs font-bold text-cyan-400';
   }
+  emitRestTimerEvent('finish', {});
   if (typeof notifyRestTimerFinished === 'function') {
     notifyRestTimerFinished();
   } else {
-    try { if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 350]); } catch (e) {}
+    try { if (navigator.vibrate) navigator.vibrate([180, 140, 180]); } catch (e) {}
   }
 }
 
-document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && sportRestEndMs) updateSportRestTimerDom();
-});
+function restoreSportRestTimerFromStorage() {
+  const saved = readSportRestTimerState();
+  if (!saved) return;
+  if (saved.lastFiredId) sportRestLastFiredId = saved.lastFiredId;
+  if (!saved.endMs) return;
+  // Bereits ausgelöste Pause nicht erneut feuern
+  if (saved.fired || (saved.id && saved.id === sportRestLastFiredId)) {
+    return;
+  }
+  sportRestRunId = saved.id || ('rest_' + saved.endMs);
+  sportRestTotalMs = Math.max(5000, Number(saved.totalMs) || SPORT_DEFAULT_REST_SECONDS * 1000);
+  sportRestEndMs = Number(saved.endMs) || 0;
+  sportRestCompletionTriggered = false;
+  sportRestFinishedVisible = false;
+  const leftMs = sportRestEndMs - Date.now();
+  if (leftMs <= 0) {
+    finishSportRestTimer();
+    return;
+  }
+  if (sportRestInterval) clearInterval(sportRestInterval);
+  if (sportRestTimeout) clearTimeout(sportRestTimeout);
+  sportRestInterval = setInterval(updateSportRestTimerDom, 500);
+  sportRestTimeout = setTimeout(updateSportRestTimerDom, leftMs + 60);
+  updateSportRestTimerDom();
+  showRestOngoingNotification();
+}
 
-// ---------- PAUSEN-BALKEN (unter dem Header) ----------
+function syncSportRestTimerOnWake() {
+  if (sportRestEndMs) {
+    updateSportRestTimerDom();
+    return;
+  }
+  restoreSportRestTimerFromStorage();
+}
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) syncSportRestTimerOnWake();
+});
+window.addEventListener('pageshow', syncSportRestTimerOnWake);
+window.addEventListener('focus', syncSportRestTimerOnWake);
+
+// ---------- PAUSEN-BALKEN (unter dem Header, nicht-überlagernd) ----------
 function fmtRestBarClock(rem) {
   return Math.floor(rem / 60) + ':' + String(rem % 60).padStart(2, '0');
 }
@@ -1834,17 +1947,31 @@ function fmtRestBarClock(rem) {
 function updateRestBar() {
   const bar = document.getElementById('restBar');
   if (!bar) return;
-  if (!sportRestEndMs) {
+  const titleEl = document.getElementById('restBarTitle');
+  const timeEl = document.getElementById('restBarTime');
+  const fillEl = document.getElementById('restBarFill');
+  const dismissBtn = document.getElementById('restBarDismissBtn');
+  const runBtns = bar.querySelectorAll('[data-rest-run-btn]');
+  if (!sportRestEndMs && !sportRestFinishedVisible) {
     bar.classList.add('hidden');
     return;
   }
+  bar.classList.remove('hidden');
+  if (sportRestFinishedVisible && !sportRestEndMs) {
+    if (titleEl) titleEl.textContent = 'Pause vorbei';
+    if (timeEl) timeEl.textContent = '0:00';
+    if (fillEl) fillEl.style.width = '0%';
+    if (dismissBtn) dismissBtn.classList.remove('hidden');
+    runBtns.forEach(b => b.classList.add('hidden'));
+    return;
+  }
+  if (titleEl) titleEl.textContent = 'Pause';
+  if (dismissBtn) dismissBtn.classList.add('hidden');
+  runBtns.forEach(b => b.classList.remove('hidden'));
   const leftMs = Math.max(0, sportRestEndMs - Date.now());
   const total = Math.max(1000, sportRestTotalMs || leftMs);
-  bar.classList.remove('hidden');
-  const t = document.getElementById('restBarTime');
-  if (t) t.textContent = fmtRestBarClock(Math.ceil(leftMs / 1000));
-  const f = document.getElementById('restBarFill');
-  if (f) f.style.width = Math.max(0, Math.min(100, (leftMs / total) * 100)).toFixed(1) + '%';
+  if (timeEl) timeEl.textContent = fmtRestBarClock(Math.ceil(leftMs / 1000));
+  if (fillEl) fillEl.style.width = Math.max(0, Math.min(100, (leftMs / total) * 100)).toFixed(1) + '%';
 }
 
 // ---------- PICTURE-IN-PICTURE (Canvas-Stream-PiP für schwebenden Countdown) ----------
@@ -2011,18 +2138,19 @@ function restNotifSupported() {
 async function showRestOngoingNotification() {
   try {
     if (!restNotifSupported() || !sportRestEndMs) return;
-    // Nur wenn Benachrichtigungen in den Einstellungen aktiviert sind; nie automatisch um Erlaubnis fragen
-    if (typeof getReminderConfig !== 'function' || getReminderConfig().enabled !== true) return;
+    // Unabhängig vom globalen Erinnerungs-Schalter: nur Pausentimer-Option + erteilte Berechtigung prüfen
+    if (typeof getReminderConfig === 'function' && getReminderConfig().restTimerNotify === false) return;
     if (Notification.permission !== 'granted' || !sportRestEndMs) return;
     const reg = await navigator.serviceWorker.ready;
     const esN = typeof appLang !== 'undefined' && appLang === 'es';
-    const endClock = new Date(sportRestEndMs).toLocaleTimeString(esN ? 'es-ES' : 'de-DE', { hour: '2-digit', minute: '2-digit' });
-    const mins = Math.max(1, Math.round(Math.max(0, sportRestEndMs - Date.now()) / 60000));
+    const endClock = new Date(sportRestEndMs).toLocaleTimeString(esN ? 'es-ES' : 'de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const leftSec = Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000));
+    const remStr = fmtRestBarClock(leftSec);
     const hint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    await reg.showNotification(esN ? '⏱ Descanso en curso' : '⏱ Pause läuft', {
+    await reg.showNotification(esN ? `⏱ Descanso · fin ${endClock}` : `⏱ Pause bis ${endClock} Uhr`, {
       body: (esN
-        ? 'Fin a las ' + endClock + ' (aprox. ' + mins + ' min)'
-        : 'Ende um ' + endClock + ' Uhr (ca. ' + mins + ' Min.)')
+        ? `Restan ${remStr} min`
+        : `Restzeit ca. ${remStr} Min.`)
         + (hint ? (esN ? '\nDespués: ' : '\nDanach: ') + hint : ''),
       tag: 'rest-timer',
       icon: './icon-192.png',
@@ -2031,7 +2159,10 @@ async function showRestOngoingNotification() {
       requireInteraction: true,
       renotify: false,
       timestamp: sportRestEndMs,
-      actions: [{ action: 'skip', title: esN ? 'Saltar' : 'Überspringen' }],
+      actions: [
+        { action: 'add30', title: '+30s' },
+        { action: 'skip', title: esN ? 'Saltar' : 'Überspringen' }
+      ],
       data: { kind: 'rest' }
     });
   } catch (e) {}
@@ -2048,12 +2179,17 @@ async function closeRestOngoingNotification() {
   } catch (e) {}
 }
 
-// Klick auf "Überspringen" in der Benachrichtigung (vom Service Worker weitergereicht)
+// Aktionen aus der Benachrichtigung (vom Service Worker weitergereicht)
 if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
   navigator.serviceWorker.addEventListener('message', (ev) => {
-    if (ev && ev.data && ev.data.type === 'ff-rest-skip' && sportRestEndMs) {
+    const type = ev && ev.data && ev.data.type;
+    if (type === 'ff-rest-skip' && (sportRestEndMs || sportRestFinishedVisible)) {
       stopSportRestTimer();
       render();
+    } else if (type === 'ff-rest-add30' && sportRestEndMs) {
+      adjustRunningRest(30);
+    } else if (type === 'ff-rest-dismiss') {
+      if (typeof dismissRestAlarm === 'function') dismissRestAlarm();
     }
   });
 }
@@ -10395,4 +10531,9 @@ if (typeof window !== 'undefined' && (window.__pendingViewingExerciseName || win
 } else if (typeof currentTab !== 'undefined' && currentTab === 'dashboard' && typeof render === 'function') {
   // Heute-Kachel „Sport“ braucht die Sport-Helfer, die erst nach app.js geladen werden
   render();
+}
+
+// Laufende/überfällige Pause beim App-Start wiederherstellen
+if (typeof restoreSportRestTimerFromStorage === 'function') {
+  restoreSportRestTimerFromStorage();
 }

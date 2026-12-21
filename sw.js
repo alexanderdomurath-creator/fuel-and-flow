@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'ember-shell-v20261220-548';
+const SHELL_CACHE = 'ember-shell-v20261221-549';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -144,6 +144,14 @@ self.addEventListener('notificationclick', (event) => {
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       if (isRest && event.action === 'skip') {
         list.forEach((c) => c.postMessage({ type: 'ff-rest-skip' }));
+        return;
+      }
+      if (isRest && event.action === 'add30') {
+        list.forEach((c) => c.postMessage({ type: 'ff-rest-add30' }));
+        return;
+      }
+      if (isRest && event.action === 'dismiss') {
+        list.forEach((c) => c.postMessage({ type: 'ff-rest-dismiss' }));
         return;
       }
       const c = list.find((x) => 'focus' in x);

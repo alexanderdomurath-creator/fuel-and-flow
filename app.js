@@ -182,7 +182,10 @@ function createDefaultReminderConfig() {
     routineTime: '09:00',
     eveningEnabled: true,
     eveningCheckTime: '20:30',
-    restTimerNotify: true
+    restTimerNotify: true,
+    restAlarmVolume: 0.7,
+    restTimerOverlay: false,
+    restTimerSound: 'calm'
   };
 }
 
@@ -190,6 +193,8 @@ function normalizeReminderConfig(raw) {
   const def = createDefaultReminderConfig();
   if (!raw || typeof raw !== 'object') return def;
   const hhmm = (v, fb) => (/^\d{2}:\d{2}$/.test(String(v || '')) ? String(v) : fb);
+  const rawVol = Number(raw.restAlarmVolume);
+  const restAlarmVolume = Number.isFinite(rawVol) ? Math.max(0, Math.min(1, rawVol)) : def.restAlarmVolume;
   return {
     enabled: raw.enabled === true,
     inAppEnabled: raw.inAppEnabled !== false,
@@ -199,7 +204,10 @@ function normalizeReminderConfig(raw) {
     routineTime: hhmm(raw.routineTime, def.routineTime),
     eveningEnabled: raw.eveningEnabled !== false,
     eveningCheckTime: hhmm(raw.eveningCheckTime, def.eveningCheckTime),
-    restTimerNotify: raw.restTimerNotify !== false
+    restTimerNotify: raw.restTimerNotify !== false,
+    restAlarmVolume,
+    restTimerOverlay: raw.restTimerOverlay === true,
+    restTimerSound: raw.restTimerSound === 'classic' ? 'classic' : 'calm'
   };
 }
 
@@ -337,14 +345,26 @@ async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', f
   }
 }
 
-// ---------- PAUSEN-WECKER (laut, wiederholend, bis "Alarm aus") ----------
+// ---------- PAUSEN-WECKER (entspannter Klang, wiederholend, bis "Alarm aus") ----------
 let restAlarmCtx = null;
 let restAlarmMaster = null;
 let restAlarmScheduledEndMs = 0;
 let restAlarmOverlayTimer = null;
+let restAlarmActive = false;
 
 let restAlarmKeepAlive = null;
 let restAlarmAudioEl = null;
+
+function getRestAlarmVolume() {
+  try {
+    const cfg = getReminderConfig();
+    if (!cfg.restTimerNotify) return 0;
+    const v = Number(cfg.restAlarmVolume);
+    return Number.isFinite(v) ? Math.max(0, Math.min(1, v)) : 0.7;
+  } catch (e) {
+    return 0.7;
+  }
+}
 
 function getRestAlarmCtx() {
   try {
@@ -362,22 +382,38 @@ function getRestAlarmCtx() {
   }
 }
 
-// Erzeugt einen WAV-Alarm (Data-URI) als Fallback, falls der AudioContext gesperrt bleibt.
+// Erzeugt einen warmen, weichen WAV-Klang (Data-URI, 16 kHz Sinus + Oktav-Oberton) als Fallback,
+// falls der AudioContext im Standby gesperrt bleibt.
 function buildRestAlarmWavUrl() {
-  const rate = 8000;
-  const pattern = [988, 1319, 988, 1319];
-  const beepSec = 0.18, gapSec = 0.08, pauseSec = 0.6;
-  const total = Math.round(rate * (pattern.length * (beepSec + gapSec) + pauseSec));
-  const pcm = new Uint8Array(total).fill(128);
-  let pos = 0;
-  pattern.forEach(freq => {
-    const n = Math.round(rate * beepSec);
-    for (let i = 0; i < n; i++, pos++) {
-      const env = Math.min(1, i / 80, (n - i) / 80);
-      pcm[pos] = 128 + Math.round(Math.sign(Math.sin(2 * Math.PI * freq * i / rate)) * 90 * env);
+  const rate = 16000;
+  // Sanfter Dreiklang (G4 -> B4 -> D5) mit weichem Ausklang
+  const notes = [
+    { freq: 392.00, start: 0.00, dur: 1.15, amp: 0.42 },
+    { freq: 493.88, start: 0.24, dur: 1.25, amp: 0.38 },
+    { freq: 587.33, start: 0.48, dur: 1.45, amp: 0.34 }
+  ];
+  const totalSec = 2.6;
+  const total = Math.round(rate * totalSec);
+  const mix = new Float32Array(total);
+  notes.forEach(n => {
+    const s0 = Math.round(n.start * rate);
+    const len = Math.round(n.dur * rate);
+    const att = Math.max(1, Math.round(0.055 * rate));
+    for (let i = 0; i < len && s0 + i < total; i++) {
+      const t = i / rate;
+      const attack = i < att ? (i / att) : 1;
+      const decay = Math.exp(-t * 2.6);
+      const env = attack * decay;
+      const fundamental = Math.sin(2 * Math.PI * n.freq * t);
+      const warmHarmonic = 0.22 * Math.sin(2 * Math.PI * (n.freq * 2) * t) * Math.exp(-t * 4.0);
+      mix[s0 + i] += (fundamental + warmHarmonic) * n.amp * env;
     }
-    pos += Math.round(rate * gapSec);
   });
+  const pcm = new Uint8Array(total);
+  for (let i = 0; i < total; i++) {
+    const clamped = Math.max(-1, Math.min(1, mix[i]));
+    pcm[i] = 128 + Math.round(clamped * 105);
+  }
   const buf = new ArrayBuffer(44 + total);
   const v = new DataView(buf);
   const str = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
@@ -452,10 +488,12 @@ function stopRestAlarmKeepAlive() {
 
 function playRestAlarmFallback() {
   try {
+    const vol = getRestAlarmVolume();
+    if (vol <= 0) return;
     const el = getRestAlarmAudioEl();
     if (!el) return;
     el.muted = false;
-    el.volume = 1;
+    el.volume = Math.max(0.05, Math.min(1, vol));
     el.currentTime = 0;
     const p = el.play();
     if (p && typeof p.catch === 'function') p.catch(() => {});
@@ -468,12 +506,13 @@ function stopRestAlarmFallback() {
   } catch (e) {}
 }
 
-// Plant die Alarmtöne im Audio-Takt der Hardware ein. So klingelt der Wecker auch dann
-// pünktlich, wenn das Display aus ist und JavaScript-Timer gedrosselt werden.
+// Plant entspannte Klangschalen-/Marimba-Töne im Audio-Takt der Hardware ein.
+// Durch Keep-Alive und Hardware-Scheduling klingelt der Wecker zuverlässiger, auch bei gedrosselten JS-Timern.
 function scheduleRestAlarmSound(delaySec) {
   cancelRestAlarmSound();
   try {
-    if (!getReminderConfig().restTimerNotify) return;
+    const vol = getRestAlarmVolume();
+    if (vol <= 0) return;
     const ac = getRestAlarmCtx();
     if (!ac) return;
     const endMs = Date.now() + delaySec * 1000;
@@ -488,30 +527,60 @@ function scheduleRestAlarmSound(delaySec) {
       restAlarmScheduledEndMs = endMs;
       return;
     }
+    // Keep-Alive nur während einer laufenden Pause aktivieren, damit Chrome im Standby nicht sofort suspendiert
+    if (delaySec > 1) startRestAlarmKeepAlive(ac);
+
     const master = ac.createGain();
-    master.gain.value = 1;
-    master.connect(ac.destination);
+    master.gain.value = vol;
+
+    // Sanfter Low-Pass-Filter nimmt jede Schärfe aus dem Klang
+    const filter = ac.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.value = 1100;
+    filter.Q.value = 0.7;
+    master.connect(filter);
+    filter.connect(ac.destination);
+
     restAlarmMaster = master;
     restAlarmScheduledEndMs = endMs;
     const start = ac.currentTime + Math.max(0, delaySec);
-    const BURSTS = 8;
-    const BEEPS = 4;
-    for (let b = 0; b < BURSTS; b++) {
-      for (let k = 0; k < BEEPS; k++) {
-        const t0 = start + b * 1.3 + k * 0.26;
+    // 3 ruhige Phrasen mit warmem G-Dur-Dreiklang (G4 -> B4 -> D5)
+    const PHRASES = 3;
+    const notes = [392.00, 493.88, 587.33];
+    for (let p = 0; p < PHRASES; p++) {
+      const phraseStart = start + p * 2.5;
+      notes.forEach((freq, idx) => {
+        const t0 = phraseStart + idx * 0.24;
+        const dur = 1.25 + idx * 0.15;
+
         const osc = ac.createOscillator();
+        const over = ac.createOscillator();
         const g = ac.createGain();
-        osc.type = 'square';
-        osc.frequency.setValueAtTime(k % 2 === 0 ? 988 : 1319, t0);
+        const go = ac.createGain();
+
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, t0);
+        over.type = 'triangle';
+        over.frequency.setValueAtTime(freq * 2, t0);
+
         g.gain.setValueAtTime(0.0001, t0);
-        g.gain.exponentialRampToValueAtTime(0.28, t0 + 0.015);
-        g.gain.setValueAtTime(0.28, t0 + 0.14);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.18);
+        g.gain.linearRampToValueAtTime(0.22, t0 + 0.055);
+        g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+        go.gain.setValueAtTime(0.0001, t0);
+        go.gain.linearRampToValueAtTime(0.04, t0 + 0.04);
+        go.gain.exponentialRampToValueAtTime(0.0001, t0 + dur * 0.65);
+
         osc.connect(g);
+        over.connect(go);
+        go.connect(g);
         g.connect(master);
+
         osc.start(t0);
-        osc.stop(t0 + 0.2);
-      }
+        over.start(t0);
+        osc.stop(t0 + dur + 0.05);
+        over.stop(t0 + dur * 0.7);
+      });
     }
   } catch (e) {}
 }
@@ -528,11 +597,15 @@ function cancelRestAlarmSound() {
 }
 
 function dismissRestAlarm() {
+  restAlarmActive = false;
   cancelRestAlarmSound();
   if (restAlarmOverlayTimer) { clearTimeout(restAlarmOverlayTimer); restAlarmOverlayTimer = null; }
   const el = document.getElementById('restAlarmOverlay');
   if (el) el.remove();
   try { if (navigator.vibrate) navigator.vibrate(0); } catch (e) {}
+  if (typeof clearRestBarFinishedState === 'function') clearRestBarFinishedState();
+  if (typeof closeRestOngoingNotification === 'function') closeRestOngoingNotification();
+  if (typeof emitRestTimerEvent === 'function') emitRestTimerEvent('dismiss', {});
 }
 
 // Pausen-Einstellungen: nur noch Dauer und optionaler Auto-Start.
@@ -713,6 +786,10 @@ function normalizeAutoRestConfig(raw) {
 }
 
 function showRestAlarmOverlay() {
+  // Standardmäßig KEIN überlagerndes Overlay mehr anzeigen (UI darunter bleibt voll bedienbar).
+  // Stattdessen übernimmt die nicht-blockierende Pausenleiste im Header (#restBar) den Hinweis.
+  const cfg = getReminderConfig();
+  if (!cfg.restTimerOverlay) return;
   let el = document.getElementById('restAlarmOverlay');
   if (el) el.remove();
   el = document.createElement('div');
@@ -720,7 +797,7 @@ function showRestAlarmOverlay() {
   el.setAttribute('role', 'alertdialog');
   el.className = 'fixed inset-x-0 top-0 z-[10000] p-3 pointer-events-none';
   el.innerHTML = `
-    <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-cyan-500 text-zinc-950 shadow-2xl shadow-cyan-500/40 px-4 py-3 flex items-center justify-between gap-3 animate-pulse">
+    <div class="max-w-md mx-auto pointer-events-auto rounded-3xl bg-cyan-500 text-zinc-950 shadow-2xl shadow-cyan-500/40 px-4 py-3 flex items-center justify-between gap-3">
       <div class="min-w-0">
         <div class="text-sm font-bold inline-flex items-center gap-1.5">${uiIcon('clock', 'w-4 h-4')}<span>Pause vorbei!</span></div>
         <div class="text-xs font-medium opacity-80" data-rest-next></div>
@@ -737,33 +814,46 @@ function showRestAlarmOverlay() {
 function notifyRestTimerFinished() {
   const cfg = getReminderConfig();
   if (!cfg.restTimerNotify) return;
-  try {
-    if (restAlarmCtx && restAlarmCtx.state !== 'running' && typeof restAlarmCtx.resume === 'function') {
-      const rp = restAlarmCtx.resume();
-      if (rp && typeof rp.catch === 'function') rp.catch(() => {});
+  restAlarmActive = true;
+  const vol = getRestAlarmVolume();
+  if (vol > 0) {
+    try {
+      if (restAlarmCtx && restAlarmCtx.state !== 'running' && typeof restAlarmCtx.resume === 'function') {
+        const rp = restAlarmCtx.resume();
+        if (rp && typeof rp.catch === 'function') rp.catch(() => {});
+      }
+    } catch (e) {}
+    // Falls der Alarm nicht vorab eingeplant werden konnte (z. B. Audio gesperrt / Reload), jetzt sofort abspielen
+    const ac = restAlarmCtx;
+    const preScheduled = restAlarmMaster && restAlarmScheduledEndMs > 0 && ac && ac.state === 'running';
+    if (!preScheduled) {
+      scheduleRestAlarmSound(0);
+      const ac2 = restAlarmCtx;
+      if (!ac2 || ac2.state !== 'running') playRestAlarmFallback();
     }
-  } catch (e) {}
-  // Falls der Alarm nicht vorab eingeplant werden konnte (z. B. Audio gesperrt), jetzt sofort abspielen
-  const ac = restAlarmCtx;
-  const preScheduled = restAlarmMaster && restAlarmScheduledEndMs > 0 && ac && ac.state === 'running';
-  if (!preScheduled) {
-    scheduleRestAlarmSound(0);
-    // Context gesperrt/suspendiert? Dann zusätzlich über HTML-Audio abspielen.
-    const ac2 = restAlarmCtx;
-    if (!ac2 || ac2.state !== 'running') playRestAlarmFallback();
   }
-  try { if (navigator.vibrate) navigator.vibrate([250, 120, 250, 120, 350]); } catch (e) {}
+  try { if (navigator.vibrate) navigator.vibrate([180, 140, 180]); } catch (e) {}
   showRestAlarmOverlay();
-  if (document.hidden || cfg.enabled) {
-    const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    sendLocalSmartNotification(
-      'Pause beendet',
-      nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.',
-      'rest-timer',
-      false,
-      { silent: false, vibrate: [250, 120, 250], renotify: true }
-    );
-  }
+  if (restAlarmOverlayTimer) clearTimeout(restAlarmOverlayTimer);
+  restAlarmOverlayTimer = setTimeout(() => {
+    if (restAlarmActive) dismissRestAlarm();
+  }, 15000);
+  // Notification direkt auslösen, unabhängig vom globalen Erinnerungs-Master-Schalter (cfg.enabled)
+  const nextHint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
+  sendLocalSmartNotification(
+    'Pause beendet',
+    nextHint ? ('Als Nächstes: ' + nextHint) : 'Nächster Satz wartet – weiter geht’s.',
+    'rest-timer',
+    true,
+    {
+      silent: vol <= 0,
+      vibrate: [180, 140, 180],
+      renotify: true,
+      requireInteraction: true,
+      actions: [{ action: 'dismiss', title: 'Alarm aus' }],
+      data: { kind: 'rest' }
+    }
+  );
 }
 
 function getReminderFiredLog() {
@@ -1015,15 +1105,26 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
           </div>
         </div>
 
-        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <div class="text-xs font-semibold text-white">Pausentimer-Signal im Training</div>
-            <div class="text-[11px] text-zinc-400">Ton &amp; Hinweis nach Ablauf der Pause</div>
+        <div class="rounded-2xl bg-zinc-900/80 border border-border p-3 space-y-2.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-xs font-semibold text-white">Pausentimer-Signal im Training</div>
+              <div class="text-[11px] text-zinc-400">Sanfter Klang &amp; Statusleisten-Hinweis nach Ablauf</div>
+            </div>
+            <button type="button" onclick="updateReminderSettingField('restTimerNotify', ${!cfg.restTimerNotify})"
+              class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-cyan-500/20 text-cyan-300' : 'bg-zinc-800 text-zinc-500'}">
+              ${cfg.restTimerNotify ? 'An' : 'Aus'}
+            </button>
           </div>
-          <button type="button" onclick="updateReminderSettingField('restTimerNotify', ${!cfg.restTimerNotify})"
-            class="px-2.5 py-1 rounded-lg text-[11px] font-bold shrink-0 ${cfg.restTimerNotify ? 'bg-cyan-500/20 text-cyan-300' : 'bg-zinc-800 text-zinc-500'}">
-            ${cfg.restTimerNotify ? 'An' : 'Aus'}
-          </button>
+          ${cfg.restTimerNotify ? `
+            <div class="flex items-center gap-2.5 pt-1 border-t border-border/60">
+              <span class="text-[11px] text-zinc-400 shrink-0">Lautstärke</span>
+              <input type="range" min="0" max="100" step="10" value="${Math.round((cfg.restAlarmVolume ?? 0.7) * 100)}"
+                onchange="updateReminderSettingField('restAlarmVolume', Number(this.value) / 100)"
+                class="flex-1 accent-cyan-500" aria-label="Pausentimer Lautstärke" />
+              <span class="text-[11px] font-mono text-zinc-300 w-9 text-right">${Math.round((cfg.restAlarmVolume ?? 0.7) * 100)}%</span>
+            </div>
+          ` : ''}
         </div>
       </div>
 
@@ -1107,7 +1208,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261220-548';
+const APP_VERSION = 'v20261221-549';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;

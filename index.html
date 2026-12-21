@@ -959,14 +959,15 @@
     <div class="max-w-3xl mx-auto px-4 pt-2 pb-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex items-baseline gap-2 min-w-0">
-          <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Pause</span>
+          <span id="restBarTitle" class="text-[11px] font-bold uppercase tracking-wider text-cyan-300">Pause</span>
           <span id="restBarTime" class="text-2xl font-extrabold tabular-nums text-white leading-none">0:00</span>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button id="restBarPipBtn" type="button" onclick="openRestPip()" class="hidden px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-200 transition" aria-label="PiP-Timer öffnen">PiP</button>
-          <button type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden weniger">−30s</button>
-          <button type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden mehr">+30s</button>
-          <button type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="Pause überspringen">Skip</button>
+          <button id="restBarPipBtn" data-rest-run-btn type="button" onclick="openRestPip()" class="hidden px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-200 transition" aria-label="PiP-Timer öffnen">PiP</button>
+          <button data-rest-run-btn type="button" onclick="adjustRunningRest(-30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden weniger">−30s</button>
+          <button data-rest-run-btn type="button" onclick="adjustRunningRest(30)" class="px-2.5 py-1.5 rounded-xl bg-cyan-900/70 hover:bg-cyan-800 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="30 Sekunden mehr">+30s</button>
+          <button data-rest-run-btn type="button" onclick="stopSportRestTimer(); render()" class="px-2.5 py-1.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-900 border border-cyan-500/30 text-xs font-bold text-cyan-100 transition" aria-label="Pause überspringen">Skip</button>
+          <button id="restBarDismissBtn" type="button" onclick="dismissRestAlarm()" class="hidden px-3 py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-xs font-bold text-zinc-950 transition" aria-label="Alarm aus">Alarm aus</button>
         </div>
       </div>
       <div class="mt-2 h-2.5 rounded-full bg-cyan-900/80 overflow-hidden">
@@ -1005,10 +1006,10 @@
   <script src="demo-storage.js?v=20261220-536"></script>
   <script src="ui-select.js?v=20261220-536"></script>
   <script src="unit-weights.js?v=20261220-536"></script>
-  <script src="app.js?v=20261220-547"></script>
+  <script src="app.js?v=20261221-549"></script>
   <script src="dashboard-charts.js?v=20261220-546"></script>
   <script src="dms.js?v=20261220-536"></script>
-  <script src="sport.js?v=20261220-536"></script>
+  <script src="sport.js?v=20261221-549"></script>
   <script src="inventory.js?v=20261220-536"></script>
   <script src="lager.js?v=20261220-536"></script>
   <script src="nonfood.js?v=20261220-536"></script>
