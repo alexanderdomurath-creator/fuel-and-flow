@@ -286,6 +286,32 @@ function invReverseDocument(docId, { save = true, label = '' } = {}) {
       if (typeof flOnConsumptionDocReversed === 'function') { try { flOnConsumptionDocReversed(orig, rev.doc); } catch (e) {} }
     }
   }
+  if (orig.usage === 'WASTE_551' || (Array.isArray(state.invWaste) && state.invWaste.some(w => w && w.matDocId === orig.docId))) {
+    const revIso = new Date().toISOString();
+    const linkedLogIds = new Set();
+    if (Array.isArray(state.invWaste)) {
+      state.invWaste.forEach(w => {
+        if (!w || w.isReversed) return;
+        const matchesDoc = w.matDocId === orig.docId;
+        const matchesLog = !w.matDocId && w.wasteLogId && Array.isArray(state.wasteLogs)
+          && state.wasteLogs.some(l => l && l.id === w.wasteLogId && l.matDocId === orig.docId);
+        if (matchesDoc || matchesLog) {
+          w.isReversed = true;
+          w.reversedAt = revIso;
+          w.reversedByDocId = rev.doc && rev.doc.docId ? rev.doc.docId : '';
+          if (w.wasteLogId) linkedLogIds.add(w.wasteLogId);
+        }
+      });
+    }
+    if (Array.isArray(state.wasteLogs) && typeof wlReverseLog === 'function') {
+      state.wasteLogs.forEach(l => {
+        if (!l || l.isReversed) return;
+        if (l.matDocId === orig.docId || linkedLogIds.has(l.id)) {
+          wlReverseLog(l.id, { skipSave: true, skipRender: true, silent: true });
+        }
+      });
+    }
+  }
   if (typeof invCountOnDocReversed === 'function') invCountOnDocReversed(orig, rev.doc);
   if (save) saveState();
   return rev;
@@ -977,7 +1003,7 @@ function invItemDocLines(foodId) {
 function invItemDocsCardHtml(it) {
   if (!invEnabled() || !it) return '';
   const rows = invItemDocLines(it.foodId);
-  const u = it.unit === 'ml' ? 'ml' : 'g';
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   let spark = '';
   const series = rows.slice(0, 40).reverse().map(r => Number(r.line.stockAfterGrams) || 0);
   if (series.length >= 2) {
@@ -989,17 +1015,27 @@ function invItemDocsCardHtml(it) {
   const body = rows.length ? `
     ${spark}
     <div class="text-[10px] text-zinc-500">Bestandsverlauf (letzte ${Math.min(40, rows.length)} Belegpositionen)</div>
-    <div>${shown.map(({ doc, line }) => `
+    <div>${shown.map(({ doc, line }) => {
+      const isWaste = doc.usage === 'WASTE_551';
+      const canRevWaste = isWaste && !doc.isReversed && doc.movementType !== 'REVERSAL' && !doc.opening;
+      return `
       <div class="flex items-start justify-between gap-2 py-1.5 border-t border-zinc-800 text-[11px] ${doc.isReversed ? 'opacity-60' : ''}">
         <div class="min-w-0">
-          <div class="flex items-center gap-1.5 flex-wrap">${invDocBadge(doc.movementType)}<button type="button" onclick="invDocGoto('${invEsc(doc.docId)}')" class="text-[10px] text-sky-300 underline">${invEsc(doc.docId)}</button></div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            ${invDocBadge(doc.movementType)}
+            ${isWaste ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 border border-rose-500/30 text-rose-300 text-[9px] font-semibold">551 Verderb</span>' : ''}
+            ${doc.isReversed ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">Storniert</span>' : ''}
+            <button type="button" onclick="invDocGoto('${invEsc(doc.docId)}')" class="text-[10px] text-sky-300 underline">${invEsc(doc.docId)}</button>
+            ${canRevWaste && typeof invReverseWasteDocAsk === 'function' ? `<button type="button" onclick="invReverseWasteDocAsk('${invEsc(doc.docId)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline">↺ Storno</button>` : ''}
+          </div>
           <div class="text-[10px] text-zinc-500 truncate">${invDocFmtDate(doc.postingDate)}${doc.referenceLabel ? ' · ' + invEsc(doc.referenceLabel) : ''}</div>
         </div>
         <div class="text-right shrink-0">
           <div class="text-zinc-200 font-semibold">${invSignedGrams(line.quantityGrams, u)}</div>
           <div class="text-[10px] text-zinc-500">${invSignedEur(line.totalValue)} · Bestand ${invFmtGrams(line.stockAfterGrams, u)}</div>
         </div>
-      </div>`).join('')}</div>
+      </div>`;
+    }).join('')}</div>
     ${rows.length > 10 ? `<button type="button" onclick="invItemDocsShowAll = !invItemDocsShowAll; render()" class="text-[11px] text-sky-300 underline">${invItemDocsShowAll ? 'Weniger anzeigen' : `Alle ${rows.length} anzeigen`}</button>` : ''}`
     : '<p class="text-[11px] text-zinc-500">Noch keine Materialbelege zu diesem Artikel. Frühere Bewegungen stehen unter „Bewegungen“.</p>';
   return `

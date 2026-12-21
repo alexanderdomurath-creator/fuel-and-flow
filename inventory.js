@@ -4469,10 +4469,12 @@ function invWasteSave(key) {
     save: false
   });
   if (!res.ok) { showToast(`Verderb nicht gebucht: ${res.errors[0]}`); return; }
+  const normUnit = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   const wasteEntry = {
     id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-    date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
-    grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString()
+    date: getTodayStr(), key, name: it.name, unit: normUnit,
+    grams: invRound(g, 1), value, reason, createdAt: new Date().toISOString(),
+    matDocId: res.doc && res.doc.docId ? String(res.doc.docId) : ''
   };
   if (typeof wlRecordSpoilage551 === 'function') {
     wlRecordSpoilage551({ item: it, grams: g, value, reason, fraction, wasteEntry, matDoc: res.doc });
@@ -4489,7 +4491,353 @@ function invWasteSave(key) {
 function invWasteMonthValue() {
   invEnsureState();
   const month = invMonthKey(getTodayStr());
-  return state.invWaste.filter(w => invMonthKey(w.date) === month).reduce((s, w) => s + (Number(w.value) || 0), 0);
+  return state.invWaste.filter(w => w && !w.isReversed && invMonthKey(w.date) === month).reduce((s, w) => s + (Number(w.value) || 0), 0);
+}
+
+// ---------- Bestandskorrektur (Teilmenge & Nullung), Verderb & Storno im Artikelstamm ----------
+const invAdjDrafts = {};
+
+function invAdjUnit(it) {
+  return typeof invNormUnit === 'function' ? invNormUnit(it && it.unit) : (it && it.unit === 'ml' ? 'ml' : 'g');
+}
+
+function invAdjGetDraft(key, it) {
+  if (!invAdjDrafts[key]) {
+    const defFrac = typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual';
+    invAdjDrafts[key] = {
+      targetRaw: '',
+      note: '',
+      reason: 'Verdorben',
+      fraction: defFrac
+    };
+  }
+  return invAdjDrafts[key];
+}
+
+function invAdjParseTarget(raw) {
+  const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '');
+  if (!s) return { valid: false, empty: true, negative: false, value: NaN };
+  if (!/^[+-]?(?:\d+(?:[.,]\d+)?|[.,]\d+)$/.test(s)) {
+    return { valid: false, empty: false, negative: false, value: NaN };
+  }
+  const n = Number(s.replace(',', '.'));
+  if (!Number.isFinite(n)) return { valid: false, empty: false, negative: false, value: NaN };
+  if (n < 0) return { valid: false, empty: false, negative: true, value: n };
+  return { valid: true, empty: false, negative: false, value: invRound(n, 1) };
+}
+
+function invAdjEvaluate(it, raw) {
+  const cur = Math.max(0, invRound(Number(it && it.currentGrams) || 0, 1));
+  const parsed = invAdjParseTarget(raw);
+  if (!parsed.valid) {
+    return { cur, ...parsed, delta: 0, mode: 'invalid' };
+  }
+  const delta = invRound(parsed.value - cur, 1);
+  if (Math.abs(delta) <= 0.04) {
+    return { cur, ...parsed, delta: 0, mode: 'unchanged' };
+  }
+  return { cur, ...parsed, delta, mode: delta < 0 ? 'waste' : 'increase' };
+}
+
+function invAdjSetDraft(key, field, value) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const d = invAdjGetDraft(key, it);
+  d[field] = String(value == null ? '' : value);
+  invAdjUpdateDom(key);
+}
+
+function invAdjUpdateDom(key) {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const d = invAdjGetDraft(key, it);
+  const u = invAdjUnit(it);
+  const ev = invAdjEvaluate(it, d.targetRaw);
+  const previewEl = document.getElementById('invAdjPreview');
+  const btnEl = document.getElementById('invAdjSubmitBtn');
+  const wasteOptsEl = document.getElementById('invAdjWasteOpts');
+
+  if (wasteOptsEl) {
+    wasteOptsEl.classList.toggle('hidden', ev.mode !== 'waste');
+  }
+  if (previewEl) {
+    if (ev.empty) {
+      previewEl.className = 'text-[11px] text-zinc-500';
+      previewEl.textContent = `Neuen Zielbestand in ${u} eingeben (z. B. 0 für Vollverderb oder kleiner/größer als ${invFmtGrams(ev.cur, u)}).`;
+    } else if (ev.negative) {
+      previewEl.className = 'text-[11px] text-rose-400';
+      previewEl.textContent = 'Der Zielbestand darf nicht negativ sein (≥ 0).';
+    } else if (!ev.valid) {
+      previewEl.className = 'text-[11px] text-rose-400';
+      previewEl.textContent = 'Bitte eine gültige Zahl ≥ 0 eingeben.';
+    } else if (ev.mode === 'unchanged') {
+      previewEl.className = 'text-[11px] text-zinc-400';
+      previewEl.textContent = `Keine Änderung (Zielbestand entspricht Ist-Bestand ${invFmtGrams(ev.cur, u)}).`;
+    } else if (ev.mode === 'waste') {
+      const loss = invWasteValue(it, Math.abs(ev.delta));
+      previewEl.className = 'text-[11px] text-rose-300';
+      previewEl.textContent = `Abgang ${invFmtGrams(Math.abs(ev.delta), u)} → Verderbbuchung (551 · Verlust ca. ${invEur(loss)})`;
+    } else {
+      previewEl.className = 'text-[11px] text-emerald-300';
+      previewEl.textContent = `Zugang +${invFmtGrams(ev.delta, u)} → Inventur-/Korrekturzugang (kein Verderb)`;
+    }
+  }
+  if (btnEl) {
+    const canSubmit = ev.mode === 'waste' || ev.mode === 'increase';
+    btnEl.disabled = !canSubmit;
+    if (ev.mode === 'waste') {
+      btnEl.className = 'flex-1 py-2 px-3 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/45 text-rose-200 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed';
+      btnEl.textContent = `Korrektur / Verderb (−${invFmtGrams(Math.abs(ev.delta), u)})`;
+    } else if (ev.mode === 'increase') {
+      btnEl.className = 'flex-1 py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed';
+      btnEl.textContent = `Bestand erhöhen (+${invFmtGrams(ev.delta, u)})`;
+    } else {
+      btnEl.className = 'flex-1 py-2 px-3 rounded-xl bg-zinc-900 border border-border text-zinc-400 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed';
+      btnEl.textContent = 'Korrektur buchen';
+    }
+  }
+}
+
+function invApplyStockAdjustment(key, { targetGrams, note = '', reason = 'Verdorben', fraction = '' } = {}) {
+  invEnsureState();
+  const it = state.inventory && state.inventory[key];
+  if (!it) return { ok: false, error: 'Artikel nicht gefunden.' };
+  const target = invRound(Number(targetGrams), 1);
+  if (!Number.isFinite(target) || target < 0) {
+    return { ok: false, error: 'Bitte einen gültigen Zielbestand ≥ 0 eingeben.' };
+  }
+  const u = invAdjUnit(it);
+  const oldGrams = Math.max(0, invRound(Number(it.currentGrams) || 0, 1));
+  const delta = invRound(target - oldGrams, 1);
+  if (Math.abs(delta) <= 0.04) {
+    return { ok: false, noop: true, error: 'Keine Bestandsänderung.' };
+  }
+  const cleanNote = String(note || '').trim();
+
+  if (delta < 0) {
+    const absG = Math.min(Math.abs(delta), oldGrams);
+    const val = invWasteValue(it, absG);
+    const isShrink = reason === 'Schwund';
+    const refLabel = target === 0
+      ? (isShrink ? `Schwund (Bestand 0): ${it.name}` : `Verderb (551 · Bestand 0): ${it.name} (${reason})${cleanNote ? ' · ' + cleanNote : ''}`)
+      : (isShrink ? `Schwund: ${it.name}${cleanNote ? ' · ' + cleanNote : ''}` : `Verderb (551): ${it.name} (${reason})${cleanNote ? ' · ' + cleanNote : ''}`);
+    const res = postMaterialDocument({
+      movementType: 'INV_ADJUSTMENT',
+      referenceId: key,
+      referenceLabel: refLabel,
+      usage: 'WASTE_551',
+      items: [{ foodId: key, foodName: it.name, unit: u, quantityGrams: -absG }],
+      strictStock: true,
+      save: false
+    });
+    if (!res.ok) return { ok: false, error: (res.errors && res.errors[0]) || 'Buchung fehlgeschlagen.' };
+    const line = res.doc && res.doc.items && res.doc.items[0];
+    const bookedVal = line ? Math.abs(Number(line.totalValue) || 0) : val;
+    const wasteEntry = {
+      id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      date: getTodayStr(),
+      key,
+      name: it.name,
+      unit: u,
+      grams: invRound(absG, 1),
+      value: invRound(bookedVal, 4),
+      reason,
+      ...(cleanNote ? { note: cleanNote } : {}),
+      createdAt: new Date().toISOString(),
+      matDocId: res.doc && res.doc.docId ? String(res.doc.docId) : ''
+    };
+    if (typeof wlRecordSpoilage551 === 'function') {
+      wlRecordSpoilage551({ item: it, grams: absG, value: bookedVal, reason, fraction, wasteEntry, matDoc: res.doc });
+    }
+    state.invWaste.push(wasteEntry);
+    delete invAdjDrafts[key];
+    saveState();
+    render();
+    showToast(isShrink
+      ? `${it.name}: −${invFmtGrams(absG, u)} als Schwund ausgebucht (${invEur(bookedVal)})`
+      : `${it.name}: −${invFmtGrams(absG, u)} als Verderb (551) ausgebucht (${invEur(bookedVal)})`);
+    return { ok: true, mode: 'waste', delta: -absG, doc: res.doc, wasteEntry };
+  }
+
+  // Bestandserhöhung: sauber als Inventur-/Korrekturzugang, KEIN Verderb
+  const res = postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: key,
+    referenceLabel: `Inventurzugang: ${it.name}${cleanNote ? ' · ' + cleanNote : ''}`,
+    items: [{ foodId: key, foodName: it.name, unit: u, quantityGrams: delta }],
+    save: false
+  });
+  if (!res.ok) return { ok: false, error: (res.errors && res.errors[0]) || 'Buchung fehlgeschlagen.' };
+  const line = res.doc && res.doc.items && res.doc.items[0];
+  invMove('adjust', key, delta, line ? line.totalValue : 0, cleanNote || 'Inventur-Korrektur');
+  delete invAdjDrafts[key];
+  saveState();
+  render();
+  showToast(`✓ ${it.name}: +${invFmtGrams(delta, u)} als Inventurzugang gebucht`);
+  return { ok: true, mode: 'increase', delta, doc: res.doc };
+}
+
+function invConfirmStockAdjustment(key, mode = 'input') {
+  invEnsureState();
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  const u = invAdjUnit(it);
+  const d = invAdjGetDraft(key, it);
+  const cur = Math.max(0, invRound(Number(it.currentGrams) || 0, 1));
+  const raw = mode === 'zero' ? '0' : d.targetRaw;
+  const ev = invAdjEvaluate(it, raw);
+
+  if (mode === 'zero' && cur <= 0) {
+    showToast('Bestand ist bereits 0.');
+    return;
+  }
+  if (!ev.valid) {
+    showToast(ev.negative ? 'Zielbestand darf nicht negativ sein.' : 'Bitte gültigen Zielbestand ≥ 0 eingeben.');
+    return;
+  }
+  if (ev.mode === 'unchanged') {
+    showToast('Keine Änderung am Bestand.');
+    return;
+  }
+
+  const note = d.note || '';
+  const reason = d.reason || 'Verdorben';
+  const fraction = d.fraction || (typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual');
+
+  if (ev.mode === 'increase') {
+    invApplyStockAdjustment(key, { targetGrams: ev.value, note, reason, fraction });
+    return;
+  }
+
+  const absG = Math.abs(ev.delta);
+  const estLoss = invWasteValue(it, absG);
+  const isZero = ev.value === 0;
+  const fracLabel = fraction === 'worm' ? 'Wurmkiste' : 'Restmüll';
+  showConfirmDialog({
+    title: isZero ? 'Bestand auf 0 setzen (Verderb)?' : 'Abgang als Verderb buchen?',
+    message: `${it.name}: ${invFmtGrams(cur, u)} → ${invFmtGrams(ev.value, u)} (Differenz −${invFmtGrams(absG, u)})`,
+    detail: `Es wird automatisch eine Verderbbuchung (551 · Grund: ${reason} · ${fracLabel} · Verlust ca. ${invEur(estLoss)}) erzeugt.${note ? ` Notiz: ${note}` : ''}`,
+    confirmLabel: isZero ? 'Auf 0 & Verderb buchen' : 'Als Verderb buchen',
+    danger: true,
+    onConfirm: () => {
+      const r = invApplyStockAdjustment(key, { targetGrams: ev.value, note, reason, fraction });
+      if (!r.ok && !r.noop) showToast(`Korrektur fehlgeschlagen: ${r.error}`);
+    }
+  });
+}
+
+function invItemWasteHistory(key) {
+  invEnsureState();
+  return (state.invWaste || [])
+    .filter(w => w && w.key === key)
+    .sort((a, b) => String(b.createdAt || b.date || '').localeCompare(String(a.createdAt || a.date || '')));
+}
+
+function invFindWasteForDoc(docId) {
+  if (!docId || !Array.isArray(state.invWaste)) return null;
+  return state.invWaste.find(w => w && w.matDocId === docId) || null;
+}
+
+function invReverseWaste({ docId = '', wasteId = '' } = {}) {
+  invEnsureState();
+  let wasteEntry = wasteId ? (state.invWaste || []).find(w => w && w.id === wasteId) : null;
+  const resolvedDocId = docId || (wasteEntry && wasteEntry.matDocId) || '';
+
+  if (wasteEntry && wasteEntry.isReversed) {
+    return { ok: false, error: 'Diese Verderbbuchung wurde bereits storniert.' };
+  }
+  if (resolvedDocId && typeof invDocFind === 'function' && typeof invReverseDocument === 'function') {
+    const orig = invDocFind(resolvedDocId);
+    if (!orig) return { ok: false, error: 'Zugehöriger Materialbeleg nicht gefunden.' };
+    if (orig.isReversed) return { ok: false, error: 'Dieser Beleg wurde bereits storniert.' };
+    const rev = invReverseDocument(resolvedDocId, {
+      save: false,
+      label: `Storno Verderb ${resolvedDocId}: ${orig.referenceLabel || ''}`
+    });
+    if (!rev || !rev.ok) {
+      return { ok: false, error: (rev && rev.errors && rev.errors[0]) || 'Storno fehlgeschlagen.' };
+    }
+    saveState();
+    render();
+    showToast(`↺ Verderbbuchung ${resolvedDocId} storniert & Bestand wiederhergestellt`);
+    return { ok: true, doc: rev.doc };
+  }
+
+  // Fallback für ältere Verderb-Einträge ohne gespeicherte matDocId
+  if (!wasteEntry) return { ok: false, error: 'Verderbbuchung nicht gefunden.' };
+  const it = state.inventory && state.inventory[wasteEntry.key];
+  if (!it) return { ok: false, error: 'Artikel nicht mehr im Bestand vorhanden.' };
+  const qty = Math.max(0, Number(wasteEntry.grams) || 0);
+  const val = Math.max(0, Number(wasteEntry.value) || 0);
+  if (!(qty > 0)) return { ok: false, error: 'Ungültige Stornomenge.' };
+  const u = invAdjUnit(it);
+  const rev = postMaterialDocument({
+    movementType: 'INV_ADJUSTMENT',
+    referenceId: wasteEntry.key,
+    referenceLabel: `Storno Verderb (Altbeleg): ${it.name}`,
+    items: [{ foodId: wasteEntry.key, foodName: it.name, unit: u, quantityGrams: qty, totalValue: val }],
+    save: false
+  });
+  if (!rev.ok) return { ok: false, error: (rev.errors && rev.errors[0]) || 'Storno fehlgeschlagen.' };
+  wasteEntry.isReversed = true;
+  wasteEntry.reversedAt = new Date().toISOString();
+  wasteEntry.reversedByDocId = rev.doc && rev.doc.docId ? rev.doc.docId : '';
+  if (wasteEntry.wasteLogId && typeof wlReverseLog === 'function') {
+    wlReverseLog(wasteEntry.wasteLogId, { skipSave: true, skipRender: true, silent: true });
+  }
+  saveState();
+  render();
+  showToast(`↺ Verderbbuchung storniert (+${invFmtGrams(qty, u)} zurückgebucht)`);
+  return { ok: true, doc: rev.doc };
+}
+
+function invReverseWasteDocAsk(docId) {
+  const orig = typeof invDocFind === 'function' ? invDocFind(docId) : null;
+  if (!orig || orig.isReversed || orig.movementType === 'REVERSAL') {
+    showToast('Dieser Beleg ist bereits storniert oder nicht stornierbar.');
+    return;
+  }
+  const line = orig.items && orig.items[0];
+  const u = line ? (typeof invNormUnit === 'function' ? invNormUnit(line.unit) : line.unit) : 'g';
+  const qty = line ? Math.abs(Number(line.quantityGrams) || 0) : 0;
+  const w = invFindWasteForDoc(docId);
+  showConfirmDialog({
+    title: 'Verderbbuchung stornieren?',
+    message: `${(line && line.foodName) || (w && w.name) || orig.referenceLabel || docId} · ${qty > 0 ? invFmtGrams(qty, u) : ''}`,
+    detail: `Beleg ${docId} (${orig.postingDate || ''}): Es wird ein Stornobeleg erzeugt, der Bestand um ${qty > 0 ? invFmtGrams(qty, u) : 'die Buchungsmenge'} wiederhergestellt und verknüpfte Verderb-/CO₂e-Einträge zurückgerollt.`,
+    confirmLabel: 'Verderb stornieren',
+    danger: true,
+    onConfirm: () => {
+      const r = invReverseWaste({ docId });
+      if (!r.ok) showToast(`Storno fehlgeschlagen: ${r.error}`);
+    }
+  });
+}
+
+function invReverseWasteAsk(wasteId) {
+  invEnsureState();
+  const w = (state.invWaste || []).find(x => x && x.id === wasteId);
+  if (!w || w.isReversed) {
+    showToast('Diese Verderbbuchung wurde bereits storniert.');
+    return;
+  }
+  if (w.matDocId) {
+    invReverseWasteDocAsk(w.matDocId);
+    return;
+  }
+  const u = w.unit || 'g';
+  showConfirmDialog({
+    title: 'Verderbbuchung stornieren?',
+    message: `${w.name} · ${invFmtGrams(w.grams, u)} (${w.reason || 'Verderb'})`,
+    detail: `Datum ${w.date || ''}: Der Bestand wird um ${invFmtGrams(w.grams, u)} wiederhergestellt und der Verderbeintrag (inkl. CO₂e-Ledger) als storniert markiert.`,
+    confirmLabel: 'Verderb stornieren',
+    danger: true,
+    onConfirm: () => {
+      const r = invReverseWaste({ wasteId });
+      if (!r.ok) showToast(`Storno fehlgeschlagen: ${r.error}`);
+    }
+  });
 }
 
 // ---------- Abgang ohne Mahlzeit buchen (Schwund, Verderb, Verbrauch) ----------
@@ -4786,8 +5134,9 @@ function invSoSave() {
   } else {
     const wasteEntry = {
       id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-      date: getTodayStr(), key, name: it.name, unit: it.unit === 'ml' ? 'ml' : 'g',
-      grams: invRound(g, 1), value, reason, ...(note ? { note } : {}), createdAt: new Date().toISOString()
+      date: getTodayStr(), key, name: it.name, unit: typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g'),
+      grams: invRound(g, 1), value, reason, ...(note ? { note } : {}), createdAt: new Date().toISOString(),
+      matDocId: res.doc && res.doc.docId ? String(res.doc.docId) : ''
     };
     const fraction = isShrink ? '' : (document.getElementById('invSoWasteFraction')?.value || '');
     if (typeof wlRecordSpoilage551 === 'function') {

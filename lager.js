@@ -764,9 +764,10 @@ function invRenderWasteList() {
   invEnsureState();
   const list = [...state.invWaste].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
   if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.</p>';
-  const total = list.reduce((s, w) => s + (Number(w.value) || 0), 0);
-  const co2Purchase = list.reduce((s, w) => s + (Number(w.co2PurchaseKg) || 0), 0);
-  const co2Disposal = list.reduce((s, w) => s + (Number(w.co2DisposalKg) || 0), 0);
+  const active = list.filter(w => w && !w.isReversed);
+  const total = active.reduce((s, w) => s + (Number(w.value) || 0), 0);
+  const co2Purchase = active.reduce((s, w) => s + (Number(w.co2PurchaseKg) || 0), 0);
+  const co2Disposal = active.reduce((s, w) => s + (Number(w.co2DisposalKg) || 0), 0);
   const co2Total = co2Purchase + co2Disposal;
   return `
     <div class="space-y-2">
@@ -775,16 +776,21 @@ function invRenderWasteList() {
       ${list.map(w => {
         const [y, m, d] = String(w.date).split('-');
         const co2Sum = (Number(w.co2PurchaseKg) || 0) + (Number(w.co2DisposalKg) || 0);
+        const rev = !!w.isReversed;
         return `
-        <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 flex items-center justify-between gap-3">
+        <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 flex items-center justify-between gap-3 ${rev ? 'opacity-55' : ''}">
           <div class="min-w-0">
-            <div class="flex items-center gap-1.5 min-w-0">
+            <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
               <span class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</span>
               ${w.movementCode ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px] shrink-0">${invEsc(w.movementCode)}</span>` : ''}
+              ${rev ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px] shrink-0">Storniert</span>' : ''}
             </div>
             <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}${w.note ? ' · ' + invEsc(w.note) : ''}${co2Sum > 0 ? ` · ${co2Sum.toFixed(2)} kg CO₂e` : ''}</div>
           </div>
-          <div class="text-sm font-bold text-rose-300 shrink-0">−${invEur(w.value)}</div>
+          <div class="text-right shrink-0 space-y-1">
+            <div class="text-sm font-bold ${rev ? 'text-zinc-500 line-through' : 'text-rose-300'}">−${invEur(w.value)}</div>
+            ${!rev && typeof invReverseWasteAsk === 'function' && w.id ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline">↺ Storno</button>` : ''}
+          </div>
         </div>`;
       }).join('')}
     </div>`;
@@ -1111,7 +1117,7 @@ function invMovementsFor(key) {
     if (it.directKey === key) out.push({ date: p.date, ts: p.createdAt || p.date, type: 'direct', grams: 0, value: -(Number(it.totalPrice) || 0), note: p.store || '' });
   }));
   state.invMoves.forEach(m => { if (m.key === key) out.push({ date: m.date, ts: m.ts || m.date, type: m.type, grams: Number(m.grams) || 0, value: Number(m.value) || 0, note: m.note || '' }); });
-  state.invWaste.forEach(w => { if (w.key === key) out.push({ date: w.date, ts: w.createdAt || w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0), note: w.note || (w.reason === 'Schwund' ? '' : (w.reason || '')) }); });
+  state.invWaste.forEach(w => { if (w && !w.isReversed && w.key === key) out.push({ date: w.date, ts: w.createdAt || w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0), note: w.note || (w.reason === 'Schwund' ? '' : (w.reason || '')) }); });
   Object.keys(state.logs || {}).forEach(dk => {
     const entries = (state.logs[dk] && state.logs[dk].entries) || [];
     entries.forEach(e => {
@@ -1284,6 +1290,91 @@ function invRenderItemPage() {
         ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
         <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
       </div>`;
+      })()}
+
+      ${(() => {
+        if (typeof invAdjGetDraft !== 'function' || typeof invAdjEvaluate !== 'function') return '';
+        const d = invAdjGetDraft(it.foodId, it);
+        const ev = invAdjEvaluate(it, d.targetRaw);
+        const canSubmit = ev.mode === 'waste' || ev.mode === 'increase';
+        const canZero = (Number(it.currentGrams) || 0) > 0;
+        const wasteHist = typeof invItemWasteHistory === 'function' ? invItemWasteHistory(it.foodId).slice(0, 5) : [];
+        let previewCls = 'text-zinc-500';
+        let previewText = `Neuen Zielbestand in ${u} eingeben (z. B. 0 für Vollverderb oder kleiner/größer als ${invFmtGrams(ev.cur, u)}).`;
+        let btnCls = 'bg-zinc-900 border-border text-zinc-400';
+        let btnText = 'Korrektur buchen';
+        if (ev.negative) {
+          previewCls = 'text-rose-400';
+          previewText = 'Der Zielbestand darf nicht negativ sein (≥ 0).';
+        } else if (!ev.empty && !ev.valid) {
+          previewCls = 'text-rose-400';
+          previewText = 'Bitte eine gültige Zahl ≥ 0 eingeben.';
+        } else if (ev.mode === 'unchanged') {
+          previewCls = 'text-zinc-400';
+          previewText = `Keine Änderung (Zielbestand entspricht Ist-Bestand ${invFmtGrams(ev.cur, u)}).`;
+        } else if (ev.mode === 'waste') {
+          previewCls = 'text-rose-300';
+          previewText = `Abgang ${invFmtGrams(Math.abs(ev.delta), u)} → Verderbbuchung (551 · Verlust ca. ${invEur(invWasteValue(it, Math.abs(ev.delta)))})`;
+          btnCls = 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-500/45 text-rose-200';
+          btnText = `Korrektur / Verderb (−${invFmtGrams(Math.abs(ev.delta), u)})`;
+        } else if (ev.mode === 'increase') {
+          previewCls = 'text-emerald-300';
+          previewText = `Zugang +${invFmtGrams(ev.delta, u)} → Inventur-/Korrekturzugang (kein Verderb)`;
+          btnCls = 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/45 text-emerald-200';
+          btnText = `Bestand erhöhen (+${invFmtGrams(ev.delta, u)})`;
+        }
+        return card('Bestandskorrektur &amp; Zusatzfunktionen', `
+          <div class="text-[11px] text-zinc-400">Aktueller Ist-Bestand: <b class="text-white">${invFmtGrams(ev.cur, u)}</b></div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Neuer Zielbestand (${u})
+              <input id="invAdjTarget" type="text" inputmode="decimal" value="${invEsc(d.targetRaw)}" placeholder="${Math.round(ev.cur)}"
+                oninput="invAdjSetDraft('${jsKey}', 'targetRaw', this.value)"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();invConfirmStockAdjustment('${jsKey}', 'input');}"
+                class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+            </label>
+            <label class="text-[10px] text-zinc-500">Notiz / Grund (optional)
+              <input id="invAdjNote" type="text" value="${invEsc(d.note)}" placeholder="z. B. Schimmel, Reste…"
+                oninput="invAdjSetDraft('${jsKey}', 'note', this.value)"
+                class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+            </label>
+          </div>
+          <div id="invAdjWasteOpts" class="${ev.mode === 'waste' ? '' : 'hidden'} grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Verderb-Grund
+              <select onchange="invAdjSetDraft('${jsKey}', 'reason', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
+                ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Schwund', 'Sonstiges'].map(r => `<option ${d.reason === r ? 'selected' : ''}>${r}</option>`).join('')}
+              </select>
+            </label>
+            <label class="text-[10px] text-zinc-500">Entsorgungsweg (Scope 3.5)
+              <select onchange="invAdjSetDraft('${jsKey}', 'fraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
+                <option value="worm" ${d.fraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
+                <option value="residual" ${d.fraction !== 'worm' ? 'selected' : ''}>🗑️ Restmüll</option>
+              </select>
+            </label>
+          </div>
+          <div id="invAdjPreview" class="text-[11px] ${previewCls}">${invEsc(previewText)}</div>
+          <div class="flex flex-wrap gap-2">
+            <button id="invAdjSubmitBtn" type="button" ${canSubmit ? '' : 'disabled'} onclick="invConfirmStockAdjustment('${jsKey}', 'input')"
+              class="flex-1 py-2 px-3 rounded-xl border text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed ${btnCls}">${invEsc(btnText)}</button>
+            <button type="button" ${canZero ? '' : 'disabled'} onclick="invConfirmStockAdjustment('${jsKey}', 'zero')"
+              class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed">Bestand auf 0 (Verderb)</button>
+          </div>
+          ${wasteHist.length ? `
+          <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
+            <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-semibold">Verderbbuchungen dieses Artikels</div>
+            ${wasteHist.map(w => {
+              const rev = !!w.isReversed;
+              return `
+              <div class="flex items-center justify-between gap-2 text-[11px] rounded-xl bg-zinc-950/70 border border-zinc-800/90 px-2.5 py-1.5 ${rev ? 'opacity-55' : ''}">
+                <div class="min-w-0 truncate">
+                  <span class="text-zinc-200 font-medium">${invEsc(w.date || '')}</span>
+                  <span class="text-zinc-400"> · −${invFmtGrams(w.grams, w.unit || u)} · ${invEsc(w.reason || 'Verderb')}${w.note ? ' (' + invEsc(w.note) + ')' : ''}</span>
+                  ${rev ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">Storniert</span>' : ''}
+                </div>
+                ${!rev ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">↺ Storno</button>` : '<span class="text-[10px] text-zinc-500 shrink-0">—</span>'}
+              </div>`;
+            }).join('')}
+          </div>` : ''}
+        `);
       })()}
 
       ${card('Pflege', `
@@ -1875,7 +1966,7 @@ function invAllMoves() {
     if (it.invKey && Number(it.grams) > 0) out.push({ key: it.invKey, date: p.date, type: 'in_receipt', grams: Number(it.grams), value: Number(it.totalPrice) || 0 });
   }));
   state.invMoves.forEach(m => out.push({ key: m.key, date: m.date, type: m.type, grams: Number(m.grams) || 0, value: Number(m.value) || 0 }));
-  state.invWaste.forEach(w => out.push({ key: w.key, date: w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0) }));
+  state.invWaste.forEach(w => { if (w && !w.isReversed) out.push({ key: w.key, date: w.date, type: w.reason === 'Schwund' ? 'out_shrink' : 'out_waste', grams: -(Number(w.grams) || 0), value: -(Number(w.value) || 0) }); });
   Object.keys(state.logs || {}).forEach(dk => {
     const entries = (state.logs[dk] && state.logs[dk].entries) || [];
     entries.forEach(e => (Array.isArray(e.inv) ? e.inv : []).forEach(b => {

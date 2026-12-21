@@ -956,10 +956,10 @@ async function wlSyncPending(silent = true) {
 }
 
 // ---------- Storno / Undo ----------
-function wlReverseLog(logId) {
+function wlReverseLog(logId, opts = {}) {
   wlEnsureState();
   const log = (state.wasteLogs || []).find(l => l && l.id === logId);
-  if (!log || log.isReversed) return;
+  if (!log || log.isReversed) return false;
 
   const cfg = wlCfg();
   if (log.finDocId && log.finDocId !== 'vorhanden') {
@@ -976,17 +976,20 @@ function wlReverseLog(logId) {
       if (l && l.settledByBagId === log.id) l.settledByBagId = '';
     });
   }
-  saveState();
-  render();
-  wlRefreshQuickModalIfOpen();
-  if (typeof showToast === 'function') showToast(`↺ Storniert: ${log.label}`);
+  if (!opts.skipSave) saveState();
+  if (!opts.skipRender) {
+    render();
+    wlRefreshQuickModalIfOpen();
+  }
+  if (!opts.silent && typeof showToast === 'function') showToast(`↺ Storniert: ${log.label}`);
 
   if (typeof flSession === 'function' && flSession()) {
     wlProcessDeletes().catch(() => {});
   }
-  if (typeof document !== 'undefined' && typeof document.querySelector === 'function' && document.querySelector('#modalContent .wl-history')) {
+  if (!opts.skipRender && typeof document !== 'undefined' && typeof document.querySelector === 'function' && document.querySelector('#modalContent .wl-history')) {
     wlOpenHistoryModal();
   }
+  return true;
 }
 
 // ---------- Auswertungen ----------
