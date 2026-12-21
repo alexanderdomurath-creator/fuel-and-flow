@@ -502,7 +502,9 @@ function dashApplyRingVisualState() {
   if (svg) svg.classList.toggle('has-active', !!activeKey);
 
   document.querySelectorAll('#sec-dash-cal-ring .tel-seg-visual').forEach(el => {
-    el.classList.toggle('is-active', !!activeKey && el.getAttribute('data-seg-visual') === activeKey);
+    const segKey = el.getAttribute('data-seg-visual');
+    const isSegActive = !!activeKey && (segKey === activeKey || (activeKey === 'total' && (segKey === 'bmr' || segKey === 'activity')));
+    el.classList.toggle('is-active', isSegActive);
   });
   document.querySelectorAll('#sec-dash-cal-ring [data-ring-key]').forEach(el => {
     const k = el.getAttribute('data-ring-key');
@@ -818,7 +820,12 @@ function dashComputeBalanceModel(ctx) {
     convergenceMode = 'no_health';
   }
 
-  const totalNeed = Math.max(0, bmrKcal + activityKcal);
+  const baseNeed = Number.isFinite(Number(bmrKcal)) ? Math.max(0, Math.round(Number(bmrKcal))) : 0;
+  const activityNeed = Number.isFinite(Number(activityKcal)) ? Math.max(0, Math.round(Number(activityKcal))) : 0;
+  bmrKcal = baseNeed;
+  activityKcal = activityNeed;
+  const totalExpenditure = baseNeed + activityNeed;
+  const totalNeed = totalExpenditure;
 
   // Delta-Bogen: Differenz zwischen erwartetem Bedarf und aktuellem Health-Stand.
   // Nur bei laufendem Tag mit aktivem Erwartungswert UND vorhandenen HC-Daten; löst sich bei actual >= expected auf (0).
@@ -895,6 +902,15 @@ function dashComputeBalanceModel(ctx) {
       detail: (hasHealth && isExpected && rawActivity !== activityKcal && actParts.length > 0) ? actParts.join(' · ') : '',
       color: '#34e3b0'
     },
+    total: {
+      title: 'Gesamtverbrauch',
+      headline: `${isExpected && totalExpenditure > 0 ? '~' : ''}${fmt(totalExpenditure)} kcal`,
+      subtitle: `${fmt(baseNeed)} + ${fmt(activityNeed)} kcal`,
+      detail: hasHealth && isExpected
+        ? `aktuell ${fmt(actualKcal)} kcal`
+        : (isExpected ? est.expectedSourceLabel : 'Grundbedarf + Aktivität'),
+      color: '#7dd3fc'
+    },
     intake: {
       title: 'Aufnahme',
       headline: `${fmt(safeEaten)} kcal`,
@@ -937,6 +953,7 @@ function dashComputeBalanceModel(ctx) {
     dayFraction: est.dayFraction,
     bmrKcal,
     activityKcal,
+    totalExpenditure,
     totalNeed,
     actualKcal,
     expectedKcal,
@@ -1140,7 +1157,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
     return { dFill, dBorder, t1x1, t1y1, t1x2, t1y2, t2x1, t2y1, t2x2, t2y2, lx1, ly1, lx2, ly2, tx, ty, dHit };
   })() : null;
 
-  const totalNeedFmt = fmt(bal.totalNeed);
+  const totalExpenditure = Number.isFinite(Number(bal.totalExpenditure)) ? Math.max(0, Math.round(Number(bal.totalExpenditure))) : Math.max(0, Math.round(Number(bal.totalNeed) || 0));
+  const totalNeedFmt = fmt(totalExpenditure);
   const bmrFmt = fmt(bal.bmrKcal);
   const actFmt = fmt(bal.activityKcal);
   const eatenFmt = fmt(bal.safeEaten);
@@ -1230,19 +1248,30 @@ function dashRenderCalorieMacroVisualCard(ctx) {
         </div>
 
         <!-- Corner Callouts (klick- & hoverbar für schnellen Zugriff, auch bei 0 kcal Aktivität) -->
-        <div class="flex items-start justify-between gap-2 -mb-1">
+        <div class="grid grid-cols-3 items-start gap-1 sm:gap-2 -mb-1">
           <button type="button" data-ring-key="bmr"
             onmouseenter="dashHoverRingDetail('bmr', event)" onmousemove="dashMoveRingDetail('bmr', event)" onmouseleave="dashScheduleHideRingDetail()"
             onclick="dashToggleRingDetail('bmr', event)" onkeydown="dashRingKeydown(event,'bmr')"
             aria-label="Grundbedarf ${bmrFmt} kcal, ${bal.bmrSharePct}% vom Gesamtbedarf"
             aria-pressed="${_dashRingState.active === 'bmr' ? 'true' : 'false'}"
-            class="tel-callout-btn text-left ${activeKey === 'bmr' ? 'is-active' : ''}">
-            <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center gap-1.5">
+            class="tel-callout-btn text-left min-w-0 ${activeKey === 'bmr' ? 'is-active' : ''}">
+            <div class="text-[9.5px] sm:text-[11px] text-zinc-400 leading-tight flex items-center gap-1 whitespace-nowrap">
               <span class="w-2 h-2 rounded-full bg-cyan-400 shadow-[0_0_6px_#22d3ee] shrink-0" aria-hidden="true"></span>
               <span>Grundbedarf:</span>
             </div>
-            <div class="text-xs sm:text-[13px] font-bold text-cyan-300 tabular-nums leading-snug pl-3.5 whitespace-nowrap">${bmrTilde}${bmrFmt} kcal</div>
-            ${showActual ? `<div class="tel-callout-sub tabular-nums pl-3.5">(aktuell ${actualBmrFmt} kcal)</div>` : ''}
+            <div class="text-[11.5px] sm:text-[13px] font-bold text-cyan-300 tabular-nums leading-snug pl-3 whitespace-nowrap">${bmrTilde}${bmrFmt} kcal</div>
+            ${showActual ? `<div class="tel-callout-sub tabular-nums pl-3 whitespace-nowrap">(aktuell ${actualBmrFmt} kcal)</div>` : ''}
+          </button>
+
+          <button type="button" data-ring-key="total"
+            onmouseenter="dashHoverRingDetail('total', event)" onmousemove="dashMoveRingDetail('total', event)" onmouseleave="dashScheduleHideRingDetail()"
+            onclick="dashToggleRingDetail('total', event)" onkeydown="dashRingKeydown(event,'total')"
+            aria-label="Gesamtverbrauch ${totalNeedFmt} kcal (Grundbedarf ${bmrFmt} + Aktivität ${actFmt})"
+            aria-pressed="${_dashRingState.active === 'total' ? 'true' : 'false'}"
+            class="tel-callout-btn text-center justify-self-center min-w-0 ${activeKey === 'total' ? 'is-active' : ''}">
+            <div class="text-[9.5px] sm:text-[11px] text-zinc-400 leading-tight whitespace-nowrap">Gesamtverbrauch</div>
+            <div class="text-[11.5px] sm:text-[13px] font-bold text-zinc-100 tabular-nums leading-snug whitespace-nowrap">${tilde}${totalNeedFmt} kcal</div>
+            ${showActual ? `<div class="tel-callout-sub tabular-nums whitespace-nowrap">(aktuell ${actualFmt} kcal)</div>` : ''}
           </button>
 
           <button type="button" data-ring-key="activity"
@@ -1250,13 +1279,13 @@ function dashRenderCalorieMacroVisualCard(ctx) {
             onclick="dashToggleRingDetail('activity', event)" onkeydown="dashRingKeydown(event,'activity')"
             aria-label="Aktivität ${actFmt} kcal, ${bal.activitySharePct}% vom Gesamtbedarf"
             aria-pressed="${_dashRingState.active === 'activity' ? 'true' : 'false'}"
-            class="tel-callout-btn text-right ${activeKey === 'activity' ? 'is-active' : ''}">
-            <div class="text-[10px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1.5">
+            class="tel-callout-btn text-right justify-self-end min-w-0 ${activeKey === 'activity' ? 'is-active' : ''}">
+            <div class="text-[9.5px] sm:text-[11px] text-zinc-400 leading-tight flex items-center justify-end gap-1 whitespace-nowrap">
               <span>Aktivität:</span>
               <span class="w-2 h-2 rounded-full tel-activity-dot shrink-0" aria-hidden="true"></span>
             </div>
-            <div class="text-xs sm:text-[13px] font-bold tel-activity-value tabular-nums leading-snug pr-3.5 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
-            ${showActual ? `<div class="tel-callout-sub tabular-nums pr-3.5">(aktuell ${actualActFmt} kcal)</div>` : ''}
+            <div class="text-[11.5px] sm:text-[13px] font-bold tel-activity-value tabular-nums leading-snug pr-3 whitespace-nowrap">${actTilde}${actFmt} kcal</div>
+            ${showActual ? `<div class="tel-callout-sub tabular-nums pr-3 whitespace-nowrap">(aktuell ${actualActFmt} kcal)</div>` : ''}
           </button>
         </div>
 
@@ -1301,11 +1330,11 @@ function dashRenderCalorieMacroVisualCard(ctx) {
               <circle cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="8" />
 
               <!-- Outer Visual Segments: Grundbedarf (BMR) & Aktivität -->
-              ${brightBmr.len > 0 ? `<circle class="tel-seg-visual ${activeKey === 'bmr' ? 'is-active' : ''}" data-seg-visual="bmr"
+              ${brightBmr.len > 0 ? `<circle class="tel-seg-visual ${activeKey === 'bmr' || activeKey === 'total' ? 'is-active' : ''}" data-seg-visual="bmr"
                 cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="url(#telBmrGrad)" stroke-width="8.5" stroke-linecap="round"
                 stroke-dasharray="${brightBmr.len.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${brightBmr.off.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
 
-              ${brightAct.len > 0 ? `<circle class="tel-seg-visual ${activeKey === 'activity' ? 'is-active' : ''}" data-seg-visual="activity"
+              ${brightAct.len > 0 ? `<circle class="tel-seg-visual ${activeKey === 'activity' || activeKey === 'total' ? 'is-active' : ''}" data-seg-visual="activity"
                 cx="${cx}" cy="${cy}" r="${outerR}" fill="none" stroke="url(#telActGrad)" stroke-width="8.5" stroke-linecap="round"
                 stroke-dasharray="${brightAct.len.toFixed(2)} ${outerCirc.toFixed(2)}" stroke-dashoffset="${brightAct.off.toFixed(2)}" filter="url(#telOuterGlow)" />` : ''}
 
