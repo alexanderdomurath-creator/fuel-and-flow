@@ -317,6 +317,9 @@ let sportRestCompletionTriggered = false;
 let sportRestRunId = '';
 let sportRestLastFiredId = '';
 let sportRestFinishedVisible = false;
+let sportRestLastWakeCheckMs = 0;
+let sportRestNotifStatus = '';
+let sportRestNotifError = '';
 let sportRestPipVideo = null;
 let sportRestPipCanvas = null;
 let sportRestPipStream = null;
@@ -1926,6 +1929,10 @@ function restoreSportRestTimerFromStorage() {
 }
 
 function syncSportRestTimerOnWake() {
+  const now = Date.now();
+  // Verhindert Mehrfach-Ausführung wenn visibilitychange + pageshow + focus gleichzeitig feuern
+  if (now - sportRestLastWakeCheckMs < 250) return;
+  sportRestLastWakeCheckMs = now;
   if (sportRestEndMs) {
     updateSportRestTimerDom();
     return;
@@ -2132,29 +2139,79 @@ function updateRestPipButton() {
 // Kein Audio -> Spotify & Co. laufen ungestört weiter. Webseiten können keinen Live-Countdown
 // in der Benachrichtigung anzeigen, deshalb steht das Pausenende als Uhrzeit darin.
 function restNotifSupported() {
-  return typeof Notification !== 'undefined' && 'serviceWorker' in navigator;
+  return typeof Notification !== 'undefined';
+}
+
+function getRestNotifStatusInfo() {
+  if (typeof Notification === 'undefined') {
+    return { code: 'unsupported', label: 'Statusleiste nicht unterstützt', cls: 'text-zinc-500 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
+  }
+  if (typeof getReminderConfig === 'function' && getReminderConfig().restTimerNotify === false) {
+    return { code: 'disabled', label: 'Pausensignal deaktiviert', cls: 'text-zinc-400 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
+  }
+  if (Notification.permission === 'denied') {
+    return { code: 'denied', label: 'Benachrichtigungen blockiert (Android-Einstellungen)', cls: 'text-rose-300 border-rose-500/40 bg-rose-500/10', canRequest: false };
+  }
+  if (Notification.permission !== 'granted') {
+    return { code: 'default', label: 'Statusleiste freigeben', cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: true };
+  }
+  if (sportRestNotifStatus === 'error') {
+    return { code: 'error', label: 'Hinweis-Fehler' + (sportRestNotifError ? `: ${sportRestNotifError}` : ''), cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: false };
+  }
+  const hasSw = typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller;
+  return {
+    code: 'granted',
+    label: hasSw ? 'Statusleiste aktiv' : 'Statusleiste aktiv (SW lädt…)',
+    cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10',
+    canRequest: false
+  };
+}
+
+async function requestRestNotifPermissionFromSport() {
+  try {
+    if (typeof Notification === 'undefined') return;
+    const perm = await Notification.requestPermission();
+    if (perm === 'granted') {
+      sportRestNotifStatus = 'ok';
+      sportRestNotifError = '';
+      if (sportRestEndMs) await showRestOngoingNotification();
+      if (typeof showToast === 'function') showToast('Statusleisten-Benachrichtigung aktiviert.');
+    }
+    render();
+  } catch (e) {}
 }
 
 async function showRestOngoingNotification() {
   try {
-    if (!restNotifSupported() || !sportRestEndMs) return;
+    if (!sportRestEndMs) return;
+    if (!restNotifSupported()) {
+      sportRestNotifStatus = 'unsupported';
+      return;
+    }
     // Unabhängig vom globalen Erinnerungs-Schalter: nur Pausentimer-Option + erteilte Berechtigung prüfen
-    if (typeof getReminderConfig === 'function' && getReminderConfig().restTimerNotify === false) return;
-    if (Notification.permission !== 'granted' || !sportRestEndMs) return;
-    const reg = await navigator.serviceWorker.ready;
+    if (typeof getReminderConfig === 'function' && getReminderConfig().restTimerNotify === false) {
+      sportRestNotifStatus = 'disabled';
+      return;
+    }
+    if (Notification.permission !== 'granted') {
+      sportRestNotifStatus = 'permission-' + Notification.permission;
+      return;
+    }
+    if (!sportRestEndMs) return;
     const esN = typeof appLang !== 'undefined' && appLang === 'es';
     const endClock = new Date(sportRestEndMs).toLocaleTimeString(esN ? 'es-ES' : 'de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const leftSec = Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000));
     const remStr = fmtRestBarClock(leftSec);
     const hint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    await reg.showNotification(esN ? `⏱ Descanso · fin ${endClock}` : `⏱ Pause bis ${endClock} Uhr`, {
-      body: (esN
-        ? `Restan ${remStr} min`
-        : `Restzeit ca. ${remStr} Min.`)
-        + (hint ? (esN ? '\nDespués: ' : '\nDanach: ') + hint : ''),
+    const title = esN ? `⏱ Descanso · fin ${endClock}` : `⏱ Pause bis ${endClock} Uhr`;
+    const body = (esN ? `Restan ${remStr} min` : `Restzeit ca. ${remStr} Min.`)
+      + (hint ? (esN ? '\nDespués: ' : '\nDanach: ') + hint : '');
+    const iconUrl = typeof resolveEmberAssetUrl === 'function' ? resolveEmberAssetUrl('./icon-192.png') : './icon-192.png';
+    const swOpts = {
+      body,
       tag: 'rest-timer',
-      icon: './icon-192.png',
-      badge: './icon-192.png',
+      icon: iconUrl,
+      badge: iconUrl,
       silent: true,
       requireInteraction: true,
       renotify: false,
@@ -2164,14 +2221,36 @@ async function showRestOngoingNotification() {
         { action: 'skip', title: esN ? 'Saltar' : 'Überspringen' }
       ],
       data: { kind: 'rest' }
-    });
-  } catch (e) {}
+    };
+    const reg = typeof getSwReadyWithTimeout === 'function'
+      ? await getSwReadyWithTimeout(2000)
+      : (typeof navigator !== 'undefined' && navigator.serviceWorker ? await navigator.serviceWorker.ready : null);
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, swOpts);
+      sportRestNotifStatus = 'ok';
+      sportRestNotifError = '';
+      return;
+    }
+    // Fallback ohne Service-Worker-exklusive Felder (actions/vibrate/renotify)
+    const winOpts = typeof buildSafeWindowNotificationOpts === 'function'
+      ? buildSafeWindowNotificationOpts(swOpts)
+      : { body, tag: 'rest-timer', icon: iconUrl, silent: true };
+    new Notification(title, winOpts);
+    sportRestNotifStatus = 'ok';
+    sportRestNotifError = '';
+  } catch (e) {
+    sportRestNotifStatus = 'error';
+    sportRestNotifError = e && e.message ? String(e.message).slice(0, 60) : 'Blockiert';
+  }
 }
 
 async function closeRestOngoingNotification() {
   try {
-    if (!restNotifSupported()) return;
-    const reg = await navigator.serviceWorker.ready;
+    if (typeof Notification === 'undefined' || typeof navigator === 'undefined' || !navigator.serviceWorker) return;
+    const reg = typeof getSwReadyWithTimeout === 'function'
+      ? await getSwReadyWithTimeout(1500)
+      : await navigator.serviceWorker.ready;
+    if (!reg || typeof reg.getNotifications !== 'function') return;
     const list1 = await reg.getNotifications({ tag: 'rest-timer' });
     list1.forEach(n => n.close());
     const list2 = await reg.getNotifications({ tag: 'ff-rest-ongoing' });
@@ -8476,6 +8555,21 @@ function renderLiveWorkoutView() {
           <span class="text-[11px] text-zinc-400">Pause automatisch nach jedem abgehakten Satz starten</span>
           <input type="checkbox" ${autoRest.autoStart ? 'checked' : ''} onchange="toggleSportAutoRestStart()" class="w-5 h-5 shrink-0 accent-cyan-500" />
         </label>
+
+        ${(() => {
+          const st = typeof getRestNotifStatusInfo === 'function' ? getRestNotifStatusInfo() : null;
+          if (!st) return '';
+          if (st.canRequest) {
+            return `<div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-xl border ${st.cls}">
+              <span class="text-[11px] font-medium truncate">Statusleiste: nicht erlaubt</span>
+              <button type="button" onclick="requestRestNotifPermissionFromSport()" class="shrink-0 px-2.5 py-1 rounded-lg bg-amber-400 text-zinc-950 text-[10px] font-bold hover:bg-amber-300 transition">Erlauben</button>
+            </div>`;
+          }
+          return `<div class="flex items-center justify-between gap-2 px-2.5 py-1 rounded-xl border ${st.cls}">
+            <span class="text-[10px] font-medium truncate">${st.label}</span>
+            <button type="button" onclick="openReminderSettingsModal('settings')" class="shrink-0 text-[10px] underline opacity-80 hover:opacity-100">Testen</button>
+          </div>`;
+        })()}
       </section>
 
       <!-- Sprachdiktat für Übungen, Gewichte & Wiederholungen -->

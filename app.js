@@ -322,6 +322,39 @@ function playGentleChime() {
   } catch (e) {}
 }
 
+function resolveEmberAssetUrl(relPath) {
+  try {
+    return new URL(relPath, window.location.href).href;
+  } catch (e) {
+    return relPath;
+  }
+}
+
+function getSwReadyWithTimeout(timeoutMs = 2000) {
+  if (typeof navigator === 'undefined' || !navigator.serviceWorker || !navigator.serviceWorker.ready) {
+    return Promise.resolve(null);
+  }
+  return new Promise((resolve) => {
+    let settled = false;
+    const t = setTimeout(() => { if (!settled) { settled = true; resolve(null); } }, timeoutMs);
+    navigator.serviceWorker.ready
+      .then((reg) => { if (!settled) { settled = true; clearTimeout(t); resolve(reg || null); } })
+      .catch(() => { if (!settled) { settled = true; clearTimeout(t); resolve(null); } });
+  });
+}
+
+function buildSafeWindowNotificationOpts(opts) {
+  const safe = {};
+  if (!opts || typeof opts !== 'object') return safe;
+  if (opts.body !== undefined) safe.body = opts.body;
+  if (opts.icon !== undefined) safe.icon = opts.icon;
+  if (opts.tag !== undefined) safe.tag = opts.tag;
+  if (opts.silent !== undefined) safe.silent = opts.silent;
+  if (opts.requireInteraction !== undefined) safe.requireInteraction = opts.requireInteraction;
+  if (opts.data !== undefined) safe.data = opts.data;
+  return safe;
+}
+
 async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', force = false, extraOpts = null) {
   // Globaler Schalter: ohne aktivierte Benachrichtigungen (Standard: aus) wird nichts ausgegeben
   if (!force && getReminderConfig().enabled !== true) return false;
@@ -329,20 +362,58 @@ async function sendLocalSmartNotification(title, body, tag = 'ember-reminder', f
     showToast(`${title} ${body}`);
   }
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return false;
-  const opts = Object.assign({ body, icon: './icon-192.png', badge: './icon-192.png', tag, renotify: true }, extraOpts || {});
+  const iconUrl = resolveEmberAssetUrl('./icon-192.png');
+  const opts = Object.assign({
+    body,
+    icon: iconUrl,
+    badge: iconUrl,
+    tag,
+    renotify: !!tag
+  }, extraOpts || {});
   try {
-    if (typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.ready) {
-      const reg = await navigator.serviceWorker.ready;
-      if (reg && typeof reg.showNotification === 'function') {
-        await reg.showNotification(title, opts);
-        return true;
-      }
+    const reg = await getSwReadyWithTimeout(2000);
+    if (reg && typeof reg.showNotification === 'function') {
+      await reg.showNotification(title, opts);
+      return true;
     }
-    new Notification(title, opts);
+  } catch (e) {}
+  try {
+    // Fallback ohne Service-Worker-exklusive Felder (actions/vibrate/renotify werfen sonst TypeError)
+    new Notification(title, buildSafeWindowNotificationOpts(opts));
     return true;
   } catch (e) {
     return false;
   }
+}
+
+function testRestAlarmSoundAndNotification() {
+  try {
+    if (typeof primeRestAlarmAudio === 'function') primeRestAlarmAudio();
+    const vol = getRestAlarmVolume();
+    if (vol <= 0) {
+      if (typeof showToast === 'function') showToast('Pausentimer-Lautstärke ist 0 % (stumm).');
+    } else {
+      scheduleRestAlarmSound(0);
+      const ac = restAlarmCtx;
+      if (!ac || ac.state !== 'running') playRestAlarmFallback();
+    }
+    try { if (navigator.vibrate) navigator.vibrate([180, 140, 180]); } catch (e) {}
+    const hasNotif = typeof Notification !== 'undefined';
+    const perm = hasNotif ? Notification.permission : 'unsupported';
+    if (perm === 'granted') {
+      sendLocalSmartNotification(
+        'Ember Pausentimer-Test',
+        'Klang & Statusleisten-Meldung sind aktiv.',
+        'rest-timer-test',
+        true,
+        { silent: vol <= 0, vibrate: [180, 140, 180], renotify: true }
+      );
+    } else if (typeof showToast === 'function') {
+      showToast(perm === 'denied'
+        ? 'Benachrichtigungen blockiert – in Android/Browser-Einstellungen erlauben.'
+        : 'Tipp: Benachrichtigungen freigeben für Anzeige in der Statusleiste.');
+    }
+  } catch (e) {}
 }
 
 // ---------- PAUSEN-WECKER (entspannter Klang, wiederholend, bis "Alarm aus") ----------
@@ -1124,12 +1195,21 @@ function openReminderSettingsModal(tab = activeReminderModalTab || 'inbox') {
                 class="flex-1 accent-cyan-500" aria-label="Pausentimer Lautstärke" />
               <span class="text-[11px] font-mono text-zinc-300 w-9 text-right">${Math.round((cfg.restAlarmVolume ?? 0.7) * 100)}%</span>
             </div>
+            <div class="flex items-center justify-between gap-2 pt-1">
+              <button type="button" onclick="testRestAlarmSoundAndNotification()"
+                class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[11px] font-semibold text-cyan-300 transition">
+                Klang &amp; Hinweis testen
+              </button>
+              <span class="text-[10px] text-zinc-400 font-mono truncate">
+                ${typeof Notification === 'undefined' ? 'API: fehlt' : `Notif: ${Notification.permission}`} · SW: ${typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller ? 'aktiv' : 'aus'}
+              </span>
+            </div>
           ` : ''}
         </div>
       </div>
 
       <p class="text-[10px] text-zinc-500 leading-relaxed">
-        Hinweis: Als reine statische PWA ohne externen Push-Server greifen Pop-up-Hinweise, sobald die App geöffnet, minimiert oder wieder aufgerufen wird.
+        Hinweis Android/Chrome: Ohne Push-Server kann der Browser im tiefen Standby (Doze) lokalen Ton drosseln. Für garantierte Wecksignale steht der JS-Hook <code class="text-zinc-300">ember:rest-timer</code> (bzw. <code class="text-zinc-300">window.EmberRestTimerHook</code>) für Tasker/WebView-Bridges bereit.
       </p>
   `;
 
@@ -1208,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261221-551';
+const APP_VERSION = 'v20261221-552';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;

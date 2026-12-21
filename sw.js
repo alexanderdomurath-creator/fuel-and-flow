@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'ember-shell-v20261221-551';
+const SHELL_CACHE = 'ember-shell-v20261221-552';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -135,7 +135,35 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// Klick auf die Pausen-Benachrichtigung: App öffnen bzw. Pause überspringen
+// Optionaler Push-Handler (z. B. für zukünftigen Push-Relay oder externe Trigger im Android-Standby)
+self.addEventListener('push', (event) => {
+  let payload = {};
+  try {
+    payload = event.data ? event.data.json() : {};
+  } catch (e) {
+    payload = { body: event.data ? String(event.data.text() || '') : '' };
+  }
+  const title = payload.title || 'Pause beendet';
+  const body = payload.body || 'Nächster Satz wartet – weiter geht’s.';
+  const isRest = !payload.kind || payload.kind === 'rest';
+  const iconUrl = new URL('./icon-192.png', self.location.href).href;
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body,
+      tag: payload.tag || (isRest ? 'rest-timer' : 'ember-reminder'),
+      icon: iconUrl,
+      badge: iconUrl,
+      silent: payload.silent === true ? true : false,
+      renotify: true,
+      requireInteraction: isRest,
+      vibrate: [180, 140, 180],
+      actions: isRest ? [{ action: 'dismiss', title: 'Alarm aus' }] : [],
+      data: { kind: payload.kind || 'rest' }
+    })
+  );
+});
+
+// Klick auf die Pausen-Benachrichtigung: App öffnen bzw. Aktionen ausführen
 self.addEventListener('notificationclick', (event) => {
   const n = event.notification;
   const isRest = n && n.data && n.data.kind === 'rest';
@@ -143,19 +171,31 @@ self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
       if (isRest && event.action === 'skip') {
-        list.forEach((c) => c.postMessage({ type: 'ff-rest-skip' }));
-        return;
+        if (list.length) {
+          list.forEach((c) => c.postMessage({ type: 'ff-rest-skip' }));
+          return;
+        }
+        return self.clients.openWindow('./');
       }
       if (isRest && event.action === 'add30') {
-        list.forEach((c) => c.postMessage({ type: 'ff-rest-add30' }));
-        return;
+        if (list.length) {
+          list.forEach((c) => c.postMessage({ type: 'ff-rest-add30' }));
+          return;
+        }
+        return self.clients.openWindow('./');
       }
       if (isRest && event.action === 'dismiss') {
-        list.forEach((c) => c.postMessage({ type: 'ff-rest-dismiss' }));
+        if (list.length) {
+          list.forEach((c) => c.postMessage({ type: 'ff-rest-dismiss' }));
+          return;
+        }
         return;
       }
       const c = list.find((x) => 'focus' in x);
-      if (c) return c.focus();
+      if (c) {
+        if (isRest) c.postMessage({ type: 'ff-rest-dismiss' });
+        return c.focus();
+      }
       return self.clients.openWindow('./');
     })
   );
