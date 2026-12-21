@@ -301,7 +301,7 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
     <div id="sec-dash-telemetry-top" class="space-y-3 pt-0.5">
       <div class="flex items-center justify-between gap-2 min-w-0">
         <div class="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1 text-left">
-          <button type="button" onclick="openProfileModal()" class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full overflow-hidden bg-gradient-to-br from-slate-600 to-slate-800 border border-white/15 flex items-center justify-center shadow-lg hover:border-cyan-400/40 transition" aria-label="Profil öffnen">
+          <button type="button" onclick="openProfileModal()" class="w-10 h-10 sm:w-11 sm:h-11 shrink-0 rounded-full overflow-hidden bg-gradient-to-br from-slate-600 to-slate-800 border border-white/15 flex items-center justify-center shadow-lg hover:border-cyan-400/40 transition" title="Profil &amp; Tab-Anpassung" aria-label="Profil und Tab-Anpassung öffnen">
             ${avatarInner}
           </button>
           <div class="min-w-0 flex-1">
