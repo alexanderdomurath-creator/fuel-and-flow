@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261221-552';
+const APP_VERSION = 'v20261221-553';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -23776,6 +23776,23 @@ function updateProfilePreview() {
 }
 
 let profileHideNicotineDraft = false;
+let profileStealthTapCount = 0;
+let profileStealthTapTimer = null;
+
+function onProfileStealthTap() {
+  profileStealthTapCount += 1;
+  if (profileStealthTapTimer) clearTimeout(profileStealthTapTimer);
+  if (profileStealthTapCount >= 5) {
+    profileStealthTapCount = 0;
+    profileStealthTapTimer = null;
+    toggleProfileStealthOption();
+    return;
+  }
+  profileStealthTapTimer = setTimeout(() => {
+    profileStealthTapCount = 0;
+    profileStealthTapTimer = null;
+  }, 1800);
+}
 
 function toggleProfileStealthOption() {
   profileHideNicotineDraft = !profileHideNicotineDraft;
@@ -23787,19 +23804,8 @@ function toggleProfileStealthOption() {
   saveState();
   render();
   const enabled = !profileHideNicotineDraft;
-  const btn = document.getElementById('pf-stealth-toggle');
-  const thumb = document.getElementById('pf-stealth-thumb');
-  const status = document.getElementById('pf-stealth-status');
-  if (btn) {
-    btn.setAttribute('aria-checked', enabled ? 'true' : 'false');
-    btn.className = `relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition cursor-pointer ${enabled ? 'bg-cyan-500' : 'bg-zinc-700'}`;
-  }
-  if (thumb) {
-    thumb.className = `inline-block h-4 w-4 transform rounded-full bg-white transition ${enabled ? 'translate-x-6' : 'translate-x-1'}`;
-  }
-  if (status) {
-    status.textContent = enabled ? 'Aktiv' : 'Ausgeblendet';
-    status.className = `text-[11px] font-medium ${enabled ? 'text-cyan-400' : 'text-zinc-500'}`;
+  if (typeof showToast === 'function') {
+    showToast(enabled ? 'Ansicht: vollständig' : 'Ansicht: reduziert');
   }
 }
 
@@ -23809,14 +23815,18 @@ function openProfileModal() {
   profileGoalInitial = getProfileGoal();
   profileGoalDraft = profileGoalInitial;
   profileHideNicotineDraft = Boolean(prof.hideNicotine);
-  const nicotineOn = !profileHideNicotineDraft;
+  profileStealthTapCount = 0;
+  if (profileStealthTapTimer) {
+    clearTimeout(profileStealthTapTimer);
+    profileStealthTapTimer = null;
+  }
   const url = getProfilePhotoUrl();
   const inputCls = 'w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-cyan-500';
   const btnCls = s => `py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === s ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   openModal(`
     <form onsubmit="event.preventDefault(); saveProfileModal();" class="space-y-4">
       <div class="flex items-start justify-between gap-2">
-        <h3 class="text-base font-semibold text-white">Mein Profil</h3>
+        <h3 id="pf-stealth-trigger" onclick="onProfileStealthTap()" class="text-base font-semibold text-white select-none cursor-default">Mein Profil</h3>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
@@ -23837,7 +23847,7 @@ function openProfileModal() {
         </div>
       </div>
 
-      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2.5">
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3">
         <button id="pf-nav-customize-btn" type="button" onclick="closeModal(); openNavSettingsModal('layout')"
           class="w-full flex items-center justify-between gap-3 px-3 py-2.5 rounded-xl bg-zinc-950/70 hover:bg-zinc-800/80 border border-border text-left transition">
           <div class="min-w-0">
@@ -23846,21 +23856,6 @@ function openProfileModal() {
           </div>
           ${uiIcon('chevron', 'w-4 h-4 text-zinc-400 shrink-0')}
         </button>
-        <div class="flex items-center justify-between gap-3 px-3 py-2 rounded-xl bg-zinc-950/50 border border-border/80">
-          <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-              <span class="text-xs font-medium text-zinc-200">Nikotin-Habits</span>
-              <span id="pf-stealth-status" class="text-[11px] font-medium ${nicotineOn ? 'text-cyan-400' : 'text-zinc-500'}">${nicotineOn ? 'Aktiv' : 'Ausgeblendet'}</span>
-            </div>
-            <p class="text-[10px] text-zinc-500 mt-0.5 leading-snug">Blendet Zigaretten &amp; Vape aus. Historische Logs bleiben erhalten.</p>
-          </div>
-          <button id="pf-stealth-toggle" type="button" role="switch" aria-checked="${nicotineOn ? 'true' : 'false'}"
-            aria-label="Nikotin-Habits anzeigen"
-            onclick="toggleProfileStealthOption()"
-            class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition cursor-pointer ${nicotineOn ? 'bg-cyan-500' : 'bg-zinc-700'}">
-            <span id="pf-stealth-thumb" class="inline-block h-4 w-4 transform rounded-full bg-white transition ${nicotineOn ? 'translate-x-6' : 'translate-x-1'}"></span>
-          </button>
-        </div>
       </div>
 
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
