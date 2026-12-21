@@ -864,6 +864,34 @@
         font-size: 14.5px;
       }
     }
+    /* Ergonomische Workout-Stepper (+ / −) für Gewicht & Wiederholungen */
+    .sport-step-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 44px;
+      min-height: 48px;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease;
+    }
+    .sport-step-btn:active {
+      transform: scale(0.92);
+      background-color: rgba(34, 211, 238, 0.24);
+      color: #67e8f9;
+    }
+    .sport-set-action {
+      min-width: 44px;
+      min-height: 44px;
+      touch-action: manipulation;
+      user-select: none;
+      -webkit-user-select: none;
+      transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+    }
+    .sport-set-action:active {
+      transform: scale(0.94);
+    }
   </style>
 </head>
 <body class="min-h-screen pb-24 selection:bg-cyan-500/30">
@@ -1006,10 +1034,10 @@
   <script src="demo-storage.js?v=20261220-536"></script>
   <script src="ui-select.js?v=20261220-536"></script>
   <script src="unit-weights.js?v=20261220-536"></script>
-  <script src="app.js?v=20261221-549"></script>
+  <script src="app.js?v=20261221-550"></script>
   <script src="dashboard-charts.js?v=20261220-546"></script>
   <script src="dms.js?v=20261220-536"></script>
-  <script src="sport.js?v=20261221-549"></script>
+  <script src="sport.js?v=20261221-550"></script>
   <script src="inventory.js?v=20261220-536"></script>
   <script src="lager.js?v=20261220-536"></script>
   <script src="nonfood.js?v=20261220-536"></script>

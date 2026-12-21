@@ -8550,75 +8550,108 @@ function renderLiveWorkoutView() {
               </div>${sugOpen ? sugHtml : ''}`;
             })() : ''}
 
-            <div class="grid grid-cols-[2rem_1fr_1fr_2.25rem_1.75rem] gap-1.5 text-[10px] text-zinc-500 px-0.5">
-              <span class="text-center cursor-help" title="W = Warm-up (Aufwärmsatz) · D = Drop-Set. Tippe auf die Satznummer, um zu wechseln.">Satz</span>
-              <span>Gewicht (kg)</span>
-              <span>${timed ? 'Zeit (s)' : 'Wdh.'}</span>
-              <span class="text-center">✓</span>
+            <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-500 px-0.5">
+              <span class="hidden sm:inline-flex sm:items-center sm:gap-2">
+                <span class="w-11 text-center cursor-help" title="W = Warm-up (Aufwärmsatz) · D = Drop-Set. Tippe auf die Satznummer, um zu wechseln.">Satz</span>
+                <span>Gewicht (kg) · ${timed ? 'Zeit (s)' : 'Wdh.'}</span>
+              </span>
+              <span class="sm:hidden cursor-help" title="W = Warm-up (Aufwärmsatz) · D = Drop-Set. Tippe auf die Satznummer, um zu wechseln.">Sätze · Tippe für W / D</span>
               <button type="button" onclick="sportToggleLegend()" aria-expanded="${sportLegendOpen ? 'true' : 'false'}" aria-label="Erklärung zu W und D" title="Was bedeuten W und D?"
-                class="w-5 h-5 mx-auto rounded-full border text-[10px] font-bold leading-none flex items-center justify-center transition ${sportLegendOpen ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'border-zinc-600 text-zinc-400 hover:text-zinc-200'}">i</button>
+                class="w-6 h-6 shrink-0 rounded-full border text-[10px] font-bold leading-none flex items-center justify-center transition ${sportLegendOpen ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'border-zinc-600 text-zinc-400 hover:text-zinc-200'}">i</button>
             </div>
             ${sportLegendOpen ? '<div class="text-[10px] text-zinc-400 bg-zinc-950/70 rounded-xl px-2.5 py-1.5 leading-snug"><span class="font-semibold text-sky-300">W</span> = Warm-up (Aufwärmsatz) · <span class="font-semibold text-cyan-300">D</span> = Drop-Set (Gewicht senken, direkt weiterführen). Tippe auf die Satznummer, um zwischen Normal → W → D zu wechseln.</div>' : ''}
 
+            <div class="space-y-2">
             ${ex.sets.map((s, j) => {
               const badgeLbl = s.t === 'w' ? 'W' : (s.t === 'd' ? 'D' : String(j + 1));
+              const badgeText = s.t === 'w' ? 'Warm-up' : (s.t === 'd' ? 'Drop-Set' : `Satz ${j + 1}`);
               const badgeCls = s.t === 'w'
                 ? 'bg-sky-500/20 text-sky-300 border-sky-500/40'
-                : (s.t === 'd' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-zinc-950 text-zinc-400 border-border');
+                : (s.t === 'd' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-zinc-900 text-zinc-300 border-border');
               const defSet = getDefaultSetValuesForExercise(ex.name, j, d.id);
               const hasKg = s.kg !== '' && Number(s.kg) > 0;
-              const kgDisplay = hasKg ? `${fmtNum(Number(s.kg), 1)}` : (defSet.kg !== '' ? `${fmtNum(Number(defSet.kg), 1)}` : 'BW');
-              const kgIsHint = !hasKg;
               const secondVal = timed ? s.sec : s.reps;
               const hasSecond = secondVal !== '' && Number(secondVal) > 0;
               const defSecond = timed ? defSet.sec : defSet.reps;
-              const secondDisplay = hasSecond ? String(secondVal) : (defSecond !== '' ? String(defSecond) : '—');
-              const secondIsHint = !hasSecond;
               const setPr = setPrs[j];
               const setDelta = !setPr ? getLiveSetDeltaLabel(ex, s, histPr, prev ? prev.sets : null, j) : '';
+              const fieldBorder = setPr ? 'border-cyan-400/55' : (s.done ? 'border-cyan-500/35' : 'border-border');
+              const cardBorder = setPr ? 'border-cyan-400/50 bg-cyan-500/[0.06]' : (s.done ? 'border-cyan-500/30 bg-cyan-500/[0.04]' : 'border-border/80 bg-zinc-950/55');
+              const secondField = timed ? 'sec' : 'reps';
+              const secondStep = timed ? 5 : 1;
+              const secondLabel = timed ? 'Sekunden' : 'Wiederholungen';
+              const secondShortLabel = timed ? 'Zeit (s)' : 'Wdh.';
               return `
-              <div class="space-y-1">
-                <div class="grid grid-cols-[2rem_1fr_1fr_2.4rem_1.75rem] gap-1.5 items-center ${s.done ? 'opacity-95' : ''}">
+              <div class="rounded-2xl border p-2 sm:p-2.5 space-y-2 transition-colors ${cardBorder}">
+                <div class="flex flex-wrap sm:flex-nowrap items-center gap-2">
+                  <!-- Mobile: Satz-Badge + PR/Delta + Haken/Löschen in Kopfzeile; Desktop: links in einer Zeile -->
                   <button type="button" onclick="sportCycleSetType(${i}, ${j})" title="${s.t === 'w' ? 'W = Warm-up (Aufwärmsatz)' : (s.t === 'd' ? 'D = Drop-Set' : 'Normaler Arbeitssatz')} – Tippen wechselt: Normal → W → D"
-                    class="h-10 rounded-xl border text-xs font-semibold transition ${badgeCls}">${badgeLbl}</button>
-                  <div class="flex items-stretch gap-0.5 min-w-0">
-                    <input id="sport-in-${i}-${j}-kg" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
-                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)" onchange="sportInlineSetField(${i}, ${j}, 'kg', this)" onblur="sportInlineSetField(${i}, ${j}, 'kg', this)"
-                      class="h-10 min-w-0 w-full px-0.5 rounded-xl bg-zinc-950 border ${setPr ? 'border-cyan-400/50' : 'border-border'} focus:border-cyan-400 focus:bg-zinc-900 focus:ring-2 focus:ring-cyan-500/30 focus:shadow-lg focus:shadow-cyan-500/20 focus:text-base focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 caret-amber-400 transition-all duration-150" />
-                    <div class="flex flex-col gap-0.5 h-10 shrink-0">
-                      <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', 2.5)" aria-label="Gewicht in kg erhöhen" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-cyan-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">+</button>
-                      <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', -2.5)" aria-label="Gewicht in kg verringern" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-cyan-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">−</button>
+                    class="sport-set-action order-1 px-2.5 sm:px-0 sm:w-11 shrink-0 rounded-xl border text-xs font-semibold flex items-center justify-center gap-1 ${badgeCls}">
+                    <span class="sm:hidden">${badgeText}</span>
+                    <span class="hidden sm:inline">${badgeLbl}</span>
+                  </button>
+
+                  ${setPr ? `
+                    <div class="order-2 sm:hidden flex-1 min-w-0 flex items-center gap-1 text-[10px] font-semibold text-cyan-300 truncate">
+                      ${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}
+                      <span class="truncate">${setPr.badge} (${setPr.detail})</span>
+                    </div>
+                  ` : (setDelta ? `
+                    <div class="order-2 sm:hidden flex-1 min-w-0 text-[10px] font-medium text-cyan-400/90 truncate">${setDelta}</div>
+                  ` : '<div class="order-2 sm:hidden flex-1"></div>')}
+
+                  <!-- Zwei ergonomische Inline-Stepper [- | Wert | +] -->
+                  <div class="order-4 sm:order-2 w-full sm:w-auto sm:flex-1 grid grid-cols-2 gap-1.5 sm:gap-2 min-w-0">
+                    <div class="min-w-0 space-y-1">
+                      <div class="sm:hidden text-[10px] font-medium text-zinc-500 px-0.5 leading-none">Gewicht (kg)</div>
+                      <div class="flex items-stretch h-12 rounded-xl overflow-hidden bg-zinc-950 border ${fieldBorder} focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-500/25 transition-colors">
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', -2.5)" aria-label="Gewicht in kg verringern"
+                          class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-r border-border text-zinc-200 text-lg font-semibold leading-none">−</button>
+                        <input id="sport-in-${i}-${j}-kg" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
+                          onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)" onchange="sportInlineSetField(${i}, ${j}, 'kg', this)" onblur="sportInlineSetField(${i}, ${j}, 'kg', this)"
+                          class="min-w-0 flex-1 w-full px-1 bg-transparent text-[15px] font-bold tabular-nums text-center text-white placeholder:text-zinc-500 focus:outline-none caret-amber-400" />
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', 2.5)" aria-label="Gewicht in kg erhöhen"
+                          class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-l border-border text-zinc-200 text-lg font-semibold leading-none">+</button>
+                      </div>
+                    </div>
+
+                    <div class="min-w-0 space-y-1">
+                      <div class="sm:hidden text-[10px] font-medium text-zinc-500 px-0.5 leading-none">${secondShortLabel}</div>
+                      <div class="flex items-stretch h-12 rounded-xl overflow-hidden bg-zinc-950 border ${fieldBorder} focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-500/25 transition-colors">
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', -${secondStep})" aria-label="${secondLabel} verringern"
+                          class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-r border-border text-zinc-200 text-lg font-semibold leading-none">−</button>
+                        <input id="sport-in-${i}-${j}-rs" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${secondLabel}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
+                          onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${secondField}', this)" onchange="sportInlineSetField(${i}, ${j}, '${secondField}', this)" onblur="sportInlineSetField(${i}, ${j}, '${secondField}', this)"
+                          class="min-w-0 flex-1 w-full px-1 bg-transparent text-[15px] font-bold tabular-nums text-center text-white placeholder:text-zinc-500 focus:outline-none caret-amber-400" />
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', ${secondStep})" aria-label="${secondLabel} erhöhen"
+                          class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-l border-border text-zinc-200 text-lg font-semibold leading-none">+</button>
+                      </div>
                     </div>
                   </div>
-                  <div class="flex items-stretch gap-0.5 min-w-0">
-                    <input id="sport-in-${i}-${j}-rs" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
-                      onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onchange="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)" onblur="sportInlineSetField(${i}, ${j}, '${timed ? 'sec' : 'reps'}', this)"
-                      class="h-10 min-w-0 w-full px-0.5 rounded-xl bg-zinc-950 border ${setPr ? 'border-cyan-400/50' : 'border-border'} focus:border-cyan-400 focus:bg-zinc-900 focus:ring-2 focus:ring-cyan-500/30 focus:shadow-lg focus:shadow-cyan-500/20 focus:text-base focus:outline-none text-sm font-semibold tabular-nums text-center placeholder:text-zinc-600 caret-amber-400 transition-all duration-150" />
-                    <div class="flex flex-col gap-0.5 h-10 shrink-0">
-                      <button type="button" onclick="sportStepSet(${i}, ${j}, '${timed ? 'sec' : 'reps'}', ${timed ? 5 : 1})" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'} erhöhen" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-cyan-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">+</button>
-                      <button type="button" onclick="sportStepSet(${i}, ${j}, '${timed ? 'sec' : 'reps'}', -${timed ? 5 : 1})" aria-label="${timed ? 'Sekunden' : 'Wiederholungen'} verringern" class="flex-1 w-7 flex items-center justify-center rounded-lg bg-zinc-900 hover:bg-zinc-800 active:bg-cyan-500/30 border border-border text-zinc-200 text-sm font-bold leading-none select-none transition">−</button>
-                    </div>
+
+                  <div class="order-3 flex items-center gap-1.5 shrink-0">
+                    <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken" aria-label="Satz ${j + 1} abhaken"
+                      class="sport-set-action w-12 h-11 rounded-xl border flex items-center justify-center ${
+                        s.done
+                          ? (setPr ? 'bg-cyan-400 text-zinc-950 border-cyan-300' : 'bg-cyan-500 text-zinc-950 border-cyan-400')
+                          : 'bg-zinc-900 text-zinc-400 border-border hover:text-zinc-200'
+                      }">${ICON_CHECK}</button>
+                    <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen" aria-label="Satz ${j + 1} entfernen"
+                      class="sport-set-action w-11 h-11 rounded-xl border border-transparent hover:border-rose-500/30 hover:bg-rose-500/10 flex items-center justify-center text-zinc-500 hover:text-rose-400">${ICON_X}</button>
                   </div>
-                  <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken"
-                    class="h-10 rounded-xl border flex items-center justify-center transition ${
-                      s.done
-                        ? (setPr ? 'bg-cyan-400 text-zinc-950 border-cyan-300' : 'bg-cyan-500 text-zinc-950 border-cyan-400')
-                        : 'bg-zinc-950 text-zinc-500 border-border hover:text-zinc-200'
-                    }">${ICON_CHECK}</button>
-                  <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen"
-                    class="h-10 flex items-center justify-center rounded-xl text-zinc-500 hover:text-rose-400 transition">${ICON_X}</button>
                 </div>
                 ${setPr ? `
-                  <div class="pl-9 flex items-center gap-1.5 text-[10px] font-semibold text-cyan-300">
+                  <div class="hidden sm:flex pl-13 items-center gap-1.5 text-[10px] font-semibold text-cyan-300">
                     ${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3 h-3 shrink-0') : ''}
                     <span>${setPr.badge}</span>
                     <span class="text-cyan-200/80">(${setPr.detail})</span>
                   </div>
                 ` : (setDelta ? `
-                  <div class="pl-9 text-[10px] font-medium text-cyan-400/90">${setDelta}</div>
+                  <div class="hidden sm:block pl-13 text-[10px] font-medium text-cyan-400/90">${setDelta}</div>
                 ` : '')}
               </div>`;
             }).join('')}
+            </div>
 
             <button type="button" onclick="sportAddSet(${i})"
               class="w-full py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-dashed border-border text-zinc-300 hover:text-cyan-400 flex items-center justify-center gap-1 text-xs font-medium transition">${ICON_PLUS} Satz hinzufügen</button>
