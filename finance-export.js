@@ -301,6 +301,409 @@ let sfExportLegacy = true;
 let sfExportStatus = 'unbooked'; // 'all' | 'unbooked'
 let sfExportHideZero = true;
 let sfExportTab = 'receipts'; // 'receipts' | 'co2' | 'assets_dms' | 'export'
+const sfExpandedReceiptIds = new Set();
+const sfDmsThumbCache = new Map(); // receiptId -> { url, mimeType, fileName, isPdf, error, loading, revoke }
+let sfLightboxKeyHandler = null;
+
+function sfSafePreviewUrl(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  if (/^data:image\/(png|jpe?g|webp|gif|bmp|avif|heic|heif);base64,/i.test(v)) return v;
+  if (/^blob:/i.test(v)) return v;
+  if (/^https?:\/\//i.test(v)) return v;
+  return '';
+}
+
+function sfSafeExternalUrl(raw) {
+  const v = String(raw || '').trim();
+  if (!v) return '';
+  if (/^https?:\/\//i.test(v)) return v;
+  return '';
+}
+
+function sfGetReceiptPreviewInfo(p) {
+  if (!p || typeof p !== 'object') return { kind: 'none', url: '', isPdf: false, fileName: '', dmsRef: null };
+  const directCandidates = [p.photoDataUrl, p.imageUrl, p.scanUrl, p.previewUrl, p.receiptImageUrl];
+  for (const c of directCandidates) {
+    const safe = sfSafePreviewUrl(c);
+    if (safe) {
+      return {
+        kind: 'url',
+        url: safe,
+        isPdf: /\.pdf(\?|$)/i.test(safe),
+        fileName: String(p.fileName || p.store || 'Beleg'),
+        dmsRef: null
+      };
+    }
+  }
+  const rawDms = p.dmsRef || (p.header && p.header.dmsRef) || null;
+  if (rawDms) {
+    const ref = typeof dmsNormalizeRef === 'function' ? dmsNormalizeRef(rawDms) : (rawDms && (rawDms.path || rawDms.url) ? rawDms : null);
+    if (ref) {
+      const isPdf = ref.mimeType === 'application/pdf' || /\.pdf$/i.test(String(ref.fileName || ref.path || ''));
+      const directDmsUrl = ref.url ? sfSafePreviewUrl(ref.url) : '';
+      return {
+        kind: 'dms',
+        url: directDmsUrl,
+        isPdf,
+        fileName: String(ref.fileName || (p.store ? `${p.store}` : 'Originalbeleg')),
+        dmsRef: ref
+      };
+    }
+  }
+  return { kind: 'none', url: '', isPdf: false, fileName: '', dmsRef: null };
+}
+
+function sfReceiptDocIds(p) {
+  if (!p || typeof p !== 'object') return [];
+  return [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])].filter(Boolean))];
+}
+
+function sfStashExternalDocUrl(p) {
+  if (!p || !p.finDocId) return '';
+  const cfgBase = state && state.settings && state.settings.financeLink && state.settings.financeLink.stashUrl;
+  const base = sfSafeExternalUrl(cfgBase);
+  if (!base) return '';
+  const sep = base.includes('?') ? '&' : '?';
+  return `${base}${sep}doc=${encodeURIComponent(String(p.finDocId))}`;
+}
+
+function sfCopyText(text, label = 'Kopiert') {
+  const val = String(text || '');
+  if (!val) return;
+  const done = () => { if (typeof showToast === 'function') showToast(`${label}: ${val}`); };
+  if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+    navigator.clipboard.writeText(val).then(done).catch(() => done());
+  } else {
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = val;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      document.execCommand('copy');
+      ta.remove();
+    } catch (e) {}
+    done();
+  }
+}
+
+function sfCloseReceiptLightbox() {
+  const el = document.getElementById('sfReceiptLightbox');
+  if (el) el.remove();
+  if (sfLightboxKeyHandler && typeof document !== 'undefined') {
+    document.removeEventListener('keydown', sfLightboxKeyHandler);
+    sfLightboxKeyHandler = null;
+  }
+}
+
+function sfRenderLightboxShell(title, innerHtml, footerHtml = '') {
+  if (typeof document === 'undefined') return;
+  sfCloseReceiptLightbox();
+  const overlay = document.createElement('div');
+  overlay.id = 'sfReceiptLightbox';
+  overlay.className = 'fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4';
+  overlay.setAttribute('role', 'dialog');
+  overlay.setAttribute('aria-modal', 'true');
+  overlay.setAttribute('aria-label', title || 'Belegvorschau');
+  overlay.addEventListener('click', ev => {
+    if (ev.target === overlay) sfCloseReceiptLightbox();
+  });
+  overlay.innerHTML = `
+    <div class="relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-zinc-950 border border-zinc-700/80 shadow-2xl overflow-hidden">
+      <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95">
+        <div class="text-sm font-semibold text-white truncate">${invEsc(title || 'Belegvorschau')}</div>
+        <button type="button" onclick="event.stopPropagation(); sfCloseReceiptLightbox()" aria-label="Großansicht schließen" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold shrink-0">✕</button>
+      </div>
+      <div id="sfLightboxBody" class="flex-1 min-h-0 overflow-auto p-3 flex items-center justify-center bg-zinc-950">
+        ${innerHtml}
+      </div>
+      ${footerHtml ? `<div id="sfLightboxFooter" class="shrink-0 px-4 py-2.5 border-t border-zinc-800 bg-zinc-900/95 flex flex-wrap items-center justify-end gap-2">${footerHtml}</div>` : ''}
+    </div>`;
+  document.body.appendChild(overlay);
+  sfLightboxKeyHandler = ev => {
+    if (ev && ev.key === 'Escape') sfCloseReceiptLightbox();
+  };
+  document.addEventListener('keydown', sfLightboxKeyHandler);
+}
+
+async function sfOpenReceiptLightbox(purId) {
+  const p = (state.purchases || []).find(x => x && x.id === purId);
+  if (!p) return;
+  const info = sfGetReceiptPreviewInfo(p);
+  const title = `${p.date || ''} · ${p.store || (p.header && p.header.merchant) || 'Beleg'}`.replace(/^\s*·\s*/, '');
+  if (info.kind === 'none') {
+    if (typeof showToast === 'function') showToast('Kein Belegbild oder DMS-Scan vorhanden.');
+    return;
+  }
+  if (info.kind === 'url') {
+    const safeUrl = sfSafePreviewUrl(info.url);
+    if (!safeUrl) return;
+    if (info.isPdf) {
+      sfRenderLightboxShell(
+        title,
+        `<iframe src="${invEsc(safeUrl)}" class="w-full h-[68vh] rounded-xl bg-zinc-900" title="${invEsc(title)}"></iframe>`,
+        `<a href="${invEsc(safeUrl)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">In neuem Tab öffnen ↗</a>`
+      );
+    } else {
+      sfRenderLightboxShell(
+        title,
+        `<img src="${invEsc(safeUrl)}" alt="${invEsc(title)}" class="max-w-full max-h-[75vh] object-contain rounded-xl" />`
+      );
+    }
+    return;
+  }
+  // DMS-Referenz
+  if (info.isPdf && typeof dmsOpenPreview === 'function') {
+    dmsOpenPreview(info.dmsRef, title);
+    return;
+  }
+  const cached = sfDmsThumbCache.get(purId);
+  if (cached && cached.url) {
+    const safeCached = sfSafePreviewUrl(cached.url);
+    if (safeCached) {
+      sfRenderLightboxShell(
+        title,
+        `<img src="${invEsc(safeCached)}" alt="${invEsc(info.fileName)}" class="max-w-full max-h-[75vh] object-contain rounded-xl" />`,
+        `<a href="${invEsc(safeCached)}" download="${invEsc(info.fileName)}" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">Herunterladen</a>`
+      );
+      return;
+    }
+  }
+  sfRenderLightboxShell(title, `<div class="py-10 text-xs text-zinc-400">Originalbeleg wird aus dem DMS geladen …</div>`);
+  try {
+    if (typeof dmsFetchBlobUrl !== 'function') throw new Error('DMS-Vorschau nicht verfügbar.');
+    const loaded = await dmsFetchBlobUrl(info.dmsRef);
+    const safeUrl = sfSafePreviewUrl(loaded && loaded.blobUrl);
+    if (!safeUrl) throw new Error('Ungültige Vorschau-URL.');
+    sfDmsThumbCache.set(purId, { url: safeUrl, mimeType: loaded.mimeType, fileName: loaded.fileName || info.fileName, isPdf: false, error: '', loading: false, revoke: loaded.revoke });
+    const body = document.getElementById('sfLightboxBody');
+    if (body) {
+      body.innerHTML = `<img src="${invEsc(safeUrl)}" alt="${invEsc(loaded.fileName || info.fileName)}" class="max-w-full max-h-[75vh] object-contain rounded-xl" />`;
+    }
+  } catch (e) {
+    const body = document.getElementById('sfLightboxBody');
+    if (body) {
+      body.innerHTML = `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-300">${invEsc((e && e.message) || 'Beleg konnte nicht geladen werden.')}</div>`;
+    }
+  }
+}
+
+async function sfLoadInlineDmsPreview(purId) {
+  const p = (state.purchases || []).find(x => x && x.id === purId);
+  if (!p) return;
+  const info = sfGetReceiptPreviewInfo(p);
+  if (info.kind !== 'dms' || info.isPdf) return;
+  const prev = sfDmsThumbCache.get(purId);
+  if (prev && (prev.url || prev.loading || prev.error)) return;
+  if (typeof dmsFetchBlobUrl !== 'function') return;
+  sfDmsThumbCache.set(purId, { url: '', mimeType: '', fileName: info.fileName, isPdf: false, error: '', loading: true, revoke: null });
+  try {
+    const loaded = await dmsFetchBlobUrl(info.dmsRef);
+    const safeUrl = sfSafePreviewUrl(loaded && loaded.blobUrl);
+    if (!safeUrl) throw new Error('Ungültige Vorschau-URL.');
+    sfDmsThumbCache.set(purId, { url: safeUrl, mimeType: loaded.mimeType, fileName: loaded.fileName || info.fileName, isPdf: false, error: '', loading: false, revoke: loaded.revoke });
+  } catch (e) {
+    sfDmsThumbCache.set(purId, { url: '', mimeType: '', fileName: info.fileName, isPdf: false, error: String((e && e.message) || 'Vorschau nicht ladbar'), loading: false, revoke: null });
+  }
+  const slot = document.querySelector(`[data-sf-preview-slot="${typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(purId) : purId.replace(/"/g, '')}"]`);
+  if (slot) slot.innerHTML = sfRenderReceiptPreviewBox(p, info);
+}
+
+function sfRenderReceiptPreviewBox(p, infoInput) {
+  const info = infoInput || sfGetReceiptPreviewInfo(p);
+  const purId = p ? String(p.id || '') : '';
+  const hasAttach = typeof dmsPickAndAttach === 'function';
+  const docIds = sfReceiptDocIds(p);
+  if (info.kind === 'none') {
+    return `<div class="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-700/80 p-3 flex flex-col items-center justify-center text-center gap-1.5 min-h-[108px]">
+      <div class="text-zinc-500">${typeof uiIcon === 'function' ? uiIcon('file', 'w-5 h-5') : '📄'}</div>
+      <div class="text-[10px] text-zinc-400">Kein Scan / Foto vorhanden</div>
+      ${hasAttach ? `<button type="button" data-receipt-id="${invEsc(purId)}" data-date="${invEsc(p && p.date || '')}" data-doc-ids="${invEsc(JSON.stringify(docIds))}" onclick="event.stopPropagation(); sfAttachFromPreview(this)" class="mt-0.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] font-semibold text-sky-300 transition">Beleg anhängen</button>` : ''}
+    </div>`;
+  }
+  if (info.kind === 'url') {
+    const safeUrl = sfSafePreviewUrl(info.url);
+    if (info.isPdf) {
+      return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/80 p-3 flex flex-col items-center justify-center gap-1.5 min-h-[108px] transition cursor-pointer">
+        <span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold">PDF</span>
+        <span class="text-[10px] text-zinc-200 truncate max-w-full">${invEsc(info.fileName)}</span>
+        <span class="text-[9px] text-sky-300">Klicken zum Vergrößern ↗</span>
+      </button>`;
+    }
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="Belegbild vergrößern">
+      <img src="${invEsc(safeUrl)}" alt="${invEsc(info.fileName)}" loading="lazy" class="w-full h-28 object-cover object-top" />
+      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">Vergrößern ↗</span>
+    </button>`;
+  }
+  // DMS
+  if (info.isPdf) {
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-sky-500/35 p-3 flex flex-col items-center justify-center gap-1.5 min-h-[108px] transition cursor-pointer">
+      <span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold">DMS · PDF</span>
+      <span class="text-[10px] text-zinc-200 truncate max-w-full">${invEsc(info.fileName)}</span>
+      <span class="text-[9px] text-sky-300">Originalbeleg öffnen ↗</span>
+    </button>`;
+  }
+  const cached = sfDmsThumbCache.get(purId);
+  if (cached && cached.url) {
+    const safeCached = sfSafePreviewUrl(cached.url);
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="DMS-Beleg vergrößern">
+      <img src="${invEsc(safeCached)}" alt="${invEsc(info.fileName)}" class="w-full h-28 object-cover object-top" />
+      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">DMS · Vergrößern ↗</span>
+    </button>`;
+  }
+  if (cached && cached.error) {
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/80 p-3 flex flex-col items-center justify-center gap-1 min-h-[108px] transition cursor-pointer">
+      <span class="text-[10px] text-zinc-300 font-medium">DMS-Beleg verknüpft</span>
+      <span class="text-[9px] text-zinc-500 truncate max-w-full">${invEsc(info.fileName)}</span>
+      <span class="text-[9px] text-sky-300">In Lightbox öffnen ↗</span>
+    </button>`;
+  }
+  return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-sky-500/30 p-3 flex flex-col items-center justify-center gap-1 min-h-[108px] transition cursor-pointer">
+    <span class="text-[10px] text-sky-300 font-medium">DMS-Vorschau wird geladen …</span>
+    <span class="text-[9px] text-zinc-500 truncate max-w-full">${invEsc(info.fileName)}</span>
+  </button>`;
+}
+
+function sfAttachFromPreview(btn) {
+  if (!btn || typeof dmsPickAndAttach !== 'function') return;
+  const purchaseId = btn.dataset.receiptId || '';
+  const dateStr = btn.dataset.date || '';
+  let docIds = [];
+  try { docIds = JSON.parse(btn.dataset.docIds || '[]'); } catch (e) { docIds = []; }
+  dmsPickAndAttach({ purchaseId, docIds, dateStr });
+}
+
+function sfJumpToStash(purId) {
+  const p = (state.purchases || []).find(x => x && x.id === purId);
+  if (!p) return;
+  const extUrl = sfStashExternalDocUrl(p);
+  if (extUrl) {
+    window.open(extUrl, '_blank', 'noopener,noreferrer');
+    return;
+  }
+  if (p.finDocId) {
+    sfCopyText(p.finDocId, 'Stash-Beleg-ID kopiert');
+    if (typeof sfOpenAlloc === 'function') sfOpenAlloc(purId);
+    return;
+  }
+  sfHandoverToStash(purId);
+}
+
+function sfHandoverToStash(purId) {
+  const p = (state.purchases || []).find(x => x && x.id === purId);
+  if (!p) return;
+  if (typeof flSession === 'function' && !flSession() && typeof flOpenAuthModal === 'function') {
+    flOpenAuthModal();
+    return;
+  }
+  const anchor = document.getElementById('sfBookingAnchor');
+  if (anchor && typeof anchor.scrollIntoView === 'function') {
+    anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (typeof showToast === 'function') showToast('Unten im Bereich „Stash-Buchung“ kannst du den Beleg übergeben.');
+    return;
+  }
+  if (typeof sfOpenAlloc === 'function') sfOpenAlloc(purId);
+}
+
+function sfOpenReceiptDetail(purId) {
+  const p = (state.purchases || []).find(x => x && x.id === purId);
+  if (!p) return;
+  const docIds = sfReceiptDocIds(p);
+  if (docIds.length && typeof invDocGoto === 'function') {
+    if (typeof closeModal === 'function') closeModal();
+    invDocGoto(docIds[0]);
+    return;
+  }
+  if (typeof sfOpenAlloc === 'function') sfOpenAlloc(purId);
+}
+
+function sfRenderReceiptDetailsHtml(h, pur, st) {
+  const purId = String(h.id || '');
+  const info = sfGetReceiptPreviewInfo(pur);
+  const finDocId = pur && pur.finDocId ? String(pur.finDocId) : '';
+  const hasStashRef = Boolean(finDocId);
+  const docIds = sfReceiptDocIds(pur);
+  const extUrl = sfStashExternalDocUrl(pur);
+  return `
+    <div class="border-t border-zinc-800/80 bg-zinc-950/60 px-3 py-3 space-y-2.5 text-[11px]">
+      <div class="grid grid-cols-1 sm:grid-cols-[148px_minmax(0,1fr)] gap-3 items-start">
+        <div data-sf-preview-slot="${invEsc(purId)}">
+          ${sfRenderReceiptPreviewBox(pur, info)}
+        </div>
+        <div class="min-w-0 space-y-2">
+          <div class="grid grid-cols-2 gap-1.5 text-[10px]">
+            <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
+              <div class="text-zinc-500">Händler</div>
+              <div class="text-zinc-200 font-medium truncate" title="${invEsc(h.merchant || 'Bon')}">${invEsc(h.merchant || 'Bon')}</div>
+            </div>
+            <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
+              <div class="text-zinc-500">Datum · Betrag</div>
+              <div class="text-zinc-100 font-semibold tabular-nums truncate">${invEsc(h.date || '–')} · ${invEur(h.totalAmount)}</div>
+            </div>
+            <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
+              <div class="text-zinc-500">Beleg-ID (ember)</div>
+              <div class="flex items-center gap-1 min-w-0">
+                <span class="font-mono text-zinc-200 truncate" title="${invEsc(purId)}">${invEsc(purId)}</span>
+                <button type="button" data-copy="${invEsc(purId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, 'Beleg-ID kopiert')" title="Beleg-ID kopieren" class="text-zinc-400 hover:text-sky-300 shrink-0">⧉</button>
+              </div>
+            </div>
+            <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
+              <div class="text-zinc-500">Stash-Referenz</div>
+              ${hasStashRef
+                ? `<div class="flex items-center gap-1 min-w-0">
+                    <span class="font-mono text-emerald-300 truncate" title="${invEsc(finDocId)}">${invEsc(finDocId)}</span>
+                    <button type="button" data-copy="${invEsc(finDocId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, 'Stash-ID kopiert')" title="Stash-Referenz kopieren" class="text-zinc-400 hover:text-emerald-300 shrink-0">⧉</button>
+                  </div>`
+                : `<span class="text-zinc-500">Noch nicht verknüpft</span>`}
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
+            ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" class="px-1.5 py-0.5 rounded-md border font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-zinc-400">Lokal (ember)</span>`}
+            <span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 tabular-nums">${h.splitCount || 0} Split${h.splitCount === 1 ? '' : 's'}</span>
+            ${pur && pur.finPostedAt ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 truncate">Gebucht: ${invEsc(String(pur.finPostedAt).slice(0, 10))}</span>` : ''}
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            ${hasStashRef
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold shrink-0 transition" title="${extUrl ? 'In Stash im neuen Tab öffnen' : 'Stash-Beleg-ID kopieren & Ansicht öffnen'}">In Stash öffnen ↗</button>`
+              : `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition">An Stash übergeben</button>`}
+            ${docIds.length || hasStashRef
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptDetail(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200 text-[10px] font-semibold shrink-0 transition">Beleg-Detail öffnen</button>`
+              : ''}
+            ${info.kind !== 'none'
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-white text-[10px] font-semibold shrink-0 transition">Vorschau vergrößern</button>`
+              : ''}
+          </div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function sfToggleReceiptExpand(purId) {
+  const id = String(purId || '');
+  if (!id) return;
+  const willOpen = !sfExpandedReceiptIds.has(id);
+  if (willOpen) sfExpandedReceiptIds.add(id);
+  else sfExpandedReceiptIds.delete(id);
+  const escSel = typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(id) : id.replace(/"/g, '');
+  const panel = document.querySelector(`[data-sf-panel="${escSel}"]`);
+  const trigger = document.querySelector(`[data-sf-toggle="${escSel}"]`);
+  const chevron = document.querySelector(`[data-sf-chevron="${escSel}"]`);
+  if (panel) panel.classList.toggle('hidden', !willOpen);
+  if (trigger) trigger.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  if (chevron) chevron.textContent = willOpen ? '▾' : '▸';
+  if (willOpen) sfLoadInlineDmsPreview(id);
+}
+
+function sfReceiptExpandKeydown(ev, purId) {
+  if (!ev) return;
+  if (ev.key === 'Enter' || ev.key === ' ') {
+    ev.preventDefault();
+    sfToggleReceiptExpand(purId);
+  }
+}
+
 function sfAllocEmptyState() {
   return { id: null, lines: [], copyNote: false, prevLines: null, suggestions: {}, aiLoading: false, showReceiptItems: false, openItemPickerIdx: null };
 }
@@ -1862,19 +2265,31 @@ function sfRenderExport() {
     ${visibleHeaders.length ? visibleHeaders.map(h => {
       const pur = byPurId.get(h.id);
       const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(pur) : null;
-      return `<div class="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] hover:bg-zinc-900/90 transition">
-        <div class="min-w-0 flex-1 space-y-0.5">
-          <div class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</div>
-          <div class="flex flex-wrap items-center gap-1">
-            ${st ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
-            ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
-            ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
+      const isExpanded = sfExpandedReceiptIds.has(h.id);
+      const hasStashRef = Boolean(pur && pur.finDocId);
+      if (isExpanded) setTimeout(() => sfLoadInlineDmsPreview(h.id), 0);
+      return `<div class="transition ${isExpanded ? 'bg-zinc-900/75' : ''}">
+        <div class="flex items-center justify-between gap-2 px-3 py-2.5 text-[11px] hover:bg-zinc-900/90 transition">
+          <div role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}" data-sf-toggle="${invEsc(h.id)}" data-receipt-id="${invEsc(h.id)}" onclick="sfToggleReceiptExpand(this.dataset.receiptId)" onkeydown="sfReceiptExpandKeydown(event, this.dataset.receiptId)" class="min-w-0 flex-1 space-y-0.5 cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/70 rounded-lg">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span data-sf-chevron="${invEsc(h.id)}" class="text-zinc-500 text-[10px] shrink-0 w-3 text-center">${isExpanded ? '▾' : '▸'}</span>
+              <span class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</span>
+            </div>
+            <div class="flex flex-wrap items-center gap-1 pl-4">
+              ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
+              ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
+              ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
+            </div>
+          </div>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
+            ${hasStashRef ? `<button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-1.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[10px] font-semibold shrink-0" title="In Stash öffnen" aria-label="In Stash öffnen">↗</button>` : ''}
+            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfOpenAlloc(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${hasStashRef ? 'Ansehen' : 'Aufteilen'}</button>
+            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfConfirmRemovePurchase(this.dataset.receiptId)" class="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-rose-500/20 border border-zinc-700/70 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-[10px] font-semibold shrink-0" title="Bon aus ember entfernen oder ausschließen" aria-label="Bon entfernen">✕</button>
           </div>
         </div>
-        <div class="flex items-center gap-1.5 shrink-0">
-          <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
-          <button type="button" onclick="sfOpenAlloc('${invEsc(h.id)}')" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${pur && pur.finDocId ? 'Ansehen' : 'Aufteilen'}</button>
-          <button type="button" onclick="sfConfirmRemovePurchase('${invEsc(h.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-rose-500/20 border border-zinc-700/70 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-[10px] font-semibold shrink-0" title="Bon aus ember entfernen oder ausschließen" aria-label="Bon entfernen">✕</button>
+        <div data-sf-panel="${invEsc(h.id)}" class="${isExpanded ? '' : 'hidden'}">
+          ${sfRenderReceiptDetailsHtml(h, pur, st)}
         </div>
       </div>`;
     }).join('') : `<div class="p-4 text-center space-y-2">
@@ -1883,9 +2298,10 @@ function sfRenderExport() {
     </div>`}
   </div>`;
 
-  const bookingHtml = typeof flRenderBookingSection === 'function'
+  const bookingHtmlRaw = typeof flRenderBookingSection === 'function'
     ? flRenderBookingSection(ex)
     : (typeof flSection === 'function' ? flSection(ex) : '');
+  const bookingHtml = bookingHtmlRaw ? `<div id="sfBookingAnchor">${bookingHtmlRaw}</div>` : '';
 
   const co2Enabled = typeof isModuleEnabled !== 'function' || isModuleEnabled('co2');
   const co2TabHtml = !co2Enabled
