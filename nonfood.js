@@ -82,6 +82,10 @@ function nfSyncHabit(habitId, dateStr) {
     const hu = it && it.habitUse;
     const amount = nfParseAmount(hu && hu.amount);
     if (!hu || !nfMatchesHabit(hu.habitId, habitId) || !(amount > 0)) return;
+    if (typeof hiGetLink === 'function') {
+      const hiLink = hiGetLink(habitId);
+      if (hiLink && hiLink.enabled && hiLink.itemId === it.foodId) return;
+    }
     const refId = `habit_${habitId}_${it.foodId}_${dateStr}`;
     let existing = nfFindDoc(refId);
     if (!existing && hu.habitId && hu.habitId !== habitId) {

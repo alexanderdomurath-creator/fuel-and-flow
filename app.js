@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261222-557';
+const APP_VERSION = 'v20261222-558';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1632,6 +1632,7 @@ function createDefaultHabitConfig() {
       sertraline: true,
       shower: true
     },
+    routineLinks: {},
     customHabits: []
   };
 }
@@ -1641,7 +1642,34 @@ function normalizeHabitConfig(raw) {
   if (!raw || typeof raw !== 'object') return def;
   const rawCats = raw.categories && typeof raw.categories === 'object' ? raw.categories : {};
   const rawRoutines = raw.routineItems && typeof raw.routineItems === 'object' ? raw.routineItems : {};
+  const rawRoutineLinks = raw.routineLinks && typeof raw.routineLinks === 'object' && !Array.isArray(raw.routineLinks) ? raw.routineLinks : {};
   const rawCustom = Array.isArray(raw.customHabits) ? raw.customHabits : [];
+
+  const normLink = l => {
+    if (!l || typeof l !== 'object') return null;
+    if (typeof hiNormalizeLink === 'function') return hiNormalizeLink(l);
+    const disabledByUser = l.disabledByUser === true;
+    const itemId = String(l.itemId || '').trim();
+    if (!itemId && !disabledByUser) return null;
+    const q = parseFloat(String(l.quantityPerCheckin ?? 1).replace(',', '.'));
+    const thr = l.lowStockThreshold != null && l.lowStockThreshold !== '' ? parseFloat(String(l.lowStockThreshold).replace(',', '.')) : null;
+    return {
+      itemId,
+      locationOrCategory: String(l.locationOrCategory || '').trim().slice(0, 60),
+      quantityPerCheckin: Number.isFinite(q) && q > 0 ? Math.round(q * 1000) / 1000 : 1,
+      enabled: itemId ? l.enabled !== false : false,
+      lowStockThreshold: Number.isFinite(thr) && thr > 0 ? Math.round(thr * 1000) / 1000 : null,
+      ...(disabledByUser ? { disabledByUser: true } : {}),
+      ...(l.autoSeeded === true ? { autoSeeded: true } : {}),
+      ...(l.updatedAt ? { updatedAt: String(l.updatedAt) } : {})
+    };
+  };
+
+  const routineLinks = {};
+  Object.keys(rawRoutineLinks).forEach(k => {
+    const nl = normLink(rawRoutineLinks[k]);
+    if (nl) routineLinks[k] = nl;
+  });
 
   const seen = new Set();
   const customHabits = [];
@@ -1651,13 +1679,15 @@ function normalizeHabitConfig(raw) {
     const name = String(h.name || '').trim();
     if (!id || !name || seen.has(id)) return;
     seen.add(id);
+    const invLink = normLink(h.inventoryLink);
     customHabits.push({
       id,
       name,
       icon: String(h.icon || 'star').trim().slice(0, 24) || 'star',
       type: h.type === 'avoid' ? 'avoid' : 'positive',
       enabled: h.enabled !== false,
-      showInQuickCheck: h.showInQuickCheck !== false
+      showInQuickCheck: h.showInQuickCheck !== false,
+      ...(invLink ? { inventoryLink: invLink } : {})
     });
   });
 
@@ -1675,6 +1705,7 @@ function normalizeHabitConfig(raw) {
       sertraline: rawRoutines.sertraline !== false,
       shower: rawRoutines.shower !== false
     },
+    routineLinks,
     customHabits
   };
 }
@@ -2329,6 +2360,7 @@ function normalizeInventoryState(obj) {
   obj.wasteLogs = Array.isArray(obj.wasteLogs) ? obj.wasteLogs.filter(l => l && l.id).map(l => (l.kind === 'spoilage_551' && !l.finDocId && l.finStatus === 'pending' ? { ...l, finStatus: 'internal_only' } : l)) : [];
   if (typeof wlEnsureState === 'function') wlEnsureState(obj);
   obj.medLogs = Array.isArray(obj.medLogs) ? obj.medLogs.filter(l => l && l.id) : [];
+  obj.habitInventoryAudit = Array.isArray(obj.habitInventoryAudit) ? obj.habitInventoryAudit.filter(a => a && a.id && a.idempotency_key) : [];
   Object.values(obj.inventory || {}).forEach(it => {
     if (!it || typeof it !== 'object') return;
     if (Array.isArray(it.photos)) it.photos = it.photos.filter(p => p && p.id);
@@ -2336,6 +2368,7 @@ function normalizeInventoryState(obj) {
       it.minThresholdGrams = Number(it.min_stock);
     }
   });
+  if (typeof hiMigrateSertralineDefault === 'function') hiMigrateSertralineDefault(obj);
   return obj;
 }
 
@@ -2793,7 +2826,17 @@ function mergeCloudStates(localSt, remoteSt) {
   // selectedDate ist ein lokaler Ansichts-Status – darf nie von einem anderen Gerät auf ein altes Datum überschrieben werden
   merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
   merged._deletedIds = pruneDeletedIds(mergedDeleted);
-  merged.habitConfig = normalizeHabitConfig(primary.habitConfig || secondary.habitConfig);
+  const pHcfg = normalizeHabitConfig(primary.habitConfig);
+  const sHcfg = normalizeHabitConfig(secondary.habitConfig);
+  const mergedRoutineLinks = { ...(sHcfg.routineLinks || {}) };
+  Object.keys(pHcfg.routineLinks || {}).forEach(k => {
+    const pv = pHcfg.routineLinks[k];
+    const sv = mergedRoutineLinks[k];
+    if (!sv || parseSyncTs(pv && pv.updatedAt) >= parseSyncTs(sv && sv.updatedAt)) {
+      mergedRoutineLinks[k] = pv;
+    }
+  });
+  merged.habitConfig = { ...pHcfg, routineLinks: mergedRoutineLinks };
   const batchLive = (w) => !w.importBatchId || !isDeleted(w.importBatchId); // stornierte Import-Batches (Sport-Addon)
   merged.workouts = mergeByKey((primary.workouts || []).filter(batchLive), (secondary.workouts || []).filter(batchLive), w => w.id)
     .filter(w => !isDeleted(w.id))
@@ -3011,6 +3054,17 @@ function mergeCloudStates(localSt, remoteSt) {
     });
   });
   merged.medLogs = [...medLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 500);
+  const hiAuditMap = new Map();
+  [...(secondary.habitInventoryAudit || []), ...(primary.habitInventoryAudit || [])].forEach(a => {
+    if (!a || !a.id || !a.idempotency_key || isDeleted(a.id)) return;
+    const prev = hiAuditMap.get(a.idempotency_key);
+    if (!prev) { hiAuditMap.set(a.idempotency_key, a); return; }
+    hiAuditMap.set(a.idempotency_key, {
+      ...prev, ...a,
+      synced_at: a.synced_at || prev.synced_at || null
+    });
+  });
+  merged.habitInventoryAudit = [...hiAuditMap.values()].sort((a, b) => String(b.created_at || '').localeCompare(String(a.created_at || ''))).slice(0, 600);
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
   const icMap = new Map();
@@ -3896,6 +3950,7 @@ function invRecipeItems(rec, mult, selectedOptions = null) {
 function saveState() {
   if (typeof matSyncRecipes === 'function') { try { matSyncRecipes(); } catch (e) { console.warn('Stücklisten-Abgleich fehlgeschlagen', e); } }
   if (typeof matMirrorSchedule === 'function') matMirrorSchedule(); // relationaler Spiegel (nur wenn aktiviert, entprellt)
+  if (typeof hiScheduleAuditSync === 'function') hiScheduleAuditSync(); // Habit-Audit-Log (idempotent, Offline-Queue)
   if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive()) DemoStorage.syncToStash();
   state._updatedAt = nextMonotonicIsoTs();
   setPendingLocalPush(true, true);
@@ -3971,6 +4026,7 @@ function toggleRoutine(key) {
   day.routines[key] = nextRoutineState(day.routines[key]);
   if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
   if (typeof nfSyncHabit === 'function') nfSyncHabit(key, state.selectedDate);
+  if (typeof hiSyncHabit === 'function') hiSyncHabit(key, state.selectedDate);
   if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(key, state.selectedDate);
   saveState();
   render();
@@ -3997,6 +4053,7 @@ function toggleHeatmapRoutineDay(key, dateStr) {
     touched.push(key);
   }
   if (typeof saSyncRoutine === 'function') saSyncRoutine(dateStr);
+  if (typeof hiSyncHabit === 'function') touched.forEach(k => hiSyncHabit(k, dateStr));
   if (typeof invSyncCreatineHabit === 'function') touched.forEach(k => invSyncCreatineHabit(k, dateStr));
   saveState();
   render();
@@ -4014,6 +4071,7 @@ function cycleCustomHabitDay(habitId, dateStr = state.selectedDate) {
     day.customHabits[habitId] = nextRoutineState(cur);
   }
   if (typeof nfSyncHabit === 'function') nfSyncHabit(habitId, dateStr); // Auto-Verbrauch (z. B. Seife beim Duschen)
+  if (habit.type !== 'avoid' && typeof hiSyncHabit === 'function') hiSyncHabit(habitId, dateStr);
   if (habit.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(habitId, dateStr);
   saveState();
   render();
@@ -5154,13 +5212,15 @@ function addCustomHabitFromModal(event) {
   const icon = (iconInput?.value || 'star').trim().slice(0, 24) || 'star';
   const type = typeInput?.value === 'avoid' ? 'avoid' : 'positive';
   const cfg = getHabitConfig();
+  const invLink = type !== 'avoid' && typeof hiReadNewHabitLinkFromForm === 'function' ? hiReadNewHabitLinkFromForm() : null;
   const newHabit = {
     id: 'ch_' + Date.now(),
     name,
     icon,
     type,
     enabled: true,
-    showInQuickCheck: true
+    showInQuickCheck: true,
+    ...(invLink ? { inventoryLink: invLink } : {})
   };
   cfg.customHabits.push(newHabit);
   selectedHeatmapMetric = `custom:${newHabit.id}`;
@@ -5276,7 +5336,7 @@ function openHabitCustomizerModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('gear', 'w-4 h-4 text-cyan-400')}<span>Habits anpassen</span></h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Karten flexibel an-/abwählen oder eigene Habits erstellen. Vorhandene Logs bleiben beim Ausblenden erhalten.</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Karten flexibel an-/abwählen, eigene Habits erstellen oder Artikel aus Lager/Hausapotheke koppeln.</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -5320,6 +5380,7 @@ function openHabitCustomizerModal() {
                     `;
                   }).join('')}
                 </div>
+                ${typeof hiCustomizerRoutineLinksHtml === 'function' ? hiCustomizerRoutineLinksHtml() : ''}
               ` : ''}
             </div>
           `;
@@ -5331,15 +5392,26 @@ function openHabitCustomizerModal() {
         <div class="text-[11px] font-semibold uppercase tracking-wider text-zinc-400">Eigene Habits (${cfg.customHabits.length})</div>
         ${cfg.customHabits.length > 0 ? `
           <div class="space-y-1.5">
-            ${cfg.customHabits.map(h => `
+            ${cfg.customHabits.map(h => {
+              const linkSummary = h.type !== 'avoid' && typeof hiLinkSummaryLine === 'function' ? hiLinkSummaryLine(h.id) : '';
+              const hasLink = !!(h.inventoryLink && h.inventoryLink.itemId);
+              return `
               <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5 flex items-center justify-between gap-2">
                 <div class="min-w-0">
                   <div class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIconToken(h.icon, 'w-3.5 h-3.5 text-cyan-400')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></div>
                   <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">
                     ${h.type === 'avoid' ? `${uiIcon('ban', 'w-3 h-3 text-rose-400')}<span>Verzicht (Clean / Konsumiert)</span>` : `${uiIcon('check', 'w-3 h-3 text-cyan-400')}<span>Routine (Ja / Nein)</span>`}
                   </div>
+                  ${linkSummary ? `<div class="text-[10px] text-zinc-400 truncate mt-0.5">${linkSummary}</div>` : ''}
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
+                  ${h.type !== 'avoid' && typeof hiOpenLinkEditorModal === 'function' ? `
+                    <button type="button" onclick="hiOpenLinkEditorModal('${escapeHtmlAttr(h.id)}')" title="Lager- / Hausapotheken-Artikel verknüpfen"
+                      class="w-7 h-7 flex items-center justify-center rounded-xl border transition ${
+                        hasLink
+                          ? 'bg-violet-500/20 border-violet-500/45 text-violet-200'
+                          : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'
+                      }">${uiIcon('link', 'w-3.5 h-3.5')}</button>` : ''}
                   <button type="button" onclick="toggleCustomHabitQuickCheck('${h.id}')" title="Im Dashboard Schnell-Check anzeigen"
                     class="w-7 h-7 flex items-center justify-center rounded-xl border transition ${
                       h.showInQuickCheck !== false
@@ -5351,7 +5423,8 @@ function openHabitCustomizerModal() {
                     class="px-2 py-1.5 rounded-xl text-[11px] bg-zinc-950 hover:bg-rose-500/20 border border-zinc-800 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 transition">✕</button>
                 </div>
               </div>
-            `).join('')}
+            `;
+            }).join('')}
           </div>
         ` : `<p class="text-xs text-zinc-500">Noch keine eigenen Habits angelegt – erstelle unten dein erstes.</p>`}
       </div>
@@ -5396,6 +5469,7 @@ function openHabitCustomizerModal() {
             </button>
           </div>
         </div>
+        ${typeof hiNewHabitLinkFieldsHtml === 'function' ? hiNewHabitLinkFieldsHtml() : ''}
         <button type="submit" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
           + Habit hinzufügen
         </button>
@@ -20420,7 +20494,7 @@ function renderHabitsTab() {
     `;
   };
 
-  const renderPositiveCardButton = (onClickJs, title, val, streak) => {
+  const renderPositiveCardButton = (onClickJs, title, val, streak, extraHtml = '') => {
     let cardStyle = 'bg-zinc-900 border-border text-zinc-300 hover:bg-zinc-800/80';
     let subText = 'Nicht erfasst';
     let subStyle = 'text-cyan-300/80';
@@ -20447,6 +20521,7 @@ function renderHabitsTab() {
         <div class="min-w-0">
           <div class="text-xs font-semibold truncate">${title}</div>
           <div class="text-[11px] mt-0.5 ${subStyle}">${subText}</div>
+          ${extraHtml || ''}
         </div>
         <div class="w-7 h-7 rounded-xl flex items-center justify-center shrink-0 border text-xs font-bold ${badgeStyle}">
           ${badgeIcon}
@@ -20746,9 +20821,10 @@ function renderHabitsTab() {
           </div>
 
           <div class="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(r.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(r.name)}</span></span>`, getRoutineValue(todayLog, r.id, state.selectedDate), getRoutineStreak(r.id))).join('')}
-            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(h.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></span>`, getCustomHabitValue(todayLog, h, state.selectedDate), getCustomHabitStreak(h.id))).join('')}
+            ${enabledRoutines.map(r => renderPositiveCardButton(`toggleRoutine('${r.id}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(r.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(r.name)}</span></span>`, getRoutineValue(todayLog, r.id, state.selectedDate), getRoutineStreak(r.id), typeof hiHabitCardBadgeHtml === 'function' ? hiHabitCardBadgeHtml(r.id) : '')).join('')}
+            ${enabledPositiveCustom.map(h => renderPositiveCardButton(`cycleCustomHabitDay('${h.id}', '${state.selectedDate}')`, `<span class="inline-flex items-center gap-1.5 min-w-0">${uiIconToken(h.icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${escapeHtmlAttr(h.name)}</span></span>`, getCustomHabitValue(todayLog, h, state.selectedDate), getCustomHabitStreak(h.id), typeof hiHabitCardBadgeHtml === 'function' ? hiHabitCardBadgeHtml(h.id) : '')).join('')}
           </div>
+          ${typeof hiAuditCardHtml === 'function' ? hiAuditCardHtml({ limit: 8 }) : ''}
         </div>
       ` : ''}
 
@@ -30469,6 +30545,7 @@ function applyVoiceQuickLogDraft() {
         log.routines[rKey] = h.value === 'yes';
         if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
         if (typeof nfSyncHabit === 'function') nfSyncHabit(rKey, state.selectedDate);
+        if (typeof hiSyncHabit === 'function') hiSyncHabit(rKey, state.selectedDate);
         if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(rKey, state.selectedDate);
         habitCount++;
       }
@@ -30478,6 +30555,7 @@ function applyVoiceQuickLogDraft() {
       if (ch) {
         log.customHabits[cId] = ch.type === 'avoid' ? h.value : (h.value === 'yes');
         if (ch.type !== 'avoid' && typeof nfSyncHabit === 'function') nfSyncHabit(cId, state.selectedDate);
+        if (ch.type !== 'avoid' && typeof hiSyncHabit === 'function') hiSyncHabit(cId, state.selectedDate);
         if (ch.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(cId, state.selectedDate);
         habitCount++;
       }
@@ -33136,8 +33214,8 @@ async function coachExecuteTool(name, args) {
     if (!hit) return { result: { ok: false, error: `Routine „${args.routine_name}“ nicht gefunden.`, verfuegbar: defs.map(d => d.name) } };
     const log = ensureDayLog(today);
     const val = args.done !== false;
-    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
-    else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
+    if (hit.kind === 'builtin') { log.routines[hit.id] = val; if (typeof saSyncRoutine === 'function') saSyncRoutine(today); if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof hiSyncHabit === 'function') hiSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
+    else { log.customHabits[hit.id] = val; if (typeof nfSyncHabit === 'function') nfSyncHabit(hit.id, today); if (typeof hiSyncHabit === 'function') hiSyncHabit(hit.id, today); if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(hit.id, today); }
     saveState(); render();
     return { result: { ok: true }, summary: `✓ Routine „${hit.name}“ ${val ? 'abgehakt' : 'zurückgesetzt'}` };
   }

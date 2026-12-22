@@ -100,10 +100,14 @@ function phMinStock(it) {
 
 function phNeedsReorder(it) {
   if (!it) return false;
-  const min = phMinStock(it);
-  if (!(min > 0)) return false;
   const stock = Number(it.currentGrams) || 0;
-  return stock < min;
+  const min = phMinStock(it);
+  if (min > 0 && stock < min) return true;
+  if (typeof hiEffectiveLowStockForItem === 'function') {
+    const ev = hiEffectiveLowStockForItem(it);
+    if (ev && ev.isLow) return true;
+  }
+  return false;
 }
 
 function phDefaultDose(it) {
@@ -745,6 +749,7 @@ function phCreateItem(data) {
     try { resolveOrCreateMaterial({ name: it.name, unit: it.unit, invKey: key }); } catch (e) {}
   }
   phSyncMaterialFields(it);
+  if (typeof hiMigrateSertralineDefault === 'function') hiMigrateSertralineDefault();
 
   if (phNeedsReorder(it) && data.autoShoppingList !== false) {
     phAddToShoppingList(key, { silent: true });
@@ -1043,6 +1048,7 @@ function phDirectoryHeaderHtml(filterMode) {
       </div>` : ''}
       ${dupeHtml}
       ${logsHtml}
+      ${isMedView && typeof hiAuditCardHtml === 'function' ? hiAuditCardHtml({ title: 'Habit-Abgangs-Historie (Audit-Log)', limit: 6 }) : ''}
     </div>`;
 }
 
@@ -1072,9 +1078,15 @@ function phRowBadgesHtml(it) {
   }
   const expBadge = phExpiryBadgeHtml(it, true);
   if (expBadge) badges.push(expBadge);
-  if (phNeedsReorder(it)) {
+  const hiLow = typeof hiEffectiveLowStockForItem === 'function' ? hiEffectiveLowStockForItem(it) : null;
+  if (hiLow && hiLow.isEmpty) {
+    badges.push('<span class="px-1.5 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/45 text-rose-200 text-[10px] font-semibold whitespace-nowrap">⚠ Leer (0)</span>');
+  } else if (phNeedsReorder(it)) {
     const onList = phIsOnShoppingList(it);
-    badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/45 text-cyan-200 text-[10px] font-semibold whitespace-nowrap">${onList ? '🛒 Nachkauf' : 'Nachkauf'}</span>`);
+    const daysHint = hiLow && hiLow.daysLeft !== null ? ` · ~${hiLow.daysLeft} T.` : '';
+    badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/45 text-amber-200 text-[10px] font-semibold whitespace-nowrap">${onList ? '🛒 Nachkauf' : 'Low-Stock'}${daysHint}</span>`);
+  } else if (hiLow && hiLow.daysLeft !== null) {
+    badges.push(`<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-border text-zinc-300 text-[10px] whitespace-nowrap">~${hiLow.daysLeft} T. (${invEsc(hiLow.habitName)})</span>`);
   }
   return badges.join('');
 }
@@ -1101,6 +1113,7 @@ function phItemQuickBarHtml(it) {
   const dose = phDefaultDose(it);
   const exp = phExpiryStatus(it);
   const dupes = phFindIngredientDuplicates(it.active_ingredient, it.foodId);
+  const hiLow = typeof hiEffectiveLowStockForItem === 'function' ? hiEffectiveLowStockForItem(it) : null;
   const reorder = phNeedsReorder(it);
   const onList = phIsOnShoppingList(it);
 
@@ -1117,8 +1130,12 @@ function phItemQuickBarHtml(it) {
     </div>`);
   }
   if (reorder) {
-    alerts.push(`<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/40 px-3 py-2 flex items-center justify-between gap-2 text-xs text-cyan-200">
-      <span>Nachkauf: Bestand (${phFmtQty(stock, it.unit)}) liegt unter Mindestbestand (${phFmtQty(phMinStock(it), it.unit)}).</span>
+    const effMin = (hiLow && hiLow.threshold > 0) ? hiLow.threshold : phMinStock(it);
+    const daysHint = hiLow && hiLow.daysLeft !== null ? ` · Reichweite ca. <b>${hiLow.daysLeft} ${hiLow.daysLeft === 1 ? 'Tag' : 'Tage'}</b> (Habit: ${invEsc(hiLow.habitName)})` : '';
+    const isZero = stock <= 0;
+    const bannerCls = isZero ? 'bg-rose-500/15 border-rose-500/45 text-rose-200' : 'bg-amber-500/15 border-amber-500/40 text-amber-200';
+    alerts.push(`<div class="rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${bannerCls}">
+      <span>${isZero ? `⚠ Bestand leer (0 ${phUnitLabel(it.unit)})` : `⚠ Low-Stock: Bestand (${phFmtQty(stock, it.unit)}) ≤ Schwelle (${phFmtQty(effMin, it.unit)})`}${daysHint}</span>
       ${onList
         ? '<span class="shrink-0 text-[11px] font-semibold text-emerald-300">✓ Auf Einkaufsliste</span>'
         : `<button type="button" onclick="phAddToShoppingList('${key}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-semibold text-[11px]">+ Einkaufsliste</button>`}
@@ -1192,6 +1209,10 @@ function phItemDetailCardHtml(it, card) {
         </div>`;
       }).join('')}
     </div>` : '';
+
+  const hiAuditHtml = typeof hiAuditCardHtml === 'function'
+    ? hiAuditCardHtml({ itemId: it.foodId, title: 'Habit-Abgänge dieses Artikels (Audit-Log)', limit: 10 })
+    : '';
 
   return card(type === 'medication' ? 'Hausapotheke &amp; Medikation' : 'Supplement &amp; Haltbarkeit', `
     <div class="grid grid-cols-2 gap-1.5">
@@ -1271,5 +1292,6 @@ function phItemDetailCardHtml(it, card) {
       </label>
     </div>
     ${logsHtml}
+    ${hiAuditHtml ? `<div class="pt-2 border-t border-zinc-800/80">${hiAuditHtml}</div>` : ''}
   `);
 }
