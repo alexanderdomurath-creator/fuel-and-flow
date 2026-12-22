@@ -14,6 +14,7 @@ const INV_ICON_RULES = [
   ['cup', ['wasser', 'saft', 'cola', 'bier', 'wein', 'tee', 'kaffee', 'getränk', 'limo', 'schorle', 'drink', 'agua ', 'zumo', 'cerveza', 'vino', 'té ', 'café', 'refresco', 'bebida', 'limonada', 'batido', 'infusi']],
   ['cookie', ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo']],
   ['leaf', ['apfel', 'äpfel', 'birne', 'banane', 'obst', 'gemüse', 'salat', 'tomate', 'gurke', 'zitrone', 'orange', 'paprika', 'kartoffel', 'zwiebel', 'karotte', 'möhre', 'spinat', 'brokkoli', 'beere', 'jalape', 'knoblauch', 'pilz', 'avocado', 'lauch', 'kohl', 'zucchini', 'mango', 'traube', 'kräuter', 'petersilie', 'ingwer', 'manzana', 'pera ', 'plátano', 'platano', 'fruta', 'verdura', 'ensalada', 'pepino', 'limón', 'limon', 'naranja', 'pimiento', 'patata', 'cebolla', 'zanahoria', 'espinaca', 'brócoli', 'brocoli', 'fresa', 'arándano', 'arandano', 'ajo ', 'champiñón', 'champinon', 'seta', 'aguacate', 'puerro', 'col ', 'calabacín', 'calabacin', 'uva', 'perejil', 'jengibre', 'cilantro', 'albahaca', 'lechuga', 'melón', 'sandía', 'sandia', 'hierbas']],
+  ['pill', ['ibuprofen', 'paracetamol', 'aspirin', 'tablett', 'kapsel', 'nasenspray', 'tropfen', 'salbe', 'medikament', 'medizin', 'vitamin', 'magnesium', 'zink', 'omega', 'kreatin', 'creatin', 'elektrolyt', 'apotheke']],
   ['jar', ['öl', 'essig', 'mayo', 'senf', 'meerrettich', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre']]
 ];
 
@@ -275,6 +276,7 @@ const INV_CATEGORIES = [
   { id: 'Vorrat', color: '#38bdf8', icon: 'jar', words: ['mehl', 'nudel', 'pasta', 'reis', 'haferflock', 'müsli', 'cornflakes', 'couscous', 'bulgur', 'linsen', 'bohnen', 'öl', 'essig', 'mayo', 'senf', 'sauce', 'soße', 'gewürz', 'konserve', 'honig', 'marmelade', 'ketchup', 'sirup', 'zucker', 'salz', 'brühe', 'getrocknet', 'harina', 'arroz', 'avena', 'cereales', 'cuscús', 'cuscus', 'fideos', 'macarrones', 'espagueti', 'lenteja', 'garbanzo', 'judía', 'judia', 'alubia', 'aceite', 'vinagre', 'mayonesa', 'mostaza', 'salsa', 'especia', 'conserva', 'miel', 'mermelada', 'kétchup', 'ketchup', 'sirope', 'azúcar', 'azucar', 'sal ', 'caldo', 'legumbre'] },
   { id: 'Süßes & Snacks', color: '#38bdf8', icon: 'cookie', words: ['schoko', 'keks', 'chips', 'riegel', 'gummibär', 'kuchen', 'bonbon', 'nuss', 'nüsse', 'cracker', 'waffel', 'chocolate', 'galleta', 'barrita', 'gominola', 'tarta', 'pastel', 'caramelo', 'bombón', 'bombon', 'nuez', 'nueces', 'almendra', 'cacahuete', 'pistacho', 'anacardo', 'turrón', 'turron', 'gofre', 'patatas fritas', 'aperitivo'] },
   { id: 'Haushalt & Hygiene', color: '#64748b', icon: 'box', words: ['seife', 'duschgel', 'shampoo', 'zahnpasta', 'zahnbürste', 'deo', 'spülmittel', 'waschmittel', 'weichspüler', 'toilettenpapier', 'küchenrolle', 'putzmittel', 'reiniger', 'handcreme', 'rasier', 'spülmaschinentabs', 'taschentücher', 'müllbeutel', 'wattepad', 'sonnencreme', 'körperlotion'] },
+  { id: 'Medikamente / Supplements', color: '#a78bfa', icon: 'pill', words: ['ibuprofen', 'paracetamol', 'aspirin', 'tablette', 'tabletten', 'kapsel', 'kapseln', 'nasenspray', 'tropfen', 'salbe', 'medikament', 'medizin', 'apotheke', 'vitamin', 'magnesium', 'zink', 'omega', 'kreatin', 'creatin', 'elektrolyt', 'pantoprazol', 'cetirizin', 'loratadin', 'diclofenac', 'bepanthen', 'hustensaft', 'halstabletten', 'schmerztabletten', 'pflaster'] },
   { id: 'Sonstiges', color: '#94a3b8', icon: 'box', words: [] }
 ];
 // Eigene Kategorien: state.settings.invCategories = [{ id, color }] (id = Anzeigename). Sie werden vor „Sonstiges“
@@ -383,6 +385,7 @@ function invGuessCategory(name) {
 function invItemCategory(it) {
   invSyncCategories();
   if (it && INV_CATEGORIES.some(c => c.id === it.category)) return it.category;
+  if (it && typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it)) return 'Medikamente / Supplements';
   if (it && it.nonFood) return 'Haushalt & Hygiene';
   return invGuessCategory(it && it.name);
 }
@@ -1058,7 +1061,8 @@ function renderInventoryTab() {
     ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon scannen']] : []),
     ["openBarcodeModal('stock')", 'barcode', 'Barcode'],
     ['invOpenStockAddForm()', 'plus', '+ Zugang'],
-    ['invOpenStockOutForm()', 'minus', '− Abgang']
+    ['invOpenStockOutForm()', 'minus', '− Abgang'],
+    ...(typeof phOpenAddModal === 'function' ? [["phOpenAddModal({ type: 'medication' })", 'pill', '+ Medikament']] : [])
   ];
   return `
     <div class="space-y-2.5">
@@ -1142,7 +1146,7 @@ function invOpenItem(key, returnView = null) {
   render();
   if (typeof window !== 'undefined' && typeof window.scrollTo === 'function') window.scrollTo({ top: 0 });
   const it = state.inventory[key];
-  if (!it.nutr && !it.nonFood) invNutrSearch(key, true);
+  if (!it.nutr && !it.nonFood && !(typeof phIsMedication === 'function' && phIsMedication(it))) invNutrSearch(key, true);
 }
 
 function invCloseItem(fromPop = false) {
@@ -1202,7 +1206,10 @@ function invRenderItemPage() {
   const kgUnit = isDisc ? u : (u === 'ml' ? 'l' : 'kg');
   const moves = invMovementsFor(it.foodId);
   const noStock = !(Number(it.currentGrams) > 0);
-  const low = (Number(it.minThresholdGrams) > 0 ? it.currentGrams <= it.minThresholdGrams : it.currentGrams <= 0);
+  const minVal = typeof phMinStock === 'function' ? phMinStock(it) : (Number(it.minThresholdGrams) || 0);
+  const isMedItem = typeof phIsMedication === 'function' && phIsMedication(it);
+  const isPharmItem = typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it);
+  const low = (minVal > 0 ? (isPharmItem ? it.currentGrams < minVal : it.currentGrams <= minVal) : it.currentGrams <= 0);
   const est = invIsEstimated(it);
   const key = invEsc(it.foodId);
   const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, u) : null;
@@ -1310,7 +1317,7 @@ function invRenderItemPage() {
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Lager') : ((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager'))}</button>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 shrink-0">✓ Sichern</button>
-          ${mat && mat.materialType === 'RAW' && !it.nonFood && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">↳ Als Rezept</button>` : ''}
+          ${mat && mat.materialType === 'RAW' && !it.nonFood && !isMedItem && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">↳ Als Rezept</button>` : ''}
           ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">⇄ Harmonisieren</button>` : ''}
         </div>
       </div>
@@ -1318,18 +1325,21 @@ function invRenderItemPage() {
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${invFmtStock(it)} auf Lager`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
+          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${isPharmItem && typeof phFmtQty === 'function' ? phFmtQty(it.currentGrams, it.unit) : invFmtStock(it)} auf Lager`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
+          ${isPharmItem && typeof phRowSublineHtml === 'function' && phRowSublineHtml(it) ? `<div class="text-[11px] text-violet-300 mt-0.5">${phRowSublineHtml(it)}</div>` : ''}
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
+        ${isPharmItem && typeof phRowBadgesHtml === 'function' ? phRowBadgesHtml(it) : ''}
         ${noStock ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">Kein Lagerbestand</span>' : ''}
-        ${low ? '<span class="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-medium">niedriger Bestand</span>' : ''}
+        ${low && !isPharmItem ? '<span class="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-medium">niedriger Bestand</span>' : ''}
         ${est ? '<span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
-        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
+        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 && !isMedItem ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
         ${typeof matEanOpen === 'function' ? (mat && mat.barcode
           ? `<button type="button" onclick="invOpenItemEan('${key}')" title="EAN bearbeiten" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-mono">EAN ${invEsc(mat.barcode)} <span class="text-zinc-400 font-sans">✎</span></button>`
           : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-semibold">+ EAN hinzufügen</button>`) : ''}
       </div>
+      ${typeof phItemQuickBarHtml === 'function' ? phItemQuickBarHtml(it) : ''}
       ${nutrCardHtml}
       ${typeof matPriceRenderDetailCard === 'function' && mat ? matPriceRenderDetailCard(mat, it) : ''}
       <div class="grid grid-cols-2 gap-2.5">
@@ -1482,7 +1492,7 @@ function invRenderItemPage() {
         </div>
         <label class="block text-[10px] text-zinc-500">Lagereinheit
           <select onchange="invSetMaster('${key}', 'unit', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-            ${['g', 'ml', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${u === un ? 'selected' : ''}>${un}</option>`).join('')}
+            ${['g', 'ml', 'Stk', 'Tropfen', 'Hub', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${u === un ? 'selected' : ''}>${un}</option>`).join('')}
           </select>
         </label>
         ${(() => {
@@ -1565,6 +1575,8 @@ function invRenderItemPage() {
               : `<button type="button" onclick="invArchiveItem('${jsKey}')" class="text-xs text-zinc-400 hover:text-cyan-300 underline">Archivieren</button>
                  <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="text-xs text-zinc-500 hover:text-rose-400 underline">In den Papierkorb</button>`)}
         </div>`)}
+
+      ${typeof phItemDetailCardHtml === 'function' ? phItemDetailCardHtml(it, card) : ''}
 
       ${typeof nfItemCardHtml === 'function' ? nfItemCardHtml(it, card) : ''}
 
@@ -1764,7 +1776,7 @@ function invNutrSaveEdit(key) {
 }
 
 function invNutrRenderCard(it, mat, u, key, jsKey) {
-  if (!it || it.nonFood) return '';
+  if (!it || it.nonFood || (typeof phIsMedication === 'function' && phIsMedication(it, mat))) return '';
   const isEditing = invNutrEditKey === it.foodId && invNutrDraft;
   const n = it.nutr || null;
 

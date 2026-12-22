@@ -82,7 +82,7 @@ function invEsc(s) {
   return escapeHtmlAttr(s);
 }
 
-const INV_DISCRETE_UNITS = ['Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'];
+const INV_DISCRETE_UNITS = ['Stk', 'Blatt', 'WL', 'Tabs', 'Gänge', 'Tropfen', 'Hub'];
 
 function invNormUnit(u) {
   const s = String(u || '').trim().toLowerCase();
@@ -91,7 +91,9 @@ function invNormUnit(u) {
   if (s === 'wl') return 'WL';
   if (s === 'tabs' || s === 'tab') return 'Tabs';
   if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
-  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×') return 'Stk';
+  if (s === 'tropfen' || s === 'tr.' || s === 'tr') return 'Tropfen';
+  if (s === 'hub' || s === 'hübe' || s === 'huebe' || s === 'sprühstoß' || s === 'sprühstöße') return 'Hub';
+  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×' || s === 'tablette' || s === 'tabletten' || s === 'kapsel' || s === 'kapseln') return 'Stk';
   return 'g';
 }
 
@@ -3416,8 +3418,19 @@ function invRenderStock() {
 function invLowStockToShoppingList() {
   invEnsureState();
   const items = Object.values(state.inventory)
-    .filter(it => invIsActiveItem(it) && Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams)
-    .map(it => ({ name: it.name, grams: Math.max(1, Math.round(it.minThresholdGrams * 2 - Math.max(0, it.currentGrams))) }));
+    .filter(it => {
+      if (!invIsActiveItem(it)) return false;
+      const min = typeof phMinStock === 'function' ? phMinStock(it) : (Number(it.minThresholdGrams) || 0);
+      if (!(min > 0)) return false;
+      return (typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it)) ? it.currentGrams < min : it.currentGrams <= min;
+    })
+    .map(it => {
+      const min = typeof phMinStock === 'function' ? phMinStock(it) : (Number(it.minThresholdGrams) || 0);
+      const u = invNormUnit(it.unit);
+      const isDisc = invIsDiscreteUnit(u);
+      const qty = Math.max(1, Math.round(min * 2 - Math.max(0, it.currentGrams)));
+      return { name: it.name, grams: isDisc && Number(it.pack_size) > 0 ? 1 : qty, ...(isDisc ? { unit: 'Stk.' } : {}) };
+    });
   if (!items.length) { if (typeof showToast === 'function') showToast('Keine Artikel unter dem Mindestbestand (Mindestbestand je Artikel setzen).'); return; }
   const cnt = typeof mergeIngredientsIntoShoppingList === 'function' ? mergeIngredientsIntoShoppingList(items, 'Lager: Nachkauf') : 0;
   if (typeof showToast === 'function') showToast(`${cnt || items.length} Artikel auf die Einkaufsliste gesetzt`);
@@ -3530,7 +3543,12 @@ function invSetStock(key, value) {
 function invSetMin(key, value) {
   const it = state.inventory[key];
   if (!it) return;
-  it.minThresholdGrams = Math.max(0, invNum(value, 0));
+  const v = Math.max(0, invNum(value, 0));
+  it.minThresholdGrams = v;
+  if (it.min_stock !== undefined || (typeof phIsPharmacyItem === 'function' && phIsPharmacyItem(it))) {
+    if (v > 0) it.min_stock = v; else delete it.min_stock;
+    if (typeof phSyncMaterialFields === 'function') phSyncMaterialFields(it);
+  }
   it.lastUpdated = new Date().toISOString();
   saveState();
   invRefreshStockList();

@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261222-556';
+const APP_VERSION = 'v20261222-557';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2328,6 +2328,14 @@ function normalizeInventoryState(obj) {
   if (typeof hhEnsureState === 'function') hhEnsureState(obj);
   obj.wasteLogs = Array.isArray(obj.wasteLogs) ? obj.wasteLogs.filter(l => l && l.id).map(l => (l.kind === 'spoilage_551' && !l.finDocId && l.finStatus === 'pending' ? { ...l, finStatus: 'internal_only' } : l)) : [];
   if (typeof wlEnsureState === 'function') wlEnsureState(obj);
+  obj.medLogs = Array.isArray(obj.medLogs) ? obj.medLogs.filter(l => l && l.id) : [];
+  Object.values(obj.inventory || {}).forEach(it => {
+    if (!it || typeof it !== 'object') return;
+    if (Array.isArray(it.photos)) it.photos = it.photos.filter(p => p && p.id);
+    if (it.min_stock != null && !(Number(it.minThresholdGrams) > 0) && Number(it.min_stock) > 0) {
+      it.minThresholdGrams = Number(it.min_stock);
+    }
+  });
   return obj;
 }
 
@@ -2420,6 +2428,7 @@ function collectPhotoLists(st) {
   Object.values((st && st.exerciseMeta) || {}).forEach(m => { if (m && Array.isArray(m.photos)) lists.push(m.photos); });
   if (st && st.userProfile && Array.isArray(st.userProfile.photos)) lists.push(st.userProfile.photos);
   (st && st.sportRecords || []).forEach(r => { if (r && Array.isArray(r.photos)) lists.push(r.photos); });
+  Object.values((st && st.inventory) || {}).forEach(it => { if (it && Array.isArray(it.photos)) lists.push(it.photos); });
   return lists;
 }
 
@@ -2990,6 +2999,18 @@ function mergeCloudStates(localSt, remoteSt) {
     });
   });
   merged.wasteLogs = [...wlLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 500);
+  const medLogMap = new Map();
+  [...(secondary.medLogs || []), ...(primary.medLogs || [])].forEach(l => {
+    if (!l || !l.id || isDeleted(l.id)) return;
+    const prev = medLogMap.get(l.id);
+    if (!prev) { medLogMap.set(l.id, l); return; }
+    medLogMap.set(l.id, {
+      ...prev, ...l,
+      isReversed: !!(prev.isReversed || l.isReversed),
+      reversedAt: l.reversedAt || prev.reversedAt || null
+    });
+  });
+  merged.medLogs = [...medLogMap.values()].sort((a, b) => String(b.timestamp || '').localeCompare(String(a.timestamp || ''))).slice(0, 500);
   merged.invWaste = mergeByKey(primary.invWaste, secondary.invWaste, w => w.id).filter(w => !isDeleted(w.id));
   merged.invMoves = mergeByKey(primary.invMoves, secondary.invMoves, m => m.id).filter(m => !isDeleted(m.id));
   const icMap = new Map();
@@ -5887,9 +5908,9 @@ function getLocalFoodMatches(rawQuery) {
   const invMap = (typeof state !== 'undefined' && state && state.inventory) ? state.inventory : {};
   const materials = (typeof state !== 'undefined' && state && Array.isArray(state.materials)) ? state.materials : [];
   materials.forEach(m => {
-    if (!m || m.materialType !== 'RAW' || m.nonFood) return;
+    if (!m || m.materialType !== 'RAW' || m.nonFood || m.storageType === 'medication') return;
     const invItem = (m.invKey && invMap[m.invKey]) ? invMap[m.invKey] : (invMap[m.key] || null);
-    if (invItem && (invItem.nonFood || (typeof invIsActiveItem === 'function' && !invIsActiveItem(invItem)))) return;
+    if (invItem && (invItem.nonFood || invItem.type === 'medication' || (typeof invIsActiveItem === 'function' && !invIsActiveItem(invItem)))) return;
     const name = String(m.name || '').trim();
     const nk = norm(name);
     if (!nk) return;
@@ -5939,7 +5960,7 @@ function getLocalFoodMatches(rawQuery) {
 
   // 1b. Aktive Lagerartikel in state.inventory (falls noch nicht über state.materials abgedeckt)
   Object.values(invMap).forEach(it => {
-    if (!it || !it.name || it.nonFood || (typeof invIsActiveItem === 'function' && !invIsActiveItem(it))) return;
+    if (!it || !it.name || it.nonFood || it.type === 'medication' || (typeof invIsActiveItem === 'function' && !invIsActiveItem(it))) return;
     const name = String(it.name).trim();
     const nk = norm(name);
     if (!nk || candidates.has(nk)) return;
@@ -6720,9 +6741,9 @@ function collectLocalCatalogCandidates(queryHint = '', maxItems = AI_CATALOG_MAX
 
   // 1a. Primär: Lokaler Materialstamm (state.materials, RAW, Food)
   materials.forEach(m => {
-    if (!m || m.materialType !== 'RAW' || m.nonFood) return;
+    if (!m || m.materialType !== 'RAW' || m.nonFood || m.storageType === 'medication') return;
     const invItem = (m.invKey && invMap[m.invKey]) ? invMap[m.invKey] : (invMap[m.key] || null);
-    if (invItem && (invItem.nonFood || !invIsActiveItem(invItem))) return;
+    if (invItem && (invItem.nonFood || invItem.type === 'medication' || !invIsActiveItem(invItem))) return;
     const y = Number(m.yieldQuantity) > 0 ? Number(m.yieldQuantity) : 100;
     const mac = m.macrosPerYield || {};
     const factor = 100 / y;
@@ -6748,7 +6769,7 @@ function collectLocalCatalogCandidates(queryHint = '', maxItems = AI_CATALOG_MAX
 
   // 1b. Ergänzend: Lagerartikel in state.inventory ohne Materialstamm-Eintrag
   Object.values(invMap).forEach(it => {
-    if (!it || !it.name || it.nonFood || !invIsActiveItem(it)) return;
+    if (!it || !it.name || it.nonFood || it.type === 'medication' || !invIsActiveItem(it)) return;
     const n = it.nutr || {};
     const unit = it.unit === 'ml' ? 'ml' : 'g';
     pushEntry({
@@ -18638,6 +18659,7 @@ const SHOPPING_DEPARTMENTS = [
   { id: 'chilled',   icon: 'milk',    label: 'Kühlregal & Proteine' },
   { id: 'pantry',    icon: 'jar',     label: 'Vorrat & Snacks' },
   { id: 'drinks',    icon: 'cup',     label: 'Getränke' },
+  { id: 'pharmacy',  icon: 'pill',    label: 'Apotheke & Supplements' },
   { id: 'household', icon: 'droplet', label: 'Haushalt & Sonstiges' }
 ];
 
@@ -18650,6 +18672,13 @@ function toggleShoppingGroupByDepartment() {
 
 function getShoppingDepartment(rawName) {
   const n = String(rawName || '').toLowerCase();
+  if (typeof state !== 'undefined' && state && state.inventory && typeof phIsPharmacyItem === 'function') {
+    const match = Object.values(state.inventory).find(it => it && String(it.name || '').trim().toLowerCase() === n.trim());
+    if (match && phIsPharmacyItem(match)) return 'pharmacy';
+  }
+  if (/ibuprofen|paracetamol|aspirin|nasenspray|tablett|kapsel|tropfen|salbe|medikament|apotheke|vitamin|magnesium|zink|omega|kreatin|creatin|elektrolyt|cetirizin|pantoprazol|bepanthen|pflaster|hustensaft/.test(n)) {
+    return 'pharmacy';
+  }
   if (/avocado|banan|apfel|äpfel|birne|orange|mandarine|clementine|grapefruit|zitrone|limette|erdbeer|kirsch|pfirsich|nektarine|aprikose|melone|beere|heidelbeer|blaubeer|himbeer|brombeer|traube|mango|ananas|kiwi|kokos|brokkoli|blumenkohl|tomate|paprika|chili|peperoni|gurke|zucchini|aubergine|salat|spinat|rucola|feldsalat|kohl|mangold|kräuter|basilikum|petersilie|koriander|schnittlauch|möhre|karotte|rübe|zwiebel|lauch|porree|schalotte|knoblauch|ingwer|kartoffel|süßkartoffel|mais|pilz|champignon|pfifferling/.test(n)) {
     return 'produce';
   }
@@ -18673,6 +18702,7 @@ function getShoppingDepartment(rawName) {
 
 function getShoppingItemIconName(rawName) {
   const n = String(rawName || '').toLowerCase();
+  if (/ibuprofen|paracetamol|aspirin|nasenspray|tablett|kapsel|tropfen|salbe|medikament|apotheke|vitamin|magnesium|zink|omega|kreatin|creatin|elektrolyt|cetirizin|pantoprazol|bepanthen|pflaster|hustensaft/.test(n)) return 'pill';
   if (/tiefkühl|tk\b|eis\b|eiscreme|sorbet|pizza|pommes/.test(n)) return 'snow';
   if (/lachs|fisch|thunfisch|forelle|kabeljau|hering|makrele|matjes|garnele|shrimp|scampi|muschel|tintenfisch/.test(n)) return 'fish';
   if (/hähnchen|pute|huhn|geflügel|enten|rind|hack|steak|fleisch|schwein|wurst|schinken|salami|speck|bacon|tofu|tempeh|seitan/.test(n)) return 'meat';

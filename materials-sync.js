@@ -35,6 +35,20 @@ alter table public.materials add column if not exists unit_weight_g numeric;
 alter table public.materials add column if not exists unit_volume_ml numeric;
 alter table public.materials add column if not exists unit_label text;
 create index if not exists materials_barcode_idx on public.materials (sync_key, barcode);
+-- Optionale Hausapotheken-/Medikamenten-Felder (idempotent, nullable)
+alter table public.materials add column if not exists storage_type text;
+alter table public.materials add column if not exists storage_location text;
+alter table public.materials add column if not exists active_ingredient text;
+alter table public.materials add column if not exists dosage_form text;
+alter table public.materials add column if not exists strength text;
+alter table public.materials add column if not exists expiry_date date;
+alter table public.materials add column if not exists opened_at date;
+alter table public.materials add column if not exists shelf_life_after_opening_days integer;
+alter table public.materials add column if not exists prescription_required boolean;
+alter table public.materials add column if not exists pack_size numeric;
+alter table public.materials add column if not exists min_stock numeric;
+alter table public.materials add column if not exists default_dose numeric;
+alter table public.materials add column if not exists leaflet_url text;
 
 create table if not exists public.material_eans (
   sync_key text not null, id uuid not null,
@@ -134,6 +148,20 @@ function matMirrorBuildRows() {
 
   mats.forEach(m => {
     const x = m.macrosPerYield || {};
+    const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+    const phType = m.storageType || (inv && inv.type) || null;
+    const phLoc = m.storage_location || (inv && inv.storage_location) || null;
+    const phIng = m.active_ingredient || (inv && inv.active_ingredient) || null;
+    const phForm = m.dosage_form || (inv && inv.dosage_form) || null;
+    const phStr = m.strength || (inv && inv.strength) || null;
+    const phExp = m.expiry_date || (inv && inv.expiry_date) || null;
+    const phOpen = m.opened_at || (inv && inv.opened_at) || null;
+    const phShelf = mirrorNum(m.shelf_life_after_opening_days ?? (inv && inv.shelf_life_after_opening_days));
+    const phRx = m.prescription_required === true || (inv && inv.prescription_required === true);
+    const phPack = mirrorNum(m.pack_size ?? (inv && inv.pack_size));
+    const phMin = mirrorNum(m.min_stock ?? (inv && inv.min_stock));
+    const phDose = mirrorNum(m.default_dose ?? (inv && inv.default_dose));
+    const phUrl = m.leaflet_url || (inv && inv.leaflet_url) || null;
     rows.materials.push({
       id: m.id, key: m.key || null, name: m.name, material_type: m.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
       base_unit: m.baseUnit || 'g', yield_quantity: mirrorNum(m.yieldQuantity) || 100,
@@ -143,6 +171,19 @@ function matMirrorBuildRows() {
       ...(Number(m.unit_volume_ml) > 0 ? { unit_volume_ml: mirrorNum(m.unit_volume_ml) } : {}),
       ...(m.unitLabel ? { unit_label: String(m.unitLabel) } : {}),
       barcode: m.barcode || null, recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
+      ...(phType ? { storage_type: phType } : {}),
+      ...(phLoc ? { storage_location: phLoc } : {}),
+      ...(phIng ? { active_ingredient: phIng } : {}),
+      ...(phForm ? { dosage_form: phForm } : {}),
+      ...(phStr ? { strength: phStr } : {}),
+      ...(phExp ? { expiry_date: phExp } : {}),
+      ...(phOpen ? { opened_at: phOpen } : {}),
+      ...(phShelf !== null ? { shelf_life_after_opening_days: phShelf } : {}),
+      ...(phRx ? { prescription_required: true } : {}),
+      ...(phPack !== null ? { pack_size: phPack } : {}),
+      ...(phMin !== null ? { min_stock: phMin } : {}),
+      ...(phDose !== null ? { default_dose: phDose } : {}),
+      ...(phUrl ? { leaflet_url: phUrl } : {}),
       created_at: m.createdAt || null, updated_at: m.updatedAt || null, deleted_at: null
     });
   });

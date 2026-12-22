@@ -122,14 +122,18 @@ function nfSyncHabit(habitId, dateStr) {
   });
 }
 
-// Belege, die nur Non-Food-Artikel betreffen, zählen nicht zum Ernährungs-/Lebensmittel-Reporting
+// Belege, die nur Non-Food- oder Medikamenten-Artikel betreffen, zählen nicht zum Ernährungs-/Lebensmittel-Reporting
 function nfIsNonFoodDoc(d) {
   const items = (d && d.items) || [];
-  return items.length > 0 && items.every(l => { const it = state.inventory && state.inventory[l.foodId]; return !!(it && it.nonFood); });
+  return items.length > 0 && items.every(l => {
+    const it = state.inventory && state.inventory[l.foodId];
+    return !!(it && (it.nonFood || (typeof phIsMedication === 'function' && phIsMedication(it))));
+  });
 }
 
 // ---------- Artikelseite ----------
 function nfItemCardHtml(it, card) {
+  if (typeof phIsMedication === 'function' && phIsMedication(it)) return '';
   const key = invEsc(it.foodId);
   const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   const chk = `<label class="flex items-start gap-2 text-[11px] text-zinc-300">
