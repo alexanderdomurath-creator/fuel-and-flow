@@ -205,6 +205,9 @@ function riGetCatalogCandidates() {
             }
           : null);
 
+    const wG = Number(m.unit_weight_g || m.grams_per_unit || (inv && (inv.unit_weight_g || inv.grams_per_unit))) || 0;
+    const vMl = Number(m.unit_volume_ml || m.ml_per_unit || (inv && (inv.unit_volume_ml || inv.ml_per_unit))) || 0;
+    const uSz = wG || vMl || Number(m.unitSize || (inv && inv.unitSize)) || 0;
     candidates.push({
       candidateId: `mat:${m.id}`,
       materialId: m.id,
@@ -214,7 +217,10 @@ function riGetCatalogCandidates() {
       stockGrams: Math.max(0, Math.round(stockGrams * 100) / 100),
       inStock: stockGrams > 0,
       unit: stockGrams > 0 ? stockUnit : baseUnit,
-      unitSize: Number(m.unit_weight_g || m.unitSize || (inv && (inv.unit_weight_g || inv.unitSize))) || 0,
+      unitLabel: String((inv && inv.unitLabel) || m.unitLabel || '').trim(),
+      unitSize: uSz,
+      unit_weight_g: wG > 0 ? wG : 0,
+      unit_volume_ml: vMl > 0 ? vMl : 0,
       per100
     });
   });
@@ -231,6 +237,9 @@ function riGetCatalogCandidates() {
           f100: Number(inv.nutr.f100) || 0
         }
       : null;
+    const wG = Number(inv.unit_weight_g || inv.grams_per_unit) || 0;
+    const vMl = Number(inv.unit_volume_ml || inv.ml_per_unit) || 0;
+    const uSz = wG || vMl || Number(inv.unitSize) || 0;
     candidates.push({
       candidateId: `inv:${inv.foodId}`,
       materialId: null,
@@ -240,7 +249,10 @@ function riGetCatalogCandidates() {
       stockGrams: Math.max(0, Math.round(stockGrams * 100) / 100),
       inStock: stockGrams > 0,
       unit,
-      unitSize: Number(inv.unit_weight_g || inv.unitSize) || 0,
+      unitLabel: String(inv.unitLabel || '').trim(),
+      unitSize: uSz,
+      unit_weight_g: wG > 0 ? wG : 0,
+      unit_volume_ml: vMl > 0 ? vMl : 0,
       per100
     });
   });
@@ -320,12 +332,71 @@ function riMatchIngredient(ingName, candidates) {
   };
 }
 
+function riCandidateConversionFactor(recipeUnit, candidate) {
+  if (!candidate) return { factor: 0, massUnit: 'g' };
+  const rU = riNormalizeUnit(recipeUnit);
+  const wantMl = rU === 'ml' || rU === 'l';
+  const pos = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const wG = pos(candidate.unit_weight_g);
+  const vMl = pos(candidate.unit_volume_ml);
+  const sz = pos(candidate.unitSize);
+  if (wantMl) {
+    const f = vMl || wG || sz;
+    return { factor: f, massUnit: 'ml' };
+  }
+  const f = wG || vMl || sz;
+  return { factor: f, massUnit: (!wG && vMl > 0) ? 'ml' : 'g' };
+}
+
+function riIsMassUnit(u) {
+  const n = riNormalizeUnit(u);
+  return n === 'g' || n === 'kg' || n === 'ml' || n === 'l';
+}
+
+function riIsDiscreteUnit(u) {
+  const n = riNormalizeUnit(u);
+  return n === 'Stk.' || n === 'Stk' || n === 'Blatt' || n === 'WL' || n === 'Tabs' || n === 'Gänge';
+}
+
 function riCheckUnitMismatch(recipeUnit, candidate) {
   if (!candidate) return null;
   const rU = riNormalizeUnit(recipeUnit);
   const cU = riNormalizeUnit(candidate.unit || 'g');
   if (rU === cU) return null;
-  return `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cU} (keine automatische Umrechnung)`;
+  if (riIsMassUnit(rU) && riIsMassUnit(cU)) return null;
+  const cLbl = candidate.unitLabel || cU;
+  if ((riIsMassUnit(rU) && riIsDiscreteUnit(cU)) || (riIsDiscreteUnit(rU) && riIsMassUnit(cU))) {
+    const conv = riCandidateConversionFactor(riIsMassUnit(rU) ? rU : cU, candidate);
+    if (conv.factor > 0) return null;
+    return `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} — für automatischen Lagerabzug fehlt noch das Stück-/Gebindegewicht`;
+  }
+  return `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} (keine automatische Umrechnung)`;
+}
+
+function riConversionHint(row, candidate) {
+  if (!row || !candidate) return null;
+  const rU = riNormalizeUnit(row.unit);
+  const cU = riNormalizeUnit(candidate.unit || 'g');
+  if (rU === cU) return null;
+  const amt = Number(row.amount) || 0;
+  if (!(amt > 0)) return null;
+  const cLbl = candidate.unitLabel || cU;
+  if (riIsMassUnit(rU) && riIsDiscreteUnit(cU)) {
+    const conv = riCandidateConversionFactor(rU, candidate);
+    if (!(conv.factor > 0)) return null;
+    const baseMass = (rU === 'kg' || rU === 'l') ? amt * 1000 : amt;
+    const share = baseMass / conv.factor;
+    const dec = share > 0 && share < 0.01 ? 3 : 2;
+    const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString('de-DE', { maximumFractionDigits: dec });
+    return `✓ Automatische Umrechnung: ${amt.toLocaleString('de-DE')} ${rU} ≈ ${shareTxt} ${cLbl} (à ${conv.factor} ${conv.massUnit})`;
+  }
+  if (riIsDiscreteUnit(rU) && riIsMassUnit(cU)) {
+    const conv = riCandidateConversionFactor(cU, candidate);
+    if (!(conv.factor > 0)) return null;
+    const mass = Math.round(amt * conv.factor * 10) / 10;
+    return `✓ Automatische Umrechnung: ${amt.toLocaleString('de-DE')} ${rU} = ${mass.toLocaleString('de-DE')} ${conv.massUnit} (à ${conv.factor} ${conv.massUnit})`;
+  }
+  return null;
 }
 
 function riBuildPreviewFromParsed(parsedRecipe) {
@@ -379,8 +450,10 @@ function riCalcPreviewMacros(preview, candidates) {
       grams = amt;
     } else if (unit === 'kg' || unit === 'l') {
       grams = amt * 1000;
-    } else if (unit === 'Stk.' && cand.unitSize > 0) {
-      grams = amt * cand.unitSize;
+    } else if (riIsDiscreteUnit(unit)) {
+      const conv = riCandidateConversionFactor(cand.unit || 'g', cand);
+      if (conv.factor > 0) grams = amt * conv.factor;
+      else return;
     } else {
       return; // Einheiten-Abweichung ohne Gewicht -> nicht falsch umrechnen
     }
@@ -421,9 +494,14 @@ function riBuildRecipeObject(preview, candidates) {
 
   const items = (preview && Array.isArray(preview.ingredients) ? preview.ingredients : []).map((row, idx) => {
     const cand = riResolveRowCandidate(row, list);
-    const unit = riNormalizeUnit(row.unit);
-    const amt = Math.max(0.01, Number(row.amount) || 0);
+    let unit = riNormalizeUnit(row.unit);
+    let amt = Math.max(0.01, Number(row.amount) || 0);
+    if (unit === 'kg') { amt = amt * 1000; unit = 'g'; }
+    else if (unit === 'l') { amt = amt * 1000; unit = 'ml'; }
     const per100 = cand && cand.per100 ? cand.per100 : { kcal100: 0, p100: 0, c100: 0, f100: 0 };
+    const wG = cand && Number(cand.unit_weight_g) > 0 ? Number(cand.unit_weight_g) : 0;
+    const vMl = cand && Number(cand.unit_volume_ml) > 0 ? Number(cand.unit_volume_ml) : 0;
+    const uSz = wG || vMl || (cand && Number(cand.unitSize) > 0 ? Number(cand.unitSize) : 0);
     return {
       id: `ri_${Date.now()}_${idx}`,
       name: cand ? cand.name : String(row.item || '').trim(),
@@ -432,7 +510,9 @@ function riBuildRecipeObject(preview, candidates) {
       unit,
       ...(cand && cand.materialId ? { materialId: cand.materialId } : {}),
       ...(cand && cand.invKey ? { invKey: cand.invKey } : {}),
-      ...(cand && cand.unitSize > 0 ? { unitSize: cand.unitSize, unit_weight_g: cand.unitSize } : {}),
+      ...(uSz > 0 ? { unitSize: uSz } : {}),
+      ...(wG > 0 ? { unit_weight_g: wG } : (uSz > 0 && !vMl ? { unit_weight_g: uSz } : {})),
+      ...(vMl > 0 ? { unit_volume_ml: vMl } : {}),
       kcal100: Number(per100.kcal100) || 0,
       p100: Number(per100.p100) || 0,
       c100: Number(per100.c100) || 0,
@@ -694,9 +774,15 @@ function riRenderModal() {
             ${pv.ingredients.map((row, idx) => {
               const cand = riResolveRowCandidate(row, candidates);
               const mismatch = riCheckUnitMismatch(row.unit, cand);
+              const convHint = riConversionHint(row, cand);
+              const stockDispU = cand ? (cand.unitLabel || cand.unit) : '';
+              const stkOptLabel = cand && cand.unitLabel && cand.unitLabel !== 'Stk' && cand.unitLabel !== 'Stück' ? `Stk. (${cand.unitLabel})` : 'Stk.';
+              const rowUnitNorm = riNormalizeUnit(row.unit);
+              const unitOpts = ['g', 'ml', 'Stk.'];
+              if (rowUnitNorm && !unitOpts.includes(rowUnitNorm)) unitOpts.push(rowUnitNorm);
               let badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">Neu / Unmapped</span>`;
               if (cand && cand.inStock) {
-                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">Auf Lager: ${riEsc(cand.stockGrams)} ${riEsc(cand.unit)}</span>`;
+                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">Auf Lager: ${riEsc(cand.stockGrams.toLocaleString('de-DE', { maximumFractionDigits: 2 }))} ${riEsc(stockDispU)}</span>`;
               } else if (cand) {
                 badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-[10px] font-medium text-sky-300">Im Artikelstamm</span>`;
               }
@@ -710,25 +796,27 @@ function riRenderModal() {
                     <input type="number" min="0.01" step="any" value="${riEsc(row.amount)}"
                       onchange="riUpdateIngredientField(${idx}, 'amount', this.value)"
                       class="col-span-3 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-                    <input type="text" value="${riEsc(row.unit)}"
-                      onchange="riUpdateIngredientField(${idx}, 'unit', this.value)"
-                      class="col-span-2 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+                    <select onchange="riUpdateIngredientField(${idx}, 'unit', this.value)" aria-label="Rezepteinheit"
+                      class="col-span-3 px-1.5 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500">
+                      ${unitOpts.map(u => `<option value="${riEsc(u)}" ${rowUnitNorm === u ? 'selected' : ''}>${riEsc(u === 'Stk.' ? stkOptLabel : u)}</option>`).join('')}
+                    </select>
                     <select onchange="riUpdateIngredientField(${idx}, 'candidate', this.value)"
-                      class="col-span-7 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
+                      class="col-span-6 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
                       <option value="" ${!row.selectedCandidateId ? 'selected' : ''}>— Neu / Unmapped belassen —</option>
                       ${inStockList.length ? `
                         <optgroup label="Auf Lager (Bestand &gt; 0)">
-                          ${inStockList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.stockGrams)} ${riEsc(c.unit)})</option>`).join('')}
+                          ${inStockList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.stockGrams.toLocaleString('de-DE', { maximumFractionDigits: 2 }))} ${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
                         </optgroup>
                       ` : ''}
                       ${masterOnlyList.length ? `
                         <optgroup label="Im Artikelstamm (Bestand 0)">
-                          ${masterOnlyList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.unit)})</option>`).join('')}
+                          ${masterOnlyList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
                         </optgroup>
                       ` : ''}
                     </select>
                   </div>
-                  ${mismatch ? `<div class="text-[10px] text-cyan-300">${riEsc(mismatch)}</div>` : ''}
+                  ${convHint ? `<div class="text-[10px] text-emerald-300">${riEsc(convHint)}</div>` : ''}
+                  ${mismatch ? `<div class="text-[10px] text-amber-300">${riEsc(mismatch)}</div>` : ''}
                 </div>
               `;
             }).join('')}

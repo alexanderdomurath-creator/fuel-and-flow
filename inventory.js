@@ -113,8 +113,10 @@ function invIsDiscreteUnit(u) {
 function invFmtGrams(g, unit) {
   const u = invNormUnit(unit);
   if (invIsDiscreteUnit(u)) {
-    const n = invRound(Number(g) || 0, 1);
-    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${u}`;
+    const raw = Number(g) || 0;
+    const dec = (Math.abs(raw) > 0 && Math.abs(raw) < 0.01) ? 3 : 2;
+    const n = invRound(raw, dec);
+    return `${n.toLocaleString('de-DE', { maximumFractionDigits: dec })} ${u}`;
   }
   const n = Math.round(Number(g) || 0);
   if (Math.abs(n) >= 1000) return `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u === 'ml' ? 'l' : 'kg'}`;
@@ -954,7 +956,7 @@ function invAddStock(key, name, unit, grams, price) {
   if (addGrams <= 0) return it;
   const newGrams = oldGrams + addGrams;
   const newValue = oldValue + addValue;
-  it.currentGrams = invRound(newGrams, invIsDiscreteUnit(it.unit) ? 2 : 1);
+  it.currentGrams = invRound(newGrams, invIsDiscreteUnit(it.unit) ? 4 : 1);
   it.totalValue = invRound(newValue, 4);
   if (oldGrams > 0 && oldValue <= 0 && addValue > 0) {
     // Unbewerteter Altbestand darf den echten Kaufpreis je 100 g nicht künstlich drücken
@@ -971,7 +973,7 @@ function invAddStock(key, name, unit, grams, price) {
 function invRemoveStock(key, grams, value) {
   const it = state.inventory && state.inventory[key];
   if (!it) return;
-  it.currentGrams = Math.max(0, invRound((Number(it.currentGrams) || 0) - (Number(grams) || 0), invIsDiscreteUnit(it.unit) ? 2 : 1));
+  it.currentGrams = Math.max(0, invRound((Number(it.currentGrams) || 0) - (Number(grams) || 0), invIsDiscreteUnit(it.unit) ? 4 : 1));
   it.totalValue = Math.max(0, invRound((Number(it.totalValue) || 0) - (Number(value) || 0), 4));
   if (it.currentGrams <= 0) it.totalValue = 0;
   it.lastUpdated = new Date().toISOString();
@@ -1132,6 +1134,9 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     name: String(s && s.name || '').trim(), grams: Number(s && s.grams) || 0,
     ...(s && s.unit ? { unit: invNormUnit(s.unit) } : {}),
     ...(Number(s && s.unitSize) > 0 ? { unitSize: Number(s.unitSize) } : {}),
+    ...(Number(s && (s.unit_weight_g || s.grams_per_unit)) > 0 ? { unit_weight_g: Number(s.unit_weight_g || s.grams_per_unit) } : {}),
+    ...(Number(s && (s.unit_volume_ml || s.ml_per_unit)) > 0 ? { unit_volume_ml: Number(s.unit_volume_ml || s.ml_per_unit) } : {}),
+    ...(s && s.invKey ? { invKey: s.invKey } : {}),
     ...(s && s.materialId ? { materialId: s.materialId } : {}),
     ...(Number(s && s.kcal100) > 0 ? { kcal100: Number(s.kcal100), p100: Number(s.p100) || 0, c100: Number(s.c100) || 0, f100: Number(s.f100) || 0 } : {})
   })).filter(s => s.name && s.grams > 0);
@@ -1151,8 +1156,21 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   const depleted = [];
   const shortages = [];
   const unmatched = [];
+  const missingWeight = [];
   // Treffer ermitteln; die Bestandsbuchung selbst läuft als ein Materialbeleg (GI_CONSUMPTION) über die zentrale Engine
   const docItems = [];
+  const resolveConvFactor = (srcItem, invIt, srcU) => {
+    const mat = srcItem && srcItem.materialId && typeof matById === 'function' ? matById(srcItem.materialId) : null;
+    if (typeof uwGetConversionFactor === 'function') {
+      const cf = uwGetConversionFactor({ item: srcItem, invItem: invIt, material: mat, unit: srcU });
+      if (cf && cf.factor > 0) return cf.factor;
+    }
+    if (typeof matUnitSize === 'function') {
+      const ms = matUnitSize(mat, invIt, srcU);
+      if (ms > 0) return ms;
+    }
+    return Number(invIt && (invIt.unit_weight_g || invIt.unit_volume_ml || invIt.unitSize)) || Number(srcItem && (srcItem.unit_weight_g || srcItem.unit_volume_ml || srcItem.unitSize)) || 0;
+  };
   items.forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
@@ -1161,7 +1179,9 @@ function invBookConsumption(entry, items, force = false, mode = null) {
       unbooked.push({ ...src, name: String(src.name || '').trim(), grams });
       return;
     }
-    let it = (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId)) || invFindMatch(src.name);
+    let it = (src.invKey && state.inventory && state.inventory[src.invKey])
+      || (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId))
+      || invFindMatch(src.name);
     if ((!it || !(Number(it.currentGrams) > 0)) && src.materialId && typeof matFindSubstituteInvItem === 'function') {
       const sub = matFindSubstituteInvItem(src.materialId);
       if (sub) it = sub;
@@ -1176,10 +1196,20 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     } // ohne Bestand: nichts abzubuchen
     const srcUnit = src.unit || 'g';
     const itUnit = it.unit || 'g';
-    const us = Number(it.unitSize) || Number(src.unitSize) || (src.materialId && typeof matById === 'function' && typeof matUnitSize === 'function' ? matUnitSize(matById(src.materialId), it) : 0);
+    const us = resolveConvFactor(src, it, srcUnit);
     const convQty = typeof matConvertQty === 'function' ? matConvertQty(grams, srcUnit, itUnit, us) : grams;
-    if (convQty === null || !(convQty > 0)) { unbooked.push({ ...src, name: it.name, grams }); return; }
-    docItems.push({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -convQty });
+    if (convQty === null || !(convQty > 0)) {
+      missingWeight.push({ foodId: it.foodId, name: it.name, srcUnit, invUnit: itUnit });
+      unbooked.push({ ...src, name: it.name, grams });
+      return;
+    }
+    docItems.push({
+      foodId: it.foodId,
+      foodName: it.name,
+      unit: it.unit,
+      quantityGrams: -convQty,
+      ...(it.unitLabel ? { unitLabel: it.unitLabel } : {})
+    });
   });
   // Teils ohne Lagerbestand: diese Zutaten laufen als Positionen ohne Bestandswirkung im SELBEN WA-Beleg mit
   // (Bewegungsart Direktverzehr) statt in einem zweiten 0-€-Beleg. Ohne jeden Lagertreffer bleibt es beim eigenständigen Direktverzehr-Beleg.
@@ -1199,21 +1229,24 @@ function invBookConsumption(entry, items, force = false, mode = null) {
       if (!it) return;
       const grams = Math.abs(src.quantityGrams);
       const discrete = invIsDiscreteUnit(it.unit);
+      const eps = discrete ? 0.0005 : 0.06;
+      const dec = discrete ? 4 : 1;
       const avg = line ? Number(line.unitPricePer100g) || 0 : Number(it.avgPricePer100g) || 0;
       const deduct = line ? -line.quantityGrams : 0;
       const deductedVal = line ? invRound(Math.abs(line.totalValue), 4) : invRound((deduct / 100) * avg, 4);
-      if (grams - deduct > 0.06) {
+      if (grams - deduct > eps) {
         depleted.push(it.name);
         shortages.push({
           foodId: it.foodId,
           name: it.name,
           unit: it.unit || 'g',
+          ...(it.unitLabel ? { unitLabel: it.unitLabel } : {}),
           required: invRound(grams, discrete ? 2 : 1),
           booked: invRound(deduct, discrete ? 2 : 1),
           rest: invRound(Math.max(0, Number(it.currentGrams) || 0), discrete ? 2 : 1)
         });
       }
-      bookings.push({ k: it.foodId, g: invRound(deduct, discrete ? 2 : 1), v: deductedVal, sv: line ? -line.totalValue : 0 });
+      bookings.push({ k: it.foodId, g: invRound(deduct, dec), v: deductedVal, sv: line ? -line.totalValue : 0 });
     }
   });
   const doc = postRes.doc;
@@ -1228,6 +1261,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
   const names = (list) => `${list.slice(0, 2).join(', ')}${list.length > 2 ? ` (+${list.length - 2})` : ''}`;
   const warnings = [];
   if (postError) warnings.push(`⚠️ ${postError}`);
+  if (missingWeight.length) warnings.push(`Gebinde-/Stückgewicht fehlt bei ${names(missingWeight.map(x => x.name))} (nicht abgebucht)`);
   if (depleted.length) warnings.push(`Bestand aufgebraucht: ${names(depleted)}`);
   if (warnings.length && typeof showToast === 'function') {
     setTimeout(() => showToast(warnings.join(' · ')), 2600);
@@ -1237,13 +1271,14 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     doc: doc || null,
     bookings,
     shortages,
+    missingWeight,
     missing: unbooked.map(u => ({ name: u.name, required: invRound(Number(u.grams) || 0, 1), unit: u.unit || 'g' }))
   };
 }
 
 // Vorschau für Rezept-Lagerabgang (ohne Bestandsänderung): prüft Soll vs. Ist je Zutat und deckelt auf verfügbaren Bestand.
 function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
-  if (!invEnabled() || !rec) return { enabled: false, mode: 'NONE', rows: [], shortages: [], missing: [] };
+  if (!invEnabled() || !rec) return { enabled: false, mode: 'NONE', rows: [], shortages: [], missing: [], missingWeight: [] };
   invEnsureState();
   const mode = invConsumptionMode();
   let items = invItemsForRecipe(rec, mult, selectedOptions);
@@ -1252,10 +1287,24 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
   }
   const remAvail = {};
   const rows = [];
+  const resolveConvFactor = (srcItem, invIt, srcU) => {
+    const mat = srcItem && srcItem.materialId && typeof matById === 'function' ? matById(srcItem.materialId) : null;
+    if (typeof uwGetConversionFactor === 'function') {
+      const cf = uwGetConversionFactor({ item: srcItem, invItem: invIt, material: mat, unit: srcU });
+      if (cf && cf.factor > 0) return cf.factor;
+    }
+    if (typeof matUnitSize === 'function') {
+      const ms = matUnitSize(mat, invIt, srcU);
+      if (ms > 0) return ms;
+    }
+    return Number(invIt && (invIt.unit_weight_g || invIt.unit_volume_ml || invIt.unitSize)) || Number(srcItem && (srcItem.unit_weight_g || srcItem.unit_volume_ml || srcItem.unitSize)) || 0;
+  };
   (items || []).forEach(src => {
     const grams = Number(src && src.grams) || 0;
     if (grams <= 0) return;
-    let it = (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId)) || invFindMatch(src.name);
+    let it = (src.invKey && state.inventory && state.inventory[src.invKey])
+      || (src.materialId && typeof matInvItemById === 'function' && matInvItemById(src.materialId))
+      || invFindMatch(src.name);
     if ((!it || !(Number(it.currentGrams) > 0)) && src.materialId && typeof matFindSubstituteInvItem === 'function') {
       const sub = matFindSubstituteInvItem(src.materialId);
       if (sub) it = sub;
@@ -1276,39 +1325,54 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
     if (it.nonFood && src.posType === 'N') return;
     const srcUnit = src.unit || 'g';
     const itUnit = it.unit || 'g';
-    const us = Number(it.unitSize) || Number(src.unitSize) || (src.materialId && typeof matById === 'function' && typeof matUnitSize === 'function' ? matUnitSize(matById(src.materialId), it) : 0);
+    const us = resolveConvFactor(src, it, srcUnit);
     const convQty = typeof matConvertQty === 'function' ? matConvertQty(grams, srcUnit, itUnit, us) : grams;
+    const displayInvUnit = (invIsDiscreteUnit(itUnit) && it.unitLabel)
+      ? (typeof invUnitLabel === 'function' ? invUnitLabel(it, 1) : it.unitLabel)
+      : itUnit;
     if (convQty === null || !(convQty > 0)) {
       rows.push({
         foodId: it.foodId,
+        rawName: it.name,
         name: `${it.name} (Stückgewicht fehlt)`,
         unit: srcUnit,
+        invUnit: itUnit,
+        invUnitLabel: displayInvUnit,
+        srcUnit,
+        srcQty: invRound(grams, invIsDiscreteUnit(srcUnit) ? 2 : 1),
         required: invRound(grams, invIsDiscreteUnit(srcUnit) ? 2 : 1),
-        available: 0,
+        available: invRound(Math.max(0, Number(it.currentGrams) || 0), invIsDiscreteUnit(itUnit) ? 2 : 1),
         booked: 0,
-        rest: 0,
+        rest: invRound(Math.max(0, Number(it.currentGrams) || 0), invIsDiscreteUnit(itUnit) ? 2 : 1),
+        missingWeight: true,
         status: 'missing'
       });
       return;
     }
     const needQty = convQty;
     const discrete = invIsDiscreteUnit(itUnit);
-    const dec = discrete ? 2 : 1;
+    const eps = discrete ? 0.0005 : 0.05;
+    const dec = discrete ? (needQty > 0 && needQty < 0.01 ? 3 : 2) : 1;
     if (remAvail[it.foodId] === undefined) {
       remAvail[it.foodId] = Math.max(0, Number(it.currentGrams) || 0);
     }
     const avail = remAvail[it.foodId];
     const booked = Math.min(needQty, avail);
     remAvail[it.foodId] = Math.max(0, avail - booked);
-    const status = avail <= 0 ? 'missing' : (avail + 0.05 < needQty ? 'capped' : 'ok');
+    const status = avail <= 0 ? 'missing' : (avail + eps < needQty ? 'capped' : 'ok');
+    const origQty = Number(src.origQty) > 0 ? Number(src.origQty) : (srcUnit !== itUnit ? grams : 0);
+    const origUnit = src.origUnit || (srcUnit !== itUnit ? srcUnit : '');
     rows.push({
       foodId: it.foodId,
       name: it.name,
       unit: itUnit,
+      unitLabel: displayInvUnit,
+      ...(origQty > 0 && origUnit ? { origQty: invRound(origQty, invIsDiscreteUnit(origUnit) ? 2 : 1), origUnit } : {}),
+      ...(us > 0 ? { unitSize: us } : {}),
       required: invRound(needQty, dec),
-      available: invRound(avail, dec),
+      available: invRound(avail, discrete ? 2 : 1),
       booked: invRound(booked, dec),
-      rest: invRound(remAvail[it.foodId], dec),
+      rest: invRound(remAvail[it.foodId], discrete ? 2 : 1),
       status
     });
   });
@@ -1317,7 +1381,8 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
     mode,
     rows,
     shortages: rows.filter(r => r.status === 'capped'),
-    missing: rows.filter(r => r.status === 'missing')
+    missing: rows.filter(r => r.status === 'missing'),
+    missingWeight: rows.filter(r => r.missingWeight === true)
   };
 }
 
@@ -1343,6 +1408,9 @@ function invItemsForRecipe(rec, mult, selectedOptions = null) {
         ...(pt !== 'L' ? { posType: pt } : {}),
         ...(it.unit ? { unit: invNormUnit(it.unit) } : {}),
         ...(Number(it.unitSize) > 0 ? { unitSize: Number(it.unitSize) } : {}),
+        ...(Number(it.unit_weight_g || it.grams_per_unit) > 0 ? { unit_weight_g: Number(it.unit_weight_g || it.grams_per_unit) } : {}),
+        ...(Number(it.unit_volume_ml || it.ml_per_unit) > 0 ? { unit_volume_ml: Number(it.unit_volume_ml || it.ml_per_unit) } : {}),
+        ...(it.invKey ? { invKey: it.invKey } : {}),
         ...(it.materialId ? { materialId: it.materialId } : {}),
         ...(pt === 'L' && Number(it.kcal100) > 0 ? { kcal100: Number(it.kcal100), p100: Number(it.p100) || 0, c100: Number(it.c100) || 0, f100: Number(it.f100) || 0 } : {})
       };
@@ -3441,7 +3509,8 @@ function invSetStock(key, value) {
   if (!it) return;
   const g = Math.max(0, invNum(value, it.currentGrams));
   const oldG = Number(it.currentGrams) || 0;
-  if (Math.abs(g - oldG) > 0.04) {
+  const eps = invIsDiscreteUnit(it.unit) ? 0.0005 : 0.04;
+  if (Math.abs(g - oldG) > eps) {
     // Inventurdifferenz als Materialbeleg (INV_ADJUSTMENT), bewertet zum Ø-Preis
     const res = postMaterialDocument({
       movementType: 'INV_ADJUSTMENT',

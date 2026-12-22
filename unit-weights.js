@@ -399,37 +399,100 @@ function uwPieceUnit({ item = null, material = null, invItem = null, unit = '' }
   return 'Stk';
 }
 
-// Zulässige Eingabeeinheiten für Rezept und Verzehr (Stückware wird auf [pieceUnit] gesperrt)
-function uwAllowedUnits({ item = null, material = null, invItem = null, unit = '', baseUnits = ['g', 'ml', 'Stk'] } = {}) {
-  if (uwIsPieceGood({ item, material, invItem, unit })) {
-    return [uwPieceUnit({ item, material, invItem, unit })];
-  }
-  return Array.isArray(baseUnits) && baseUnits.length ? baseUnits.slice() : ['g', 'ml', 'Stk'];
+function _uwPosNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
 }
 
-// Löst Stückware-Status und Stückgewicht strikt auf (ohne stilles 0-Ergebnis zu maskieren)
+// Löst den positiven Umrechnungsfaktor (g oder ml je Stück/Gebinde) sicher ohne Div-by-Zero auf.
+// Berücksichtigt unit_weight_g / grams_per_unit / unit_volume_ml / ml_per_unit / unitSize.
+function uwGetConversionFactor({ item = null, material = null, invItem = null, unit = '' } = {}) {
+  const wantU = String(unit || '').trim().toLowerCase();
+  const sources = [
+    { obj: item, name: 'item' },
+    { obj: invItem, name: 'inventory' },
+    { obj: material, name: 'material' }
+  ];
+
+  const pickWeight = (o) => o ? (_uwPosNum(o.unit_weight_g) || _uwPosNum(o.grams_per_unit)) : 0;
+  const pickVolume = (o) => o ? (_uwPosNum(o.unit_volume_ml) || _uwPosNum(o.ml_per_unit)) : 0;
+  const pickSize = (o) => o ? _uwPosNum(o.unitSize) : 0;
+
+  if (wantU === 'ml' || wantU === 'l') {
+    for (const s of sources) {
+      const v = pickVolume(s.obj);
+      if (v > 0) return { factor: v, massUnit: 'ml', source: s.name };
+    }
+    for (const s of sources) {
+      const w = pickWeight(s.obj) || pickSize(s.obj);
+      if (w > 0) return { factor: w, massUnit: 'ml', source: s.name };
+    }
+    return { factor: 0, massUnit: 'ml', source: 'none' };
+  }
+
+  for (const s of sources) {
+    const w = pickWeight(s.obj);
+    if (w > 0) return { factor: w, massUnit: 'g', source: s.name };
+  }
+  for (const s of sources) {
+    const v = pickVolume(s.obj);
+    if (v > 0) return { factor: v, massUnit: 'ml', source: s.name };
+  }
+  for (const s of sources) {
+    const sz = pickSize(s.obj);
+    if (sz > 0) {
+      const u = String((s.obj && (s.obj.unit || s.obj.baseUnit)) || '').trim().toLowerCase();
+      return { factor: sz, massUnit: u === 'ml' ? 'ml' : 'g', source: s.name };
+    }
+  }
+  return { factor: 0, massUnit: 'g', source: 'none' };
+}
+
+// Zulässige Eingabeeinheiten für Rezept und Verzehr (duale Einheiten: Stück/Gebinde UND g/ml wählbar)
+function uwAllowedUnits({ item = null, material = null, invItem = null, unit = '', baseUnits = ['g', 'ml', 'Stk'] } = {}) {
+  const base = Array.isArray(baseUnits) && baseUnits.length ? baseUnits.slice() : ['g', 'ml', 'Stk'];
+  if (uwIsPieceGood({ item, material, invItem, unit })) {
+    const pieceU = uwPieceUnit({ item, material, invItem, unit });
+    const out = [pieceU];
+    for (const u of ['g', 'ml']) {
+      if (!out.includes(u)) out.push(u);
+    }
+    for (const u of base) {
+      if (!out.includes(u)) out.push(u);
+    }
+    return out;
+  }
+  return base;
+}
+
+// Löst Stückware-Status und Stückgewicht/-volumen strikt auf (ohne stilles 0-Ergebnis zu maskieren)
 function uwResolvePieceWeight({ item = null, material = null, invItem = null, name = '', unit = '' } = {}) {
   const pieceGood = uwIsPieceGood({ item, material, invItem, unit });
   const pieceUnit = uwPieceUnit({ item, material, invItem, unit });
   const explicitDisabled = (item && item.isPieceFood === false) ||
     (material && material.isPieceFood === false) ||
     (invItem && invItem.isPieceFood === false);
-  const direct = [
-    item && (item.unit_weight_g || item.unitSize),
-    invItem && (invItem.unit_weight_g || invItem.unitSize),
-    material && (material.unit_weight_g || material.unitSize)
-  ].map(Number).find(v => Number.isFinite(v) && v > 0) || 0;
-  let unitWeightG = direct;
+  const conv = uwGetConversionFactor({ item, material, invItem, unit });
+  const volConv = uwGetConversionFactor({ item, material, invItem, unit: 'ml' });
+  let unitWeightG = conv.factor;
+  const unitVolumeMl = [
+    item && (item.unit_volume_ml || item.ml_per_unit),
+    invItem && (invItem.unit_volume_ml || invItem.ml_per_unit),
+    material && (material.unit_volume_ml || material.ml_per_unit)
+  ].map(_uwPosNum).find(v => v > 0) || 0;
   if (!(unitWeightG > 0) && !explicitDisabled) {
     const effName = String(name || (item && item.name) || (invItem && invItem.name) || (material && material.name) || '').trim();
     const cat = uwFindDefault(effName, pieceGood ? 'g' : (unit || 'g'));
     if (cat && Number(cat.unit_weight_g) > 0) unitWeightG = Number(cat.unit_weight_g);
   }
+  const hasValid = (Number.isFinite(unitWeightG) && unitWeightG > 0) || unitVolumeMl > 0;
   return {
     isPieceGood: pieceGood,
     pieceUnit,
     unitWeightG: Number.isFinite(unitWeightG) && unitWeightG > 0 ? unitWeightG : 0,
-    hasValidWeight: Number.isFinite(unitWeightG) && unitWeightG > 0
+    unitVolumeMl,
+    massUnit: conv.factor > 0 ? conv.massUnit : (unitVolumeMl > 0 ? 'ml' : (volConv.factor > 0 ? 'ml' : 'g')),
+    hasValidWeight: hasValid
   };
 }
 
@@ -875,7 +938,7 @@ function uwResolveItemUnitMeta(item, ctx = {}) {
   const it = item && typeof item === 'object' ? item : { name: String(item || '') };
   const curMeta = it.unitMeta && typeof it.unitMeta === 'object' ? it.unitMeta : {};
   const itemUnit = it.unit ? uwNormalizeUnit(it.unit) : '';
-  const itemWeight = Number(it.unit_weight_g || it.unitSize) || 0;
+  const itemWeight = uwGetConversionFactor({ item: it, unit: itemUnit || 'g' }).factor;
 
   const master = uwFindMasterRecord(it, ctx);
   const mat = master.material;
@@ -883,7 +946,7 @@ function uwResolveItemUnitMeta(item, ctx = {}) {
 
   const matUnitRaw = (mat && (mat.baseUnit || mat.unit)) || (inv && inv.unit) || '';
   const matUnit = matUnitRaw && !['PIECE', 'PORTION'].includes(String(matUnitRaw)) ? uwNormalizeUnit(matUnitRaw) : '';
-  const matWeight = Number((mat && (mat.unit_weight_g || mat.unitSize)) || (inv && (inv.unit_weight_g || inv.unitSize)) || 0);
+  const matWeight = uwGetConversionFactor({ material: mat, invItem: inv, unit: itemUnit || matUnit || 'g' }).factor;
   const matDensity = Number((mat && mat.density) || (inv && inv.density) || 1) || 1;
 
   const pieceInfo = uwResolvePieceWeight({ item: it, material: mat, invItem: inv, name: it.name, unit: itemUnit || matUnit || '' });
@@ -1170,6 +1233,7 @@ if (typeof module !== 'undefined' && module.exports) {
     uwIsDiscreteUnit,
     uwIsPieceGood,
     uwPieceUnit,
+    uwGetConversionFactor,
     uwAllowedUnits,
     uwResolvePieceWeight,
     uwResolveUnitWeight,

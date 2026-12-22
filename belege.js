@@ -103,9 +103,13 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
       if (!it) { errors.push(`Pos. ${lineNo} (${label}): Artikel nicht im Bestand vorhanden.`); return; }
       need[key] = (need[key] || 0) + Math.abs(q);
       const available = Math.max(0, Number(it.currentGrams) || 0);
-      if (need[key] > available + 0.05) {
-        if (strictStock) errors.push(`Pos. ${lineNo} (${it.name}): Unterdeckung (${invRound(available, 1)} g verfügbar, ${invRound(need[key], 1)} g benötigt).`);
-        else warnings.push(`${it.name}: nur ${invRound(available, 1)} g im Bestand, Abgang wird gekappt.`);
+      const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(it.unit);
+      const eps = isDisc ? 0.0005 : 0.05;
+      const dispDec = isDisc ? 2 : 1;
+      const dispUnit = it.unitLabel && isDisc ? it.unitLabel : (it.unit || 'g');
+      if (need[key] > available + eps) {
+        if (strictStock) errors.push(`Pos. ${lineNo} (${it.name}): Unterdeckung (${invRound(available, dispDec)} ${dispUnit} verfügbar, ${invRound(need[key], dispDec)} ${dispUnit} benötigt).`);
+        else warnings.push(`${it.name}: nur ${invRound(available, dispDec)} ${dispUnit} im Bestand, Abgang wird gekappt.`);
       }
     }
     if (movementType === 'REVERSAL' && !it) warnings.push(`${label}: Artikel nicht mehr im Bestand, Position übersprungen.`);
@@ -125,12 +129,14 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     if (movementType === 'DIRECT_CONSUMPTION' || (src && src.noStock)) {
       const v = movementType === 'REVERSAL' ? Number(src.totalValue) || 0 : Math.max(0, Number(src.totalValue) || 0);
       if (!key || (!v && !src.free)) { if (onLine) onLine(src, null); return; }
+      const normU = typeof invNormUnit === 'function' ? invNormUnit(src.unit) : (src.unit === 'ml' ? 'ml' : 'g');
+      const qtyDec = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(normU) ? 4 : 1;
       const line = {
         line: lines.length + 1,
         foodId: key,
         foodName: String(src.foodName || key),
-        unit: typeof invNormUnit === 'function' ? invNormUnit(src.unit) : (src.unit === 'ml' ? 'ml' : 'g'),
-        quantityGrams: invRound(q, 1),
+        unit: normU,
+        quantityGrams: invRound(q, qtyDec),
         unitPricePer100g: Math.abs(q) > 0 ? invRound((Math.abs(v) / Math.abs(q)) * 100, 4) : 0,
         totalValue: invRound(v, 4),
         stockAfterGrams: null,
@@ -156,16 +162,19 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
 
     if (movementType === 'REVERSAL') {
       if (!it) { if (onLine) onLine(src, null); return; } // Artikel wurde inzwischen entfernt
+      const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(it.unit);
+      const qtyDec = isDisc ? 4 : 1;
+      const eps = isDisc ? 0.0005 : 0.05;
       const absV = Math.abs(explicit ? Number(src.totalValue) : 0);
       if (q > 0) {
-        it.currentGrams = invRound((Number(it.currentGrams) || 0) + q, 1);
+        it.currentGrams = invRound((Number(it.currentGrams) || 0) + q, qtyDec);
         it.totalValue = invRound((Number(it.totalValue) || 0) + absV, 4);
         moved = q; value = absV;
       } else {
         const before = Math.max(0, Number(it.currentGrams) || 0);
         const beforeVal = Math.max(0, Number(it.totalValue) || 0);
         const remQ = Math.min(Math.abs(q), before);
-        const remV = remQ >= before - 0.05 ? beforeVal : Math.min(absV, beforeVal);
+        const remV = remQ >= before - eps ? beforeVal : Math.min(absV, beforeVal);
         invRemoveStock(key, remQ, remV);
         moved = -remQ; value = -remV;
       }
@@ -182,27 +191,31 @@ function postMaterialDocument({ movementType, postingDate, referenceId, referenc
     } else {
       // Abgang (Verbrauch, Inventur-Minus)
       if (!it) { if (onLine) onLine(src, null); return; }
+      const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(it.unit);
+      const eps = isDisc ? 0.0005 : 0.05;
       const curGrams = Math.max(0, Number(it.currentGrams) || 0);
       const curVal = Math.max(0, Number(it.totalValue) || 0);
       const avg = Number(it.avgPricePer100g) || 0;
       const deduct = Math.min(Math.abs(q), curGrams);
       if (deduct <= 0) { if (onLine) onLine(src, null); return; }
       // Bei Vollabgang exakt den Restwert abbuchen (verhindert Rundungsdrift zwischen Beleg und Lagerwert)
-      const v = deduct >= curGrams - 0.05 ? invRound(curVal, 4) : invRound((deduct / 100) * avg, 4);
+      const v = deduct >= curGrams - eps ? invRound(curVal, 4) : invRound((deduct / 100) * avg, 4);
       invRemoveStock(key, deduct, v);
       moved = -deduct; value = -v; unitPrice = deduct > 0 ? invRound((v / deduct) * 100, 4) : avg;
       consumedValue += v;
     }
 
+    const lineUnit = typeof invNormUnit === 'function' ? invNormUnit((it && it.unit) || src.unit) : ((it && it.unit === 'ml') || src.unit === 'ml' ? 'ml' : 'g');
+    const lineDec = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(lineUnit) ? 4 : 1;
     const line = {
       line: lines.length + 1,
       foodId: key,
       foodName: String(src.foodName || (it && it.name) || key),
-      unit: typeof invNormUnit === 'function' ? invNormUnit((it && it.unit) || src.unit) : ((it && it.unit === 'ml') || src.unit === 'ml' ? 'ml' : 'g'),
-      quantityGrams: invRound(moved, 1),
+      unit: lineUnit,
+      quantityGrams: invRound(moved, lineDec),
       unitPricePer100g: invRound(unitPrice, 4),
       totalValue: invRound(value, 4),
-      stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, 1),
+      stockAfterGrams: invRound(it ? Number(it.currentGrams) || 0 : 0, lineDec),
       ...(typeof src.trackDiscreteUnits === 'boolean' ? { trackDiscreteUnits: src.trackDiscreteUnits } : {}),
       ...(src.trackDiscreteUnits && Number(src.discreteQuantity) > 0 ? { discreteQuantity: Number(src.discreteQuantity) } : {}),
       ...(src.trackDiscreteUnits && src.unitLabel ? { unitLabel: String(src.unitLabel) } : {}),
@@ -704,7 +717,7 @@ function invDocRowsHtml() {
             <span class="${unvalued ? 'text-cyan-100 font-medium' : 'text-zinc-200'} truncate">${l.line}. ${invEsc(l.foodName)}</span>
             ${unvalued ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[9px] font-semibold text-cyan-300 shrink-0">unbewertet</span>' : ''}
           </div>
-          <div class="text-[10px] ${unvalued ? 'text-cyan-300/80' : 'text-zinc-500'}">${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
+          <div class="text-[10px] ${unvalued ? 'text-cyan-300/80' : 'text-zinc-500'}">${typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(l.unit) ? `${invEur((Number(l.unitPricePer100g) || 0) / 100)} / ${invEsc(l.unitLabel || l.unit)}` : `${invEur((Number(l.unitPricePer100g) || 0))} / 100 ${l.unit === 'ml' ? 'ml' : 'g'}`} · ${l.noStock ? 'ohne Bestandsänderung' : 'Bestand danach ' + invFmtGrams(l.stockAfterGrams, l.unit)}</div>
         </div>
         <div class="text-right">
           <div class="text-zinc-200 font-semibold">${Number(l.quantityGrams) ? (l.noStock && d.movementType !== 'DIRECT_CONSUMPTION' ? invFmtGrams(Math.abs(l.quantityGrams), l.unit) : invSignedGrams(l.quantityGrams, l.unit)) : '–'}</div>

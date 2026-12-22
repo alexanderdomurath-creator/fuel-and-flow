@@ -359,16 +359,24 @@ function matHasMacros(m) {
   return (Number(x.kcal) || 0) > 0 || (Number(x.protein) || 0) > 0 || (Number(x.carbs) || 0) > 0 || (Number(x.fat) || 0) > 0;
 }
 
+function _matPosNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
 function matCreate(fields) {
   matEnsureState();
   const nowIso = new Date().toISOString();
+  const wG = _matPosNum(fields.unit_weight_g) || _matPosNum(fields.grams_per_unit);
+  const vMl = _matPosNum(fields.unit_volume_ml) || _matPosNum(fields.ml_per_unit);
+  const uSz = wG || vMl || _matPosNum(fields.unitSize);
   const m = {
     id: fields.id,
     key: fields.key || '',
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
     materialType: fields.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
-    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit)
+    baseUnit: ['g', 'ml', 'PIECE', 'PORTION', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].includes(fields.baseUnit)
       ? fields.baseUnit
       : (typeof invNormUnit === 'function' && fields.baseUnit ? invNormUnit(fields.baseUnit) : 'g'),
     yieldQuantity: Number(fields.yieldQuantity) > 0 ? Number(fields.yieldQuantity) : 100,
@@ -380,10 +388,10 @@ function matCreate(fields) {
     baseName: fields.baseName ? String(fields.baseName).trim() : null,
     ...(fields.nonFood ? { nonFood: true } : {}),
     ...(fields.isPieceFood === false ? { isPieceFood: false } : (fields.isPieceFood === true ? { isPieceFood: true } : {})),
-    ...(Number(fields.unit_weight_g || fields.unitSize) > 0 ? {
-      unitSize: Number(fields.unit_weight_g || fields.unitSize),
-      unit_weight_g: Number(fields.unit_weight_g || fields.unitSize)
-    } : {}),
+    ...(uSz > 0 ? { unitSize: uSz } : {}),
+    ...(wG > 0 ? { unit_weight_g: wG } : (uSz > 0 && !vMl ? { unit_weight_g: uSz } : {})),
+    ...(vMl > 0 ? { unit_volume_ml: vMl } : {}),
+    ...(fields.unitLabel ? { unitLabel: String(fields.unitLabel).trim().slice(0, 30) } : {}),
     ...(fields.invKey ? { invKey: fields.invKey } : {}),
     createdAt: nowIso,
     updatedAt: nowIso
@@ -399,7 +407,7 @@ function matCreate(fields) {
 // Findet das RAW-Material zu Barcode oder normalisiertem Namen (exakt, kein Fuzzy-Match) oder legt es an.
 // Bestehende Werte werden nur angereichert (fehlender Barcode, fehlende Nährwerte), nie überschrieben.
 // args: { name, barcode?, unit?, per100?: { kcal100, p100, c100, f100 }, invKey?, brand?, baseName? } → Material | null
-function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName, unitSize, unit_weight_g, isPieceFood } = {}) {
+function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, baseName, unitSize, unit_weight_g, grams_per_unit, unit_volume_ml, ml_per_unit, unitLabel, isPieceFood } = {}) {
   const cleanName = String(name || '').trim();
   if (!cleanName) return null;
   matEnsureState();
@@ -418,6 +426,9 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, b
     m = null;
     if (typeof showToast === 'function') showToast(`„${cleanName}“ gibt es schon mit anderer EAN – angelegt als „${createName}“. Bitte im Verzeichnis umbenennen (z. B. Marke ergänzen).`);
   }
+  const effW = _matPosNum(unit_weight_g) || _matPosNum(grams_per_unit);
+  const effV = _matPosNum(unit_volume_ml) || _matPosNum(ml_per_unit);
+  const effSz = effW || effV || _matPosNum(unitSize);
   if (!m) {
     const key = matSlug(createName);
     m = matCreate({
@@ -426,10 +437,10 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, b
       macrosPerYield: matMacros(per100), barcode: ean || null, invKey: invKey || null,
       brand: brand || null, baseName: baseName || null,
       ...(isPieceFood === false ? { isPieceFood: false } : (isPieceFood === true ? { isPieceFood: true } : {})),
-      ...(Number(unit_weight_g || unitSize) > 0 ? {
-        unitSize: Number(unit_weight_g || unitSize),
-        unit_weight_g: Number(unit_weight_g || unitSize)
-      } : {})
+      ...(effSz > 0 ? { unitSize: effSz } : {}),
+      ...(effW > 0 ? { unit_weight_g: effW } : {}),
+      ...(effV > 0 ? { unit_volume_ml: effV } : {}),
+      ...(unitLabel ? { unitLabel } : {})
     });
     return m;
   }
@@ -438,12 +449,22 @@ function resolveOrCreateMaterial({ name, barcode, unit, per100, invKey, brand, b
   if (invKey && !m.invKey) { m.invKey = invKey; touched = true; }
   if (brand && !m.brand) { m.brand = String(brand).trim(); touched = true; }
   if (baseName && !m.baseName) { m.baseName = String(baseName).trim(); touched = true; }
-  const effUnitW = Number(unit_weight_g || unitSize) || 0;
-  if (effUnitW > 0 && !(Number(m.unit_weight_g || m.unitSize) > 0)) {
-    m.unitSize = effUnitW;
-    m.unit_weight_g = effUnitW;
+  if (effW > 0 && !(_matPosNum(m.unit_weight_g) > 0)) {
+    m.unit_weight_g = effW;
+    if (!(_matPosNum(m.unitSize) > 0)) m.unitSize = effW;
     touched = true;
   }
+  if (effV > 0 && !(_matPosNum(m.unit_volume_ml) > 0)) {
+    m.unit_volume_ml = effV;
+    if (!(_matPosNum(m.unitSize) > 0)) m.unitSize = effV;
+    touched = true;
+  }
+  if (effSz > 0 && !(_matPosNum(m.unitSize) > 0)) {
+    m.unitSize = effSz;
+    if (!effV && !(_matPosNum(m.unit_weight_g) > 0)) m.unit_weight_g = effSz;
+    touched = true;
+  }
+  if (unitLabel && !m.unitLabel) { m.unitLabel = String(unitLabel).trim().slice(0, 30); touched = true; }
   if (typeof isPieceFood === 'boolean' && m.isPieceFood === undefined) { m.isPieceFood = isPieceFood; touched = true; }
   if (!matHasMacros(m) && per100 && Number(per100.kcal100) > 0) { m.macrosPerYield = matMacros(per100); touched = true; }
   if (touched) m.updatedAt = new Date().toISOString();
@@ -470,6 +491,10 @@ function matFromInventoryItem(it) {
   const n = it.nutr || null;
   const m = resolveOrCreateMaterial({
     name: it.name, unit: it.unit, invKey: it.foodId,
+    unitSize: it.unitSize,
+    unit_weight_g: it.unit_weight_g || it.grams_per_unit,
+    unit_volume_ml: it.unit_volume_ml || it.ml_per_unit,
+    unitLabel: it.unitLabel,
     per100: n ? { kcal100: n.kcal100, p100: n.p100, c100: n.c100, f100: n.f100 } : null
   });
   if (m) {
@@ -604,8 +629,23 @@ function matUnitLabel(u) {
 }
 function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : ((u === 'Stk' || u === 'PIECE') ? 'PIECE' : u); } // g und ml gelten als gleichwertig (wie im Rest der App)
 function matIsDiscrete(u) { return matUnitClass(u) !== 'MASS' && u !== 'PORTION'; }
-function matUnitSize(m, invItem) {
-  const direct = Number((invItem && (invItem.unit_weight_g || invItem.unitSize)) || (m && (m.unit_weight_g || m.unitSize))) || 0;
+function matUnitSize(m, invItem, targetUnit = '') {
+  if (typeof uwGetConversionFactor === 'function') {
+    const conv = uwGetConversionFactor({ material: m, invItem, unit: targetUnit });
+    if (conv && conv.factor > 0) return conv.factor;
+  }
+  const wantMl = String(targetUnit || '').trim().toLowerCase() === 'ml' || String(targetUnit || '').trim().toLowerCase() === 'l';
+  const direct = wantMl
+    ? (_matPosNum(invItem && (invItem.unit_volume_ml || invItem.ml_per_unit)) ||
+       _matPosNum(m && (m.unit_volume_ml || m.ml_per_unit)) ||
+       _matPosNum(invItem && (invItem.unit_weight_g || invItem.grams_per_unit || invItem.unitSize)) ||
+       _matPosNum(m && (m.unit_weight_g || m.grams_per_unit || m.unitSize)))
+    : (_matPosNum(invItem && (invItem.unit_weight_g || invItem.grams_per_unit)) ||
+       _matPosNum(m && (m.unit_weight_g || m.grams_per_unit)) ||
+       _matPosNum(invItem && (invItem.unit_volume_ml || invItem.ml_per_unit)) ||
+       _matPosNum(m && (m.unit_volume_ml || m.ml_per_unit)) ||
+       _matPosNum(invItem && invItem.unitSize) ||
+       _matPosNum(m && m.unitSize));
   if (direct > 0) return direct;
   if (typeof uwResolveUnitWeight === 'function') {
     const res = uwResolveUnitWeight({ material: m, invItem });
@@ -614,13 +654,25 @@ function matUnitSize(m, invItem) {
   return 0;
 }
 function matConvertQty(qty, fromUnit, toUnit, unitSize = 0) {
-  const q = Number(qty) || 0;
-  const f = fromUnit || 'g', t = toUnit || 'g';
-  if (matUnitClass(f) === matUnitClass(t)) return q;
-  const us = Number(unitSize) || 0;
-  if (!(us > 0)) return null;
-  if (matIsDiscrete(f) && matUnitClass(t) === 'MASS') return q * us;
-  if (matUnitClass(f) === 'MASS' && matIsDiscrete(t)) return q / us;
+  const q = Number(qty);
+  if (!Number.isFinite(q) || q < 0) return null;
+  const normU = (u) => {
+    const s = String(u || 'g').trim().toLowerCase().replace(/\.$/, '');
+    if (s === 'kg' || s === 'kilogramm') return { u: 'g', scale: 1000 };
+    if (s === 'l' || s === 'liter') return { u: 'ml', scale: 1000 };
+    if (s === 'g' || s === 'gr' || s === 'gramm') return { u: 'g', scale: 1 };
+    if (s === 'ml' || s === 'milliliter') return { u: 'ml', scale: 1 };
+    if (s === 'stk' || s === 'st' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×') return { u: 'Stk', scale: 1 };
+    return { u: String(u || 'g').trim() || 'g', scale: 1 };
+  };
+  const fn = normU(fromUnit || 'g');
+  const tn = normU(toUnit || 'g');
+  const qNorm = q * fn.scale;
+  if (matUnitClass(fn.u) === matUnitClass(tn.u)) return qNorm / tn.scale;
+  const us = Number(unitSize);
+  if (!Number.isFinite(us) || !(us > 0)) return null;
+  if (matIsDiscrete(fn.u) && matUnitClass(tn.u) === 'MASS') return (qNorm * us) / tn.scale;
+  if (matUnitClass(fn.u) === 'MASS' && matIsDiscrete(tn.u)) return (qNorm / us) / tn.scale;
   return null;
 }
 
@@ -669,8 +721,8 @@ function matCalc(id, trail = []) {
     const c = matById(b.componentMaterialId);
     if (!c) throw new Error('Komponente fehlt: ' + b.componentMaterialId);
     const invItem = matInvItem(c);
-    const us = matUnitSize(c, invItem);
     const bUnit = b.unit || c.baseUnit || 'g';
+    const us = matUnitSize(c, invItem, bUnit);
     const conv = matConvertQty(b.quantity, bUnit, c.baseUnit, us);
     const r = matCalc(c.id, trail.concat(id));
     const costFactor = conv !== null ? conv / (c.yieldQuantity || 1) : 0;
@@ -733,10 +785,12 @@ function matSyncRecipes() {
       }
       if (!it.name || !(Number(it.grams) > 0)) return;
       const itUnit = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit || 'g');
-      const comp = resolveOrCreateMaterial({
+      const comp = (it.materialId && matById(it.materialId)) || resolveOrCreateMaterial({
         name: it.name,
         unit: itUnit,
-        unitSize: Number(it.unitSize) > 0 ? Number(it.unitSize) : 0,
+        unitSize: _matPosNum(it.unitSize),
+        unit_weight_g: _matPosNum(it.unit_weight_g) || _matPosNum(it.grams_per_unit),
+        unit_volume_ml: _matPosNum(it.unit_volume_ml) || _matPosNum(it.ml_per_unit),
         per100: posType === 'L' && Number(it.kcal100) > 0 ? it : null
       });
       if (!comp) return;
@@ -858,10 +912,17 @@ function matLineExtras(foodId, foodName, unit, qty, value, srcKcal) {
     const m = matForInvKey(foodId, foodName, unit);
     if (!m) return {};
     const r1 = v => Math.round((Number(v) || 0) * 10) / 10;
-    const f = Math.abs(Number(qty) || 0) / (m.yieldQuantity || 100);
+    const invItem = (typeof state !== 'undefined' && state.inventory && state.inventory[foodId]) || matInvItem(m);
+    const effUnit = unit || (invItem && invItem.unit) || m.baseUnit || 'g';
+    let absQty = Math.abs(Number(qty) || 0);
+    let f = absQty / (m.yieldQuantity || 100);
+    if (m.materialType !== 'RECIPE' && matIsDiscrete(effUnit)) {
+      const us = matUnitSize(m, invItem);
+      f = us > 0 ? (absQty * us) / 100 : 0;
+    }
     const x = m.macrosPerYield || {};
     let macros = null;
-    if (matHasMacros(m)) macros = { kcal: r1(x.kcal * f), protein: r1(x.protein * f), carbs: r1(x.carbs * f), fat: r1(x.fat * f) };
+    if (matHasMacros(m) && f > 0) macros = { kcal: r1(x.kcal * f), protein: r1(x.protein * f), carbs: r1(x.carbs * f), fat: r1(x.fat * f) };
     else if (Number(srcKcal) > 0) macros = { kcal: r1(srcKcal), protein: 0, carbs: 0, fat: 0 };
     return { id: matUuid4(), materialId: m.id, snapshotMacros: macros, snapshotCost: Math.round(Math.abs(Number(value) || 0) * 10000) / 10000 };
   } catch (e) { return {}; }
@@ -889,24 +950,37 @@ function matRecipeLines(rec, mult) {
   const acc = new Map();
   flat.forEach(l => {
     const m = matById(l.materialId);
-    const us = m ? matUnitSize(m, matInvItem(m)) : 0;
-    const targetUnit = (m && m.baseUnit) || l.unit || 'g';
-    const conv = matConvertQty(l.quantity, l.unit || targetUnit, targetUnit, us);
-    const useUnit = conv !== null ? targetUnit : (l.unit || 'g');
+    const invItem = m ? matInvItem(m) : null;
+    const srcUnit = l.unit || (m && m.baseUnit) || 'g';
+    const targetUnit = (invItem && invItem.unit) || (m && m.baseUnit) || srcUnit || 'g';
+    const us = m ? matUnitSize(m, invItem, srcUnit) : 0;
+    const conv = matConvertQty(l.quantity, srcUnit, targetUnit, us);
+    const useUnit = conv !== null ? targetUnit : srcUnit;
     const useQty = conv !== null ? conv : (Number(l.quantity) || 0);
+    const converted = conv !== null && matUnitClass(srcUnit) !== matUnitClass(targetUnit);
     const k = `${l.materialId}|${useUnit}`;
     const prev = acc.get(k);
-    acc.set(k, { materialId: l.materialId, unit: useUnit, qty: (prev ? prev.qty : 0) + useQty });
+    acc.set(k, {
+      materialId: l.materialId,
+      unit: useUnit,
+      qty: (prev ? prev.qty : 0) + useQty,
+      origQty: converted ? ((prev && prev.origUnit === srcUnit ? prev.origQty : 0) + (Number(l.quantity) || 0)) : (prev ? prev.origQty : 0),
+      origUnit: converted ? srcUnit : (prev ? prev.origUnit : '')
+    });
   });
   const out = [];
   acc.forEach(v => {
     const m = matById(v.materialId);
     if (!m || !(v.qty > 0)) return;
-    const us = matUnitSize(m, matInvItem(m));
+    const invItem = matInvItem(m);
+    const us = matUnitSize(m, invItem, v.origUnit || v.unit);
     const y = m.yieldQuantity || 100, x = m.macrosPerYield || {};
     out.push({
       name: m.name, grams: v.qty, unit: v.unit,
+      ...(v.origQty > 0 && v.origUnit ? { origQty: v.origQty, origUnit: v.origUnit } : {}),
       ...(us > 0 ? { unitSize: us } : {}),
+      ...(_matPosNum(invItem && invItem.unit_weight_g) || _matPosNum(m.unit_weight_g) ? { unit_weight_g: _matPosNum(invItem && invItem.unit_weight_g) || _matPosNum(m.unit_weight_g) } : {}),
+      ...(_matPosNum(invItem && invItem.unit_volume_ml) || _matPosNum(m.unit_volume_ml) ? { unit_volume_ml: _matPosNum(invItem && invItem.unit_volume_ml) || _matPosNum(m.unit_volume_ml) } : {}),
       materialId: v.materialId,
       ...(matHasMacros(m) && Number(x.kcal) > 0 ? { kcal100: x.kcal * 100 / y, p100: (x.protein || 0) * 100 / y, c100: (x.carbs || 0) * 100 / y, f100: (x.fat || 0) * 100 / y } : {})
     });
@@ -927,8 +1001,16 @@ function matSyncStock() {
     }
     if (m.materialType !== 'RAW') return;
     const it = matInvItem(m);
-    if (it && Number(it.unitSize) > 0 && Number(m.unitSize) !== Number(it.unitSize)) { m.unitSize = Number(it.unitSize); m.unit_weight_g = Number(it.unitSize); m.updatedAt = nowIso; }
     if (it) {
+      const itW = _matPosNum(it.unit_weight_g) || _matPosNum(it.grams_per_unit);
+      const itV = _matPosNum(it.unit_volume_ml) || _matPosNum(it.ml_per_unit);
+      const itSz = itW || itV || _matPosNum(it.unitSize);
+      if (itSz > 0 && Number(m.unitSize) !== itSz) { m.unitSize = itSz; m.updatedAt = nowIso; }
+      if (itW > 0 && Number(m.unit_weight_g) !== itW) { m.unit_weight_g = itW; m.updatedAt = nowIso; }
+      else if (itSz > 0 && !itV && !itW && Number(m.unit_weight_g) !== itSz) { m.unit_weight_g = itSz; m.updatedAt = nowIso; }
+      if (itV > 0 && Number(m.unit_volume_ml) !== itV) { m.unit_volume_ml = itV; m.updatedAt = nowIso; }
+      const normItUnit = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit || 'g');
+      if (it.unit && m.baseUnit !== normItUnit) { m.baseUnit = normItUnit; m.updatedAt = nowIso; }
       const wantsDisc = !!it.trackDiscreteUnits;
       if (wantsDisc && !m.trackDiscreteUnits) { m.trackDiscreteUnits = true; m.updatedAt = nowIso; }
       else if (!wantsDisc && m.trackDiscreteUnits) { delete m.trackDiscreteUnits; m.updatedAt = nowIso; }
@@ -937,7 +1019,8 @@ function matSyncStock() {
       else if (!wantsOv && m.pieceCountManualOverride) { delete m.pieceCountManualOverride; m.updatedAt = nowIso; }
       if (it.unitLabel && m.unitLabel !== it.unitLabel) { m.unitLabel = it.unitLabel; m.updatedAt = nowIso; }
     }
-    const stock = it ? Math.round((Number(it.currentGrams) || 0) * 100) / 100 : 0;
+    const stockMult = (it && matIsDiscrete(it.unit || 'g')) ? 10000 : 100;
+    const stock = it ? Math.round((Number(it.currentGrams) || 0) * stockMult) / stockMult : 0;
     const price = it && Number(it.avgPricePer100g) > 0 ? Math.round((Number(it.avgPricePer100g) / 100) * (m.yieldQuantity || 100) * 10000) / 10000 : (Number(m.movingAvgPrice) || 0);
     if (m.stockQuantity !== stock || m.movingAvgPrice !== price) { m.stockQuantity = stock; m.movingAvgPrice = price; m.updatedAt = nowIso; }
     // echter Preis vorhanden (Bon, Zugang, Bewertung) → Näherungspreis entfällt

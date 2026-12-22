@@ -73,25 +73,58 @@ function invUnitLabel(it, n) {
   return /(e|ung)$/i.test(raw) ? raw + (/e$/i.test(raw) ? 'n' : 'en') : raw;
 }
 
-function invHasUnits(it) {
-  return !!(it && it.trackDiscreteUnits && Number(it.unit_weight_g || it.unitSize) > 0);
+function invItemConversionInfo(it) {
+  if (!it) return { factor: 0, massUnit: 'g' };
+  const pos = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? n : 0; };
+  const wG = pos(it.unit_weight_g) || pos(it.grams_per_unit);
+  const vMl = pos(it.unit_volume_ml) || pos(it.ml_per_unit);
+  const sz = pos(it.unitSize);
+  const itU = String(it.unit || 'g').trim().toLowerCase();
+  if (itU === 'ml' && (vMl > 0 || sz > 0 || wG > 0)) {
+    return { factor: vMl || sz || wG, massUnit: 'ml' };
+  }
+  if (wG > 0) return { factor: wG, massUnit: 'g' };
+  if (vMl > 0) return { factor: vMl, massUnit: 'ml' };
+  if (sz > 0) return { factor: sz, massUnit: itU === 'ml' ? 'ml' : 'g' };
+  return { factor: 0, massUnit: itU === 'ml' ? 'ml' : 'g' };
 }
 
-// „3 Flaschen (1,5 l)“ bei Gebinde-Artikeln, „600 g (~5 Stk)“ bei stückbasierten Lebensmitteln, sonst „1,5 l“
+function invHasUnits(it) {
+  const conv = invItemConversionInfo(it);
+  return !!(it && it.trackDiscreteUnits && conv.factor > 0);
+}
+
+// „0,94 Glas (470 g)“ / „3 Flaschen (1,5 l)“ bei Gebinde-/Stück-Artikeln, „600 g (~5 Stk)“ bei stückbasierten Lebensmitteln, sonst „1,5 l“
 function invFmtStock(it) {
-  const base = invFmtGrams(it.currentGrams, it.unit);
-  if (invHasUnits(it)) {
-    const uw = Number(it.unit_weight_g || it.unitSize);
-    const n = Math.round(((Number(it.currentGrams) || 0) / uw) * 10) / 10; // Anbruch als Dezimalwert
-    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${invUnitLabel(it, n)} (${base})`;
+  const cur = Number(it && it.currentGrams) || 0;
+  const u = (it && it.unit) || 'g';
+  const isDisc = typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(u) : (u !== 'g' && u !== 'ml');
+  const conv = invItemConversionInfo(it);
+  if (isDisc) {
+    const dec = (Math.abs(cur) > 0 && Math.abs(cur) < 0.01) ? 3 : 2;
+    const qtyDisp = typeof invRound === 'function' ? invRound(cur, dec) : Math.round(cur * 100) / 100;
+    const label = (it && it.unitLabel)
+      ? invUnitLabel(it, qtyDisp)
+      : (typeof invNormUnit === 'function' ? invNormUnit(u) : u);
+    const qtyTxt = `${qtyDisp.toLocaleString('de-DE', { maximumFractionDigits: dec })} ${label}`;
+    if (conv.factor > 0) {
+      const remMass = cur * conv.factor;
+      return `${qtyTxt} (${invFmtGrams(remMass, conv.massUnit)})`;
+    }
+    return qtyTxt;
   }
-  if (typeof uwResolveUnitWeight === 'function' && typeof uwGramsToPieces === 'function' && Number(it.currentGrams) > 0) {
+  const base = invFmtGrams(cur, u);
+  if (invHasUnits(it)) {
+    const n = Math.round((cur / conv.factor) * 100) / 100; // Anbruch als Dezimalwert (2 Nachkommastellen)
+    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invUnitLabel(it, n)} (${base})`;
+  }
+  if (typeof uwResolveUnitWeight === 'function' && typeof uwGramsToPieces === 'function' && cur > 0) {
     const res = uwResolveUnitWeight({ invItem: it });
     if (res && res.eligible) {
-      const conv = uwGramsToPieces(it.currentGrams, res.unit_weight_g, { mode: 'stock' });
-      if (conv && conv.pieces > 0) {
-        const prefix = conv.approx ? '~' : '';
-        return `${base} (${prefix}${uwFmtPieces(conv.pieces)} Stk)`;
+      const convP = uwGramsToPieces(cur, res.unit_weight_g, { mode: 'stock' });
+      if (convP && convP.pieces > 0) {
+        const prefix = convP.approx ? '~' : '';
+        return `${base} (${prefix}${uwFmtPieces(convP.pieces)} Stk)`;
       }
     }
   }
@@ -121,7 +154,7 @@ function invApplyAutoPieceTracking(it, { force = false } = {}) {
   if (res.track) {
     it.trackDiscreteUnits = true;
     it.pieceCountAuto = true;
-    if (!(Number(it.unit_weight_g || it.unitSize) > 0) && res.suggestedUnitSize > 0) {
+    if (!(Number(it.unit_weight_g || it.unit_volume_ml || it.unitSize) > 0) && res.suggestedUnitSize > 0) {
       it.unitSize = res.suggestedUnitSize;
       it.unit_weight_g = res.suggestedUnitSize;
     }
@@ -154,10 +187,31 @@ function invSetMaster(key, field, value) {
     else if (value === true) it.isPieceFood = true;
     else delete it.isPieceFood;
     invApplyAutoPieceTracking(it);
-  } else if (field === 'unit_weight_g' || field === 'unitSize') {
-    const n = Math.max(0, invNum(value, 0));
-    if (n > 0) { it.unitSize = n; it.unit_weight_g = n; }
-    else { delete it.unitSize; delete it.unit_weight_g; }
+  } else if (field === 'unit_weight_g' || field === 'grams_per_unit' || field === 'unitSize') {
+    const n = invNum(value, 0);
+    if (Number.isFinite(n) && n > 0) {
+      const clean = Math.round(n * 100) / 100;
+      it.unit_weight_g = clean;
+      it.unitSize = clean;
+    } else {
+      delete it.unit_weight_g;
+      delete it.grams_per_unit;
+      if (Number(it.unit_volume_ml) > 0) it.unitSize = Number(it.unit_volume_ml);
+      else delete it.unitSize;
+    }
+    invApplyAutoPieceTracking(it);
+  } else if (field === 'unit_volume_ml' || field === 'ml_per_unit') {
+    const n = invNum(value, 0);
+    if (Number.isFinite(n) && n > 0) {
+      const clean = Math.round(n * 100) / 100;
+      it.unit_volume_ml = clean;
+      if (!(Number(it.unit_weight_g) > 0)) it.unitSize = clean;
+    } else {
+      delete it.unit_volume_ml;
+      delete it.ml_per_unit;
+      if (Number(it.unit_weight_g) > 0) it.unitSize = Number(it.unit_weight_g);
+      else delete it.unitSize;
+    }
     invApplyAutoPieceTracking(it);
   } else if (field === 'itemType') {
     if (value === 'CONSUMABLE') it.itemType = 'CONSUMABLE'; else delete it.itemType;
@@ -171,7 +225,7 @@ function invSetMaster(key, field, value) {
     if (field === 'defaultPackSize') invApplyAutoPieceTracking(it);
   }
   const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
-  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight' || field === 'packWasteGrams' || field === 'packWasteFraction' || field === 'prepWastePct' || field === 'prepWasteFraction' || field === 'isPieceFood' || field === 'trackDiscreteUnits' || field === 'trackDiscreteUnitsAuto' || field === 'unit')) {
+  if (mat && (field === 'itemType' || field === 'defaultPackSize' || field === 'drainedWeight' || field === 'packWasteGrams' || field === 'packWasteFraction' || field === 'prepWastePct' || field === 'prepWasteFraction' || field === 'isPieceFood' || field === 'trackDiscreteUnits' || field === 'trackDiscreteUnitsAuto' || field === 'unit' || field === 'unitLabel')) {
     if (it[field] !== undefined && field !== 'trackDiscreteUnitsAuto') mat[field] = it[field];
     else if (field !== 'trackDiscreteUnitsAuto') delete mat[field];
     if (field === 'unit') mat.baseUnit = it.unit;
@@ -179,9 +233,13 @@ function invSetMaster(key, field, value) {
     if (it.pieceCountManualOverride) mat.pieceCountManualOverride = true; else delete mat.pieceCountManualOverride;
     mat.updatedAt = new Date().toISOString();
   }
-  if (mat && (field === 'unit_weight_g' || field === 'unitSize')) {
-    if (it.unit_weight_g > 0) { mat.unitSize = it.unit_weight_g; mat.unit_weight_g = it.unit_weight_g; }
-    else { delete mat.unitSize; delete mat.unit_weight_g; }
+  if (mat && (field === 'unit_weight_g' || field === 'grams_per_unit' || field === 'unit_volume_ml' || field === 'ml_per_unit' || field === 'unitSize')) {
+    if (Number(it.unit_weight_g) > 0) mat.unit_weight_g = Number(it.unit_weight_g);
+    else delete mat.unit_weight_g;
+    if (Number(it.unit_volume_ml) > 0) mat.unit_volume_ml = Number(it.unit_volume_ml);
+    else delete mat.unit_volume_ml;
+    if (Number(it.unitSize) > 0) mat.unitSize = Number(it.unitSize);
+    else delete mat.unitSize;
     mat.updatedAt = new Date().toISOString();
   }
   it.lastUpdated = new Date().toISOString();
@@ -1380,11 +1438,11 @@ function invRenderItemPage() {
       ${card('Pflege', `
         <div class="grid grid-cols-2 gap-1.5">
           <label class="text-[10px] text-zinc-500">Ist-Bestand (${u}) – Inventur
-            <input type="text" inputmode="decimal" value="${Math.round(it.currentGrams)}" onchange="invSetStock('${key}', this.value)"
+            <input type="text" inputmode="decimal" value="${invIsDiscreteUnit(u) ? invRound(it.currentGrams, 2) : Math.round(it.currentGrams)}" onchange="invSetStock('${key}', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
           <label class="text-[10px] text-zinc-500">Mindestbestand (${u})
-            <input type="text" inputmode="decimal" value="${Math.round(it.minThresholdGrams || 0)}" onchange="invSetMin('${key}', this.value)"
+            <input type="text" inputmode="decimal" value="${invIsDiscreteUnit(u) ? invRound(it.minThresholdGrams || 0, 2) : Math.round(it.minThresholdGrams || 0)}" onchange="invSetMin('${key}', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
@@ -1414,7 +1472,7 @@ function invRenderItemPage() {
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
             <input type="checkbox" class="accent-cyan-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)">
-            <span>Stückzahl mitführen (z. B. Flaschen, Dosen, Obst)</span>
+            <span>Stückzahl mitführen (z. B. Glas, Flasche, Obst)</span>
           </label>
           ${it.trackDiscreteUnits && !it.pieceCountManualOverride
             ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Automatisch aktiv</span>'
@@ -1422,7 +1480,7 @@ function invRenderItemPage() {
               ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invSetMaster('${key}', 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
               : '')}
         </div>
-        <label class="block text-[10px] text-zinc-500">Einheit
+        <label class="block text-[10px] text-zinc-500">Lagereinheit
           <select onchange="invSetMaster('${key}', 'unit', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
             ${['g', 'ml', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${u === un ? 'selected' : ''}>${un}</option>`).join('')}
           </select>
@@ -1430,20 +1488,32 @@ function invRenderItemPage() {
         ${(() => {
           const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ invItem: it }) : null;
           const catHit = typeof uwFindDefault === 'function' ? uwFindDefault(it.name, it.unit) : null;
-          const showPieceFields = it.trackDiscreteUnits || (uwRes && uwRes.eligible) || Number(it.unit_weight_g || it.unitSize) > 0;
+          const isDiscU = invIsDiscreteUnit(u);
+          const showPieceFields = isDiscU || it.trackDiscreteUnits || (uwRes && uwRes.eligible) || Number(it.unit_weight_g || it.unit_volume_ml || it.unitSize) > 0;
           if (!showPieceFields && it.isPieceFood !== false) return '';
-          const valW = Number(it.unit_weight_g || it.unitSize) || '';
-          const phW = catHit ? `Standard: ${catHit.unit_weight_g}` : 'z. B. 120';
+          const lbl = invEsc(it.unitLabel || (isDiscU ? u : 'Stk'));
+          const valW = Number(it.unit_weight_g || (u !== 'ml' && !it.unit_volume_ml ? it.unitSize : 0)) || '';
+          const valV = Number(it.unit_volume_ml || (u === 'ml' ? it.unitSize : 0)) || '';
+          const phW = catHit ? `Standard: ${catHit.unit_weight_g}` : 'z. B. 500';
+          const showVol = isDiscU || u === 'ml' || Number(it.unit_volume_ml) > 0;
           return `
-        <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Stückgewicht (${u}/Stk)${catHit && !valW ? ` · <span class="text-emerald-400">Auto ${catHit.unit_weight_g} ${u}</span>` : ''}
-            <input type="text" inputmode="decimal" value="${valW}" placeholder="${phW}" onchange="invSetMaster('${key}', 'unit_weight_g', this.value)"
+        <div class="rounded-xl bg-zinc-950/60 border border-zinc-800/80 p-2.5 space-y-2">
+          <div class="text-[10px] text-zinc-400">Umrechnungsfaktor für Rezepte in g/ml (z. B. 1 Glas = 500 g)</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Gewicht je ${lbl} (g)${catHit && !valW ? ` · <span class="text-emerald-400">Auto ${catHit.unit_weight_g} g</span>` : ''}
+              <input type="text" inputmode="decimal" value="${valW}" placeholder="${phW}" onchange="invSetMaster('${key}', 'unit_weight_g', this.value)"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+            </label>
+            <label class="text-[10px] text-zinc-500">Gebinde-/Stück-Bezeichnung
+              <input type="text" value="${invEsc(it.unitLabel || '')}" placeholder="Glas, Flasche, Stück …" onchange="invSetMaster('${key}', 'unitLabel', this.value)"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+            </label>
+          </div>
+          ${showVol ? `
+          <label class="block text-[10px] text-zinc-500">Volumen je ${lbl} (ml, optional — für Flüssigkeiten in Rezepten)
+            <input type="text" inputmode="decimal" value="${valV}" placeholder="z. B. 750" onchange="invSetMaster('${key}', 'unit_volume_ml', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
-          </label>
-          <label class="text-[10px] text-zinc-500">Stück-Bezeichnung
-            <input type="text" value="${invEsc(it.unitLabel || '')}" placeholder="Stück, Flasche …" onchange="invSetMaster('${key}', 'unitLabel', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
-          </label>
+          </label>` : ''}
         </div>
         ${catHit ? `<label class="flex items-center gap-2 text-[10px] text-zinc-500">
           <input type="checkbox" class="accent-cyan-500" ${it.isPieceFood === false ? 'checked' : ''} onchange="invSetMaster('${key}', 'isPieceFood', this.checked ? false : null)"> Keine automatische Stück-Umrechnung (rein grammbasiert)

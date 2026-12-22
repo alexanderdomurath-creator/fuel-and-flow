@@ -103,8 +103,8 @@ const uw = require('../unit-weights.js');
   assert.strictEqual(uw.uwIsPieceGood({ unit: 'Stk' }), true);
   assert.strictEqual(uw.uwIsPieceGood({ invItem: { unit: 'g', trackDiscreteUnits: true } }), true);
   assert.strictEqual(uw.uwIsPieceGood({ invItem: { unit: 'g' } }), false);
-  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'g', trackDiscreteUnits: true } }), ['Stk']);
-  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'Blatt' } }), ['Blatt']);
+  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'g', trackDiscreteUnits: true } }), ['Stk', 'g', 'ml']);
+  assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'Blatt' } }), ['Blatt', 'g', 'ml', 'Stk']);
   assert.deepStrictEqual(uw.uwAllowedUnits({ invItem: { unit: 'g' } }), ['g', 'ml', 'Stk']);
 
   const missingW = uw.uwResolvePieceWeight({ invItem: { name: 'Spezial-Riegel', unit: 'Stk' } });

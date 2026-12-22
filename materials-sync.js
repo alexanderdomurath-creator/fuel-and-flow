@@ -27,9 +27,13 @@ create table if not exists public.materials (
   base_unit text not null, yield_quantity numeric not null default 100,
   kcal_per_yield numeric, protein_per_yield numeric, carbs_per_yield numeric, fat_per_yield numeric,
   moving_avg_price numeric, stock_quantity numeric,
+  unit_weight_g numeric, unit_volume_ml numeric, unit_label text,
   barcode text, recipe_id text, inv_key text, aliases jsonb,
   created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
   primary key (sync_key, id));
+alter table public.materials add column if not exists unit_weight_g numeric;
+alter table public.materials add column if not exists unit_volume_ml numeric;
+alter table public.materials add column if not exists unit_label text;
 create index if not exists materials_barcode_idx on public.materials (sync_key, barcode);
 
 create table if not exists public.material_eans (
@@ -135,6 +139,9 @@ function matMirrorBuildRows() {
       base_unit: m.baseUnit || 'g', yield_quantity: mirrorNum(m.yieldQuantity) || 100,
       kcal_per_yield: mirrorNum(x.kcal), protein_per_yield: mirrorNum(x.protein), carbs_per_yield: mirrorNum(x.carbs), fat_per_yield: mirrorNum(x.fat),
       moving_avg_price: mirrorNum(m.movingAvgPrice), stock_quantity: mirrorNum(m.stockQuantity),
+      ...(Number(m.unit_weight_g) > 0 ? { unit_weight_g: mirrorNum(m.unit_weight_g) } : {}),
+      ...(Number(m.unit_volume_ml) > 0 ? { unit_volume_ml: mirrorNum(m.unit_volume_ml) } : {}),
+      ...(m.unitLabel ? { unit_label: String(m.unitLabel) } : {}),
       barcode: m.barcode || null, recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
       created_at: m.createdAt || null, updated_at: m.updatedAt || null, deleted_at: null
     });

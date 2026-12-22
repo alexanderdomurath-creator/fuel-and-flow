@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261221-555';
+const APP_VERSION = 'v20261222-556';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2244,7 +2244,21 @@ function normalizeInventoryState(obj) {
     return p;
   }) : [];
   obj.inventory = (obj.inventory && typeof obj.inventory === 'object' && !Array.isArray(obj.inventory)) ? obj.inventory : {};
-  Object.values(obj.inventory).forEach(it => invNormalizeItemStatus(it));
+  const sanitizeConvFields = (rec) => {
+    if (!rec || typeof rec !== 'object') return rec;
+    const pos = v => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
+    const wG = pos(rec.unit_weight_g) || pos(rec.grams_per_unit);
+    const vMl = pos(rec.unit_volume_ml) || pos(rec.ml_per_unit);
+    const sz = pos(rec.unitSize);
+    if (wG > 0) rec.unit_weight_g = wG; else delete rec.unit_weight_g;
+    delete rec.grams_per_unit;
+    if (vMl > 0) rec.unit_volume_ml = vMl; else delete rec.unit_volume_ml;
+    delete rec.ml_per_unit;
+    const effSz = wG || vMl || sz;
+    if (effSz > 0) rec.unitSize = effSz; else delete rec.unitSize;
+    return rec;
+  };
+  Object.values(obj.inventory).forEach(it => { invNormalizeItemStatus(it); sanitizeConvFields(it); });
   obj.receiptAliases = (obj.receiptAliases && typeof obj.receiptAliases === 'object' && !Array.isArray(obj.receiptAliases)) ? obj.receiptAliases : {};
   obj.invWaste = Array.isArray(obj.invWaste) ? obj.invWaste.filter(w => w && w.id) : [];
   obj.invMoves = Array.isArray(obj.invMoves) ? obj.invMoves.filter(m => m && m.id) : [];
@@ -2265,7 +2279,7 @@ function normalizeInventoryState(obj) {
   }
   mergeDirectConsumptionDocs(obj);
   // Materialstamm & Stücklisten (materials.js)
-  obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id).map(m => ({
+  obj.materials = Array.isArray(obj.materials) ? obj.materials.filter(m => m && m.id).map(m => sanitizeConvFields({
     ...m,
     brand: m.brand ? String(m.brand).trim() : null,
     baseName: m.baseName ? String(m.baseName).trim() : null
@@ -7310,59 +7324,62 @@ function recipeItemAllowedUnits(it, posType = 'L') {
     return uwAllowedUnits({ item: it, material: mat, invItem: inv, unit: it && it.unit, baseUnits });
   }
   const info = recipeItemPieceInfo(it);
-  return info.isPieceGood ? [info.pieceUnit] : baseUnits;
+  if (info.isPieceGood) {
+    const out = [info.pieceUnit];
+    for (const u of ['g', 'ml']) { if (!out.includes(u)) out.push(u); }
+    return out;
+  }
+  return baseUnits;
 }
 
+// Duale Einheiten-Unterstützung: behält bewusst gewählte Rezepteinheiten (g/ml ODER Stk/Gebinde) bei
+// und reichert lediglich bekannte Umrechnungsfaktoren aus dem Stamm an.
 function normalizePieceRecipeItem(it) {
   if (!it || typeof it !== 'object') return it;
   if (typeof recipePosType === 'function' && recipePosType(it) === 'E') return it;
   const info = recipeItemPieceInfo(it);
-  if (!info.isPieceGood) return it;
+  const { mat, inv } = recipeItemLinkedRecords(it);
   const curUnit = recipeItemUnit(it);
-  const isAlreadyDiscrete = typeof uwIsDiscreteUnit === 'function'
-    ? uwIsDiscreteUnit(curUnit)
-    : (curUnit !== 'g' && curUnit !== 'ml');
-  if (!isAlreadyDiscrete) {
-    const rawQty = Number(it.grams ?? it.amount) || 0;
-    if (info.unitWeightG > 0 && rawQty > 0) {
-      it.grams = Math.max(0.01, Math.round((rawQty / info.unitWeightG) * 100) / 100);
-    } else if (!(rawQty > 0)) {
-      it.grams = 1;
-    }
+  if (!it.unit) {
+    it.unit = curUnit || (info.isPieceGood ? info.pieceUnit : 'g');
   }
-  it.unit = info.pieceUnit;
-  if (!(Number(it.unitSize) > 0) && info.unitWeightG > 0) {
-    it.unitSize = info.unitWeightG;
-    it.unit_weight_g = info.unitWeightG;
+  const wG = Number(it.unit_weight_g || it.grams_per_unit)
+    || Number(inv && (inv.unit_weight_g || inv.grams_per_unit))
+    || Number(mat && (mat.unit_weight_g || mat.grams_per_unit))
+    || (info.massUnit !== 'ml' ? info.unitWeightG : 0);
+  const vMl = Number(it.unit_volume_ml || it.ml_per_unit)
+    || Number(inv && (inv.unit_volume_ml || inv.ml_per_unit))
+    || Number(mat && (mat.unit_volume_ml || mat.ml_per_unit))
+    || info.unitVolumeMl || 0;
+  if (wG > 0 && !(Number(it.unit_weight_g) > 0)) it.unit_weight_g = wG;
+  if (vMl > 0 && !(Number(it.unit_volume_ml) > 0)) it.unit_volume_ml = vMl;
+  if (!(Number(it.unitSize) > 0) && (wG > 0 || vMl > 0 || info.unitWeightG > 0)) {
+    it.unitSize = (curUnit === 'ml' && vMl > 0) ? vMl : (wG || vMl || info.unitWeightG);
   }
   return it;
 }
 
 function recipeItemUnitSize(it) {
   if (!it) return 0;
-  const direct = Number(it.unit_weight_g || it.unitSize) || 0;
+  const wantU = recipeItemUnit(it);
+  const { mat, inv } = recipeItemLinkedRecords(it);
+  if (typeof uwGetConversionFactor === 'function') {
+    const conv = uwGetConversionFactor({ item: it, invItem: inv, material: mat, unit: wantU });
+    if (conv && conv.factor > 0) return conv.factor;
+  }
+  const direct = wantU === 'ml'
+    ? (Number(it.unit_volume_ml || it.ml_per_unit || it.unit_weight_g || it.unitSize) || 0)
+    : (Number(it.unit_weight_g || it.grams_per_unit || it.unitSize || it.unit_volume_ml) || 0);
   if (direct > 0) return direct;
-  let mat = null;
-  if (typeof matById === 'function' && it.materialId) {
-    mat = matById(it.materialId);
-    const mw = Number(mat && (mat.unit_weight_g || mat.unitSize)) || 0;
-    if (mw > 0) return mw;
-  }
+  const iw = wantU === 'ml'
+    ? Number(inv && (inv.unit_volume_ml || inv.ml_per_unit || inv.unit_weight_g || inv.unitSize)) || 0
+    : Number(inv && (inv.unit_weight_g || inv.grams_per_unit || inv.unitSize || inv.unit_volume_ml)) || 0;
+  if (iw > 0) return iw;
+  const mw = wantU === 'ml'
+    ? Number(mat && (mat.unit_volume_ml || mat.ml_per_unit || mat.unit_weight_g || mat.unitSize)) || 0
+    : Number(mat && (mat.unit_weight_g || mat.grams_per_unit || mat.unitSize || mat.unit_volume_ml)) || 0;
+  if (mw > 0) return mw;
   const clean = String(it.name || '').trim();
-  if (!mat && clean && typeof state !== 'undefined' && Array.isArray(state.materials) && typeof matSlug === 'function') {
-    const sl = matSlug(clean);
-    mat = state.materials.find(x => x.materialType === 'RAW' && (matSlug(x.name) === sl || (x.aliases || []).includes(sl)));
-    const mw = Number(mat && (mat.unit_weight_g || mat.unitSize)) || 0;
-    if (mw > 0) return mw;
-  }
-  let inv = null;
-  if (clean && typeof invFindMatch === 'function') {
-    try {
-      inv = invFindMatch(clean);
-      const iw = Number(inv && (inv.unit_weight_g || inv.unitSize)) || 0;
-      if (iw > 0) return iw;
-    } catch (e) {}
-  }
   if (typeof uwResolveUnitWeight === 'function') {
     const res = uwResolveUnitWeight({ item: it, material: mat, invItem: inv, name: clean, unit: it.unit || 'g' });
     if (res && res.eligible && res.unit_weight_g > 0) return res.unit_weight_g;
@@ -7429,13 +7446,38 @@ function renderUnitWeightOriginBadge(meta) {
   return '';
 }
 
+function recipeItemDualStockState(it) {
+  const { mat, inv } = recipeItemLinkedRecords(it);
+  const itUnit = recipeItemUnit(it);
+  const isMassRecipe = itUnit === 'g' || itUnit === 'ml';
+  const stockUnit = (inv && inv.unit) || (mat && mat.baseUnit) || '';
+  const isDiscreteStock = !!stockUnit && (typeof invIsDiscreteUnit === 'function' ? invIsDiscreteUnit(stockUnit) : (stockUnit !== 'g' && stockUnit !== 'ml'));
+  const stockLabel = (inv && inv.unitLabel)
+    ? (typeof invUnitLabel === 'function' ? invUnitLabel(inv, 1) : inv.unitLabel)
+    : ((mat && mat.unitLabel) ? mat.unitLabel : (stockUnit || 'Stk'));
+  const us = recipeItemUnitSize(it);
+  const needsFactorForStock = (isMassRecipe && isDiscreteStock && !(us > 0)) || (!isMassRecipe && !isDiscreteStock && !!inv && !(us > 0));
+  return { inv, mat, itUnit, isMassRecipe, stockUnit, isDiscreteStock, stockLabel, us, needsFactorForStock };
+}
+
 function buildRecipeItemMacroHtml(it, isDiscrete, us, effG, itUnit) {
   if (isDiscrete && us <= 0) {
-    return '<span class="text-cyan-300">Stückgewicht (g/Stk) angeben für Nährwerte</span>';
+    return '<span class="text-cyan-300">Stück-/Gebindegewicht (g) angeben für Nährwerte &amp; Umrechnung</span>';
   }
   let extra = '';
+  const dual = recipeItemDualStockState(it);
   if (isDiscrete && us > 0) {
-    extra = ` · <span class="text-emerald-400">${Math.round(effG)} g</span>`;
+    const mUnit = (Number(it.unit_volume_ml) > 0 && !(Number(it.unit_weight_g) > 0)) ? 'ml' : 'g';
+    extra = ` · <span class="text-emerald-400">${Math.round(effG)} ${mUnit}</span>`;
+  } else if (!isDiscrete && dual.isDiscreteStock) {
+    if (us > 0 && Number(it.grams) > 0) {
+      const share = Number(it.grams) / us;
+      const dec = share > 0 && share < 0.01 ? 3 : 2;
+      const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString('de-DE', { maximumFractionDigits: dec });
+      extra = ` · <span class="text-emerald-400">≈ ${shareTxt} ${escapeHtmlAttr(dual.stockLabel)} aus Lager</span>`;
+    } else {
+      extra = ` · <span class="text-amber-300">Hinweis: Stückgewicht für Lagerabzug (${escapeHtmlAttr(dual.stockLabel)}) fehlt</span>`;
+    }
   } else if (!isDiscrete && itUnit === 'g' && us > 0 && typeof uwGramsToPieces === 'function') {
     const uwRes = typeof uwResolveUnitWeight === 'function' ? uwResolveUnitWeight({ item: it, name: it.name, unit: itUnit }) : null;
     const conv = uwGramsToPieces(it.grams, us, { mode: 'recipe', roundStep: uwRes ? uwRes.round_step : 0.5 });
@@ -7457,6 +7499,7 @@ function livePreviewRecipeItemUnitSize(idx, val, optIdx = null) {
   const target = _getEditingRecipeItemTarget(idx, optIdx);
   if (!target) return;
   const num = Number(String(val ?? '').replace(',', '.'));
+  const itUnit = recipeItemUnit(target);
   if (!target.unitMeta || typeof target.unitMeta !== 'object') target.unitMeta = {};
   target.unitMeta.dirtyWeight = true;
   target.unitMeta.source = 'manual';
@@ -7465,17 +7508,18 @@ function livePreviewRecipeItemUnitSize(idx, val, optIdx = null) {
   if (Number.isFinite(num) && num > 0) {
     const rounded = Math.round(num * 10) / 10;
     target.unitSize = rounded;
-    target.unit_weight_g = rounded;
+    if (itUnit === 'ml') target.unit_volume_ml = rounded;
+    else target.unit_weight_g = rounded;
   } else {
     delete target.unitSize;
-    delete target.unit_weight_g;
+    if (itUnit === 'ml') delete target.unit_volume_ml;
+    else delete target.unit_weight_g;
   }
   const macroEl = document.getElementById(
     optIdx !== null && optIdx !== undefined ? `rec-slot-opt-macros-${idx}-${optIdx}` : `rec-ing-macros-${idx}`
   );
   if (macroEl) {
-    const itUnit = recipeItemUnit(target);
-    const isDiscrete = recipeItemPieceInfo(target).isPieceGood || (itUnit !== 'g' && itUnit !== 'ml');
+    const isDiscrete = itUnit !== 'g' && itUnit !== 'ml';
     const us = recipeItemUnitSize(target);
     const effG = recipeItemEffectiveGrams(target);
     macroEl.innerHTML = buildRecipeItemMacroHtml(target, isDiscrete, us, effG, itUnit);
@@ -7546,6 +7590,7 @@ function adoptRecipeItemUnitToCatalog(idx, optIdx = null) {
   if (!target) return;
   const us = recipeItemUnitSize(target);
   const unit = recipeItemUnit(target);
+  const isVol = unit === 'ml';
   let res = null;
   if (typeof adoptIngredientToCatalog === 'function') {
     res = adoptIngredientToCatalog(target, { skipSave: true });
@@ -7556,7 +7601,7 @@ function adoptRecipeItemUnitToCatalog(idx, optIdx = null) {
       unit,
       per100: { kcal100: Number(target.kcal100) || 0, p100: Number(target.p100) || 0, c100: Number(target.c100) || 0, f100: Number(target.f100) || 0 },
       unitSize: us,
-      unit_weight_g: us
+      ...(isVol ? { unit_volume_ml: us } : { unit_weight_g: us })
     });
     if (mat) {
       target.materialId = mat.id;
@@ -7566,13 +7611,16 @@ function adoptRecipeItemUnitToCatalog(idx, optIdx = null) {
   if (res && res.ok) {
     if (res.material && us > 0) {
       res.material.unitSize = us;
-      res.material.unit_weight_g = us;
+      if (isVol) res.material.unit_volume_ml = us;
+      else res.material.unit_weight_g = us;
       res.material.updatedAt = new Date().toISOString();
     }
     const invKey = res.invKey || (res.material && res.material.invKey);
     if (invKey && state.inventory && state.inventory[invKey] && us > 0) {
       state.inventory[invKey].unitSize = us;
-      state.inventory[invKey].unit_weight_g = us;
+      if (isVol) state.inventory[invKey].unit_volume_ml = us;
+      else state.inventory[invKey].unit_weight_g = us;
+      state.inventory[invKey].lastUpdated = new Date().toISOString();
     }
     target.unitMeta = {
       ...(target.unitMeta || {}),
@@ -7585,7 +7633,7 @@ function adoptRecipeItemUnitToCatalog(idx, optIdx = null) {
     };
     if (typeof saveState === 'function') saveState();
     render();
-    if (typeof showToast === 'function') showToast(`✓ „${target.name}“ inkl. Stückgewicht im Artikelstamm gespeichert`);
+    if (typeof showToast === 'function') showToast(`✓ „${target.name}“ inkl. Umrechnungsfaktor im Artikelstamm gespeichert`);
   } else if (typeof showToast === 'function') {
     showToast(`⚠️ ${(res && res.error) || 'Übernahme fehlgeschlagen'}`);
   }
@@ -8336,10 +8384,12 @@ function calculateRecipeCostSplit(recipe, portions = 1) {
       if (!it || (typeof recipePosType === 'function' && recipePosType(it) === 'E')) return;
       const qty = Math.max(0, Number(it.grams ?? it.amount) || 0) * scale;
       if (!(qty > 0)) return;
-      const invItem = typeof invFindMatch === 'function' ? invFindMatch(it.name) : null;
+      const invItem = (it.invKey && state.inventory && state.inventory[it.invKey])
+        || (it.materialId && typeof matInvItemById === 'function' && matInvItemById(it.materialId))
+        || (typeof invFindMatch === 'function' ? invFindMatch(it.name) : null);
       const us = typeof recipeItemUnitSize === 'function'
         ? recipeItemUnitSize(it)
-        : (Number(it.unit_weight_g || it.unitSize) || (invItem && Number(invItem.unit_weight_g || invItem.unitSize)) || 0);
+        : (Number(it.unit_weight_g || it.unit_volume_ml || it.unitSize) || (invItem && Number(invItem.unit_weight_g || invItem.unit_volume_ml || invItem.unitSize)) || 0);
       const srcUnit = it.unit || 'g';
       const targetUnit = (invItem && invItem.unit) || 'g';
       const convQty = typeof matConvertQty === 'function'
@@ -13997,21 +14047,37 @@ function prepareRecipeDetailIngredients(resolvedItems, scale) {
     hasStockData,
     entries: mapped.map(m => {
       const { it, invObj } = m;
-      const effG = recipeItemEffectiveGrams(it) * scale;
+      const itUnit = recipeItemUnit(it);
+      const reqQty = Math.max(0, Number(it.grams ?? it.amount) || 0) * scale;
       let isMissing = false;
       let stockBadge = '';
       if (invObj) {
         const stockG = Math.max(0, Number(invObj.currentGrams) || 0);
-        const invUnit = invObj.unit || recipeItemUnit(it);
+        const invUnit = invObj.unit || itUnit;
         const isMassInv = invUnit === 'g' || invUnit === 'ml';
-        const isSufficient = effG > 0 ? stockG >= effG - 0.01 : stockG > 0;
-        isMissing = !isSufficient;
-        if (isSufficient) {
-          stockBadge = '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">✓ Vorrätig</span>';
-        } else if (stockG > 0) {
-          stockBadge = `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-[10px] text-cyan-300 shrink-0">Nur ${formatRecipeQty(stockG, invUnit)}${isMassInv ? '' : ' '}${escapeHtmlAttr(invUnit)} da</span>`;
+        const dispInvUnit = !isMassInv && invObj.unitLabel
+          ? (typeof invUnitLabel === 'function' ? invUnitLabel(invObj, stockG) : invObj.unitLabel)
+          : invUnit;
+        const us = recipeItemUnitSize(it);
+        const convReq = typeof matConvertQty === 'function'
+          ? matConvertQty(reqQty, itUnit, invUnit, us)
+          : (isMassInv ? recipeItemEffectiveGrams(it) * scale : reqQty);
+        if (convReq === null) {
+          stockBadge = stockG > 0
+            ? `<span class="px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/35 text-[10px] text-amber-300 shrink-0" title="Für den automatischen Lagerabzug fehlt noch ein Stück-/Gebindegewicht">Stückgewicht fehlt</span>`
+            : '<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[10px] text-rose-300 shrink-0">Fehlt</span>';
+          isMissing = stockG <= 0;
         } else {
-          stockBadge = '<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[10px] text-rose-300 shrink-0">Fehlt</span>';
+          const eps = isMassInv ? 0.01 : 0.0005;
+          const isSufficient = convReq > 0 ? stockG >= convReq - eps : stockG > 0;
+          isMissing = !isSufficient;
+          if (isSufficient) {
+            stockBadge = '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-[10px] text-emerald-300 shrink-0">✓ Vorrätig</span>';
+          } else if (stockG > 0) {
+            stockBadge = `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-[10px] text-cyan-300 shrink-0">Nur ${formatRecipeQty(stockG, invUnit)}${isMassInv ? '' : ' '}${escapeHtmlAttr(dispInvUnit)} da</span>`;
+          } else {
+            stockBadge = '<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/30 text-[10px] text-rose-300 shrink-0">Fehlt</span>';
+          }
         }
       } else if (hasStockData) {
         isMissing = true;
@@ -15517,17 +15583,19 @@ function renderRecipesTab() {
                     </div>
                   ` : opts.map((opt, optIdx) => {
                     const optUnit = recipeItemUnit(opt);
-                    const optPiece = recipeItemPieceInfo(opt);
-                    const optDiscrete = optPiece.isPieceGood || (optUnit !== 'g' && optUnit !== 'ml');
+                    const optDual = recipeItemDualStockState(opt);
+                    const optDiscrete = optUnit !== 'g' && optUnit !== 'ml';
                     const g = Number(opt.grams ?? opt.amount) || 0;
                     const step = optDiscrete ? 0.5 : (g <= 25 ? 5 : 10);
-                    const minQty = optDiscrete ? 0.25 : 1;
+                    const minQty = optDiscrete ? 0.05 : 1;
                     const minusVal = Math.max(minQty, Math.round((g - step) * 100) / 100);
                     const plusVal = Math.round((g + step) * 100) / 100;
                     const optEffG = recipeItemEffectiveGrams(opt);
                     const optUs = recipeItemUnitSize(opt);
                     const optMeta = resolveRecipeItemUnitMeta(opt);
                     const optAllowed = optMeta.allowedUnits && optMeta.allowedUnits.length ? optMeta.allowedUnits : recipeItemAllowedUnits(opt, 'L');
+                    const optStkLbl = optDual.stockLabel && optDual.stockLabel !== 'Stk' && optDual.stockLabel !== 'Stück' ? `Stk (${optDual.stockLabel})` : 'Stk';
+                    const showOptFactor = optDiscrete || optDual.needsFactorForStock;
                     const isDef = opt.id === it.defaultOptionId || (!it.defaultOptionId && optIdx === 0);
                     const qOpt = String(opt.id || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
                     return `
@@ -15555,12 +15623,12 @@ function renderRecipesTab() {
                           <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, ${minusVal})"
                             class="px-2 py-1.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-300">−${String(step).replace('.', ',')}</button>
                           <div class="flex-1 flex items-center gap-1 bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-lg px-2 py-1">
-                            <input id="rec-slot-opt-grams-${idx}-${optIdx}" type="number" step="any" inputmode="decimal" value="${g}" min="0.1"
+                            <input id="rec-slot-opt-grams-${idx}-${optIdx}" type="number" step="any" inputmode="decimal" value="${g}" min="0.01"
                               onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeSlotOptionGrams(${idx}, ${optIdx});}"
                               class="w-full bg-transparent text-xs font-semibold text-white text-center focus:outline-none" />
-                            <select onchange="updateRecipeSlotOptionUnit(${idx}, ${optIdx}, this.value)" aria-label="Einheit" ${optPiece.isPieceGood ? 'disabled title="Stückware wird ausschließlich in Stück erfasst"' : ''}
-                              class="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-cyan-500 shrink-0 disabled:opacity-80">
-                              ${optAllowed.map(u => `<option value="${u}" ${optUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                            <select onchange="updateRecipeSlotOptionUnit(${idx}, ${optIdx}, this.value)" aria-label="Einheit"
+                              class="bg-zinc-950 border border-zinc-700 rounded px-1.5 py-0.5 text-[11px] font-medium text-zinc-200 focus:outline-none focus:border-cyan-500 shrink-0">
+                              ${optAllowed.map(u => `<option value="${u}" ${optUnit === u ? 'selected' : ''}>${escapeHtmlAttr(u === 'Stk' ? optStkLbl : u)}</option>`).join('')}
                             </select>
                           </div>
                           <button type="button" onclick="updateRecipeSlotOptionGrams(${idx}, ${optIdx}, ${plusVal})"
@@ -15568,10 +15636,10 @@ function renderRecipesTab() {
                           <button type="button" onclick="confirmRecipeSlotOptionGrams(${idx}, ${optIdx})" title="Menge übernehmen"
                             class="px-2.5 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-bold shrink-0 transition">✓</button>
                         </div>
-                        ${optDiscrete ? `
+                        ${showOptFactor ? `
                         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 flex-wrap">
                           <div class="flex items-center gap-1.5 flex-wrap">
-                            <span>Gewicht pro Stk (g, für Kalorien):</span>
+                            <span>${optDiscrete ? `Gewicht je ${escapeHtmlAttr(optDual.stockLabel)} (g, für Kalorien):` : `Umrechnungsfaktor (${optUnit === 'ml' ? 'ml' : 'g'} je ${escapeHtmlAttr(optDual.stockLabel)}, für Lagerabzug):`}</span>
                             ${renderUnitWeightOriginBadge(optMeta)}
                           </div>
                           <div class="flex items-center gap-1">
@@ -15579,7 +15647,7 @@ function renderRecipesTab() {
                               class="px-1.5 py-0.5 rounded bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-[10px] text-sky-300 transition">↻</button>
                             ${optMeta.source !== 'material' && optUs > 0 ? `<button type="button" onclick="adoptRecipeItemUnitToCatalog(${idx}, ${optIdx})" title="In Artikelstamm übernehmen"
                               class="px-1.5 py-0.5 rounded bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition">+ Stamm</button>` : ''}
-                            <input type="number" step="any" inputmode="decimal" value="${Number(opt.unitSize) > 0 ? opt.unitSize : (optUs > 0 ? optUs : '')}" placeholder="z. B. 150"
+                            <input type="number" step="any" inputmode="decimal" value="${Number(opt.unitSize) > 0 ? opt.unitSize : (optUs > 0 ? optUs : '')}" placeholder="z. B. 500"
                               oninput="livePreviewRecipeItemUnitSize(${idx}, this.value, ${optIdx})"
                               onchange="updateRecipeSlotOptionUnitSize(${idx}, ${optIdx}, this.value)"
                               class="w-20 px-2 py-0.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-cyan-500" />
@@ -15643,17 +15711,19 @@ function renderRecipesTab() {
                 </div>
               </div>`;
             }
-            const pieceInfo = recipeItemPieceInfo(it);
-            const itUnit = pieceInfo.isPieceGood ? pieceInfo.pieceUnit : recipeItemUnit(it);
-            const isDiscrete = pieceInfo.isPieceGood || (itUnit !== 'g' && itUnit !== 'ml');
+            const itUnit = recipeItemUnit(it);
+            const itDual = recipeItemDualStockState(it);
+            const isDiscrete = itUnit !== 'g' && itUnit !== 'ml';
             const step = isDiscrete ? 0.5 : (Number(it.grams) <= 25 ? 5 : 10);
-            const minQty = isDiscrete ? 0.25 : 1;
+            const minQty = isDiscrete ? 0.05 : 1;
             const effG = recipeItemEffectiveGrams(it);
             const us = recipeItemUnitSize(it);
             const itMeta = posType === 'L' ? resolveRecipeItemUnitMeta(it) : null;
             const minusVal = Math.max(minQty, Math.round(((Number(it.grams) || 0) - step) * 100) / 100);
             const plusVal = Math.round(((Number(it.grams) || 0) + step) * 100) / 100;
             const unitChoices = (itMeta && itMeta.allowedUnits && itMeta.allowedUnits.length && posType === 'L') ? itMeta.allowedUnits : recipeItemAllowedUnits(it, posType);
+            const itStkLbl = itDual.stockLabel && itDual.stockLabel !== 'Stk' && itDual.stockLabel !== 'Stück' ? `Stk (${itDual.stockLabel})` : 'Stk';
+            const showFactorRow = posType === 'L' && (isDiscrete || itDual.needsFactorForStock);
             return `
             <div class="bg-zinc-900 border ${posType === 'N' ? 'border-emerald-500/30' : 'border-border'} rounded-2xl p-3 space-y-2">
               <div class="flex items-start justify-between gap-2">
@@ -15682,12 +15752,12 @@ function renderRecipesTab() {
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, ${minusVal})"
                   class="px-2.5 py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300">−${String(step).replace('.', ',')}</button>
                 <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-zinc-700 focus-within:border-cyan-500 rounded-xl px-2 py-1.5">
-                  <input id="rec-ing-grams-${idx}" type="number" step="any" inputmode="decimal" value="${it.grams}" min="0.1"
+                  <input id="rec-ing-grams-${idx}" type="number" step="any" inputmode="decimal" value="${it.grams}" min="0.01"
                     onkeydown="if(event.key==='Enter'){event.preventDefault(); confirmRecipeItemGrams(${idx});}"
                     class="w-full bg-transparent text-sm font-semibold text-white text-center focus:outline-none" />
-                  <select onchange="updateRecipeItemUnit(${idx}, this.value)" aria-label="Einheit" ${pieceInfo.isPieceGood ? 'disabled title="Stückware wird ausschließlich in Stück erfasst"' : ''}
-                    class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-cyan-500 shrink-0 disabled:opacity-80">
-                    ${unitChoices.map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${u}</option>`).join('')}
+                  <select onchange="updateRecipeItemUnit(${idx}, this.value)" aria-label="Einheit"
+                    class="bg-zinc-900 border border-zinc-700 rounded-lg px-1.5 py-0.5 text-xs font-medium text-zinc-200 focus:outline-none focus:border-cyan-500 shrink-0">
+                    ${unitChoices.map(u => `<option value="${u}" ${itUnit === u ? 'selected' : ''}>${escapeHtmlAttr(u === 'Stk' ? itStkLbl : u)}</option>`).join('')}
                   </select>
                 </div>
                 <button type="button" onclick="updateRecipeItemGrams(${idx}, ${plusVal})"
@@ -15695,10 +15765,10 @@ function renderRecipesTab() {
                 <button type="button" onclick="confirmRecipeItemGrams(${idx})" title="Menge übernehmen" aria-label="Übernehmen"
                   class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold shrink-0 transition">✓</button>
               </div>
-              ${posType === 'L' && isDiscrete ? `
+              ${showFactorRow ? `
               <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 pt-0.5 flex-wrap">
                 <div class="flex items-center gap-1.5 flex-wrap">
-                  <span>Gewicht pro Stk (g, für Kalorien):</span>
+                  <span>${isDiscrete ? `Gewicht je ${escapeHtmlAttr(itDual.stockLabel)} (g, für Kalorien):` : `Umrechnungsfaktor (${itUnit === 'ml' ? 'ml' : 'g'} je ${escapeHtmlAttr(itDual.stockLabel)}, für Lagerabzug):`}</span>
                   ${renderUnitWeightOriginBadge(itMeta)}
                 </div>
                 <div class="flex items-center gap-1">
@@ -15706,7 +15776,7 @@ function renderRecipesTab() {
                     class="px-1.5 py-1 rounded-lg bg-zinc-950 hover:bg-zinc-800 border border-zinc-700 text-[10px] text-sky-300 transition">↻</button>
                   ${itMeta && itMeta.source !== 'material' && us > 0 ? `<button type="button" onclick="adoptRecipeItemUnitToCatalog(${idx})" title="In Artikelstamm übernehmen"
                     class="px-1.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/30 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition">+ Stamm</button>` : ''}
-                  <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 150"
+                  <input type="number" step="any" inputmode="decimal" value="${Number(it.unitSize) > 0 ? it.unitSize : (us > 0 ? us : '')}" placeholder="z. B. 500"
                     oninput="livePreviewRecipeItemUnitSize(${idx}, this.value)"
                     onchange="updateRecipeItemUnitSize(${idx}, this.value)"
                     class="w-20 px-2 py-1 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-cyan-500" />
@@ -20981,28 +21051,24 @@ function updateRecipeSlotOptionUnit(idx, optIdx, newUnit) {
   const slot = editingRecipe && editingRecipe.items[idx];
   if (!slot || !Array.isArray(slot.options) || !slot.options[optIdx]) return;
   const opt = slot.options[optIdx];
-  const pieceInfo = recipeItemPieceInfo(opt);
-  if (pieceInfo.isPieceGood) {
-    normalizePieceRecipeItem(opt);
-    render();
-    return;
-  }
   const oldUnit = recipeItemUnit(opt);
   const nextUnit = typeof uwNormalizeUnit === 'function' ? uwNormalizeUnit(newUnit) : (newUnit || 'g');
   if (oldUnit === nextUnit) return;
-  const us = recipeItemUnitSize(opt);
-  if (oldUnit !== 'Stk' && nextUnit === 'Stk') {
+  const oldIsMass = oldUnit === 'g' || oldUnit === 'ml';
+  const nextIsMass = nextUnit === 'g' || nextUnit === 'ml';
+  const us = recipeItemUnitSize({ ...opt, unit: nextIsMass ? nextUnit : oldUnit });
+  if (oldIsMass && !nextIsMass) {
     if (us > 0 && Number(opt.grams) > 0) {
-      opt.grams = Math.max(0.25, Math.round((Number(opt.grams) / us) * 100) / 100);
+      opt.grams = Math.max(0.01, Math.round((Number(opt.grams) / us) * 100) / 100);
     } else if (Number(opt.grams) >= 20) {
       opt.grams = 1;
     }
-  } else if (oldUnit === 'Stk' && nextUnit !== 'Stk' && us > 0 && Number(opt.grams) > 0) {
+  } else if (!oldIsMass && nextIsMass && us > 0 && Number(opt.grams) > 0) {
     opt.grams = Math.max(1, Math.round(Number(opt.grams) * us));
   }
   opt.unit = nextUnit;
   opt.unitMeta = { ...(opt.unitMeta || {}), dirtyUnit: true, source: 'manual', sourceLabel: 'Manuell' };
-  if (nextUnit === 'Stk' && !(recipeItemUnitSize(opt) > 0) && !opt.unitMeta.dirtyWeight) {
+  if (!nextIsMass && !(recipeItemUnitSize(opt) > 0) && !opt.unitMeta.dirtyWeight) {
     const meta = resolveRecipeItemUnitMeta(opt);
     if (meta.unitWeightG > 0 && typeof uwApplyResolvedMetaToItem === 'function') {
       uwApplyResolvedMetaToItem(opt, meta, { overwriteWeight: false, overwriteUnit: false });
@@ -21018,14 +21084,17 @@ function updateRecipeSlotOptionUnitSize(idx, optIdx, val) {
   if (!slot || !Array.isArray(slot.options) || !slot.options[optIdx]) return;
   const opt = slot.options[optIdx];
   const num = Number(String(val ?? '').replace(',', '.'));
+  const isVol = recipeItemUnit(opt) === 'ml';
   opt.unitMeta = { ...(opt.unitMeta || {}), dirtyWeight: true, source: 'manual', sourceLabel: 'Manuell', aiStatus: '' };
   if (Number.isFinite(num) && num > 0) {
     const rounded = Math.round(num * 10) / 10;
     opt.unitSize = rounded;
-    opt.unit_weight_g = rounded;
+    if (isVol) opt.unit_volume_ml = rounded;
+    else opt.unit_weight_g = rounded;
   } else {
     delete opt.unitSize;
-    delete opt.unit_weight_g;
+    if (isVol) delete opt.unit_volume_ml;
+    else delete opt.unit_weight_g;
   }
   render();
 }
@@ -21060,28 +21129,24 @@ function updateRecipeItemGrams(idx, val) {
 function updateRecipeItemUnit(idx, newUnit) {
   if (!editingRecipe || !editingRecipe.items[idx]) return;
   const it = editingRecipe.items[idx];
-  const pieceInfo = recipeItemPieceInfo(it);
-  if (pieceInfo.isPieceGood) {
-    normalizePieceRecipeItem(it);
-    render();
-    return;
-  }
   const oldUnit = recipeItemUnit(it);
   const nextUnit = typeof uwNormalizeUnit === 'function' ? uwNormalizeUnit(newUnit) : (newUnit || 'g');
   if (oldUnit === nextUnit) return;
-  const us = recipeItemUnitSize(it);
-  if (oldUnit !== 'Stk' && nextUnit === 'Stk') {
+  const oldIsMass = oldUnit === 'g' || oldUnit === 'ml';
+  const nextIsMass = nextUnit === 'g' || nextUnit === 'ml';
+  const us = recipeItemUnitSize({ ...it, unit: nextIsMass ? nextUnit : oldUnit });
+  if (oldIsMass && !nextIsMass) {
     if (us > 0 && Number(it.grams) > 0) {
-      it.grams = Math.max(0.25, Math.round((Number(it.grams) / us) * 100) / 100);
+      it.grams = Math.max(0.01, Math.round((Number(it.grams) / us) * 100) / 100);
     } else if (Number(it.grams) >= 20) {
       it.grams = 1;
     }
-  } else if (oldUnit === 'Stk' && nextUnit !== 'Stk' && us > 0 && Number(it.grams) > 0) {
+  } else if (!oldIsMass && nextIsMass && us > 0 && Number(it.grams) > 0) {
     it.grams = Math.max(1, Math.round(Number(it.grams) * us));
   }
   it.unit = nextUnit;
   it.unitMeta = { ...(it.unitMeta || {}), dirtyUnit: true, source: 'manual', sourceLabel: 'Manuell' };
-  if (nextUnit === 'Stk' && !(recipeItemUnitSize(it) > 0) && !it.unitMeta.dirtyWeight) {
+  if (!nextIsMass && !(recipeItemUnitSize(it) > 0) && !it.unitMeta.dirtyWeight) {
     const meta = resolveRecipeItemUnitMeta(it);
     if (meta.unitWeightG > 0 && typeof uwApplyResolvedMetaToItem === 'function') {
       uwApplyResolvedMetaToItem(it, meta, { overwriteWeight: false, overwriteUnit: false });
@@ -21094,15 +21159,19 @@ function updateRecipeItemUnit(idx, newUnit) {
 
 function updateRecipeItemUnitSize(idx, val) {
   if (!editingRecipe || !editingRecipe.items[idx]) return;
+  const it = editingRecipe.items[idx];
   const num = Number(String(val ?? '').replace(',', '.'));
-  editingRecipe.items[idx].unitMeta = { ...(editingRecipe.items[idx].unitMeta || {}), dirtyWeight: true, source: 'manual', sourceLabel: 'Manuell', aiStatus: '' };
+  const isVol = recipeItemUnit(it) === 'ml';
+  it.unitMeta = { ...(it.unitMeta || {}), dirtyWeight: true, source: 'manual', sourceLabel: 'Manuell', aiStatus: '' };
   if (Number.isFinite(num) && num > 0) {
     const rounded = Math.round(num * 10) / 10;
-    editingRecipe.items[idx].unitSize = rounded;
-    editingRecipe.items[idx].unit_weight_g = rounded;
+    it.unitSize = rounded;
+    if (isVol) it.unit_volume_ml = rounded;
+    else it.unit_weight_g = rounded;
   } else {
-    delete editingRecipe.items[idx].unitSize;
-    delete editingRecipe.items[idx].unit_weight_g;
+    delete it.unitSize;
+    if (isVol) delete it.unit_volume_ml;
+    else delete it.unit_weight_g;
   }
   render();
 }
@@ -21139,10 +21208,11 @@ function openRecipeItemValueHelp() {
     const isNf = !!(it.nonFood || it.itemType === 'CONSUMABLE');
     const key = String(it.name).toLowerCase();
     seen.add(key);
+    const stockTxt = typeof invFmtStock === 'function' ? invFmtStock(it) : `${Math.round(Number(it.currentGrams) || 0)} ${it.unit || (isNf ? 'Stk' : 'g')}`;
     items.push({
       value: it.foodId || it.name,
       label: it.name,
-      sublabel: isNf ? `Nonfood · Bestand: ${Math.round(Number(it.currentGrams) || 0)} ${it.unit || 'Stk'}` : `${Math.round(it.nutr?.kcal100 || 0)} kcal/100g · Bestand: ${Math.round(Number(it.currentGrams) || 0)} ${it.unit || 'g'}`,
+      sublabel: isNf ? `Nonfood · Bestand: ${stockTxt}` : `${Math.round(it.nutr?.kcal100 || 0)} kcal/100g · Bestand: ${stockTxt}`,
       badge: isNf ? 'N' : 'L',
       group: isNf ? 'N' : 'L',
       _item: it
@@ -21173,20 +21243,27 @@ function openRecipeItemValueHelp() {
       const m = sel._mat;
       const isNf = sel.group === 'N';
       if (it) {
+        const linkedMat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
         const pieceInfo = typeof uwResolvePieceWeight === 'function'
-          ? uwResolvePieceWeight({ item: it, invItem: it, name: it.name, unit: it.unit || '' })
-          : { isPieceGood: false, pieceUnit: 'Stk', unitWeightG: 0 };
+          ? uwResolvePieceWeight({ item: it, invItem: it, material: linkedMat, name: it.name, unit: it.unit || '' })
+          : { isPieceGood: false, pieceUnit: 'Stk', unitWeightG: 0, unitVolumeMl: 0 };
         const usePiece = pieceInfo.isPieceGood || isNf;
         const unit = pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (it.unit || (isNf ? 'Stk' : 'g'));
-        const us = Number(it.unit_weight_g || it.unitSize) || pieceInfo.unitWeightG || 0;
+        const wG = Number(it.unit_weight_g || it.grams_per_unit) || (pieceInfo.massUnit !== 'ml' ? pieceInfo.unitWeightG : 0);
+        const vMl = Number(it.unit_volume_ml || it.ml_per_unit) || pieceInfo.unitVolumeMl || 0;
+        const us = wG || vMl || Number(it.unitSize) || pieceInfo.unitWeightG || 0;
         editingRecipe.items.push({
           id: 'item_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
           name: it.name,
+          ...(it.foodId ? { invKey: it.foodId } : {}),
+          ...(linkedMat && linkedMat.id ? { materialId: linkedMat.id } : {}),
           posType: isNf ? 'N' : 'L',
           ...(isNf ? { itemType: 'CONSUMABLE' } : {}),
           grams: usePiece ? 1 : 100,
           unit,
-          ...(us > 0 ? { unitSize: us, unit_weight_g: us } : {}),
+          ...(us > 0 ? { unitSize: us } : {}),
+          ...(wG > 0 ? { unit_weight_g: wG } : {}),
+          ...(vMl > 0 ? { unit_volume_ml: vMl } : {}),
           kcal100: isNf ? 0 : (Number(it.nutr?.kcal100) || 0),
           p100: isNf ? 0 : (Number(it.nutr?.p100) || 0),
           c100: isNf ? 0 : (Number(it.nutr?.c100) || 0),
@@ -21198,19 +21275,24 @@ function openRecipeItemValueHelp() {
         const invM = typeof matInvItem === 'function' ? matInvItem(m) : null;
         const pieceInfo = typeof uwResolvePieceWeight === 'function'
           ? uwResolvePieceWeight({ material: m, invItem: invM, name: m.name, unit: m.baseUnit || '' })
-          : { isPieceGood: false, pieceUnit: 'Stk', unitWeightG: 0 };
+          : { isPieceGood: false, pieceUnit: 'Stk', unitWeightG: 0, unitVolumeMl: 0 };
         const usePiece = pieceInfo.isPieceGood || isNf;
         const unit = pieceInfo.isPieceGood ? pieceInfo.pieceUnit : (m.baseUnit || (isNf ? 'Stk' : 'g'));
-        const us = Number(m.unit_weight_g || m.unitSize) || Number(invM && (invM.unit_weight_g || invM.unitSize)) || pieceInfo.unitWeightG || 0;
+        const wG = Number(m.unit_weight_g || m.grams_per_unit) || Number(invM && (invM.unit_weight_g || invM.grams_per_unit)) || (pieceInfo.massUnit !== 'ml' ? pieceInfo.unitWeightG : 0);
+        const vMl = Number(m.unit_volume_ml || m.ml_per_unit) || Number(invM && (invM.unit_volume_ml || invM.ml_per_unit)) || pieceInfo.unitVolumeMl || 0;
+        const us = wG || vMl || Number(m.unitSize) || Number(invM && invM.unitSize) || pieceInfo.unitWeightG || 0;
         editingRecipe.items.push({
           id: 'item_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
           name: m.name,
           materialId: m.id,
+          ...(invM && invM.foodId ? { invKey: invM.foodId } : {}),
           posType: isNf ? 'N' : 'L',
           ...(isNf ? { itemType: 'CONSUMABLE' } : {}),
           grams: usePiece ? 1 : 100,
           unit,
-          ...(us > 0 ? { unitSize: us, unit_weight_g: us } : {}),
+          ...(us > 0 ? { unitSize: us } : {}),
+          ...(wG > 0 ? { unit_weight_g: wG } : {}),
+          ...(vMl > 0 ? { unit_volume_ml: vMl } : {}),
           kcal100: isNf ? 0 : ((Number(x.kcal) || 0) * 100 / y),
           p100: isNf ? 0 : ((Number(x.protein) || 0) * 100 / y),
           c100: isNf ? 0 : ((Number(x.carbs) || 0) * 100 / y),
@@ -22479,6 +22561,40 @@ function mealLogSetDeduct(checked) {
   updateMealLogDetailPreview();
 }
 
+function quickSetMissingUnitWeight(foodId, rawVal, srcUnit = 'g') {
+  const it = state.inventory && state.inventory[foodId];
+  if (!it) return false;
+  const num = Number(String(rawVal ?? '').replace(',', '.'));
+  if (!Number.isFinite(num) || !(num > 0)) {
+    if (typeof showToast === 'function') showToast('Bitte einen gültigen Wert > 0 eingeben.');
+    return false;
+  }
+  const clean = Math.round(num * 100) / 100;
+  const isVol = String(srcUnit || '').trim().toLowerCase() === 'ml';
+  if (isVol) {
+    it.unit_volume_ml = clean;
+    if (!(Number(it.unit_weight_g) > 0)) it.unitSize = clean;
+  } else {
+    it.unit_weight_g = clean;
+    it.unitSize = clean;
+  }
+  it.lastUpdated = new Date().toISOString();
+  const mat = typeof matForInvKey === 'function' ? matForInvKey(it.foodId, it.name, it.unit) : null;
+  if (mat) {
+    if (isVol) mat.unit_volume_ml = clean;
+    else mat.unit_weight_g = clean;
+    mat.unitSize = Number(it.unitSize) || clean;
+    mat.updatedAt = new Date().toISOString();
+  }
+  if (typeof saveState === 'function') saveState();
+  if (typeof updateMealLogDetailPreview === 'function') updateMealLogDetailPreview();
+  if (typeof showToast === 'function') {
+    const lbl = it.unitLabel || it.unit || 'Stk';
+    showToast(`✓ Umrechnungsfaktor gespeichert: 1 ${lbl} = ${clean} ${isVol ? 'ml' : 'g'}`);
+  }
+  return true;
+}
+
 function renderMealLogStockPreviewHtml(rec, mult) {
   const invOn = typeof invEnabled === 'function' && invEnabled();
   if (!invOn) {
@@ -22492,33 +22608,65 @@ function renderMealLogStockPreviewHtml(rec, mult) {
   if (!prev.rows.length) {
     return `<div class="rounded-xl bg-zinc-900/60 border border-border px-3 py-2 text-[11px] text-zinc-400">Dieses Rezept hat keine lagerfähigen Zutaten.</div>`;
   }
+  const fmtN = v => (Number(v) || 0).toLocaleString('de-DE', { maximumFractionDigits: 3 });
   const shortageBanner = prev.shortages.length > 0 ? `
     <div class="rounded-xl bg-cyan-500/12 border border-cyan-500/40 px-3 py-2.5 text-[11px] text-cyan-200 space-y-1">
       <div class="font-semibold text-cyan-300 flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>Unterdeckung im Lager — Abgang wird gedeckelt</span></div>
       <div class="text-cyan-200/90">Das Loggen wird nicht blockiert. Folgende Zutaten werden auf den verfügbaren Bestand gedeckelt (Restbestand 0):</div>
       <ul class="list-disc list-inside space-y-0.5 text-cyan-100">
-        ${prev.shortages.map(s => `<li><strong>${escapeHtmlAttr(s.name)}</strong>: Soll ${s.required} ${escapeHtmlAttr(s.unit)} → abgebucht <strong>${s.booked} ${escapeHtmlAttr(s.unit)}</strong></li>`).join('')}
+        ${prev.shortages.map(s => `<li><strong>${escapeHtmlAttr(s.name)}</strong>: Soll ${fmtN(s.required)} ${escapeHtmlAttr(s.unitLabel || s.unit)} → abgebucht <strong>${fmtN(s.booked)} ${escapeHtmlAttr(s.unitLabel || s.unit)}</strong></li>`).join('')}
       </ul>
+    </div>` : '';
+  const missingWeightBanner = Array.isArray(prev.missingWeight) && prev.missingWeight.length > 0 ? `
+    <div class="rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200 space-y-1">
+      <div class="font-semibold text-amber-300">Stück-/Gebindegewicht fehlt für automatischen Lagerabzug</div>
+      <div class="text-amber-200/90">Du kannst das Rezept trotzdem loggen oder den Umrechnungsfaktor direkt unten ergänzen:</div>
     </div>` : '';
   return `
     ${shortageBanner}
+    ${missingWeightBanner}
     <div class="rounded-2xl bg-zinc-900/70 border border-border p-2.5 space-y-1.5">
       <div class="flex items-center justify-between text-[11px] font-semibold text-zinc-300 px-1">
         <span>Zutaten-Abgang (Soll vs. Ist)</span>
         <span class="text-[10px] text-zinc-500 font-normal">${prev.rows.length} Pos.</span>
       </div>
-      <div class="space-y-1 max-h-40 overflow-y-auto pr-0.5">
-        ${prev.rows.map(r => {
+      <div class="space-y-1 max-h-48 overflow-y-auto pr-0.5">
+        ${prev.rows.map((r, rIdx) => {
+          const dispU = r.unitLabel || r.unit;
+          const origHint = (r.origQty > 0 && r.origUnit) ? ` (${fmtN(r.origQty)} ${escapeHtmlAttr(r.origUnit)})` : '';
+          if (r.missingWeight && r.foodId) {
+            const qFoodId = String(r.foodId).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+            const massU = r.srcUnit === 'ml' ? 'ml' : 'g';
+            const inpId = `ml-quick-uw-${rIdx}`;
+            return `
+              <div class="bg-zinc-950/75 border border-amber-500/30 rounded-xl px-2.5 py-2 space-y-1.5 text-[11px]">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="min-w-0">
+                    <div class="text-zinc-100 font-medium truncate">${escapeHtmlAttr(r.rawName || r.name)}</div>
+                    <div class="text-[10px] text-amber-300/90">Rezept ${fmtN(r.srcQty || r.required)} ${escapeHtmlAttr(r.srcUnit || r.unit)} · Lager ${fmtN(r.available)} ${escapeHtmlAttr(r.invUnitLabel || r.invUnit || 'Stk')}</div>
+                  </div>
+                  <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-300 border border-amber-500/35 shrink-0">Kein Faktor</span>
+                </div>
+                <div class="flex items-center gap-1.5">
+                  <span class="text-[10px] text-zinc-400 shrink-0">1 ${escapeHtmlAttr(r.invUnitLabel || r.invUnit || 'Stk')} =</span>
+                  <input id="${inpId}" type="number" step="any" min="0.1" inputmode="decimal" placeholder="z. B. 500"
+                    class="w-20 px-2 py-1 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white text-right focus:outline-none focus:border-cyan-500" />
+                  <span class="text-[10px] text-zinc-400 shrink-0">${massU}</span>
+                  <button type="button" onclick="quickSetMissingUnitWeight('${qFoodId}', document.getElementById('${inpId}')?.value, '${massU}')"
+                    class="ml-auto px-2 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-500/40 text-[10px] font-semibold text-cyan-300 transition">Übernehmen</button>
+                </div>
+              </div>`;
+          }
           const badge = r.status === 'ok'
-            ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">OK · −${r.booked} ${escapeHtmlAttr(r.unit)}</span>`
+            ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">OK · −${fmtN(r.booked)} ${escapeHtmlAttr(dispU)}</span>`
             : (r.status === 'capped'
-              ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">Gedeckelt · ${r.booked}/${r.required} ${escapeHtmlAttr(r.unit)}</span>`
+              ? `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 border border-cyan-500/35">Gedeckelt · ${fmtN(r.booked)}/${fmtN(r.required)} ${escapeHtmlAttr(dispU)}</span>`
               : `<span class="text-[10px] px-1.5 py-0.5 rounded-md bg-zinc-800 text-zinc-400 border border-border">Nicht im Lager</span>`);
           return `
             <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/60 rounded-xl px-2.5 py-1.5">
               <div class="min-w-0">
                 <div class="text-zinc-200 truncate">${escapeHtmlAttr(r.name)}</div>
-                <div class="text-[10px] text-zinc-500">Soll ${r.required} ${escapeHtmlAttr(r.unit)} · Ist ${r.available} ${escapeHtmlAttr(r.unit)}</div>
+                <div class="text-[10px] text-zinc-500">Soll ${fmtN(r.required)} ${escapeHtmlAttr(dispU)}${origHint} · Ist ${fmtN(r.available)} ${escapeHtmlAttr(dispU)}</div>
               </div>
               <div class="shrink-0">${badge}</div>
             </div>`;
