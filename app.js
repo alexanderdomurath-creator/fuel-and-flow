@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261222-558';
+const APP_VERSION = 'v20261222-559';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -26438,6 +26438,346 @@ function isNavTabActiveNow(id, visibleTabs) {
   return id === currentTab;
 }
 
+const MORE_SHEET_RECENT_KEY = 'fuel_and_flow_more_recent_v1';
+const MORE_SHEET_MAX_RECENT = 3;
+
+function getMoreSheetRecentIds() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = JSON.parse(localStorage.getItem(MORE_SHEET_RECENT_KEY) || '[]');
+    return Array.isArray(raw) ? raw.filter(id => typeof id === 'string').slice(0, MORE_SHEET_MAX_RECENT) : [];
+  } catch (_) {
+    return [];
+  }
+}
+
+function recordMoreSheetRecent(routeId) {
+  if (!routeId || typeof routeId !== 'string') return;
+  try {
+    if (typeof localStorage === 'undefined') return;
+    const next = [routeId, ...getMoreSheetRecentIds().filter(id => id !== routeId)].slice(0, MORE_SHEET_MAX_RECENT);
+    localStorage.setItem(MORE_SHEET_RECENT_KEY, JSON.stringify(next));
+  } catch (_) {}
+}
+
+function getMoreSheetFinanceBadge() {
+  try {
+    if (typeof sfBuildExport === 'function' && typeof flSummarizeExportStatus === 'function') {
+      const finSum = flSummarizeExportStatus(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true));
+      if (finSum.openAttention > 0) return `${finSum.openAttention} offen`;
+      if (finSum.clearingOpen1900 > 0) return `${finSum.clearingOpen1900}× 1900`;
+      return '';
+    }
+    const openFin = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
+    return openFin > 0 ? `${openFin} offen` : '';
+  } catch (_) {
+    return '';
+  }
+}
+
+// Zentrale Routen-/Modul-Registry für das „Mehr“-Schnellzugriff-Bottom-Sheet
+const MORE_SHEET_ROUTES = [
+  {
+    id: 'places',
+    group: 'quick',
+    label: 'Standorte & Reisen',
+    shortLabel: 'Standorte',
+    sub: () => {
+      if (typeof placesDashboardTileSummary === 'function') {
+        const pSum = placesDashboardTileSummary();
+        if (pSum && pSum.sub) return pSum.sub;
+      }
+      return 'Historische Aufenthalte & Zeitachse';
+    },
+    icon: () => uiIcon('compass', 'w-5 h-5'),
+    badge: () => (isModuleEnabled('places') ? '' : 'Aus'),
+    isAvailable: () => typeof renderPlacesMoreSection === 'function' || typeof openMoreSection === 'function',
+    run: () => openMoreSection('places')
+  },
+  {
+    id: 'finance',
+    group: 'quick',
+    label: 'Stash-Sync & Export',
+    shortLabel: 'Stash Sync',
+    sub: () => 'Kassenbons an Stash übergeben & CSV/JSON-Export',
+    icon: () => uiIcon('receipt', 'w-5 h-5'),
+    badge: () => getMoreSheetFinanceBadge() || (isModuleEnabled('finance') || isModuleEnabled('co2') ? '' : 'Aus'),
+    isAvailable: () => typeof sfOpenExportModal === 'function' || typeof flOpenAuthModal === 'function',
+    run: () => {
+      if (typeof sfOpenExportModal === 'function') sfOpenExportModal();
+      else if (typeof flOpenAuthModal === 'function') flOpenAuthModal();
+    }
+  },
+  {
+    id: 'food',
+    group: 'modules',
+    label: 'Küche',
+    shortLabel: 'Küche',
+    sub: () => {
+      const recCount = (state.recipes || []).length;
+      return `${recCount} ${recCount === 1 ? 'Rezept' : 'Rezepte'} · Ernährung & Plan`;
+    },
+    icon: () => uiIcon('utensils', 'w-5 h-5'),
+    isAvailable: () => isModuleEnabled('food') && typeof switchTab === 'function',
+    run: () => switchTab('food')
+  },
+  {
+    id: 'inventory',
+    group: 'modules',
+    label: 'Lager',
+    shortLabel: 'Lager',
+    sub: () => {
+      const invCount = Object.values(state.inventory || {}).filter(it => it && !it.deleted_at).length;
+      return invCount > 0 ? `${invCount} Artikel im Bestand` : 'Bestände, Barcode & Archiv';
+    },
+    icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.inventory.icon}</svg>`,
+    isAvailable: () => isModuleEnabled('inventory') && typeof switchTab === 'function',
+    run: () => switchTab('inventory')
+  },
+  {
+    id: 'habits',
+    group: 'modules',
+    label: 'Habits',
+    shortLabel: 'Habits',
+    sub: () => 'Gewohnheiten, Streaks & Wochenmatrix',
+    icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`,
+    isAvailable: () => isModuleEnabled('habits') && typeof switchTab === 'function',
+    run: () => switchTab('habits')
+  },
+  {
+    id: 'recipeImport',
+    group: 'modules',
+    label: 'Rezept-Import',
+    shortLabel: 'Rezept-Import',
+    sub: () => 'URL, Text oder Foto importieren',
+    icon: () => uiIcon('download', 'w-5 h-5'),
+    isAvailable: () => isModuleEnabled('food') && typeof openRecipeImportModal === 'function',
+    run: () => openRecipeImportModal()
+  },
+  {
+    id: 'receipts',
+    group: 'modules',
+    label: 'Kassenbons',
+    shortLabel: 'Kassenbons',
+    sub: () => {
+      const purCount = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at).length;
+      return `${purCount} gespeicherte Bons`;
+    },
+    icon: () => uiIcon('receipt', 'w-5 h-5'),
+    isAvailable: () => isModuleEnabled('receipts') && typeof openReceiptScanModal === 'function',
+    run: () => openReceiptScanModal()
+  },
+  {
+    id: 'assets',
+    group: 'modules',
+    label: 'Geräte & Wartung',
+    shortLabel: 'Geräte',
+    sub: () => {
+      const assets = (state.sportAssets || []).filter(a => a && a.status !== 'retired');
+      return assets.length ? `${assets.length} aktive Geräte` : 'Ausrüstung & Intervalle';
+    },
+    icon: () => uiIcon('wrench', 'w-5 h-5'),
+    isAvailable: () => isModuleEnabled('sportEquipment') && typeof saRenderAssetsTab === 'function',
+    run: () => openMoreSection('assets')
+  },
+  {
+    id: 'householdWaste',
+    group: 'modules',
+    label: 'Haushalt & Abfall',
+    shortLabel: 'Haushalt',
+    sub: () => 'Verbrauch, Reinigung & Entsorgung',
+    icon: () => hhWlDualIconHtml('w-4 h-4'),
+    isAvailable: () => isTabModuleActive('householdWaste') && typeof hhWlOpenQuickModal === 'function',
+    run: () => hhWlOpenQuickModal()
+  },
+  {
+    id: 'diagnostics',
+    group: 'modules',
+    label: 'Diagnostik & Körper',
+    shortLabel: 'Diagnostik',
+    sub: () => 'Laborwerte, Belege & Verlauf',
+    icon: () => uiIcon('activity', 'w-5 h-5'),
+    isAvailable: () => (isModuleEnabled('sportDiagnostics') || isModuleEnabled('bioQm')) && typeof openDashboardSection === 'function',
+    run: () => openDashboardSection('koerper')
+  },
+  {
+    id: 'co2Dashboard',
+    group: 'modules',
+    label: 'CO₂e-Dashboard',
+    shortLabel: 'CO₂e',
+    sub: () => 'Monatsvergleich & Emissionen',
+    icon: () => uiIcon('chart', 'w-5 h-5'),
+    isAvailable: () => isModuleEnabled('co2') && typeof co2OpenDashboardModal === 'function',
+    run: () => co2OpenDashboardModal()
+  },
+  {
+    id: 'co2Journal',
+    group: 'modules',
+    label: 'CO₂-Ledger',
+    shortLabel: 'CO₂-Ledger',
+    sub: () => 'Belegjournal & Stash-Ledger',
+    icon: () => uiIcon('leaf', 'w-5 h-5'),
+    badge: () => {
+      if (typeof co2PendingPurchases !== 'function') return '';
+      const n = co2PendingPurchases(state.purchases || []).length;
+      return n > 0 ? `${n} offen` : '';
+    },
+    isAvailable: () => isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function',
+    run: () => co2OpenJournalModal()
+  }
+];
+
+function getMoreSheetRoute(routeId) {
+  if (!routeId) return null;
+  return MORE_SHEET_ROUTES.find(r => r && r.id === routeId) || null;
+}
+
+function isMoreSheetOpen() {
+  const backdrop = typeof document !== 'undefined' ? document.getElementById('more-sheet-backdrop') : null;
+  return !!backdrop && !backdrop.classList.contains('hidden');
+}
+
+function renderMoreSheetContent() {
+  const panel = typeof document !== 'undefined' ? document.getElementById('more-sheet-panel') : null;
+  if (!panel) return;
+  const esc = typeof escapeHtmlAttr === 'function' ? escapeHtmlAttr : (s => String(s || ''));
+  const available = MORE_SHEET_ROUTES.filter(r => {
+    try { return typeof r.isAvailable === 'function' ? !!r.isAvailable() : true; } catch (_) { return false; }
+  });
+  const quickRoutes = available.filter(r => r.group === 'quick');
+  const moduleRoutes = available.filter(r => r.group === 'modules');
+  const recentRoutes = getMoreSheetRecentIds()
+    .map(id => available.find(r => r.id === id))
+    .filter(Boolean);
+
+  const renderBadge = (r) => {
+    let txt = '';
+    try { txt = typeof r.badge === 'function' ? String(r.badge() || '').trim() : ''; } catch (_) {}
+    if (!txt) return '';
+    return `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[10px] font-semibold shrink-0">${esc(txt)}</span>`;
+  };
+
+  const renderQuickRow = (r) => {
+    let sub = '';
+    try { sub = typeof r.sub === 'function' ? String(r.sub() || '') : ''; } catch (_) {}
+    return `
+      <button type="button" data-more-route="${esc(r.id)}" onclick="openMoreRoute('${esc(r.id)}')"
+        class="w-full text-left bg-zinc-900/75 hover:bg-cardHover border border-border rounded-2xl p-3 flex items-center justify-between gap-2.5 transition">
+        <div class="flex items-center gap-3 min-w-0">
+          <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center shrink-0 text-cyan-300">${r.icon()}</div>
+          <div class="min-w-0">
+            <div class="text-sm font-semibold text-white truncate">${esc(r.label)}</div>
+            <div class="text-[11px] text-zinc-400 truncate">${esc(sub)}</div>
+          </div>
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${renderBadge(r)}
+          <span class="text-zinc-500 text-base leading-none" aria-hidden="true">›</span>
+        </div>
+      </button>`;
+  };
+
+  const renderModuleTile = (r) => `
+    <button type="button" data-more-route="${esc(r.id)}" onclick="openMoreRoute('${esc(r.id)}')"
+      class="text-left bg-zinc-900/65 hover:bg-cardHover border border-border rounded-2xl p-2.5 flex items-center gap-2.5 min-w-0 transition">
+      <div class="w-8 h-8 rounded-xl bg-zinc-950/70 border border-border flex items-center justify-center shrink-0 text-cyan-300">${r.icon()}</div>
+      <div class="min-w-0 flex-1">
+        <div class="text-xs font-semibold text-zinc-100 truncate">${esc(r.shortLabel || r.label)}</div>
+      </div>
+      ${renderBadge(r)}
+    </button>`;
+
+  const recentHtml = recentRoutes.length ? `
+    <div class="space-y-1.5">
+      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Zuletzt genutzt</div>
+      <div class="flex flex-wrap gap-1.5">
+        ${recentRoutes.map(r => `
+          <button type="button" onclick="openMoreRoute('${esc(r.id)}')"
+            class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-cardHover border border-border text-[11px] font-medium text-zinc-200 transition">
+            <span class="text-cyan-300 shrink-0">${r.shortLabel || r.label}</span>
+          </button>`).join('')}
+      </div>
+    </div>` : '';
+
+  panel.innerHTML = `
+    <div class="space-y-3.5">
+      <div class="w-9 h-1 rounded-full bg-zinc-700/80 mx-auto" aria-hidden="true"></div>
+      <div class="flex items-center justify-between gap-2">
+        <div>
+          <h3 id="more-sheet-title" class="text-base font-bold text-white leading-tight">Mehr</h3>
+          <p class="text-[11px] text-zinc-400">Schnellzugriff auf Module &amp; Sync</p>
+        </div>
+        <button type="button" onclick="closeMoreSheet()" aria-label="Schließen"
+          class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0 transition">✕</button>
+      </div>
+      ${recentHtml}
+      ${quickRoutes.length ? `
+      <div class="space-y-2">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Schnellzugriff</div>
+        <div class="space-y-2">${quickRoutes.map(renderQuickRow).join('')}</div>
+      </div>` : ''}
+      ${moduleRoutes.length ? `
+      <div class="space-y-2">
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Module &amp; Bereiche</div>
+        <div class="grid grid-cols-2 gap-2">${moduleRoutes.map(renderModuleTile).join('')}</div>
+      </div>` : ''}
+      <div class="grid grid-cols-2 gap-2 pt-1 border-t border-border/70">
+        <button type="button" onclick="closeMoreSheet(); openMoreHome()"
+          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">Alle in „Mehr“</button>
+        <button type="button" onclick="closeMoreSheet(); openNavSettingsModal('modules')"
+          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">Module anpassen</button>
+      </div>
+    </div>`;
+}
+
+function openMoreSheet() {
+  const backdrop = typeof document !== 'undefined' ? document.getElementById('more-sheet-backdrop') : null;
+  if (!backdrop) {
+    if (typeof openMoreHome === 'function') openMoreHome();
+    return;
+  }
+  if (typeof closeHeaderMenu === 'function') closeHeaderMenu();
+  renderMoreSheetContent();
+  backdrop.classList.remove('hidden');
+  backdrop.setAttribute('aria-hidden', 'false');
+  renderBottomNav();
+}
+
+function closeMoreSheet() {
+  const backdrop = typeof document !== 'undefined' ? document.getElementById('more-sheet-backdrop') : null;
+  if (!backdrop || backdrop.classList.contains('hidden')) return;
+  backdrop.classList.add('hidden');
+  backdrop.setAttribute('aria-hidden', 'true');
+  renderBottomNav();
+}
+
+function toggleMoreSheet() {
+  if (isMoreSheetOpen()) closeMoreSheet();
+  else openMoreSheet();
+}
+
+function openMoreRoute(routeId) {
+  const route = getMoreSheetRoute(routeId);
+  closeMoreSheet();
+  if (!route) return;
+  try {
+    if (typeof route.isAvailable === 'function' && !route.isAvailable()) return;
+    recordMoreSheetRecent(route.id);
+    if (typeof route.run === 'function') route.run();
+  } catch (err) {
+    console.warn('[MoreSheet] Route konnte nicht geöffnet werden:', routeId, err);
+  }
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('keydown', (e) => {
+    if (e && e.key === 'Escape' && isMoreSheetOpen()) {
+      e.preventDefault();
+      closeMoreSheet();
+    }
+  });
+}
+
 function renderBottomNav() {
   const grid = document.getElementById('bottomNavGrid');
   if (!grid) return;
@@ -26448,13 +26788,21 @@ function renderBottomNav() {
     document.body.classList.toggle('pb-24', !isLiveFocus);
     document.body.classList.toggle('pb-6', !!isLiveFocus);
   }
-  if (isLiveFocus) return;
-  const tabs = getBottomBarTabs();
-  const mid = Math.floor(tabs.length / 2);
+  if (isLiveFocus) {
+    const backdrop = document.getElementById('more-sheet-backdrop');
+    if (backdrop && !backdrop.classList.contains('hidden')) {
+      backdrop.classList.add('hidden');
+      backdrop.setAttribute('aria-hidden', 'true');
+    }
+    return;
+  }
+  const allTabs = getBottomBarTabs();
+  const tabs = allTabs.filter(id => id !== 'more');
+  const mid = Math.ceil(tabs.length / 2);
   const tabBtnHtml = (id) => {
     const def = NAV_TAB_DEFS[id];
     if (!def) return '';
-    const active = isNavTabActiveNow(id, tabs);
+    const active = !isMoreSheetOpen() && isNavTabActiveNow(id, tabs);
     const handler = def.action || `switchTab('${id}')`;
     const shortTxt = def.shortLabel || def.label;
     return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
@@ -26471,11 +26819,21 @@ function renderBottomNav() {
         ${uiIcon('plus', 'w-6 h-6')}
       </button>
     </div>`;
+  const moreOpen = isMoreSheetOpen();
+  const moreActive = moreOpen || isNavTabActiveNow('more', tabs);
+  const moreBtnHtml = `<button type="button" onclick="toggleMoreSheet()" data-tab="more" aria-label="Mehr" title="Mehr & Schnellzugriff" aria-haspopup="dialog" aria-expanded="${moreOpen ? 'true' : 'false'}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
+    moreActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
+  }"${moreActive && !moreOpen ? ' aria-current="page"' : ''}>
+    <svg class="w-5 h-5 mb-0.5 shrink-0 ${moreActive ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
+    <span class="max-w-full truncate leading-tight whitespace-nowrap ${moreActive ? 'font-semibold text-white' : ''}">Mehr</span>
+  </button>`;
   const items = [
     ...tabs.slice(0, mid).map(tabBtnHtml),
     plusBtnHtml,
-    ...tabs.slice(mid).map(tabBtnHtml)
+    ...tabs.slice(mid).map(tabBtnHtml),
+    moreBtnHtml
   ];
+  grid.dataset.count = String(items.length);
   grid.style.gridTemplateColumns = `repeat(${items.length}, minmax(0, 1fr))`;
   grid.innerHTML = items.join('');
 }

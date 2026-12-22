@@ -857,12 +857,18 @@
       }
       #headerVersionBtn { font-size: 0.72rem !important; padding: 0.15rem 0.45rem !important; }
       #bottomNavGrid button { padding-top: 0.35rem; padding-bottom: 0.35rem; }
+      #bottomNavGrid[data-count="6"] .nav-btn { font-size: 0.625rem; padding-left: 0.1rem; padding-right: 0.1rem; }
       #fiori-anchor-bar a, #fiori-anchor-bar button { font-size: 0.8125rem !important; padding: 0.45rem 0.7rem !important; }
     }
     @media (max-width: 380px) {
       html {
         font-size: 14.5px;
       }
+      #bottomNavGrid[data-count="6"] .nav-btn { font-size: 0.59rem; }
+    }
+    #more-sheet-backdrop.hidden { display: none; }
+    #more-sheet-panel {
+      padding-bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
     }
     /* Ergonomische Workout-Stepper (+ / −) für Gewicht & Wiederholungen */
     .sport-step-btn {
@@ -1029,12 +1035,19 @@
     <div id="modal-box" class="w-full sm:max-w-lg bg-card border border-border rounded-t-3xl sm:rounded-3xl p-5 max-h-[88vh] overflow-y-auto overflow-x-hidden shadow-2xl"></div>
   </div>
 
+  <!-- Mehr Schnellzugriff Bottom-Sheet -->
+  <div id="more-sheet-backdrop" onclick="if(event.target===this) closeMoreSheet()" aria-hidden="true"
+    class="hidden fixed inset-0 z-[45] bg-black/70 backdrop-blur-sm flex items-end justify-center p-0 sm:p-4">
+    <div id="more-sheet-panel" role="dialog" aria-modal="true" aria-labelledby="more-sheet-title"
+      class="w-full max-w-md sm:max-w-lg bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl px-4 pt-2.5 max-h-[82vh] overflow-y-auto overflow-x-hidden shadow-2xl"></div>
+  </div>
+
   <!-- Ausgelagerte Anwendungslogik -->
   <!-- SheetJS wird bei Bedarf von app.js (ensureXlsx) nachgeladen -->
   <script src="demo-storage.js?v=20261220-536"></script>
   <script src="ui-select.js?v=20261220-536"></script>
   <script src="unit-weights.js?v=20261222-556"></script>
-  <script src="app.js?v=20261222-558"></script>
+  <script src="app.js?v=20261222-559"></script>
   <script src="dashboard-charts.js?v=20261221-555"></script>
   <script src="dms.js?v=20261220-536"></script>
   <script src="sport.js?v=20261221-552"></script>
