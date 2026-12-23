@@ -1388,11 +1388,12 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
   };
 }
 
-function invItemsForRecipe(rec, mult, selectedOptions = null) {
+function invItemsForRecipe(rec, mult, selectedOptions = null, opts = null) {
   const m = Number(mult) || 1;
   const hasSlots = typeof recipeHasSlots === 'function' && recipeHasSlots(rec);
-  // Stückliste (mehrstufig bis RAW aufgelöst); bei Slot-Rezepten direkt die gewählten Optionen auflösen
-  if (!hasSlots && !selectedOptions) {
+  const skipRecipeBom = !!(opts && opts.skipRecipeBom);
+  // Stückliste (mehrstufig bis RAW aufgelöst); bei Slot-Rezepten oder eingeschränktem Log direkt auflösen
+  if (!hasSlots && !selectedOptions && !skipRecipeBom) {
     const recItem = typeof matRecipeItem === 'function' ? matRecipeItem(rec, m) : null;
     if (recItem) return [recItem]; // wird in invBookConsumption aufgelöst (Vorrat oder Stückliste)
   }

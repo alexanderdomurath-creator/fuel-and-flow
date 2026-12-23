@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261223-561';
+const APP_VERSION = 'v20261223-562';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3943,8 +3943,8 @@ function invHook(log, items, force = false) {
   }
   return null;
 }
-function invRecipeItems(rec, mult, selectedOptions = null) {
-  return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult, selectedOptions) : [];
+function invRecipeItems(rec, mult, selectedOptions = null, opts = null) {
+  return (rec && typeof invItemsForRecipe === 'function') ? invItemsForRecipe(rec, mult, selectedOptions, opts) : [];
 }
 
 function saveState() {
@@ -8351,13 +8351,157 @@ function showToast(message) {
   }, 2400);
 }
 
+let rldDialogCtx = null;
+
+function rldHasOwnMacros(it) {
+  if (!it) return false;
+  return (Number(it.kcal100) || 0) > 0
+    || (Number(it.p100) || 0) > 0
+    || (Number(it.c100) || 0) > 0
+    || (Number(it.f100) || 0) > 0;
+}
+
+function rldFormatExcludedLabel(excludedItems) {
+  if (!Array.isArray(excludedItems) || !excludedItems.length) return '';
+  if (excludedItems.length <= 2) {
+    return 'ohne ' + excludedItems.map(it => String((it && it.name) || '').trim()).filter(Boolean).join(', ');
+  }
+  return `ohne ${excludedItems.length} Zutaten`;
+}
+
+function rldGetExcludedIndices() {
+  const box = document.getElementById('rld-ingredients');
+  if (!box) return [];
+  const out = [];
+  box.querySelectorAll('input[type="checkbox"][data-rld-idx]').forEach(cb => {
+    if (!cb.checked) {
+      const idx = Number(cb.dataset.rldIdx);
+      if (Number.isInteger(idx) && idx >= 0) out.push(idx);
+    }
+  });
+  return out;
+}
+
+function rldToggleAllIngredients(checked) {
+  const box = document.getElementById('rld-ingredients');
+  if (!box) return;
+  box.querySelectorAll('input[type="checkbox"][data-rld-idx]').forEach(cb => {
+    cb.checked = !!checked;
+  });
+  rldUpdateLive();
+}
+
+function rldUpdateLive() {
+  if (!rldDialogCtx) return;
+  const rec = (state.recipes || []).find(r => r.id === rldDialogCtx.recipeId);
+  if (!rec) return;
+  const allItems = rldDialogCtx.resolvedItems || [];
+  const excludedSet = new Set(rldGetExcludedIndices());
+  const selectableIndices = rldDialogCtx.selectableIndices || [];
+  const activeCount = selectableIndices.filter(i => !excludedSet.has(i)).length;
+  const totalCount = selectableIndices.length;
+  const isPartial = excludedSet.size > 0;
+  const activeItems = allItems.filter((_, idx) => !excludedSet.has(idx));
+  const effRec = isPartial ? { ...rec, items: activeItems } : rec;
+  const selOpts = isPartial ? null : rldDialogCtx.selectedOptions;
+  const tot = calcRecipeTotals(effRec, selOpts);
+  const logDate = document.getElementById('rld-date')?.value || state.selectedDate || getTodayStr();
+  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(effRec, 1, selOpts, logDate) : null;
+  const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(effRec, 1) : null;
+
+  const sumEl = document.getElementById('rld-summary');
+  if (sumEl) {
+    const extraParts = [];
+    if (co2 && co2.totalKg > 0) extraParts.push(`${co2.totalKg.toFixed(2).replace('.', ',')} kg CO₂e`);
+    if (costSplit && costSplit.materialCostEur > 0) extraParts.push(`~${costSplit.materialCostEur.toFixed(2).replace('.', ',')} €`);
+    const extraText = extraParts.length ? ` · ${extraParts.join(' · ')}` : '';
+    sumEl.textContent = `${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g${extraText} (je 1×)`;
+  }
+
+  const countEl = document.getElementById('rld-ing-count');
+  if (countEl) {
+    countEl.textContent = `${activeCount}/${totalCount} aktiv`;
+    countEl.className = isPartial
+      ? 'text-[10px] font-semibold text-amber-300'
+      : 'text-[10px] text-zinc-500';
+  }
+
+  const partialEl = document.getElementById('rld-partial-note');
+  if (partialEl) {
+    if (activeCount === 0 && totalCount > 0) {
+      partialEl.textContent = 'Mindestens eine Zutat auswählen, um das Rezept zu loggen.';
+      partialEl.className = 'text-[10px] text-rose-300';
+      partialEl.classList.remove('hidden');
+    } else if (isPartial) {
+      partialEl.textContent = `Eingeschränkt: ${excludedSet.size} Zutat${excludedSet.size === 1 ? '' : 'en'} einmalig abgewählt – Lager & Makros werden angepasst, Rezept bleibt unverändert.`;
+      partialEl.className = 'text-[10px] text-amber-300';
+      partialEl.classList.remove('hidden');
+    } else {
+      partialEl.classList.add('hidden');
+    }
+  }
+
+  const noneActive = totalCount > 0 && activeCount === 0;
+  document.querySelectorAll('[data-rld-scale-btn]').forEach(btn => {
+    const m = Number(btn.dataset.rldScaleBtn) || 1;
+    btn.disabled = noneActive;
+    btn.classList.toggle('opacity-40', noneActive);
+    btn.classList.toggle('cursor-not-allowed', noneActive);
+    const kcalSpan = btn.querySelector('[data-rld-scale-kcal]');
+    if (kcalSpan) kcalSpan.textContent = `${Math.round(tot.kcal * m)} kcal`;
+  });
+
+  const ingBox = document.getElementById('rld-ingredients');
+  if (ingBox) {
+    ingBox.querySelectorAll('label[data-rld-row]').forEach(row => {
+      const idx = Number(row.dataset.rldRow);
+      row.classList.toggle('opacity-50', excludedSet.has(idx));
+      row.classList.toggle('line-through', excludedSet.has(idx));
+    });
+  }
+}
+
+function rldSubmitLog(scale) {
+  if (!rldDialogCtx) return;
+  const logDate = document.getElementById('rld-date')?.value || state.selectedDate || getTodayStr();
+  const hw = !!document.getElementById('rld-handwash')?.checked;
+  const excludedIndices = rldGetExcludedIndices();
+  const selectableCount = (rldDialogCtx.selectableIndices || []).length;
+  if (selectableCount > 0 && excludedIndices.length >= selectableCount) return;
+  logRecipeToDay(rldDialogCtx.recipeId, scale, {
+    date: logDate,
+    withHandwash: hw,
+    selectedOptions: rldDialogCtx.selectedOptions || undefined,
+    ...(excludedIndices.length > 0 ? { excludedIndices } : {})
+  });
+}
+
 function openRecipeLogDialog(recipeId, defaultScale = 1) {
   const rec = (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
   const hasSlots = recipeHasSlots(rec);
   const selectedOptions = hasSlots ? getRecipeDetailSelectedOptions(rec) : null;
+  const resolvedItems = resolveRecipeItems(rec, selectedOptions);
+  const selectableIndices = [];
+  let hasMissingMacros = false;
+  resolvedItems.forEach((it, idx) => {
+    const pt = typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L');
+    if (pt !== 'E') {
+      selectableIndices.push(idx);
+      if (pt === 'L' && !rldHasOwnMacros(it)) hasMissingMacros = true;
+    }
+  });
+  rldDialogCtx = { recipeId: rec.id, selectedOptions, resolvedItems, selectableIndices };
+
   const tot = calcRecipeTotals(rec, selectedOptions);
   const defDate = state.selectedDate || getTodayStr();
+  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, 1, selectedOptions, defDate) : null;
+  const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(rec, 1) : null;
+  const extraParts = [];
+  if (co2 && co2.totalKg > 0) extraParts.push(`${co2.totalKg.toFixed(2).replace('.', ',')} kg CO₂e`);
+  if (costSplit && costSplit.materialCostEur > 0) extraParts.push(`~${costSplit.materialCostEur.toFixed(2).replace('.', ',')} €`);
+  const extraText = extraParts.length ? ` · ${extraParts.join(' · ')}` : '';
+
   const scales = [0.5, 1, 1.5, 2];
   if (!scales.includes(defaultScale) && defaultScale > 0) scales.unshift(defaultScale);
   openModal(`
@@ -8365,23 +8509,59 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
-          <p class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g (je 1×)</p>
+          <p id="rld-summary" class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g${extraText} (je 1×)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="space-y-1.5">
         <div class="text-xs font-semibold text-zinc-300">Für welchen Tag loggen?</div>
         <div class="flex items-center gap-1.5 flex-wrap">
-          <button type="button" onclick="document.getElementById('rld-date').value='${getTodayStr()}'"
+          <button type="button" onclick="document.getElementById('rld-date').value='${getTodayStr()}'; rldUpdateLive();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Heute</button>
-          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(1)}'"
+          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(1)}'; rldUpdateLive();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Gestern</button>
-          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(2)}'"
+          <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(2)}'; rldUpdateLive();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Vorgestern</button>
-          <input id="rld-date" type="date" value="${escapeHtmlAttr(defDate)}"
+          <input id="rld-date" type="date" value="${escapeHtmlAttr(defDate)}" onchange="rldUpdateLive()"
             class="flex-1 min-w-[8.5rem] px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
         </div>
       </div>
+      ${selectableIndices.length > 0 ? `
+      <div class="space-y-1.5 rounded-2xl bg-zinc-900/55 border border-border p-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-semibold text-zinc-200">Zutaten für diesen Log <span class="font-normal text-zinc-500">(einmalig)</span></div>
+          <div class="flex items-center gap-2 shrink-0">
+            <span id="rld-ing-count" class="text-[10px] text-zinc-500">${selectableIndices.length}/${selectableIndices.length} aktiv</span>
+            <button type="button" onclick="rldToggleAllIngredients(true)" class="text-[10px] text-cyan-400 hover:text-cyan-300">Alle</button>
+          </div>
+        </div>
+        <p class="text-[10px] text-zinc-500">Das gespeicherte Rezept bleibt unverändert. Abgewählte Zutaten werden weder berechnet noch aus dem Lager abgebucht.</p>
+        <div id="rld-ingredients" class="max-h-40 overflow-y-auto space-y-1 pr-0.5">
+          ${selectableIndices.map(idx => {
+            const it = resolvedItems[idx];
+            const pt = typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L');
+            const qty = Math.round((Number(it.grams) || 0) * 10) / 10;
+            const unit = typeof recipeItemUnit === 'function' ? recipeItemUnit(it) : (it.unit || 'g');
+            const effG = typeof recipeItemEffectiveGrams === 'function' ? recipeItemEffectiveGrams(it) : (Number(it.grams) || 0);
+            const itemKcal = pt === 'L' ? Math.round((Number(it.kcal100) || 0) * (effG / 100)) : 0;
+            const missingM = pt === 'L' && !rldHasOwnMacros(it);
+            const metaText = pt === 'N'
+              ? 'Verbrauch'
+              : (missingM ? 'keine Nährwerte' : `${itemKcal} kcal`);
+            return `
+              <label data-rld-row="${idx}" class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-zinc-950/60 hover:bg-zinc-900/90 border border-border/60 text-xs cursor-pointer transition">
+                <span class="flex items-center gap-2 min-w-0">
+                  <input type="checkbox" checked data-rld-idx="${idx}" onchange="rldUpdateLive()" class="accent-cyan-500 rounded shrink-0" />
+                  <span class="text-zinc-200 truncate">${escapeHtmlAttr(it.name || 'Zutat')}</span>
+                  ${it._slotName ? `<span class="text-[9px] text-zinc-500 shrink-0">(${escapeHtmlAttr(it._slotName)})</span>` : ''}
+                </span>
+                <span class="text-[10px] shrink-0 ${missingM ? 'text-amber-300' : 'text-zinc-400'}">${qty} ${escapeHtmlAttr(unit)} · ${metaText}</span>
+              </label>`;
+          }).join('')}
+        </div>
+        ${hasMissingMacros ? `<p class="text-[10px] text-amber-300/90">Hinweis: Einzelne Zutaten haben keine eigenen Nährwerte – die Neuberechnung ist ggf. ein Näherungswert.</p>` : ''}
+        <p id="rld-partial-note" class="hidden text-[10px] text-amber-300"></p>
+      </div>` : ''}
       ${typeof hhLogHandwashForMeal === 'function' ? `
       <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
         <input id="rld-handwash" type="checkbox" class="accent-cyan-500 rounded" />
@@ -8391,10 +8571,10 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
         <div class="text-xs font-semibold text-zinc-300">Portionsgröße wählen &amp; loggen</div>
         <div class="grid grid-cols-2 gap-2">
           ${scales.slice(0, 4).map(m => `
-            <button type="button" onclick="const d=document.getElementById('rld-date')?.value; const hw=!!document.getElementById('rld-handwash')?.checked; logRecipeToDay('${rec.id}', ${m}, { date: d, withHandwash: hw })"
+            <button type="button" data-rld-scale-btn="${m}" onclick="rldSubmitLog(${m})"
               class="py-2.5 px-3 rounded-2xl ${m === defaultScale ? 'bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold' : 'bg-zinc-900 hover:bg-zinc-800 border border-border text-white font-semibold'} text-xs transition">
               <span>${String(m).replace('.', ',')}× Portion</span>
-              <span class="block text-[10px] ${m === defaultScale ? 'text-zinc-900' : 'text-zinc-400'}">${Math.round(tot.kcal * m)} kcal</span>
+              <span data-rld-scale-kcal class="block text-[10px] ${m === defaultScale ? 'text-zinc-900' : 'text-zinc-400'}">${Math.round(tot.kcal * m)} kcal</span>
             </button>`).join('')}
         </div>
       </div>
@@ -8569,20 +8749,42 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
   const hasSlots = recipeHasSlots(rec);
   const selectedOptions = (opts && opts.selectedOptions)
     || (hasSlots ? getRecipeDetailSelectedOptions(rec) : null);
-  const tot = calcRecipeTotals(rec, selectedOptions);
-  const resolved = hasSlots ? resolveRecipeItems(rec, selectedOptions) : [];
+  const resolvedAll = resolveRecipeItems(rec, selectedOptions);
+  const excludedSet = new Set(
+    Array.isArray(opts && opts.excludedIndices)
+      ? opts.excludedIndices.filter(i => Number.isInteger(i) && i >= 0 && i < resolvedAll.length)
+      : []
+  );
+  const isPartial = excludedSet.size > 0;
+  const excludedItems = isPartial ? resolvedAll.filter((_, idx) => excludedSet.has(idx)) : [];
+  const activeItems = isPartial ? resolvedAll.filter((_, idx) => !excludedSet.has(idx)) : resolvedAll;
+  const effRec = isPartial ? { ...rec, items: activeItems } : rec;
+  const effSelectedOptions = isPartial ? null : selectedOptions;
+
+  const tot = calcRecipeTotals(effRec, effSelectedOptions);
   const variantNames = hasSlots
-    ? resolved.filter(it => it._slotId).map(it => it.name).filter(Boolean)
+    ? activeItems.filter(it => it._slotId).map(it => it.name).filter(Boolean)
     : [];
   const suffixParts = [];
   if (variantNames.length) suffixParts.push(variantNames.join(', '));
+  if (isPartial) {
+    const exclLabel = typeof rldFormatExcludedLabel === 'function' ? rldFormatExcludedLabel(excludedItems) : 'eingeschränkt';
+    if (exclLabel) suffixParts.push(exclLabel);
+  }
   if (multiplier !== 1) suffixParts.push(`${multiplier}x`);
   const entryName = suffixParts.length ? `${rec.name} (${suffixParts.join(' · ')})` : rec.name;
   const log = ensureDayLog(logDate);
   const prevCount = typeof getRecipeEatenCount === 'function' ? getRecipeEatenCount(rec) : (Number(rec.eatenCount) || 0);
   const newEntryId = 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
-  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, multiplier, selectedOptions, logDate) : null;
+  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(effRec, multiplier, effSelectedOptions, logDate) : null;
   const energyKwh = co2 ? co2.energyKwh : Math.round(((Number(tot.energyKwh) || 0) * multiplier) * 10000) / 10000;
+  const roundQty = (val) => Math.round((Number(val) || 0) * multiplier * 10) / 10;
+  const serializeIng = (it) => ({
+    name: String((it && it.name) || '').trim(),
+    grams: roundQty(it && it.grams),
+    unit: (it && it.unit) || 'g',
+    ...(it && it.materialId ? { materialId: it.materialId } : {})
+  });
   const logEntry = {
     id: newEntryId,
     recipeId: rec.id,
@@ -8594,19 +8796,24 @@ function logRecipeToDay(recipeId, multiplier = 1, opts = {}) {
     c: Math.round(tot.c * multiplier * 10) / 10,
     f: Math.round(tot.f * multiplier * 10) / 10,
     ...(energyKwh > 0 ? { energyKwh } : {}),
-    ...(co2 && co2.totalKg > 0 ? { co2Kg: co2.totalKg, co2Breakdown: { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg } } : {})
+    ...(co2 && co2.totalKg > 0 ? { co2Kg: co2.totalKg, co2Breakdown: { food: co2.foodKg, nonfood: co2.nonfoodKg, energy: co2.energyKg } } : {}),
+    ...(isPartial ? {
+      partialLog: true,
+      excludedIngredients: excludedItems.map(serializeIng),
+      loggedIngredients: activeItems.filter(it => (typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L')) !== 'E').map(serializeIng)
+    } : {})
   };
   log.entries.push(logEntry);
   const invReport = (opts && opts.skipInventory)
     ? null
-    : invHook(log, invRecipeItems(rec, multiplier, selectedOptions), !!(opts && opts.forceInventory));
+    : invHook(log, invRecipeItems(effRec, multiplier, effSelectedOptions, isPartial ? { skipRecipeBom: true } : null), !!(opts && opts.forceInventory));
   if (typeof wlRecordRecipeWaste === 'function' && !logEntry.outside && !logEntry.isToGo && !logEntry.skipHouseholdWaste) {
-    wlRecordRecipeWaste({ recipe: rec, mult: multiplier, selectedOptions, dayEntryId: newEntryId, date: logDate });
+    wlRecordRecipeWaste({ recipe: effRec, mult: multiplier, selectedOptions: effSelectedOptions, dayEntryId: newEntryId, date: logDate });
   }
   const bookedMatCost = Array.isArray(logEntry.inv)
     ? logEntry.inv.reduce((s, b) => s + (Number(b && b.v) || 0), 0)
     : 0;
-  const costSplit = calculateRecipeCostSplit(rec, multiplier);
+  const costSplit = calculateRecipeCostSplit(effRec, multiplier);
   if (bookedMatCost > 0 && costSplit.materialCostEur <= 0) {
     costSplit.materialCostEur = Math.round(bookedMatCost * 10000) / 10000;
     costSplit.fullCostEur = Math.round((costSplit.materialCostEur + costSplit.energyCostEur + costSplit.depreciationCostEur + costSplit.otherOverheadEur) * 10000) / 10000;
@@ -8713,7 +8920,7 @@ function renderGroupedMealEntries(log) {
                 <div class="flex items-center justify-between text-xs py-2 px-2.5 rounded-xl bg-zinc-900/50 hover:bg-zinc-900/85 transition">
                   <button type="button" onclick="openDayEntryEntity('${e.id}')" title="Details anzeigen &amp; bearbeiten"
                     class="flex-1 min-w-0 pr-2 text-left group flex items-center justify-between gap-2">
-                    <span class="font-medium text-zinc-200 group-hover:text-cyan-300 truncate transition">${escapeHtmlAttr(e.name)}${e.source === 'ai_receipt_estimate' ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-300 text-[10px] font-normal">~ KI (Bon)</span>' : ''}</span>
+                    <span class="font-medium text-zinc-200 group-hover:text-cyan-300 truncate transition">${escapeHtmlAttr(e.name)}${e.source === 'ai_receipt_estimate' ? ' <span class="ml-1 px-1.5 py-0.5 rounded bg-sky-400/15 text-sky-300 text-[10px] font-normal">~ KI (Bon)</span>' : ''}${e.partialLog || (Array.isArray(e.excludedIngredients) && e.excludedIngredients.length > 0) ? ` <span class="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-300 text-[10px] font-normal">eingeschränkt</span>` : ''}</span>
                     <span class="text-zinc-500 shrink-0 text-[11px]">${e.kcal} kcal · ${e.p}g P <span class="ml-1 text-zinc-600 group-hover:text-cyan-400">›</span></span>
                   </button>
                   ${typeof invRenderRowOutsideBtn === 'function' ? `<div class="shrink-0">${invRenderRowOutsideBtn(e)}</div>` : ''}
@@ -9175,6 +9382,12 @@ function openDayEntryDetailModal(entry, matchedSnack = null) {
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+      ${Array.isArray(entry.excludedIngredients) && entry.excludedIngredients.length > 0 ? `
+      <div class="rounded-2xl bg-amber-500/10 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200 space-y-0.5">
+        <div class="font-semibold text-amber-300">Eingeschränkter Rezept-Log (einmalige Ausnahme)</div>
+        <div>Ohne: ${entry.excludedIngredients.map(it => escapeHtmlAttr(`${it.name}${Number(it.grams) > 0 ? ` (${it.grams} ${it.unit || 'g'})` : ''}`)).join(', ')}</div>
+        <div class="text-[10px] text-amber-200/75">Das gespeicherte Rezept wurde nicht verändert.${Array.isArray(entry.loggedIngredients) ? ` ${entry.loggedIngredients.length} Zutat${entry.loggedIngredients.length === 1 ? '' : 'en'} wurden geloggt.` : ''}</div>
+      </div>` : ''}
 
       <!-- Makro-Übersicht -->
       <div class="grid grid-cols-4 gap-1.5 text-center">
