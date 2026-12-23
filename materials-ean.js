@@ -427,7 +427,13 @@ function matOpenNewFromEanModal(draft) {
               class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
         </div>
-        <div class="grid grid-cols-2 gap-1.5">
+        ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+          key: 'mat_ean_ocr',
+          allowPdf: false,
+          compact: true,
+          ariaLabel: 'Nährwerttabelle per Kamera, Galerie oder Datei erfassen',
+          onFiles: (files, ev) => matNewEanScanNutrition(ev)
+        }) : `<div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold cursor-pointer transition text-center">
             ${uiIcon('camera')}<span>Nährwerttabelle (OCR)</span>
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNewEanScanNutrition(event)">
@@ -436,7 +442,7 @@ function matOpenNewFromEanModal(draft) {
             ${uiIcon('image')}<span>Foto wählen</span>
             <input type="file" accept="image/*" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
-        </div>
+        </div>`}
         <div id="matNewOcrStatus" class="text-[10px] text-zinc-400 min-h-[1rem]"></div>
       </div>
       <div id="matNewSaveErr" class="text-[11px] text-rose-300 min-h-[1rem]"></div>

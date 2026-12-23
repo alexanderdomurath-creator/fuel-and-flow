@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261223-563';
+const APP_VERSION = 'v20261223-564';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -14971,7 +14971,14 @@ function renderRecipeDetailPage(rec) {
               </div>
             `}
 
-            ${canAddMorePhotos ? `
+            ${canAddMorePhotos ? (typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+              key: `recipe_photo_${rec.id}`,
+              allowPdf: false,
+              multiple: true,
+              compact: true,
+              ariaLabel: 'Rezeptfoto aufnehmen oder wählen',
+              onFiles: (files, ev) => handleRecipePhotoUpload(ev, rec.id)
+            }) : `
               <div class="flex gap-2">
                 <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
                   ${uiIcon('camera')}<span>Kamera</span>
@@ -14982,7 +14989,7 @@ function renderRecipeDetailPage(rec) {
                   <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleRecipePhotoUpload(event, '${q(rec.id)}')" class="hidden" />
                 </label>
               </div>
-            ` : ''}
+            `) : ''}
             <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
           </div>
         ` : ''}
@@ -24302,11 +24309,17 @@ function openProfileModal() {
           title="${url ? 'Profilfoto vergrößern' : 'Kein Profilfoto hinterlegt'}"
           aria-label="${url ? 'Profilfoto in Großansicht öffnen' : 'Profilfoto'}"
           class="w-20 h-20 shrink-0 rounded-full overflow-hidden bg-zinc-900 border border-border flex items-center justify-center transition ${url ? 'cursor-zoom-in hover:ring-2 hover:ring-cyan-400/60 active:scale-95' : 'cursor-default'}">${profileAvatarHtml(url)}</button>
-        <div class="space-y-1.5">
-          <label class="inline-flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
+        <div class="flex-1 min-w-0 space-y-1.5">
+          ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+            key: 'profile_photo',
+            allowPdf: false,
+            compact: true,
+            ariaLabel: 'Profilfoto aufnehmen oder wählen',
+            onFiles: (files, ev) => handleProfilePhotoSelect(ev)
+          }) : `<label class="inline-flex items-center gap-1.5 cursor-pointer px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
             ${uiIcon('camera')}<span>Foto wählen</span>
             <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" class="hidden" onchange="handleProfilePhotoSelect(event)" />
-          </label>
+          </label>`}
           <div class="flex items-center gap-3">
             <button id="pf-photo-zoom" type="button" onclick="openProfilePhotoLightbox()" class="${url ? '' : 'hidden'} text-[11px] text-cyan-400 hover:text-cyan-300 transition">Vergrößern</button>
             <button id="pf-photo-remove" type="button" onclick="removeProfilePhoto()" class="${url ? '' : 'hidden'} text-[11px] text-rose-400 hover:text-rose-300 transition">Foto entfernen</button>
@@ -28659,7 +28672,13 @@ function openAiMealModal(source) {
           </div>
         </details>
 
-        <div style="display:flex;gap:8px;margin-bottom:10px;">
+        ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+          key: 'ai_meal_photo',
+          allowPdf: false,
+          className: 'mb-2.5',
+          ariaLabel: 'Mahlzeitenfoto per Kamera, Galerie oder Datei wählen',
+          onFiles: (files, ev) => handleAiPhotoSelect(ev)
+        }) : `<div style="display:flex;gap:8px;margin-bottom:10px;">
           <label style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;background:#151c24;color:#f8fafc;border:1px dashed #524C44;border-radius:12px;padding:12px 8px;cursor:pointer;font-weight:600;font-size:0.86rem;">
             ${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
             <input type="file" id="aiCameraInput" accept="image/*" capture="environment" onchange="handleAiPhotoSelect(event)" style="display:none;">
@@ -28668,7 +28687,7 @@ function openAiMealModal(source) {
             ${uiIcon('image', 'w-4 h-4')}<span>Galerie</span>
             <input type="file" id="aiPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="handleAiPhotoSelect(event)" style="display:none;">
           </label>
-        </div>
+        </div>`}
 
         <div id="aiPhotoPreviewWrap" style="display:none;margin-bottom:10px;text-align:center;">
           <img id="aiPhotoPreviewImg" style="max-height:180px;border-radius:10px;border:1px solid #26323f;object-fit:cover;margin:0 auto;" />
@@ -29763,7 +29782,12 @@ function openQuickAdhocModal() {
 
       ${isOffline ? `<div class="text-[11px] text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-xl px-3 py-2">Offline-Modus aktiv: Foto-KI pausiert, Text-Schnellerfassung & lokaler Stamm funktionieren sofort.</div>` : ''}
 
-      <div class="grid grid-cols-2 gap-2">
+      ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+        key: 'qa_adhoc_photo',
+        allowPdf: false,
+        ariaLabel: 'Quick-Scan Foto per Kamera, Galerie oder Datei wählen',
+        onFiles: (files, ev) => qaHandlePhoto(ev)
+      }) : `<div class="grid grid-cols-2 gap-2">
         <label class="flex items-center justify-center gap-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-dashed border-zinc-600 px-3 py-3 text-xs font-semibold text-zinc-100 cursor-pointer">
           ${uiIcon('camera', 'w-4 h-4 text-cyan-400')}<span>Foto aufnehmen</span>
           <input type="file" id="qaCameraInput" accept="image/*" capture="environment" onchange="qaHandlePhoto(event)" class="hidden">
@@ -29772,7 +29796,7 @@ function openQuickAdhocModal() {
           ${uiIcon('image', 'w-4 h-4 text-zinc-300')}<span>Galerie</span>
           <input type="file" id="qaPhotoInput" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" onchange="qaHandlePhoto(event)" class="hidden">
         </label>
-      </div>
+      </div>`}
 
       <div id="qaPhotoPreviewWrap" class="hidden text-center">
         <img id="qaPhotoPreviewImg" class="max-h-36 rounded-xl border border-border object-cover mx-auto" alt="Vorschau" />

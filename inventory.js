@@ -2218,7 +2218,15 @@ function openReceiptScanModal(mode = 'stock') {
             <button type="button" onclick="invSaveApiKey()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-xs text-white font-semibold">Speichern</button>
           </div>
         </div>`}
-      <div class="grid grid-cols-2 gap-2">
+      ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+        key: 'inv_receipt_scan',
+        allowPdf: true,
+        multiple: false,
+        maxPdfBytes: INV_RECEIPT_PDF_MAX_BYTES,
+        maxImageBytes: INV_RECEIPT_IMG_MAX_BYTES,
+        ariaLabel: 'Beleg per Kamera, Galerie oder PDF erfassen',
+        onFiles: (files, ev) => invHandleReceiptFile(ev)
+      }) : `<div class="grid grid-cols-2 gap-2">
         <label class="flex items-center justify-center gap-1.5 py-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-dashed border-zinc-600 text-xs font-semibold text-white cursor-pointer">
           ${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
           <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invHandleReceiptFile(event)">
@@ -2227,7 +2235,7 @@ function openReceiptScanModal(mode = 'stock') {
           ${uiIcon('file', 'w-4 h-4')}<span>Foto / PDF</span>
           <input type="file" accept="${INV_RECEIPT_ACCEPT}" class="hidden" onchange="invHandleReceiptFile(event)">
         </label>
-      </div>
+      </div>`}
       <div class="text-[10px] text-zinc-500 text-center">Unterstützt Fotos (JPG, PNG, WebP, HEIC) und PDF-Belege (max. 12 MB) · Drag &amp; Drop möglich</div>
       ${openCount > 0 ? `<button type="button" onclick="invOpenSnacksModal()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-sky-300 font-medium transition">Offene Einträge ohne Beleg anzeigen (${openCount})</button>` : ''}
       ${invReceiptScanContext === 'link' && invLastSnackUndo && invLastSnackUndo.entries.length ? `
@@ -3918,7 +3926,13 @@ function invOpenStockAddForm(prefill) {
       </div>` : ''}
       <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/30 p-2.5 space-y-1.5 ${pf.nonFood ? 'hidden' : ''}" id="invSsNutrTopScan">
         <div class="text-[11px] font-semibold text-cyan-300">Nährwerttabelle scannen (Gemini Vision)</div>
-        <div class="grid grid-cols-2 gap-1.5">
+        ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+          key: 'inv_ss_nutr',
+          allowPdf: false,
+          compact: true,
+          ariaLabel: 'Nährwerttabelle fotografieren oder wählen',
+          onFiles: (files, ev) => invSsScanNutrition(ev)
+        }) : `<div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
             ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsScanNutrition(event)">
@@ -3927,7 +3941,7 @@ function invOpenStockAddForm(prefill) {
             ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
             <input type="file" accept="image/*" class="hidden" onchange="invSsScanNutrition(event)">
           </label>
-        </div>
+        </div>`}
         <div id="invSsNutrStatus" class="text-[10px] text-zinc-400"></div>
       </div>
       <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5">
@@ -3935,7 +3949,13 @@ function invOpenStockAddForm(prefill) {
         <div class="mt-2 space-y-1.5">
           <input id="invSsAiHint" type="text" placeholder="Hinweis optional: z. B. „Weckglas 1 l“, „trocken“, „Küchenschrank“"
             class="w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
-          <div class="grid grid-cols-2 gap-1.5">
+          ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+            key: 'inv_ss_identify',
+            allowPdf: false,
+            compact: true,
+            ariaLabel: 'Foto zur KI-Erkennung wählen',
+            onFiles: (files, ev) => invSsIdentify(ev)
+          }) : `<div class="grid grid-cols-2 gap-1.5">
             <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
               ${uiIcon('camera', 'w-3.5 h-3.5')}Foto aufnehmen
               <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsIdentify(event)">
@@ -3944,7 +3964,7 @@ function invOpenStockAddForm(prefill) {
               ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
               <input type="file" accept="image/*" class="hidden" onchange="invSsIdentify(event)">
             </label>
-          </div>
+          </div>`}
           <div id="invSsAiStatus" class="text-[10px] text-zinc-500"></div>
           <div id="invSsAiBox" class="flex flex-wrap gap-1.5"></div>
         </div>
@@ -5537,14 +5557,22 @@ function invAiDirectHtml() {
       </div>
       ${sel}
       <div style="margin-top:8px;font-size:0.72rem;color:#94a3b8;">${d.busy ? '⏳ Bon wird ausgelesen …' : (d.items.length ? 'Anderen Bon scannen (füllt Preis & Markt)' : 'Bon scannen (füllt Preis & Markt)')}</div>
-      <div style="display:flex;gap:6px;margin-top:4px;${d.busy ? 'opacity:.6;pointer-events:none;' : ''}">
+      ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+        key: 'inv_ai_direct_receipt',
+        allowPdf: true,
+        compact: true,
+        disabled: !!d.busy,
+        className: 'mt-1',
+        ariaLabel: 'Bon für Direktverzehr erfassen',
+        onFiles: (files, ev) => invAiDirectScanReceipt(ev)
+      }) : `<div style="display:flex;gap:6px;margin-top:4px;${d.busy ? 'opacity:.6;pointer-events:none;' : ''}">
         <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
           <input type="file" accept="image/*" capture="environment" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
         <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('file', 'w-4 h-4')}<span>Foto / PDF</span>
           <input type="file" accept="${INV_RECEIPT_ACCEPT}" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
-      </div>
+      </div>`}
       ${d.items.length ? `<div style="margin-top:4px;font-size:0.72rem;color:#94a3b8;">Bon-Summe ${invEur(d.total)} – übrige Positionen zählen zu „Sonstiges“. Für Vorratsware den normalen Bon-Scan nutzen.</div>` : ''}
       ${d.error ? `<div style="margin-top:4px;font-size:0.74rem;color:#f87171;">${invEsc(d.error)}</div>` : ''}
     </div>`;

@@ -215,14 +215,20 @@ function sfRender() {
         <label class="block text-[10px] text-zinc-500">Notizen / Ergebnis<textarea id="sfFNotes" rows="2" class="${inp}">${invEsc(d.notes)}</textarea></label>
         <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
           <select id="sfFReceipt" class="${inp}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(d.receiptId)}</select></label>
-        <div>
-          <div class="text-[10px] text-zinc-500 mb-1">Anhänge</div>
-          <div class="flex flex-wrap gap-1.5">${sfDraftFiles.map((p, i) => `
+        <div class="space-y-1.5">
+          <div class="text-[10px] text-zinc-500">Anhänge (Foto oder PDF)</div>
+          ${sfDraftFiles.length ? `<div class="flex flex-wrap gap-1.5">${sfDraftFiles.map((p, i) => `
             <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')} ${invEsc(p.name || 'Anhang')}
-              <button type="button" onclick="sfCaptureForm(); sfDraftFiles.splice(${i}, 1); sfRender()" class="text-zinc-500 hover:text-rose-300">✕</button></span>`).join('')}
-            <label class="px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">+ Foto / PDF
-              <input type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" onchange="sfHandleFiles(event)"></label>
-          </div>
+              <button type="button" onclick="sfCaptureForm(); sfDraftFiles.splice(${i}, 1); sfRender()" class="text-zinc-500 hover:text-rose-300">✕</button></span>`).join('')}</div>` : ''}
+          ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+            key: 'sf_diag_attachments',
+            allowPdf: true,
+            multiple: true,
+            compact: true,
+            ariaLabel: 'Diagnostik-Beleg per Kamera, Galerie oder PDF hinzufügen',
+            onFiles: (files, ev) => sfHandleFiles(ev)
+          }) : `<label class="inline-flex px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">+ Foto / PDF
+            <input type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" onchange="sfHandleFiles(event)"></label>`}
         </div>
       </div>
       <div class="flex gap-2">

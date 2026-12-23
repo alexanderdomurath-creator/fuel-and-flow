@@ -861,12 +861,19 @@ function phOpenAddModal(prefill = {}) {
           <label class="block text-[10px] text-zinc-400">Link zum Beipackzettel / Fachinfo
             <input id="phAddLeaflet" type="url" value="${invEsc(prefill.leaflet_url || '')}" placeholder="https://..." class="${inp}" />
           </label>
-          <div class="flex items-center gap-2">
-            <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 cursor-pointer transition">
+          <div class="space-y-1.5">
+            ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+              key: 'ph_draft_files',
+              allowPdf: true,
+              multiple: true,
+              compact: true,
+              ariaLabel: 'Foto oder PDF für Medikament anhängen',
+              onFiles: (files, ev) => phHandleDraftFiles(ev)
+            }) : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 cursor-pointer transition">
               ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>Foto / PDF anhängen</span>
               <input type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="phHandleDraftFiles(event)" />
-            </label>
-            <span id="phDraftPhotoCount" class="text-[11px] text-zinc-400"></span>
+            </label>`}
+            <span id="phDraftPhotoCount" class="block text-[11px] text-zinc-400"></span>
           </div>
         </div>
       </details>
@@ -1286,10 +1293,17 @@ function phItemDetailCardHtml(it, card) {
         ${it.leaflet_url ? `<a href="${invEsc(it.leaflet_url)}" target="_blank" rel="noopener noreferrer" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold">Öffnen ↗</a>` : ''}
       </div>
       ${photosHtml}
-      <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 cursor-pointer transition">
+      ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+        key: `ph_item_files_${key}`,
+        allowPdf: true,
+        multiple: true,
+        compact: true,
+        ariaLabel: 'Verpackungsfoto oder PDF hinzufügen',
+        onFiles: (files, ev) => phHandleItemPhotoUpload(key, ev)
+      }) : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 cursor-pointer transition">
         ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>Verpackungsfoto / PDF hinzufügen</span>
         <input type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="phHandleItemPhotoUpload('${key}', event)" />
-      </label>
+      </label>`}
     </div>
     ${logsHtml}
     ${hiAuditHtml ? `<div class="pt-2 border-t border-zinc-800/80">${hiAuditHtml}</div>` : ''}

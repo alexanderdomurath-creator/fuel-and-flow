@@ -19,10 +19,15 @@
     const d = (s && typeof s === 'object' && !Array.isArray(s)) ? s : {};
     return {
       provider: d.provider === 'custom' ? 'custom' : 'supabase',
+      bucket: String(d.bucket || (typeof window !== 'undefined' && window.EMBER_STORAGE_BUCKET_NAME) || DMS_BUCKET).trim() || DMS_BUCKET,
       endpoint: String(d.endpoint || '').trim(),
       token: String(d.token || '').trim(),
       autoArchive: d.autoArchive !== false
     };
+  }
+
+  function dmsGetBucket() {
+    return dmsConfig().bucket || DMS_BUCKET;
   }
 
   function dmsSetConfig(patch) {
@@ -77,20 +82,29 @@
   function dmsNormalizeRef(ref) {
     if (!ref || typeof ref !== 'object') return null;
     const provider = ref.provider === 'custom' ? 'custom' : 'supabase';
-    const path = ref.path ? String(ref.path).trim() : '';
+    const path = String(ref.path || ref.storage_path || '').trim();
     const url = ref.url ? String(ref.url).trim() : '';
-    const docId = String(ref.docId || path || url || '').trim();
+    const docId = String(ref.docId || ref.document_id || path || url || '').trim();
     if (!docId || (!path && !url)) return null;
+    const bucket = provider === 'supabase' ? String(ref.bucket || ref.storage_bucket || dmsGetBucket()) : '';
+    const mimeType = String(ref.mimeType || ref.mime_type || 'application/octet-stream');
+    const contentHash = String(ref.contentHash || ref.file_hash || '').slice(0, 80);
     const out = {
       docId,
       provider,
-      bucket: provider === 'supabase' ? String(ref.bucket || DMS_BUCKET) : '',
+      bucket,
       ...(path ? { path } : {}),
       ...(url ? { url } : {}),
-      fileName: String(ref.fileName || (docId + '.' + dmsExtForMime(ref.mimeType, ref.fileName))).slice(0, 180),
-      mimeType: String(ref.mimeType || 'application/octet-stream'),
+      fileName: String(ref.fileName || ref.file_name || (docId + '.' + dmsExtForMime(mimeType, ref.fileName))).slice(0, 180),
+      mimeType,
       size: Math.max(0, Math.round(Number(ref.size) || 0)),
-      ...(ref.contentHash ? { contentHash: String(ref.contentHash).slice(0, 80) } : {}),
+      ...(contentHash ? { contentHash } : {}),
+      // Deterministische kanonische Storage-Referenzen (abwärtskompatibel zu dmsRef)
+      document_id: docId,
+      ...(bucket ? { storage_bucket: bucket } : {}),
+      ...(path ? { storage_path: path } : {}),
+      mime_type: mimeType,
+      ...(contentHash ? { file_hash: contentHash } : {}),
       uploadedAt: String(ref.uploadedAt || new Date().toISOString())
     };
     return out;
@@ -185,9 +199,10 @@
     if (!supa.url || !supa.anonKey) throw new Error('Supabase-Konfiguration fehlt.');
     const uid = dmsDecodeJwtSub(token);
     if (!uid) throw new Error('Nutzer-ID im Auth-Token nicht gefunden.');
+    const bucket = dmsGetBucket();
     const path = dmsBuildStoragePath({ uid, docKey: docId, dateStr, mimeType: safeMime, fileName: safeName });
     const encodedPath = path.split('/').map(encodeURIComponent).join('/');
-    const res = await fetch(`${supa.url}/storage/v1/object/${DMS_BUCKET}/${encodedPath}`, {
+    const res = await fetch(`${supa.url}/storage/v1/object/${bucket}/${encodedPath}`, {
       method: 'POST',
       headers: {
         apikey: supa.anonKey,
@@ -199,12 +214,16 @@
     });
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      throw new Error((errJson && (errJson.message || errJson.error)) || `DMS-Upload fehlgeschlagen (HTTP ${res.status})`);
+      const rawErr = (errJson && (errJson.message || errJson.error)) || `DMS-Upload fehlgeschlagen (HTTP ${res.status})`;
+      const normErr = typeof emberCaptureNormalizeError === 'function'
+        ? emberCaptureNormalizeError({ status: res.status, message: rawErr })
+        : rawErr;
+      throw new Error(normErr);
     }
     return dmsNormalizeRef({
       docId,
       provider: 'supabase',
-      bucket: DMS_BUCKET,
+      bucket,
       path,
       fileName: safeName,
       mimeType: safeMime,
@@ -239,7 +258,11 @@
     }
     if (!res.ok) {
       const errJson = await res.json().catch(() => ({}));
-      throw new Error((errJson && (errJson.message || errJson.error)) || `Abruf fehlgeschlagen (HTTP ${res.status})`);
+      const rawErr = (errJson && (errJson.message || errJson.error)) || `Abruf fehlgeschlagen (HTTP ${res.status})`;
+      const normErr = typeof emberCaptureNormalizeError === 'function'
+        ? emberCaptureNormalizeError({ status: res.status, message: rawErr })
+        : rawErr;
+      throw new Error(normErr);
     }
     const blob = await res.blob();
     const blobUrl = URL.createObjectURL(blob);
@@ -574,11 +597,8 @@
 
   function dmsPickAndAttach({ purchaseId = '', docIds = [], dateStr = '' } = {}) {
     if (typeof document === 'undefined') return;
-    const inp = document.createElement('input');
-    inp.type = 'file';
-    inp.accept = 'image/*,application/pdf';
-    inp.onchange = async () => {
-      const file = inp.files && inp.files[0];
+    const handleFiles = async (files) => {
+      const file = files && files[0];
       if (!file) return;
       try {
         if (typeof invPrepareReceiptFile !== 'function') throw new Error('Beleg-Aufbereitung nicht verfügbar.');
@@ -597,14 +617,33 @@
         if (typeof invArchiveRefresh === 'function') invArchiveRefresh();
         if (typeof invDocRefresh === 'function') invDocRefresh();
       } catch (e) {
-        if (typeof showToast === 'function') showToast(`Beleg konnte nicht angehängt werden: ${e.message || e}`);
+        const msg = typeof emberCaptureNormalizeError === 'function' ? emberCaptureNormalizeError(e) : (e.message || e);
+        if (typeof showToast === 'function') showToast(`Beleg konnte nicht angehängt werden: ${msg}`);
       }
+    };
+    if (typeof emberCaptureOpenSheet === 'function') {
+      emberCaptureOpenSheet({
+        title: 'Originalbeleg anhängen',
+        subtitle: 'Kamera, Galerie oder PDF-Dokument wählen',
+        allowPdf: true,
+        multiple: false,
+        lockKey: `dms_attach_${purchaseId || (docIds && docIds[0]) || 'new'}`,
+        onFiles: handleFiles
+      });
+      return;
+    }
+    const inp = document.createElement('input');
+    inp.type = 'file';
+    inp.accept = 'image/*,application/pdf,.pdf';
+    inp.onchange = async () => {
+      await handleFiles(inp.files ? Array.from(inp.files) : []);
     };
     inp.click();
   }
 
   const api = {
     DMS_BUCKET,
+    dmsGetBucket,
     dmsConfig,
     dmsSetConfig,
     dmsExtForMime,

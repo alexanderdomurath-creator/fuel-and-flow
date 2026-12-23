@@ -10598,7 +10598,14 @@ function renderExerciseDetailPage(rawName) {
           </div>
         ` : ''}
 
-        ${meta.photos.length < 4 ? `
+        ${meta.photos.length < 4 ? (typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+          key: `ex_photo_${exName}`,
+          allowPdf: false,
+          multiple: true,
+          compact: true,
+          ariaLabel: 'Übungsfoto per Kamera, Galerie oder Datei hinzufügen',
+          onFiles: (files, ev) => handleExercisePhotoUpload(ev, exName)
+        }) : `
           <div class="flex gap-2">
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
               ${typeof uiIcon === 'function' ? uiIcon('camera') : ''}<span>Kamera</span>
@@ -10609,7 +10616,7 @@ function renderExerciseDetailPage(rawName) {
               <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
           </div>
-        ` : ''}
+        `) : ''}
 
         <div class="flex flex-wrap gap-1.5 pt-1 border-t border-border">
           <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"

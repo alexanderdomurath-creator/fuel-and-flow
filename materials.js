@@ -1950,17 +1950,25 @@ function matNutrRenderSection() {
               class="mt-0.5 w-full bg-zinc-950 border border-border rounded-lg px-2 py-1.5 text-xs text-white placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </label>
         </div>
-        <div class="grid grid-cols-3 gap-1.5">
+        <div class="space-y-1.5">
           <button type="button" onclick="matNutrLookupBarcode('${invEsc(refUnit)}')"
-            class="py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition">${uiIcon('tag')}<span>Per Barcode</span></button>
-          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('camera')}<span>Foto (Tabelle)</span>
-            <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
-          </label>
-          <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('image')}<span>Galerie</span>
-            <input type="file" accept="image/*" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
-          </label>
+            class="w-full min-h-[44px] py-2 px-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('tag')}<span>Per Barcode nachschlagen</span></button>
+          ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+            key: `mat_nutr_ocr_${refUnit}`,
+            allowPdf: false,
+            compact: true,
+            ariaLabel: 'Nährwerttabelle per Kamera, Galerie oder Datei erfassen',
+            onFiles: (files, ev) => matNutrScanPhoto(ev, refUnit)
+          }) : `<div class="grid grid-cols-2 gap-1.5">
+            <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold cursor-pointer transition text-center">
+              ${uiIcon('camera')}<span>Foto (Tabelle)</span>
+              <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
+            </label>
+            <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
+              ${uiIcon('image')}<span>Galerie</span>
+              <input type="file" accept="image/*" class="hidden" onchange="matNutrScanPhoto(event, '${invEsc(refUnit)}')">
+            </label>
+          </div>`}
         </div>
         <div id="matNutrStatus" class="text-[10px] text-zinc-400">${invEsc(matNutrDraft.statusHint || '')}</div>
       </div>`;

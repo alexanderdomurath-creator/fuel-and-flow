@@ -2593,11 +2593,19 @@ function flRenderCoPicker() {
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <label class="text-[10px] text-zinc-400">Detailbild-URL (optional, Vorrang vor Preset)</label>
-          <label class="text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sky-300 cursor-pointer font-semibold ${flCoPickerState.uploading ? 'opacity-50 pointer-events-none' : ''}">
-            ${flCoPickerState.uploading ? '⏳ Lade hoch…' : '📷 Bild hochladen'}
-            <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="flCoHandleUpload(this)">
-          </label>
+          ${flCoPickerState.uploading ? `<span class="text-[10px] text-sky-300 font-semibold">⏳ Lade hoch…</span>` : ''}
         </div>
+        ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
+          key: 'fl_co_image',
+          allowPdf: false,
+          compact: true,
+          disabled: !!flCoPickerState.uploading,
+          ariaLabel: 'Detailbild für Innenauftrag wählen',
+          onFiles: (files, ev) => flCoHandleUpload(ev.target)
+        }) : `<label class="inline-flex text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sky-300 cursor-pointer font-semibold ${flCoPickerState.uploading ? 'opacity-50 pointer-events-none' : ''}">
+          ${flCoPickerState.uploading ? '⏳ Lade hoch…' : '📷 Bild hochladen'}
+          <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="flCoHandleUpload(this)">
+        </label>`}
         <input type="url" value="${flEsc(f.image_url)}" onchange="flCoFormSet('image_url', this.value.trim())" placeholder="https://… (oder oben hochladen)" class="${inp}">
       </div>
       <div class="grid grid-cols-3 gap-2">
