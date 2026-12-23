@@ -1,5 +1,5 @@
 // Network-First Service Worker mit Offline-Fallback für die App-Shell
-const SHELL_CACHE = 'ember-shell-v20261222-560';
+const SHELL_CACHE = 'ember-shell-v20261223-561';
 const SHELL_ASSETS = [
   './',
   './index.html',
@@ -43,6 +43,8 @@ const SHELL_ASSETS = [
   './manifest.webmanifest',
   './icon-192.png',
   './icon-512.png',
+  './icon-maskable-192.png',
+  './icon-maskable-512.png',
   './apple-touch-icon.png'
 ];
 // Externe Bibliotheken (Tailwind, SheetJS), die offline aus dem Cache kommen sollen
