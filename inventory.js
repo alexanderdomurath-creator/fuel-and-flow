@@ -87,13 +87,13 @@ const INV_DISCRETE_UNITS = ['Stk', 'Blatt', 'WL', 'Tabs', 'Gänge', 'Tropfen', '
 function invNormUnit(u) {
   const s = String(u || '').trim().toLowerCase();
   if (s === 'ml' || s === 'l' || s === 'liter') return 'ml';
-  if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet') return 'Blatt';
-  if (s === 'wl') return 'WL';
+  if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet' || s === 'sheets') return 'Blatt';
+  if (s === 'wl' || s === 'waschladung' || s === 'waschladungen') return 'WL';
   if (s === 'tabs' || s === 'tab') return 'Tabs';
   if (s === 'gänge' || s === 'gaenge' || s === 'gang') return 'Gänge';
   if (s === 'tropfen' || s === 'tr.' || s === 'tr') return 'Tropfen';
-  if (s === 'hub' || s === 'hübe' || s === 'huebe' || s === 'sprühstoß' || s === 'sprühstöße') return 'Hub';
-  if (s === 'stk' || s === 'stk.' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×' || s === 'tablette' || s === 'tabletten' || s === 'kapsel' || s === 'kapseln') return 'Stk';
+  if (s === 'hub' || s === 'hübe' || s === 'huebe' || s === 'spritzer' || s === 'sprühstoß' || s === 'sprühstöße' || s === 'spruehstoss' || s === 'spruehstoesse') return 'Hub';
+  if (s === 'stk' || s === 'stk.' || s === 'st' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×' || s === 'tablette' || s === 'tabletten' || s === 'kapsel' || s === 'kapseln') return 'Stk';
   return 'g';
 }
 
@@ -1089,6 +1089,8 @@ function invDirectLines(entry, items) {
       unit: typeof invNormUnit === 'function' ? invNormUnit(s.unit) : (s.unit === 'ml' ? 'ml' : 'g'),
       quantityGrams: Number(s.grams), totalValue: 0, free: true,
       ...(s.materialId ? { materialId: s.materialId } : {}),
+      ...(s.unitMismatch ? { unitMismatch: true, srcUnit: String(s.srcUnit || s.unit || ''), targetUnit: String(s.targetUnit || '') } : {}),
+      ...(s.noStockReason ? { noStockReason: String(s.noStockReason) } : {}),
       ...(skipWaste ? { skipHouseholdWaste: true } : {}),
       kcal: Number(s.kcal100) > 0 ? Math.round(Number(s.kcal100) * Number(s.grams) / 100) : Math.round((Number(entry.kcal) || 0) * Number(s.grams) / totalG)
     }))
@@ -1190,11 +1192,11 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     }
     if (!it) {
       if (src.posType === 'N') return; // Nonfood ohne Lagerbestand wird nicht als unbewerteter Food-Direktverzehr gebucht
-      unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams }); return;
+      unmatched.push(String(src.name || '').trim()); unbooked.push({ ...src, name: String(src.name || '').trim(), grams, noStockReason: 'NO_MATCH' }); return;
     }
     if (!(Number(it.currentGrams) > 0)) {
       if (src.posType === 'N' || it.nonFood) return;
-      unbooked.push({ ...src, name: it.name, grams }); return;
+      unbooked.push({ ...src, name: it.name, grams, noStockReason: 'ZERO_STOCK' }); return;
     } // ohne Bestand: nichts abzubuchen
     const srcUnit = src.unit || 'g';
     const itUnit = it.unit || 'g';
@@ -1202,7 +1204,7 @@ function invBookConsumption(entry, items, force = false, mode = null) {
     const convQty = typeof matConvertQty === 'function' ? matConvertQty(grams, srcUnit, itUnit, us) : grams;
     if (convQty === null || !(convQty > 0)) {
       missingWeight.push({ foodId: it.foodId, name: it.name, srcUnit, invUnit: itUnit });
-      unbooked.push({ ...src, name: it.name, grams });
+      unbooked.push({ ...src, name: it.name, grams, unitMismatch: true, srcUnit, targetUnit: itUnit, noStockReason: 'UNIT_MISMATCH' });
       return;
     }
     docItems.push({
@@ -1324,7 +1326,7 @@ function invPreviewRecipeDeduction(rec, mult = 1, selectedOptions = null) {
       });
       return;
     }
-    if (it.nonFood && src.posType === 'N') return;
+    if ((it.nonFood || src.posType === 'N') && !(Number(it.currentGrams) > 0)) return;
     const srcUnit = src.unit || 'g';
     const itUnit = it.unit || 'g';
     const us = resolveConvFactor(src, it, srcUnit);

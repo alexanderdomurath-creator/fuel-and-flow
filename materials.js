@@ -629,6 +629,7 @@ function matUnitLabel(u) {
 }
 function matUnitClass(u) { return (u === 'g' || u === 'ml') ? 'MASS' : ((u === 'Stk' || u === 'PIECE') ? 'PIECE' : u); } // g und ml gelten als gleichwertig (wie im Rest der App)
 function matIsDiscrete(u) { return matUnitClass(u) !== 'MASS' && u !== 'PORTION'; }
+const MAT_SPECIFIC_DISCRETE_UNITS = new Set(['Blatt', 'Tabs', 'WL', 'Gänge', 'Tropfen', 'Hub']);
 function matUnitSize(m, invItem, targetUnit = '') {
   if (typeof uwGetConversionFactor === 'function') {
     const conv = uwGetConversionFactor({ material: m, invItem, unit: targetUnit });
@@ -662,13 +663,24 @@ function matConvertQty(qty, fromUnit, toUnit, unitSize = 0) {
     if (s === 'l' || s === 'liter') return { u: 'ml', scale: 1000 };
     if (s === 'g' || s === 'gr' || s === 'gramm') return { u: 'g', scale: 1 };
     if (s === 'ml' || s === 'milliliter') return { u: 'ml', scale: 1 };
-    if (s === 'stk' || s === 'st' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×') return { u: 'Stk', scale: 1 };
+    if (s === 'blatt' || s === 'blätter' || s === 'blaetter' || s === 'sheet' || s === 'sheets') return { u: 'Blatt', scale: 1 };
+    if (s === 'tab' || s === 'tabs') return { u: 'Tabs', scale: 1 };
+    if (s === 'wl' || s === 'waschladung' || s === 'waschladungen') return { u: 'WL', scale: 1 };
+    if (s === 'gang' || s === 'gänge' || s === 'gaenge') return { u: 'Gänge', scale: 1 };
+    if (s === 'tropfen' || s === 'tr') return { u: 'Tropfen', scale: 1 };
+    if (s === 'hub' || s === 'hübe' || s === 'huebe' || s === 'spritzer' || s === 'sprühstoß' || s === 'sprühstöße' || s === 'spruehstoss' || s === 'spruehstoesse') return { u: 'Hub', scale: 1 };
+    if (s === 'stk' || s === 'st' || s === 'piece' || s === 'pieces' || s === 'pc' || s === 'pcs' || s === 'stück' || s === 'stueck' || s === 'x' || s === '×' || s === 'tablette' || s === 'tabletten' || s === 'kapsel' || s === 'kapseln') return { u: 'Stk', scale: 1 };
     return { u: String(u || 'g').trim() || 'g', scale: 1 };
   };
   const fn = normU(fromUnit || 'g');
   const tn = normU(toUnit || 'g');
   const qNorm = q * fn.scale;
   if (matUnitClass(fn.u) === matUnitClass(tn.u)) return qNorm / tn.scale;
+  // Generische Zähleinheit (Stk / PIECE) ↔ spezifische diskrete Lager-/Basis-ME (z. B. Blatt, Tabs, WL) = 1:1
+  if ((matUnitClass(fn.u) === 'PIECE' && MAT_SPECIFIC_DISCRETE_UNITS.has(tn.u))
+    || (matUnitClass(tn.u) === 'PIECE' && MAT_SPECIFIC_DISCRETE_UNITS.has(fn.u))) {
+    return qNorm / tn.scale;
+  }
   const us = Number(unitSize);
   if (!Number.isFinite(us) || !(us > 0)) return null;
   if (matIsDiscrete(fn.u) && matUnitClass(tn.u) === 'MASS') return (qNorm * us) / tn.scale;
@@ -743,13 +755,21 @@ function matCalc(id, trail = []) {
 
 // Löst eine Menge (in baseUnit des Materials) rekursiv bis auf RAW-Ebene auf → [{ materialId, quantity }]
 // (Grundlage für Backflushing in Phase 3)
-function matFlatten(id, qty, trail = [], out = [], unit = null) {
+function matFlatten(id, qty, trail = [], out = [], unit = null, posType = null) {
   const m = matById(id);
   if (!m) throw new Error('Material nicht gefunden: ' + id);
-  if (m.materialType !== 'RECIPE') { out.push({ materialId: id, quantity: qty, unit: unit || m.baseUnit || 'g' }); return out; }
+  if (m.materialType !== 'RECIPE') {
+    out.push({
+      materialId: id,
+      quantity: qty,
+      unit: unit || m.baseUnit || 'g',
+      ...(posType && posType !== 'L' ? { posType } : {})
+    });
+    return out;
+  }
   if (trail.includes(id)) throw new Error('Zyklus in der Stückliste: ' + (m.name || id));
   const f = qty / (m.yieldQuantity || 1);
-  matBomOf(id).forEach(b => matFlatten(b.componentMaterialId, (Number(b.quantity) || 0) * f, trail.concat(id), out, b.unit || null));
+  matBomOf(id).forEach(b => matFlatten(b.componentMaterialId, (Number(b.quantity) || 0) * f, trail.concat(id), out, b.unit || null, b.posType || posType || null));
   return out;
 }
 
@@ -960,9 +980,11 @@ function matRecipeLines(rec, mult) {
     const converted = conv !== null && matUnitClass(srcUnit) !== matUnitClass(targetUnit);
     const k = `${l.materialId}|${useUnit}`;
     const prev = acc.get(k);
+    const pt = l.posType || (prev && prev.posType) || '';
     acc.set(k, {
       materialId: l.materialId,
       unit: useUnit,
+      ...(pt && pt !== 'L' ? { posType: pt } : {}),
       qty: (prev ? prev.qty : 0) + useQty,
       origQty: converted ? ((prev && prev.origUnit === srcUnit ? prev.origQty : 0) + (Number(l.quantity) || 0)) : (prev ? prev.origQty : 0),
       origUnit: converted ? srcUnit : (prev ? prev.origUnit : '')
@@ -977,6 +999,7 @@ function matRecipeLines(rec, mult) {
     const y = m.yieldQuantity || 100, x = m.macrosPerYield || {};
     out.push({
       name: m.name, grams: v.qty, unit: v.unit,
+      ...(v.posType && v.posType !== 'L' ? { posType: v.posType } : {}),
       ...(v.origQty > 0 && v.origUnit ? { origQty: v.origQty, origUnit: v.origUnit } : {}),
       ...(us > 0 ? { unitSize: us } : {}),
       ...(_matPosNum(invItem && invItem.unit_weight_g) || _matPosNum(m.unit_weight_g) ? { unit_weight_g: _matPosNum(invItem && invItem.unit_weight_g) || _matPosNum(m.unit_weight_g) } : {}),
