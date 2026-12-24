@@ -32,5 +32,9 @@ set status = case when coalesce(is_active, true) then 'ACTIVE' else 'RETIRED' en
 where status is null
    or (coalesce(is_active, true) = false and status = 'ACTIVE');
 
+-- Eindeutiger Index für Upsert aus ember (on_conflict=user_id,id)
+create unique index if not exists fin_assets_user_id_id_uidx
+  on public.fin_assets (user_id, id);
+
 -- PostgREST Schema-Cache sofort neu laden
 notify pgrst, 'reload schema';
