@@ -1742,6 +1742,17 @@ function flAssetSyncId(id) {
   return s;
 }
 
+function flAssetStashCategory(cat) {
+  const c = String(cat || '').trim().toUpperCase();
+  if (['HOME_KITCHEN', 'MUSIC_ART', 'MOBILITY', 'ELECTRONICS', 'JEWELRY_WATCHES', 'OTHER'].includes(c)) return c;
+  if (['BIKE', 'CAR', 'RUNNING', 'SURF', 'AUTO', 'FAHRRAD', 'MOBILITÄT', 'MOBILITAET'].includes(c)) return 'MOBILITY';
+  if (['TECH', 'ELECTRONICS', 'ELEKTRONIK'].includes(c)) return 'ELECTRONICS';
+  if (['HOME', 'FURNITURE', 'KITCHEN', 'HAUSHALT', 'MÖBEL', 'MOEBEL', 'KÜCHE', 'KUECHE'].includes(c)) return 'HOME_KITCHEN';
+  if (['MUSIC', 'ART', 'MUSIK', 'KUNST'].includes(c)) return 'MUSIC_ART';
+  if (['JEWELRY', 'WATCH', 'WATCHES', 'SCHMUCK', 'UHR', 'UHREN'].includes(c)) return 'JEWELRY_WATCHES';
+  return 'OTHER';
+}
+
 function flBuildAssetSyncRow(a) {
   const ownershipType = flAssetOwnership(a);
   const isOwned = ownershipType === 'owned';
@@ -1756,10 +1767,15 @@ function flBuildAssetSyncRow(a) {
   const explicitDep = isOwned && Number(a.monthlyDepreciation) > 0 ? round2(a.monthlyDepreciation) : null;
   const monthlyDep = isOwned ? (explicitDep !== null ? explicitDep : computedDep) : null;
   const monthlyFlat = hasFlatFee && Number(a.monthlyFlatFee) > 0 ? round2(a.monthlyFlatFee) : null;
+  const usefulLifeMonths = isOwned && Number(a.usefulLifeMonths) > 0 ? Math.round(Number(a.usefulLifeMonths)) : null;
+  const valuationModel = isOwned && (monthlyDep > 0 || usefulLifeMonths > 0)
+    ? 'LINEAR_DEPRECIATION'
+    : 'MANUAL_CONSTANT';
   return {
     id: flAssetSyncId(a.id),
     name: String(a.name || 'Asset'),
-    category: String(a.category || 'Other'),
+    category: flAssetStashCategory(a.category),
+    valuation_model: valuationModel,
     ownership_type: ownershipType,
     default_cost_center: a.defaultCostCenter ? String(a.defaultCostCenter) : null,
     default_expense_account: a.defaultExpenseAccount ? String(a.defaultExpenseAccount) : (isOwned && a.assetAccount ? '4800' : null),
@@ -1768,9 +1784,10 @@ function flBuildAssetSyncRow(a) {
     monthly_depreciation: monthlyDep,
     monthly_flat_fee: monthlyFlat,
     purchase_date: String(a.purchaseDate || getTodayStr()),
-    purchase_price: isOwned ? round2(a.purchasePrice) : 0,
+    purchase_price: isOwned ? Math.max(0, round2(a.purchasePrice)) : 0,
     residual_value: isOwned ? Math.max(0, round2(a.residualValue)) : 0,
-    useful_life_months: isOwned && Number(a.usefulLifeMonths) > 0 ? Math.round(Number(a.usefulLifeMonths)) : null,
+    useful_life_months: usefulLifeMonths,
+    useful_life_years: usefulLifeMonths ? round2(usefulLifeMonths / 12) : null,
     status: isActive ? 'ACTIVE' : 'RETIRED',
     is_active: isActive,
     updated_at: a.updatedAt || new Date().toISOString()
