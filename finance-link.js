@@ -1680,18 +1680,15 @@ function flAssetOwnership(a) {
   return ['owned', 'shared', 'leased', 'rental'].includes(t) ? t : 'owned';
 }
 
+function flAssetIsActive(a) {
+  if (!a) return false;
+  if (typeof a.isActive === 'boolean') return a.isActive && a.status !== 'RETIRED';
+  if (typeof a.is_active === 'boolean') return a.is_active && a.status !== 'RETIRED';
+  return a.status !== 'RETIRED';
+}
+
 function flDepreciableAssets() {
-  return (state.sportAssets || []).filter(a => {
-    if (!a) return false;
-    const type = flAssetOwnership(a);
-    if (type !== 'owned') return true;
-    return !!(
-      (a.assetAccount && (Number(a.usefulLifeMonths) > 0 || Number(a.monthlyDepreciation) > 0) && Number(a.purchasePrice) > 0)
-      || Number(a.monthlyDepreciation) > 0
-      || a.defaultCostCenter
-      || a.defaultExpenseAccount
-    );
-  });
+  return (state.sportAssets || []).filter(a => flAssetIsActive(a));
 }
 
 async function flFetchEquipmentTco() {
@@ -1801,25 +1798,39 @@ async function flSyncAssets(fromInline = false) {
   }
   const list = flDepreciableAssets();
   if (!list.length) {
-    if (typeof showToast === 'function') showToast('Keine synchronisierbaren Assets vorhanden.');
-    if (!fromInline) flMsg('Keine synchronisierbaren Assets vorhanden.');
+    if (typeof showToast === 'function') showToast('Keine aktiven Equipments für den Sync vorhanden.');
+    if (!fromInline) flMsg('Keine aktiven Equipments für den Sync vorhanden.');
     return;
   }
   flState.busy = true;
-  if (!fromInline) flMsg('Synchronisiere Anlagen …');
-  else if (typeof showToast === 'function') showToast('Synchronisiere Equipment nach Stash …');
+  if (!fromInline) flMsg(`Synchronisiere ${list.length} Equipment(s) …`);
+  else if (typeof showToast === 'function') showToast(`Synchronisiere ${list.length} Equipment(s) nach Stash …`);
+  const syncedNames = [];
+  const failed = [];
   try {
-    const rows = list.map(flBuildAssetSyncRow);
-    await flRest('fin_assets?on_conflict=user_id,id', {
-      method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal'
-    });
-    const okTxt = `✓ ${rows.length} Gerät${rows.length === 1 ? '' : 'e'} / Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`;
-    if (typeof showToast === 'function') showToast(okTxt);
-    if (!fromInline) { flState.msg = okTxt; flState.msgErr = false; }
-  } catch (e) {
-    const errTxt = 'Anlagen-Sync fehlgeschlagen: ' + (e.message || e);
-    if (typeof showToast === 'function') showToast(errTxt);
-    if (!fromInline) { flState.msg = errTxt; flState.msgErr = true; }
+    for (const asset of list) {
+      const name = String(asset.name || asset.id || 'Asset');
+      try {
+        const row = flBuildAssetSyncRow(asset);
+        await flRest('fin_assets?on_conflict=user_id,id', {
+          method: 'POST', body: [row], prefer: 'resolution=merge-duplicates,return=minimal'
+        });
+        syncedNames.push(name);
+      } catch (e) {
+        failed.push(`${name}: ${e.message || e}`);
+      }
+    }
+    if (failed.length) {
+      const errTxt = `${syncedNames.length}/${list.length} synchronisiert · Fehler: ${failed.join(' | ')}`;
+      if (typeof showToast === 'function') showToast(errTxt);
+      if (!fromInline) { flState.msg = errTxt; flState.msgErr = true; }
+      else { flState.msg = errTxt; flState.msgErr = true; }
+    } else {
+      const okTxt = `✓ ${syncedNames.length} Gerät${syncedNames.length === 1 ? '' : 'e'} nach Stash synchronisiert (${syncedNames.join(', ')})`;
+      if (typeof showToast === 'function') showToast(okTxt);
+      if (!fromInline) { flState.msg = okTxt; flState.msgErr = false; }
+      else { flState.msg = okTxt; flState.msgErr = false; }
+    }
   } finally {
     flState.busy = false;
     if (!fromInline) sfRenderExport();
@@ -1963,7 +1974,7 @@ function flRenderAssetsDmsSection() {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-semibold text-white">Anlagen (FI-AA)${assets.length ? `: ${assets.length} Asset${assets.length === 1 ? '' : 's'}` : ''}</div>
-        <div class="text-[11px] text-zinc-400">${assets.length ? `Monatliche AfA: <span class="text-zinc-200 font-semibold">${invEur(afaSum)}</span>` : 'Keine abschreibbaren Assets mit Anlagenkonto &amp; Nutzungsdauer vorhanden.'}</div>
+        <div class="text-[11px] text-zinc-400">${assets.length ? `Monatliche AfA: <span class="text-zinc-200 font-semibold">${invEur(afaSum)}</span>` : 'Keine aktiven Equipments vorhanden.'}</div>
       </div>
       ${assets.length ? `<button type="button" onclick="${s ? 'flSyncAssets()' : "flOpenAuthModal('')"}" ${flState.busy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40">${s ? 'Nach Stash syncen' : 'Bei Stash anmelden'}</button>` : ''}
     </div>
