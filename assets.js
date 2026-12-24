@@ -32,16 +32,32 @@ const SA_CATEGORIES = ['Running', 'Surf', 'Gym', 'Bike', 'Tech', 'Home', 'Furnit
 const SA_DEFAULT_TARGET = { Running: 800, Surf: 150, Gym: 500, Bike: 5000, Tech: 0, Home: 0, Furniture: 0, Other: 0 };
 const SA_UNIT_LABELS = { km: 'km', sessions: 'Sessions', uses: 'Bezüge', hours: 'Std.' };
 const SA_ASSET_ACCOUNTS = [
-  { id: '1510', label: '1510 Fahrräder & Fahrzeuge' },
+  { id: '1410', label: '1410 Fahrräder & Fahrzeuge' },
+  { id: '1510', label: '1510 Fahrräder & Fahrzeuge (alt)' },
   { id: '1520', label: '1520 Elektronik & Geräte' },
   { id: '1530', label: '1530 Möbel & Einrichtung' },
   { id: '1590', label: '1590 Sonstige Sachanlagen' }
+];
+const SA_OWNERSHIP_TYPES = [
+  { id: 'owned', label: 'Eigentum / AfA', badge: 'Eigentum / AfA', cls: 'bg-sky-500/20 text-sky-200 border border-sky-500/35' },
+  { id: 'shared', label: 'Geteilt / Nutzung', badge: 'Geteilt / Pauschale', cls: 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/35' },
+  { id: 'leased', label: 'Geleast', badge: 'Geleast / Pauschale', cls: 'bg-cyan-500/20 text-cyan-200 border border-cyan-500/35' },
+  { id: 'rental', label: 'Mietfahrzeug', badge: 'Mietfahrzeug', cls: 'bg-zinc-700/60 text-zinc-200 border border-zinc-600/60' }
+];
+const SA_OWNERSHIP_IDS = SA_OWNERSHIP_TYPES.map(o => o.id);
+const SA_DEFAULT_COST_CENTERS = [
+  { id: '1200', label: '1200 Mobilität' }
+];
+const SA_EXPENSE_ACCOUNTS = [
+  { id: '4410', label: '4410 Auto' },
+  { id: '4800', label: '4800 Abschreibungen' }
 ];
 
 let saView = { mode: 'list', id: null };
 let saTab = 'assets'; // 'assets' | 'supp' | 'imports'
 let saFocusId = '';
 let saDirectModal = false;
+let saTcoCache = { loaded: false, busy: false, byId: {}, source: 'none' };
 
 // ---------- Grundlagen ----------
 function saEquipmentEnabled() {
@@ -236,10 +252,161 @@ function saUnitTypeFor(category) {
   return 'sessions';
 }
 
+function saOwnershipType(a) {
+  const t = String(a && (a.ownershipType || a.ownership_type) || 'owned').toLowerCase();
+  return SA_OWNERSHIP_IDS.includes(t) ? t : 'owned';
+}
+
+function saOwnershipMeta(type) {
+  return SA_OWNERSHIP_TYPES.find(o => o.id === type) || SA_OWNERSHIP_TYPES[0];
+}
+
+function saIsActiveAsset(a) {
+  if (!a) return false;
+  if (typeof a.isActive === 'boolean') return a.isActive && a.status !== 'RETIRED';
+  if (typeof a.is_active === 'boolean') return a.is_active && a.status !== 'RETIRED';
+  return a.status !== 'RETIRED';
+}
+
 function saMonthlyDepreciation(a) {
-  if (!a || !(Number(a.usefulLifeMonths) > 0)) return 0;
+  if (!a || saOwnershipType(a) !== 'owned') return 0;
+  const explicit = Number(a.monthlyDepreciation ?? a.monthly_depreciation);
+  if (explicit > 0) return invRound(explicit, 2);
+  if (!(Number(a.usefulLifeMonths) > 0)) return 0;
   const base = Math.max(0, (Number(a.purchasePrice) || 0) - Math.max(0, Number(a.residualValue) || 0));
   return base > 0 ? invRound(base / Number(a.usefulLifeMonths), 2) : 0;
+}
+
+function saMonthlyFlatFee(a) {
+  if (!a) return 0;
+  const type = saOwnershipType(a);
+  if (type !== 'shared' && type !== 'leased') return 0;
+  const fee = Number(a.monthlyFlatFee ?? a.monthly_flat_fee);
+  return fee > 0 ? invRound(fee, 2) : 0;
+}
+
+function saOptMoney(v) {
+  const s = String(v == null ? '' : v).trim();
+  if (!s) return null;
+  const n = saNum(s);
+  return n >= 0 ? invRound(n, 2) : null;
+}
+
+function saNormalizeAssetFields(raw) {
+  const ownershipType = saOwnershipType(raw);
+  const isOwned = ownershipType === 'owned';
+  const hasFlatFee = ownershipType === 'shared' || ownershipType === 'leased';
+  const isActive = typeof raw.isActive === 'boolean'
+    ? raw.isActive
+    : (typeof raw.is_active === 'boolean' ? raw.is_active : raw.status !== 'RETIRED');
+  const defaultCostCenter = String(raw.defaultCostCenter ?? raw.default_cost_center ?? '').trim();
+  const defaultExpenseAccount = String(raw.defaultExpenseAccount ?? raw.default_expense_account ?? '').trim();
+  const assetAccount = isOwned ? String(raw.assetAccount ?? raw.asset_account ?? '').trim() : '';
+  const monthlyDepreciation = isOwned && saNum(raw.monthlyDepreciation ?? raw.monthly_depreciation) > 0
+    ? invRound(saNum(raw.monthlyDepreciation ?? raw.monthly_depreciation), 2)
+    : null;
+  const monthlyFlatFee = hasFlatFee && saNum(raw.monthlyFlatFee ?? raw.monthly_flat_fee) > 0
+    ? invRound(saNum(raw.monthlyFlatFee ?? raw.monthly_flat_fee), 2)
+    : null;
+  return { ownershipType, isOwned, hasFlatFee, isActive, defaultCostCenter, defaultExpenseAccount, assetAccount, monthlyDepreciation, monthlyFlatFee };
+}
+
+function saTcoBadgeHtml(a) {
+  const meta = saOwnershipMeta(saOwnershipType(a));
+  return `<span class="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-semibold leading-none ${meta.cls}">${invEsc(meta.badge)}</span>`;
+}
+
+function saEnsureTcoLoaded(rerender = false) {
+  if (saTcoCache.loaded || saTcoCache.busy) return;
+  if (typeof flFetchEquipmentTco !== 'function' || typeof flSession !== 'function' || !flSession()) return;
+  saTcoCache.busy = true;
+  flFetchEquipmentTco()
+    .then(rows => {
+      const byId = {};
+      (Array.isArray(rows) ? rows : []).forEach(r => {
+        const key = String(r && (r.id || r.asset_id || r.equipment_id) || '');
+        if (key) byId[key] = r;
+      });
+      saTcoCache = { loaded: true, busy: false, byId, source: Object.keys(byId).length ? 'view' : 'fallback' };
+      if (rerender && typeof document !== 'undefined') {
+        const open = document.getElementById('modalBackdrop');
+        if (open && !open.classList.contains('hidden') && saView.mode === 'list') saRender();
+        else if (typeof render === 'function') render();
+      }
+    })
+    .catch(() => {
+      saTcoCache = { loaded: true, busy: false, byId: {}, source: 'fallback' };
+    });
+}
+
+function saTcoCardHtml(a) {
+  const type = saOwnershipType(a);
+  const meta = saOwnershipMeta(type);
+  const afa = saMonthlyDepreciation(a);
+  const flat = saMonthlyFlatFee(a);
+  const row = saTcoCache.byId && saTcoCache.byId[String(a.id)] ? saTcoCache.byId[String(a.id)] : null;
+  const totalTco = row && row.total_tco != null && !isNaN(Number(row.total_tco)) ? Number(row.total_tco) : null;
+  const avgMonth = row
+    ? (() => {
+      const rawAvg = row.avg_monthly_tco ?? row.monthly_avg_tco ?? row.avg_per_month ?? row.tco_per_month;
+      if (rawAvg != null && !isNaN(Number(rawAvg))) return Number(rawAvg);
+      const months = Number(row.months_active ?? row.active_months);
+      if (totalTco !== null && months > 0) return totalTco / months;
+      return null;
+    })()
+    : null;
+  const baseLabel = type === 'owned' ? 'AfA / Monat' : (type === 'rental' ? 'Basis / Monat' : 'Pauschale / Monat');
+  const baseVal = type === 'owned'
+    ? (afa > 0 ? invEur(afa) : '–')
+    : (flat > 0 ? invEur(flat) : '–');
+  const hasAnyMeta = afa > 0 || flat > 0 || totalTco !== null || a.defaultCostCenter || a.defaultExpenseAccount || a.assetAccount || type !== 'owned';
+  if (!hasAnyMeta) return '';
+  const srcNote = row ? 'v_equipment_tco' : 'Stammwerte (Fallback)';
+  const acctParts = [];
+  if (a.assetAccount && type === 'owned') acctParts.push(`Anlage ${invEsc(a.assetAccount)}`);
+  if (a.defaultExpenseAccount) acctParts.push(`Aufwand ${invEsc(a.defaultExpenseAccount)}`);
+  if (a.defaultCostCenter) acctParts.push(`KSt ${invEsc(a.defaultCostCenter)}`);
+  return `
+    <div class="rounded-xl bg-zinc-950/70 border border-border/80 px-2.5 py-2 space-y-1.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="flex items-center gap-1.5 min-w-0">
+          ${saTcoBadgeHtml(a)}
+          <span class="text-[9px] text-zinc-500 truncate">${invEsc(srcNote)}</span>
+        </div>
+        ${acctParts.length ? `<span class="text-[9px] text-zinc-400 shrink-0">${acctParts.join(' · ')}</span>` : ''}
+      </div>
+      <div class="grid grid-cols-3 gap-2 text-[10px]">
+        <div>
+          <div class="text-zinc-500">Gesamt-TCO</div>
+          <div class="font-semibold text-white">${totalTco !== null ? invEur(totalTco) : '–'}</div>
+        </div>
+        <div>
+          <div class="text-zinc-500">Ø / Monat</div>
+          <div class="font-semibold text-white">${avgMonth !== null ? invEur(avgMonth) : baseVal}</div>
+        </div>
+        <div>
+          <div class="text-zinc-500">${baseLabel}</div>
+          <div class="font-semibold ${type === 'owned' ? 'text-sky-300' : 'text-emerald-300'}">${baseVal}</div>
+        </div>
+      </div>
+    </div>`;
+}
+
+function saOnOwnershipChange() {
+  if (typeof document === 'undefined') return;
+  const sel = document.getElementById('saFOwnership');
+  const type = sel ? sel.value : 'owned';
+  const ownedBox = document.getElementById('saFOwnedFields');
+  const flatBox = document.getElementById('saFFlatFeeFields');
+  const hint = document.getElementById('saFOwnershipHint');
+  if (ownedBox) ownedBox.classList.toggle('hidden', type !== 'owned');
+  if (flatBox) flatBox.classList.toggle('hidden', type !== 'shared' && type !== 'leased');
+  if (hint) {
+    if (type === 'owned') hint.textContent = 'Eigenes Anlagevermögen mit Anlagenkonto & monatlicher AfA.';
+    else if (type === 'shared') hint.textContent = 'Geteiltes/genutztes Fahrzeug mit Monatspauschale – ohne Anlagenkonto oder AfA.';
+    else if (type === 'leased') hint.textContent = 'Geleastes Fahrzeug/Gerät mit monatlicher Leasingrate – ohne Anlagenkonto oder AfA.';
+    else hint.textContent = 'Kurzzeit-/Mietfahrzeug – ohne Anlagenkonto, AfA oder Monatspauschale.';
+  }
 }
 
 function saMaintenanceStatus(a) {
@@ -272,10 +439,15 @@ function saAssetCreate(fields) {
   saEnsureState();
   const category = SA_CATEGORIES.includes(fields.category) ? fields.category : 'Other';
   const unitType = SA_UNIT_LABELS[fields.unitType] ? fields.unitType : saUnitTypeFor(category);
+  const norm = saNormalizeAssetFields(fields);
   const a = {
     id: saNewId('ast'),
     name: String(fields.name || 'Asset').trim() || 'Asset',
     category,
+    ownershipType: norm.ownershipType,
+    isActive: norm.isActive,
+    ...(norm.defaultCostCenter ? { defaultCostCenter: norm.defaultCostCenter } : {}),
+    ...(norm.defaultExpenseAccount ? { defaultExpenseAccount: norm.defaultExpenseAccount } : {}),
     purchaseDate: fields.purchaseDate || getTodayStr(),
     purchasePrice: Math.max(0, invRound(Number(fields.purchasePrice) || 0, 2)),
     receiptId: fields.receiptId || '',
@@ -283,8 +455,10 @@ function saAssetCreate(fields) {
     initialUnits: Math.max(0, Number(fields.initialUnits) || 0),
     currentUnits: Math.max(0, Number(fields.initialUnits) || 0),
     unitType,
-    ...(fields.assetAccount ? { assetAccount: String(fields.assetAccount) } : {}),
-    ...(Number(fields.usefulLifeMonths) > 0 ? { usefulLifeMonths: Math.round(Number(fields.usefulLifeMonths)), residualValue: Math.max(0, invRound(Number(fields.residualValue) || 0, 2)) } : {}),
+    ...(norm.isOwned && norm.assetAccount ? { assetAccount: norm.assetAccount } : {}),
+    ...(norm.isOwned && norm.monthlyDepreciation !== null ? { monthlyDepreciation: norm.monthlyDepreciation } : {}),
+    ...(norm.hasFlatFee && norm.monthlyFlatFee !== null ? { monthlyFlatFee: norm.monthlyFlatFee } : {}),
+    ...(norm.isOwned && Number(fields.usefulLifeMonths) > 0 ? { usefulLifeMonths: Math.round(Number(fields.usefulLifeMonths)), residualValue: Math.max(0, invRound(Number(fields.residualValue) || 0, 2)) } : {}),
     ...(Number(fields.maintIntervalDays) > 0 || Number(fields.maintIntervalUnits) > 0 || fields.maintNote ? {
       maintNote: String(fields.maintNote || '').trim(),
       maintIntervalDays: Math.max(0, Math.round(Number(fields.maintIntervalDays) || 0)),
@@ -292,12 +466,12 @@ function saAssetCreate(fields) {
       lastMaintDate: fields.lastMaintDate || fields.purchaseDate || getTodayStr(),
       lastMaintUnits: Math.max(0, Number(fields.lastMaintUnits ?? fields.initialUnits) || 0)
     } : {}),
-    status: 'ACTIVE',
+    status: norm.isActive ? 'ACTIVE' : 'RETIRED',
     isPrimary: false,
     updatedAt: new Date().toISOString()
   };
   const hasPrimary = state.sportAssets.some(x => x.status === 'ACTIVE' && x.category === a.category && x.unitType === a.unitType && x.isPrimary);
-  a.isPrimary = !hasPrimary;
+  a.isPrimary = norm.isActive && !hasPrimary;
   state.sportAssets.push(a);
   return a;
 }
@@ -534,26 +708,31 @@ function saOpenDirect(mode, id = null) {
 
 function saRenderAssetsTab() {
   saEnsureState();
-  const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
-  const afaSum = state.sportAssets.filter(a => a.status !== 'RETIRED' && a.assetAccount && Number(a.usefulLifeMonths) > 0).reduce((s, a) => s + saMonthlyDepreciation(a), 0);
+  saEnsureTcoLoaded(true);
+  const sorted = [...state.sportAssets].sort((x, y) => (!saIsActiveAsset(x)) - (!saIsActiveAsset(y)) || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
+  const afaSum = state.sportAssets.filter(a => saIsActiveAsset(a) && saOwnershipType(a) === 'owned').reduce((s, a) => s + saMonthlyDepreciation(a), 0);
+  const flatSum = state.sportAssets.filter(a => saIsActiveAsset(a)).reduce((s, a) => s + saMonthlyFlatFee(a), 0);
   const dueCount = state.sportAssets.filter(a => saMaintenanceStatus(a).due).length;
   const hasBike = !!saPrimaryAsset('Bike', 'km');
-  const hasAfa = typeof flDepreciableAssets === 'function' && flDepreciableAssets().length > 0;
+  const hasStashSync = typeof flDepreciableAssets === 'function' && flDepreciableAssets().length > 0;
   const finLoggedIn = typeof flSession === 'function' && !!flSession();
+  const sumParts = [];
+  if (afaSum > 0) sumParts.push(`AfA: ${invEur(afaSum)}/M`);
+  if (flatSum > 0) sumParts.push(`Pauschalen: ${invEur(flatSum)}/M`);
   return `
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-xs font-semibold text-white">Sachwerte &amp; Equipment (${state.sportAssets.length})</h3>
-          <p class="text-[11px] text-zinc-400">${afaSum > 0 ? `AfA: ${invEur(afaSum)}/Monat` : 'Nutzung, Wartung (PM) &amp; AfA (FI-AA)'}${dueCount ? ` · <span class="text-cyan-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
+          <p class="text-[11px] text-zinc-400">${sumParts.length ? sumParts.join(' · ') : 'Nutzung, Wartung (PM) &amp; AfA / Pauschalen'}${dueCount ? ` · <span class="text-cyan-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>Rad-km</span></button>` : ''}
-          ${hasAfa ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Anlagen nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
+          ${hasStashSync ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Equipment & Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Equipment nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
           <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
         </div>
       </div>
-      <div class="space-y-2">${sorted.map(a => saAssetCardHtml(a, true)).join('') || '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Assets vorhanden. Lege dein Fahrrad, Kaffeemaschine oder Equipment über „+ Asset“ an.</p>'}</div>
+      <div class="space-y-2">${sorted.map(a => saAssetCardHtml(a, true)).join('') || '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Assets vorhanden. Lege dein Fahrrad, VW Up, Kaffeemaschine oder Equipment über „+ Asset“ an.</p>'}</div>
     </div>`;
 }
 
@@ -563,9 +742,8 @@ function saAssetCardHtml(a, inline = false) {
   const cpu = saCostPerUnit(a);
   const pct = a.targetLifeUnits > 0 ? Math.min(100, Math.round(a.currentUnits / a.targetLifeUnits * 100)) : 0;
   const warn = a.targetLifeUnits > 0 && a.currentUnits >= a.targetLifeUnits * 0.9;
-  const retired = a.status === 'RETIRED';
+  const retired = !saIsActiveAsset(a);
   const maint = saMaintenanceStatus(a);
-  const afa = saMonthlyDepreciation(a);
   const uSing = saUnitLabel(a.unitType, true);
   const id = invEsc(a.id);
   const openFn = inline ? 'saOpenDirect' : 'saShow';
@@ -574,13 +752,14 @@ function saAssetCardHtml(a, inline = false) {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary && !retired ? ' <span class="text-[10px] text-sky-300 font-bold">★ primär</span>' : ''}</div>
-          <div class="text-[10px] text-zinc-500">${invEsc(a.category)} · gekauft ${invEsc(a.purchaseDate)} · ${invEur(a.purchasePrice)}${afa > 0 ? ` · AfA ${invEur(afa)}/M${a.assetAccount ? ' (' + invEsc(a.assetAccount) + ')' : ''}` : ''}${retired ? ' · ausgemustert' : ''}</div>
+          <div class="text-[10px] text-zinc-500">${invEsc(a.category)} · ${saOwnershipType(a) === 'owned' ? 'gekauft ' + invEsc(a.purchaseDate) + ' · ' + invEur(a.purchasePrice) : 'seit ' + invEsc(a.purchaseDate)}${retired ? ' · inaktiv' : ''}</div>
         </div>
         <div class="text-right shrink-0">
           <div class="text-xs font-bold text-white">${saFmtUnits(a, a.currentUnits)}</div>
           <div class="text-[10px] ${cpu === null ? 'text-zinc-600' : 'text-cyan-300'}">${cpu === null ? '– € je ' + uSing : invEur(cpu) + ' je ' + uSing}</div>
         </div>
       </div>
+      ${saTcoCardHtml(a)}
       ${saReceiptLinkHtml(a)}
       ${maint.configured ? `<div class="flex items-center justify-between gap-2 text-[10px] ${maint.due ? 'text-cyan-300 font-semibold' : 'text-zinc-400'}"><span class="inline-flex items-center gap-1">${uiIcon('wrench', 'w-3 h-3 shrink-0')}<span>${invEsc(maint.reason)}${a.lastMaintDate ? ' · zuletzt ' + invEsc(a.lastMaintDate) : ''}</span></span>${!retired ? `<button type="button" onclick="saLogMaintenance('${id}', ${inline})" class="px-2 py-0.5 rounded-lg ${maint.due ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-800 text-zinc-200 hover:bg-zinc-700'} font-semibold shrink-0">Wartung erledigt</button>` : ''}</div>` : ''}
       ${a.targetLifeUnits > 0 ? `
@@ -624,8 +803,23 @@ function saRender() {
       </div>`;
   } else if (saView.mode === 'form') {
     const a = saView.id ? saAssetFind(saView.id) : null;
-    const v = a || { name: '', category: 'Running', purchaseDate: getTodayStr(), purchasePrice: '', targetLifeUnits: SA_DEFAULT_TARGET.Running, currentUnits: 0, unitType: 'km', assetAccount: '', usefulLifeMonths: '', residualValue: '', maintNote: '', maintIntervalDays: '', maintIntervalUnits: '' };
-    body = `${head(a ? 'Asset bearbeiten' : 'Neues Asset', 'Nutzung, Wartung (PM) &amp; optionale AfA-Stammdaten (FI-AA).')}
+    const v = a || {
+      name: '', category: 'Running', ownershipType: 'owned', isActive: true,
+      defaultCostCenter: '', defaultExpenseAccount: '',
+      purchaseDate: getTodayStr(), purchasePrice: '', targetLifeUnits: SA_DEFAULT_TARGET.Running,
+      currentUnits: 0, unitType: 'km', assetAccount: '', monthlyDepreciation: '', monthlyFlatFee: '',
+      usefulLifeMonths: '', residualValue: '', maintNote: '', maintIntervalDays: '', maintIntervalUnits: ''
+    };
+    const oType = saOwnershipType(v);
+    const isAct = saIsActiveAsset(v);
+    const hintText = oType === 'owned'
+      ? 'Eigenes Anlagevermögen mit Anlagenkonto & monatlicher AfA.'
+      : oType === 'shared'
+        ? 'Geteiltes/genutztes Fahrzeug mit Monatspauschale – ohne Anlagenkonto oder AfA.'
+        : oType === 'leased'
+          ? 'Geleastes Fahrzeug/Gerät mit monatlicher Leasingrate – ohne Anlagenkonto oder AfA.'
+          : 'Kurzzeit-/Mietfahrzeug – ohne Anlagenkonto, AfA oder Monatspauschale.';
+    body = `${head(a ? 'Asset bearbeiten' : 'Neues Asset', 'Nutzung, Eigentumstyp, Wartung (PM) &amp; Finanz-Stammdaten.')}
       <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
         <label class="block text-[10px] text-zinc-500">Name<input id="saFName" type="text" value="${invEsc(v.name)}" class="${saInputCls()}"></label>
         <div class="grid grid-cols-2 gap-1.5">
@@ -633,13 +827,49 @@ function saRender() {
             <select id="saFCat" class="${saInputCls()}">${SA_CATEGORIES.map(c => `<option ${c === v.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
           <label class="text-[10px] text-zinc-500">Einheit
             <select id="saFUnit" class="${saInputCls()}">${Object.keys(SA_UNIT_LABELS).map(u => `<option value="${u}" ${v.unitType === u ? 'selected' : ''}>${SA_UNIT_LABELS[u]}</option>`).join('')}</select></label>
-          <label class="text-[10px] text-zinc-500">Kaufdatum<input id="saFDate" type="date" value="${invEsc(v.purchaseDate)}" class="${saInputCls()}"></label>
+          <label class="text-[10px] text-zinc-500">Kauf- / Startdatum<input id="saFDate" type="date" value="${invEsc(v.purchaseDate)}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Preis (€)<input id="saFPrice" type="text" inputmode="decimal" value="${v.purchasePrice}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Ziel-Lebensdauer (0 = ohne)<input id="saFTarget" type="text" inputmode="decimal" value="${v.targetLifeUnits}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Aktueller Stand<input id="saFCur" type="text" inputmode="decimal" value="${v.currentUnits}" class="${saInputCls()}"></label>
         </div>
         <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
           <select id="saFReceipt" class="${saInputCls()}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(v.receiptId)}</select></label>
+        <div class="pt-1 border-t border-zinc-800 space-y-1.5">
+          <div class="flex items-center justify-between gap-2">
+            <div class="text-[10px] font-semibold text-zinc-400">Eigentums- / Nutzungstyp &amp; Stash-Kontierung</div>
+            <label class="inline-flex items-center gap-1.5 text-[10px] text-zinc-300 cursor-pointer select-none">
+              <input id="saFActive" type="checkbox" ${isAct ? 'checked' : ''} class="accent-sky-400 rounded">
+              <span>Aktiv</span>
+            </label>
+          </div>
+          <label class="block text-[10px] text-zinc-500">Eigentums- / Nutzungstyp
+            <select id="saFOwnership" onchange="saOnOwnershipChange()" class="${saInputCls()}">${SA_OWNERSHIP_TYPES.map(o => `<option value="${o.id}" ${oType === o.id ? 'selected' : ''}>${o.label}</option>`).join('')}</select></label>
+          <div id="saFOwnershipHint" class="text-[10px] text-zinc-500">${hintText}</div>
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-500">Standard-Kostenstelle
+              <input id="saFCostCenter" type="text" list="saCostCenterList" placeholder="z. B. 1200" value="${invEsc(v.defaultCostCenter || '')}" class="${saInputCls()}">
+              <datalist id="saCostCenterList">${SA_DEFAULT_COST_CENTERS.map(c => `<option value="${c.id}">${c.label}</option>`).join('')}</datalist></label>
+            <label class="text-[10px] text-zinc-500">Standard-Aufwandskonto
+              <input id="saFExpenseAcc" type="text" list="saExpenseAccList" placeholder="z. B. 4410 / 4800" value="${invEsc(v.defaultExpenseAccount || '')}" class="${saInputCls()}">
+              <datalist id="saExpenseAccList">${SA_EXPENSE_ACCOUNTS.map(ac => `<option value="${ac.id}">${ac.label}</option>`).join('')}</datalist></label>
+          </div>
+          <div id="saFOwnedFields" class="space-y-1.5 ${oType === 'owned' ? '' : 'hidden'}">
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="text-[10px] text-zinc-500">Anlagenkonto (Stash)
+                <select id="saFAcc" class="${saInputCls()}"><option value="">– kein Anlagenkonto –</option>${SA_ASSET_ACCOUNTS.map(ac => `<option value="${ac.id}" ${v.assetAccount === ac.id ? 'selected' : ''}>${ac.label}</option>`).join('')}</select></label>
+              <label class="text-[10px] text-zinc-500">Monatliche AfA (€)
+                <input id="saFMonthlyDep" type="text" inputmode="decimal" placeholder="z. B. 24,00" value="${v.monthlyDepreciation ?? ''}" class="${saInputCls()}"></label>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5">
+              <label class="text-[10px] text-zinc-500">Nutzungsdauer (Monate)<input id="saFLifeM" type="text" inputmode="numeric" value="${v.usefulLifeMonths || ''}" class="${saInputCls()}"></label>
+              <label class="text-[10px] text-zinc-500">Restwert (€)<input id="saFResVal" type="text" inputmode="decimal" value="${v.residualValue || ''}" class="${saInputCls()}"></label>
+            </div>
+          </div>
+          <div id="saFFlatFeeFields" class="space-y-1.5 ${oType === 'shared' || oType === 'leased' ? '' : 'hidden'}">
+            <label class="block text-[10px] text-zinc-500">Monatspauschale / Rate (€)
+              <input id="saFFlatFee" type="text" inputmode="decimal" placeholder="z. B. 45,00" value="${v.monthlyFlatFee ?? ''}" class="${saInputCls()}"></label>
+          </div>
+        </div>
         <div class="pt-1 border-t border-zinc-800 space-y-1.5">
           <div class="text-[10px] font-semibold text-zinc-400">Wartungsplan (PM, optional)</div>
           <label class="block text-[10px] text-zinc-500">Wartungsaufgabe (z. B. Entkalken, Kette wachsen)<input id="saFMaintNote" type="text" value="${invEsc(v.maintNote || '')}" class="${saInputCls()}"></label>
@@ -648,23 +878,15 @@ function saRender() {
             <label class="text-[10px] text-zinc-500">Alle X Einheiten (0 = aus)<input id="saFMaintUnits" type="text" inputmode="decimal" value="${v.maintIntervalUnits || ''}" class="${saInputCls()}"></label>
           </div>
         </div>
-        <div class="pt-1 border-t border-zinc-800 space-y-1.5">
-          <div class="text-[10px] font-semibold text-zinc-400">Abschreibung / Stash FI-AA (optional)</div>
-          <label class="block text-[10px] text-zinc-500">Anlagenkonto (Stash)
-            <select id="saFAcc" class="${saInputCls()}"><option value="">– kein Anlagenkonto –</option>${SA_ASSET_ACCOUNTS.map(ac => `<option value="${ac.id}" ${v.assetAccount === ac.id ? 'selected' : ''}>${ac.label}</option>`).join('')}</select></label>
-          <div class="grid grid-cols-2 gap-1.5">
-            <label class="text-[10px] text-zinc-500">Nutzungsdauer (Monate)<input id="saFLifeM" type="text" inputmode="numeric" value="${v.usefulLifeMonths || ''}" class="${saInputCls()}"></label>
-            <label class="text-[10px] text-zinc-500">Restwert (€)<input id="saFResVal" type="text" inputmode="decimal" value="${v.residualValue || ''}" class="${saInputCls()}"></label>
-          </div>
-        </div>
       </div>
       <div class="flex gap-2">
         <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
         <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
       </div>`;
   } else {
-    const sorted = [...state.sportAssets].sort((x, y) => (x.status === 'RETIRED') - (y.status === 'RETIRED') || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
-    body = `${head('Equipment', 'Laufleistung, Nutzung &amp; Kosten je km / Session')}
+    saEnsureTcoLoaded(true);
+    const sorted = [...state.sportAssets].sort((x, y) => (!saIsActiveAsset(x)) - (!saIsActiveAsset(y)) || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
+    body = `${head('Equipment', 'Laufleistung, Nutzung &amp; TCO / AfA / Pauschalen')}
     <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
     <button type="button" onclick="saShow('form')" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Equipment anlegen</button>`;
   }
@@ -687,21 +909,46 @@ function saSaveUsage(id) {
   if (saDirectModal) { saDirectModal = false; closeModal(); } else saShow('list');
 }
 
+function saChecked(id, fallback = true) { const el = document.getElementById(id); return el ? !!el.checked : fallback; }
+
 function saSaveForm(id) {
   const name = saVal('saFName').trim();
   if (!name) { showToast('Bitte einen Namen eingeben.'); return; }
+  const ownershipType = SA_OWNERSHIP_IDS.includes(saVal('saFOwnership')) ? saVal('saFOwnership') : 'owned';
+  const isOwned = ownershipType === 'owned';
+  const hasFlatFee = ownershipType === 'shared' || ownershipType === 'leased';
+  const isActive = saChecked('saFActive', true);
   const f = {
     name, category: saVal('saFCat'), unitType: saVal('saFUnit'), purchaseDate: saVal('saFDate') || getTodayStr(),
+    ownershipType,
+    isActive,
+    defaultCostCenter: saVal('saFCostCenter').trim(),
+    defaultExpenseAccount: saVal('saFExpenseAcc').trim(),
     purchasePrice: saNum(saVal('saFPrice')), targetLifeUnits: saNum(saVal('saFTarget')), receiptId: saVal('saFReceipt'),
-    assetAccount: saVal('saFAcc'), usefulLifeMonths: Math.max(0, Math.round(saNum(saVal('saFLifeM')))), residualValue: Math.max(0, invRound(saNum(saVal('saFResVal')), 2)),
+    assetAccount: isOwned ? saVal('saFAcc') : '',
+    monthlyDepreciation: isOwned ? saOptMoney(saVal('saFMonthlyDep')) : null,
+    monthlyFlatFee: hasFlatFee ? saOptMoney(saVal('saFFlatFee')) : null,
+    usefulLifeMonths: isOwned ? Math.max(0, Math.round(saNum(saVal('saFLifeM')))) : 0,
+    residualValue: isOwned ? Math.max(0, invRound(saNum(saVal('saFResVal')), 2)) : 0,
     maintNote: saVal('saFMaintNote').trim(), maintIntervalDays: Math.max(0, Math.round(saNum(saVal('saFMaintDays')))), maintIntervalUnits: Math.max(0, saNum(saVal('saFMaintUnits')))
   };
   const cur = Math.max(0, saNum(saVal('saFCur')));
   const a = id ? saAssetFind(id) : null;
   if (a) {
-    Object.assign(a, { ...f, purchasePrice: Math.max(0, invRound(f.purchasePrice, 2)), targetLifeUnits: Math.max(0, f.targetLifeUnits), updatedAt: new Date().toISOString() });
-    if (!a.assetAccount) delete a.assetAccount;
-    if (!(a.usefulLifeMonths > 0)) { delete a.usefulLifeMonths; delete a.residualValue; }
+    Object.assign(a, {
+      ...f,
+      purchasePrice: Math.max(0, invRound(f.purchasePrice, 2)),
+      targetLifeUnits: Math.max(0, f.targetLifeUnits),
+      status: isActive ? 'ACTIVE' : 'RETIRED',
+      ...(isActive ? {} : { isPrimary: false }),
+      updatedAt: new Date().toISOString()
+    });
+    if (!a.defaultCostCenter) delete a.defaultCostCenter;
+    if (!a.defaultExpenseAccount) delete a.defaultExpenseAccount;
+    if (!isOwned || !a.assetAccount) delete a.assetAccount;
+    if (!isOwned || !(Number(a.monthlyDepreciation) > 0)) delete a.monthlyDepreciation;
+    if (!hasFlatFee || !(Number(a.monthlyFlatFee) > 0)) delete a.monthlyFlatFee;
+    if (!isOwned || !(a.usefulLifeMonths > 0)) { delete a.usefulLifeMonths; delete a.residualValue; }
     if (!a.maintNote && !(a.maintIntervalDays > 0) && !(a.maintIntervalUnits > 0)) {
       delete a.maintNote; delete a.maintIntervalDays; delete a.maintIntervalUnits;
     }
@@ -734,6 +981,7 @@ function saToggleRetire(id, inline = false) {
   const a = saAssetFind(id);
   if (!a) return;
   a.status = a.status === 'RETIRED' ? 'ACTIVE' : 'RETIRED';
+  a.isActive = a.status === 'ACTIVE';
   if (a.status === 'RETIRED') a.isPrimary = false;
   a.updatedAt = new Date().toISOString();
   saveState();

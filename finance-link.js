@@ -1675,8 +1675,64 @@ function flQueueHtml() {
   </div>`;
 }
 
+function flAssetOwnership(a) {
+  const t = String(a && (a.ownershipType || a.ownership_type) || 'owned').toLowerCase();
+  return ['owned', 'shared', 'leased', 'rental'].includes(t) ? t : 'owned';
+}
+
 function flDepreciableAssets() {
-  return (state.sportAssets || []).filter(a => a && a.assetAccount && Number(a.usefulLifeMonths) > 0 && Number(a.purchasePrice) > 0);
+  return (state.sportAssets || []).filter(a => {
+    if (!a) return false;
+    const type = flAssetOwnership(a);
+    if (type !== 'owned') return true;
+    return !!(
+      (a.assetAccount && (Number(a.usefulLifeMonths) > 0 || Number(a.monthlyDepreciation) > 0) && Number(a.purchasePrice) > 0)
+      || Number(a.monthlyDepreciation) > 0
+      || a.defaultCostCenter
+      || a.defaultExpenseAccount
+    );
+  });
+}
+
+async function flFetchEquipmentTco() {
+  if (!flSession()) return [];
+  const data = await flRest('v_equipment_tco?select=*', { method: 'GET' });
+  return Array.isArray(data) ? data : [];
+}
+
+function flBuildAssetSyncRow(a) {
+  const ownershipType = flAssetOwnership(a);
+  const isOwned = ownershipType === 'owned';
+  const hasFlatFee = ownershipType === 'shared' || ownershipType === 'leased';
+  const isActive = typeof a.isActive === 'boolean'
+    ? a.isActive && a.status !== 'RETIRED'
+    : (typeof a.is_active === 'boolean' ? a.is_active && a.status !== 'RETIRED' : a.status !== 'RETIRED');
+  const round2 = v => Math.round((Number(v) || 0) * 100) / 100;
+  const computedDep = isOwned && Number(a.usefulLifeMonths) > 0 && Number(a.purchasePrice) > 0
+    ? round2(Math.max(0, (Number(a.purchasePrice) || 0) - Math.max(0, Number(a.residualValue) || 0)) / Number(a.usefulLifeMonths))
+    : null;
+  const explicitDep = isOwned && Number(a.monthlyDepreciation) > 0 ? round2(a.monthlyDepreciation) : null;
+  const monthlyDep = isOwned ? (explicitDep !== null ? explicitDep : computedDep) : null;
+  const monthlyFlat = hasFlatFee && Number(a.monthlyFlatFee) > 0 ? round2(a.monthlyFlatFee) : null;
+  return {
+    id: String(a.id),
+    name: String(a.name || 'Asset'),
+    category: String(a.category || 'Other'),
+    ownership_type: ownershipType,
+    default_cost_center: a.defaultCostCenter ? String(a.defaultCostCenter) : null,
+    default_expense_account: a.defaultExpenseAccount ? String(a.defaultExpenseAccount) : (isOwned && a.assetAccount ? '4800' : null),
+    asset_account: isOwned && a.assetAccount ? String(a.assetAccount) : null,
+    depreciation_account: isOwned && a.assetAccount ? '4800' : null,
+    monthly_depreciation: monthlyDep,
+    monthly_flat_fee: monthlyFlat,
+    purchase_date: String(a.purchaseDate || getTodayStr()),
+    purchase_price: isOwned ? round2(a.purchasePrice) : 0,
+    residual_value: isOwned ? Math.max(0, round2(a.residualValue)) : 0,
+    useful_life_months: isOwned && Number(a.usefulLifeMonths) > 0 ? Math.round(Number(a.usefulLifeMonths)) : null,
+    status: isActive ? 'ACTIVE' : 'RETIRED',
+    is_active: isActive,
+    updated_at: a.updatedAt || new Date().toISOString()
+  };
 }
 
 async function flSyncAssets(fromInline = false) {
@@ -1686,31 +1742,19 @@ async function flSyncAssets(fromInline = false) {
   }
   const list = flDepreciableAssets();
   if (!list.length) {
-    if (typeof showToast === 'function') showToast('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
-    if (!fromInline) flMsg('Keine Assets mit Anlagenkonto & Nutzungsdauer vorhanden.');
+    if (typeof showToast === 'function') showToast('Keine synchronisierbaren Assets vorhanden.');
+    if (!fromInline) flMsg('Keine synchronisierbaren Assets vorhanden.');
     return;
   }
   flState.busy = true;
   if (!fromInline) flMsg('Synchronisiere Anlagen …');
-  else if (typeof showToast === 'function') showToast('Synchronisiere Anlagen nach Stash …');
+  else if (typeof showToast === 'function') showToast('Synchronisiere Equipment nach Stash …');
   try {
-    const rows = list.map(a => ({
-      id: String(a.id),
-      name: String(a.name || 'Asset'),
-      category: String(a.category || 'Other'),
-      asset_account: String(a.assetAccount),
-      depreciation_account: '4800',
-      purchase_date: String(a.purchaseDate || getTodayStr()),
-      purchase_price: Math.round((Number(a.purchasePrice) || 0) * 100) / 100,
-      residual_value: Math.round(Math.max(0, Number(a.residualValue) || 0) * 100) / 100,
-      useful_life_months: Math.round(Number(a.usefulLifeMonths)),
-      status: a.status === 'RETIRED' ? 'RETIRED' : 'ACTIVE',
-      updated_at: a.updatedAt || new Date().toISOString()
-    }));
+    const rows = list.map(flBuildAssetSyncRow);
     await flRest('fin_assets?on_conflict=user_id,id', {
       method: 'POST', body: rows, prefer: 'resolution=merge-duplicates,return=minimal'
     });
-    const okTxt = `✓ ${rows.length} Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`;
+    const okTxt = `✓ ${rows.length} Gerät${rows.length === 1 ? '' : 'e'} / Anlage${rows.length === 1 ? '' : 'n'} nach Stash synchronisiert`;
     if (typeof showToast === 'function') showToast(okTxt);
     if (!fromInline) { flState.msg = okTxt; flState.msgErr = false; }
   } catch (e) {

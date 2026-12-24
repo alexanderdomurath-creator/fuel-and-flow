@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261223-564';
+const APP_VERSION = 'v20261224-565';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2320,7 +2320,19 @@ function normalizeInventoryState(obj) {
   if (typeof matEnsureState === 'function') matEnsureState(obj);
   obj.schemaVersion = Math.max(1, Math.round(Number(obj.schemaVersion) || 1));
   // Sport-Belege & Equipment (Addon sport-assets.js) & Bio-QM (bio-qm.js)
-  obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id) : [];
+  obj.sportAssets = Array.isArray(obj.sportAssets) ? obj.sportAssets.filter(a => a && a.id).map(a => {
+    const rawType = String(a.ownershipType || a.ownership_type || 'owned').toLowerCase();
+    const ownershipType = ['owned', 'shared', 'leased', 'rental'].includes(rawType) ? rawType : 'owned';
+    const isActive = typeof a.isActive === 'boolean'
+      ? a.isActive
+      : (typeof a.is_active === 'boolean' ? a.is_active : a.status !== 'RETIRED');
+    const out = { ...a, ownershipType, isActive };
+    if (ownershipType !== 'owned') {
+      delete out.assetAccount;
+      delete out.monthlyDepreciation;
+    }
+    return out;
+  }) : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
   const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? { ...obj.settings.modules } : {};
