@@ -52,6 +52,9 @@ const SA_EXPENSE_ACCOUNTS = [
   { id: '4410', label: '4410 Auto' },
   { id: '4800', label: '4800 Abschreibungen' }
 ];
+const SA_FORBIDDEN_EXPENSE_SUMMARIES = new Set(['4300', '4400', '4500', '4600', '4700']);
+
+let saStashMasterSync = { busy: false, failed: false };
 
 let saView = { mode: 'list', id: null };
 let saTab = 'assets'; // 'assets' | 'supp' | 'imports'
@@ -200,6 +203,139 @@ function saCategoryOptionsHtml(selectedName = '') {
     opts.push(`<option value="${invEsc(existing ? existing.name : sel)}" selected>${invEsc(label)}</option>`);
   }
   return opts.join('');
+}
+
+function saGetCostCenterOptions() {
+  const fromFl = typeof flState !== 'undefined' && Array.isArray(flState.costObjects) ? flState.costObjects : [];
+  const fromCo2 = typeof co2State !== 'undefined' && Array.isArray(co2State.costObjects) ? co2State.costObjects : [];
+  const raw = fromFl.length ? fromFl : fromCo2;
+  const seen = new Set();
+  const list = [];
+  raw.forEach(o => {
+    if (!o || o.is_active === false || String(o.status || '').toUpperCase() === 'CLOSED') return;
+    const type = String(o.type || o.object_type || '').toUpperCase();
+    const code = String(o.code || o.id || '').trim();
+    if (!code) return;
+    if (type === 'INTERNAL_ORDER' || code.toUpperCase().startsWith('IA_')) return;
+    if (type && type !== 'COST_CENTER') return;
+    if (!/^[1-9]\d{3}(?:\b|-|$)/.test(code)) return;
+    if (seen.has(code)) return;
+    seen.add(code);
+    const name = String(o.name || '').trim();
+    const label = name && name !== code ? `${code} ${name}` : code;
+    list.push({ id: code, label });
+  });
+  if (!list.length) {
+    SA_DEFAULT_COST_CENTERS.forEach(c => {
+      if (!seen.has(c.id)) {
+        seen.add(c.id);
+        list.push({ id: c.id, label: c.label });
+      }
+    });
+  }
+  return list.sort((a, b) => a.id.localeCompare(b.id, 'de', { numeric: true }));
+}
+
+function saIsPostableExpenseAccount(a, parentIds) {
+  if (!a || a.is_active === false) return false;
+  const id = String(a.id || '').trim();
+  if (!/^4\d{3}$/.test(id)) return false;
+  if (SA_FORBIDDEN_EXPENSE_SUMMARIES.has(id)) return false;
+  if (a.is_summary === true || a.allow_direct_posting === false || a.is_group === true || a.is_header === true) return false;
+  if (parentIds && parentIds.has(id)) return false;
+  if (typeof flIsSummaryAccount === 'function' && flIsSummaryAccount(a)) return false;
+  return true;
+}
+
+function saGetExpenseAccountOptions() {
+  const raw = typeof flState !== 'undefined' && Array.isArray(flState.accounts) ? flState.accounts : [];
+  const parentIds = new Set();
+  raw.forEach(a => {
+    if (a && a.parent_id != null && String(a.parent_id).trim()) parentIds.add(String(a.parent_id).trim());
+  });
+  const seen = new Set();
+  const list = [];
+  raw.forEach(a => {
+    if (!saIsPostableExpenseAccount(a, parentIds)) return;
+    const id = String(a.id).trim();
+    if (seen.has(id)) return;
+    seen.add(id);
+    const name = String(a.name || '').trim();
+    const label = name && name !== id ? `${id} ${name}` : id;
+    list.push({ id, label });
+  });
+  if (!list.length) {
+    SA_EXPENSE_ACCOUNTS.forEach(ac => {
+      if (!SA_FORBIDDEN_EXPENSE_SUMMARIES.has(ac.id) && !seen.has(ac.id)) {
+        seen.add(ac.id);
+        list.push({ id: ac.id, label: ac.label });
+      }
+    });
+  }
+  return list.sort((a, b) => a.id.localeCompare(b.id, 'de', { numeric: true }));
+}
+
+function saCostCenterOptionsHtml(selectedCode) {
+  const sel = String(selectedCode || '').trim();
+  const list = saGetCostCenterOptions();
+  const opts = ['<option value="">– keine Kostenstelle –</option>'];
+  list.forEach(c => {
+    opts.push(`<option value="${invEsc(c.id)}" ${sel === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`);
+  });
+  if (sel && !list.some(c => c.id === sel)) {
+    opts.push(`<option value="${invEsc(sel)}" selected>${invEsc(sel)} (inaktiv / benutzerdefiniert)</option>`);
+  }
+  return opts.join('');
+}
+
+function saExpenseAccountOptionsHtml(selectedCode) {
+  const sel = String(selectedCode || '').trim();
+  const list = saGetExpenseAccountOptions();
+  const opts = ['<option value="">– kein Aufwandskonto –</option>'];
+  list.forEach(ac => {
+    opts.push(`<option value="${invEsc(ac.id)}" ${sel === ac.id ? 'selected' : ''}>${invEsc(ac.label)}</option>`);
+  });
+  if (sel && !list.some(ac => ac.id === sel)) {
+    opts.push(`<option value="${invEsc(sel)}" selected>${invEsc(sel)} (inaktiv / benutzerdefiniert)</option>`);
+  }
+  return opts.join('');
+}
+
+function saRefreshStashSelects() {
+  if (typeof document === 'undefined' || saView.mode !== 'form') return;
+  const ccEl = document.getElementById('saFCostCenter');
+  const expEl = document.getElementById('saFExpenseAcc');
+  if (ccEl) {
+    const cur = ccEl.value;
+    ccEl.innerHTML = saCostCenterOptionsHtml(cur);
+    ccEl.value = cur;
+  }
+  if (expEl) {
+    const cur = expEl.value;
+    expEl.innerHTML = saExpenseAccountOptionsHtml(cur);
+    expEl.value = cur;
+  }
+}
+
+function saEnsureStashMasterLoaded() {
+  if (saStashMasterSync.busy) return;
+  if (typeof flLoadAccounts !== 'function' || typeof flSession !== 'function' || !flSession()) return;
+  const hasAcc = typeof flState !== 'undefined' && Array.isArray(flState.accounts) && flState.accounts.length > 0;
+  const hasCo = typeof flState !== 'undefined' && Array.isArray(flState.costObjects) && flState.costObjects.length > 0;
+  if (hasAcc && hasCo) return;
+  if (typeof flState !== 'undefined' && flState.loading) return;
+  saStashMasterSync.busy = true;
+  flLoadAccounts(true)
+    .then(() => {
+      saStashMasterSync.failed = false;
+      saRefreshStashSelects();
+    })
+    .catch(() => {
+      saStashMasterSync.failed = true;
+    })
+    .finally(() => {
+      saStashMasterSync.busy = false;
+    });
 }
 
 function saEnsureCategoriesLoaded(rerender = false) {
@@ -1109,6 +1245,7 @@ function saRender() {
       <button type="button" onclick="saCloseCategories()" class="w-full py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${backLabel}</button>`;
   } else if (saView.mode === 'form') {
     saEnsureCategoriesLoaded(true);
+    saEnsureStashMasterLoaded();
     const a = saView.id ? saAssetFind(saView.id) : null;
     const base = a || {
       name: '', category: 'Running', ownershipType: 'owned', isActive: true,
@@ -1160,11 +1297,9 @@ function saRender() {
           <div id="saFOwnershipHint" class="text-[10px] text-zinc-500">${hintText}</div>
           <div class="grid grid-cols-2 gap-1.5">
             <label class="text-[10px] text-zinc-500">Standard-Kostenstelle
-              <input id="saFCostCenter" type="text" list="saCostCenterList" placeholder="z. B. 1200" value="${invEsc(v.defaultCostCenter || '')}" class="${saInputCls()}">
-              <datalist id="saCostCenterList">${SA_DEFAULT_COST_CENTERS.map(c => `<option value="${c.id}">${c.label}</option>`).join('')}</datalist></label>
+              <select id="saFCostCenter" class="${saInputCls()}">${saCostCenterOptionsHtml(v.defaultCostCenter)}</select></label>
             <label class="text-[10px] text-zinc-500">Standard-Aufwandskonto
-              <input id="saFExpenseAcc" type="text" list="saExpenseAccList" placeholder="z. B. 4410 / 4800" value="${invEsc(v.defaultExpenseAccount || '')}" class="${saInputCls()}">
-              <datalist id="saExpenseAccList">${SA_EXPENSE_ACCOUNTS.map(ac => `<option value="${ac.id}">${ac.label}</option>`).join('')}</datalist></label>
+              <select id="saFExpenseAcc" class="${saInputCls()}">${saExpenseAccountOptionsHtml(v.defaultExpenseAccount)}</select></label>
           </div>
           <div id="saFOwnedFields" class="space-y-1.5 ${oType === 'owned' ? '' : 'hidden'}">
             <div class="grid grid-cols-2 gap-1.5">
