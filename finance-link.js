@@ -1734,6 +1734,14 @@ async function flDeleteEquipmentCategory(id) {
   return true;
 }
 
+function flAssetSyncId(id) {
+  const s = String(id || '');
+  if (!s) return s;
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(s)) return s;
+  if (typeof matUuid === 'function') return matUuid('fin_asset:' + s);
+  return s;
+}
+
 function flBuildAssetSyncRow(a) {
   const ownershipType = flAssetOwnership(a);
   const isOwned = ownershipType === 'owned';
@@ -1749,7 +1757,7 @@ function flBuildAssetSyncRow(a) {
   const monthlyDep = isOwned ? (explicitDep !== null ? explicitDep : computedDep) : null;
   const monthlyFlat = hasFlatFee && Number(a.monthlyFlatFee) > 0 ? round2(a.monthlyFlatFee) : null;
   return {
-    id: String(a.id),
+    id: flAssetSyncId(a.id),
     name: String(a.name || 'Asset'),
     category: String(a.category || 'Other'),
     ownership_type: ownershipType,

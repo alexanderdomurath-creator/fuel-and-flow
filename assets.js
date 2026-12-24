@@ -744,7 +744,10 @@ function saTcoCardHtml(a) {
   const meta = saOwnershipMeta(type);
   const afa = saMonthlyDepreciation(a);
   const flat = saMonthlyFlatFee(a);
-  const row = saTcoCache.byId && saTcoCache.byId[String(a.id)] ? saTcoCache.byId[String(a.id)] : null;
+  const syncId = typeof flAssetSyncId === 'function' ? flAssetSyncId(a.id) : String(a.id);
+  const row = saTcoCache.byId
+    ? (saTcoCache.byId[String(a.id)] || saTcoCache.byId[syncId] || null)
+    : null;
   const totalTco = row && row.total_tco != null && !isNaN(Number(row.total_tco)) ? Number(row.total_tco) : null;
   const avgMonth = row
     ? (() => {
