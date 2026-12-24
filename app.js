@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261224-565';
+const APP_VERSION = 'v20261224-566';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2333,6 +2333,19 @@ function normalizeInventoryState(obj) {
     }
     return out;
   }) : [];
+  obj.equipmentCategories = Array.isArray(obj.equipmentCategories)
+    ? obj.equipmentCategories
+      .filter(c => c && typeof c.name === 'string' && c.name.trim())
+      .map((c, idx) => ({
+        id: String(c.id || ('cat_' + idx + '_' + c.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-'))),
+        name: c.name.trim(),
+        slug: String(c.slug || c.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '-')).trim(),
+        sortOrder: Number.isFinite(Number(c.sortOrder ?? c.sort_order)) ? Number(c.sortOrder ?? c.sort_order) : (idx + 1) * 10,
+        isActive: typeof c.isActive === 'boolean' ? c.isActive : (typeof c.is_active === 'boolean' ? c.is_active : true),
+        createdAt: c.createdAt || c.created_at || '',
+        updatedAt: c.updatedAt || c.updated_at || ''
+      }))
+    : [];
   obj.sportDocuments = Array.isArray(obj.sportDocuments) ? obj.sportDocuments.filter(d => d && d.docId) : [];
   obj.sportRecords = Array.isArray(obj.sportRecords) ? obj.sportRecords.filter(r => r && r.id).map(r => ({ ...r, photos: Array.isArray(r.photos) ? r.photos.filter(p => p && p.id) : [] })) : [];
   const mods = (obj.settings.modules && typeof obj.settings.modules === 'object' && !Array.isArray(obj.settings.modules)) ? { ...obj.settings.modules } : {};
@@ -3002,6 +3015,14 @@ function mergeCloudStates(localSt, remoteSt) {
     if (!prev || parseSyncTs(a.updatedAt) >= parseSyncTs(prev.updatedAt)) astMap.set(a.id, a);
   });
   merged.sportAssets = [...astMap.values()].filter(a => !isDeleted(a.id));
+  const catMap = new Map();
+  [...(secondary.equipmentCategories || []), ...(primary.equipmentCategories || [])].forEach(c => {
+    if (!c || !c.name) return;
+    const key = String(c.id || c.name.trim().toLowerCase());
+    const prev = catMap.get(key);
+    if (!prev || parseSyncTs(c.updatedAt) >= parseSyncTs(prev.updatedAt)) catMap.set(key, c);
+  });
+  merged.equipmentCategories = [...catMap.values()].filter(c => !isDeleted(c.id));
   const sdMap = new Map();
   [...(secondary.sportDocuments || []), ...(primary.sportDocuments || [])].forEach(d => {
     if (!d || !d.docId || isDeleted(d.assetId)) return;

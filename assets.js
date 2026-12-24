@@ -58,6 +58,10 @@ let saTab = 'assets'; // 'assets' | 'supp' | 'imports'
 let saFocusId = '';
 let saDirectModal = false;
 let saTcoCache = { loaded: false, busy: false, byId: {}, source: 'none' };
+let saCatSync = { loaded: false, busy: false, source: 'local' };
+let saCatReturn = null;
+let saFormDraft = null;
+let saCatEditingId = '';
 
 // ---------- Grundlagen ----------
 function saEquipmentEnabled() {
@@ -75,6 +79,266 @@ function saEnsureState() {
   if (!state.settings.modules || typeof state.settings.modules !== 'object' || Array.isArray(state.settings.modules)) state.settings.modules = { sportReceipts: false };
   if (!Array.isArray(state.sportAssets)) state.sportAssets = [];
   if (!Array.isArray(state.sportDocuments)) state.sportDocuments = [];
+  saEnsureCategories();
+}
+
+// ---------- Dynamische Equipment-Kategorien ----------
+function saSlugifyCategory(name) {
+  return String(name || '')
+    .trim()
+    .toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'other';
+}
+
+function saDefaultCategoryObjects() {
+  const now = new Date().toISOString();
+  return SA_CATEGORIES.map((name, idx) => ({
+    id: 'cat_default_' + saSlugifyCategory(name),
+    name,
+    slug: saSlugifyCategory(name),
+    sortOrder: (idx + 1) * 10,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now
+  }));
+}
+
+function saEnsureCategories() {
+  if (!Array.isArray(state.equipmentCategories)) state.equipmentCategories = [];
+  if (!state.equipmentCategories.length) {
+    state.equipmentCategories = saDefaultCategoryObjects();
+  } else {
+    state.equipmentCategories = state.equipmentCategories
+      .filter(c => c && typeof c.name === 'string' && c.name.trim())
+      .map((c, idx) => ({
+        id: String(c.id || ('cat_' + saSlugifyCategory(c.name))),
+        name: c.name.trim(),
+        slug: String(c.slug || saSlugifyCategory(c.name)).trim(),
+        sortOrder: Number.isFinite(Number(c.sortOrder ?? c.sort_order)) ? Number(c.sortOrder ?? c.sort_order) : (idx + 1) * 10,
+        isActive: typeof c.isActive === 'boolean' ? c.isActive : (typeof c.is_active === 'boolean' ? c.is_active : true),
+        createdAt: c.createdAt || c.created_at || '',
+        updatedAt: c.updatedAt || c.updated_at || ''
+      }));
+  }
+  // Bestehende Asset-Kategorien absichern, damit sie nie verloren gehen
+  const known = new Set(state.equipmentCategories.map(c => c.name.trim().toLowerCase()));
+  (state.sportAssets || []).forEach(a => {
+    const raw = String(a && a.category || '').trim();
+    if (!raw) return;
+    const key = raw.toLowerCase();
+    if (!known.has(key)) {
+      known.add(key);
+      state.equipmentCategories.push({
+        id: 'cat_legacy_' + saSlugifyCategory(raw),
+        name: raw,
+        slug: saSlugifyCategory(raw),
+        sortOrder: (state.equipmentCategories.length + 1) * 10,
+        isActive: true,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString()
+      });
+    }
+  });
+  return state.equipmentCategories;
+}
+
+function saAllCategories() {
+  saEnsureCategories();
+  return [...state.equipmentCategories].sort((a, b) =>
+    (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0) ||
+    String(a.name).localeCompare(String(b.name), 'de', { sensitivity: 'base' })
+  );
+}
+
+function saActiveCategories() {
+  return saAllCategories().filter(c => c.isActive !== false);
+}
+
+function saFindCategoryById(id) {
+  return saAllCategories().find(c => String(c.id) === String(id)) || null;
+}
+
+function saFindCategoryByName(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return null;
+  return saAllCategories().find(c => c.name.trim().toLowerCase() === key) || null;
+}
+
+function saCategoryExists(name, excludeId = '') {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return false;
+  return saAllCategories().some(c => String(c.id) !== String(excludeId) && c.name.trim().toLowerCase() === key);
+}
+
+function saCategoryUsageCount(name) {
+  const key = String(name || '').trim().toLowerCase();
+  if (!key) return 0;
+  return (state.sportAssets || []).filter(a => a && String(a.category || '').trim().toLowerCase() === key).length;
+}
+
+function saResolveCategoryName(raw) {
+  const name = String(raw || '').trim();
+  if (!name) return 'Other';
+  const match = saFindCategoryByName(name);
+  return match ? match.name : (saFindCategoryByName('Other')?.name || 'Other');
+}
+
+function saCategoryOptionsHtml(selectedName = '') {
+  const active = saActiveCategories();
+  const sel = String(selectedName || '').trim();
+  const selKey = sel.toLowerCase();
+  const opts = active.map(c => {
+    const isSel = selKey && c.name.trim().toLowerCase() === selKey;
+    return `<option value="${invEsc(c.name)}" ${isSel ? 'selected' : ''}>${invEsc(c.name)}</option>`;
+  });
+  // Falls das bestehende Asset eine deaktivierte / fehlende Kategorie trägt, muss sie erhaltbar bleiben
+  if (sel && !active.some(c => c.name.trim().toLowerCase() === selKey)) {
+    const existing = saFindCategoryByName(sel);
+    const label = existing && existing.isActive === false ? `${existing.name} (inaktiv)` : `${sel} (inaktiv)`;
+    opts.push(`<option value="${invEsc(existing ? existing.name : sel)}" selected>${invEsc(label)}</option>`);
+  }
+  return opts.join('');
+}
+
+function saEnsureCategoriesLoaded(rerender = false) {
+  if (saCatSync.loaded || saCatSync.busy) return;
+  if (typeof flFetchEquipmentCategories !== 'function' || typeof flSession !== 'function' || !flSession()) return;
+  saCatSync.busy = true;
+  flFetchEquipmentCategories()
+    .then(rows => {
+      if (Array.isArray(rows) && rows.length) {
+        saEnsureCategories();
+        const byKey = new Map();
+        // Remote-Kategorien übernehmen (inkl. UUIDs & Aktiv-Status)
+        rows.forEach((r, idx) => {
+          const name = String(r && r.name || '').trim();
+          if (!name) return;
+          byKey.set(name.toLowerCase(), {
+            id: String(r.id),
+            name,
+            slug: String(r.slug || saSlugifyCategory(name)),
+            sortOrder: Number.isFinite(Number(r.sort_order)) ? Number(r.sort_order) : (idx + 1) * 10,
+            isActive: r.is_active !== false,
+            createdAt: r.created_at || '',
+            updatedAt: r.created_at || ''
+          });
+        });
+        // Lokale Kategorien erhalten, die remote noch nicht existieren
+        state.equipmentCategories.forEach(c => {
+          const k = c.name.trim().toLowerCase();
+          if (!byKey.has(k)) byKey.set(k, c);
+        });
+        state.equipmentCategories = [...byKey.values()];
+        saCatSync = { loaded: true, busy: false, source: 'supabase' };
+        if (typeof saveState === 'function') saveState();
+      } else {
+        saCatSync = { loaded: true, busy: false, source: 'local' };
+      }
+      if (rerender && typeof document !== 'undefined') {
+        const open = document.getElementById('modalBackdrop');
+        if (open && !open.classList.contains('hidden') && (saView.mode === 'form' || saView.mode === 'categories')) {
+          if (saView.mode === 'form') {
+            const sel = document.getElementById('saFCat');
+            if (sel) sel.innerHTML = saCategoryOptionsHtml(sel.value);
+          } else {
+            saRender();
+          }
+        }
+      }
+    })
+    .catch(() => {
+      saCatSync = { loaded: true, busy: false, source: 'offline' };
+    });
+}
+
+function saAddCategory(rawName) {
+  saEnsureCategories();
+  const name = String(rawName || '').trim();
+  if (!name) return { ok: false, error: 'Bitte einen Kategorienamen eingeben.' };
+  if (saCategoryExists(name)) return { ok: false, error: `Kategorie „${name}“ existiert bereits.` };
+  const maxSort = state.equipmentCategories.reduce((m, c) => Math.max(m, Number(c.sortOrder) || 0), 0);
+  const now = new Date().toISOString();
+  const cat = {
+    id: saNewId('cat'),
+    name,
+    slug: saSlugifyCategory(name),
+    sortOrder: maxSort + 10,
+    isActive: true,
+    createdAt: now,
+    updatedAt: now
+  };
+  state.equipmentCategories.push(cat);
+  if (typeof saveState === 'function') saveState();
+  if (typeof flUpsertEquipmentCategory === 'function' && typeof flSession === 'function' && flSession()) {
+    flUpsertEquipmentCategory(cat).then(remote => {
+      if (remote && remote.id) {
+        cat.id = String(remote.id);
+        if (typeof saveState === 'function') saveState();
+      }
+    }).catch(() => {});
+  }
+  return { ok: true, category: cat };
+}
+
+function saRenameCategory(id, rawNewName) {
+  saEnsureCategories();
+  const cat = saFindCategoryById(id);
+  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  const nextName = String(rawNewName || '').trim();
+  if (!nextName) return { ok: false, error: 'Bitte einen Kategorienamen eingeben.' };
+  if (saCategoryExists(nextName, cat.id)) return { ok: false, error: `Kategorie „${nextName}“ existiert bereits.` };
+  const oldName = cat.name;
+  const oldKey = oldName.trim().toLowerCase();
+  const now = new Date().toISOString();
+  cat.name = nextName;
+  cat.slug = saSlugifyCategory(nextName);
+  cat.updatedAt = now;
+  let updatedAssets = 0;
+  (state.sportAssets || []).forEach(a => {
+    if (a && String(a.category || '').trim().toLowerCase() === oldKey) {
+      a.category = nextName;
+      a.updatedAt = now;
+      updatedAssets++;
+    }
+  });
+  if (saFormDraft && String(saFormDraft.category || '').trim().toLowerCase() === oldKey) {
+    saFormDraft.category = nextName;
+  }
+  if (typeof saveState === 'function') saveState();
+  if (typeof flUpsertEquipmentCategory === 'function' && typeof flSession === 'function' && flSession()) {
+    flUpsertEquipmentCategory(cat).catch(() => {});
+  }
+  return { ok: true, category: cat, updatedAssets };
+}
+
+function saToggleCategoryActive(id) {
+  saEnsureCategories();
+  const cat = saFindCategoryById(id);
+  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  cat.isActive = cat.isActive === false;
+  cat.updatedAt = new Date().toISOString();
+  if (typeof saveState === 'function') saveState();
+  if (typeof flUpsertEquipmentCategory === 'function' && typeof flSession === 'function' && flSession()) {
+    flUpsertEquipmentCategory(cat).catch(() => {});
+  }
+  return { ok: true, category: cat };
+}
+
+function saDeleteCategory(id) {
+  saEnsureCategories();
+  const cat = saFindCategoryById(id);
+  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  const used = saCategoryUsageCount(cat.name);
+  if (used > 0) return { ok: false, error: `„${cat.name}“ wird von ${used} Asset${used === 1 ? '' : 's'} genutzt – bitte stattdessen deaktivieren.` };
+  state.equipmentCategories = state.equipmentCategories.filter(c => String(c.id) !== String(cat.id));
+  if (typeof markDeletedId === 'function') markDeletedId(cat.id);
+  if (typeof saveState === 'function') saveState();
+  if (typeof flDeleteEquipmentCategory === 'function' && typeof flSession === 'function' && flSession()) {
+    flDeleteEquipmentCategory(cat.id).catch(() => {});
+  }
+  return { ok: true };
 }
 
 function saToggleEnabled() {
@@ -246,7 +510,7 @@ function saUnitLabel(unitType, singular = false) {
 }
 
 function saUnitTypeFor(category) {
-  if (category === 'Running' || category === 'Bike') return 'km';
+  if (category === 'Running' || category === 'Bike' || category === 'Car') return 'km';
   if (category === 'Home') return 'uses';
   if (category === 'Tech') return 'hours';
   return 'sessions';
@@ -437,7 +701,7 @@ function saLogMaintenance(id, inline = false) {
 
 function saAssetCreate(fields) {
   saEnsureState();
-  const category = SA_CATEGORIES.includes(fields.category) ? fields.category : 'Other';
+  const category = saResolveCategoryName(fields.category);
   const unitType = SA_UNIT_LABELS[fields.unitType] ? fields.unitType : saUnitTypeFor(category);
   const norm = saNormalizeAssetFields(fields);
   const a = {
@@ -729,6 +993,7 @@ function saRenderAssetsTab() {
         <div class="flex items-center gap-1.5 shrink-0">
           ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>Rad-km</span></button>` : ''}
           ${hasStashSync ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Equipment & Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Equipment nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
+          <button type="button" onclick="saOpenCategories(false)" title="Equipment-Kategorien verwalten" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Kategorien</button>
           <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
         </div>
       </div>
@@ -801,15 +1066,59 @@ function saRender() {
         <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
         <button type="button" onclick="saSaveUsage('${invEsc(a.id)}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Buchen</button>
       </div>`;
+  } else if (saView.mode === 'categories') {
+    saEnsureCategoriesLoaded(true);
+    const cats = saAllCategories();
+    const backLabel = saCatReturn && saCatReturn.mode === 'form' ? 'Zurück zum Asset' : (saDirectModal ? 'Schließen' : 'Zurück');
+    const sourceBadge = saCatSync.source === 'supabase'
+      ? '<span class="text-[9px] text-emerald-300">Supabase</span>'
+      : (saCatSync.source === 'offline' ? '<span class="text-[9px] text-cyan-300">Offline-Cache</span>' : '<span class="text-[9px] text-zinc-500">Lokal</span>');
+    const rows = cats.map(c => {
+      const cid = invEsc(c.id);
+      const used = saCategoryUsageCount(c.name);
+      const isEditing = saCatEditingId === c.id;
+      return `
+        <div class="rounded-xl border ${c.isActive ? 'border-border bg-zinc-900/90' : 'border-zinc-800 bg-zinc-950/60 opacity-75'} px-2.5 py-2 space-y-1.5">
+          ${isEditing ? `
+            <div class="flex items-center gap-1.5">
+              <input id="saCatRename_${cid}" type="text" value="${invEsc(c.name)}" onkeydown="if(event.key==='Enter'){saSubmitRenameCategory('${cid}');}" class="${saInputCls()} mt-0 flex-1 min-w-0">
+              <button type="button" onclick="saSubmitRenameCategory('${cid}')" class="px-2 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[11px] font-semibold shrink-0">OK</button>
+              <button type="button" onclick="saCancelRenameCategory()" class="px-2 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[11px] shrink-0">✕</button>
+            </div>` : `
+            <div class="flex items-center justify-between gap-2">
+              <div class="min-w-0 flex items-center gap-1.5 flex-wrap">
+                <span class="text-xs font-semibold ${c.isActive ? 'text-white' : 'text-zinc-400 line-through'} truncate">${invEsc(c.name)}</span>
+                <span class="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400">${used} Asset${used === 1 ? '' : 's'}</span>
+                ${c.isActive ? '' : '<span class="text-[9px] px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-500">inaktiv</span>'}
+              </div>
+              <div class="flex items-center gap-1 shrink-0">
+                <button type="button" onclick="saStartRenameCategory('${cid}')" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px]">Umbenennen</button>
+                <button type="button" onclick="saUiToggleCategory('${cid}')" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px]">${c.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
+                ${used === 0 ? `<button type="button" onclick="saUiDeleteCategory('${cid}')" title="Ungenutzte Kategorie löschen" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[10px]">Löschen</button>` : ''}
+              </div>
+            </div>`}
+        </div>`;
+    }).join('');
+    body = `${head('Equipment-Kategorien', `Selbst pflegbar für Dropdown &amp; Assets · ${sourceBadge}`)}
+      <div class="flex items-center gap-1.5">
+        <input id="saNewCatName" type="text" placeholder="Neue Kategorie (z. B. Car)" onkeydown="if(event.key==='Enter'){saUiAddCategory();}" class="${saInputCls()} mt-0 flex-1 min-w-0">
+        <button type="button" onclick="saUiAddCategory()" class="px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0">+ Anlegen</button>
+      </div>
+      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Kategorien.</p>'}</div>
+      <p class="text-[10px] text-zinc-500">Kategorien mit verknüpften Assets können deaktiviert oder umbenannt werden (Assets werden automatisch aktualisiert).</p>
+      <button type="button" onclick="saCloseCategories()" class="w-full py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${backLabel}</button>`;
   } else if (saView.mode === 'form') {
+    saEnsureCategoriesLoaded(true);
     const a = saView.id ? saAssetFind(saView.id) : null;
-    const v = a || {
+    const base = a || {
       name: '', category: 'Running', ownershipType: 'owned', isActive: true,
       defaultCostCenter: '', defaultExpenseAccount: '',
       purchaseDate: getTodayStr(), purchasePrice: '', targetLifeUnits: SA_DEFAULT_TARGET.Running,
       currentUnits: 0, unitType: 'km', assetAccount: '', monthlyDepreciation: '', monthlyFlatFee: '',
       usefulLifeMonths: '', residualValue: '', maintNote: '', maintIntervalDays: '', maintIntervalUnits: ''
     };
+    const v = saFormDraft ? { ...base, ...saFormDraft } : base;
+    saFormDraft = null;
     const oType = saOwnershipType(v);
     const isAct = saIsActiveAsset(v);
     const hintText = oType === 'owned'
@@ -823,8 +1132,12 @@ function saRender() {
       <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
         <label class="block text-[10px] text-zinc-500">Name<input id="saFName" type="text" value="${invEsc(v.name)}" class="${saInputCls()}"></label>
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Kategorie
-            <select id="saFCat" class="${saInputCls()}">${SA_CATEGORIES.map(c => `<option ${c === v.category ? 'selected' : ''}>${c}</option>`).join('')}</select></label>
+          <div class="text-[10px] text-zinc-500">
+            <div class="flex items-center justify-between gap-1">
+              <label for="saFCat">Kategorie</label>
+              <button type="button" onclick="saOpenCategories(true)" class="text-[10px] font-semibold text-sky-300 hover:text-sky-200 transition">+ / Verwalten</button>
+            </div>
+            <select id="saFCat" class="${saInputCls()}">${saCategoryOptionsHtml(v.category)}</select></div>
           <label class="text-[10px] text-zinc-500">Einheit
             <select id="saFUnit" class="${saInputCls()}">${Object.keys(SA_UNIT_LABELS).map(u => `<option value="${u}" ${v.unitType === u ? 'selected' : ''}>${SA_UNIT_LABELS[u]}</option>`).join('')}</select></label>
           <label class="text-[10px] text-zinc-500">Kauf- / Startdatum<input id="saFDate" type="date" value="${invEsc(v.purchaseDate)}" class="${saInputCls()}"></label>
@@ -894,6 +1207,98 @@ function saRender() {
 }
 
 function saShow(mode, id = null) { saView = { mode, id }; saRender(); }
+
+function saCaptureFormDraft() {
+  if (typeof document === 'undefined' || !document.getElementById('saFName')) return null;
+  return {
+    name: saVal('saFName'),
+    category: saVal('saFCat'),
+    unitType: saVal('saFUnit'),
+    purchaseDate: saVal('saFDate'),
+    purchasePrice: saVal('saFPrice'),
+    targetLifeUnits: saVal('saFTarget'),
+    currentUnits: saVal('saFCur'),
+    receiptId: saVal('saFReceipt'),
+    ownershipType: saVal('saFOwnership') || 'owned',
+    isActive: saChecked('saFActive', true),
+    defaultCostCenter: saVal('saFCostCenter'),
+    defaultExpenseAccount: saVal('saFExpenseAcc'),
+    assetAccount: saVal('saFAcc'),
+    monthlyDepreciation: saVal('saFMonthlyDep'),
+    monthlyFlatFee: saVal('saFFlatFee'),
+    usefulLifeMonths: saVal('saFLifeM'),
+    residualValue: saVal('saFResVal'),
+    maintNote: saVal('saFMaintNote'),
+    maintIntervalDays: saVal('saFMaintDays'),
+    maintIntervalUnits: saVal('saFMaintUnits')
+  };
+}
+
+function saOpenCategories(fromForm = false) {
+  saEnsureState();
+  saCatEditingId = '';
+  if (fromForm) {
+    saCatReturn = { mode: 'form', id: saView.id };
+    saFormDraft = saCaptureFormDraft();
+  } else {
+    saCatReturn = null;
+    saFormDraft = null;
+    saDirectModal = true;
+  }
+  saView = { mode: 'categories', id: null };
+  saRender();
+}
+
+function saCloseCategories() {
+  saCatEditingId = '';
+  if (saCatReturn && saCatReturn.mode === 'form') {
+    const ret = saCatReturn;
+    saCatReturn = null;
+    saView = ret;
+    saRender();
+  } else if (saDirectModal) {
+    saDirectModal = false;
+    closeModal();
+  } else {
+    saShow('list');
+  }
+}
+
+function saUiAddCategory() {
+  const res = saAddCategory(saVal('saNewCatName'));
+  if (!res.ok) { if (typeof showToast === 'function') showToast(res.error); return; }
+  if (saFormDraft) saFormDraft.category = res.category.name;
+  if (typeof showToast === 'function') showToast(`✓ Kategorie „${res.category.name}“ angelegt`);
+  saRender();
+}
+
+function saStartRenameCategory(id) { saCatEditingId = id; saRender(); }
+function saCancelRenameCategory() { saCatEditingId = ''; saRender(); }
+
+function saSubmitRenameCategory(id) {
+  const res = saRenameCategory(id, saVal('saCatRename_' + id));
+  if (!res.ok) { if (typeof showToast === 'function') showToast(res.error); return; }
+  saCatEditingId = '';
+  if (typeof showToast === 'function') {
+    showToast(`✓ Umbenannt in „${res.category.name}“${res.updatedAssets ? ` (${res.updatedAssets} Asset${res.updatedAssets === 1 ? '' : 's'} aktualisiert)` : ''}`);
+  }
+  render();
+  saRender();
+}
+
+function saUiToggleCategory(id) {
+  const res = saToggleCategoryActive(id);
+  if (!res.ok) { if (typeof showToast === 'function') showToast(res.error); return; }
+  if (typeof showToast === 'function') showToast(res.category.isActive ? `✓ „${res.category.name}“ aktiviert` : `„${res.category.name}“ deaktiviert`);
+  saRender();
+}
+
+function saUiDeleteCategory(id) {
+  const res = saDeleteCategory(id);
+  if (!res.ok) { if (typeof showToast === 'function') showToast(res.error); return; }
+  if (typeof showToast === 'function') showToast('✓ Kategorie gelöscht');
+  saRender();
+}
 
 function saVal(id) { const el = document.getElementById(id); return el ? el.value : ''; }
 

@@ -1700,6 +1700,40 @@ async function flFetchEquipmentTco() {
   return Array.isArray(data) ? data : [];
 }
 
+async function flFetchEquipmentCategories() {
+  if (!flSession()) return [];
+  const data = await flRest('equipment_categories?select=id,name,slug,sort_order,is_active,created_at&order=sort_order.asc,name.asc', { method: 'GET' });
+  return Array.isArray(data) ? data : [];
+}
+
+async function flUpsertEquipmentCategory(cat) {
+  if (!flSession() || !cat || !cat.name) return null;
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(cat.id || ''));
+  const payload = {
+    ...(isUuid ? { id: String(cat.id) } : {}),
+    name: String(cat.name).trim(),
+    slug: String(cat.slug || cat.name.trim().toLowerCase()).trim(),
+    sort_order: Number.isFinite(Number(cat.sortOrder)) ? Number(cat.sortOrder) : 0,
+    is_active: cat.isActive !== false
+  };
+  const rows = await flRest(isUuid ? 'equipment_categories?on_conflict=id' : 'equipment_categories', {
+    method: 'POST',
+    body: [payload],
+    prefer: isUuid ? 'resolution=merge-duplicates,return=representation' : 'return=representation'
+  });
+  return Array.isArray(rows) && rows[0] ? rows[0] : null;
+}
+
+async function flDeleteEquipmentCategory(id) {
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id || ''));
+  if (!flSession() || !isUuid) return false;
+  await flRest(`equipment_categories?id=eq.${encodeURIComponent(String(id))}`, {
+    method: 'DELETE',
+    prefer: 'return=minimal'
+  });
+  return true;
+}
+
 function flBuildAssetSyncRow(a) {
   const ownershipType = flAssetOwnership(a);
   const isOwned = ownershipType === 'owned';
