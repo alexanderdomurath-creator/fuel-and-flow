@@ -643,15 +643,19 @@ function dashEstimateExpectedDailyNeed(dateStr, dynTarget, now = new Date()) {
   const weightKg = Math.max(30, safeNum(dynTarget && dynTarget.weightKg, 74));
   const heightCm = Math.max(120, safeNum(dynTarget && dynTarget.heightCm, 175));
   const age = Math.max(12, Math.min(110, safeNum(dynTarget && dynTarget.age, 35)));
-  const sex = (dynTarget && dynTarget.sex === 'female') ? 'female' : 'male';
-  const rawProfileBmr = 10 * weightKg + 6.25 * heightCm - 5 * age + (sex === 'female' ? -161 : 5);
+  const sex = (dynTarget && dynTarget.sex === 'female') ? 'female' : ((dynTarget && dynTarget.sex === 'diverse') ? 'diverse' : 'male');
+  const sexOffset = sex === 'female' ? -161 : (sex === 'diverse' ? -78 : 5);
+  const rawProfileBmr = 10 * weightKg + 6.25 * heightCm - 5 * age + sexOffset;
   const profileBmr = Math.max(1000, Math.round(safeNum(rawProfileBmr, 1650)));
 
+  const fbCalc = dynTarget && dynTarget.fallbackCalc;
+  const hasExplicitFallback = !!(fbCalc && Number.isFinite(Number(fbCalc.baseTdee)) && Number(fbCalc.baseTdee) > 0);
+  const fallbackWorkout = hasExplicitFallback ? Math.max(0, Math.round(safeNum(fbCalc.workoutKcal, 0))) : 0;
   const profileTotal = Math.max(
     1200,
-    Math.round(safeNum(dynTarget && dynTarget.fallbackBaseTdee, safeNum(typeof state !== 'undefined' && state && state.calorieGoal, 2000)))
+    Math.round(safeNum(hasExplicitFallback ? fbCalc.baseTdee : (dynTarget && dynTarget.fallbackBaseTdee), safeNum(typeof state !== 'undefined' && state && state.calorieGoal, 2000)))
   );
-  const profileActive = Math.max(0, profileTotal - profileBmr);
+  const profileActive = Math.max(0, profileTotal - profileBmr) + fallbackWorkout;
 
   // 1) Primär: Plausible Health-Connect-Tageswerte der letzten 7 Tage vor activeDate
   const hmMap = (typeof state !== 'undefined' && state && state.healthMetrics && typeof state.healthMetrics === 'object')
@@ -825,12 +829,27 @@ function dashComputeBalanceModel(ctx) {
       convergenceMode = 'converging';
     }
   } else {
-    bmrKcal = est.expectedBmrKcal;
-    activityKcal = est.expectedActiveKcal;
-    isExpected = true;
-    sourceLabel = t('dash.sourceEstimatePrefix', { src: est.expectedSourceLabel });
-    statusBadge = t('dash.sourceEstimate');
-    convergenceMode = 'no_health';
+    const fbCalc = dynTarget && dynTarget.fallbackCalc;
+    if (fbCalc && fbCalc.isComplete && Number.isFinite(Number(fbCalc.baseTdee)) && Number(fbCalc.baseTdee) > 0) {
+      const fbBmr = Math.max(0, Math.round(Number(fbCalc.bmr) || 0));
+      const fbBase = Math.max(fbBmr, Math.round(Number(fbCalc.baseTdee) || 0));
+      const fbWorkout = Math.max(0, Math.round(Number(fbCalc.workoutKcal) || 0));
+      bmrKcal = fbBmr;
+      activityKcal = Math.max(0, fbBase - fbBmr) + fbWorkout;
+      isExpected = false;
+      sourceLabel = fbWorkout > 0 ? 'Berechnet (Profil + Workout)' : 'Berechnet (Profil)';
+      statusBadge = 'Berechnet';
+      convergenceMode = 'calculated_fallback';
+    } else {
+      bmrKcal = est.expectedBmrKcal;
+      activityKcal = est.expectedActiveKcal;
+      isExpected = true;
+      sourceLabel = (fbCalc && !fbCalc.isComplete)
+        ? `Standardwert (Profil unvollständig: ${(fbCalc.missingFields || []).join(', ')})`
+        : t('dash.sourceEstimatePrefix', { src: est.expectedSourceLabel });
+      statusBadge = (fbCalc && !fbCalc.isComplete) ? 'Standardwert' : 'Berechnet';
+      convergenceMode = 'no_health';
+    }
   }
 
   const baseNeed = Number.isFinite(Number(bmrKcal)) ? Math.max(0, Math.round(Number(bmrKcal))) : 0;
@@ -1454,8 +1473,8 @@ function dashRenderCalorieMacroVisualCard(ctx) {
                 class="telemetry-delta-badge telemetry-delta-btn telemetry-ring-pill ${deltaClass} ${activeKey === 'delta' ? 'is-active' : ''} rounded-full font-bold tabular-nums whitespace-nowrap max-w-full">
                 ${bal.deltaSign}${fmt(bal.deltaAbs)} kcal ${bal.deltaWord}
               </button>
-              <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap" title="${dashEscapeRingHtml(bal.isExpected ? (hasHealth ? t('dash.expectedTooltipHc', { src: bal.expectedSourceLabel, val: fmt(bal.rawHcTotal) }) : t('dash.expectedTooltipEst', { src: bal.expectedSourceLabel })) : t('dash.measuredHcTooltip'))}">
-                ${escapeHtmlAttr(t('dash.coveredPct', { pct: bal.intakePct, src: hasHealth ? t('dash.sourceHealth') : t('dash.sourceEstimate') }))}
+              <div class="telemetry-ring-sub text-zinc-400 tabular-nums whitespace-nowrap" title="${dashEscapeRingHtml(bal.sourceLabel)}">
+                ${escapeHtmlAttr(t('dash.coveredPct', { pct: bal.intakePct, src: hasHealth ? t('dash.sourceHealth') : (bal.statusBadge || 'Berechnet') }))}
               </div>
             </div>
           </div>
