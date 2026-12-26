@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-601';
+const APP_VERSION = 'v20261226-602';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -27536,7 +27536,7 @@ function isNavTabActiveNow(id, visibleTabs) {
       if (moreSection === 'places' && visibleTabs.includes('places')) return false;
       return true;
     }
-    return (currentTab === 'habits' || currentTab === 'inventory') && !visibleTabs.includes(currentTab);
+    return (currentTab === 'sport' || currentTab === 'habits' || currentTab === 'inventory') && !visibleTabs.includes(currentTab);
   }
   return id === currentTab;
 }
@@ -27610,6 +27610,19 @@ const MORE_SHEET_ROUTES = [
       if (typeof sfOpenExportModal === 'function') sfOpenExportModal();
       else if (typeof flOpenAuthModal === 'function') flOpenAuthModal();
     }
+  },
+  {
+    id: 'sport',
+    group: 'modules',
+    label: 'Training',
+    shortLabel: 'Training',
+    sub: () => {
+      const wCount = (state.workouts || []).filter(w => w && !w.deleted_at).length;
+      return wCount > 0 ? `${wCount} Einheiten · Pläne & Timer` : 'Workouts, Pläne & Pausen-Timer';
+    },
+    icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.sport.icon}</svg>`,
+    isAvailable: () => isModuleEnabled('sport') && typeof switchTab === 'function',
+    run: () => switchTab('sport')
   },
   {
     id: 'food',

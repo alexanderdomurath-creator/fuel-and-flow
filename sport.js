@@ -997,7 +997,7 @@ function parseCardioImportText(text, fileName = '') {
 
 function applyParsedCardioImport(parsed) {
   if (!parsed) {
-    if (typeof showToast === 'function') showToast('Datei konnte nicht gelesen werden (unterstützt: GPX & adidas Running JSON)');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.impReadErr') : 'Datei konnte nicht gelesen werden (unterstützt: GPX & adidas Running JSON)');
     return false;
   }
   const distEl = document.getElementById('cardio-quick-dist');
@@ -1012,7 +1012,7 @@ function applyParsedCardioImport(parsed) {
   if (elevEl && parsed.elev > 0) elevEl.value = String(parsed.elev);
   updateCardioQuickModalPreview('dur');
   if (typeof showToast === 'function') {
-    showToast(`✓ Daten aus ${parsed.source} übernommen (${fmtNum(parsed.distance, 2)} km)`);
+    showToast(typeof t === 'function' ? t('sp.impDataLoaded', { src: parsed.source, km: fmtNum(parsed.distance, 2) }) : `✓ Daten aus ${parsed.source} übernommen (${fmtNum(parsed.distance, 2)} km)`);
   }
   return true;
 }
@@ -1097,11 +1097,11 @@ async function readZipSources(file) {
   const tail = new DataView(await file.slice(file.size - tailLen).arrayBuffer());
   let eocd = -1;
   for (let i = tailLen - 22; i >= 0; i--) { if (u32(tail, i) === 0x06054b50) { eocd = i; break; } }
-  if (eocd < 0) throw new Error('Kein gültiges ZIP');
+  if (eocd < 0) throw new Error(typeof t === 'function' ? t('sp.impBadZip') : 'Kein gültiges ZIP');
   const count = u16(tail, eocd + 10);
   const cdSize = u32(tail, eocd + 12);
   const cdOff = u32(tail, eocd + 16);
-  if (count === 0xFFFF || cdOff === 0xFFFFFFFF || cdSize === 0xFFFFFFFF) throw new Error('ZIP64 wird nicht unterstützt – bitte Ordner entpacken');
+  if (count === 0xFFFF || cdOff === 0xFFFFFFFF || cdSize === 0xFFFFFFFF) throw new Error(typeof t === 'function' ? t('sp.impZip64') : 'ZIP64 wird nicht unterstützt – bitte Ordner entpacken');
   const cd = new DataView(await file.slice(cdOff, cdOff + cdSize).arrayBuffer());
   const dec = new TextDecoder();
   const out = [];
@@ -1123,7 +1123,7 @@ async function readZipSources(file) {
         const start = lho + 30 + u16(lh, 26) + u16(lh, 28);
         const blob = file.slice(start, start + cSize);
         if (method === 0) return blob.text();
-        if (method !== 8) throw new Error('Kompression nicht unterstützt');
+        if (method !== 8) throw new Error(typeof t === 'function' ? t('sp.impBadComp') : 'Kompression nicht unterstützt');
         return new Response(blob.stream().pipeThrough(new DecompressionStream('deflate-raw'))).text();
       }
     });
@@ -1142,7 +1142,7 @@ function importAdidasRunningFile(event) {
     // Ordnerauswahl: nur .json/.gpx berücksichtigen, alles andere (Bilder, ZIPs …) ignorieren
     files = files.filter(f => /\.(json|gpx)$/i.test(f.name));
     if (!files.length) {
-      if (typeof showToast === 'function') showToast('Im Ordner wurden keine .json- oder .gpx-Dateien gefunden.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.impNoFilesInDir') : 'Im Ordner wurden keine .json- oder .gpx-Dateien gefunden.');
       event.target.value = '';
       return;
     }
@@ -1163,7 +1163,7 @@ function importAdidasRunningFile(event) {
   (async () => {
     const valid = [];
     let ignored = 0;
-    showSportImportProgress(0, files.length, isZip ? 'Öffne ZIP …' : undefined);
+    showSportImportProgress(0, files.length, isZip ? (typeof t === 'function' ? t('sp.impOpenZip') : 'Öffne ZIP …') : undefined);
     let lastYield = Date.now();
     try {
       await new Promise(r => setTimeout(r, 0));
@@ -1187,24 +1187,31 @@ function importAdidasRunningFile(event) {
           lastYield = Date.now();
         }
       }
-      showSportImportProgress(sources.length, sources.length, 'Speichere …');
+      showSportImportProgress(sources.length, sources.length, typeof t === 'function' ? t('sp.impSaving') : 'Speichere …');
       await new Promise(r => setTimeout(r, 30));
     if (!valid.length) {
-      if (typeof showToast === 'function') showToast('Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.impNoValidFiles') : 'Keine gültigen GPX- oder adidas-JSON-Dateien erkannt.');
       return;
     }
     const res = importParsedCardioBatch(valid, cardioQuickPreset || 'Joggen', sportImportOverwrite);
     const unmappedTotal = Object.values(res.unmapped || {}).reduce((a, b) => a + b, 0);
+    const unmappedIds = unmappedTotal ? Object.entries(res.unmapped).map(([k, v]) => `${k}×${v}`).join(', ') : '';
     const unmappedInfo = unmappedTotal
-      ? `, ${unmappedTotal} andere Sportarten ausgelassen (IDs: ${Object.entries(res.unmapped).map(([k, v]) => `${k}×${v}`).join(', ')})`
+      ? (typeof t === 'function' ? t('sp.impUnmapped', { n: unmappedTotal, ids: unmappedIds }) : `, ${unmappedTotal} andere Sportarten ausgelassen (IDs: ${unmappedIds})`)
       : '';
     if (typeof showToast === 'function') {
-      showToast(`✓ ${res.added} ${res.added === 1 ? 'Aktivität' : 'Aktivitäten'} importiert${res.overwritten ? `, ${res.overwritten} Duplikate überschrieben` : ''}${res.skipped ? `, ${res.skipped} Duplikate übersprungen` : ''}${ignored ? `, ${ignored} Dateien ohne Aktivität ignoriert` : ''}${unmappedInfo}`);
+      const _t = typeof t === 'function' ? t : null;
+      const extra = (res.overwritten ? (_t ? _t('sp.impOverwritten', { n: res.overwritten }) : `, ${res.overwritten} Duplikate überschrieben`) : '')
+        + (res.skipped ? (_t ? _t('sp.impSkipped', { n: res.skipped }) : `, ${res.skipped} Duplikate übersprungen`) : '')
+        + (ignored ? (_t ? _t('sp.impIgnored', { n: ignored }) : `, ${ignored} Dateien ohne Aktivität ignoriert`) : '')
+        + unmappedInfo;
+      const unit = res.added === 1 ? (_t ? _t('sp.impActOne') : 'Aktivität') : (_t ? _t('sp.impActMany') : 'Aktivitäten');
+      showToast(_t ? _t('sp.impSummary', { n: res.added, unit, extra }) : `✓ ${res.added} ${unit} importiert${extra}`);
     }
     if (res.added === 0 && !res.overwritten) console.info('adidas-Import:', res);
     } catch (err) {
       console.error('adidas-Import fehlgeschlagen', err);
-      if (typeof showToast === 'function') showToast('Import fehlgeschlagen: ' + (err && err.message ? err.message : err));
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.impFailed', { msg: err && err.message ? err.message : err }) : ('Import fehlgeschlagen: ' + (err && err.message ? err.message : err)));
     } finally {
       hideSportImportProgress();
       try { event.target.value = ''; } catch (e) {}
@@ -2145,25 +2152,26 @@ function restNotifSupported() {
 }
 
 function getRestNotifStatusInfo() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   if (typeof Notification === 'undefined') {
-    return { code: 'unsupported', label: 'Statusleiste nicht unterstützt', cls: 'text-zinc-500 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
+    return { code: 'unsupported', label: _t('sp.restNotifUnsupported'), cls: 'text-zinc-500 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
   }
   if (typeof getReminderConfig === 'function' && getReminderConfig().restTimerNotify === false) {
-    return { code: 'disabled', label: 'Pausensignal deaktiviert', cls: 'text-zinc-400 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
+    return { code: 'disabled', label: _t('sp.restNotifDisabled'), cls: 'text-zinc-400 border-zinc-700/60 bg-zinc-900/70', canRequest: false };
   }
   if (Notification.permission === 'denied') {
-    return { code: 'denied', label: 'Benachrichtigungen blockiert (Android-Einstellungen)', cls: 'text-rose-300 border-rose-500/40 bg-rose-500/10', canRequest: false };
+    return { code: 'denied', label: _t('sp.restNotifDenied'), cls: 'text-rose-300 border-rose-500/40 bg-rose-500/10', canRequest: false };
   }
   if (Notification.permission !== 'granted') {
-    return { code: 'default', label: 'Statusleiste freigeben', cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: true };
+    return { code: 'default', label: _t('sp.restNotifDefault'), cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: true };
   }
   if (sportRestNotifStatus === 'error') {
-    return { code: 'error', label: 'Hinweis-Fehler' + (sportRestNotifError ? `: ${sportRestNotifError}` : ''), cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: false };
+    return { code: 'error', label: _t('sp.restNotifError') + (sportRestNotifError ? `: ${sportRestNotifError}` : ''), cls: 'text-amber-300 border-amber-500/40 bg-amber-500/10', canRequest: false };
   }
   const hasSw = typeof navigator !== 'undefined' && navigator.serviceWorker && navigator.serviceWorker.controller;
   return {
     code: 'granted',
-    label: hasSw ? 'Statusleiste aktiv' : 'Statusleiste aktiv (SW lädt…)',
+    label: hasSw ? _t('sp.restNotifActive') : _t('sp.restNotifLoading'),
     cls: 'text-emerald-300 border-emerald-500/35 bg-emerald-500/10',
     canRequest: false
   };
@@ -2177,7 +2185,7 @@ async function requestRestNotifPermissionFromSport() {
       sportRestNotifStatus = 'ok';
       sportRestNotifError = '';
       if (sportRestEndMs) await showRestOngoingNotification();
-      if (typeof showToast === 'function') showToast('Statusleisten-Benachrichtigung aktiviert.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.restNotifEnabledToast') : 'Statusleisten-Benachrichtigung aktiviert.');
     }
     render();
   } catch (e) {}
@@ -2222,7 +2230,7 @@ async function showRestOngoingNotification() {
       timestamp: sportRestEndMs,
       actions: [
         { action: 'add30', title: '+30s' },
-        { action: 'skip', title: esN ? 'Saltar' : 'Überspringen' }
+        { action: 'skip', title: esN ? 'Saltar' : (typeof t === 'function' ? t('sp.restNotifSkip') : 'Überspringen') }
       ],
       data: { kind: 'rest' }
     };
@@ -2389,7 +2397,7 @@ function normalizeImportDateStr(raw) {
 
 function parseTrainLogRows(rows, activityId, sourceTag = 'consolidated') {
   if (!Array.isArray(rows) || rows.length < 2) {
-    throw new Error('Die Datei enthält keine Datenzeilen.');
+    throw new Error(typeof t === 'function' ? t('sp.tlNoRows') : 'Die Datei enthält keine Datenzeilen.');
   }
 
   const header = rows[0].map(h => String(h || '').trim().toLowerCase());
@@ -2415,7 +2423,7 @@ function parseTrainLogRows(rows, activityId, sourceTag = 'consolidated') {
   const iSetType = findCol('set type', 'satztyp');
 
   if (iDate < 0 || iEx < 0) {
-    throw new Error('Pflichtspalten "Datum" (oder "Date") und "Übung" (oder "Exercise") nicht gefunden.');
+    throw new Error(typeof t === 'function' ? t('sp.tlMissingCols') : 'Pflichtspalten "Datum" (oder "Date") und "Übung" (oder "Exercise") nicht gefunden.');
   }
 
   const byWorkout = new Map();
@@ -2526,42 +2534,43 @@ function openRepCountImportModal() {
   ).length;
   const unconsolidated = countUnconsolidatedExercises();
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   openModal(`
     <div class="space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">Trainingsdaten importieren</h3>
-          <p class="text-[11px] text-zinc-400">Unterstützt „Train Log - Konsolidiert“ &amp; (.csv / .xlsx)</p>
+          <h3 class="text-base font-semibold text-white">${_t('sp.tlModalTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('sp.tlModalSub')}</p>
         </div>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       <div>
-        <label class="text-[11px] text-zinc-400">Aktivität für Kalorienbonus zuordnen</label>
+        <label class="text-[11px] text-zinc-400">${_t('sp.tlActLabel')}</label>
         <select id="repcount-activity-select" class="${SPORT_INPUT} mt-1">
           ${habits.length
             ? habits.map(h => `<option value="${h.id}" ${h.id === defaultAct ? 'selected' : ''}>${sportEsc(h.name)}</option>`).join('')
-            : '<option value="">Keine Sport-Aktivität angelegt</option>'}
+            : `<option value="">${_t('sp.tlNoAct')}</option>`}
         </select>
       </div>
 
       <label class="flex flex-col items-center justify-center gap-2 w-full py-6 px-4 rounded-2xl bg-emerald-500/10 hover:bg-emerald-500/20 border border-dashed border-emerald-500/40 text-emerald-300 cursor-pointer transition text-center">
         <div class="w-10 h-10 rounded-2xl bg-emerald-500/20 flex items-center justify-center">${ICON_UPLOAD}</div>
-        <span class="text-xs font-semibold">CSV- oder Excel-Datei auswählen (.csv / .xlsx)</span>
-        <span class="text-[11px] text-zinc-400">Liest automatisch das Blatt „Trainingsdaten“ (oder das 1. Blatt) und fasst Sätze pro Tag zu Workouts zusammen.</span>
+        <span class="text-xs font-semibold">${_t('sp.tlPickBtn')}</span>
+        <span class="text-[11px] text-zinc-400">${_t('sp.tlPickHint')}</span>
         <input type="file" accept=".csv,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" onchange="handleRepCountCsvImport(event)" class="hidden" />
       </label>
 
       ${unconsolidated > 0 ? `
         <button onclick="consolidateAllWorkouts(false); closeModal();"
           class="w-full py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold transition">
-          ✨ ${unconsolidated} bestehende Übungseinträge jetzt vereinheitlichen
+          ${_t('sp.tlConsolidateBtn', { n: unconsolidated })}
         </button>
       ` : ''}
 
       ${importedCount > 0 ? `
         <div class="text-[11px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-3 py-2">
-          Aktuell gespeichert: <span class="text-white font-semibold">${importedCount}</span> importierte Einheiten.
+          ${_t('sp.tlStoredCount', { n: importedCount })}
         </div>
       ` : ''}
     </div>
@@ -2579,10 +2588,10 @@ async function handleRepCountCsvImport(event) {
 
     if (isExcel) {
       if (typeof ensureXlsx === 'function' && !(await ensureXlsx())) {
-        throw new Error('Excel-Parser (SheetJS) konnte nicht geladen werden.');
+        throw new Error(typeof t === 'function' ? t('sp.tlXlsxLoadErr') : 'Excel-Parser (SheetJS) konnte nicht geladen werden.');
       }
       if (typeof XLSX === 'undefined') {
-        throw new Error('XLSX-Bibliothek nicht verfügbar.');
+        throw new Error(typeof t === 'function' ? t('sp.tlXlsxUnavail') : 'XLSX-Bibliothek nicht verfügbar.');
       }
       const buf = await file.arrayBuffer();
       const wb = XLSX.read(buf, { type: 'array', cellDates: true });
@@ -2599,7 +2608,7 @@ async function handleRepCountCsvImport(event) {
     const { workouts: incoming, totalSets } = parseTrainLogRows(rows, activityId, isExcel ? 'consolidated_xlsx' : 'consolidated_csv');
 
     if (!incoming.length) {
-      alert('Keine gültigen Trainingssätze in der Datei gefunden.');
+      alert(typeof t === 'function' ? t('sp.tlNoValidSets') : 'Keine gültigen Trainingssätze in der Datei gefunden.');
       return;
     }
 
@@ -2625,10 +2634,10 @@ async function handleRepCountCsvImport(event) {
     saveState();
     closeModal();
     render();
-    alert(`✅ Import erfolgreich: ${added} Einheiten neu, ${updated} aktualisiert (${totalSets} Sätze).`);
+    alert(typeof t === 'function' ? t('sp.tlImportOk', { added, updated, sets: totalSets }) : `✅ Import erfolgreich: ${added} Einheiten neu, ${updated} aktualisiert (${totalSets} Sätze).`);
   } catch (err) {
     console.error('Train-Log Import Fehler:', err);
-    alert('Fehler beim Import: ' + (err.message || err));
+    alert(typeof t === 'function' ? t('sp.tlImportErr', { msg: err.message || err }) : ('Fehler beim Import: ' + (err.message || err)));
   } finally {
     if (event?.target) event.target.value = '';
   }
@@ -2670,8 +2679,8 @@ function openPinnedExercisesModal() {
     <div class="space-y-3.5">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">KPI-Übungen wählen</h3>
-          <p class="text-[11px] text-zinc-400">Welche Übungen sollen in deiner Leistungsübersicht stehen?</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('sp.kpiTitle') : 'KPI-Übungen wählen'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('sp.kpiSub') : 'Welche Übungen sollen in deiner Leistungsübersicht stehen?'}</p>
         </div>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -2884,18 +2893,19 @@ function openSportWeeklyGoalModal() {
   const stats = computeSportWeeklyGoalStats();
   const presets = [1, 2, 3, 4, 5, 6, 7];
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   openModal(`
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Trainings-Wochenziel</h3>
-          <p class="text-[11px] text-zinc-400">Kalenderwoche Mo–So · Basis für deine Wochen-Streak</p>
+          <h3 class="text-base font-semibold text-white">${_t('sp.wkGoalTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('sp.wkGoalSub')}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${sportEsc(_t('sp.close'))}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       <div class="space-y-2">
-        <div class="text-xs font-medium text-zinc-300">Einheiten pro Woche</div>
+        <div class="text-xs font-medium text-zinc-300">${_t('sp.wkGoalSessions')}</div>
         <div class="grid grid-cols-7 gap-1.5">
           ${presets.map(n => `
             <button type="button" onclick="setSportWeeklyGoal(${n})"
@@ -2910,8 +2920,8 @@ function openSportWeeklyGoalModal() {
 
       <div class="rounded-2xl bg-zinc-900/80 border border-border p-3.5 space-y-2.5">
         <div class="flex items-center justify-between text-xs">
-          <span class="font-semibold text-white">Letzte 6 Wochen</span>
-          <span class="text-zinc-400">Streak: <strong class="text-cyan-400">${stats.currentStreak} Wo.</strong> · Rekord: <strong class="text-zinc-200">${stats.bestStreak} Wo.</strong></span>
+          <span class="font-semibold text-white">${_t('sp.wkGoalLast6')}</span>
+          <span class="text-zinc-400">${_t('sp.wkGoalStreak')} <strong class="text-cyan-400">${stats.currentStreak} Wo.</strong> · ${_t('sp.wkGoalRecord')} <strong class="text-zinc-200">${stats.bestStreak} Wo.</strong></span>
         </div>
         <div class="grid grid-cols-6 gap-1.5">
           ${stats.recentWeeks.map(w => {
@@ -2940,19 +2950,20 @@ function renderSportWeeklyGoalCard() {
   const dashOffset = circ * (1 - s.pct / 100);
   const ringStroke = s.goalReached ? '#22d3ee' : '#0ea5e9';
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const headline = s.goalReached
-    ? (s.doneThisWeek > s.goal ? `Wochenziel übertroffen (+${s.doneThisWeek - s.goal})` : 'Wochenziel erreicht')
-    : (s.remaining === 1 ? 'Noch 1 Einheit bis zum Ziel' : `Noch ${s.remaining} Einheiten bis zum Ziel`);
+    ? (s.doneThisWeek > s.goal ? _t('sp.wkGoalExceeded', { n: s.doneThisWeek - s.goal }) : _t('sp.wkGoalReached'))
+    : (s.remaining === 1 ? _t('sp.wkGoalRemOne') : _t('sp.wkGoalRemMany', { n: s.remaining }));
 
   const streakLabel = s.currentStreak > 0
-    ? `${s.currentStreak} ${s.currentStreak === 1 ? 'Woche' : 'Wochen'} Streak`
-    : 'Streak startet bei Ziel';
+    ? (s.currentStreak === 1 ? _t('sp.wkGoalStreakOne', { n: s.currentStreak }) : _t('sp.wkGoalStreakMany', { n: s.currentStreak }))
+    : _t('sp.wkGoalStreakStart');
 
   return `
     <section id="sec-sport-goal" class="bg-card border ${s.goalReached ? 'border-cyan-500/40' : 'border-border'} rounded-3xl p-4 sm:p-5 space-y-3.5">
       <div class="flex items-center gap-4">
         <!-- Ruhiger Wochen-Ring -->
-        <button type="button" onclick="openSportWeeklyGoalModal()" title="Wochenziel anpassen"
+        <button type="button" onclick="openSportWeeklyGoalModal()" title="${sportEsc(_t('sp.wkGoalEditTitle'))}"
           class="relative w-20 h-20 shrink-0 flex items-center justify-center group">
           <svg class="w-20 h-20 -rotate-90" viewBox="0 0 60 60" aria-hidden="true">
             <circle cx="30" cy="30" r="${radius}" fill="none" stroke="currentColor" stroke-width="5" class="text-zinc-800" />
@@ -6371,8 +6382,8 @@ function renderMuscleGroupBreakdown(periodWorkouts) {
   return `
     <div class="pt-2 border-t border-zinc-900 space-y-1.5">
       <div class="flex items-center justify-between text-[11px] text-zinc-400">
-        <span>Sätze nach Muskelgruppe</span>
-        <span class="text-zinc-500">${total} Sätze</span>
+        <span>${typeof t === 'function' ? t('sp.setsByMuscle') : 'Sätze nach Muskelgruppe'}</span>
+        <span class="text-zinc-500">${typeof t === 'function' ? t('sp.nSets', { n: total }) : `${total} Sätze`}</span>
       </div>
       <div class="space-y-1">
         ${entries.slice(0, 7).map(([id, cnt]) => {
@@ -6394,6 +6405,7 @@ function renderMuscleGroupBreakdown(periodWorkouts) {
 }
 
 function renderWorkoutCard(w) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const displayName = sportEsc(w.title || getActivityName(w.activityId));
   const icon = typeof uiIcon === 'function'
     ? (w.type === 'strength' ? uiIcon('dumbbell', 'w-3.5 h-3.5 text-zinc-400 shrink-0') : uiIcon('activity', 'w-3.5 h-3.5 text-zinc-400 shrink-0'))
@@ -6405,7 +6417,7 @@ function renderWorkoutCard(w) {
     const exCount = (w.exercises || []).length;
     const setCount = workoutSetCount(w);
     const vol = Math.round(workoutVolume(w));
-    summary = `${exCount} Übungen · ${setCount} Sätze${vol > 0 ? ' · ' + vol + ' kg Vol.' : ''}${w.duration ? ' · ' + fmtDuration(w.duration) : ''}`;
+    summary = `${_t('sp.sumStrength', { ex: exCount, sets: setCount })}${vol > 0 ? _t('sp.volSuffix', { v: vol }) : ''}${w.duration ? ' · ' + fmtDuration(w.duration) : ''}`;
     details = (w.exercises || []).map(ex => {
       const catInfo = ex.category && ex.category !== 'Other' ? muscleGroupInfo(normalizeMuscleGroup(ex.category)) : null;
       const safeEx = String(ex.name || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
@@ -6428,14 +6440,14 @@ function renderWorkoutCard(w) {
         ${speed ? `Ø ${fmtNum(speed, 1)} km/h` : ''}${w.hr ? ` · Puls Ø ${w.hr}` : ''}${w.elev ? ` · ${w.elev} Hm` : ''}
       </div>`;
   } else {
-    summary = w.duration ? fmtDuration(w.duration) : 'Einheit';
+    summary = w.duration ? fmtDuration(w.duration) : _t('sp.session');
   }
   if (w.notes) details += `<div class="text-[11px] text-zinc-500 italic pt-1">${sportEsc(w.notes)}</div>`;
 
   return `
     <div class="bg-zinc-900/80 border border-border rounded-2xl p-4 sm:p-3">
       <div class="flex flex-col sm:flex-row sm:items-start justify-between gap-3 sm:gap-2">
-        <div class="min-w-0 flex-1 cursor-pointer" role="button" tabindex="0" title="Training öffnen"
+        <div class="min-w-0 flex-1 cursor-pointer" role="button" tabindex="0" title="${sportEsc(_t('sp.openWorkoutTitle'))}"
           onclick="openWorkoutModal('${w.id}')"
           onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();openWorkoutModal('${w.id}')}">
           <div class="text-sm sm:text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${icon}<span class="truncate">${displayName}</span>
@@ -6443,16 +6455,16 @@ function renderWorkoutCard(w) {
           <div class="text-xs sm:text-[11px] text-zinc-400 mt-1 tabular-nums">${summary}</div>
         </div>
         <div class="flex items-center justify-end gap-2.5 sm:gap-1.5 shrink-0">
-          ${w.type === 'strength' ? `<button onclick="showWorkoutInAnatomy('${w.id}')" title="Muskel-Fokus dieser Einheit anzeigen" aria-label="Muskel-Fokus" class="${SPORT_ICON_BTN}">${typeof uiIcon === 'function' ? uiIcon('user', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : '•'}</button>` : ''}
-          <button onclick="startWorkoutFromTemplate('${w.id}')" title="Als Vorlage für neues Training nutzen" aria-label="Als Vorlage nutzen"
+          ${w.type === 'strength' ? `<button onclick="showWorkoutInAnatomy('${w.id}')" title="${sportEsc(_t('sp.showMuscleFocus'))}" aria-label="${sportEsc(_t('sp.muscleFocus'))}" class="${SPORT_ICON_BTN}">${typeof uiIcon === 'function' ? uiIcon('user', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : '•'}</button>` : ''}
+          <button onclick="startWorkoutFromTemplate('${w.id}')" title="${sportEsc(_t('sp.useAsTemplateTitle'))}" aria-label="${sportEsc(_t('sp.useAsTemplate'))}"
             class="w-11 h-11 sm:w-9 sm:h-9 shrink-0 flex items-center justify-center rounded-full sm:rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-400 transition">${ICON_COPY}</button>
-          <button onclick="openWorkoutModal('${w.id}')" title="Bearbeiten" aria-label="Bearbeiten" class="${SPORT_ICON_BTN}">${ICON_EDIT}</button>
-          <button onclick="deleteWorkout('${w.id}')" title="Löschen" aria-label="Löschen" class="${SPORT_DEL_BTN}">${ICON_TRASH}</button>
+          <button onclick="openWorkoutModal('${w.id}')" title="${sportEsc(_t('sp.edit'))}" aria-label="${sportEsc(_t('sp.edit'))}" class="${SPORT_ICON_BTN}">${ICON_EDIT}</button>
+          <button onclick="deleteWorkout('${w.id}')" title="${sportEsc(_t('sp.delete'))}" aria-label="${sportEsc(_t('sp.delete'))}" class="${SPORT_DEL_BTN}">${ICON_TRASH}</button>
         </div>
       </div>
       ${w.type === 'strength' || w.summary ? `<details class="mt-2 pt-2 border-t border-border group">
           <summary class="text-[11px] font-medium text-cyan-300 hover:text-cyan-200 cursor-pointer select-none list-none flex items-center justify-between">
-            <span>Zusammenfassung &amp; Insights</span>
+            <span>${_t('sp.summaryInsights')}</span>
             <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
           </summary>
           <div class="mt-1.5">${renderWorkoutSummaryCard(w)}</div>
@@ -6460,7 +6472,7 @@ function renderWorkoutCard(w) {
       ${details ? `
         <details class="mt-2 pt-2 border-t border-border group">
           <summary class="text-[11px] font-medium text-zinc-400 hover:text-zinc-200 cursor-pointer select-none list-none flex items-center justify-between">
-            <span>Details &amp; Sätze anzeigen</span>
+            <span>${_t('sp.detailsSets')}</span>
             <span class="text-zinc-500 group-open:rotate-180 transition-transform">▾</span>
           </summary>
           <div class="mt-1.5 space-y-0.5">${details}</div>
@@ -6702,7 +6714,7 @@ function filterProgressExercisePicker(query) {
   const { list } = getFilteredProgressExerciseNames();
   const hits = q ? list.filter(x => x.name.toLowerCase().includes(q)) : list;
   if (!hits.length) {
-    box.innerHTML = '<p class="text-xs text-zinc-500 text-center py-4">Keine passende Übung gefunden.</p>';
+    box.innerHTML = `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('sp.progNoMatch') : 'Keine passende Übung gefunden.'}</p>`;
     return;
   }
   box.innerHTML = hits.map(item => {
@@ -6720,21 +6732,22 @@ function filterProgressExercisePicker(query) {
           <span class="w-2 h-2 rounded-full shrink-0" style="background:${info.color}"></span>
           <span class="text-xs font-semibold truncate">${sportEsc(item.name)}</span>
         </span>
-        <span class="text-[11px] ${isSel ? 'text-cyan-300 font-semibold' : 'text-zinc-400'} shrink-0">${item.count} Sätze</span>
+        <span class="text-[11px] ${isSel ? 'text-cyan-300 font-semibold' : 'text-zinc-400'} shrink-0">${typeof t === 'function' ? t('sp.nSets', { n: item.count }) : `${item.count} Sätze`}</span>
       </button>
     `;
   }).join('');
 }
 
 function openProgressExercisePickerModal() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h3 class="text-sm font-semibold text-white">Übung für Fortschritt wählen</h3>
+        <h3 class="text-sm font-semibold text-white">${_t('sp.progPickTitle')}</h3>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-xs">✕</button>
       </div>
       <input id="sport-prog-ex-search" type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search"
-        oninput="filterProgressExercisePicker(this.value)" placeholder="Übung filtern…"
+        oninput="filterProgressExercisePicker(this.value)" placeholder="${sportEsc(_t('sp.progFilterPh'))}"
         class="w-full px-3 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
       <div id="sport-prog-ex-list" class="space-y-1.5 max-h-[54vh] overflow-y-auto pr-0.5"></div>
     </div>
@@ -7133,24 +7146,26 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
         if (r.elev > 0) parts.push(`<span class="text-zinc-500">↑ ${r.elev} hm</span>`);
         return parts.join(' ');
       });
+      const _t = typeof t === 'function' ? t : (k, p) => k;
       chartHtml = `
         <div class="flex items-center justify-between gap-2 text-[11px]">
-          <span class="text-zinc-400">Schneller ↑ · ${s.timedInRange.length} ${s.timedInRange.length === 1 ? 'Lauf' : 'Läufe'}</span>
+          <span class="text-zinc-400">${_t('sp.runFaster')} · ${s.timedInRange.length} ${s.timedInRange.length === 1 ? _t('sp.runOne') : _t('sp.runMany')}</span>
           ${paceTrendHtml}
         </div>
         ${sportPaceLineChart(s.timedInRange, labels, tooltips)}
       `;
     } else {
-      chartHtml = '<p class="text-[11px] text-zinc-500 py-4 text-center">Keine Läufe mit Zeitangabe in diesem Zeitraum.</p>';
+      chartHtml = `<p class="text-[11px] text-zinc-500 py-4 text-center">${typeof t === 'function' ? t('sp.runNoTimed') : 'Keine Läufe mit Zeitangabe in diesem Zeitraum.'}</p>`;
     }
   } else if (sportRunChartMode === 'monthly') {
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     const maxKm = Math.max(1, ...s.monthly.map(m => m.km));
     const sumKm = s.monthly.reduce((a, m) => a + m.km, 0);
     const sumRuns = s.monthly.reduce((a, m) => a + m.runs, 0);
     chartHtml = `
       <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="text-zinc-400">Letzte ${s.monthly.length} Monate</span>
-        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? 'Lauf' : 'Läufe'}</span>
+        <span class="text-zinc-400">${_t('sp.runLastMonths', { n: s.monthly.length })}</span>
+        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? _t('sp.runOne') : _t('sp.runMany')}</span>
       </div>
       <div class="flex items-end gap-1.5 h-28 pt-2">
         ${s.monthly.map(m => `
@@ -7163,13 +7178,14 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
       </div>
     `;
   } else {
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     const maxKm = Math.max(1, ...s.weekly.map(w => w.km));
     const sumKm = s.weekly.reduce((a, w) => a + w.km, 0);
     const sumRuns = s.weekly.reduce((a, w) => a + w.runs, 0);
     chartHtml = `
       <div class="flex items-center justify-between gap-2 text-[11px]">
-        <span class="text-zinc-400">Letzte 8 Kalenderwochen</span>
-        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? 'Lauf' : 'Läufe'}</span>
+        <span class="text-zinc-400">${_t('sp.runLastWeeks')}</span>
+        <span class="text-zinc-300 font-medium">${fmtNum(sumKm, 1)} km · ${sumRuns} ${sumRuns === 1 ? _t('sp.runOne') : _t('sp.runMany')}</span>
       </div>
       <div class="flex items-end gap-1.5 h-28 pt-2">
         ${s.weekly.map(w => `
@@ -7183,6 +7199,7 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
     `;
   }
 
+  const _tRun = typeof t === 'function' ? t : (k, p) => k;
   return `
     <div class="space-y-3">
       ${renderSportProgressRangeBar(activeRange)}
@@ -7190,17 +7207,17 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
       <!-- Zeitraum-KPIs -->
       <div class="grid grid-cols-3 gap-2">
         <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
-          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Distanz</div>
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">${_tRun('sp.runDist')}</div>
           <div class="text-sm font-bold text-white tabular-nums mt-0.5">${fmtNum(s.totalKm, 1)} km</div>
-          <div class="text-[10px] text-zinc-400">${s.rangeCount} ${s.rangeCount === 1 ? 'Lauf' : 'Läufe'}</div>
+          <div class="text-[10px] text-zinc-400">${s.rangeCount} ${s.rangeCount === 1 ? _tRun('sp.runOne') : _tRun('sp.runMany')}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
-          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Ø Pace</div>
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">${_tRun('sp.runAvgPace')}</div>
           <div class="text-sm font-bold text-cyan-300 tabular-nums mt-0.5">${s.weightedAvgPace > 0 ? fmtPace(s.weightedAvgPace) : '—'}</div>
           <div class="text-[10px] text-zinc-400">${s.avgKm > 0 ? `Ø ${fmtNum(s.avgKm, 1)} km` : '—'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/75 border border-border px-2.5 py-2">
-          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">Längster</div>
+          <div class="text-[10px] text-zinc-500 uppercase tracking-wider font-semibold">${_tRun('sp.runLongest')}</div>
           <div class="text-sm font-bold text-sky-300 tabular-nums mt-0.5">${s.longestInRange ? `${fmtNum(s.longestInRange.distance, 1)} km` : '—'}</div>
           <div class="text-[10px] text-zinc-400">${s.totalElev > 0 ? `↑ ${Math.round(s.totalElev)} hm` : (s.longestInRange ? fmtShortDate(s.longestInRange.date) : '—')}</div>
         </div>
@@ -7209,28 +7226,28 @@ function renderRunningProgressView(runData, activeRange, cutoff) {
       <!-- Bestzeiten (All-Time) -->
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-[11px] font-semibold text-zinc-300">Bestzeiten (All-Time)</span>
-          <span class="text-[10px] text-zinc-500">${fmtNum(s.allTotalKm, 1)} km gesamt</span>
+          <span class="text-[11px] font-semibold text-zinc-300">${_tRun('sp.runAllTimePbs')}</span>
+          <span class="text-[10px] text-zinc-500">${_tRun('sp.runTotalKm', { km: fmtNum(s.allTotalKm, 1) })}</span>
         </div>
         <div class="grid grid-cols-2 gap-2">
           ${prTile(
-            'Best-Pace',
+            _tRun('sp.runBestPace'),
             s.bestPaceRun ? fmtPace(s.bestPaceRun.pace) : '—',
-            s.bestPaceRun ? `${fmtNum(s.bestPaceRun.distance, 1)} km · ${fmtShortDate(s.bestPaceRun.date)}` : 'Mit Zeit loggen',
+            s.bestPaceRun ? `${fmtNum(s.bestPaceRun.distance, 1)} km · ${fmtShortDate(s.bestPaceRun.date)}` : _tRun('sp.runLogWithTime'),
             s.bestPaceRun?.id,
             'text-cyan-300'
           )}
           ${prTile(
-            'Längster Lauf',
+            _tRun('sp.runLongestRun'),
             s.longestRun ? `${fmtNum(s.longestRun.distance, 1)} km` : '—',
-            s.longestRun ? `${s.longestRun.duration > 0 ? `${fmtDuration(s.longestRun.duration)} · ` : ''}${fmtShortDate(s.longestRun.date)}` : 'Noch kein Lauf',
+            s.longestRun ? `${s.longestRun.duration > 0 ? `${fmtDuration(s.longestRun.duration)} · ` : ''}${fmtShortDate(s.longestRun.date)}` : _tRun('sp.runNoRunYet'),
             s.longestRun?.id,
             'text-sky-300'
           )}
           ${prTile(
-            '5 km Bestzeit',
+            _tRun('sp.run5kPb'),
             s.best5k ? fmtRunTime(s.best5k.estTimeMin) : '—',
-            s.best5k ? `${fmtPace(s.best5k.pace)} · ${fmtShortDate(s.best5k.date)}` : 'Ab 5 km Lauf',
+            s.best5k ? `${fmtPace(s.best5k.pace)} · ${fmtShortDate(s.best5k.date)}` : _tRun('sp.runFrom5k'),
             s.best5k?.id,
             'text-cyan-300'
           )}
@@ -7438,7 +7455,7 @@ function renderSportProgress() {
         ` : ''}
 
         <div class="flex items-center justify-between gap-1 bg-zinc-900/80 border border-border rounded-2xl px-1.5 py-1">
-          <button type="button" onclick="stepSportProgressExercise(-1)" ${names.length <= 1 ? 'disabled' : ''} title="Vorherige Übung" aria-label="Vorherige Übung"
+          <button type="button" onclick="stepSportProgressExercise(-1)" ${names.length <= 1 ? 'disabled' : ''} title="${sportEsc(typeof t === 'function' ? t('sp.progPrevEx') : 'Vorherige Übung')}" aria-label="${sportEsc(typeof t === 'function' ? t('sp.progPrevEx') : 'Vorherige Übung')}"
             class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">‹</button>
           <button type="button" onclick="openProgressExercisePickerModal()"
             class="flex-1 min-w-0 min-h-[40px] sm:min-h-0 px-2 py-1.5 sm:py-1 rounded-xl hover:bg-zinc-800/70 flex items-center justify-center gap-1.5 transition">
@@ -7447,7 +7464,7 @@ function renderSportProgress() {
             <span class="text-[11px] text-zinc-400 shrink-0">(${metaMap.get(sportProgressEx)?.count || 0})</span>
             <span class="text-[10px] text-zinc-500 shrink-0">▾</span>
           </button>
-          <button type="button" onclick="stepSportProgressExercise(1)" ${names.length <= 1 ? 'disabled' : ''} title="Nächste Übung" aria-label="Nächste Übung"
+          <button type="button" onclick="stepSportProgressExercise(1)" ${names.length <= 1 ? 'disabled' : ''} title="${sportEsc(typeof t === 'function' ? t('sp.progNextEx') : 'Nächste Übung')}" aria-label="${sportEsc(typeof t === 'function' ? t('sp.progNextEx') : 'Nächste Übung')}"
             class="w-10 h-10 sm:w-7 sm:h-7 rounded-xl flex items-center justify-center text-base sm:text-sm font-semibold transition ${names.length > 1 ? 'text-zinc-300 hover:bg-zinc-800 hover:text-white' : 'text-zinc-700 cursor-not-allowed'}">›</button>
         </div>
 
@@ -7456,7 +7473,7 @@ function renderSportProgress() {
         <div class="flex flex-wrap items-center gap-2 text-[11px]">${controlsLine}</div>
         ${dates.length > 0
           ? sportLineChart(series, dates.map(fmtDateLbl), tooltips, useIndependent)
-          : '<p class="text-[11px] text-zinc-500 py-3 text-center">Keine Einträge in diesem Zeitraum.</p>'}
+          : `<p class="text-[11px] text-zinc-500 py-3 text-center">${typeof t === 'function' ? t('sp.progNoEntries') : 'Keine Einträge in diesem Zeitraum.'}</p>`}
         ${runTeaserHtml}
       </div>`;
   } else {
@@ -7467,19 +7484,19 @@ function renderSportProgress() {
     <section id="sec-sport-progress" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5 min-w-0">
-          <h2 class="text-sm font-semibold text-white truncate">Fortschritt &amp; Bestleistungen</h2>
-          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportProgress')", 'Info zu Fortschritt & Bestleistungen') : ''}
+          <h2 class="text-sm font-semibold text-white truncate">${typeof t === 'function' ? t('sp.progHeading') : 'Fortschritt &amp; Bestleistungen'}</h2>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportProgress')", typeof t === 'function' ? t('sp.progInfo') : 'Info zu Fortschritt & Bestleistungen') : ''}
         </div>
         ${allTrained.length > 0 && hasCardio ? `
           <div class="inline-flex items-center bg-zinc-950/75 border border-border rounded-xl p-0.5 shrink-0">
             <button type="button" onclick="setSportProgressMode('strength')"
               class="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-semibold transition ${
                 effectiveMode === 'strength' ? 'bg-cyan-500/20 text-cyan-300' : 'text-zinc-400 hover:text-zinc-200'
-              }">Kraft</button>
+              }">${typeof t === 'function' ? t('sp.progStrength') : 'Kraft'}</button>
             <button type="button" onclick="setSportProgressMode('running')"
               class="min-h-[38px] sm:min-h-0 px-3 sm:px-2.5 py-1.5 sm:py-1 rounded-lg text-xs sm:text-[11px] font-semibold transition ${
                 effectiveMode === 'running' ? 'bg-cyan-500/20 text-cyan-300' : 'text-zinc-400 hover:text-zinc-200'
-              }">Laufen</button>
+              }">${typeof t === 'function' ? t('sp.progRunning') : 'Laufen'}</button>
           </div>
         ` : ''}
       </div>
@@ -7516,7 +7533,7 @@ function renderTemplatePickerListHtml() {
     });
 
   if (!list.length) {
-    return '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden Workouts im Verlauf gefunden.</p>';
+    return `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('sp.tmplNoMatch') : 'Keine passenden Workouts im Verlauf gefunden.'}</p>`;
   }
   return list.slice(0, 40).map(w => `
     <button onclick="closeModal(); startWorkoutFromTemplate('${w.id}')"
@@ -7533,17 +7550,18 @@ function renderTemplatePickerListHtml() {
 }
 
 function renderTemplatePickerModal() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   openModal(`
     <div class="space-y-3.5">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">Vorlage aus Verlauf wählen</h3>
-          <p class="text-[11px] text-zinc-400">Alle Übungen, Sätze &amp; Gewichte werden direkt vorbefüllt</p>
+          <h3 class="text-base font-semibold text-white">${_t('sp.tmplTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('sp.tmplSub')}</p>
         </div>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <input id="sport-tmpl-search" type="search" value="${sportEsc(sportTemplatePickerQuery)}"
-        placeholder="Suche nach Training oder Übung (z. B. Hygia, Dips…)"
+        placeholder="${sportEsc(_t('sp.tmplSearchPh'))}"
         oninput="updateTemplatePickerQuery(this.value)" class="${SPORT_INPUT}" />
       <div id="sport-tmpl-list" class="space-y-2 max-h-[56vh] overflow-y-auto pr-0.5">
         ${renderTemplatePickerListHtml()}
@@ -8220,13 +8238,14 @@ function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
 
   sportSetInputCtx = { exIdx, setIdx, timed };
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   openModal(`
     <form onsubmit="saveSportSetInputModal(event, true)" class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Satz ${setIdx + 1} eingeben</div>
-          <h3 class="text-base font-bold text-white truncate mt-0.5">${sportEsc(ex.name || 'Übung')}</h3>
-          ${prevLabel ? `<div class="text-[11px] text-cyan-400 mt-0.5">Letztes Mal: ${prevLabel}</div>` : ''}
+          <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${_t('sp.setEnterTitle', { n: setIdx + 1 })}</div>
+          <h3 class="text-base font-bold text-white truncate mt-0.5">${sportEsc(ex.name || _t('sp.cardExercises'))}</h3>
+          ${prevLabel ? `<div class="text-[11px] text-cyan-400 mt-0.5">${_t('sp.lastTime', { v: prevLabel })}</div>` : ''}
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-base">✕</button>
       </div>
@@ -8234,10 +8253,10 @@ function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
       <!-- Großes Fokus-Feld: Gewicht (kg) -->
       <div class="rounded-2xl bg-zinc-950/80 border ${focusField === 'kg' ? 'border-cyan-500/60' : 'border-border'} p-3.5 space-y-2.5">
         <div class="flex items-center justify-between">
-          <label for="sport-set-modal-kg" class="text-xs font-semibold text-zinc-300">Gewicht (kg)</label>
+          <label for="sport-set-modal-kg" class="text-xs font-semibold text-zinc-300">${_t('sp.weightKg')}</label>
           <button type="button" onclick="clearSportSetModalKg()"
             class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[10px] font-medium text-zinc-400 hover:text-zinc-200 transition">
-            Bodyweight (0)
+            ${_t('sp.bodyweight0')}
           </button>
         </div>
         <div class="flex items-center gap-2">
@@ -8264,15 +8283,15 @@ function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
 
       <!-- Großes Fokus-Feld: Wiederholungen / Zeit -->
       <div class="rounded-2xl bg-zinc-950/80 border ${focusField !== 'kg' ? 'border-cyan-500/60' : 'border-border'} p-3.5 space-y-2.5">
-        <label for="sport-set-modal-repsec" class="block text-xs font-semibold text-zinc-300">${timed ? 'Haltezeit (Sekunden)' : 'Wiederholungen'}</label>
+        <label for="sport-set-modal-repsec" class="block text-xs font-semibold text-zinc-300">${timed ? _t('sp.holdSec') : _t('sp.reps')}</label>
         <div class="flex items-center gap-2">
           <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? -5 : -1})"
             class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '−5' : '−1'}</button>
           <div class="flex-1 flex items-center justify-center bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-2xl px-3 py-2">
-            <input id="sport-set-modal-repsec" type="text" inputmode="numeric" value="${initSecond}" placeholder="${timed ? 'Sek.' : 'Wdh.'}"
+            <input id="sport-set-modal-repsec" type="text" inputmode="numeric" value="${initSecond}" placeholder="${sportEsc(timed ? _t('sp.secShort') : _t('sp.repsShort'))}"
               onfocus="this.select()" oninput="sanitizeSportNumInput(this, false)"
               class="w-full bg-transparent text-3xl font-bold text-white text-center focus:outline-none tabular-nums" />
-            <span class="text-xs font-semibold text-zinc-400 shrink-0">${timed ? 's' : 'Wdh.'}</span>
+            <span class="text-xs font-semibold text-zinc-400 shrink-0">${timed ? 's' : _t('sp.repsShort')}</span>
           </div>
           <button type="button" onclick="stepSportSetModalField('repsec', ${timed ? 5 : 1})"
             class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">${timed ? '+5' : '+1'}</button>
@@ -8290,11 +8309,11 @@ function openSportSetInputModal(exIdx, setIdx, focusField = 'kg') {
       <div class="flex gap-2 pt-1">
         <button type="button" onclick="saveSportSetInputModal(null, false)"
           class="px-4 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition">
-          Speichern
+          ${_t('sp.save')}
         </button>
         <button type="submit"
           class="flex-1 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs transition">
-          ✓ Übernehmen &amp; Satz abhaken
+          ${_t('sp.applyCheckSet')}
         </button>
       </div>
     </form>
@@ -8955,34 +8974,35 @@ function computeWorkoutInsights(w, prHits) {
   ;
   const prevSame = prev.find(x => x.activityId === w.activityId) || prev[0] || null;
   const parts = [];
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   if (w.type === 'strength') {
     out.exCount = (w.exercises || []).length;
     out.sets = workoutSetCount(w);
     out.volKg = Math.round(workoutVolume(w));
     const mc = computeMuscleSetCounts([w]);
     out.muscles = Object.entries(mc).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    parts.push(`${out.exCount} Übungen, ${out.sets} Sätze` + (out.volKg > 0 ? `, ${out.volKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg Gesamtvolumen` : '') + (dur > 0 ? ` in ${Math.round(dur)} min` : ''));
+    parts.push(_t('sp.insStrength', { ex: out.exCount, sets: out.sets }) + (out.volKg > 0 ? _t('sp.insTotalVol', { v: out.volKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) }) : '') + (dur > 0 ? _t('sp.insInMin', { m: Math.round(dur) }) : ''));
     if (prevSame) {
       const pv = Math.round(workoutVolume(prevSame));
       if (pv > 0 && out.volKg > 0) {
         out.volDeltaPct = Math.round((out.volKg - pv) / pv * 100);
         out.prevDate = prevSame.date;
-        parts.push(`Volumen ${out.volDeltaPct >= 0 ? '+' : ''}${out.volDeltaPct} % gegenüber dem letzten Training (${formatDisplayDate(prevSame.date)})`);
+        parts.push(_t('sp.insVolDelta', { s: out.volDeltaPct >= 0 ? '+' : '', p: out.volDeltaPct, d: formatDisplayDate(prevSame.date) }));
       }
     }
-    if (out.muscles.length) parts.push(`Schwerpunkt: ${out.muscles.slice(0, 3).map(([g]) => muscleGroupInfo(g).label).join(', ')}`);
+    if (out.muscles.length) parts.push(_t('sp.insFocus', { m: out.muscles.slice(0, 3).map(([g]) => muscleGroupInfo(g).label).join(', ') }));
   } else if (w.type === 'cardio') {
     out.dist = Number(w.distance) || 0;
-    parts.push(`${out.dist > 0 ? fmtNum(out.dist, 2) + ' km' : 'Ausdauer'}${dur > 0 ? ' in ' + Math.round(dur) + ' min' : ''}`);
+    parts.push(`${out.dist > 0 ? fmtNum(out.dist, 2) + ' km' : _t('sp.insCardio')}${dur > 0 ? _t('sp.insInMin', { m: Math.round(dur) }) : ''}`);
     if (out.dist > 0 && dur > 0) parts.push(`Pace ${fmtPace(dur / out.dist)}`);
     if (prevSame && Number(prevSame.distance) > 0 && out.dist > 0) {
       out.distDeltaPct = Math.round((out.dist - prevSame.distance) / prevSame.distance * 100);
-      parts.push(`Distanz ${out.distDeltaPct >= 0 ? '+' : ''}${out.distDeltaPct} % ggü. letzter Einheit`);
+      parts.push(_t('sp.insDistDelta', { s: out.distDeltaPct >= 0 ? '+' : '', p: out.distDeltaPct }));
     }
   } else {
     parts.push(dur > 0 ? `${Math.round(dur)} min ${title}` : title);
   }
-  if (out.prHits.length) parts.push(`${out.prHits.length} neue ${out.prHits.length === 1 ? 'Bestleistung' : 'Bestleistungen'}`);
+  if (out.prHits.length) parts.push(_t(out.prHits.length === 1 ? 'sp.insNewPbOne' : 'sp.insNewPbMany', { n: out.prHits.length }));
   out.text = parts.join(' · ');
   return out;
 }
@@ -8996,17 +9016,18 @@ function renderWorkoutSummaryCard(w) {
   if (!w) return '';
   let sm = w.summary && typeof w.summary === 'object' ? w.summary : null;
   if (!sm) { try { sm = computeWorkoutInsights(w, []); } catch (e) { return ''; } }
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const chips = [];
   if (w.type === 'strength') {
-    chips.push(['Übungen', sm.exCount], ['Sätze', sm.sets], ['Volumen', sm.volKg > 0 ? (sm.volKg >= 1000 ? fmtNum(sm.volKg / 1000, 1) + ' t' : sm.volKg + ' kg') : '—']);
+    chips.push([_t('sp.cardExercises'), sm.exCount], [_t('sp.cardSets'), sm.sets], [_t('sp.cardVolume'), sm.volKg > 0 ? (sm.volKg >= 1000 ? fmtNum(sm.volKg / 1000, 1) + ' t' : sm.volKg + ' kg') : '—']);
   }
-  if (Number(w.duration) > 0) chips.push(['Dauer', Math.round(w.duration) + ' min']);
+  if (Number(w.duration) > 0) chips.push([_t('sp.cardDuration'), Math.round(w.duration) + ' min']);
   const delta = sm.volDeltaPct !== undefined ? sm.volDeltaPct : sm.distDeltaPct;
   const deltaHtml = delta !== undefined
-    ? `<span class="${delta >= 0 ? 'text-cyan-400' : 'text-cyan-400'} font-semibold">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} % vs. letztes Training</span>` : '';
+    ? `<span class="${delta >= 0 ? 'text-cyan-400' : 'text-cyan-400'} font-semibold">${delta >= 0 ? '▲' : '▼'} ${Math.abs(delta)} % ${_t('sp.cardVsLast')}</span>` : '';
   return `
     <section class="rounded-2xl bg-zinc-900/80 border border-cyan-500/25 p-3 space-y-2" data-workout-summary="${sportEsc(String(w.id || ''))}">
-      <div class="text-[11px] font-bold text-cyan-300">Zusammenfassung</div>
+      <div class="text-[11px] font-bold text-cyan-300">${_t('sp.cardSummary')}</div>
       ${chips.length ? `<div class="grid grid-cols-${Math.min(4, chips.length)} gap-1.5 text-center">
         ${chips.map(([l, v]) => `<div class="rounded-xl bg-zinc-950/70 border border-border py-1.5"><div class="text-[9px] text-zinc-400">${l}</div><div class="text-xs font-bold text-white">${sportEsc(String(v))}</div></div>`).join('')}
       </div>` : ''}
@@ -9026,6 +9047,7 @@ function openWorkoutSummaryModal(workout, prHits = []) {
   const dashOffset = circ * (1 - stats.pct / 100);
   const ringStroke = stats.goalReached ? '#22d3ee' : '#0ea5e9';
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   let kpisHtml = '';
   let extraHtml = '';
 
@@ -9036,15 +9058,15 @@ function openWorkoutSummaryModal(workout, prHits = []) {
     kpisHtml = `
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Dauer</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardDuration')}</div>
           <div class="text-sm font-bold text-white mt-0.5">${workout.duration > 0 ? `${Math.round(workout.duration)} min` : '—'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Sätze</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardSets')}</div>
           <div class="text-sm font-bold text-cyan-400 mt-0.5">${setsCount}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Volumen</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardVolume')}</div>
           <div class="text-sm font-bold text-sky-400 mt-0.5">${volKg > 0 ? volLabel : '—'}</div>
         </div>
       </div>
@@ -9070,15 +9092,15 @@ function openWorkoutSummaryModal(workout, prHits = []) {
     kpisHtml = `
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Distanz</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.runDist')}</div>
           <div class="text-sm font-bold text-cyan-400 mt-0.5">${dist > 0 ? `${fmtNum(dist, 2)} km` : '—'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Zeit</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardTime')}</div>
           <div class="text-sm font-bold text-white mt-0.5">${dur > 0 ? `${Math.round(dur)} min` : '—'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">${paceStr !== '—' ? 'Pace' : 'Verbrauch'}</div>
+          <div class="text-[10px] text-zinc-400">${paceStr !== '—' ? 'Pace' : _t('sp.cardBurn')}</div>
           <div class="text-sm font-bold text-sky-400 mt-0.5">${paceStr !== '—' ? paceStr : (estKcal > 0 ? `~${estKcal} kcal` : '—')}</div>
         </div>
       </div>
@@ -9089,11 +9111,11 @@ function openWorkoutSummaryModal(workout, prHits = []) {
     kpisHtml = `
       <div class="grid grid-cols-2 gap-2 text-center">
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Dauer</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardDuration')}</div>
           <div class="text-sm font-bold text-cyan-400 mt-0.5">${dur > 0 ? `${Math.round(dur)} min` : '—'}</div>
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
-          <div class="text-[10px] text-zinc-400">Gesch. Verbrauch</div>
+          <div class="text-[10px] text-zinc-400">${_t('sp.cardEstBurn')}</div>
           <div class="text-sm font-bold text-sky-400 mt-0.5">${estKcal > 0 ? `~${estKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : '—'}</div>
         </div>
       </div>
@@ -9104,7 +9126,7 @@ function openWorkoutSummaryModal(workout, prHits = []) {
     <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/35 p-3 space-y-1.5">
       <div class="text-xs font-bold text-cyan-300 inline-flex items-center gap-1.5">
         ${typeof uiIcon === 'function' ? uiIcon('trophy', 'w-3.5 h-3.5 shrink-0') : ''}
-        <span>${prHits.length} ${prHits.length === 1 ? 'neue Bestleistung' : 'neue Bestleistungen'} geknackt</span>
+        <span>${_t(prHits.length === 1 ? 'sp.sumPrBrokenOne' : 'sp.sumPrBrokenMany', { n: prHits.length })}</span>
       </div>
       <div class="flex flex-wrap gap-1.5">
         ${prHits.map(p => `
@@ -9121,12 +9143,12 @@ function openWorkoutSummaryModal(workout, prHits = []) {
       <div class="flex items-start justify-between gap-2">
         <div>
           <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-bold">
-            ✓ Training abgeschlossen
+            ${_t('sp.sumDoneBadge')}
           </span>
           <h3 class="text-base font-bold text-white mt-1.5">${sportEsc(title)}</h3>
           <p class="text-[11px] text-zinc-400">${formatDisplayDate(workout.date)}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${sportEsc(_t('sp.close'))}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       ${kpisHtml}
@@ -9146,17 +9168,17 @@ function openWorkoutSummaryModal(workout, prHits = []) {
         </div>
         <div class="min-w-0 flex-1">
           <div class="text-xs font-semibold ${stats.goalReached ? 'text-cyan-400' : 'text-white'}">
-            ${stats.goalReached ? 'Wochenziel erreicht!' : `Noch ${stats.remaining} ${stats.remaining === 1 ? 'Einheit' : 'Einheiten'} bis zum Wochenziel`}
+            ${stats.goalReached ? _t('sp.sumGoalDone') : _t(stats.remaining === 1 ? 'sp.sumGoalRemOne' : 'sp.sumGoalRemMany', { n: stats.remaining })}
           </div>
           <div class="text-[11px] text-zinc-400 mt-0.5">
-            ${stats.currentStreak > 0 ? `${stats.currentStreak} ${stats.currentStreak === 1 ? 'Woche' : 'Wochen'} Streak · ` : ''}Sport-Kalorienbonus auf der Tagesbilanz aktiv
+            ${stats.currentStreak > 0 ? `${_t(stats.currentStreak === 1 ? 'sp.wkGoalStreakOne' : 'sp.wkGoalStreakMany', { n: stats.currentStreak })} · ` : ''}${_t('sp.sumKcalBonus')}
           </div>
         </div>
       </div>
 
       <button type="button" onclick="closeModal()"
         class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs transition">
-        Fertig
+        ${_t('sp.done')}
       </button>
     </div>
   `);
@@ -9165,8 +9187,8 @@ function openWorkoutSummaryModal(workout, prHits = []) {
 function saveWorkout() {
   const d = sportDraft;
   if (!d) return;
-  if (!d.date) return alert('Bitte ein Datum wählen.');
-  if (!d.activityId) return alert('Bitte zuerst unter Habits eine Aktivität anlegen.');
+  if (!d.date) return alert(typeof t === 'function' ? t('sp.errNoDate') : 'Bitte ein Datum wählen.');
+  if (!d.activityId) return alert(typeof t === 'function' ? t('sp.errNoActivity') : 'Bitte zuerst unter Habits eine Aktivität anlegen.');
 
   let dur = Number(d.duration) || 0;
   if (!dur) {
@@ -9205,14 +9227,14 @@ function saveWorkout() {
         };
       })
       .filter(ex => ex.name && ex.sets.length > 0);
-    if (w.exercises.length === 0) return alert('Bitte mindestens eine Übung mit einem gültigen Satz (Wdh. oder Sek. > 0) erfassen.');
+    if (w.exercises.length === 0) return alert(typeof t === 'function' ? t('sp.errNoExSet') : 'Bitte mindestens eine Übung mit einem gültigen Satz (Wdh. oder Sek. > 0) erfassen.');
   } else if (d.type === 'cardio') {
     w.distance = Number(d.distance) || 0;
     w.hr = Number(d.hr) || 0;
     w.elev = Number(d.elev) || 0;
-    if (!(w.distance > 0) && !(w.duration > 0)) return alert('Bitte Distanz oder Zeit angeben.');
+    if (!(w.distance > 0) && !(w.duration > 0)) return alert(typeof t === 'function' ? t('sp.errNoDistTime') : 'Bitte Distanz oder Zeit angeben.');
   } else if (!(w.duration > 0) && !w.notes) {
-    return alert('Bitte Dauer oder Notiz angeben.');
+    return alert(typeof t === 'function' ? t('sp.errNoDurNote') : 'Bitte Dauer oder Notiz angeben.');
   }
 
   // Neue PRs dieses Trainings vor dem Speichern ermitteln
@@ -9255,18 +9277,19 @@ function saveWorkout() {
   if (wasNewWorkout) {
     openWorkoutSummaryModal(w, savedPrHits);
   } else if (savedPrHits.length > 0 && typeof showToast === 'function') {
-    showToast(`Workout aktualisiert · ${savedPrHits.length} ${savedPrHits.length === 1 ? 'PR' : 'PRs'}`);
+    showToast(typeof t === 'function' ? t('sp.woUpdatedPr', { n: savedPrHits.length, u: savedPrHits.length === 1 ? 'PR' : 'PRs' }) : `Workout aktualisiert · ${savedPrHits.length} ${savedPrHits.length === 1 ? 'PR' : 'PRs'}`);
   }
 }
 
 function deleteWorkout(id) {
   const w = getWorkouts().find(x => x.id === id);
   if (!w) return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   showConfirmDialog({
-    title: 'Einheit löschen?',
-    message: 'Die Einheit wird dauerhaft aus deinem Verlauf gelöscht. Das lässt sich nicht rückgängig machen.',
-    detail: `${w.title || getActivityName(w.activityId) || 'Einheit'} · ${formatDisplayDate(w.date)}`,
-    confirmLabel: 'Löschen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
+    title: _t('sp.delTitle'),
+    message: _t('sp.delMsg'),
+    detail: `${w.title || getActivityName(w.activityId) || _t('sp.session')} · ${formatDisplayDate(w.date)}`,
+    confirmLabel: _t('sp.delete'), cancelLabel: _t('sp.keep'), icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       state.workouts = getWorkouts().filter(x => x.id !== id);
       if (typeof saReverseWorkout === 'function') saReverseWorkout(id);
@@ -9746,7 +9769,7 @@ async function analyzeSportVoiceDictation() {
   const spokenText = (inp?.value || '').trim();
   if (!spokenText && !sportVoiceAudioBase64) {
     if (statusEl) {
-      statusEl.textContent = 'Bitte zuerst einsprechen oder deine Übungen eintippen.';
+      statusEl.textContent = typeof t === 'function' ? t('sp.voiceEmpty') : 'Bitte zuerst einsprechen oder deine Übungen eintippen.';
       statusEl.className = 'text-xs text-rose-400';
     }
     return;
@@ -9762,14 +9785,14 @@ async function analyzeSportVoiceDictation() {
       stopSportVoiceStreamOnly();
       closeModal();
       if (typeof showToast === 'function') {
-        showToast(`🎙️ ${res.setCount} Satz/Sätze direkt ins Training übernommen`);
+        showToast(typeof t === 'function' ? t('sp.voiceApplied', { n: res.setCount }) : `🎙️ ${res.setCount} Satz/Sätze direkt ins Training übernommen`);
       }
       return;
     }
     if (statusEl) {
       statusEl.textContent = !apiKey
-        ? 'Für komplexe Spracheingaben bitte deinen Gemini API Key (unter KI-Analyse) hinterlegen.'
-        : 'Offline nicht eindeutig erkannt – z. B. „Bankdrücken 80kg 3x10“ versuchen.';
+        ? (typeof t === 'function' ? t('sp.voiceNeedKey') : 'Für komplexe Spracheingaben bitte deinen Gemini API Key (unter KI-Analyse) hinterlegen.')
+        : (typeof t === 'function' ? t('sp.voiceOfflineFail') : 'Offline nicht eindeutig erkannt – z. B. „Bankdrücken 80kg 3x10“ versuchen.');
       statusEl.className = 'text-xs text-cyan-300';
     }
     return;
@@ -9777,7 +9800,7 @@ async function analyzeSportVoiceDictation() {
 
   if (!apiKey) {
     if (statusEl) {
-      statusEl.textContent = 'Bitte zuerst deinen Gemini API Key (unter Food → KI-Analyse) speichern.';
+      statusEl.textContent = typeof t === 'function' ? t('sp.voiceNeedKeyFood') : 'Bitte zuerst deinen Gemini API Key (unter Food → KI-Analyse) speichern.';
       statusEl.className = 'text-xs text-rose-400';
     }
     return;
@@ -9785,10 +9808,10 @@ async function analyzeSportVoiceDictation() {
 
   if (btn) {
     btn.disabled = true;
-    btn.textContent = '⏳ KI erkennt Sätze…';
+    btn.textContent = typeof t === 'function' ? t('sp.voiceAnalyzing') : '⏳ KI erkennt Sätze…';
   }
   if (statusEl) {
-    statusEl.textContent = '⚡ Werte Übungen, Gewichte & Wiederholungen aus…';
+    statusEl.textContent = typeof t === 'function' ? t('sp.voiceParsing') : '⚡ Werte Übungen, Gewichte & Wiederholungen aus…';
     statusEl.className = 'text-xs text-zinc-300';
   }
 
@@ -9883,15 +9906,15 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
 
     const applied = applyVoiceWorkoutResult(parsed);
     if (!applied.cardio && applied.setCount === 0) {
-      throw new Error('Keine Übungen oder Sätze erkannt – bitte kurz deutlicher wiederholen.');
+      throw new Error(typeof t === 'function' ? t('sp.voiceNoMatch') : 'Keine Übungen oder Sätze erkannt – bitte kurz deutlicher wiederholen.');
     }
 
     stopSportVoiceStreamOnly();
     closeModal();
     if (typeof showToast === 'function') {
       showToast(applied.cardio
-        ? '🎙️ Ausdauer-Einheit per Sprache übernommen'
-        : `🎙️ ${applied.setCount} Satz/Sätze automatisch ins Training eingetragen`);
+        ? (typeof t === 'function' ? t('sp.voiceCardioOk') : '🎙️ Ausdauer-Einheit per Sprache übernommen')
+        : (typeof t === 'function' ? t('sp.voiceStrengthOk', { n: applied.setCount }) : `🎙️ ${applied.setCount} Satz/Sätze automatisch ins Training eingetragen`));
     }
   } catch (err) {
     // Letzter Fallback: lokaler Parser bei Netzwerkproblemen
@@ -9902,7 +9925,7 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
         stopSportVoiceStreamOnly();
         closeModal();
         if (typeof showToast === 'function') {
-          showToast(`🎙️ ${applied.setCount} Satz/Sätze (offline erkannt) eingetragen`);
+          showToast(typeof t === 'function' ? t('sp.voiceOfflineOk', { n: applied.setCount }) : `🎙️ ${applied.setCount} Satz/Sätze (offline erkannt) eingetragen`);
         }
         return;
       }
@@ -9914,7 +9937,7 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
   } finally {
     if (btn) {
       btn.disabled = false;
-      btn.innerHTML = `${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Erkennen &amp; eintragen</span>`;
+      btn.innerHTML = `${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('sp.voiceDetectBtn') : 'Erkennen &amp; eintragen'}</span>`;
     }
   }
 }
@@ -10091,7 +10114,7 @@ function toggleExercisePinFromDetail(exName) {
   const idx = cur.indexOf(exName);
   if (idx >= 0) {
     if (cur.length <= 1) {
-      if (typeof showToast === 'function') showToast('Mindestens eine Übung bleibt unter „Aktuelle Leistungen“ angepinnt.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.pinMinOne') : 'Mindestens eine Übung bleibt unter „Aktuelle Leistungen“ angepinnt.');
       return;
     }
     cur.splice(idx, 1);
@@ -10103,8 +10126,8 @@ function toggleExercisePinFromDetail(exName) {
   render();
   if (typeof showToast === 'function') {
     showToast(idx >= 0
-      ? 'Aus „Aktuelle Leistungen“ (Sport-Übersicht) entfernt'
-      : '★ Unter „Aktuelle Leistungen“ (Sport-Übersicht) angepinnt');
+      ? (typeof t === 'function' ? t('sp.pinRemoved') : 'Aus „Aktuelle Leistungen“ (Sport-Übersicht) entfernt')
+      : (typeof t === 'function' ? t('sp.pinAdded') : '★ Unter „Aktuelle Leistungen“ (Sport-Übersicht) angepinnt'));
   }
 }
 
@@ -10116,7 +10139,7 @@ async function handleExercisePhotoUpload(event, exName) {
   const MAX_PHOTOS = 4;
   const remaining = MAX_PHOTOS - meta.photos.length;
   if (remaining <= 0) {
-    if (typeof showToast === 'function') showToast(`Maximal ${MAX_PHOTOS} Fotos pro Übung möglich.`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.photoMax', { n: MAX_PHOTOS }) : `Maximal ${MAX_PHOTOS} Fotos pro Übung möglich.`);
     try { input.value = ''; } catch (e) {}
     return;
   }
@@ -10142,16 +10165,16 @@ async function handleExercisePhotoUpload(event, exName) {
         persistStateLocal();
       } catch (quotaErr) {
         upsertExerciseMeta(exName, { photos: meta.photos });
-        if (typeof showToast === 'function') showToast('Speicherplatz voll – bitte ältere Fotos entfernen.');
+        if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.photoQuota') : 'Speicherplatz voll – bitte ältere Fotos entfernen.');
         render();
         return;
       }
       saveState();
       render();
-      if (typeof showToast === 'function') showToast('📸 Übungsfoto gespeichert');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.photoSaved') : '📸 Übungsfoto gespeichert');
     }
   } catch (err) {
-    if (typeof showToast === 'function') showToast(`Foto-Fehler: ${err?.message || 'Konnte nicht geladen werden'}`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sp.photoErr', { msg: err?.message || t('sp.photoLoadErr') }) : `Foto-Fehler: ${err?.message || 'Konnte nicht geladen werden'}`);
   } finally {
     if (input) {
       try { input.value = ''; } catch (e) {}
@@ -10160,17 +10183,18 @@ async function handleExercisePhotoUpload(event, exName) {
 }
 
 function deleteExercisePhoto(exName, photoId) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   showConfirmDialog({
-    title: 'Foto entfernen?',
-    message: 'Das Übungsfoto wird gelöscht.',
+    title: _t('sp.photoDelTitle'),
+    message: _t('sp.photoDelMsg'),
     detail: exName,
-    confirmLabel: 'Entfernen', cancelLabel: 'Behalten', icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
+    confirmLabel: _t('sp.remove'), cancelLabel: _t('sp.keep'), icon: uiIcon('trash', 'w-6 h-6 text-rose-400'), danger: true,
     onConfirm: () => {
       const meta = getExerciseMeta(exName);
       upsertExerciseMeta(exName, { photos: meta.photos.filter(p => p.id !== photoId) });
       saveState();
       render();
-      if (typeof showToast === 'function') showToast('Foto entfernt');
+      if (typeof showToast === 'function') showToast(_t('sp.photoRemoved'));
     }
   });
 }
@@ -10192,10 +10216,10 @@ function openExercisePhotoLightbox(exName, photoId) {
       <div class="flex gap-2">
         <button type="button" onclick="closeModal(); deleteExercisePhoto('${safeEx}', '${ph.id}')"
           class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-300 text-xs font-semibold transition">
-          Foto löschen
+          ${typeof t === 'function' ? t('sp.photoDeleteBtn') : 'Foto löschen'}
         </button>
         <button type="button" onclick="closeModal()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-semibold transition">
-          Schließen
+          ${typeof t === 'function' ? t('sp.close') : 'Schließen'}
         </button>
       </div>
     </div>
@@ -10229,7 +10253,9 @@ function startOrAddExerciseToWorkout(exName) {
   saveSportDraftLocal();
   render();
   if (typeof showToast === 'function') {
-    showToast(already ? `🏋️ „${meta.name}“ ist bereits im Training` : `🏋️ „${meta.name}“ ins Training übernommen`);
+    showToast(already
+      ? (typeof t === 'function' ? t('sp.exAlreadyInWo', { name: meta.name }) : `🏋️ „${meta.name}“ ist bereits im Training`)
+      : (typeof t === 'function' ? t('sp.exAddedToWo', { name: meta.name }) : `🏋️ „${meta.name}“ ins Training übernommen`));
   }
 }
 
@@ -10255,13 +10281,13 @@ function openCreateExerciseModal() {
     <form onsubmit="saveNewExerciseEntity(event)" class="space-y-4">
       <div class="flex items-center justify-between">
         <div>
-          <h3 class="text-base font-semibold text-white">+ Neue Übung anlegen</h3>
-          <p class="text-[11px] text-zinc-400">Als eigene Übung mit Muskelfokus, Notizen &amp; Verlauf speichern</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('sp.newExTitle') : '+ Neue Übung anlegen'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('sp.newExSub') : 'Als eigene Übung mit Muskelfokus, Notizen &amp; Verlauf speichern'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div>
-        <label class="text-[11px] text-zinc-400">Übungsname</label>
+        <label class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('sp.newExNameLbl') : 'Übungsname'}</label>
         <input id="new-ex-name" type="text" required placeholder="${sportEsc(typeof t === 'function' ? t('sp.phNewExName') : 'z. B. Kabel-Seitheben, Bulgarian Split Squats…')}" class="${SPORT_INPUT} mt-1" />
       </div>
       <div>
