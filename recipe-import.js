@@ -387,14 +387,14 @@ function riConversionHint(row, candidate) {
     const baseMass = (rU === 'kg' || rU === 'l') ? amt * 1000 : amt;
     const share = baseMass / conv.factor;
     const dec = share > 0 && share < 0.01 ? 3 : 2;
-    const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString('de-DE', { maximumFractionDigits: dec });
-    return `✓ Automatische Umrechnung: ${amt.toLocaleString('de-DE')} ${rU} ≈ ${shareTxt} ${cLbl} (à ${conv.factor} ${conv.massUnit})`;
+    const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: dec });
+    return `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} ≈ ${shareTxt} ${cLbl} (à ${conv.factor} ${conv.massUnit})`;
   }
   if (riIsDiscreteUnit(rU) && riIsMassUnit(cU)) {
     const conv = riCandidateConversionFactor(cU, candidate);
     if (!(conv.factor > 0)) return null;
     const mass = Math.round(amt * conv.factor * 10) / 10;
-    return `✓ Automatische Umrechnung: ${amt.toLocaleString('de-DE')} ${rU} = ${mass.toLocaleString('de-DE')} ${conv.massUnit} (à ${conv.factor} ${conv.massUnit})`;
+    return `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} = ${mass.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${conv.massUnit} (à ${conv.factor} ${conv.massUnit})`;
   }
   return null;
 }
@@ -782,7 +782,7 @@ function riRenderModal() {
               if (rowUnitNorm && !unitOpts.includes(rowUnitNorm)) unitOpts.push(rowUnitNorm);
               let badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">Neu / Unmapped</span>`;
               if (cand && cand.inStock) {
-                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">Auf Lager: ${riEsc(cand.stockGrams.toLocaleString('de-DE', { maximumFractionDigits: 2 }))} ${riEsc(stockDispU)}</span>`;
+                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">Auf Lager: ${riEsc(cand.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }))} ${riEsc(stockDispU)}</span>`;
               } else if (cand) {
                 badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-[10px] font-medium text-sky-300">Im Artikelstamm</span>`;
               }
@@ -805,7 +805,7 @@ function riRenderModal() {
                       <option value="" ${!row.selectedCandidateId ? 'selected' : ''}>— Neu / Unmapped belassen —</option>
                       ${inStockList.length ? `
                         <optgroup label="Auf Lager (Bestand &gt; 0)">
-                          ${inStockList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.stockGrams.toLocaleString('de-DE', { maximumFractionDigits: 2 }))} ${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
+                          ${inStockList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }))} ${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
                         </optgroup>
                       ` : ''}
                       ${masterOnlyList.length ? `

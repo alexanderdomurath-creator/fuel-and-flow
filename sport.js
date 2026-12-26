@@ -838,7 +838,7 @@ function updateCardioQuickModalPreview(changedField = '') {
   }
   if (kcalEl) {
     const kcal = estimateCardioKcal(cardioQuickPreset, dur, dist);
-    kcalEl.textContent = kcal > 0 ? `~${kcal.toLocaleString('de-DE')} kcal` : '—';
+    kcalEl.textContent = kcal > 0 ? `~${kcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : '—';
   }
 }
 
@@ -2199,13 +2199,15 @@ async function showRestOngoingNotification() {
     }
     if (!sportRestEndMs) return;
     const esN = typeof appLang !== 'undefined' && appLang === 'es';
-    const endClock = new Date(sportRestEndMs).toLocaleTimeString(esN ? 'es-ES' : 'de-DE', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    const enN = typeof appLang !== 'undefined' && appLang === 'en';
+    const locN = esN ? 'es-ES' : (typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE');
+    const endClock = new Date(sportRestEndMs).toLocaleTimeString(locN, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     const leftSec = Math.max(0, Math.ceil((sportRestEndMs - Date.now()) / 1000));
     const remStr = fmtRestBarClock(leftSec);
     const hint = typeof getNextOpenSetHint === 'function' ? getNextOpenSetHint() : '';
-    const title = esN ? `⏱ Descanso · fin ${endClock}` : `⏱ Pause bis ${endClock} Uhr`;
-    const body = (esN ? `Restan ${remStr} min` : `Restzeit ca. ${remStr} Min.`)
-      + (hint ? (esN ? '\nDespués: ' : '\nDanach: ') + hint : '');
+    const title = esN ? `⏱ Descanso · fin ${endClock}` : (enN ? `⏱ Rest until ${endClock}` : `⏱ Pause bis ${endClock} Uhr`);
+    const body = (esN ? `Restan ${remStr} min` : (enN ? `About ${remStr} min left` : `Restzeit ca. ${remStr} Min.`))
+      + (hint ? (esN ? '\nDespués: ' : (enN ? '\nNext: ' : '\nDanach: ')) + hint : '');
     const iconUrl = typeof resolveEmberAssetUrl === 'function' ? resolveEmberAssetUrl('./icon-192.png') : './icon-192.png';
     const swOpts = {
       body,
@@ -3836,20 +3838,20 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Einzigartige Orte</div>
-          <div class="text-base font-bold text-white mt-0.5">${ins.uniquePlacesCount.toLocaleString('de-DE')}</div>
+          <div class="text-base font-bold text-white mt-0.5">${ins.uniquePlacesCount.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
           <div class="text-[10px] text-zinc-500">${ins.visitDays === 0 && ins.totalVisitDaysAll > 0
             ? `<button type="button" onclick="setSportMobilityRange('all')" class="text-cyan-300 hover:underline">Gesamt: ${ins.totalVisitDaysAll} Tage →</button>`
             : (ins.newPlacesInRange > 0 ? `${ins.newPlacesInRange} neu entdeckt` : `${ins.visitDays} Tage`)}</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Aktionsradius</div>
-          <div class="text-base font-bold text-sky-300 mt-0.5">${ins.maxDistKm > 0 ? `${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km` : '—'}</div>
+          <div class="text-base font-bold text-sky-300 mt-0.5">${ins.maxDistKm > 0 ? `${Math.round(ins.maxDistKm).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} km` : '—'}</div>
           <div class="text-[10px] text-zinc-500 truncate" title="${sportEsc(ins.maxDistPlace || '')}">${ins.avgAwayDistKm !== null ? `Ø ${fmtKm1(ins.avgAwayDistKm)} km` : (ins.visitDays === 0 ? 'Keine Orte im Zeitraum' : 'Zuhause-Ort nötig')}</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Äquator-Quote</div>
           <div class="text-base font-bold text-sky-300 mt-0.5">${equatorStr}</div>
-          <div class="text-[10px] text-zinc-500">${Math.round(ins.totalKmRange).toLocaleString('de-DE')} / 40.075 km</div>
+          <div class="text-[10px] text-zinc-500">${Math.round(ins.totalKmRange).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} / 40.075 km</div>
         </div>
       </div>
 
@@ -3947,7 +3949,7 @@ function renderSportMobilityInsightsPanel(allEntries, visitMap, curYear) {
           <div class="bg-zinc-950/60 border border-border rounded-2xl p-3 space-y-2">
             <div class="flex flex-wrap items-center justify-between gap-2 text-[11px]">
               <span class="text-zinc-200 font-semibold inline-flex items-center gap-1.5">${uiIcon('compass', 'w-3.5 h-3.5 text-cyan-400')}<span>Entfernungs-Profil ab Zuhause</span></span>
-              ${ins.maxDistPlace ? `<span class="text-sky-300">Weitester Punkt: <strong>${sportEsc(ins.maxDistPlace)}</strong> (${Math.round(ins.maxDistKm).toLocaleString('de-DE')} km${ins.maxDistDate ? ` · ${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxDistDate) : ins.maxDistDate}` : ''})</span>` : ''}
+              ${ins.maxDistPlace ? `<span class="text-sky-300">Weitester Punkt: <strong>${sportEsc(ins.maxDistPlace)}</strong> (${Math.round(ins.maxDistKm).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} km${ins.maxDistDate ? ` · ${typeof formatDisplayDate === 'function' ? formatDisplayDate(ins.maxDistDate) : ins.maxDistDate}` : ''})</span>` : ''}
             </div>
             <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-[10px]">
               ${[
@@ -4083,7 +4085,7 @@ function renderSportMobilityAnalysisCard() {
               class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">← ${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : 'Zurück'}</button>
             <div class="min-w-0">
               <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('pin', 'w-4 h-4 text-cyan-400')}<span>Zeitachse &amp; Orte</span></h2>
-              <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString('de-DE')} Besuche an ${visitDates.length.toLocaleString('de-DE')} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
+              <p class="text-[11px] text-zinc-400">${visitDates.length > 0 ? `${totalVisits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Besuche an ${visitDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tagen (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})` : 'Noch keine Orte importiert'}</p>
             </div>
           </div>
           <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5">
@@ -4229,8 +4231,8 @@ function renderSportMobilityAnalysisCard() {
   const pctRun = sumTotal > 0 ? Math.round((sumRun / sumTotal) * 100) : 0;
 
   const subtitleText = allEntries.length > 0
-    ? `${allEntries.length.toLocaleString('de-DE')} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})`
-    : `${visitDates.length.toLocaleString('de-DE')} Orts-Tage (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})`;
+    ? `${allEntries.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tage erfasst (${allEntries[0].date.slice(0, 4)}–${allEntries[allEntries.length - 1].date.slice(0, 4)})`
+    : `${visitDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Orts-Tage (${visitDates[0].slice(0, 4)}–${visitDates[visitDates.length - 1].slice(0, 4)})`;
 
   return `
     <section id="sec-sport-mobility" class="bg-card border border-border rounded-3xl p-4 space-y-3">
@@ -4268,27 +4270,27 @@ function renderSportMobilityAnalysisCard() {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 uppercase tracking-wider">Gesamt</div>
-          <div class="text-base font-bold text-white mt-0.5">${Math.round(activeKm).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-base font-bold text-white mt-0.5">${Math.round(activeKm).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
           <div class="text-[10px] text-zinc-500">${kmDays} aktive Tage · Ø ${avgPerKmDay.toFixed(1).replace('.', ',')} km</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-sky-300')}<span>Gehen</span></div>
-          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumWalk).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumWalk).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
           <div class="text-[10px] text-zinc-500">${pctWalk}% Anteil</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3 text-sky-300')}<span>Rad</span></div>
-          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumCycle).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+          <div class="text-base font-bold text-sky-300 mt-0.5">${Math.round(sumCycle).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
           <div class="text-[10px] text-zinc-500">${pctCycle}% Anteil</div>
         </div>
         <div class="bg-zinc-900/70 border border-border rounded-2xl p-2.5">
           ${sumRun > 0 || sportMobilityMode === 'run' ? `
             <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('activity', 'w-3 h-3 text-cyan-300')}<span>Laufen</span></div>
-            <div class="text-base font-bold text-cyan-300 mt-0.5">${Math.round(sumRun).toLocaleString('de-DE')} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
+            <div class="text-base font-bold text-cyan-300 mt-0.5">${Math.round(sumRun).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} <span class="text-[11px] font-normal text-zinc-400">km</span></div>
             <div class="text-[10px] text-zinc-500">${pctRun}% Anteil</div>
           ` : `
             <div class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('footprints', 'w-3 h-3 text-zinc-300')}<span>Schritte</span></div>
-            <div class="text-base font-bold text-white mt-0.5">${stepDays > 0 ? Math.round(sumSteps / stepDays).toLocaleString('de-DE') : '—'}</div>
+            <div class="text-base font-bold text-white mt-0.5">${stepDays > 0 ? Math.round(sumSteps / stepDays).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
             <div class="text-[10px] text-zinc-500">${stepDays > 0 ? `Ø/Tag (${stepDays} Tage)` : 'Nur Timeline-km'}</div>
           `}
         </div>
@@ -5622,7 +5624,7 @@ function renderSportTab() {
           <div class="flex items-center gap-2">
             <span class="text-xs font-semibold text-cyan-300 truncate inline-flex items-center gap-1.5">${uiIcon('dumbbell', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${sportEsc(savedDraft.title || 'Laufendes Training')}</span></span>
           </div>
-          <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen${savedDraft.firstStartedAt ? ` · gestartet um ${new Date(savedDraft.firstStartedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}</div>
+          <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen${savedDraft.firstStartedAt ? ` · gestartet um ${new Date(savedDraft.firstStartedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button onclick="event.stopPropagation(); discardSavedWorkoutDraft()" title="Verwerfen" aria-label="Laufendes Training verwerfen" class="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
@@ -8512,7 +8514,7 @@ function renderLiveWorkoutView() {
   const doneSets = (d.exercises || []).reduce((a, e) => a + (e.sets || []).filter(s => s.done).length, 0);
   const elapsedMs = getDraftElapsedMs(d);
   const startClockStr = d.firstStartedAt
-    ? new Date(d.firstStartedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
+    ? new Date(d.firstStartedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })
     : null;
 
   let body = '';
@@ -8953,7 +8955,7 @@ function computeWorkoutInsights(w, prHits) {
     out.volKg = Math.round(workoutVolume(w));
     const mc = computeMuscleSetCounts([w]);
     out.muscles = Object.entries(mc).filter(([, n]) => n > 0).sort((a, b) => b[1] - a[1]).slice(0, 4);
-    parts.push(`${out.exCount} Übungen, ${out.sets} Sätze` + (out.volKg > 0 ? `, ${out.volKg.toLocaleString('de-DE')} kg Gesamtvolumen` : '') + (dur > 0 ? ` in ${Math.round(dur)} min` : ''));
+    parts.push(`${out.exCount} Übungen, ${out.sets} Sätze` + (out.volKg > 0 ? `, ${out.volKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg Gesamtvolumen` : '') + (dur > 0 ? ` in ${Math.round(dur)} min` : ''));
     if (prevSame) {
       const pv = Math.round(workoutVolume(prevSame));
       if (pv > 0 && out.volKg > 0) {
@@ -9024,7 +9026,7 @@ function openWorkoutSummaryModal(workout, prHits = []) {
   if (workout.type === 'strength') {
     const setsCount = workoutSetCount(workout);
     const volKg = Math.round(workoutVolume(workout));
-    const volLabel = volKg >= 1000 ? `${(volKg / 1000).toFixed(1).replace('.', ',')} t` : `${volKg.toLocaleString('de-DE')} kg`;
+    const volLabel = volKg >= 1000 ? `${(volKg / 1000).toFixed(1).replace('.', ',')} t` : `${volKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg`;
     kpisHtml = `
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
@@ -9086,7 +9088,7 @@ function openWorkoutSummaryModal(workout, prHits = []) {
         </div>
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5">
           <div class="text-[10px] text-zinc-400">Gesch. Verbrauch</div>
-          <div class="text-sm font-bold text-sky-400 mt-0.5">${estKcal > 0 ? `~${estKcal.toLocaleString('de-DE')} kcal` : '—'}</div>
+          <div class="text-sm font-bold text-sky-400 mt-0.5">${estKcal > 0 ? `~${estKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : '—'}</div>
         </div>
       </div>
     `;

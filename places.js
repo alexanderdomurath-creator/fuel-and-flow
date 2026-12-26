@@ -794,7 +794,7 @@ function placesDashboardTileSummary(st) {
   const lastVisit = lastList.length ? lastList[lastList.length - 1] : null;
   const lastPlace = lastVisit ? placesGetDisplayName(lastVisit) : '';
   const parts = [
-    `${visits.toLocaleString('de-DE')} Aufenthalte`,
+    `${visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Aufenthalte`,
     range
   ];
   if (lastPlace) parts.push(`zuletzt: ${lastPlace}`);
@@ -1152,11 +1152,11 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
 
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
-          <div class="text-sm font-bold text-white">${agg ? agg.visits.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-sm font-bold text-white">${agg ? agg.visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
           <div class="text-[10px] text-zinc-400">Besuche</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
-          <div class="text-sm font-bold text-white">${agg ? agg.days.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-sm font-bold text-white">${agg ? agg.days.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
           <div class="text-[10px] text-zinc-400">Tage</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
@@ -2118,7 +2118,7 @@ function renderPlacesMoreSection() {
           <div class="text-xs font-semibold text-white">Mobilitäts-CO₂e (Read-only)</div>
           <div class="text-[11px] text-zinc-400 truncate">
             ${mobCo2.days > 0
-              ? `${mobCo2.totalKm.toLocaleString('de-DE', { maximumFractionDigits: 0 })} km · ${mobCo2.totalKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e (${mobCo2.days} Tage) – keine Roh-GPS im Ledger`
+              ? `${mobCo2.totalKm.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 0 })} km · ${mobCo2.totalKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg CO₂e (${mobCo2.days} Tage) – keine Roh-GPS im Ledger`
               : 'Keine Roh-GPS-Punkte im CO₂-Ledger – Auswertung erfolgt über Tages-km'}
           </div>
         </div>
@@ -2382,7 +2382,7 @@ function renderPlacesMoreSection() {
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>Standorte &amp; Reisen</span></h2>
-          <p class="text-xs text-zinc-400 truncate">${allDates.length.toLocaleString('de-DE')} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}</p>
+          <p class="text-xs text-zinc-400 truncate">${allDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="placesTriggerImport()" title="Timeline.json oder CSV importieren"
@@ -2397,15 +2397,15 @@ function renderPlacesMoreSection() {
 
       <div class="grid grid-cols-3 gap-2">
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
-          <div class="text-base font-bold text-white">${filtered.days.length.toLocaleString('de-DE')}</div>
+          <div class="text-base font-bold text-white">${filtered.days.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
           <div class="text-[10px] text-zinc-400">Tage</div>
         </div>
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
-          <div class="text-base font-bold text-white">${filtered.totalVisits.toLocaleString('de-DE')}</div>
+          <div class="text-base font-bold text-white">${filtered.totalVisits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
           <div class="text-[10px] text-zinc-400">Aufenthalte</div>
         </div>
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
-          <div class="text-base font-bold text-cyan-400">${topPlaces.length.toLocaleString('de-DE')}</div>
+          <div class="text-base font-bold text-cyan-400">${topPlaces.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
           <div class="text-[10px] text-zinc-400">Orte</div>
         </div>
       </div>

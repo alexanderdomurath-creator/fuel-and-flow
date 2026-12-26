@@ -79,7 +79,7 @@ function rcMonthEnds(n) {
     const key = `${y}-${String(mo + 1).padStart(2, '0')}`;
     const isCur = i === 0;
     const end = isCur ? `${key}-${String(now.getDate()).padStart(2, '0')}` : `${key}-${String(last).padStart(2, '0')}`;
-    out.push({ key, end, label: d.toLocaleDateString('de-DE', { month: 'short' }).replace('.', '') });
+    out.push({ key, end, label: d.toLocaleDateString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { month: 'short' }).replace('.', '') });
   }
   return out;
 }

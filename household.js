@@ -299,7 +299,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
   const mainItem = primaryItem;
   const remTxt = mainItem ? ` · Rest: ${invFmtGrams(mainItem.currentGrams, mainItem.unit)}` : '';
   const valTxt = totalValue >= 0.01 ? ` · ${invEur(totalValue)}` : '';
-  const co2Txt = ` · ${logEntry.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`;
+  const co2Txt = ` · ${logEntry.co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e`;
   if (typeof showToast === 'function') {
     showToast(`✓ ${fullLabel} gebucht${valTxt}${co2Txt}${remTxt}${warnMsg ? ' (' + warnMsg + ')' : ''}`);
   }
@@ -588,7 +588,7 @@ function hhRenderQuickBar(opts = {}) {
             ${action.variants.length > 1 ? `
             <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
               ${action.variants.map(x => `
-                <button type="button" onclick="hhSelectVariant('${action.id}', '${x.id}')" title="${invEsc(x.label)} (${Number(x.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)"
+                <button type="button" onclick="hhSelectVariant('${action.id}', '${x.id}')" title="${invEsc(x.label)} (${Number(x.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e)"
                   class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${action.selectedVariant === x.id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(x.short)}</button>`).join('')}
             </div>` : ''}
             <button type="button" onclick="hhTriggerAction('${action.id}', '${invEsc(v.id)}')"
@@ -602,7 +602,7 @@ function hhRenderQuickBar(opts = {}) {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           ${opts.inModal ? '' : '<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Haushalt · Quick-Actions</span>'}
-          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.count}× · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
+          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.count}× · ${mStats.co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${pendingCount > 0 && typeof flSession === 'function' && flSession()
@@ -629,7 +629,7 @@ function hhRenderQuickBar(opts = {}) {
 
       ${lastLog ? `
         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 border-t border-zinc-800/80">
-          <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastLog.label)}</b> (${lastLog.date.slice(5)}${lastLog.totalValue >= 0.01 ? ' · ' + invEur(lastLog.totalValue) : ''} · ${Number(lastLog.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)</span>
+          <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastLog.label)}</b> (${lastLog.date.slice(5)}${lastLog.totalValue >= 0.01 ? ' · ' + invEur(lastLog.totalValue) : ''} · ${Number(lastLog.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e)</span>
           <button type="button" onclick="hhReverseLog('${invEsc(lastLog.id)}')" class="text-sky-300 hover:text-sky-200 underline shrink-0">↺ Storno</button>
         </div>` : ''}`;
 
@@ -804,7 +804,7 @@ function hhOpenHistoryModal() {
           <div class="flex flex-wrap gap-2 text-[10px] text-zinc-400">
             ${l.matDocId ? `<span>Beleg: <b class="text-zinc-200">${invEsc(l.matDocId)}</b></span>` : ''}
             <span>Wert: <b class="text-zinc-200">${invEur(l.totalValue)}</b> (${invEsc(l.expenseAccount)}/${invEsc(l.stockAccount)})</span>
-            <span>CO₂e: <b class="text-cyan-300">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg</b></span>
+            <span>CO₂e: <b class="text-cyan-300">${Number(l.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg</b></span>
           </div>
           <div class="flex items-center justify-between text-[10px]">
             <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht (Altbestand)' : 'Nur intern in ember'} · CO₂: ${l.co2SyncedAt ? '✓ synced' : 'lokal'}</span>

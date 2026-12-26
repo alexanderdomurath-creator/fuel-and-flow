@@ -795,7 +795,7 @@ function matPriceRenderDetailCard(mat, it = null) {
   let auditHtml = '';
   if (mat.priceAudit) {
     const a = mat.priceAudit;
-    const dt = a.acceptedAt ? new Date(a.acceptedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' }) : '';
+    const dt = a.acceptedAt ? new Date(a.acceptedAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { dateStyle: 'short', timeStyle: 'short' }) : '';
     auditHtml = `
       <div class="rounded-xl bg-zinc-950/70 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400 space-y-1">
         <div class="flex items-center justify-between gap-2 flex-wrap">

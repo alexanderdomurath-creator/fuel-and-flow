@@ -169,7 +169,141 @@
       'nav.recipes': 'Rezepte',
       'nav.plan': 'Plan',
       'nav.shopping': 'Einkauf',
-      'nav.settings': 'Einstellungen'
+      'nav.settings': 'Einstellungen',
+
+      // Dashboard & Telemetry Header
+      'dash.greeting': 'Hallo, {name}!',
+      'dash.profileTooltip': 'Profil & Tab-Anpassung',
+      'dash.profileAria': 'Profil und Tab-Anpassung öffnen',
+      'dash.calBalanceTitle': 'Kalorien-Bilanz',
+      'dash.refreshHealth': 'Health aktualisieren',
+      'dash.toDailyBalance': 'Zur Tagesbilanz',
+      'dash.openDailyBalance': 'Tagesbilanz öffnen',
+      'dash.ringAria': 'Interaktiver Doppelkreis Kalorien-Bilanz',
+      'dash.sparklineAria': 'Tatsächlich vs. Erwartet Tagesverlauf',
+      'dash.closeDetailsAria': 'Details schließen',
+      'dash.bmr': 'Grundbedarf',
+      'dash.bmrColon': 'Grundbedarf:',
+      'dash.totalBurn': 'Gesamtverbrauch',
+      'dash.totalNeed': 'Gesamtbedarf',
+      'dash.expectedNeed': 'Erwarteter Bedarf',
+      'dash.activity': 'Aktivität',
+      'dash.activityColon': 'Aktivität:',
+      'dash.intake': 'Aufnahme',
+      'dash.intakeColon': 'Aufnahme:',
+      'dash.caloriesConsumed': 'Aufgenommene Kalorien',
+      'dash.currentInline': '(aktuell {val} kcal)',
+      'dash.currentInlineColon': '(aktuell: {val} kcal)',
+      'dash.currentInlinePlain': '(aktuell {val})',
+      'dash.currentShort': 'aktuell {val} kcal',
+      'dash.coveredPct': '{pct}% gedeckt · {src}',
+      'dash.expectedColon': 'Erwartet',
+      'dash.needColon': 'Bedarf',
+      'dash.goalInline': '(Ziel: {val} kcal)',
+      'dash.ringHint': 'Tippe oder fahre über Ringsegmente & Delta für Details',
+      'dash.sourceHealth': 'Health',
+      'dash.sourceEstimate': 'Schätzung',
+      'dash.sourceEstimateProfile': 'Schätzung (Profil)',
+      'dash.sourceProfileFactor': 'Profil & Aktivitätsfaktor',
+      'dash.sourceHealthNoSplit': 'Health Connect (ohne Aktivitäts-Split)',
+      'dash.sourceExpectedBaseHcAct': 'Erwartete Basis + Health Aktivität',
+      'dash.sourceHealthExpected': '~ Health · erwartet',
+      'dash.sourceExpectedPrefix': 'Erwartet · {src}',
+      'dash.sourceEstimatePrefix': 'Schätzung · {src}',
+      'dash.sourceAvgHcDays': 'Ø letzte {count} {unit} (Health)',
+      'dash.sourceAvgIntakeDays': 'Ø Aufnahme letzte {count} {unit}',
+      'dash.sourceBmrPlusAct': 'Grundbedarf + Aktivität',
+      'dash.daySingular': 'Tag',
+      'dash.dayPlural': 'Tage',
+      'dash.deficit': 'Defizit',
+      'dash.surplus': 'Überschuss',
+      'dash.balanced': 'Ausgeglichen',
+      'dash.calorieDeficit': 'Kaloriendefizit',
+      'dash.calorieSurplus': 'Kalorienüberschuss',
+      'dash.balancedBalance': 'Ausgeglichene Bilanz',
+      'dash.openDelta': 'Offenes Delta',
+      'dash.shareOfTotal': '{pct}% vom Gesamtbedarf',
+      'dash.shareOfNeed': '{pct}% vom Bedarf',
+      'dash.nothingLogged': 'Noch nichts erfasst',
+      'dash.overNeed': '+{val} kcal über Bedarf',
+      'dash.untilNeed': '{val} kcal bis Bedarf',
+      'dash.stepsCount': '{val} Schritte',
+      'dash.workoutMin': '{val} Min. Training',
+      'dash.expectedTooltipHc': 'Erwartungswert ({src}) · Health bisher: {val} kcal',
+      'dash.expectedTooltipEst': 'Geschätzt ({src})',
+      'dash.measuredHcTooltip': 'Gemessener Health-Connect-Tagesbedarf',
+      'dash.deltaGapAria': 'Delta {val} kcal bis zum erwarteten Bedarf',
+      'dash.diffAria': 'Differenz {sign}{val} kcal {word}',
+      'dash.bmrAria': 'Grundbedarf {val} kcal, {pct}% vom Gesamtbedarf',
+      'dash.totalAria': 'Gesamtverbrauch {total} kcal (Grundbedarf {bmr} + Aktivität {act})',
+      'dash.activityAria': 'Aktivität {val} kcal, {pct}% vom Gesamtbedarf',
+      'dash.intakeAria': 'Aufnahme {val} kcal ({pct}% vom Gesamtbedarf)',
+
+      // Macro Cards
+      'dash.macrosConsumed': 'Aufgenommene Makros',
+      'dash.logBtn': '+ Erfassen',
+      'dash.carbs': 'Kohlenhydrate',
+      'dash.carbsSub': 'Carbs',
+      'dash.protein': 'Proteine',
+      'dash.proteinSub': 'Protein',
+      'dash.fats': 'Fette',
+      'dash.fatsSub': 'Fats',
+      'dash.pctOfGoal': '{pct}% vom Ziel',
+      'dash.pctOver': '{pct}% · drüber',
+      'dash.calorieIntakeColon': 'Kalorienaufnahme:',
+
+      // Activity & Meals
+      'dash.activityMealsTitle': 'Aktivität & Mahlzeiten',
+      'dash.detailsLink': 'Details ›',
+      'dash.stepsColon': 'Schritte:',
+      'dash.activeTimeColon': 'Aktivzeit:',
+      'dash.minShort': 'Min.',
+      'dash.breakfastColon': 'Frühstück:',
+      'dash.lunchColon': 'Mittagessen:',
+      'dash.lunchShortColon': 'Mittag:',
+      'dash.dinnerColon': 'Abendessen:',
+      'dash.dinnerShortColon': 'Abend:',
+      'dash.snacksColon': 'Snacks:',
+      'dash.activeFallback': 'Aktiv',
+      'dash.co2Balance': 'Verbrauchsbilanz',
+      'dash.co2Today': 'Heute: {val} kg',
+      'dash.daysShort': '{n}T',
+
+      // 7-Day Trend & Habit Matrix
+      'dash.trendTitle': '7-Tage-Verlauf',
+      'dash.trendChartAria': '7-Tage-Verlaufsdiagramm',
+      'dash.pillKcal': 'Kcal',
+      'dash.pillWeight': 'Gewicht',
+      'dash.pillActivity': 'Aktivität',
+      'dash.pillCo2': 'CO₂e',
+      'dash.pillHabits': 'Habits',
+      'dash.emptyHabits': 'Keine aktiven Habits konfiguriert.',
+      'dash.setupArrow': 'Einrichten →',
+      'dash.habitsDoneToday': '{done}/{total} heute erledigt',
+      'dash.allHabitsCount': 'Alle Habits ({count}) →',
+      'dash.statusDone': 'Erledigt',
+      'dash.statusMissed': 'Verpasst',
+      'dash.statusOpen': 'Offen',
+      'dash.emptyCalories': 'Keine Kalorien-Einträge in den letzten 7 Tagen',
+      'dash.logMealBtn': '+ Mahlzeit erfassen',
+      'dash.healthPending': 'Health ausstehend',
+      'dash.curveLabel': 'Kurve',
+      'dash.goalLabel': 'Ziel',
+      'dash.emptyWeight': 'Keine Gewichtsmessungen in den letzten 7 Tagen',
+      'dash.addWeightBtn': '+ Gewicht',
+      'dash.noMeasurement': 'Keine Messung',
+      'dash.oneMeasurement': '{count} Messung',
+      'dash.emptyActivity': 'Keine Workouts oder Aktivitäts-kcal in den letzten 7 Tagen',
+      'dash.startWorkoutBtn': 'Training starten',
+      'dash.workoutCountTip': '{kcal} kcal · {count} Workout(s)',
+      'dash.emptyCo2': 'Noch keine CO₂e-Verbrauchsdaten in den letzten 7 Tagen',
+      'dash.co2DashboardBtn': 'CO₂e-Dashboard',
+      'dash.habitAlcoholFree': 'Alkohol-frei',
+      'dash.habitNicotineFree': 'Nikotin-frei',
+      'dash.habitSertraline': 'Sertralin',
+      'dash.habitCreatine': 'Kreatin',
+      'dash.habitSkincare': 'Skincare',
+      'dash.habitShower': 'Duschen'
     },
     en: {
       // Meta & Shell
@@ -328,7 +462,141 @@
       'nav.recipes': 'Recipes',
       'nav.plan': 'Plan',
       'nav.shopping': 'Shopping',
-      'nav.settings': 'Settings'
+      'nav.settings': 'Settings',
+
+      // Dashboard & Telemetry Header
+      'dash.greeting': 'Hello, {name}!',
+      'dash.profileTooltip': 'Profile & Tab Settings',
+      'dash.profileAria': 'Open profile and tab settings',
+      'dash.calBalanceTitle': 'Calorie Balance',
+      'dash.refreshHealth': 'Refresh Health',
+      'dash.toDailyBalance': 'Open daily balance',
+      'dash.openDailyBalance': 'Open daily balance',
+      'dash.ringAria': 'Interactive Calorie Balance double ring',
+      'dash.sparklineAria': 'Actual vs. Expected daily trend',
+      'dash.closeDetailsAria': 'Close details',
+      'dash.bmr': 'BMR',
+      'dash.bmrColon': 'BMR:',
+      'dash.totalBurn': 'Total Burn',
+      'dash.totalNeed': 'Total Need',
+      'dash.expectedNeed': 'Expected Need',
+      'dash.activity': 'Activity',
+      'dash.activityColon': 'Activity:',
+      'dash.intake': 'Intake',
+      'dash.intakeColon': 'Intake:',
+      'dash.caloriesConsumed': 'Calories consumed',
+      'dash.currentInline': '(current {val} kcal)',
+      'dash.currentInlineColon': '(current: {val} kcal)',
+      'dash.currentInlinePlain': '(current {val})',
+      'dash.currentShort': 'current {val} kcal',
+      'dash.coveredPct': '{pct}% covered · {src}',
+      'dash.expectedColon': 'Expected',
+      'dash.needColon': 'Need',
+      'dash.goalInline': '(Goal: {val} kcal)',
+      'dash.ringHint': 'Tap or hover over ring segments & delta for details',
+      'dash.sourceHealth': 'Health',
+      'dash.sourceEstimate': 'Estimate',
+      'dash.sourceEstimateProfile': 'Estimate (Profile)',
+      'dash.sourceProfileFactor': 'Profile & activity factor',
+      'dash.sourceHealthNoSplit': 'Health Connect (no activity split)',
+      'dash.sourceExpectedBaseHcAct': 'Expected base + Health activity',
+      'dash.sourceHealthExpected': '~ Health · expected',
+      'dash.sourceExpectedPrefix': 'Expected · {src}',
+      'dash.sourceEstimatePrefix': 'Estimate · {src}',
+      'dash.sourceAvgHcDays': 'Avg last {count} {unit} (Health)',
+      'dash.sourceAvgIntakeDays': 'Avg intake last {count} {unit}',
+      'dash.sourceBmrPlusAct': 'BMR + Activity',
+      'dash.daySingular': 'day',
+      'dash.dayPlural': 'days',
+      'dash.deficit': 'Deficit',
+      'dash.surplus': 'Surplus',
+      'dash.balanced': 'Balanced',
+      'dash.calorieDeficit': 'Calorie Deficit',
+      'dash.calorieSurplus': 'Calorie Surplus',
+      'dash.balancedBalance': 'Balanced Calories',
+      'dash.openDelta': 'Open Delta',
+      'dash.shareOfTotal': '{pct}% of total need',
+      'dash.shareOfNeed': '{pct}% of need',
+      'dash.nothingLogged': 'Nothing logged yet',
+      'dash.overNeed': '+{val} kcal over need',
+      'dash.untilNeed': '{val} kcal left',
+      'dash.stepsCount': '{val} steps',
+      'dash.workoutMin': '{val} min workout',
+      'dash.expectedTooltipHc': 'Expected ({src}) · Health so far: {val} kcal',
+      'dash.expectedTooltipEst': 'Estimated ({src})',
+      'dash.measuredHcTooltip': 'Measured Health Connect daily burn',
+      'dash.deltaGapAria': 'Delta {val} kcal to expected need',
+      'dash.diffAria': 'Difference {sign}{val} kcal {word}',
+      'dash.bmrAria': 'BMR {val} kcal, {pct}% of total need',
+      'dash.totalAria': 'Total burn {total} kcal (BMR {bmr} + Activity {act})',
+      'dash.activityAria': 'Activity {val} kcal, {pct}% of total need',
+      'dash.intakeAria': 'Intake {val} kcal ({pct}% of total need)',
+
+      // Macro Cards
+      'dash.macrosConsumed': 'Macros Consumed',
+      'dash.logBtn': '+ Log',
+      'dash.carbs': 'Carbs',
+      'dash.carbsSub': '',
+      'dash.protein': 'Protein',
+      'dash.proteinSub': '',
+      'dash.fats': 'Fats',
+      'dash.fatsSub': '',
+      'dash.pctOfGoal': '{pct}% of goal',
+      'dash.pctOver': '{pct}% · over',
+      'dash.calorieIntakeColon': 'Calorie intake:',
+
+      // Activity & Meals
+      'dash.activityMealsTitle': 'Activity & Meals',
+      'dash.detailsLink': 'Details ›',
+      'dash.stepsColon': 'Steps:',
+      'dash.activeTimeColon': 'Active time:',
+      'dash.minShort': 'min',
+      'dash.breakfastColon': 'Breakfast:',
+      'dash.lunchColon': 'Lunch:',
+      'dash.lunchShortColon': 'Lunch:',
+      'dash.dinnerColon': 'Dinner:',
+      'dash.dinnerShortColon': 'Dinner:',
+      'dash.snacksColon': 'Snacks:',
+      'dash.activeFallback': 'Active',
+      'dash.co2Balance': 'Consumption balance',
+      'dash.co2Today': 'Today: {val} kg',
+      'dash.daysShort': '{n}D',
+
+      // 7-Day Trend & Habit Matrix
+      'dash.trendTitle': '7-Day Trend',
+      'dash.trendChartAria': '7-day trend chart',
+      'dash.pillKcal': 'Kcal',
+      'dash.pillWeight': 'Weight',
+      'dash.pillActivity': 'Activity',
+      'dash.pillCo2': 'CO₂e',
+      'dash.pillHabits': 'Habits',
+      'dash.emptyHabits': 'No active habits configured.',
+      'dash.setupArrow': 'Set up →',
+      'dash.habitsDoneToday': '{done}/{total} done today',
+      'dash.allHabitsCount': 'All habits ({count}) →',
+      'dash.statusDone': 'Done',
+      'dash.statusMissed': 'Missed',
+      'dash.statusOpen': 'Open',
+      'dash.emptyCalories': 'No calorie entries in the last 7 days',
+      'dash.logMealBtn': '+ Log meal',
+      'dash.healthPending': 'Health pending',
+      'dash.curveLabel': 'Curve',
+      'dash.goalLabel': 'Goal',
+      'dash.emptyWeight': 'No weight measurements in the last 7 days',
+      'dash.addWeightBtn': '+ Weight',
+      'dash.noMeasurement': 'No measurement',
+      'dash.oneMeasurement': '{count} measurement',
+      'dash.emptyActivity': 'No workouts or active kcal in the last 7 days',
+      'dash.startWorkoutBtn': 'Start workout',
+      'dash.workoutCountTip': '{kcal} kcal · {count} workout(s)',
+      'dash.emptyCo2': 'No CO₂e consumption data in the last 7 days',
+      'dash.co2DashboardBtn': 'CO₂e Dashboard',
+      'dash.habitAlcoholFree': 'Alcohol-free',
+      'dash.habitNicotineFree': 'Nicotine-free',
+      'dash.habitSertraline': 'Sertraline',
+      'dash.habitCreatine': 'Creatine',
+      'dash.habitSkincare': 'Skincare',
+      'dash.habitShower': 'Shower'
     }
   };
 
@@ -632,7 +900,143 @@
     'Juni': 'June',
     'Juli': 'July',
     'Oktober': 'October',
-    'Dezember': 'December'
+    'Dezember': 'December',
+
+    // Additional Dashboard, Food, Pantry, Sport & Modules
+    'KALORIEN-BILANZ': 'CALORIE BALANCE',
+    'AUFGENOMMENE MAKROS': 'MACROS CONSUMED',
+    'AKTIVITÄT & MAHLZEITEN': 'ACTIVITY & MEALS',
+    'Grundbedarf': 'BMR',
+    'Grundbedarf:': 'BMR:',
+    'Gesamtverbrauch': 'Total Burn',
+    'Gesamtbedarf': 'Total Need',
+    'Erwarteter Bedarf': 'Expected Need',
+    'Aktivität:': 'Activity:',
+    'Aktivität': 'Activity',
+    'Aufnahme': 'Intake',
+    'Aufnahme:': 'Intake:',
+    'Aufgenommene Kalorien': 'Calories consumed',
+    'Kalorienaufnahme:': 'Calorie intake:',
+    'Erwartet': 'Expected',
+    'Erwartet:': 'Expected:',
+    'Bedarf:': 'Need:',
+    'Schätzung': 'Estimate',
+    'Proteine': 'Protein',
+    'Fette': 'Fats',
+    '+ Erfassen': '+ Log',
+    'Erfassen': 'Log',
+    'Details ›': 'Details ›',
+    'Schritte:': 'Steps:',
+    'Aktivzeit:': 'Active time:',
+    'Frühstück:': 'Breakfast:',
+    'Mittagessen:': 'Lunch:',
+    'Mittag:': 'Lunch:',
+    'Abendessen:': 'Dinner:',
+    'Abend:': 'Dinner:',
+    'Snacks:': 'Snacks:',
+    '7-Tage-Verlauf': '7-Day Trend',
+    'Verbrauchsbilanz': 'Consumption balance',
+    'Health ausstehend': 'Health pending',
+    'Training starten': 'Start workout',
+    'Tippe oder fahre über Ringsegmente & Delta für Details': 'Tap or hover over ring segments & delta for details',
+    'Defizit': 'Deficit',
+    'Überschuss': 'Surplus',
+    'Ausgeglichen': 'Balanced',
+    'drüber': 'over',
+    'Eintrag': 'Entry',
+    'Einträge': 'Entries',
+    'Heute erledigt': 'Done today',
+    'Alle anzeigen': 'Show all',
+    'Weniger anzeigen': 'Show less',
+    'Hinzugefügt': 'Added',
+    'Noch keine Daten': 'No data yet',
+    'Fehler': 'Error',
+    'Hinweis': 'Note',
+    'Warnung': 'Warning',
+    'Erfolgreich': 'Success',
+    'Bestätigt': 'Confirmed',
+    'Storniert': 'Cancelled',
+    'Gebucht': 'Posted',
+    'Entwurf': 'Draft',
+    'Archiv': 'Archive',
+    'Einkäufe': 'Purchases',
+    'Kassenbon': 'Receipt',
+    'Kassenbons': 'Receipts',
+    'Lieferant': 'Supplier',
+    'Geschäft': 'Store',
+    'Laden': 'Store',
+    'Betrag': 'Amount',
+    'MwSt': 'VAT',
+    'Pfand': 'Deposit',
+    'Rabatt': 'Discount',
+    'Gesamtpreis': 'Total price',
+    'Stück': 'pcs',
+    'Packung': 'Pack',
+    'Flasche': 'Bottle',
+    'Dose': 'Can',
+    'Becher': 'Cup',
+    'Scheibe': 'Slice',
+    'Mindesthaltbarkeitsdatum': 'Best before',
+    'MHD': 'Best before',
+    'Verderb': 'Spoilage',
+    'Verschwendung': 'Waste',
+    'Inventur': 'Stocktake',
+    'Nachkaufen': 'Restock',
+    'Kritisch': 'Critical',
+    'Niedrig': 'Low',
+    'Ausreichend': 'Sufficient',
+    'Voll': 'Full',
+    'Leer': 'Empty',
+    'Vorkochen': 'Meal prep',
+    'Gekocht': 'Cooked',
+    'Roh': 'Raw',
+    'Lagerwert': 'Stock value',
+    'Reichweite': 'Days of supply',
+    'Ladenhüter': 'Slow movers',
+    'Zutaten prüfen': 'Check ingredients',
+    'Dublettenprüfung': 'Duplicate check',
+    'Materialstamm': 'Material master',
+    'Stückliste': 'Bill of materials',
+    'Kalkulation je Portion': 'Costing per serving',
+    'Zeitaufwand': 'Prep time',
+    'Verlauf laden': 'Load history',
+    'Erinnerungen öffnen': 'Open reminders',
+    'Noch kein Eintrag': 'No entry yet',
+    'Neu': 'New',
+    'Weiteres': 'More',
+    'Übung hinzufügen': 'Add exercise',
+    'Satz hinzufügen': 'Add set',
+    'Letztes Training': 'Last workout',
+    'Neues Training': 'New workout',
+    'Trainingsplan': 'Training plan',
+    'Trainingspläne': 'Training plans',
+    'Verlauf & PRs': 'History & PRs',
+    'Ausrüstung': 'Equipment',
+    'Schuhe': 'Shoes',
+    'Diagnostik': 'Diagnostics',
+    'Dokumente': 'Documents',
+    'Apotheke': 'Pharmacy',
+    'Haushalt': 'Household',
+    'Orte': 'Places',
+    'Mobilität': 'Mobility',
+    'Umwelt': 'Environment',
+    'Bilanz': 'Balance',
+    'Export': 'Export',
+    'Import': 'Import',
+    'Kopieren': 'Copy',
+    'Einfügen': 'Paste',
+    'Duplizieren': 'Duplicate',
+    'Teilen': 'Share',
+    'Drucken': 'Print',
+    'Herunterladen': 'Download',
+    'Hochladen': 'Upload',
+    'Tage': 'Days',
+    'Tag': 'Day',
+    'Wochen': 'Weeks',
+    'Monate': 'Months',
+    'Jahre': 'Years',
+    'Heute:': 'Today:',
+    'Gestern:': 'Yesterday:'
   };
 
   const EN_PATTERNS = [
@@ -665,7 +1069,30 @@
     [/^Vergangener Tag \((.+)\)$/, (_, d) => `Past Day (${d})`],
     [/^Auf (.+) belassen$/, (_, d) => `Keep on ${d}`],
     [/^je\s+([\d.,]+)\s*g$/, (_, n) => `per ${n} g`],
-    [/^je\s+([\d.,]+)\s*ml$/, (_, n) => `per ${n} ml`]
+    [/^je\s+([\d.,]+)\s*ml$/, (_, n) => `per ${n} ml`],
+    [/^(\d+)%\s*gedeckt\s*·\s*(.+)$/, (_, p, src) => `${p}% covered · ${src === 'Schätzung' ? 'Estimate' : src}`],
+    [/^(\d+)%\s*vom Ziel$/, (_, p) => `${p}% of goal`],
+    [/^(\d+)%\s*·\s*drüber$/, (_, p) => `${p}% · over`],
+    [/^\(aktuell:?\s*(.+)\)$/, (_, v) => `(current ${v})`],
+    [/^aktuell\s+(.+)$/, (_, v) => `current ${v}`],
+    [/^(\d+)\/(\d+)\s+heute erledigt$/, (_, a, b) => `${a}/${b} done today`],
+    [/^Alle Habits \((\d+)\)\s*→$/, (_, n) => `All habits (${n}) →`],
+    [/^([\d.,]+)\s*Schritte$/, (_, n) => `${n} steps`],
+    [/^([\d.,]+)\s*Min\.\s*Training$/, (_, n) => `${n} min workout`],
+    [/^([\d.,]+)\s*Min\.$/, (_, n) => `${n} min`],
+    [/^([\d.,]+)\s*kcal\s+Defizit$/, (_, n) => `${n} kcal deficit`],
+    [/^([\d.,]+)\s*kcal\s+Überschuss$/, (_, n) => `${n} kcal surplus`],
+    [/^[−-]([\d.,]+)\s*kcal\s+Defizit$/, (_, n) => `−${n} kcal deficit`],
+    [/^\+([\d.,]+)\s*kcal\s+Überschuss$/, (_, n) => `+${n} kcal surplus`],
+    [/^([\d.,]+)\s*kcal\s+Ausgeglichen$/, (_, n) => `${n} kcal balanced`],
+    [/^Heute\s*·\s*(\d+)\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)$/, (_, d, m) => {
+      const mm = { Januar: 'January', Februar: 'February', März: 'March', April: 'April', Mai: 'May', Juni: 'June', Juli: 'July', August: 'August', September: 'September', Oktober: 'October', November: 'November', Dezember: 'December' };
+      return `Today · ${mm[m] || m} ${d}`;
+    }],
+    [/^Gestern\s*·\s*(\d+)\.\s*(Januar|Februar|März|April|Mai|Juni|Juli|August|September|Oktober|November|Dezember)$/, (_, d, m) => {
+      const mm = { Januar: 'January', Februar: 'February', März: 'March', April: 'April', Mai: 'May', Juni: 'June', Juli: 'July', August: 'August', September: 'September', Oktober: 'October', November: 'November', Dezember: 'December' };
+      return `Yesterday · ${mm[m] || m} ${d}`;
+    }]
   ];
 
   const EN_SUBPAIRS = [
@@ -746,6 +1173,57 @@
   function getLocale(lang) {
     const l = normalizeLang(lang) || currentLang;
     return l === 'en' ? 'en-US' : 'de-DE';
+  }
+
+  function formatNumber(value, opts) {
+    const n = Number(value);
+    if (!Number.isFinite(n)) return '0';
+    try {
+      return new Intl.NumberFormat(getLocale(), opts || { maximumFractionDigits: 0 }).format(n);
+    } catch (e) {
+      return String(Math.round(n));
+    }
+  }
+
+  function formatDate(dateInput, opts) {
+    const d = dateInput instanceof Date ? dateInput : (() => {
+      const parts = String(dateInput || '').split('-').map(Number);
+      if (parts.length === 3 && !parts.some(isNaN)) {
+        return new Date(parts[0], parts[1] - 1, parts[2], 12, 0, 0);
+      }
+      return new Date(dateInput);
+    })();
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return String(dateInput || '');
+    try {
+      return new Intl.DateTimeFormat(getLocale(), opts || { day: 'numeric', month: 'long' }).format(d);
+    } catch (e) {
+      return d.toISOString().slice(0, 10);
+    }
+  }
+
+  function formatTime(dateInput, opts) {
+    const d = dateInput instanceof Date ? dateInput : new Date(dateInput);
+    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
+    try {
+      return new Intl.DateTimeFormat(getLocale(), opts || { hour: '2-digit', minute: '2-digit' }).format(d);
+    } catch (e) {
+      return '';
+    }
+  }
+
+  function getShortWeekdays(lang) {
+    const loc = getLocale(lang);
+    const out = [];
+    // 2024-01-07 is a Sunday (jsDay 0)
+    for (let i = 0; i < 7; i++) {
+      const d = new Date(2024, 0, 7 + i, 12, 0, 0);
+      try {
+        out.push(new Intl.DateTimeFormat(loc, { weekday: 'short' }).format(d).replace('.', ''));
+      } catch (e) {
+        out.push(loc.startsWith('en') ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'][i]);
+      }
+    }
+    return out;
   }
 
   function setLanguage(lang) {
@@ -930,6 +1408,10 @@
     getLanguage,
     setLanguage,
     getLocale,
+    formatNumber,
+    formatDate,
+    formatTime,
+    getShortWeekdays,
     t,
     translateTextDeToEn,
     applyTranslations
@@ -938,6 +1420,9 @@
   global.EmberI18n = EmberI18n;
   global.t = t;
   global.applyTranslations = applyTranslations;
+  global.formatNumber = formatNumber;
+  global.formatDate = formatDate;
+  global.formatTime = formatTime;
   global.detectBrowserLanguage = detectBrowserLanguage;
   global.resolveInitialLanguage = resolveInitialLanguage;
 })(typeof window !== 'undefined' ? window : globalThis);

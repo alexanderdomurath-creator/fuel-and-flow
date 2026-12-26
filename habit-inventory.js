@@ -70,7 +70,7 @@ function hiUnitLabel(unit) {
 function hiFmtQty(amount, unit) {
   if (typeof phFmtQty === 'function') return phFmtQty(amount, unit);
   const n = Math.round((Number(amount) || 0) * 100) / 100;
-  return `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${hiUnitLabel(unit)}`;
+  return `${n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${hiUnitLabel(unit)}`;
 }
 
 function hiItemLocationOrCategory(it) {

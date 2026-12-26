@@ -2358,7 +2358,7 @@ function flFmtEur(v) {
   const n = Number(v);
   if (!Number.isFinite(n)) return '–';
   if (typeof invEur === 'function') return invEur(n);
-  return n.toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+  return n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' });
 }
 
 function flCoLocalMetaMap() {

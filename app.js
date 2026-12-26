@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-579';
+const APP_VERSION = 'v20261226-581';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -8433,7 +8433,9 @@ function showToast(message) {
     document.body.appendChild(el);
   }
   el.style.pointerEvents = 'none';
-  el.textContent = message;
+  el.textContent = (appLang === 'en' && typeof EmberI18n !== 'undefined' && typeof EmberI18n.translateTextDeToEn === 'function')
+    ? EmberI18n.translateTextDeToEn(String(message || ''))
+    : message;
   el.style.opacity = '1';
   clearTimeout(appToastTimer);
   appToastTimer = setTimeout(() => {
@@ -11838,10 +11840,16 @@ function render() {
   else if (currentTab === 'habits') container.innerHTML = renderHabitsTab();
   else if (currentTab === 'inventory') container.innerHTML = typeof renderInventoryTab === 'function' ? renderInventoryTab() : '';
   else if (currentTab === 'more') container.innerHTML = renderMoreTab();
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
+  updateFioriAnchorBar();
+  if (appLang === 'en' && typeof applyTranslations === 'function') {
+    applyTranslations(container);
+    const fiori = document.getElementById('fiori-anchor-bar');
+    if (fiori) applyTranslations(fiori);
+    const bnav = document.getElementById('bottomNavGrid');
+    if (bnav) applyTranslations(bnav);
+  } else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(container, false);
   }
-  updateFioriAnchorBar();
   if (typeof updateHeaderVersionUi === 'function') {
     updateHeaderVersionUi();
   }
@@ -13830,7 +13838,9 @@ function refreshRecipesList() {
   listEl.innerHTML = renderRecipeCardsHtml(shownRecipes);
   const countEl = document.getElementById('recipes-count-label');
   if (countEl) countEl.textContent = `${shownRecipes.length} von ${(state.recipes || []).length}`;
-  if (typeof appLang !== 'undefined' && appLang === 'es' && typeof applyI18nToSubtree === 'function') {
+  if (typeof appLang !== 'undefined' && appLang === 'en' && typeof applyTranslations === 'function') {
+    applyTranslations(listEl);
+  } else if (typeof appLang !== 'undefined' && appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(listEl, false);
   }
 }
@@ -20069,7 +20079,9 @@ function openShoppingListModal() {
     })() : ''}
   `;
 
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
+  if (appLang === 'en' && typeof applyTranslations === 'function') {
+    applyTranslations(overlay);
+  } else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(overlay, false);
   }
 }
@@ -22506,7 +22518,8 @@ function showFitdaysImportResult(res, fileName, fromDrive) {
       <button type="button" onclick="closeFitdaysResult()" class="w-full py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-sm font-semibold transition">Fertig</button>
     </div>`;
   document.body.appendChild(overlay);
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
+  if (appLang === 'en' && typeof applyTranslations === 'function') applyTranslations(overlay);
+  else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
 }
 
 // ---------- FitDays-Import aus Google Drive ----------
@@ -22616,7 +22629,8 @@ async function importFitdaysFromDrive() {
     if (!statusEl) return;
     statusEl.textContent = msg;
     statusEl.className = 'text-[11px] ' + (isErr ? 'text-rose-300' : 'text-zinc-400');
-    if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(statusEl, false);
+    if (appLang === 'en' && typeof applyTranslations === 'function') applyTranslations(statusEl);
+    else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(statusEl, false);
   };
   if (!clientId || !folderId) {
     setStatus('Bitte zuerst Client-ID und Drive-Ordner speichern.', true);
@@ -22704,7 +22718,8 @@ function openFitdaysDriveModal() {
     </div>
   `;
   document.body.appendChild(overlay);
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
+  if (appLang === 'en' && typeof applyTranslations === 'function') applyTranslations(overlay);
+  else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') applyI18nToSubtree(overlay, false);
 }
 
 // ---------- MODALS ----------
@@ -22715,7 +22730,9 @@ function openModal(html, opts = {}) {
   const box = document.getElementById('modal-box');
   box.className = opts && opts.fullscreen ? MODAL_BOX_FULL_CLS : MODAL_BOX_DEFAULT_CLS;
   box.innerHTML = html;
-  if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
+  if (appLang === 'en' && typeof applyTranslations === 'function') {
+    applyTranslations(box);
+  } else if (appLang === 'es' && typeof applyI18nToSubtree === 'function') {
     applyI18nToSubtree(box, false);
   }
   document.getElementById('modal-backdrop').classList.remove('hidden');

@@ -306,15 +306,15 @@ function wlUpdateCardDom(fractionId) {
   const co2 = invRound(wKg * fVal, 2);
 
   if (badgeEl) {
-    const offHtml = offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : '';
+    const offHtml = offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })})</span>` : '';
     const manTag = hasManual ? ' · Manuell' : '';
-    badgeEl.innerHTML = `${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${manTag}${offHtml}`;
+    badgeEl.innerHTML = `${wKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg${manTag}${offHtml}`;
     badgeEl.title = offsetKg > 0
-      ? `Menge ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht`
+      ? `Menge ${grossKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg − ${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg direkt gebucht`
       : '';
   }
   if (submitEl) {
-    submitEl.textContent = `+${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`;
+    submitEl.textContent = `+${co2.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e`;
   }
 }
 
@@ -668,7 +668,7 @@ async function wlTriggerBag(fractionId, presetId, opts = {}) {
   const co2Kg = invRound(weightKg * factorVal, 3);
   const id = 'wl_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
   const entryLabel = useManual
-    ? `${def.label} (Manuell · ${grossWeightKg.toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg)`
+    ? `${def.label} (Manuell · ${grossWeightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 3 })} kg)`
     : `${def.label} (${preset.label})`;
 
   const entry = {
@@ -715,8 +715,8 @@ async function wlTriggerBag(fractionId, presetId, opts = {}) {
   wlRefreshQuickModalIfOpen();
 
   if (typeof showToast === 'function') {
-    const offHint = offsetKg > 0 ? ` (−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt)` : '';
-    showToast(`✓ ${entry.label} · ${weightKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${offHint} · ${co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`);
+    const offHint = offsetKg > 0 ? ` (−${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg direkt)` : '';
+    showToast(`✓ ${entry.label} · ${weightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg${offHint} · ${co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e`);
   }
 
   if (typeof flSession === 'function' && flSession()) {
@@ -1050,10 +1050,10 @@ function wlRenderQuickBar(opts = {}) {
     const { val: fVal } = wlResolveFactor(fid, today);
     const co2 = wKg !== null ? invRound(wKg * fVal, 2) : null;
     const badgeText = wKg !== null
-      ? `${wKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg${hasManual ? ' · Manuell' : ''}${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })})</span>` : ''}`
+      ? `${wKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg${hasManual ? ' · Manuell' : ''}${offsetKg > 0 ? ` <span class="text-emerald-400">(−${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })})</span>` : ''}`
       : '— kg';
     const submitLabel = co2 !== null
-      ? `+${co2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e`
+      ? `+${co2.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e`
       : 'Menge prüfen';
     const inputBorder = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-cyan-500/50' : 'border-border');
 
@@ -1064,12 +1064,12 @@ function wlRenderQuickBar(opts = {}) {
             <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-cyan-400')}<span class="truncate">${invEsc(def.label)}</span></span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
-          <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString('de-DE')} kg − ${offsetKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
+          <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg − ${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
         </div>
         <div class="flex items-center gap-1.5">
           <div class="flex bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
             ${def.presets.map(p => `
-              <button id="wl-preset-${fid}-${p.id}" type="button" onclick="wlSelectPreset('${fid}', '${p.id}')" title="${invEsc(p.label)} (${wlPresetWeight(fid, p.id).toLocaleString('de-DE')} kg)"
+              <button id="wl-preset-${fid}-${p.id}" type="button" onclick="wlSelectPreset('${fid}', '${p.id}')" title="${invEsc(p.label)} (${wlPresetWeight(fid, p.id).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg)"
                 class="px-2 py-1.5 rounded-lg text-[10px] font-semibold transition ${!hasManual && selId === p.id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${invEsc(p.short)}</button>`).join('')}
           </div>
           <button id="wl-submit-btn-${fid}" type="button" onclick="wlTriggerBag('${fid}')"
@@ -1097,7 +1097,7 @@ function wlRenderQuickBar(opts = {}) {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
           ${opts.inModal ? '' : '<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall</span>'}
-          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
+          ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.weightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           ${pendingCount > 0 && typeof flSession === 'function' && flSession()
@@ -1120,7 +1120,7 @@ function wlRenderQuickBar(opts = {}) {
 
       ${lastBag ? `
         <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400 pt-0.5 border-t border-zinc-800/80">
-          <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastBag.label)}</b> (${lastBag.date.slice(5)} · ${Number(lastBag.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${Number(lastBag.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)</span>
+          <span class="truncate">Zuletzt: <b class="text-zinc-200">${invEsc(lastBag.label)}</b> (${lastBag.date.slice(5)} · ${Number(lastBag.weightKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg · ${Number(lastBag.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e)</span>
           ${lastBag.kind === 'bag' ? `<button type="button" onclick="wlReverseLog('${invEsc(lastBag.id)}')" class="text-sky-300 hover:text-sky-200 underline shrink-0">↺ Storno</button>` : ''}
         </div>` : ''}`;
 
@@ -1268,7 +1268,7 @@ function wlOpenHistoryModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-cyan-400')}<span>Abfall- &amp; Entsorgungs-Verlauf</span></h3>
-          <p class="text-[11px] text-zinc-400">Monat: ${mStats.weightKg.toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e (Scope 3.5)</p>
+          <p class="text-[11px] text-zinc-400">Monat: ${mStats.weightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e (Scope 3.5)</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -1281,9 +1281,9 @@ function wlOpenHistoryModal() {
 
       ${mStats.recipeWasteCount > 0 ? `
         <div class="rounded-2xl bg-emerald-500/10 border border-emerald-500/30 p-2.5 text-[11px] text-emerald-200 space-y-1">
-          <div class="font-semibold">Direkt zugeordneter Abfall (Monat · ${mStats.recipeWasteWeightKg.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg)</div>
+          <div class="font-semibold">Direkt zugeordneter Abfall (Monat · ${mStats.recipeWasteWeightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg)</div>
           <div class="flex flex-wrap gap-1.5 text-[10px]">
-            ${mStats.recipeWasteByName.slice(0, 6).map(r => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/60 border border-emerald-500/30">${invEsc(r.name)}: <b>${(r.weightKg * 1000).toLocaleString('de-DE', { maximumFractionDigits: 0 })} g</b></span>`).join('')}
+            ${mStats.recipeWasteByName.slice(0, 6).map(r => `<span class="px-2 py-0.5 rounded-full bg-zinc-950/60 border border-emerald-500/30">${invEsc(r.name)}: <b>${(r.weightKg * 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 0 })} g</b></span>`).join('')}
           </div>
         </div>` : ''}
 
@@ -1301,7 +1301,7 @@ function wlOpenHistoryModal() {
               ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">Rezept</span>'
               : '');
           const offText = l.kind === 'bag' && Number(l.offsetKg) > 0
-            ? ` (${Number(l.grossWeightKg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} − ${Number(l.offsetKg).toLocaleString('de-DE', { maximumFractionDigits: 2 })} direkt)`
+            ? ` (${Number(l.grossWeightKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} − ${Number(l.offsetKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} direkt)`
             : '';
           return `
             <div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1 ${l.isReversed ? 'opacity-50' : ''}">
@@ -1311,10 +1311,10 @@ function wlOpenHistoryModal() {
                   <span class="font-semibold text-white truncate">${invEsc(l.label)}</span>
                   ${b551}${syncBadge}
                 </div>
-                <span class="font-bold text-cyan-300 shrink-0">${Number(l.co2Kg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg CO₂e</span>
+                <span class="font-bold text-cyan-300 shrink-0">${Number(l.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 3 })} kg CO₂e</span>
               </div>
               <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                <span>${invEsc(l.date)} · ${Number(l.weightKg).toLocaleString('de-DE', { maximumFractionDigits: 3 })} kg${offText} · Kto ${invEsc(l.accountId)} · KST ${invEsc(l.costCenter)}${l.purchaseCo2Kg > 0 ? ` · Einkauf ${Number(l.purchaseCo2Kg).toFixed(2)} kg` : ''}</span>
+                <span>${invEsc(l.date)} · ${Number(l.weightKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 3 })} kg${offText} · Kto ${invEsc(l.accountId)} · KST ${invEsc(l.costCenter)}${l.purchaseCo2Kg > 0 ? ` · Einkauf ${Number(l.purchaseCo2Kg).toFixed(2)} kg` : ''}</span>
                 ${!l.isReversed ? `<button type="button" onclick="wlReverseLog('${invEsc(l.id)}')" class="text-rose-300 hover:text-rose-200 underline shrink-0">Storno</button>` : ''}
               </div>
             </div>`;

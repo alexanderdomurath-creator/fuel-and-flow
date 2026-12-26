@@ -260,7 +260,7 @@ function uwPiecesToGrams(pieces, unitWeightG) {
 function uwFmtPieces(pieces) {
   const n = Number(pieces);
   if (!Number.isFinite(n) || n <= 0) return '0';
-  return n.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+  return n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 });
 }
 
 // Formatiert z. B. "600 g (~5 Stk)" oder "360 g (3 Stk)"

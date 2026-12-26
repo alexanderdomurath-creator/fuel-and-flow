@@ -384,7 +384,7 @@ async function matMirrorRun({ force = false } = {}) {
 function matMirrorStatusText() {
   const s = matMirrorStatus;
   if (!matMirrorEnabled()) return 'Aus – lokale Daten werden nicht in Tabellen gespiegelt.';
-  const when = s.at ? ` · letzter Abgleich ${new Date(s.at).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
+  const when = s.at ? ` · letzter Abgleich ${new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
   if (s.state === 'ok') return `${s.message}${s.total ? ` · ${s.total} Zeilen gespiegelt` : ''}${when}`;
   return (s.message || 'Bereit.') + when;
 }

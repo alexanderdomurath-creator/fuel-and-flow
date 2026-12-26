@@ -75,7 +75,7 @@ function invRound(n, d = 2) {
 }
 
 function invEur(n) {
-  return (Number(n) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' });
+  return (Number(n) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' });
 }
 
 function invEsc(s) {
@@ -118,10 +118,10 @@ function invFmtGrams(g, unit) {
     const raw = Number(g) || 0;
     const dec = (Math.abs(raw) > 0 && Math.abs(raw) < 0.01) ? 3 : 2;
     const n = invRound(raw, dec);
-    return `${n.toLocaleString('de-DE', { maximumFractionDigits: dec })} ${u}`;
+    return `${n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: dec })} ${u}`;
   }
   const n = Math.round(Number(g) || 0);
-  if (Math.abs(n) >= 1000) return `${(n / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u === 'ml' ? 'l' : 'kg'}`;
+  if (Math.abs(n) >= 1000) return `${(n / 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${u === 'ml' ? 'l' : 'kg'}`;
   return `${n} ${u}`;
 }
 
@@ -514,7 +514,7 @@ function invLogDirectFromBarcode(food, amount, unit, dateStr, unitSize = 0) {
     it.nutr = { kcal100: Math.round(Number(food.kcal100) || 0), p100: Number(food.p100) || 0, c100: Number(food.c100) || 0, f100: Number(food.f100) || 0, src: 'Barcode', auto: true };
   }
   const log = ensureDayLog(dateStr || getTodayStr());
-  const amtLabel = isDisc ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${u}` : `${qty}${u}`;
+  const amtLabel = isDisc ? `${qty.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${u}` : `${qty}${u}`;
   const entry = {
     id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
     name: `${food.name} (${amtLabel})`,
@@ -1488,8 +1488,8 @@ function invRenderDayCostChip(dateStr) {
   const mode = invConsumptionMode();
   const oUntil = invOutsideUntil();
   const cUntil = invCompanyUntil();
-  const oHhmm = oUntil > 0 ? new Date(oUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
-  const cHhmm = cUntil > 0 ? new Date(cUntil).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) : '';
+  const oHhmm = oUntil > 0 ? new Date(oUntil).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' }) : '';
+  const cHhmm = cUntil > 0 ? new Date(cUntil).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' }) : '';
   return `
     <div class="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
       ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
@@ -3359,7 +3359,7 @@ function invSaveDraft(force = false) {
   if (booked > 0 || directItems.length > 0) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
   if (typeof co2SyncPurchases === 'function' && typeof flSession === 'function' && flSession() && typeof co2PurchaseHasRelevantItems === 'function' && co2PurchaseHasRelevantItems(purchaseRecord)) {
     co2SyncPurchases([purchaseRecord], { silent: true }).then(r => {
-      if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
+      if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
     }).catch(() => {});
   }
   const isEatOut = invIsEatOutPurchase(purchaseRecord);

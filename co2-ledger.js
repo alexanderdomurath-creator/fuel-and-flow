@@ -307,15 +307,15 @@ function co2FmtKgOrHint(v, opts = {}) {
   if (num < 0.005) {
     return {
       text: '< 0,01 kg',
-      sub: `${num.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg`,
-      title: `Rundung: tatsächlicher Wert ${num.toLocaleString('de-DE', { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg CO₂e`,
+      sub: `${num.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg`,
+      title: `Rundung: tatsächlicher Wert ${num.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 3, maximumFractionDigits: 4 })} kg CO₂e`,
       isZero: false
     };
   }
   return {
     text: co2FmtKg(num),
     sub: '',
-    title: `${num.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} kg CO₂e`,
+    title: `${num.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 2, maximumFractionDigits: 4 })} kg CO₂e`,
     isZero: false
   };
 }
@@ -822,7 +822,7 @@ async function co2SyncAllPending() {
     const totalOk = res.ok + consRes.ok + (hhRes.co2 || 0) + (wlRes.co2 || 0);
     const totalCo2 = invRound(res.co2Total + consRes.co2Total, 3);
     if (totalOk) {
-      parts.push(`${totalOk} Beleg(e) gebucht${totalCo2 > 0 ? ` (${totalCo2.toLocaleString('de-DE', { maximumFractionDigits: 2 })} kg CO₂e)` : ''}`);
+      parts.push(`${totalOk} Beleg(e) gebucht${totalCo2 > 0 ? ` (${totalCo2.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e)` : ''}`);
     }
     if (res.dup + consRes.dup) parts.push(`${res.dup + consRes.dup} bereits im Ledger`);
     co2State.remoteRows = null;
@@ -1160,7 +1160,7 @@ async function co2ProcessConsumptionReversals() {
 // ---------- UI-Darstellung für CO2-Belege am Materialbeleg & Log-Eintrag ----------
 function co2FmtNum(v, maxFrac = 4) {
   const n = Number(v) || 0;
-  return n.toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: maxFrac });
+  return n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 0, maximumFractionDigits: maxFrac });
 }
 
 function co2ConsumptionStatusMeta(c, isReversedDoc = false) {
@@ -1686,7 +1686,7 @@ function co2RenderSplitModal(keepFocus = false) {
 
 // ---------- CO₂-Ledger Belegjournal ----------
 function co2FmtKg(v) {
-  return (Number(v) || 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
+  return (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg';
 }
 
 function co2JournalCostObjLabel(costObjectId, isFuel = false) {
@@ -2239,7 +2239,7 @@ function co2RenderJournal(keepSearchFocus = false) {
                 <span class="font-bold shrink-0 whitespace-nowrap ${valFmt.isZero ? 'text-zinc-500' : 'text-cyan-300'}" title="${invEsc(valFmt.title)}">${r.is_offset_or_feedin && !valFmt.isZero ? '−' : ''}${invEsc(valFmt.text)}</span>
               </div>
               <div class="flex items-center justify-between gap-2 text-[10px] text-zinc-400">
-                <span>${invEsc(String(r.booking_date || '').slice(0, 10))} · ${Number(r.quantity || 0).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invEsc(r.unit || '')} · KST ${invEsc(r.cost_object_id || '–')}</span>
+                <span>${invEsc(String(r.booking_date || '').slice(0, 10))} · ${Number(r.quantity || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${invEsc(r.unit || '')} · KST ${invEsc(r.cost_object_id || '–')}</span>
                 <span class="text-zinc-500">${invEsc(r.sector || '')}</span>
               </div>
               ${r.notes ? `<div class="text-[10px] text-zinc-400 truncate">${invEsc(r.notes)}</div>` : ''}
@@ -2369,7 +2369,7 @@ function co2RenderJournal(keepSearchFocus = false) {
           const lineHtml = e.lines.length
             ? `<div class="flex flex-wrap gap-1.5 text-[10px] text-zinc-400">${e.lines.map(l => {
                 const act = CO2_ACTIVITIES[l.actId];
-                return `<span class="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">${invEsc(act ? act.short : l.actId)}: ${Number(l.qty).toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invEsc(l.unit)} → <b class="text-zinc-200">${co2FmtKg(l.co2e)}</b>${l.isEstimateFallback ? ' (≈)' : ''}</span>`;
+                return `<span class="px-1.5 py-0.5 rounded bg-zinc-950 border border-zinc-800">${invEsc(act ? act.short : l.actId)}: ${Number(l.qty).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${invEsc(l.unit)} → <b class="text-zinc-200">${co2FmtKg(l.co2e)}</b>${l.isEstimateFallback ? ' (≈)' : ''}</span>`;
               }).join('')}</div>`
             : '';
           const activeObjs = (co2State.costObjects || []).filter(o => o && o.is_active !== false);
@@ -2775,9 +2775,9 @@ function co2FormatMonthDe(ym) {
 function co2FmtKgOrTon(v) {
   const n = Number(v) || 0;
   if (Math.abs(n) >= 1000) {
-    return (n / 1000).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' t CO₂e';
+    return (n / 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' t CO₂e';
   }
-  return n.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg CO₂e';
+  return n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' kg CO₂e';
 }
 
 function co2DashboardCategory(row) {
@@ -3207,7 +3207,7 @@ function co2RenderDashboardBody() {
   let deltaHtml = '<span class="text-[11px] text-zinc-500">Kein Vormonatswert</span>';
   if (rep.prevTotalKg > 0 || rep.sources.prevCount > 0) {
     const sign = rep.deltaKg > 0 ? '+' : '';
-    const pctStr = rep.deltaPct !== null ? ` (${rep.deltaKg > 0 ? '+' : ''}${rep.deltaPct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)` : '';
+    const pctStr = rep.deltaPct !== null ? ` (${rep.deltaKg > 0 ? '+' : ''}${rep.deltaPct.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} %)` : '';
     const cls = rep.deltaKg < 0 ? 'text-emerald-300' : (rep.deltaKg > 0 ? 'text-rose-300' : 'text-zinc-300');
     deltaHtml = `<span class="text-[11px] font-semibold ${cls}">${sign}${co2FmtKg(rep.deltaKg)}${pctStr} vs. ${invEsc(co2FormatMonthDe(prevYm))}</span>`;
   }
@@ -3228,7 +3228,7 @@ function co2RenderDashboardBody() {
       <div class="space-y-1">
         <div class="flex items-center justify-between text-xs">
           <span class="flex items-center gap-1.5 font-medium text-zinc-200"><span class="w-2 h-2 rounded-full ${c.dotCls}"></span>${uiIconToken(c.icon, 'w-3.5 h-3.5 text-zinc-400')}<span>${invEsc(c.label)}</span></span>
-          <span class="font-semibold ${c.textCls}">${co2FmtKg(c.kg)} <span class="text-zinc-500 font-normal">(${c.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+          <span class="font-semibold ${c.textCls}">${co2FmtKg(c.kg)} <span class="text-zinc-500 font-normal">(${c.pct.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} %)</span></span>
         </div>
         <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
           <div class="h-full rounded-full ${c.barCls}" style="width:${Math.min(100, Math.max(0, c.pct))}%"></div>
@@ -3242,7 +3242,7 @@ function co2RenderDashboardBody() {
       <div class="space-y-1">
         <div class="flex items-center justify-between gap-2 text-xs">
           <span class="text-zinc-200 truncate">${invEsc(k.label)}</span>
-          <span class="font-semibold text-white shrink-0">${co2FmtKg(k.kg)} <span class="text-zinc-500 font-normal">(${k.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+          <span class="font-semibold text-white shrink-0">${co2FmtKg(k.kg)} <span class="text-zinc-500 font-normal">(${k.pct.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} %)</span></span>
         </div>
         <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
           <div class="h-full rounded-full bg-sky-400/80" style="width:${Math.min(100, Math.max(0, k.pct))}%"></div>
@@ -3255,7 +3255,7 @@ function co2RenderDashboardBody() {
       <div class="space-y-1">
         <div class="flex items-center justify-between gap-2 text-xs">
           <span class="truncate inline-flex items-center gap-1 ${io.isNone ? 'text-zinc-400 italic' : 'text-cyan-200 font-medium'}">${io.isNone ? '' : uiIcon('plane', 'w-3 h-3 shrink-0')}<span class="truncate">${invEsc(io.label)}</span></span>
-          <span class="font-semibold ${io.isNone ? 'text-zinc-300' : 'text-cyan-300'} shrink-0">${co2FmtKg(io.kg)} <span class="text-zinc-500 font-normal">(${io.pct.toLocaleString('de-DE', { maximumFractionDigits: 1 })} %)</span></span>
+          <span class="font-semibold ${io.isNone ? 'text-zinc-300' : 'text-cyan-300'} shrink-0">${co2FmtKg(io.kg)} <span class="text-zinc-500 font-normal">(${io.pct.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} %)</span></span>
         </div>
         <div class="h-1.5 w-full rounded-full bg-zinc-800 overflow-hidden">
           <div class="h-full rounded-full ${io.isNone ? 'bg-zinc-500' : 'bg-cyan-400'}" style="width:${Math.min(100, Math.max(0, io.pct))}%"></div>
@@ -3280,7 +3280,7 @@ function co2RenderDashboardBody() {
         </div>
         <div class="flex flex-col items-end gap-1">
           ${srcBadge}
-          ${rep.sources.dedupedCyclingKm > 0 ? `<span class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3')}<span>${rep.sources.dedupedCyclingKm.toLocaleString('de-DE', { maximumFractionDigits: 1 })} km via Workout dedupliziert</span></span>` : ''}
+          ${rep.sources.dedupedCyclingKm > 0 ? `<span class="text-[10px] text-zinc-400 inline-flex items-center gap-1">${uiIcon('bike', 'w-3 h-3')}<span>${rep.sources.dedupedCyclingKm.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} km via Workout dedupliziert</span></span>` : ''}
         </div>
       </div>
       ${stackedBarHtml}

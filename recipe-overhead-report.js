@@ -25,7 +25,7 @@ function rorShiftMonth(delta) {
 function rorMonthLabel(monthKey) {
   const [y, m] = String(monthKey || '').split('-').map(Number);
   if (!y || !m) return monthKey;
-  return new Date(y, m - 1, 1).toLocaleDateString('de-DE', { month: 'short', year: 'numeric' });
+  return new Date(y, m - 1, 1).toLocaleDateString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { month: 'short', year: 'numeric' });
 }
 
 function rorBudgetCfg() {
@@ -134,7 +134,7 @@ function rorRenderCard() {
   const mKey = rorCurrentMonthKey();
   const agg = rorAggregateMonth(mKey);
   const cfg = rorBudgetCfg();
-  const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+  const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' }));
   const fmtN = (v, d = 2) => (typeof fmtNum === 'function' ? fmtNum(v, d) : (Number(v) || 0).toFixed(d).replace('.', ','));
   const overheadTotal = Math.round((agg.energyCostEur + agg.waterCostEur + agg.depreciationCostEur + agg.otherOverheadEur) * 10000) / 10000;
 

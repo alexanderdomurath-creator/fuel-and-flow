@@ -128,7 +128,7 @@ function phFmtQty(amount, unit) {
   const n = typeof invRound === 'function' ? invRound(Number(amount) || 0, 2) : Math.round((Number(amount) || 0) * 100) / 100;
   const u = typeof invNormUnit === 'function' ? invNormUnit(unit) : (unit || 'Stk');
   if (u === 'Stk' || u === 'Tropfen' || u === 'Hub' || u === 'Tabs') {
-    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 1 })} ${phUnitLabel(u)}`;
+    return `${n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} ${phUnitLabel(u)}`;
   }
   return typeof invFmtGrams === 'function' ? invFmtGrams(n, u) : `${n} ${u}`;
 }

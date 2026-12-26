@@ -1187,7 +1187,7 @@ function matRenderProdButton(rec) {
     <button type="button" onclick="matProdOpen('${invEsc(rec.id)}')"
       class="w-full py-2.5 px-3.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 font-semibold text-xs flex items-center justify-center gap-2 transition">
       <span class="inline-flex items-center gap-1.5">${uiIcon('pot', 'w-4 h-4')}<span>Vorkochen / auf Bestand buchen</span></span>
-      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/25 text-[10px]">Vorrat: ${stock.toLocaleString('de-DE', { maximumFractionDigits: 2 })} Portionen</span>` : ''}
+      ${stock > 0 ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/25 text-[10px]">Vorrat: ${stock.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} Portionen</span>` : ''}
     </button>`;
 }
 
@@ -1564,7 +1564,7 @@ function matDirRowsHtml() {
       : '';
 
     const stockText = isRec
-      ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString('de-DE', { maximumFractionDigits: 2 })} Port.` : 'kein Vorrat')
+      ? (Number(m.stockQuantity) > 0 ? `${Number(m.stockQuantity).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} Port.` : 'kein Vorrat')
       : (stock > 0 ? (isPharm && typeof phFmtQty === 'function' ? phFmtQty(stock, it.unit) : invFmtStock(it)) : 'Leer');
     const stockBadge = isRec
       ? `<span class="px-1.5 py-0.5 rounded-md border ${Number(m.stockQuantity) > 0 ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300 font-semibold' : 'bg-zinc-900 border-border text-zinc-500'} text-[10px] whitespace-nowrap">${stockText}</span>`
@@ -1979,7 +1979,7 @@ function matNutrRenderSection() {
   const hasAny = sv.kcal100 !== null || sv.p100 !== null || sv.c100 !== null || sv.f100 !== null;
   const fmtTile = (val, suffix, dec) => {
     if (val === null || val === undefined || !Number.isFinite(val)) return '–';
-    const str = dec === 0 ? Math.round(val).toLocaleString('de-DE') : String(val).replace('.', ',');
+    const str = dec === 0 ? Math.round(val).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : String(val).replace('.', ',');
     return suffix ? `${str} ${suffix}` : str;
   };
   const tile = (label, text, cls) => `
@@ -2439,7 +2439,7 @@ async function matRefreshStatus() {
   try {
     const list = (await matListBackups()).sort((a, b) => b.createdAt - a.createdAt);
     el.textContent = list.length
-      ? ` · Backup: ${new Date(list[0].createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
+      ? ` · Backup: ${new Date(list[0].createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`
       : ' · Backup: keines';
   } catch (e) { el.textContent = ' · Backup: nicht verfügbar'; }
 }

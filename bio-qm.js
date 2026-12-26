@@ -211,7 +211,7 @@ function bioQmEvaluate(days = 30) {
       title: 'Supplement-Wirkung (Kraftvolumen)',
       status: ok ? 'ok' : 'warn',
       badge: ok ? 'OK' : 'Auffällig',
-      summary: `Mit: Ø ${Math.round(avgWith).toLocaleString('de-DE')} kg (n=${strengthWithSupp.length}) · Ohne: Ø ${Math.round(avgNo).toLocaleString('de-DE')} kg (n=${strengthNoSupp.length})`,
+      summary: `Mit: Ø ${Math.round(avgWith).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthWithSupp.length}) · Ohne: Ø ${Math.round(avgNo).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthNoSupp.length})`,
       deltaLabel: `${pct >= 0 ? '+' : ''}${pct} %`,
       detail: `Vergleicht das bewegte Kraft-Trainingsvolumen an Tagen mit gebuchtem Supplement (GI_CONSUMPTION oder Kreatin-Routine) gegen Tage ohne Einnahme.`
     });

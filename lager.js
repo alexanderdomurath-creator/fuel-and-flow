@@ -107,7 +107,7 @@ function invFmtStock(it) {
     const label = (it && it.unitLabel)
       ? invUnitLabel(it, qtyDisp)
       : (typeof invNormUnit === 'function' ? invNormUnit(u) : u);
-    const qtyTxt = `${qtyDisp.toLocaleString('de-DE', { maximumFractionDigits: dec })} ${label}`;
+    const qtyTxt = `${qtyDisp.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: dec })} ${label}`;
     if (conv.factor > 0) {
       const remMass = cur * conv.factor;
       return `${qtyTxt} (${invFmtGrams(remMass, conv.massUnit)})`;
@@ -117,7 +117,7 @@ function invFmtStock(it) {
   const base = invFmtGrams(cur, u);
   if (invHasUnits(it)) {
     const n = Math.round((cur / conv.factor) * 100) / 100; // Anbruch als Dezimalwert (2 Nachkommastellen)
-    return `${n.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${invUnitLabel(it, n)} (${base})`;
+    return `${n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${invUnitLabel(it, n)} (${base})`;
   }
   if (typeof uwResolveUnitWeight === 'function' && typeof uwGramsToPieces === 'function' && cur > 0) {
     const res = uwResolveUnitWeight({ invItem: it });
@@ -1634,7 +1634,7 @@ function invNutrReadFields(n) {
 
 function invNutrFmtVal(v, unitSuffix = '', decimals = 1) {
   if (v === null || v === undefined || !Number.isFinite(v)) return '–';
-  const numStr = decimals === 0 ? Math.round(v).toLocaleString('de-DE') : fmtNum(v, decimals);
+  const numStr = decimals === 0 ? Math.round(v).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : fmtNum(v, decimals);
   return unitSuffix ? `${numStr} ${unitSuffix}` : numStr;
 }
 
@@ -1822,7 +1822,7 @@ function invNutrRenderCard(it, mat, u, key, jsKey) {
   const fields = invNutrReadFields(n);
   const stockFactor = (Number(it.currentGrams) || 0) / 100;
   const nutrStock = fields.kcal100 !== null && Number(it.currentGrams) > 0
-    ? `Im Bestand: <b class="text-white">${Math.round(fields.kcal100 * stockFactor).toLocaleString('de-DE')} kcal</b> · Protein ${fmtNum((fields.p100 || 0) * stockFactor, 0)} g · KH ${fmtNum((fields.c100 || 0) * stockFactor, 0)} g · Fett ${fmtNum((fields.f100 || 0) * stockFactor, 0)} g`
+    ? `Im Bestand: <b class="text-white">${Math.round(fields.kcal100 * stockFactor).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</b> · Protein ${fmtNum((fields.p100 || 0) * stockFactor, 0)} g · KH ${fmtNum((fields.c100 || 0) * stockFactor, 0)} g · Fett ${fmtNum((fields.f100 || 0) * stockFactor, 0)} g`
     : '';
   const statusBadge = !fields.hasAny
     ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-[10px] text-zinc-400">Nicht gepflegt</span>'
