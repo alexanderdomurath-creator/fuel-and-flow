@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-605';
+const APP_VERSION = 'v20261226-606';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -10519,9 +10519,9 @@ function renderWeeklyRecapCard() {
           <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.proteinHitDays}/7 Tage Ziel</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
-          <div class="text-xs sm:text-[11px] text-zinc-400">Training</div>
-          <div class="text-lg sm:text-sm font-bold tabular-nums text-cyan-400 mt-1 sm:mt-0.5">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</div>
-          <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? `${r.totalSets} Sätze` : `${r.workoutDays} aktive Tage`)}</div>
+          <div class="text-xs sm:text-[11px] text-zinc-400">${t('recap.training')}</div>
+          <div class="text-lg sm:text-sm font-bold tabular-nums text-cyan-400 mt-1 sm:mt-0.5">${t(r.totalSessions === 1 ? 'recap.sessionOne' : 'recap.sessionMany', { n: r.totalSessions })}</div>
+          <div class="text-[11px] tabular-nums text-zinc-500 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : (r.totalSets > 0 ? t('recap.setsCount', { n: r.totalSets }) : t('recap.activeDaysCount', { n: r.workoutDays }))}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
           <div class="text-xs sm:text-[11px] text-zinc-400">${fourthTileLabel}</div>
@@ -10543,8 +10543,8 @@ function renderWeeklyRecapCard() {
               }">
               <span class="text-[11px] font-medium ${isSelected ? 'text-cyan-300' : 'text-zinc-400'}">${d.shortDay}</span>
               <div class="flex items-center gap-1">
-                <span class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="Ernährung & Protein"></span>
-                <span class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ${d.trained ? 'bg-cyan-400' : 'bg-zinc-700'}" title="Training"></span>
+                <span class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ${d.proteinHit ? 'bg-sky-400' : (d.hasFood ? 'bg-sky-400/35' : 'bg-zinc-700')}" title="${t('recap.nutritionProtein')}"></span>
+                <span class="w-2 h-2 sm:w-1.5 sm:h-1.5 rounded-full ${d.trained ? 'bg-cyan-400' : 'bg-zinc-700'}" title="${t('recap.training')}"></span>
               </div>
             </button>
           `;
@@ -10564,7 +10564,7 @@ function openWeeklyRecapModal(weekOffset = 0) {
     ? `<div class="flex flex-wrap gap-1.5 pt-1">
         ${r.topMuscles.map(m => `
           <span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/30 text-sky-300 text-[10px] font-semibold">
-            ${escapeHtmlAttr(m.label)} · ${m.sets} Sätze
+            ${t('recap.muscleSets', { label: escapeHtmlAttr(m.label), n: m.sets })}
           </span>
         `).join('')}
       </div>`
@@ -10574,23 +10574,23 @@ function openWeeklyRecapModal(weekOffset = 0) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">7-Tage-Rückblick</h3>
-          <p class="text-[11px] text-zinc-400">${r.weekOffset === 0 ? 'Aktuelle 7 Tage' : `${Math.abs(r.weekOffset)} ${Math.abs(r.weekOffset) === 1 ? 'Woche' : 'Wochen'} zurück`} · ${r.rangeLabel}</p>
+          <h3 class="text-base font-semibold text-white">${t('recap.title')}</h3>
+          <p class="text-[11px] text-zinc-400">${r.weekOffset === 0 ? t('recap.current7Days') : t(Math.abs(r.weekOffset) === 1 ? 'recap.weeksAgoOne' : 'recap.weeksAgoMany', { n: Math.abs(r.weekOffset) })} · ${r.rangeLabel}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${t('common.close')}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       <!-- Schlanker Wochen-Stepper -->
       <div class="flex items-center justify-between bg-zinc-900/90 border border-border rounded-2xl px-2 py-1.5">
         <button type="button" onclick="openWeeklyRecapModal(${r.weekOffset - 1})"
-          class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 font-semibold transition">‹ Vorwoche</button>
+          class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 font-semibold transition">${t('recap.prevWeek')}</button>
         <span class="text-xs font-semibold text-white">${r.rangeLabel}</span>
         <button type="button" ${canGoNext ? `onclick="openWeeklyRecapModal(${r.weekOffset + 1})"` : 'disabled'}
           class="px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
             canGoNext
               ? 'bg-zinc-800 hover:bg-zinc-700 text-zinc-200'
               : 'bg-zinc-900 text-zinc-600 cursor-not-allowed'
-          }">Nächste ›</button>
+          }">${t('recap.nextWeek')}</button>
       </div>
 
       <!-- 7-Tage-Rhythmus mit Direkt-Sprung -->
@@ -10611,39 +10611,39 @@ function openWeeklyRecapModal(weekOffset = 0) {
           `).join('')}
         </div>
         <div class="flex items-center justify-center gap-3 text-[10px] text-zinc-500">
-          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>Protein</span>
-          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>Training</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-sky-400"></span>${t('recap.protein')}</span>
+          <span class="inline-flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-cyan-400"></span>${t('recap.training')}</span>
         </div>
       </div>
 
       <!-- Ernährung -->
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2.5">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-white">Ernährung (${r.loggedFoodDays}/7 Tage getrackt)</span>
+          <span class="text-xs font-semibold text-white">${t('recap.nutritionTracked', { n: r.loggedFoodDays })}</span>
           <span class="text-xs font-bold ${balCls}">
-            ${r.loggedFoodDays > 0 ? `Saldo ${balSign}${r.totalKcalBalance.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : 'Noch offen'}
+            ${r.loggedFoodDays > 0 ? t('recap.balanceVal', { sign: balSign, val: r.totalKcalBalance.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) }) : t('recap.stillOpen')}
           </span>
         </div>
         <div class="grid grid-cols-4 gap-1.5 text-center">
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Ø kcal</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.avgKcal')}</div>
             <div class="text-xs font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
-            <div class="text-[9px] text-zinc-500">Bed. ${r.avgTargetKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
+            <div class="text-[9px] text-zinc-500">${t('recap.targetShort', { val: r.avgTargetKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) })}</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Ø Protein</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.avgProtein')}</div>
             <div class="text-xs font-bold macro-text-protein mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgP}g` : '—'}</div>
-            <div class="text-[9px] text-zinc-500">${r.proteinHitDays}/7 Ziel</div>
+            <div class="text-[9px] text-zinc-500">${t('recap.goalDays', { n: r.proteinHitDays })}</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Ø Carbs</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.avgCarbs')}</div>
             <div class="text-xs font-bold macro-text-carbs mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgC}g` : '—'}</div>
-            <div class="text-[9px] text-zinc-500">${r.kcalInRangeDays}/${r.loggedFoodDays || 7} im Ziel</div>
+            <div class="text-[9px] text-zinc-500">${t('recap.inGoalDays', { n: r.kcalInRangeDays, total: r.loggedFoodDays || 7 })}</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Ø Fett</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.avgFat')}</div>
             <div class="text-xs font-bold macro-text-fat mt-0.5">${r.loggedFoodDays > 0 ? `${r.avgF}g` : '—'}</div>
-            <div class="text-[9px] text-zinc-500">pro Tag</div>
+            <div class="text-[9px] text-zinc-500">${t('recap.perDay')}</div>
           </div>
         </div>
       </div>
@@ -10651,20 +10651,20 @@ function openWeeklyRecapModal(weekOffset = 0) {
       <!-- Training & Kraft -->
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2">
         <div class="flex items-center justify-between">
-          <span class="text-xs font-semibold text-white">Training &amp; Kraft</span>
-          <span class="text-xs font-bold text-cyan-400">${r.totalSessions} ${r.totalSessions === 1 ? 'Einheit' : 'Einheiten'}</span>
+          <span class="text-xs font-semibold text-white">${t('recap.trainingAndStrength')}</span>
+          <span class="text-xs font-bold text-cyan-400">${t(r.totalSessions === 1 ? 'recap.sessionOne' : 'recap.sessionMany', { n: r.totalSessions })}</span>
         </div>
         <div class="grid grid-cols-3 gap-1.5 text-center">
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Aktive Tage</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.activeDays')}</div>
             <div class="text-xs font-bold text-white mt-0.5">${r.workoutDays} / 7</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Sätze</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.sets')}</div>
             <div class="text-xs font-bold text-zinc-100 mt-0.5">${r.totalSets}</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
-            <div class="text-[10px] text-zinc-500">Volumen</div>
+            <div class="text-[10px] text-zinc-500">${t('recap.volume')}</div>
             <div class="text-xs font-bold text-sky-400 mt-0.5">${r.totalVolumeKg > 0 ? formatVolumeCompact(r.totalVolumeKg) : '—'}</div>
           </div>
         </div>
@@ -12874,58 +12874,25 @@ function openSectionInfoModal(key) {
       </p>
     `;
   } else if (key === 'sportStart') {
-    title = 'Training starten';
-    subtitle = 'Vorlagen, Diktieren & CSV-Import';
-    bodyHtml = `
-      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
-        <div><strong>Vorlagen:</strong> Startet eine bisherige Einheit direkt mit deinen letzten Gewichten &amp; Wiederholungen vorbefüllt.</div>
-        <div><strong>Diktieren:</strong> Sprich dein Workout frei ein – die KI erkennt Übungen, Gewichte und Sätze.</div>
-        <div><strong>Supersatz-Pausentimer:</strong> Im Training startet nach 2 Übungen automatisch deine 3:30-Min.-Standardpause (jederzeit auf Einzel-Modus umschaltbar).</div>
-      </div>
-    `;
+    title = t('info.sportStart.title');
+    subtitle = t('info.sportStart.sub');
+    bodyHtml = t('info.sportStart.body');
   } else if (key === 'sportKpi') {
-    title = 'Aktuelle Leistungen';
-    subtitle = 'Deine angepinnten ★ Favoriten';
-    bodyHtml = `
-      <p class="text-xs text-zinc-300 leading-relaxed">
-        Hier siehst du auf einen Blick die letzte Leistung und Bestmarke (PR) deiner angepinnten Favoriten-Übungen. Tippe auf eine Kachel für die Übungs-Detailseite oder passe deine Auswahl über <strong>Auswahl</strong> bzw. <strong>Favorit</strong> an.
-      </p>
-    `;
+    title = t('info.sportKpi.title');
+    subtitle = t('info.sportKpi.sub');
+    bodyHtml = t('info.sportKpi.body');
   } else if (key === 'sportExercises') {
-    title = 'Meine Übungen';
-    subtitle = 'Übungs-Detailseiten & Bibliothek';
-    bodyHtml = `
-      <p class="text-xs text-zinc-300 leading-relaxed">
-        Jede Übung hat eine eigene Detailseite mit anatomischem Muskelfokus (Haupt- &amp; Hilfsmuskeln), Fortschrittskurve, Technik-Notizen und eigenen Fotos.
-      </p>
-    `;
+    title = t('info.sportExercises.title');
+    subtitle = t('info.sportExercises.sub');
+    bodyHtml = t('info.sportExercises.body');
   } else if (key === 'sportMuscle') {
-    title = 'Muskel-Fokus';
-    subtitle = 'Intensitäts-Farbskala nach Satzvolumen';
-    bodyHtml = `
-      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs">
-        <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-600"></span><span><strong>Hauptfokus (kräftig blau):</strong> Meiste Sätze im gewählten Zeitraum</span></div>
-        <div class="flex items-center gap-2 text-sky-300"><span class="w-2.5 h-2.5 rounded-full bg-sky-400"></span><span><strong>Mittel (blau):</strong> Mittlere Belastung</span></div>
-        <div class="flex items-center gap-2 text-sky-200"><span class="w-2.5 h-2.5 rounded-full bg-sky-200/80"></span><span><strong>Wenig (hellblau):</strong> Geringe / ergänzende Belastung</span></div>
-      </div>
-      <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Die Blautöne zeigen immer die relative <strong>Intensität (Satzanzahl)</strong> – keine festen Farben pro Muskelgruppe. Mit <strong>‹ / ›</strong> blätterst du direkt durch deine Einheiten.
-      </p>
-    `;
+    title = t('info.sportMuscle.title');
+    subtitle = t('info.sportMuscle.sub');
+    bodyHtml = t('info.sportMuscle.body');
   } else if (key === 'sportProgress') {
-    title = 'Fortschritt & Bestleistungen';
-    subtitle = 'Kraft (Max kg, Volumen, 1RM) & Laufen (Pace, Bestzeiten)';
-    bodyHtml = `
-      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2 text-xs text-zinc-300">
-        <div><strong>Max kg:</strong> Höchstes bewegtes Gewicht pro Trainingstag.</div>
-        <div><strong>Volumen:</strong> Summe aus Gewicht × Wiederholungen über alle Sätze.</div>
-        <div><strong>1RM:</strong> Geschätztes Maximalgewicht für 1 Wiederholung (Epley-Formel).</div>
-        <div><strong>Laufen &amp; Bestzeiten:</strong> Pace-Verlauf (weiter oben = schneller), Monats-/Wochen-km sowie All-Time-Bestzeiten für 5 km, 10 km und längsten Lauf.</div>
-      </div>
-      <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Streiche mit dem Finger über den Graphen, um einzelne Trainingstage genau abzulesen. Tippe auf eine Bestzeit, um den Lauf direkt zu öffnen.
-      </p>
-    `;
+    title = t('info.sportProgress.title');
+    subtitle = t('info.sportProgress.sub');
+    bodyHtml = t('info.sportProgress.body');
   }
 
   openModal(`
@@ -16726,7 +16693,7 @@ function renderRecipesTab() {
                 placeholder="Rezept, Zutat oder Tag suchen…"
                 class="w-full pl-9 pr-9 py-2.5 rounded-2xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500 transition" />
               <button id="recipe-search-clear" type="button" onclick="clearRecipeSearch()"
-                title="Suche zurücksetzen" aria-label="Suche zurücksetzen"
+                title="Suche zurücksetzen" aria-label="${t('snackFav.clearSearch')}"
                 class="${recipeSearchQuery ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition">
                 ${uiIcon('x', 'w-3.5 h-3.5')}
               </button>
@@ -20767,8 +20734,8 @@ function openFoodTabSettingsModal() {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Food-Ansicht anpassen</h3>
-          <p class="text-[11px] text-zinc-400">Schnellzugriffe im Food-Tab ein- oder ausblenden</p>
+          <h3 class="text-base font-semibold text-white">${t('foodSettings.title')}</h3>
+          <p class="text-[11px] text-zinc-400">${t('foodSettings.subtitle')}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -20780,12 +20747,12 @@ function openFoodTabSettingsModal() {
             : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
         }">
         <div class="text-left min-w-0">
-          <div class="text-xs font-semibold inline-flex items-center gap-1.5">${uiIcon('calendar', 'w-3.5 h-3.5 text-cyan-400')}<span>Ernährungsplan-Button</span></div>
-          <div class="text-[11px] text-zinc-400 mt-0.5">Zeigt „Plan“ oben neben Einkauf</div>
+          <div class="text-xs font-semibold inline-flex items-center gap-1.5">${uiIcon('calendar', 'w-3.5 h-3.5 text-cyan-400')}<span>${t('foodSettings.mealPlanBtn')}</span></div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">${t('foodSettings.mealPlanSub')}</div>
         </div>
         <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${
           cfg.showPlan ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'
-        }">${cfg.showPlan ? 'An' : 'Aus'}</span>
+        }">${cfg.showPlan ? t('foodSettings.on') : t('foodSettings.off')}</span>
       </button>
 
       ${typeof invRenderSettingsToggle === 'function' ? invRenderSettingsToggle() : ''}
@@ -20796,17 +20763,17 @@ function openFoodTabSettingsModal() {
 
       <button type="button" onclick="closeModal(); openMealPlanModal();"
         class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-cyan-300 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition">
-        ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>Ernährungsplan jetzt direkt öffnen</span>
+        ${uiIcon('calendar', 'w-3.5 h-3.5')}<span>${t('foodSettings.openMealPlan')}</span>
       </button>
 
       <button type="button" onclick="closeModal(); openNavSettingsModal('modules');"
         class="w-full py-2 rounded-2xl bg-zinc-900/60 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-medium inline-flex items-center justify-center gap-1.5 transition">
-        ${uiIcon('gear', 'w-3.5 h-3.5')}<span>Alle Module &amp; Ansicht verwalten →</span>
+        ${uiIcon('gear', 'w-3.5 h-3.5')}<span>${t('foodSettings.manageModules')}</span>
       </button>
 
       <button type="button" onclick="closeModal()"
         class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">
-        Fertig
+        ${t('common.done')}
       </button>
     </div>
   `);
@@ -30487,10 +30454,10 @@ function renderSnackFavoritesListHtml() {
   const all = ensureSnackFavorites();
   const filtered = getSortedFilteredSnackFavorites();
   if (!all.length) {
-    return `<div class="rounded-xl bg-zinc-900/40 border border-dashed border-border px-3 py-2.5 text-[11px] text-zinc-500 text-center">Noch keine Favoriten – scanne einen Barcode und aktiviere „Als Schnellzugriff-Favorit speichern“.</div>`;
+    return `<div class="rounded-xl bg-zinc-900/40 border border-dashed border-border px-3 py-2.5 text-[11px] text-zinc-500 text-center">${t('snackFav.empty')}</div>`;
   }
   if (!filtered.length) {
-    return `<div class="rounded-xl bg-zinc-900/40 border border-border px-3 py-2.5 text-[11px] text-zinc-400 text-center">Keine Treffer für „${escapeHtmlAttr(snackFavSearchQuery.trim())}“.</div>`;
+    return `<div class="rounded-xl bg-zinc-900/40 border border-border px-3 py-2.5 text-[11px] text-zinc-400 text-center">${t('snackFav.noMatch', { q: escapeHtmlAttr(snackFavSearchQuery.trim()) })}</div>`;
   }
   return `<div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">${filtered.map(fav => {
     const g = Math.max(1, Math.round(Number(fav.defaultGrams) || 100));
@@ -30508,11 +30475,11 @@ function renderSnackFavoritesListHtml() {
           <div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(fav.name)}</div>
           <div class="text-[10px] text-zinc-400 truncate">${formatScannedAmountLabel(g, unit)} · <span class="text-cyan-300 font-semibold">${kcal} kcal</span>${uses > 0 ? ` · ${uses}×` : ''}</div>
         </div>
-        <button type="button" onclick="event.stopPropagation(); openEditSnackFavoriteModal('${idAttr}')" title="Favorit bearbeiten" aria-label="Favorit bearbeiten"
+        <button type="button" onclick="event.stopPropagation(); openEditSnackFavoriteModal('${idAttr}')" title="${t('snackFav.editAria')}" aria-label="${t('snackFav.editAria')}"
           class="w-7 h-7 shrink-0 rounded-lg bg-zinc-950/60 hover:bg-zinc-700 border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
           <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
         </button>
-        <button type="button" onclick="event.stopPropagation(); deleteSnackFavorite('${idAttr}')" title="Favorit entfernen" aria-label="Favorit entfernen"
+        <button type="button" onclick="event.stopPropagation(); deleteSnackFavorite('${idAttr}')" title="${t('snackFav.deleteAria')}" aria-label="${t('snackFav.deleteAria')}"
           class="w-7 h-7 shrink-0 rounded-lg bg-zinc-950/60 hover:bg-rose-500/20 border border-border hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 flex items-center justify-center transition">
           ${uiIcon('x', 'w-3.5 h-3.5')}
         </button>
@@ -30532,18 +30499,18 @@ function renderSnackFavoritesSection() {
     <div class="pt-2 border-t border-border space-y-2">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
-          <span class="text-xs font-semibold text-zinc-200">Schnellzugriff-Favoriten</span>
+          <span class="text-xs font-semibold text-zinc-200">${t('snackFav.title')}</span>
           ${all.length ? `<span class="text-[10px] text-zinc-500">(${all.length})</span>` : ''}
         </div>
         ${all.length > 1 ? `<div class="inline-flex items-center bg-zinc-950 border border-border rounded-xl p-0.5">
-          <button type="button" onclick="setSnackFavoritesSort('frequency')" class="${sortBtnCls(sortMode === 'frequency')}">Häufigkeit</button>
-          <button type="button" onclick="setSnackFavoritesSort('recent')" class="${sortBtnCls(sortMode === 'recent')}">Zuletzt genutzt</button>
+          <button type="button" onclick="setSnackFavoritesSort('frequency')" class="${sortBtnCls(sortMode === 'frequency')}">${t('snackFav.sortFreq')}</button>
+          <button type="button" onclick="setSnackFavoritesSort('recent')" class="${sortBtnCls(sortMode === 'recent')}">${t('snackFav.sortRecent')}</button>
         </div>` : ''}
       </div>
       ${showSearch ? `<div class="relative flex items-center">
         <span class="pointer-events-none absolute left-2.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-3.5 h-3.5')}</span>
         <input id="snackFavSearchInput" type="search" value="${escapeHtmlAttr(snackFavSearchQuery)}" oninput="setSnackFavoritesSearch(this.value)"
-          placeholder="Favoriten filtern (Name oder EAN)…" autocomplete="off"
+          placeholder="${t('snackFav.searchPh')}" autocomplete="off"
           class="w-full pl-8 pr-8 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-400" />
         <button id="snackFavSearchClear" type="button" onclick="clearSnackFavoritesSearch()" aria-label="Suche zurücksetzen"
           class="${snackFavSearchQuery ? '' : 'hidden'} absolute right-2 w-5 h-5 rounded-md text-zinc-400 hover:text-white flex items-center justify-center">
@@ -30551,7 +30518,7 @@ function renderSnackFavoritesSection() {
         </button>
       </div>` : ''}
       <div id="snackFavListWrap">${renderSnackFavoritesListHtml()}</div>
-      ${all.length ? '<p class="text-[10px] text-zinc-500">1-Tap bucht sofort die gespeicherte Standard-Portion (inkl. Rückgängig-Toast).</p>' : ''}
+      ${all.length ? `<p class="text-[10px] text-zinc-500">${t('snackFav.tapHint')}</p>` : ''}
     </div>`;
 }
 
