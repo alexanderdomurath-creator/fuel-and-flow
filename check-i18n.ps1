@@ -75,7 +75,7 @@ if ($i18nPath -and (Test-Path $i18nPath)) {
     $lines = Get-Content -Path $i18nPath -Encoding UTF8
     $inEnBlock = $false
     $braceDepth = 0
-    $enDeWords = $deWords | Where-Object { $_ -notin @('will', 'die', 'war') }
+    $enDeWords = $deWords | Where-Object { $_ -notin @('will', 'die', 'war', 'an') }
     $enDePattern = '\b(' + ($enDeWords -join '|') + ')\b'
 
     for ($i = 0; $i -lt $lines.Count; $i++) {

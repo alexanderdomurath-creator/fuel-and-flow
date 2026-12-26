@@ -210,10 +210,10 @@ function bioQmEvaluate(days = 30) {
       id: 'QM-SUP-01',
       title: 'Supplement-Wirkung (Kraftvolumen)',
       status: ok ? 'ok' : 'warn',
-      badge: ok ? 'OK' : 'Auffällig',
-      summary: `Mit: Ø ${Math.round(avgWith).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthWithSupp.length}) · Ohne: Ø ${Math.round(avgNo).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthNoSupp.length})`,
+      badge: ok ? (typeof t === 'function' ? t('bio.badgeOk') : 'OK') : (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig'),
+      summary: typeof t === 'function' ? t('bio.suppVolSummary', { with: Math.round(avgWith).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), nWith: strengthWithSupp.length, no: Math.round(avgNo).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), nNo: strengthNoSupp.length }) : `Mit: Ø ${Math.round(avgWith).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthWithSupp.length}) · Ohne: Ø ${Math.round(avgNo).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg (n=${strengthNoSupp.length})`,
       deltaLabel: `${pct >= 0 ? '+' : ''}${pct} %`,
-      detail: `Vergleicht das bewegte Kraft-Trainingsvolumen an Tagen mit gebuchtem Supplement (GI_CONSUMPTION oder Kreatin-Routine) gegen Tage ohne Einnahme.`
+      detail: typeof t === 'function' ? t('bio.suppVolDetail') : `Vergleicht das bewegte Kraft-Trainingsvolumen an Tagen mit gebuchtem Supplement (GI_CONSUMPTION oder Kreatin-Routine) gegen Tage ohne Einnahme.`
     });
   } else {
     const waterWith = rows.filter(r => r.bodyWater != null && r.hasSupplement).map(r => r.bodyWater);
@@ -224,12 +224,12 @@ function bioQmEvaluate(days = 30) {
       const diff = Math.round((avgWith - avgNo) * 10) / 10;
       checks.push({
         id: 'QM-SUP-01',
-        title: 'Supplement-Wirkung (Körperwasser)',
+        title: typeof t === 'function' ? t('bio.suppWaterTitle') : 'Supplement-Wirkung (Körperwasser)',
         status: diff >= -0.3 ? 'ok' : 'warn',
-        badge: diff >= -0.3 ? 'OK' : 'Auffällig',
-        summary: `Mit: Ø ${avgWith.toFixed(1)} % (n=${waterWith.length}) · Ohne: Ø ${avgNo.toFixed(1)} % (n=${waterNo.length})`,
+        badge: diff >= -0.3 ? (typeof t === 'function' ? t('bio.badgeOk') : 'OK') : (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig'),
+        summary: typeof t === 'function' ? t('bio.suppWaterSummary', { with: avgWith.toFixed(1), nWith: waterWith.length, no: avgNo.toFixed(1), nNo: waterNo.length }) : `Mit: Ø ${avgWith.toFixed(1)} % (n=${waterWith.length}) · Ohne: Ø ${avgNo.toFixed(1)} % (n=${waterNo.length})`,
         deltaLabel: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} %`,
-        detail: `Vergleicht den FitDays-Körperwasseranteil an Tagen mit vs. ohne Supplement-Buchung.`
+        detail: typeof t === 'function' ? t('bio.suppWaterDetail') : `Vergleicht den FitDays-Körperwasseranteil an Tagen mit vs. ohne Supplement-Buchung.`
       });
     } else {
       checks.push({
@@ -237,9 +237,9 @@ function bioQmEvaluate(days = 30) {
         title: 'Supplement-Wirkung',
         status: 'pending',
         badge: `Daten < ${MIN_WORKOUT_GROUP}`,
-        summary: `Mit Supplement: ${strengthWithSupp.length}/${MIN_WORKOUT_GROUP} · Ohne: ${strengthNoSupp.length}/${MIN_WORKOUT_GROUP} Kraft-Einheiten`,
+        summary: typeof t === 'function' ? t('bio.suppPendSummary', { nWith: strengthWithSupp.length, min: MIN_WORKOUT_GROUP, nNo: strengthNoSupp.length }) : `Mit Supplement: ${strengthWithSupp.length}/${MIN_WORKOUT_GROUP} · Ohne: ${strengthNoSupp.length}/${MIN_WORKOUT_GROUP} Kraft-Einheiten`,
         deltaLabel: '—',
-        detail: `Benötigt mindestens ${MIN_WORKOUT_GROUP} Kraft-Workouts je Gruppe (mit vs. ohne Supplement-Einnahme) im ${days}T-Fenster, um Scheinkorrelationen zu vermeiden.`
+        detail: typeof t === 'function' ? t('bio.suppPendDetail', { min: MIN_WORKOUT_GROUP, days }) : `Benötigt mindestens ${MIN_WORKOUT_GROUP} Kraft-Workouts je Gruppe (mit vs. ohne Supplement-Einnahme) im ${days}T-Fenster, um Scheinkorrelationen zu vermeiden.`
       });
     }
   }
@@ -257,10 +257,10 @@ function bioQmEvaluate(days = 30) {
       id: 'QM-CAL-02',
       title: 'Kaloriendefizit & Substanz',
       status: ok ? 'ok' : 'warn',
-      badge: ok ? 'OK' : 'Auffällig',
+      badge: ok ? (typeof t === 'function' ? t('bio.badgeOk') : 'OK') : (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig'),
       summary: `Defizit >500: ${avgSteep >= 0 ? '+' : ''}${avgSteep.toFixed(2)} kg/T (n=${steepW.length}) · Moderat: ${avgMod >= 0 ? '+' : ''}${avgMod.toFixed(2)} kg/T (n=${modW.length})`,
       deltaLabel: `${(avgSteep - avgMod) >= 0 ? '+' : ''}${(avgSteep - avgMod).toFixed(2)} kg`,
-      detail: `Prüft, ob Tage mit starkem Kaloriendefizit (> 500 kcal unter TDEE) zu übermäßigem Gewichtsabfall am Folgetag führen.`
+      detail: typeof t === 'function' ? t('bio.defDetail') : `Prüft, ob Tage mit starkem Kaloriendefizit (> 500 kcal unter TDEE) zu übermäßigem Gewichtsabfall am Folgetag führen.`
     });
   } else {
     checks.push({
@@ -268,9 +268,9 @@ function bioQmEvaluate(days = 30) {
       title: 'Kaloriendefizit & Substanz',
       status: 'pending',
       badge: `Daten < ${MIN_GROUP}`,
-      summary: `Starkes Defizit: ${steepW.length}/${MIN_GROUP} · Moderat: ${modW.length}/${MIN_GROUP} Tage mit Folgetags-Gewicht`,
+      summary: typeof t === 'function' ? t('bio.defPendSummary', { nSteep: steepW.length, min: MIN_GROUP, nMod: modW.length }) : `Starkes Defizit: ${steepW.length}/${MIN_GROUP} · Moderat: ${modW.length}/${MIN_GROUP} Tage mit Folgetags-Gewicht`,
       deltaLabel: '—',
-      detail: `Benötigt mindestens ${MIN_GROUP} geloggte Ernährungstage mit Folgetags-Waage je Gruppe (Defizit > 500 kcal vs. moderat).`
+      detail: typeof t === 'function' ? t('bio.defPendDetail', { min: MIN_GROUP }) : `Benötigt mindestens ${MIN_GROUP} geloggte Ernährungstage mit Folgetags-Waage je Gruppe (Defizit > 500 kcal vs. moderat).`
     });
   }
 
@@ -290,20 +290,20 @@ function bioQmEvaluate(days = 30) {
       id: 'QM-LOAD-03',
       title: 'Trainingslast & Ruhetage (7T)',
       status: warn ? 'warn' : 'ok',
-      badge: warn ? 'Auffällig' : 'OK',
+      badge: warn ? (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig') : (typeof t === 'function' ? t('bio.badgeOk') : 'OK'),
       summary: `7T-Last: ${Math.round(last7Load)} Pkt. vs. Ø ${Math.round(avgWeekLoad)} Pkt./Woche · ${restDays7} Ruhetag${restDays7 === 1 ? '' : 'e'}`,
       deltaLabel: `${spikePct >= 0 ? '+' : ''}${spikePct} %`,
-      detail: `Lastindex kombiniert Kraft-Sätze und Cardio-Dauer (10 Min. = 1 Pkt.). Warnt bei Lastsprung > +30 % zum ${days}T-Wochenschnitt oder 0 Ruhetagen in 7 Tagen.`
+      detail: typeof t === 'function' ? t('bio.loadDetail', { days }) : `Lastindex kombiniert Kraft-Sätze und Cardio-Dauer (10 Min. = 1 Pkt.). Warnt bei Lastsprung > +30 % zum ${days}T-Wochenschnitt oder 0 Ruhetagen in 7 Tagen.`
     });
   } else {
     checks.push({
       id: 'QM-LOAD-03',
       title: 'Trainingslast & Ruhetage (7T)',
       status: 'pending',
-      badge: 'Daten < 3 Wo.',
-      summary: `${workoutDaysCount}/3 Trainingstage im ${days}T-Fenster erfasst`,
+      badge: typeof t === 'function' ? t('bio.badgeLowData') : 'Daten < 3 Wo.',
+      summary: typeof t === 'function' ? t('bio.loadPendSummary', { count: workoutDaysCount, days }) : `${workoutDaysCount}/3 Trainingstage im ${days}T-Fenster erfasst`,
       deltaLabel: '—',
-      detail: `Sobald mindestens 3 Trainingstage im Zeitraum vorliegen, prüft Bio-QM Lastsprünge (> +30 %) und Ruhetage.`
+      detail: typeof t === 'function' ? t('bio.loadPendDetail') : `Sobald mindestens 3 Trainingstage im Zeitraum vorliegen, prüft Bio-QM Lastsprünge (> +30 %) und Ruhetage.`
     });
   }
 
@@ -318,22 +318,22 @@ function bioQmEvaluate(days = 30) {
     const ok = hitPct >= 80 && avgAct >= avgRest - 10;
     checks.push({
       id: 'QM-ACT-04',
-      title: 'Aktivität & Protein-Versorgung',
+      title: typeof t === 'function' ? t('bio.protTitle') : 'Aktivität & Protein-Versorgung',
       status: ok ? 'ok' : 'warn',
-      badge: ok ? 'OK' : 'Auffällig',
-      summary: `Aktiv: Ø ${Math.round(avgAct)} g (${hitPct} % Ziel, n=${activeProt.length}) · Ruhe: Ø ${Math.round(avgRest)} g (n=${restProt.length})`,
+      badge: ok ? (typeof t === 'function' ? t('bio.badgeOk') : 'OK') : (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig'),
+      summary: typeof t === 'function' ? t('bio.protSummary', { act: Math.round(avgAct), hit: hitPct, nAct: activeProt.length, rest: Math.round(avgRest), nRest: restProt.length }) : `Aktiv: Ø ${Math.round(avgAct)} g (${hitPct} % Ziel, n=${activeProt.length}) · Ruhe: Ø ${Math.round(avgRest)} g (n=${restProt.length})`,
       deltaLabel: `${Math.round(avgAct - avgRest) >= 0 ? '+' : ''}${Math.round(avgAct - avgRest)} g`,
-      detail: `Aktive Tage = Workout geloggt oder ≥ 8.000 Schritte. Prüft, ob deine Proteinzufuhr an Belastungstagen mindestens 80 % des Ziels (${goalP} g) erreicht.`
+      detail: typeof t === 'function' ? t('bio.protDetail', { goal: goalP }) : `Aktive Tage = Workout geloggt oder ≥ 8.000 Schritte. Prüft, ob deine Proteinzufuhr an Belastungstagen mindestens 80 % des Ziels (${goalP} g) erreicht.`
     });
   } else {
     checks.push({
       id: 'QM-ACT-04',
-      title: 'Aktivität & Protein-Versorgung',
+      title: typeof t === 'function' ? t('bio.protTitle') : 'Aktivität & Protein-Versorgung',
       status: 'pending',
       badge: `Daten < ${MIN_GROUP}`,
-      summary: `Aktive Tage: ${activeProt.length}/${MIN_GROUP} · Ruhetage: ${restProt.length}/${MIN_GROUP} mit Food-Log`,
+      summary: typeof t === 'function' ? t('bio.protPendSummary', { nAct: activeProt.length, min: MIN_GROUP, nRest: restProt.length }) : `Aktive Tage: ${activeProt.length}/${MIN_GROUP} · Ruhetage: ${restProt.length}/${MIN_GROUP} mit Food-Log`,
       deltaLabel: '—',
-      detail: `Benötigt mindestens ${MIN_GROUP} aktive Tage (Workout oder ≥ 8.000 Schritte) und ${MIN_GROUP} Ruhetage mit Mahlzeiten-Log.`
+      detail: typeof t === 'function' ? t('bio.protPendDetail', { min: MIN_GROUP }) : `Benötigt mindestens ${MIN_GROUP} aktive Tage (Workout oder ≥ 8.000 Schritte) und ${MIN_GROUP} Ruhetage mit Mahlzeiten-Log.`
     });
   }
 
@@ -349,10 +349,10 @@ function bioQmEvaluate(days = 30) {
       id: 'QM-REC-05',
       title: 'Schlaf & Erholung (Wearable)',
       status: avgWith >= 6.5 ? 'ok' : 'warn',
-      badge: avgWith >= 6.5 ? 'OK' : 'Auffällig',
-      summary: `Mit Supp.: Ø ${avgWith.toFixed(1)} h (n=${sleepWithSupp.length}) · Ohne: Ø ${avgNo.toFixed(1)} h (n=${sleepNoSupp.length})`,
+      badge: avgWith >= 6.5 ? (typeof t === 'function' ? t('bio.badgeOk') : 'OK') : (typeof t === 'function' ? t('bio.badgeWarn') : 'Auffällig'),
+      summary: typeof t === 'function' ? t('bio.sleepSummary', { with: avgWith.toFixed(1), nWith: sleepWithSupp.length, no: avgNo.toFixed(1), nNo: sleepNoSupp.length }) : `Mit Supp.: Ø ${avgWith.toFixed(1)} h (n=${sleepWithSupp.length}) · Ohne: Ø ${avgNo.toFixed(1)} h (n=${sleepNoSupp.length})`,
       deltaLabel: `${diff >= 0 ? '+' : ''}${diff.toFixed(1)} h`,
-      detail: `Automatisch aktivierte Wearable-Auswertung auf Basis von Schlaf-/HRV-/Ruhepuls-Daten.`
+      detail: typeof t === 'function' ? t('bio.sleepDetail') : `Automatisch aktivierte Wearable-Auswertung auf Basis von Schlaf-/HRV-/Ruhepuls-Daten.`
     });
   }
 
@@ -366,10 +366,10 @@ function bioQmRenderCard() {
       <section id="sec-dash-bioqm" class="bg-card border border-border rounded-3xl p-4">
         <button type="button" onclick="bioQmToggleEnabled()" class="w-full flex items-center justify-between gap-3 text-left">
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-cyan-400')}<span>Bio-QM · Prüfpunkte</span></div>
-            <div class="text-[11px] text-zinc-400 mt-0.5">SAP-QM-Auswertung: Supplements, Defizit, Trainingslast &amp; Aktivität (mit Mindest-N)</div>
+            <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('bio.title') : 'Bio-QM · Prüfpunkte'}</span></div>
+            <div class="text-[11px] text-zinc-400 mt-0.5">${typeof t === 'function' ? t('bio.settingsSub') : 'SAP-QM-Auswertung: Supplements, Defizit, Trainingslast &amp; Aktivität (mit Mindest-N)'}</div>
           </div>
-          <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">Aus</span>
+          <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">${typeof t === 'function' ? t('bio.off') : 'Aus'}</span>
         </button>
       </section>`;
   }
@@ -390,12 +390,12 @@ function bioQmRenderCard() {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-cyan-400')}<span>Bio-QM · Prüfpunkte</span></h2>
+            <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('flask', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('bio.title') : 'Bio-QM · Prüfpunkte'}</span></h2>
             <span class="text-[10px] px-2 py-0.5 rounded-full border ${warnCount > 0 ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35' : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35'}">
-              ${okCount} OK${warnCount ? ` · ${warnCount} Auffällig` : ''}${pendCount ? ` · ${pendCount} offen` : ''}
+              ${typeof t === 'function' ? t('bio.counts', { ok: okCount, warn: warnCount ? t('bio.warnSuffix', { n: warnCount }) : '', pend: pendCount ? t('bio.pendSuffix', { n: pendCount }) : '' }) : `${okCount} OK${warnCount ? ` · ${warnCount} Auffällig` : ''}${pendCount ? ` · ${pendCount} offen` : ''}`}
             </span>
           </div>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Reine Auswertung auf vorhandenen Logs (ohne Zusatzerfassung)</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${typeof t === 'function' ? t('bio.panelSub') : 'Reine Auswertung auf vorhandenen Logs (ohne Zusatzerfassung)'}</p>
         </div>
         <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-0.5 shrink-0">
           <button type="button" onclick="bioQmSetRange(30)"
@@ -430,7 +430,7 @@ function bioQmRenderCard() {
       </div>
 
       <div class="flex items-center justify-between gap-2 pt-0.5">
-        <span class="text-[10px] text-zinc-500">${hasAnyWearable ? 'Wearable-Metriken aktiv' : 'Wearable-Slot (Schlaf/HRV/Puls) bereit für späteren Sync'}</span>
+        <span class="text-[10px] text-zinc-500">${hasAnyWearable ? (typeof t === 'function' ? t('bio.wearableOn') : 'Wearable-Metriken aktiv') : (typeof t === 'function' ? t('bio.wearableOff') : 'Wearable-Slot (Schlaf/HRV/Puls) bereit für späteren Sync')}</span>
         <button type="button" onclick="bioQmToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300 transition">Modul deaktivieren</button>
       </div>
     </section>

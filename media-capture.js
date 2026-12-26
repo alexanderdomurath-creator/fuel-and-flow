@@ -102,11 +102,11 @@
     const maxPdfBytes = Number(o.maxPdfBytes) > 0 ? Number(o.maxPdfBytes) : DEFAULT_MAX_PDF_BYTES;
 
     if (!file) {
-      return { ok: false, error: 'Keine Datei ausgewählt.' };
+      return { ok: false, error: typeof t === 'function' ? t('mc2.noFile') : 'Keine Datei ausgewählt.' };
     }
     const size = Math.max(0, Number(file.size) || 0);
     if (size === 0) {
-      return { ok: false, error: 'Die ausgewählte Datei ist leer (0 Byte).' };
+      return { ok: false, error: typeof t === 'function' ? t('mc2.emptyFile') : 'Die ausgewählte Datei ist leer (0 Byte).' };
     }
 
     const mimeType = emberCaptureInferMime(file);
@@ -115,7 +115,7 @@
     const isImage = mimeType.startsWith('image/') || /\.(jpg|jpeg|png|webp|heic|heif|gif|bmp|tiff|tif)$/i.test(name);
 
     if (isPdf && !allowPdf) {
-      return { ok: false, isPdf: true, mimeType, fileName: name, size, error: 'Hier werden nur Bilddateien unterstützt (JPG, PNG, WebP, HEIC) – keine PDFs.' };
+      return { ok: false, isPdf: true, mimeType, fileName: name, size, error: typeof t === 'function' ? t('mc2.onlyImages') : 'Hier werden nur Bilddateien unterstützt (JPG, PNG, WebP, HEIC) – keine PDFs.' };
     }
     if (!isPdf && !isImage) {
       return {
@@ -125,8 +125,8 @@
         fileName: name,
         size,
         error: allowPdf
-          ? 'Nicht unterstütztes Dateiformat. Bitte Bild (JPG, PNG, WebP, HEIC) oder PDF wählen.'
-          : 'Nicht unterstütztes Dateiformat. Bitte ein Bild (JPG, PNG, WebP, HEIC) wählen.'
+          ? (typeof t === 'function' ? t('mc2.badFmtPdf') : 'Nicht unterstütztes Dateiformat. Bitte Bild (JPG, PNG, WebP, HEIC) oder PDF wählen.')
+          : (typeof t === 'function' ? t('mc2.badFmtImg') : 'Nicht unterstütztes Dateiformat. Bitte ein Bild (JPG, PNG, WebP, HEIC) wählen.')
       };
     }
 
@@ -138,7 +138,7 @@
         mimeType: mimeType || (isPdf ? 'application/pdf' : 'image/jpeg'),
         fileName: name,
         size,
-        error: `${isPdf ? 'PDF' : 'Bild'} ist zu groß (${emberCaptureFormatBytes(size)}). Maximal ${emberCaptureFormatBytes(limit)} erlaubt.`
+        error: typeof t === 'function' ? t('mc2.tooLarge', { kind: isPdf ? 'PDF' : 'Bild', size: emberCaptureFormatBytes(size), limit: emberCaptureFormatBytes(limit) }) : `${isPdf ? 'PDF' : 'Bild'} ist zu groß (${emberCaptureFormatBytes(size)}). Maximal ${emberCaptureFormatBytes(limit)} erlaubt.`
       };
     }
 
@@ -209,24 +209,24 @@
 
   function emberCaptureNormalizeError(err) {
     if (!_isOnline()) {
-      return 'Offline – Upload pausiert. Datei kann lokal vorgemerkt bzw. später erneut hochgeladen werden.';
+      return typeof t === 'function' ? t('mc2.offlinePaused') : 'Offline – Upload pausiert. Datei kann lokal vorgemerkt bzw. später erneut hochgeladen werden.';
     }
     const raw = String((err && (err.message || err.error || err)) || '').trim();
     const lower = raw.toLowerCase();
     const status = Number((err && err.status) || 0) || (raw.match(/\b(401|403|404|413|500|502|503)\b/) ? Number(RegExp.$1) : 0);
     if (status === 401 || lower.includes('jwt expired') || lower.includes('invalid jwt') || lower.includes('unauthorized')) {
-      return 'Sitzung abgelaufen (HTTP 401). Bitte im Finanz-Export (Stash-Link) erneut anmelden.';
+      return typeof t === 'function' ? t('mc2.err401') : 'Sitzung abgelaufen (HTTP 401). Bitte im Finanz-Export (Stash-Link) erneut anmelden.';
     }
     if (status === 403 || lower.includes('row-level security') || lower.includes('forbidden') || lower.includes('access denied')) {
-      return 'Zugriff verweigert (HTTP 403). Bitte Storage-Policy / Berechtigung im privaten Bucket prüfen.';
+      return typeof t === 'function' ? t('mc2.err403') : 'Zugriff verweigert (HTTP 403). Bitte Storage-Policy / Berechtigung im privaten Bucket prüfen.';
     }
     if (status === 413 || lower.includes('payload too large') || lower.includes('exceeded the maximum allowed size')) {
-      return 'Datei überschreitet das Server-Limit (HTTP 413). Bitte kleinere Datei wählen.';
+      return typeof t === 'function' ? t('mc2.err413') : 'Datei überschreitet das Server-Limit (HTTP 413). Bitte kleinere Datei wählen.';
     }
     if (lower.includes('failed to fetch') || lower.includes('networkerror') || lower.includes('load failed')) {
-      return 'Netzwerkfehler beim Hochladen – bitte Verbindung prüfen und erneut versuchen.';
+      return typeof t === 'function' ? t('mc2.errNet') : 'Netzwerkfehler beim Hochladen – bitte Verbindung prüfen und erneut versuchen.';
     }
-    return raw || 'Unbekannter Fehler beim Verarbeiten der Datei.';
+    return raw || (typeof t === 'function' ? t('mc2.errUnknown') : 'Unbekannter Fehler beim Verarbeiten der Datei.');
   }
 
   function emberCaptureBuildMeta(params) {
@@ -262,7 +262,7 @@
           <span class="text-xs text-zinc-200 truncate">${_esc(name)}</span>
           ${sizeText ? `<span class="text-[10px] text-zinc-500 shrink-0">${_esc(sizeText)}</span>` : ''}
         </div>
-        ${url ? `<a href="${_esc(url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-cyan-300 shrink-0">Öffnen</a>` : ''}
+        ${url ? `<a href="${_esc(url)}" target="_blank" rel="noopener" class="px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('mc2.open') : 'Öffnen'}</a>` : ''}
       </div>`;
     }
     if (!url) return '';
@@ -308,10 +308,10 @@
       _camStream = stream;
       video.srcObject = stream;
       await video.play().catch(() => {});
-      if (status) status.textContent = 'Bereit zum Auslösen';
+      if (status) status.textContent = typeof t === 'function' ? t('mc2.camReady') : 'Bereit zum Auslösen';
       return true;
     } catch (e) {
-      if (status) status.textContent = 'Kamera nicht verfügbar – nutze den Datei-Fallback.';
+      if (status) status.textContent = typeof t === 'function' ? t('mc2.camUnavailable') : 'Kamera nicht verfügbar – nutze den Datei-Fallback.';
       return false;
     }
   }
@@ -319,7 +319,7 @@
   function emberCaptureSnapCamera() {
     const video = document.getElementById('emberCaptureCamVideo');
     if (!video || !_camStream || !video.videoWidth) {
-      _toast('Kamera noch nicht bereit.');
+      _toast(typeof t === 'function' ? t('mc2.camNotReady') : 'Kamera noch nicht bereit.');
       return;
     }
     const canvas = document.createElement('canvas');
@@ -329,7 +329,7 @@
     if (!ctx) return;
     ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
     canvas.toBlob(blob => {
-      if (!blob) { _toast('Foto konnte nicht erstellt werden.'); return; }
+      if (!blob) { _toast(typeof t === 'function' ? t('mc2.photoFailed') : 'Foto konnte nicht erstellt werden.'); return; }
       const file = new File([blob], `kamera_${Date.now()}.jpg`, { type: 'image/jpeg', lastModified: Date.now() });
       const cb = _camCallback;
       emberCaptureCloseCamera();
@@ -366,15 +366,15 @@
       <div class="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-card border border-border p-4 space-y-3 shadow-2xl">
         <div class="flex items-center justify-between gap-2">
           <div class="text-sm font-semibold text-white inline-flex items-center gap-2">${_icon('camera', 'w-4 h-4 text-cyan-400')}<span>Kamera-Aufnahme</span></div>
-          <button type="button" onclick="emberCaptureCloseCamera()" aria-label="Kamera schließen" class="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 flex items-center justify-center">✕</button>
+          <button type="button" onclick="emberCaptureCloseCamera()" aria-label="${typeof t === 'function' ? t('mc2.camCloseAria') : 'Kamera schließen'}" class="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 flex items-center justify-center">✕</button>
         </div>
         <div class="relative rounded-2xl overflow-hidden bg-black border border-border aspect-[4/3] flex items-center justify-center">
           <video id="emberCaptureCamVideo" autoplay muted playsinline class="w-full h-full object-cover"></video>
-          <div id="emberCaptureCamStatus" class="absolute bottom-2 left-1/2 -translate-x-1/2 max-w-[90%] truncate text-[11px] text-zinc-100 bg-black/65 px-3 py-1 rounded-full">Kamera wird gestartet…</div>
+          <div id="emberCaptureCamStatus" class="absolute bottom-2 left-1/2 -translate-x-1/2 max-w-[90%] truncate text-[11px] text-zinc-100 bg-black/65 px-3 py-1 rounded-full">${typeof t === 'function' ? t('mc2.camStarting') : 'Kamera wird gestartet…'}</div>
         </div>
         <div class="grid grid-cols-3 gap-2">
           <button type="button" onclick="emberCaptureFlipCamera()" class="min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 px-2">↻ Drehen</button>
-          <button type="button" onclick="emberCaptureSnapCamera()" class="min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-bold px-2">● Auslösen</button>
+          <button type="button" onclick="emberCaptureSnapCamera()" class="min-h-[44px] rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-bold px-2">${typeof t === 'function' ? t('mc2.snap') : '● Auslösen'}</button>
           <button type="button" onclick="emberCaptureFallbackCamera()" class="min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 px-2">System-Dialog</button>
         </div>
       </div>`;
@@ -394,7 +394,7 @@
 
     const lockKey = o.lockKey || o.id || 'capture';
     if (!emberCaptureAcquireLock(lockKey)) {
-      _toast('Bitte kurz warten – vorherige Datei wird noch verarbeitet.');
+      _toast(typeof t === 'function' ? t('mc2.waitPrev') : 'Bitte kurz warten – vorherige Datei wird noch verarbeitet.');
       return;
     }
 
@@ -413,7 +413,7 @@
         }
         const hash = await emberCaptureComputeHash(file);
         if (hash && emberCaptureCheckAndMarkRecentHash(lockKey, hash)) {
-          errors.push(`„${v.fileName}“ wurde gerade eben bereits übergeben (Duplikat ignoriert).`);
+          errors.push(typeof t === 'function' ? t('mc2.dupIgnored', { name: v.fileName }) : `„${v.fileName}“ wurde gerade eben bereits übergeben (Duplikat ignoriert).`);
           continue;
         }
         try { file._emberFileHash = hash; } catch (e) {}
@@ -540,7 +540,7 @@
     const compact = Boolean(o.compact);
     const disabled = Boolean(o.disabled);
     const cls = o.className ? String(o.className) : '';
-    const ariaLabel = String(o.ariaLabel || (allowPdf ? 'Quelle für Bild oder Dokument wählen' : 'Quelle für Bild wählen'));
+    const ariaLabel = String(o.ariaLabel || (allowPdf ? (typeof t === 'function' ? t('mc2.srcAriaPdf') : 'Quelle für Bild oder Dokument wählen') : (typeof t === 'function' ? t('mc2.srcAriaImg') : 'Quelle für Bild wählen')));
 
     const btnBase = compact
       ? 'min-h-[44px] flex-1 min-w-0 inline-flex items-center justify-center gap-1 px-2 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition cursor-pointer'
@@ -554,13 +554,13 @@
     const safeKey = _esc(key);
 
     return `<div role="group" aria-label="${_esc(ariaLabel)}" class="grid grid-cols-3 gap-1.5 min-w-0 ${cls}${disCls}">
-      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'camera')" aria-label="Mit Kamera aufnehmen" class="${btnBase}">
+      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'camera')" aria-label="${typeof t === 'function' ? t('mc2.ariaCamera') : 'Mit Kamera aufnehmen'}" class="${btnBase}">
         ${_icon('camera', 'w-4 h-4 text-cyan-400 shrink-0')}<span class="truncate">${_esc(camLabel)}</span>
       </button>
-      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'gallery')" aria-label="Aus Galerie auswählen" class="${btnBase}">
+      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'gallery')" aria-label="${typeof t === 'function' ? t('mc2.ariaGallery') : 'Aus Galerie auswählen'}" class="${btnBase}">
         ${_icon('image', 'w-4 h-4 text-zinc-300 shrink-0')}<span class="truncate">${_esc(galLabel)}</span>
       </button>
-      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'doc')" aria-label="${allowPdf ? 'PDF oder Bilddatei hochladen' : 'Bilddatei hochladen'}" class="${btnBase}">
+      <button type="button" ${disAttr} onclick="emberCaptureTriggerRegistered('${safeKey}', 'doc')" aria-label="${allowPdf ? (typeof t === 'function' ? t('mc2.ariaDocPdf') : 'PDF oder Bilddatei hochladen') : (typeof t === 'function' ? t('mc2.ariaDocImg') : 'Bilddatei hochladen')}" class="${btnBase}">
         ${_icon('file', 'w-4 h-4 text-sky-300 shrink-0')}<span class="truncate">${_esc(docLabel)}</span>
       </button>
     </div>`;
@@ -586,8 +586,8 @@
     const o = opts || {};
     _sheetOpts = o;
     const allowPdf = o.allowPdf !== false;
-    const title = String(o.title || (allowPdf ? 'Beleg erfassen' : 'Bild auswählen'));
-    const subtitle = String(o.subtitle || (allowPdf ? 'Kamera, Galerie oder PDF-/Dokumenten-Upload' : 'Kamera, Galerie oder Bilddatei wählen'));
+    const title = String(o.title || (allowPdf ? (typeof t === 'function' ? t('mc2.titlePdf') : 'Beleg erfassen') : (typeof t === 'function' ? t('mc2.titleImg') : 'Bild auswählen')));
+    const subtitle = String(o.subtitle || (allowPdf ? (typeof t === 'function' ? t('mc2.subPdf') : 'Kamera, Galerie oder PDF-/Dokumenten-Upload') : (typeof t === 'function' ? t('mc2.subImg') : 'Kamera, Galerie oder Bilddatei wählen')));
 
     const overlay = document.createElement('div');
     overlay.id = 'emberCaptureSheetOverlay';
@@ -603,7 +603,7 @@
             <h3 class="text-sm font-semibold text-white">${_esc(title)}</h3>
             <p class="text-[11px] text-zinc-400 mt-0.5">${_esc(subtitle)}</p>
           </div>
-          <button type="button" onclick="emberCaptureCloseSheet()" aria-label="Schließen" class="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 flex items-center justify-center">✕</button>
+          <button type="button" onclick="emberCaptureCloseSheet()" aria-label="${typeof t === 'function' ? t('mc2.closeAria') : 'Schließen'}" class="min-w-[44px] min-h-[44px] rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 flex items-center justify-center">✕</button>
         </div>
         <div class="space-y-2">
           <button type="button" onclick="emberCaptureSheetPick('camera')" class="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border flex items-center gap-3 text-left transition">
@@ -617,14 +617,14 @@
             <span class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 flex items-center justify-center shrink-0">${_icon('image', 'w-4 h-4')}</span>
             <span class="min-w-0">
               <span class="block text-xs font-semibold text-white">Galerie</span>
-              <span class="block text-[10.5px] text-zinc-400">Vorhandenes Foto aus der Mediathek</span>
+              <span class="block text-[10.5px] text-zinc-400">${typeof t === 'function' ? t('mc2.gallerySub') : 'Vorhandenes Foto aus der Mediathek'}</span>
             </span>
           </button>
           <button type="button" onclick="emberCaptureSheetPick('doc')" class="w-full min-h-[48px] px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border flex items-center gap-3 text-left transition">
             <span class="w-9 h-9 rounded-xl bg-sky-500/15 border border-sky-500/35 text-sky-300 flex items-center justify-center shrink-0">${_icon('file', 'w-4 h-4')}</span>
             <span class="min-w-0">
-              <span class="block text-xs font-semibold text-white">${allowPdf ? 'Dokumenten-Upload (PDF / Scan)' : 'Datei auswählen'}</span>
-              <span class="block text-[10.5px] text-zinc-400">${allowPdf ? 'PDF, JPG, PNG, WebP oder HEIC' : 'JPG, PNG, WebP oder HEIC'}</span>
+              <span class="block text-xs font-semibold text-white">${allowPdf ? (typeof t === 'function' ? t('mc2.uploadPdf') : 'Dokumenten-Upload (PDF / Scan)') : (typeof t === 'function' ? t('mc2.uploadImg') : 'Datei auswählen')}</span>
+              <span class="block text-[10.5px] text-zinc-400">${allowPdf ? (typeof t === 'function' ? t('mc2.uploadSubPdf') : 'PDF, JPG, PNG, WebP oder HEIC') : (typeof t === 'function' ? t('mc2.uploadSubImg') : 'JPG, PNG, WebP oder HEIC')}</span>
             </span>
           </button>
         </div>

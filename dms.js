@@ -68,7 +68,7 @@
 
   function dmsBuildStoragePath({ uid, docKey, dateStr, mimeType, fileName }) {
     const safeUid = String(uid || '').replace(/[^a-zA-Z0-9_-]/g, '');
-    if (!safeUid) throw new Error('Kein authentifizierter Nutzer für DMS-Pfad.');
+    if (!safeUid) throw new Error(typeof t === 'function' ? t('dms.noAuthUid') : 'Kein authentifizierter Nutzer für DMS-Pfad.');
     const dt = String(dateStr || '').match(/^(\d{4})-(\d{2})/);
     const now = new Date();
     const yyyy = dt ? dt[1] : String(now.getFullYear());
@@ -149,8 +149,8 @@
   }
 
   async function dmsUploadDocument({ base64, mimeType, fileName, size, docKey, dateStr, existingRef = null }) {
-    if (!base64) throw new Error('Keine Dokumentdaten zum Hochladen vorhanden.');
-    if (!dmsIsOnline()) throw new Error('Offline – DMS-Upload nicht möglich.');
+    if (!base64) throw new Error(typeof t === 'function' ? t('dms.noDocData') : 'Keine Dokumentdaten zum Hochladen vorhanden.');
+    if (!dmsIsOnline()) throw new Error(typeof t === 'function' ? t('dms.offlineUpload') : 'Offline – DMS-Upload nicht möglich.');
     const cfg = dmsConfig();
     const docId = String(docKey || ('dms_' + Date.now() + '_' + Math.floor(Math.random() * 1000)));
     const safeMime = String(mimeType || 'application/octet-stream');
@@ -166,7 +166,7 @@
     }
 
     if (cfg.provider === 'custom') {
-      if (!cfg.endpoint) throw new Error('Kein externer DMS-Endpunkt konfiguriert.');
+      if (!cfg.endpoint) throw new Error(typeof t === 'function' ? t('dms.noExtEndpoint') : 'Kein externer DMS-Endpunkt konfiguriert.');
       const targetUrl = cfg.endpoint.replace(/\/$/, '') + '/' + encodeURIComponent(safeName);
       const headers = { 'Content-Type': safeMime };
       if (cfg.token) headers.Authorization = `Bearer ${cfg.token}`;
@@ -192,13 +192,13 @@
     }
 
     if (typeof flToken !== 'function' || typeof flCfg !== 'function') {
-      throw new Error('Finance-Link-Auth nicht verfügbar.');
+      throw new Error(typeof t === 'function' ? t('dms.noFinAuth') : 'Finance-Link-Auth nicht verfügbar.');
     }
     const token = await flToken();
     const supa = flCfg();
     if (!supa.url || !supa.anonKey) throw new Error('Supabase-Konfiguration fehlt.');
     const uid = dmsDecodeJwtSub(token);
-    if (!uid) throw new Error('Nutzer-ID im Auth-Token nicht gefunden.');
+    if (!uid) throw new Error(typeof t === 'function' ? t('dms.noUidInToken') : 'Nutzer-ID im Auth-Token nicht gefunden.');
     const bucket = dmsGetBucket();
     const path = dmsBuildStoragePath({ uid, docKey: docId, dateStr, mimeType: safeMime, fileName: safeName });
     const encodedPath = path.split('/').map(encodeURIComponent).join('/');
@@ -235,8 +235,8 @@
 
   async function dmsFetchBlobUrl(dmsRef) {
     const ref = dmsNormalizeRef(dmsRef);
-    if (!ref) throw new Error('Ungültige DMS-Dokumentreferenz.');
-    if (!dmsIsOnline()) throw new Error('Offline – Originalbeleg kann nicht abgerufen werden.');
+    if (!ref) throw new Error(typeof t === 'function' ? t('dms.invalidRef') : 'Ungültige DMS-Dokumentreferenz.');
+    if (!dmsIsOnline()) throw new Error(typeof t === 'function' ? t('dms.offlineFetch') : 'Offline – Originalbeleg kann nicht abgerufen werden.');
 
     let res;
     if (ref.provider === 'custom' && ref.url) {
@@ -246,7 +246,7 @@
       res = await fetch(ref.url, { headers });
     } else {
       if (typeof flToken !== 'function' || typeof flCfg !== 'function') {
-        throw new Error('Bitte zuerst im Finanz-Export (Stash-Link) anmelden, um DMS-Belege abzurufen.');
+        throw new Error(typeof t === 'function' ? t('dms.loginRequired') : 'Bitte zuerst im Finanz-Export (Stash-Link) anmelden, um DMS-Belege abzurufen.');
       }
       const token = await flToken();
       const supa = flCfg();
@@ -279,7 +279,7 @@
     if (typeof window !== 'undefined' && window.pdfjsLib) return Promise.resolve(window.pdfjsLib);
     if (_dmsPdfJsPromise) return _dmsPdfJsPromise;
     _dmsPdfJsPromise = new Promise((resolve, reject) => {
-      if (typeof document === 'undefined') return reject(new Error('Kein DOM verfügbar'));
+      if (typeof document === 'undefined') return reject(new Error(typeof t === 'function' ? t('dms.noDom') : 'Kein DOM verfügbar'));
       const s = document.createElement('script');
       s.src = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@3.11.174/build/pdf.min.js';
       s.async = true;
@@ -289,10 +289,10 @@
           resolve(window.pdfjsLib);
         } else {
           _dmsPdfJsPromise = null;
-          reject(new Error('PDF.js konnte nicht initialisiert werden'));
+          reject(new Error(typeof t === 'function' ? t('dms.pdfInitFail') : 'PDF.js konnte nicht initialisiert werden'));
         }
       };
-      s.onerror = () => { _dmsPdfJsPromise = null; reject(new Error('PDF.js konnte nicht geladen werden')); };
+      s.onerror = () => { _dmsPdfJsPromise = null; reject(new Error(typeof t === 'function' ? t('dms.pdfLoadFail') : 'PDF.js konnte nicht geladen werden')); };
       document.head.appendChild(s);
     });
     return _dmsPdfJsPromise;
@@ -329,7 +329,7 @@
         box.innerHTML = `<div class="py-8 px-4 text-center space-y-2">
           <div class="inline-flex px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-300 border border-rose-500/30 text-xs font-bold">PDF</div>
           <div class="text-xs text-zinc-200 font-medium break-all">${dmsEsc(fileName || 'Originalbeleg.pdf')}</div>
-          <p class="text-[11px] text-zinc-400">Inline-Vorschau nicht verfügbar. Tippe unten auf <b>Herunterladen</b>, um das PDF direkt anzuzeigen.</p>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('dms.pdfNoPreview') : 'Inline-Vorschau nicht verfügbar. Tippe unten auf <b>Herunterladen</b>, um das PDF direkt anzuzeigen.'}</p>
         </div>`;
       } else {
         box.innerHTML = `<iframe src="${dmsEsc(blobUrl)}" class="w-full h-[63vh] rounded-lg bg-zinc-950" title="${dmsEsc(fileName)}"></iframe>`;
@@ -345,7 +345,7 @@
 
   async function dmsOpenPreview(dmsRef, title) {
     const ref = dmsNormalizeRef(dmsRef);
-    if (!ref) { if (typeof showToast === 'function') showToast('Kein DMS-Beleg verknüpft.'); return; }
+    if (!ref) { if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.noLinkedDoc') : 'Kein DMS-Beleg verknüpft.'); return; }
     if (typeof openModal !== 'function') return;
     if (_dmsActiveRevoke) { _dmsActiveRevoke(); _dmsActiveRevoke = null; }
     openModal(`
@@ -357,7 +357,7 @@
           </div>
           <button type="button" onclick="dmsClosePreview()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
-        <div class="py-8 text-center text-xs text-zinc-400">Originalbeleg wird aus dem DMS geladen…</div>
+        <div class="py-8 text-center text-xs text-zinc-400">${typeof t === 'function' ? t('dms.loadingDoc') : 'Originalbeleg wird aus dem DMS geladen…'}</div>
       </div>
     `);
     try {
@@ -365,7 +365,7 @@
       _dmsActiveRevoke = loaded.revoke;
       const isPdf = loaded.mimeType === 'application/pdf' || /\.pdf$/i.test(loaded.fileName);
       const bodyHtml = isPdf
-        ? `<div id="dmsPdfViewer" class="max-h-[65vh] overflow-y-auto rounded-xl bg-zinc-950 border border-border p-1.5 space-y-2"><div class="py-8 text-center text-xs text-zinc-400">PDF-Vorschau wird gerendert…</div></div>`
+        ? `<div id="dmsPdfViewer" class="max-h-[65vh] overflow-y-auto rounded-xl bg-zinc-950 border border-border p-1.5 space-y-2"><div class="py-8 text-center text-xs text-zinc-400">${typeof t === 'function' ? t('dms.renderingPdf') : 'PDF-Vorschau wird gerendert…'}</div></div>`
         : `<div class="max-h-[65vh] overflow-auto rounded-xl bg-zinc-950 border border-border p-1 flex justify-center"><img src="${dmsEsc(loaded.blobUrl)}" alt="${dmsEsc(loaded.fileName)}" class="max-w-full max-h-[62vh] object-contain rounded-lg" /></div>`;
       openModal(`
         <div class="space-y-3">
@@ -378,7 +378,7 @@
           </div>
           ${bodyHtml}
           <div class="flex gap-2">
-            <a href="${dmsEsc(loaded.blobUrl)}" target="_blank" rel="noopener" class="flex-1 text-center py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-sky-300 inline-flex items-center justify-center gap-1">${uiIcon('external', 'w-3.5 h-3.5')}<span>In neuem Tab öffnen</span></a>
+            <a href="${dmsEsc(loaded.blobUrl)}" target="_blank" rel="noopener" class="flex-1 text-center py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-sky-300 inline-flex items-center justify-center gap-1">${uiIcon('external', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('dms.openNewTab') : 'In neuem Tab öffnen'}</span></a>
             <a href="${dmsEsc(loaded.blobUrl)}" download="${dmsEsc(loaded.fileName)}" class="flex-1 text-center py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950">Herunterladen</a>
           </div>
         </div>
@@ -391,7 +391,7 @@
             <h3 class="text-sm font-semibold text-white">Originalbeleg</h3>
             <button type="button" onclick="dmsClosePreview()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
           </div>
-          <div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-300">${dmsEsc(e.message || 'Beleg konnte nicht geladen werden.')}</div>
+          <div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-300">${dmsEsc(e.message || (typeof t === 'function' ? t('dms.loadErr') : 'Beleg konnte nicht geladen werden.'))}</div>
         </div>
       `);
     }
@@ -400,14 +400,14 @@
   // ---------- Offline-Queue in IndexedDB ----------
   function dmsOpenQueueDb() {
     return new Promise((resolve, reject) => {
-      if (typeof indexedDB === 'undefined') return reject(new Error('IndexedDB nicht verfügbar'));
+      if (typeof indexedDB === 'undefined') return reject(new Error(typeof t === 'function' ? t('dms.idbUnavail') : 'IndexedDB nicht verfügbar'));
       const req = indexedDB.open(DMS_QUEUE_DB, 1);
       req.onupgradeneeded = () => {
         const db = req.result;
         if (!db.objectStoreNames.contains(DMS_QUEUE_STORE)) db.createObjectStore(DMS_QUEUE_STORE, { keyPath: 'id' });
       };
       req.onsuccess = () => resolve(req.result);
-      req.onerror = () => reject(req.error || new Error('IndexedDB Fehler'));
+      req.onerror = () => reject(req.error || new Error(typeof t === 'function' ? t('dms.idbErr') : 'IndexedDB Fehler'));
     });
   }
 
@@ -498,7 +498,7 @@
     const q = dmsPendingQueue();
     if (!q.length) return { ok: 0, fail: 0, remaining: 0 };
     if (!dmsCanUpload()) {
-      if (!silent && typeof showToast === 'function') showToast('DMS-Upload nicht bereit (offline oder nicht in Stash/Finance-Link angemeldet).');
+      if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.notReady') : 'DMS-Upload nicht bereit (offline oder nicht in Stash/Finance-Link angemeldet).');
       return { ok: 0, fail: 0, remaining: q.length };
     }
     let ok = 0;
@@ -539,12 +539,12 @@
       if (typeof saveState === 'function') saveState();
     }
     if (!silent && typeof showToast === 'function') {
-      if (ok > 0) showToast(`✓ ${ok} vorgemerkte(r) Beleg(e) ins DMS hochgeladen${fail ? ` · ${fail} offen` : ''}${otherDevice ? ` · ${otherDevice} auf anderem Gerät` : ''}`);
+      if (ok > 0) showToast(typeof t === 'function' ? t('dms.uploadedToast', { ok, fail: fail ? t('dms.failSuffix', { fail }) : '', other: otherDevice ? t('dms.otherSuffix', { other: otherDevice }) : '' }) : `✓ ${ok} vorgemerkte(r) Beleg(e) ins DMS hochgeladen${fail ? ` · ${fail} offen` : ''}${otherDevice ? ` · ${otherDevice} auf anderem Gerät` : ''}`);
       else if (fail > 0) {
         const err = remaining.find(r => r.lastError)?.lastError;
         showToast(`DMS-Upload fehlgeschlagen (${fail} offen)${err ? ': ' + err : ''}`);
       } else if (otherDevice > 0) {
-        showToast(`⏳ ${otherDevice} Beleg(e) liegen lokal auf einem anderen Gerät – bitte dort hochladen.`);
+        showToast(typeof t === 'function' ? t('dms.otherDeviceToast', { count: otherDevice }) : `⏳ ${otherDevice} Beleg(e) liegen lokal auf einem anderen Gerät – bitte dort hochladen.`);
       }
     }
     if (ok > 0 && typeof render === 'function') render();
@@ -569,8 +569,8 @@
     };
     if (!dmsCanUpload()) {
       try {
-        await dmsEnqueueOffline({ ...meta, error: dmsIsOnline() ? 'Nicht angemeldet' : 'Offline' });
-        if (typeof showToast === 'function') showToast('⏳ Originalbeleg lokal vorgemerkt (DMS-Upload bei Verbindung)');
+        await dmsEnqueueOffline({ ...meta, error: dmsIsOnline() ? (typeof t === 'function' ? t('dms.notLoggedIn') : 'Nicht angemeldet') : 'Offline' });
+        if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.queuedToast') : '⏳ Originalbeleg lokal vorgemerkt (DMS-Upload bei Verbindung)');
         return { ok: false, queued: true };
       } catch (e) {
         if (typeof showToast === 'function') showToast(`DMS-Vormerkung fehlgeschlagen: ${e.message || e}`);
@@ -580,13 +580,13 @@
     try {
       const ref = await dmsUploadDocument(meta);
       dmsAttachRefToTargets(ref, { purchaseId, docIds });
-      if (typeof showToast === 'function') showToast('📄 Originalbeleg im DMS archiviert');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.archivedToast') : '📄 Originalbeleg im DMS archiviert');
       if (typeof render === 'function') render();
       return { ok: true, queued: false, dmsRef: ref };
     } catch (e) {
       try {
         await dmsEnqueueOffline({ ...meta, error: e && e.message ? e.message : String(e) });
-        if (typeof showToast === 'function') showToast('⏳ DMS-Upload fehlgeschlagen – Beleg lokal vorgemerkt');
+        if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.failedQueuedToast') : '⏳ DMS-Upload fehlgeschlagen – Beleg lokal vorgemerkt');
         return { ok: false, queued: true };
       } catch (qErr) {
         if (typeof showToast === 'function') showToast(`DMS-Upload fehlgeschlagen: ${e.message || e}`);
@@ -601,7 +601,7 @@
       const file = files && files[0];
       if (!file) return;
       try {
-        if (typeof invPrepareReceiptFile !== 'function') throw new Error('Beleg-Aufbereitung nicht verfügbar.');
+        if (typeof invPrepareReceiptFile !== 'function') throw new Error(typeof t === 'function' ? t('dms.prepUnavail') : 'Beleg-Aufbereitung nicht verfügbar.');
         const prepared = await invPrepareReceiptFile(file);
         await dmsArchiveReceipt({
           purchaseId,
@@ -618,13 +618,13 @@
         if (typeof invDocRefresh === 'function') invDocRefresh();
       } catch (e) {
         const msg = typeof emberCaptureNormalizeError === 'function' ? emberCaptureNormalizeError(e) : (e.message || e);
-        if (typeof showToast === 'function') showToast(`Beleg konnte nicht angehängt werden: ${msg}`);
+        if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.attachErr', { msg }) : `Beleg konnte nicht angehängt werden: ${msg}`);
       }
     };
     if (typeof emberCaptureOpenSheet === 'function') {
       emberCaptureOpenSheet({
-        title: 'Originalbeleg anhängen',
-        subtitle: 'Kamera, Galerie oder PDF-Dokument wählen',
+        title: typeof t === 'function' ? t('dms.attachTitle') : 'Originalbeleg anhängen',
+        subtitle: typeof t === 'function' ? t('dms.attachSub') : 'Kamera, Galerie oder PDF-Dokument wählen',
         allowPdf: true,
         multiple: false,
         lockKey: `dms_attach_${purchaseId || (docIds && docIds[0]) || 'new'}`,

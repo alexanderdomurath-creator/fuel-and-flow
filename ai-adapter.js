@@ -21,8 +21,8 @@
       placeholder: 'AIza…',
       portalUrl: 'https://aistudio.google.com/apikey',
       portalName: 'Google AI Studio',
-      billingNote: 'Kostenlos nutzbar: Google bietet für Gemini API-Keys ein kostenloses Free Tier (mit fairen Tages-/Minutenlimits) – in der Regel ohne Kreditkarte und ohne Abo. Billing ist nur optional für sehr hohe Limits nötig.',
-      browserNote: 'Direkter Browser-Aufruf wird von Google unterstützt.'
+      billingNote: typeof t === 'function' ? t('ai.geminiBilling') : 'Kostenlos nutzbar: Google bietet für Gemini API-Keys ein kostenloses Free Tier (mit fairen Tages-/Minutenlimits) – in der Regel ohne Kreditkarte und ohne Abo. Billing ist nur optional für sehr hohe Limits nötig.',
+      browserNote: typeof t === 'function' ? t('ai.geminiBrowser') : 'Direkter Browser-Aufruf wird von Google unterstützt.'
     },
     anthropic: {
       id: 'anthropic',
@@ -31,8 +31,8 @@
       placeholder: 'sk-ant-…',
       portalUrl: 'https://console.anthropic.com/settings/keys',
       portalName: 'Anthropic Console',
-      billingNote: 'Wichtig: Ein Claude-Pro-Abo ist getrennt von der API. Für die API-Nutzung wird separates Prepaid-Guthaben in der Anthropic Console benötigt.',
-      browserNote: 'Nutzt den Header „anthropic-dangerous-direct-browser-access: true“ für direkte Browser-Requests. Bei Netzwerk-/CORS-Blockade erscheint eine verständliche Meldung.'
+      billingNote: typeof t === 'function' ? t('ai.claudeBilling') : 'Wichtig: Ein Claude-Pro-Abo ist getrennt von der API. Für die API-Nutzung wird separates Prepaid-Guthaben in der Anthropic Console benötigt.',
+      browserNote: typeof t === 'function' ? t('ai.claudeBrowser') : 'Nutzt den Header „anthropic-dangerous-direct-browser-access: true“ für direkte Browser-Requests. Bei Netzwerk-/CORS-Blockade erscheint eine verständliche Meldung.'
     },
     openai: {
       id: 'openai',
@@ -41,8 +41,8 @@
       placeholder: 'sk-…',
       portalUrl: 'https://platform.openai.com/api-keys',
       portalName: 'OpenAI Platform',
-      billingNote: 'Wichtig: ChatGPT Plus ist getrennt von der OpenAI API. Für API-Aufrufe muss in der OpenAI Platform ein eigenes Guthaben (API Billing) hinterlegt sein.',
-      browserNote: 'Direkter Browser-Aufruf wird per Bearer-Token unterstützt.'
+      billingNote: typeof t === 'function' ? t('ai.openaiBilling') : 'Wichtig: ChatGPT Plus ist getrennt von der OpenAI API. Für API-Aufrufe muss in der OpenAI Platform ein eigenes Guthaben (API Billing) hinterlegt sein.',
+      browserNote: typeof t === 'function' ? t('ai.openaiBrowser') : 'Direkter Browser-Aufruf wird per Bearer-Token unterstützt.'
     }
   };
 
@@ -145,24 +145,24 @@
     const raw = String((err && err.message) || err || '').trim();
     const st = Number(status || (err && err.status) || 0);
     if (st === 401 || /invalid.*key|api[_ ]?key.*invalid|unauthorized|authentication/i.test(raw)) {
-      return `${provLabel}: API-Key ungültig oder abgelaufen (HTTP 401). Bitte in den Einstellungen prüfen.`;
+      return typeof t === 'function' ? t('ai.err401', { prov: provLabel }) : `${provLabel}: API-Key ungültig oder abgelaufen (HTTP 401). Bitte in den Einstellungen prüfen.`;
     }
     if (st === 402 || /credit|billing|insufficient_quota|quota.*exceeded|exceeded your current quota/i.test(raw)) {
-      return `${provLabel}: Kein API-Guthaben oder Limit erreicht. Hinweis: Abo-Pakete (ChatGPT Plus / Claude Pro) sind getrennt von API-Billing.`;
+      return typeof t === 'function' ? t('ai.err402', { prov: provLabel }) : `${provLabel}: Kein API-Guthaben oder Limit erreicht. Hinweis: Abo-Pakete (ChatGPT Plus / Claude Pro) sind getrennt von API-Billing.`;
     }
     if (st === 403) {
-      return `${provLabel}: Zugriff verweigert (HTTP 403). Prüfe Key-Berechtigungen und API-Billing.`;
+      return typeof t === 'function' ? t('ai.err403', { prov: provLabel }) : `${provLabel}: Zugriff verweigert (HTTP 403). Prüfe Key-Berechtigungen und API-Billing.`;
     }
     if (st === 429) {
-      return `${provLabel}: Zu viele Anfragen (Rate Limit, HTTP 429). Bitte kurz warten und erneut versuchen.`;
+      return typeof t === 'function' ? t('ai.err429', { prov: provLabel }) : `${provLabel}: Zu viele Anfragen (Rate Limit, HTTP 429). Bitte kurz warten und erneut versuchen.`;
     }
     if (/failed to fetch|cors|networkerror|load failed/i.test(raw)) {
-      return `${provLabel}: Direkter Browser-Aufruf blockiert oder offline (CORS/Netzwerkfehler). Bitte Verbindung prüfen oder einen anderen Provider testen.`;
+      return typeof t === 'function' ? t('ai.errCors', { prov: provLabel }) : `${provLabel}: Direkter Browser-Aufruf blockiert oder offline (CORS/Netzwerkfehler). Bitte Verbindung prüfen oder einen anderen Provider testen.`;
     }
     if (/timeout|aborted|zeitüberschreitung/i.test(raw)) {
-      return `${provLabel}: Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.`;
+      return typeof t === 'function' ? t('ai.errTimeout', { prov: provLabel }) : `${provLabel}: Zeitüberschreitung bei der Anfrage. Bitte erneut versuchen.`;
     }
-    return raw ? `${provLabel}: ${raw}` : `${provLabel}: Unbekannter Fehler.`;
+    return raw ? `${provLabel}: ${raw}` : (typeof t === 'function' ? t('ai.errUnknown', { prov: provLabel }) : `${provLabel}: Unbekannter Fehler.`);
   }
 
   function _normalizeImage(img) {
@@ -201,7 +201,7 @@
     } : getAiConfig();
 
     if (!cfg.apiKey) {
-      const err = new Error('Kein KI-API-Key hinterlegt. Bitte unter Einstellungen → KI-Provider einen eigenen Key für Gemini, Claude oder OpenAI eintragen.');
+      const err = new Error(typeof t === 'function' ? t('ai.errNoKey') : 'Kein KI-API-Key hinterlegt. Bitte unter Einstellungen → KI-Provider einen eigenen Key für Gemini, Claude oder OpenAI eintragen.');
       err.code = 'MISSING_AI_KEY';
       throw err;
     }
@@ -329,7 +329,7 @@
       return { text, raw: data, provider: 'openai', model: cfg.model };
     } catch (err) {
       if (err && err.name === 'AbortError') {
-        throw new Error(aiFormatError('Zeitüberschreitung', cfg.provider, 408));
+        throw new Error(aiFormatError(typeof t === 'function' ? t('ai.timeoutWord') : 'Zeitüberschreitung', cfg.provider, 408));
       }
       if (err && err.status) throw err;
       throw new Error(aiFormatError(err, cfg.provider));
@@ -358,8 +358,8 @@
     const items = Object.values(AI_PROVIDER_DEFAULTS).map(p => {
       const isFree = p.id === 'gemini';
       const step1Extra = isFree
-        ? ' Mit normalem Google-Konto anmelden → „Create API key“ klicken → Key kopieren (i. d. R. sofort kostenlos aktiv).'
-        : ' öffnen → neuen API-Key generieren und kopieren.';
+        ? (typeof t === 'function' ? t('ai.geminiHint') : ' Mit normalem Google-Konto anmelden → „Create API key“ klicken → Key kopieren (i. d. R. sofort kostenlos aktiv).')
+        : (typeof t === 'function' ? t('ai.otherHint') : ' öffnen → neuen API-Key generieren und kopieren.');
       return `
       <details class="rounded-xl bg-zinc-950/70 border ${isFree ? 'border-emerald-500/30' : 'border-zinc-800'} px-3 py-2 text-[11px] text-zinc-300" ${isFree ? 'open' : ''}>
         <summary class="cursor-pointer font-semibold ${isFree ? 'text-emerald-300' : 'text-zinc-100'} select-none">${p.label} – Kurzanleitung</summary>
@@ -374,11 +374,11 @@
     return `
       <div class="space-y-1.5 pt-1">
         <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-[11px] text-emerald-200 leading-relaxed">
-          💡 <strong>Tipp für den Start:</strong> Wenn du keinen eigenen OpenAI- oder Claude-API-Key mit Prepaid-Guthaben hast, nutze einfach den <strong>kostenlosen Google-Gemini-Key</strong> (Free Tier in Google AI Studio).
+          ${typeof t === 'function' ? t('ai.freeTip') : '💡 <strong>Tipp für den Start:</strong> Wenn du keinen eigenen OpenAI- oder Claude-API-Key mit Prepaid-Guthaben hast, nutze einfach den <strong>kostenlosen Google-Gemini-Key</strong> (Free Tier in Google AI Studio).'}
         </div>
         ${items}
         <p class="text-[10px] text-zinc-500 leading-relaxed pt-0.5">
-          🔒 <strong class="text-zinc-400">Datenschutz:</strong> Dein API-Key wird ausschließlich lokal in diesem Browser (<code class="text-zinc-400">localStorage</code>, getrennt je Konto) gespeichert – niemals im Git-Repository oder für andere Nutzer sichtbar. Beim Logout wird er entfernt.
+          ${typeof t === 'function' ? t('ai.privacyNote') : '🔒 <strong class="text-zinc-400">Datenschutz:</strong> Dein API-Key wird ausschließlich lokal in diesem Browser (<code class="text-zinc-400">localStorage</code>, getrennt je Konto) gespeichert – niemals im Git-Repository oder für andere Nutzer sichtbar. Beim Logout wird er entfernt.'}
         </p>
       </div>
     `;
@@ -393,10 +393,10 @@
         <div class="flex items-center justify-between gap-2">
           <div>
             <div class="text-xs font-semibold text-white">KI-Provider (BYOK · eigener API-Key)</div>
-            <div class="text-[10px] text-zinc-400">Für Beleg-, Mahlzeiten-, Rezept- &amp; Text-Analysen</div>
+            <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ai.cardSub') : 'Für Beleg-, Mahlzeiten-, Rezept- &amp; Text-Analysen'}</div>
           </div>
           <span id="aiByokStatus" class="text-[11px] font-medium ${cfg.apiKey ? 'text-emerald-400' : 'text-zinc-400'}">
-            ${cfg.apiKey ? `✓ ${esc(def.label)}` : 'Nicht gesetzt'}
+            ${cfg.apiKey ? `✓ ${esc(def.label)}` : (typeof t === 'function' ? t('ai.notSet') : 'Nicht gesetzt')}
           </span>
         </div>
 
@@ -414,14 +414,14 @@
         <div class="flex gap-1.5">
           <input id="aiByokKey" type="password" value="${esc(cfg.apiKey)}" placeholder="${esc(def.placeholder)}" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true"
             class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs font-mono text-white" />
-          <button type="button" title="Key anzeigen / ausblenden" aria-label="Key anzeigen oder ausblenden"
+          <button type="button" title="${typeof t === 'function' ? t('ai.toggleKeyTitle') : 'Key anzeigen / ausblenden'}" aria-label="${typeof t === 'function' ? t('ai.toggleKeyTitle') : 'Key anzeigen oder ausblenden'}"
             onclick="const i=document.getElementById('aiByokKey'); if(i) i.type=i.type==='password'?'text':'password';"
             class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs">👁</button>
         </div>
 
         <div class="flex flex-wrap gap-1.5">
           <button type="button" onclick="aiSaveSettingsCard()"
-            class="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">Speichern</button>
+            class="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('ai.saveBtn') : 'Speichern'}</button>
           <button type="button" id="aiByokTestBtn" onclick="aiTestSettingsCard()"
             class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-medium">Verbindung testen</button>
           ${cfg.apiKey ? `<button type="button" onclick="aiClearSettingsCard()" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs">Entfernen</button>` : ''}
@@ -458,7 +458,7 @@
     }
     const def = AI_PROVIDER_DEFAULTS[cfg.provider];
     if (stEl) {
-      stEl.textContent = cfg.apiKey ? `✓ ${def.label}` : 'Nicht gesetzt';
+      stEl.textContent = cfg.apiKey ? `✓ ${def.label}` : (typeof t === 'function' ? t('ai.notSet') : 'Nicht gesetzt');
       stEl.className = `text-[11px] font-medium ${cfg.apiKey ? 'text-emerald-400' : 'text-zinc-400'}`;
     }
     if (msgEl) {
@@ -484,7 +484,7 @@
       if (msgEl) {
         msgEl.classList.remove('hidden');
         msgEl.className = 'text-[11px] text-amber-300';
-        msgEl.textContent = 'Bitte zuerst einen API-Key eingeben.';
+        msgEl.textContent = typeof t === 'function' ? t('ai.enterKeyFirst') : 'Bitte zuerst einen API-Key eingeben.';
       }
       return;
     }
@@ -517,7 +517,7 @@
     const stEl = document.getElementById('aiByokStatus');
     if (keyEl) keyEl.value = '';
     if (stEl) {
-      stEl.textContent = 'Nicht gesetzt';
+      stEl.textContent = typeof t === 'function' ? t('ai.notSet') : 'Nicht gesetzt';
       stEl.className = 'text-[11px] font-medium text-zinc-400';
     }
     if (msgEl) {
