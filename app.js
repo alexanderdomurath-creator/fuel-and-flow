@@ -696,45 +696,45 @@ const NAV_MORE_TAB_IDS = ['assets', 'householdWaste', 'diagnostics', 'places', '
 const NAV_TAB_IDS = [...NAV_CORE_TAB_IDS, ...NAV_MORE_TAB_IDS];
 const NAV_TILE_IDS = ['calories', 'sport', 'habits', 'inventory', 'shopping', 'household', 'waste'];
 const NAV_TAB_DEFS = {
-  dashboard: { label: 'Dashboard', shortLabel: 'Dashboard', icon: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>', action: 'openDashboardHome()' },
-  food: { label: 'Ernährung & Küche', shortLabel: 'Ernährung', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>', action: "switchTab('food')" },
-  sport: { label: 'Training', shortLabel: 'Training', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>', action: "switchTab('sport')" },
-  more: { label: 'Fortschritt / Mehr', shortLabel: 'Fortschritt', icon: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>', action: 'openMoreHome()' },
-  habits: { label: 'Habits & Wochenmatrix', shortLabel: 'Habits', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>', action: "switchTab('habits')" },
-  inventory: { label: 'Lager & Warenwirtschaft', shortLabel: 'Lager', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>', action: "switchTab('inventory')" },
-  assets: { label: 'Geräte & Instandhaltung', shortLabel: 'Geräte', icon: UI_ICONS.wrench, action: "openMoreSection('assets')" },
-  householdWaste: { label: 'Haushalt & Abfall', shortLabel: 'Haushalt', icon: UI_ICONS.sparkles, action: 'hhWlOpenQuickModal()' },
-  diagnostics: { label: 'Diagnostik & Körperwerte', shortLabel: 'Diagnostik', icon: UI_ICONS.activity, action: "openDashboardSection('koerper')" },
-  places: { label: 'Standorte & Reisen', shortLabel: 'Standorte', icon: UI_ICONS.compass, action: "openMoreSection('places')" },
-  finance: { label: 'Stash-Sync & Export', shortLabel: 'Stash', icon: UI_ICONS.receipt, action: 'sfOpenExportModal()' },
-  co2Dashboard: { label: 'CO₂e-Dashboard & Reporting', shortLabel: 'CO₂e', icon: UI_ICONS.chart, action: 'co2OpenDashboardModal()' },
-  co2Journal: { label: 'CO₂-Ledger & Belegjournal', shortLabel: 'CO₂-Ledger', icon: UI_ICONS.leaf, action: 'co2OpenJournalModal()' }
+  dashboard: { labelKey: 'nav.dashboard', shortLabelKey: 'nav.dashboardShort', icon: '<rect x="3" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="3" width="7.5" height="7.5" rx="1.6"/><rect x="3" y="13.5" width="7.5" height="7.5" rx="1.6"/><rect x="13.5" y="13.5" width="7.5" height="7.5" rx="1.6"/>', action: 'openDashboardHome()' },
+  food: { labelKey: 'nav.food', shortLabelKey: 'nav.foodShort', icon: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>', action: "switchTab('food')" },
+  sport: { labelKey: 'nav.sport', shortLabelKey: 'nav.sportShort', icon: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>', action: "switchTab('sport')" },
+  more: { labelKey: 'nav.more', shortLabelKey: 'nav.moreShort', icon: '<path d="M3 3v18h18"/><path d="m7 15 4-4 3 3 6-6"/>', action: 'openMoreHome()' },
+  habits: { labelKey: 'nav.habits', shortLabelKey: 'nav.habitsShort', icon: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>', action: "switchTab('habits')" },
+  inventory: { labelKey: 'nav.inventory', shortLabelKey: 'nav.inventoryShort', icon: '<path d="M21 8 12 3 3 8v8l9 5 9-5V8Z"/><path d="m3 8 9 5 9-5"/><path d="M12 13v8"/>', action: "switchTab('inventory')" },
+  assets: { labelKey: 'nav.assets', shortLabelKey: 'nav.assetsShort', icon: UI_ICONS.wrench, action: "openMoreSection('assets')" },
+  householdWaste: { labelKey: 'nav.householdWaste', shortLabelKey: 'nav.householdWasteShort', icon: UI_ICONS.sparkles, action: 'hhWlOpenQuickModal()' },
+  diagnostics: { labelKey: 'nav.diagnostics', shortLabelKey: 'nav.diagnosticsShort', icon: UI_ICONS.activity, action: "openDashboardSection('koerper')" },
+  places: { labelKey: 'nav.places', shortLabelKey: 'nav.placesShort', icon: UI_ICONS.compass, action: "openMoreSection('places')" },
+  finance: { labelKey: 'nav.finance', shortLabelKey: 'nav.financeShort', icon: UI_ICONS.receipt, action: 'sfOpenExportModal()' },
+  co2Dashboard: { labelKey: 'nav.co2Dashboard', shortLabelKey: 'nav.co2DashboardShort', icon: UI_ICONS.chart, action: 'co2OpenDashboardModal()' },
+  co2Journal: { labelKey: 'nav.co2Journal', shortLabelKey: 'nav.co2JournalShort', icon: UI_ICONS.leaf, action: 'co2OpenJournalModal()' }
 };
 
 // ---------- MODUL-SYSTEM (einzeln ein-/ausschaltbare Funktionsbereiche) ----------
 const APP_MODULE_GROUPS = [
-  { id: 'core', title: 'Kern-Tracker', subtitle: 'Alltag & Gesundheit' },
-  { id: 'household', title: 'Haushalt, Vorrat & Einkauf', subtitle: 'Küche, Lager & Kassenbons' },
-  { id: 'sport_ext', title: 'Sport-Erweiterungen', subtitle: 'Equipment & Diagnostik' },
-  { id: 'power', title: 'Finanzen, Nachhaltigkeit & KI', subtitle: 'Exporte, Ökobilanz & Smart-Tools' }
+  { id: 'core', titleKey: 'mod.group.core.title', subtitleKey: 'mod.group.core.subtitle' },
+  { id: 'household', titleKey: 'mod.group.household.title', subtitleKey: 'mod.group.household.subtitle' },
+  { id: 'sport_ext', titleKey: 'mod.group.sport_ext.title', subtitleKey: 'mod.group.sport_ext.subtitle' },
+  { id: 'power', titleKey: 'mod.group.power.title', subtitleKey: 'mod.group.power.subtitle' }
 ];
 
 const APP_MODULES = [
-  { id: 'food', group: 'core', label: 'Ernährung & Rezepte', desc: 'Kalorien, Makros, Schnell-Log, Rezepte & Ernährungsplan', defaultOn: true, requires: [], tabId: 'food' },
-  { id: 'sport', group: 'core', label: 'Sport & Training', desc: 'Workouts, Übungen, Trainingspläne & Pausen-Timer', defaultOn: true, requires: [], tabId: 'sport' },
-  { id: 'habits', group: 'core', label: 'Habits & Routinen', desc: 'Tägliche Gewohnheiten, Streaks & Erinnerungen', defaultOn: true, requires: [], tabId: 'habits' },
-  { id: 'body', group: 'core', label: 'Körperdaten & Gewicht', desc: 'Gewichtsverlauf, KFA & Körperwerte (über Mehr / Google Health)', defaultOn: true, requires: [] },
-  { id: 'places', group: 'core', label: 'Standorte & Reisen', desc: 'Historische Aufenthalte, Zeitachse & häufigste Orte', defaultOn: true, requires: [] },
-  { id: 'inventory', group: 'household', label: 'Warenwirtschaft & Lager', desc: 'Bestände, Barcode-Zugang, Einkaufslisten-Abgleich & Non-Food', defaultOn: false, requires: ['food'], tabId: 'inventory' },
-  { id: 'receipts', group: 'household', label: 'Kassenbon-Scanner & Archiv', desc: 'Bon-OCR per Foto, Einkaufshistorie & Gäste-Aufteilung', defaultOn: false, requires: [] },
-  { id: 'recipeCosting', group: 'household', label: 'Rezept-Kalkulation & Vorkochen', desc: 'Stücklisten-Preise, Kochzeit-Bewertung & Portionen vorkochen', defaultOn: false, requires: ['food', 'inventory'] },
-  { id: 'reporting', group: 'household', label: 'Lager-Reporting & Analysen', desc: 'Bestandsreichweite, Einkauf-vs.-Verbrauch & Verderb', defaultOn: false, requires: ['inventory'] },
-  { id: 'sportEquipment', group: 'sport_ext', label: 'Equipment & Supplements', desc: 'Schuh-/Rad-Verschleiß je Workout & Auto-Supplement-Verbrauch', defaultOn: false, requires: ['sport'] },
-  { id: 'sportDiagnostics', group: 'sport_ext', label: 'Diagnostik & Sport-Belege', desc: 'Arzt-/Leistungsdiagnostik-PDFs & Sportausgaben', defaultOn: false, requires: ['sport', 'body'] },
-  { id: 'bioQm', group: 'sport_ext', label: 'Bio-QM & Laborwerte', desc: 'Blutwerte, Biomarker & Verlaufs-Bewertung', defaultOn: false, requires: ['body'] },
-  { id: 'finance', group: 'power', label: 'Finanz-Export & Stash-Sync', desc: 'CSV-/JSON-/SQL-Export & direkte Buchung nach Stash', defaultOn: false, requires: [] },
-  { id: 'co2', group: 'power', label: 'CO₂-Bilanz (Carbon Ledger)', desc: 'Emissions-Schätzung je Bon/Rezept & Stash-Sync', defaultOn: false, requires: [] },
-  { id: 'ai', group: 'power', label: 'KI-Assistent & Smart-Eingabe', desc: 'Ember Coach, Foto-/Sprach-Analyse & KI-Preisschätzung', defaultOn: true, requires: [] }
+  { id: 'food', group: 'core', labelKey: 'mod.food.label', descKey: 'mod.food.desc', defaultOn: true, requires: [], tabId: 'food' },
+  { id: 'sport', group: 'core', labelKey: 'mod.sport.label', descKey: 'mod.sport.desc', defaultOn: true, requires: [], tabId: 'sport' },
+  { id: 'habits', group: 'core', labelKey: 'mod.habits.label', descKey: 'mod.habits.desc', defaultOn: true, requires: [], tabId: 'habits' },
+  { id: 'body', group: 'core', labelKey: 'mod.body.label', descKey: 'mod.body.desc', defaultOn: true, requires: [] },
+  { id: 'places', group: 'core', labelKey: 'mod.places.label', descKey: 'mod.places.desc', defaultOn: true, requires: [] },
+  { id: 'inventory', group: 'household', labelKey: 'mod.inventory.label', descKey: 'mod.inventory.desc', defaultOn: false, requires: ['food'], tabId: 'inventory' },
+  { id: 'receipts', group: 'household', labelKey: 'mod.receipts.label', descKey: 'mod.receipts.desc', defaultOn: false, requires: [] },
+  { id: 'recipeCosting', group: 'household', labelKey: 'mod.recipeCosting.label', descKey: 'mod.recipeCosting.desc', defaultOn: false, requires: ['food', 'inventory'] },
+  { id: 'reporting', group: 'household', labelKey: 'mod.reporting.label', descKey: 'mod.reporting.desc', defaultOn: false, requires: ['inventory'] },
+  { id: 'sportEquipment', group: 'sport_ext', labelKey: 'mod.sportEquipment.label', descKey: 'mod.sportEquipment.desc', defaultOn: false, requires: ['sport'] },
+  { id: 'sportDiagnostics', group: 'sport_ext', labelKey: 'mod.sportDiagnostics.label', descKey: 'mod.sportDiagnostics.desc', defaultOn: false, requires: ['sport', 'body'] },
+  { id: 'bioQm', group: 'sport_ext', labelKey: 'mod.bioQm.label', descKey: 'mod.bioQm.desc', defaultOn: false, requires: ['body'] },
+  { id: 'finance', group: 'power', labelKey: 'mod.finance.label', descKey: 'mod.finance.desc', defaultOn: false, requires: [] },
+  { id: 'co2', group: 'power', labelKey: 'mod.co2.label', descKey: 'mod.co2.desc', defaultOn: false, requires: [] },
+  { id: 'ai', group: 'power', labelKey: 'mod.ai.label', descKey: 'mod.ai.desc', defaultOn: true, requires: [] }
 ];
 
 const APP_MODULE_MAP = Object.fromEntries(APP_MODULES.map(m => [m.id, m]));
@@ -767,7 +767,7 @@ function setModuleEnabled(id, enabled) {
       if (mods[reqId] !== true) {
         enableWithDeps(reqId);
         const reqDef = APP_MODULE_MAP[reqId];
-        if (reqDef && !autoChanged.includes(reqDef.label)) autoChanged.push(reqDef.label);
+        const reqLbl = reqDef ? t(reqDef.labelKey) : reqId; if (reqDef && !autoChanged.includes(reqLbl)) autoChanged.push(reqLbl);
       }
     });
     mods[modId] = true;
@@ -778,7 +778,7 @@ function setModuleEnabled(id, enabled) {
     APP_MODULES.forEach(m => {
       if ((m.requires || []).includes(modId) && mods[m.id] === true) {
         disableWithDependents(m.id);
-        if (!autoChanged.includes(m.label)) autoChanged.push(m.label);
+        const mLbl = t(m.labelKey); if (!autoChanged.includes(mLbl)) autoChanged.push(mLbl);
       }
     });
   };
@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-603';
+const APP_VERSION = 'v20261226-604';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -27356,8 +27356,8 @@ function renderMoreTab() {
     items.push(card(
       "openMoreSection('assets')",
       uiIcon('wrench', 'w-5 h-5'),
-      'Geräte &amp; Instandhaltung',
-      assets.length ? `${assets.length} aktive ${assets.length === 1 ? 'Ausrüstung' : 'Geräte'} · Laufleistung &amp; Wartung` : 'Fahrrad, Schuhe &amp; Wartungsintervalle verwalten'
+      t('more.route.assets.homeLabel'),
+      assets.length ? t(assets.length === 1 ? 'more.route.assets.homeSubOne' : 'more.route.assets.homeSubMany', { n: assets.length }) : t('more.route.assets.homeSubEmpty')
     ));
   }
 
@@ -27366,8 +27366,8 @@ function renderMoreTab() {
     items.push(card(
       "switchTab('inventory')",
       `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.inventory.icon}</svg>`,
-      'Lager &amp; Warenwirtschaft',
-      invCount > 0 ? `${invCount} Artikel im Bestand` : 'Bestände, Barcode &amp; Einkaufsarchiv'
+      t('more.route.inventory.homeLabel'),
+      invCount > 0 ? t('more.route.inventory.subCount', { n: invCount }) : t('more.route.inventory.homeSubEmpty')
     ));
   }
 
@@ -27376,8 +27376,8 @@ function renderMoreTab() {
     items.push(card(
       "switchTab('habits')",
       `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.habits.icon}</svg>`,
-      'Habits &amp; Wochenmatrix',
-      hs.total > 0 ? `Heute ${hs.tracked} von ${hs.total} erledigt` : 'Gewohnheiten &amp; Streaks verwalten'
+      t('more.route.habits.homeLabel'),
+      hs.total > 0 ? t('more.route.habits.homeSubCount', { done: hs.tracked, total: hs.total }) : t('more.route.habits.homeSubEmpty')
     ));
   }
 
@@ -27387,8 +27387,8 @@ function renderMoreTab() {
     items.push(card(
       "switchTab('food')",
       `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${NAV_TAB_DEFS.food.icon}</svg>`,
-      'Küche',
-      `${todayEntries} ${todayEntries === 1 ? 'Eintrag' : 'Einträge'} heute · ${recCount} ${recCount === 1 ? 'Rezept' : 'Rezepte'}`
+      t('more.route.food.label'),
+      t(todayEntries === 1 ? (recCount === 1 ? 'more.route.food.homeSubOne' : 'more.route.food.homeSubOneMany') : (recCount === 1 ? 'more.route.food.homeSubManyOne' : 'more.route.food.homeSubMany'), { e: todayEntries, r: recCount })
     ));
   }
 
@@ -27397,8 +27397,8 @@ function renderMoreTab() {
     items.push(card(
       "openReceiptScanModal()",
       uiIcon('receipt', 'w-5 h-5'),
-      'Kassenbons &amp; Einkäufe',
-      `${purCount} gespeicherte Kassenbons`
+      t('more.route.receipts.homeLabel'),
+      t('more.route.receipts.homeSubCount', { n: purCount })
     ));
   }
 
@@ -27406,13 +27406,13 @@ function renderMoreTab() {
   const wlSum = typeof wlDashboardTileSummary === 'function' ? wlDashboardTileSummary() : null;
   if (hhSum || wlSum) {
     const hhBadge = hhSum && hhSum.lowCount > 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${hhSum.lowCount} niedrig</span>`
+      ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${t('more.nLow', { n: hhSum.lowCount })}</span>`
       : '';
     const combinedSub = buildHouseholdWasteSummary(hhSum, wlSum);
     items.push(card(
       'hhWlOpenQuickModal()',
       hhWlDualIconHtml(),
-      'Haushalt &amp; Abfall',
+      t('more.route.householdWaste.label'),
       combinedSub,
       hhBadge
     ));
@@ -27423,20 +27423,20 @@ function renderMoreTab() {
     items.push(card(
       "openDashboardSection('koerper')",
       uiIcon('activity', 'w-5 h-5'),
-      'Diagnostik &amp; Körperwerte',
-      `${recCount} ${recCount === 1 ? 'Beleg' : 'Belege'} · Laborwerte &amp; Körperverlauf`
+      t('more.route.diagnostics.homeLabel'),
+      t(recCount === 1 ? 'more.route.diagnostics.homeSubOne' : 'more.route.diagnostics.homeSubMany', { n: recCount })
     ));
   }
 
   if (isModuleEnabled('places') && typeof renderPlacesMoreSection === 'function') {
     const pSum = typeof placesDashboardTileSummary === 'function'
       ? placesDashboardTileSummary()
-      : { sub: 'Historische Aufenthalte &amp; Zeitachse' };
+      : { sub: t('more.route.places.sub') };
     items.push(card(
       "openMoreSection('places')",
       uiIcon('compass', 'w-5 h-5'),
-      'Standorte &amp; Reisen',
-      escapeHtmlAttr(pSum.sub || 'Historische Aufenthalte & Zeitachse')
+      t('more.route.places.label'),
+      escapeHtmlAttr(pSum.sub || t('more.route.places.sub'))
     ));
   }
 
@@ -27445,29 +27445,29 @@ function renderMoreTab() {
     if (typeof sfBuildExport === 'function' && typeof flSummarizeExportStatus === 'function') {
       const finSum = flSummarizeExportStatus(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true));
       const parts = [];
-      if (finSum.pendingBooking > 0) parts.push(`${finSum.pendingBooking} nicht in Stash`);
-      if (finSum.incompleteSplits > 0) parts.push(`${finSum.incompleteSplits} unvollst. Kontierung`);
-      if (finSum.clearingOpen1900 > 0) parts.push(`${finSum.clearingOpen1900} offen (1900)`);
+      if (finSum.pendingBooking > 0) parts.push(t('more.nNotInStash', { n: finSum.pendingBooking }));
+      if (finSum.incompleteSplits > 0) parts.push(t('more.nIncompletePosting', { n: finSum.incompleteSplits }));
+      if (finSum.clearingOpen1900 > 0) parts.push(t('more.nOpen1900', { n: finSum.clearingOpen1900 }));
       const titleAttr = parts.length ? ` title="${parts.join(' · ')}"` : '';
       if (finSum.openAttention > 0) {
         const lbl = finSum.pendingBooking > 0 && finSum.incompleteSplits === 0
-          ? `${finSum.pendingBooking} offen`
+          ? t('more.nOpen', { n: finSum.pendingBooking })
           : (finSum.pendingBooking === 0 && finSum.incompleteSplits > 0
-            ? `${finSum.incompleteSplits} unvollst.`
-            : `${finSum.openAttention} offen`);
+            ? t('more.nIncomplete', { n: finSum.incompleteSplits })
+            : t('more.nOpen', { n: finSum.openAttention }));
         badge = `<span${titleAttr} class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${lbl}</span>`;
       } else if (finSum.clearingOpen1900 > 0) {
         badge = `<span${titleAttr} class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-300 text-[11px] font-semibold">${finSum.clearingOpen1900}× 1900</span>`;
       }
     } else {
       const openFin = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
-      badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${openFin} offen</span>` : '';
+      badge = openFin > 0 ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${t('more.nOpen', { n: openFin })}</span>` : '';
     }
     items.push(card(
       'sfOpenExportModal()',
       uiIcon('receipt', 'w-5 h-5'),
-      'Stash-Sync &amp; Export',
-      'Kassenbons an Stash übergeben &amp; CSV/JSON exportieren',
+      t('more.route.finance.label'),
+      t('more.route.finance.homeSub'),
       badge
     ));
   }
@@ -27476,8 +27476,8 @@ function renderMoreTab() {
     items.push(card(
       'co2OpenDashboardModal()',
       uiIcon('chart', 'w-5 h-5'),
-      'CO₂e-Dashboard &amp; Reporting',
-      'Monatsvergleich · Mobilität, Ernährung, Konsum &amp; Innenaufträge'
+      t('more.route.co2Dashboard.homeLabel'),
+      t('more.route.co2Dashboard.homeSub')
     ));
   }
 
@@ -27485,13 +27485,13 @@ function renderMoreTab() {
     const co2Pending = typeof co2PendingPurchases === 'function' ? co2PendingPurchases(state.purchases || []).length : 0;
     const co2Synced = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && p.co2SyncedAt).length;
     const co2Badge = co2Pending > 0
-      ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${co2Pending} offen</span>`
+      ? `<span class="px-2 py-0.5 rounded-lg bg-cyan-500/15 text-cyan-300 text-[11px] font-semibold">${t('more.nOpen', { n: co2Pending })}</span>`
       : '';
     items.push(card(
       'co2OpenJournalModal()',
       uiIcon('leaf', 'w-5 h-5'),
-      'CO₂-Ledger &amp; Belegjournal',
-      `${co2Synced} gebucht · Bons, Haushalt &amp; Stash-Ledger`,
+      t('more.route.co2Journal.homeLabel'),
+      t('more.route.co2Journal.homeSub', { n: co2Synced }),
       co2Badge
     ));
   }
@@ -27500,12 +27500,12 @@ function renderMoreTab() {
     <div class="space-y-4">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h2 class="text-lg font-semibold text-white">Mehr</h2>
-          <p class="text-xs text-zinc-400">Geräte, Gewohnheiten &amp; Erweiterungen</p>
+          <h2 class="text-lg font-semibold text-white">${t('more.title')}</h2>
+          <p class="text-xs text-zinc-400">${t('more.homeSubtitle')}</p>
         </div>
-        <button type="button" onclick="openNavSettingsModal('modules')" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition">Module anpassen</button>
+        <button type="button" onclick="openNavSettingsModal('modules')" class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition">${t('more.customizeModules')}</button>
       </div>
-      <div class="space-y-2.5">${items.join('') || '<p class="text-xs text-zinc-500 text-center py-6">Alle Erweiterungen sind aktuell ausgeblendet.</p>'}</div>
+      <div class="space-y-2.5">${items.join('') || `<p class="text-xs text-zinc-500 text-center py-6">${t('more.empty')}</p>`}</div>
     </div>`;
 }
 
@@ -27557,12 +27557,12 @@ function getMoreSheetFinanceBadge() {
   try {
     if (typeof sfBuildExport === 'function' && typeof flSummarizeExportStatus === 'function') {
       const finSum = flSummarizeExportStatus(sfBuildExport('', typeof sfExportLegacy !== 'undefined' ? sfExportLegacy : true));
-      if (finSum.openAttention > 0) return `${finSum.openAttention} offen`;
+      if (finSum.openAttention > 0) return t('more.nOpen', { n: finSum.openAttention });
       if (finSum.clearingOpen1900 > 0) return `${finSum.clearingOpen1900}× 1900`;
       return '';
     }
     const openFin = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finDocId && !p.finSkipped && Number(p.totalAmount) > 0 && (typeof sfIsEmberStashEligible !== 'function' || sfIsEmberStashEligible(p))).length;
-    return openFin > 0 ? `${openFin} offen` : '';
+    return openFin > 0 ? t('more.nOpen', { n: openFin }) : '';
   } catch (_) {
     return '';
   }
@@ -27573,28 +27573,28 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'places',
     group: 'quick',
-    label: 'Standorte & Reisen',
-    shortLabel: 'Standorte',
+    labelKey: 'more.route.places.label',
+    shortLabelKey: 'more.route.places.short',
     sub: () => {
       if (typeof placesDashboardTileSummary === 'function') {
         const pSum = placesDashboardTileSummary();
         if (pSum && pSum.sub) return pSum.sub;
       }
-      return 'Historische Aufenthalte & Zeitachse';
+      return t('more.route.places.sub');
     },
     icon: () => uiIcon('compass', 'w-5 h-5'),
-    badge: () => (isModuleEnabled('places') ? '' : 'Aus'),
+    badge: () => (isModuleEnabled('places') ? '' : t('more.offBadge')),
     isAvailable: () => typeof renderPlacesMoreSection === 'function' || typeof openMoreSection === 'function',
     run: () => openMoreSection('places')
   },
   {
     id: 'finance',
     group: 'quick',
-    label: 'Stash-Sync & Export',
-    shortLabel: 'Stash Sync',
-    sub: () => 'Kassenbons an Stash übergeben & CSV/JSON-Export',
+    labelKey: 'more.route.finance.label',
+    shortLabelKey: 'more.route.finance.short',
+    sub: () => t('more.route.finance.sub'),
     icon: () => uiIcon('receipt', 'w-5 h-5'),
-    badge: () => getMoreSheetFinanceBadge() || (isModuleEnabled('finance') || isModuleEnabled('co2') ? '' : 'Aus'),
+    badge: () => getMoreSheetFinanceBadge() || (isModuleEnabled('finance') || isModuleEnabled('co2') ? '' : t('more.offBadge')),
     isAvailable: () => typeof sfOpenExportModal === 'function' || typeof flOpenAuthModal === 'function',
     run: () => {
       if (typeof sfOpenExportModal === 'function') sfOpenExportModal();
@@ -27604,11 +27604,11 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'sport',
     group: 'modules',
-    label: 'Training',
-    shortLabel: 'Training',
+    labelKey: 'more.route.sport.label',
+    shortLabelKey: 'more.route.sport.short',
     sub: () => {
       const wCount = (state.workouts || []).filter(w => w && !w.deleted_at).length;
-      return wCount > 0 ? `${wCount} Einheiten · Pläne & Timer` : 'Workouts, Pläne & Pausen-Timer';
+      return wCount > 0 ? t('more.route.sport.subCount', { n: wCount }) : t('more.route.sport.subEmpty');
     },
     icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.sport.icon}</svg>`,
     isAvailable: () => isModuleEnabled('sport') && typeof switchTab === 'function',
@@ -27617,11 +27617,11 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'food',
     group: 'modules',
-    label: 'Küche',
-    shortLabel: 'Küche',
+    labelKey: 'more.route.food.label',
+    shortLabelKey: 'more.route.food.short',
     sub: () => {
       const recCount = (state.recipes || []).length;
-      return `${recCount} ${recCount === 1 ? 'Rezept' : 'Rezepte'} · Ernährung & Plan`;
+      return t(recCount === 1 ? 'more.route.food.subOne' : 'more.route.food.subMany', { n: recCount });
     },
     icon: () => uiIcon('utensils', 'w-5 h-5'),
     isAvailable: () => isModuleEnabled('food') && typeof switchTab === 'function',
@@ -27630,11 +27630,11 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'inventory',
     group: 'modules',
-    label: 'Lager',
-    shortLabel: 'Lager',
+    labelKey: 'more.route.inventory.label',
+    shortLabelKey: 'more.route.inventory.short',
     sub: () => {
       const invCount = Object.values(state.inventory || {}).filter(it => it && !it.deleted_at).length;
-      return invCount > 0 ? `${invCount} Artikel im Bestand` : 'Bestände, Barcode & Archiv';
+      return invCount > 0 ? t('more.route.inventory.subCount', { n: invCount }) : t('more.route.inventory.subEmpty');
     },
     icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.inventory.icon}</svg>`,
     isAvailable: () => isModuleEnabled('inventory') && typeof switchTab === 'function',
@@ -27643,9 +27643,9 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'habits',
     group: 'modules',
-    label: 'Habits',
-    shortLabel: 'Habits',
-    sub: () => 'Gewohnheiten, Streaks & Wochenmatrix',
+    labelKey: 'more.route.habits.label',
+    shortLabelKey: 'more.route.habits.short',
+    sub: () => t('more.route.habits.sub'),
     icon: () => `<svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${NAV_TAB_DEFS.habits.icon}</svg>`,
     isAvailable: () => isModuleEnabled('habits') && typeof switchTab === 'function',
     run: () => switchTab('habits')
@@ -27653,9 +27653,9 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'recipeImport',
     group: 'modules',
-    label: 'Rezept-Import',
-    shortLabel: 'Rezept-Import',
-    sub: () => 'URL, Text oder Foto importieren',
+    labelKey: 'more.route.recipeImport.label',
+    shortLabelKey: 'more.route.recipeImport.short',
+    sub: () => t('more.route.recipeImport.sub'),
     icon: () => uiIcon('download', 'w-5 h-5'),
     isAvailable: () => isModuleEnabled('food') && typeof openRecipeImportModal === 'function',
     run: () => openRecipeImportModal()
@@ -27663,11 +27663,11 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'receipts',
     group: 'modules',
-    label: 'Kassenbons',
-    shortLabel: 'Kassenbons',
+    labelKey: 'more.route.receipts.label',
+    shortLabelKey: 'more.route.receipts.short',
     sub: () => {
       const purCount = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at).length;
-      return `${purCount} gespeicherte Bons`;
+      return t('more.route.receipts.subCount', { n: purCount });
     },
     icon: () => uiIcon('receipt', 'w-5 h-5'),
     isAvailable: () => isModuleEnabled('receipts') && typeof openReceiptScanModal === 'function',
@@ -27676,11 +27676,11 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'assets',
     group: 'modules',
-    label: 'Geräte & Wartung',
-    shortLabel: 'Geräte',
+    labelKey: 'more.route.assets.label',
+    shortLabelKey: 'more.route.assets.short',
     sub: () => {
       const assets = (state.sportAssets || []).filter(a => a && a.status !== 'retired');
-      return assets.length ? `${assets.length} aktive Geräte` : 'Ausrüstung & Intervalle';
+      return assets.length ? t('more.route.assets.subCount', { n: assets.length }) : t('more.route.assets.subEmpty');
     },
     icon: () => uiIcon('wrench', 'w-5 h-5'),
     isAvailable: () => isModuleEnabled('sportEquipment') && typeof saRenderAssetsTab === 'function',
@@ -27689,9 +27689,9 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'householdWaste',
     group: 'modules',
-    label: 'Haushalt & Abfall',
-    shortLabel: 'Haushalt',
-    sub: () => 'Verbrauch, Reinigung & Entsorgung',
+    labelKey: 'more.route.householdWaste.label',
+    shortLabelKey: 'more.route.householdWaste.short',
+    sub: () => t('more.route.householdWaste.sub'),
     icon: () => hhWlDualIconHtml('w-4 h-4'),
     isAvailable: () => isTabModuleActive('householdWaste') && typeof hhWlOpenQuickModal === 'function',
     run: () => hhWlOpenQuickModal()
@@ -27699,9 +27699,9 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'diagnostics',
     group: 'modules',
-    label: 'Diagnostik & Körper',
-    shortLabel: 'Diagnostik',
-    sub: () => 'Laborwerte, Belege & Verlauf',
+    labelKey: 'more.route.diagnostics.label',
+    shortLabelKey: 'more.route.diagnostics.short',
+    sub: () => t('more.route.diagnostics.sub'),
     icon: () => uiIcon('activity', 'w-5 h-5'),
     isAvailable: () => (isModuleEnabled('sportDiagnostics') || isModuleEnabled('bioQm')) && typeof openDashboardSection === 'function',
     run: () => openDashboardSection('koerper')
@@ -27709,9 +27709,9 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'co2Dashboard',
     group: 'modules',
-    label: 'CO₂e-Dashboard',
-    shortLabel: 'CO₂e',
-    sub: () => 'Monatsvergleich & Emissionen',
+    labelKey: 'more.route.co2Dashboard.label',
+    shortLabelKey: 'more.route.co2Dashboard.short',
+    sub: () => t('more.route.co2Dashboard.sub'),
     icon: () => uiIcon('chart', 'w-5 h-5'),
     isAvailable: () => isModuleEnabled('co2') && typeof co2OpenDashboardModal === 'function',
     run: () => co2OpenDashboardModal()
@@ -27719,14 +27719,14 @@ const MORE_SHEET_ROUTES = [
   {
     id: 'co2Journal',
     group: 'modules',
-    label: 'CO₂-Ledger',
-    shortLabel: 'CO₂-Ledger',
-    sub: () => 'Belegjournal & Stash-Ledger',
+    labelKey: 'more.route.co2Journal.label',
+    shortLabelKey: 'more.route.co2Journal.short',
+    sub: () => t('more.route.co2Journal.sub'),
     icon: () => uiIcon('leaf', 'w-5 h-5'),
     badge: () => {
       if (typeof co2PendingPurchases !== 'function') return '';
       const n = co2PendingPurchases(state.purchases || []).length;
-      return n > 0 ? `${n} offen` : '';
+      return n > 0 ? t('more.nOpen', { n }) : '';
     },
     isAvailable: () => isModuleEnabled('co2') && typeof co2OpenJournalModal === 'function',
     run: () => co2OpenJournalModal()
@@ -27772,7 +27772,7 @@ function renderMoreSheetContent() {
         <div class="flex items-center gap-3 min-w-0">
           <div class="w-9 h-9 rounded-xl bg-cyan-500/10 border border-cyan-500/25 flex items-center justify-center shrink-0 text-cyan-300">${r.icon()}</div>
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-white truncate">${esc(r.label)}</div>
+            <div class="text-sm font-semibold text-white truncate">${esc(t(r.labelKey))}</div>
             <div class="text-[11px] text-zinc-400 truncate">${esc(sub)}</div>
           </div>
         </div>
@@ -27788,19 +27788,19 @@ function renderMoreSheetContent() {
       class="text-left bg-zinc-900/65 hover:bg-cardHover border border-border rounded-2xl p-2.5 flex items-center gap-2.5 min-w-0 transition">
       <div class="w-8 h-8 rounded-xl bg-zinc-950/70 border border-border flex items-center justify-center shrink-0 text-cyan-300">${r.icon()}</div>
       <div class="min-w-0 flex-1">
-        <div class="text-xs font-semibold text-zinc-100 truncate">${esc(r.shortLabel || r.label)}</div>
+        <div class="text-xs font-semibold text-zinc-100 truncate">${esc(t(r.shortLabelKey || r.labelKey))}</div>
       </div>
       ${renderBadge(r)}
     </button>`;
 
   const recentHtml = recentRoutes.length ? `
     <div class="space-y-1.5">
-      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Zuletzt genutzt</div>
+      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">${t('more.recent')}</div>
       <div class="flex flex-wrap gap-1.5">
         ${recentRoutes.map(r => `
           <button type="button" onclick="openMoreRoute('${esc(r.id)}')"
             class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-zinc-900/80 hover:bg-cardHover border border-border text-[11px] font-medium text-zinc-200 transition">
-            <span class="text-cyan-300 shrink-0">${r.shortLabel || r.label}</span>
+            <span class="text-cyan-300 shrink-0">${esc(t(r.shortLabelKey || r.labelKey))}</span>
           </button>`).join('')}
       </div>
     </div>` : '';
@@ -27810,28 +27810,28 @@ function renderMoreSheetContent() {
       <div class="w-9 h-1 rounded-full bg-zinc-700/80 mx-auto" aria-hidden="true"></div>
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 id="more-sheet-title" class="text-base font-bold text-white leading-tight">Mehr</h3>
-          <p class="text-[11px] text-zinc-400">Schnellzugriff auf Module &amp; Sync</p>
+          <h3 id="more-sheet-title" class="text-base font-bold text-white leading-tight">${t('more.title')}</h3>
+          <p class="text-[11px] text-zinc-400">${t('more.sheetSubtitle')}</p>
         </div>
-        <button type="button" onclick="closeMoreSheet()" aria-label="Schließen"
+        <button type="button" onclick="closeMoreSheet()" aria-label="${t('common.close')}"
           class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0 transition">✕</button>
       </div>
       ${recentHtml}
       ${quickRoutes.length ? `
       <div class="space-y-2">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Schnellzugriff</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">${t('more.quickAccess')}</div>
         <div class="space-y-2">${quickRoutes.map(renderQuickRow).join('')}</div>
       </div>` : ''}
       ${moduleRoutes.length ? `
       <div class="space-y-2">
-        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">Module &amp; Bereiche</div>
+        <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold px-0.5">${t('more.modulesSection')}</div>
         <div class="grid grid-cols-2 gap-2">${moduleRoutes.map(renderModuleTile).join('')}</div>
       </div>` : ''}
       <div class="grid grid-cols-2 gap-2 pt-1 border-t border-border/70">
         <button type="button" onclick="closeMoreSheet(); openMoreHome()"
-          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">Alle in „Mehr“</button>
+          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">${t('more.allInMore')}</button>
         <button type="button" onclick="closeMoreSheet(); openNavSettingsModal('modules')"
-          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">Module anpassen</button>
+          class="py-2 px-3 rounded-xl bg-zinc-900/75 hover:bg-cardHover border border-border text-[11px] font-semibold text-zinc-300 hover:text-white transition">${t('more.customizeModules')}</button>
       </div>
     </div>`;
 }
@@ -27910,8 +27910,9 @@ function renderBottomNav() {
     if (!def) return '';
     const active = !isMoreSheetOpen() && isNavTabActiveNow(id, tabs);
     const handler = def.action || `switchTab('${id}')`;
-    const shortTxt = def.shortLabel || def.label;
-    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${def.label}" title="${def.label}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
+    const fullTxt = t(def.labelKey);
+    const shortTxt = t(def.shortLabelKey || def.labelKey);
+    return `<button type="button" onclick="${handler}" data-tab="${id}" aria-label="${fullTxt}" title="${fullTxt}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
       active ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
     }"${active ? ' aria-current="page"' : ''}>
       <svg class="w-5 h-5 mb-0.5 shrink-0 ${active ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="${active && id === 'dashboard' ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="${active ? '2.1' : '1.8'}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
@@ -27920,18 +27921,18 @@ function renderBottomNav() {
   };
   const plusBtnHtml = `
     <div class="flex items-center justify-center min-w-0">
-      <button type="button" onclick="openCaptureHub()" aria-label="Erfassen" title="Schnell erfassen"
+      <button type="button" onclick="openCaptureHub()" aria-label="${t('nav.captureAria')}" title="${t('nav.captureTitle')}"
         class="telemetry-plus-btn w-12 h-12 -mt-2 rounded-full active:scale-95 text-white flex items-center justify-center shrink-0 transition">
         ${uiIcon('plus', 'w-6 h-6')}
       </button>
     </div>`;
   const moreOpen = isMoreSheetOpen();
   const moreActive = moreOpen || isNavTabActiveNow('more', tabs);
-  const moreBtnHtml = `<button type="button" onclick="toggleMoreSheet()" data-tab="more" aria-label="Mehr" title="Mehr & Schnellzugriff" aria-haspopup="dialog" aria-expanded="${moreOpen ? 'true' : 'false'}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
+  const moreBtnHtml = `<button type="button" onclick="toggleMoreSheet()" data-tab="more" aria-label="${t('nav.moreBtn')}" title="${t('nav.moreBtnTitle')}" aria-haspopup="dialog" aria-expanded="${moreOpen ? 'true' : 'false'}" class="nav-btn min-w-0 flex flex-col items-center justify-center px-0.5 py-1 rounded-xl text-[10.5px] font-medium transition ${
     moreActive ? 'text-white' : 'text-zinc-400 hover:text-zinc-200'
   }"${moreActive && !moreOpen ? ' aria-current="page"' : ''}>
     <svg class="w-5 h-5 mb-0.5 shrink-0 ${moreActive ? 'text-white drop-shadow-[0_0_8px_rgba(34,211,238,0.45)]' : ''}" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><circle cx="5" cy="12" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="19" cy="12" r="2"/></svg>
-    <span class="max-w-full truncate leading-tight whitespace-nowrap ${moreActive ? 'font-semibold text-white' : ''}">Mehr</span>
+    <span class="max-w-full truncate leading-tight whitespace-nowrap ${moreActive ? 'font-semibold text-white' : ''}">${t('nav.moreBtn')}</span>
   </button>`;
   const items = [
     ...tabs.slice(0, mid).map(tabBtnHtml),
@@ -27998,7 +27999,7 @@ function toggleNavTab(id) {
     const activeVisibleCount = cfg.order.filter(x => isTabModuleActive(x) && !cfg.hidden.includes(x)).length;
     if (activeVisibleCount >= NAV_MAX_TABS) {
       if (typeof showToast === 'function') {
-        showToast(`Maximal ${NAV_MAX_TABS} Tabs in der Hauptleiste – bitte zuerst einen anderen Tab abwählen.`);
+        showToast(t('navSettings.maxTabsToast', { max: NAV_MAX_TABS }));
       }
       openNavSettingsModal('layout');
       return;
@@ -28047,7 +28048,7 @@ function toggleAppModuleUi(id) {
   const next = !isModuleEnabled(id);
   const autoChanged = setModuleEnabled(id, next);
   if (autoChanged && autoChanged.length && typeof showToast === 'function') {
-    showToast(next ? `Mitaktiviert: ${autoChanged.join(', ')}` : `Ebenfalls deaktiviert: ${autoChanged.join(', ')}`);
+    showToast(t(next ? 'navSettings.autoEnabled' : 'navSettings.autoDisabled', { list: autoChanged.join(', ') }));
   }
   openNavSettingsModal('modules');
 }
@@ -28055,8 +28056,8 @@ function toggleAppModuleUi(id) {
 function applyModulePresetUi(presetId) {
   applyModulePreset(presetId);
   if (typeof showToast === 'function') {
-    const names = { basis: 'Basis-Modus', kitchen: 'Alltag & Küche', all: 'Komplett-Modus' };
-    showToast(`✓ Preset „${names[presetId] || presetId}“ aktiv`);
+    const names = { basis: t('navSettings.presetNameBasis'), kitchen: t('navSettings.presetNameKitchen'), all: t('navSettings.presetNameAll') };
+    showToast(t('navSettings.presetActivated', { name: names[presetId] || presetId }));
   }
   openNavSettingsModal('modules');
 }
@@ -28078,8 +28079,8 @@ function openNavSettingsModal(tabOverride) {
 
   const tabSwitcher = `
     <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
-      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Module</button>
-      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Tabs &amp; Heute</button>
+      <button type="button" onclick="setNavSettingsTab('modules')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'modules' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('navSettings.tabModules')}</button>
+      <button type="button" onclick="setNavSettingsTab('layout')" class="py-2 rounded-xl text-xs font-semibold transition ${activeTab === 'layout' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">${t('navSettings.tabLayout')}</button>
     </div>`;
 
   let bodyHtml = '';
@@ -28094,11 +28095,11 @@ function openNavSettingsModal(tabOverride) {
         }">${label}</button>`;
     const presetsHtml = `
       <div class="space-y-1.5">
-        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Schnell-Presets</div>
+        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${t('navSettings.presetsTitle')}</div>
         <div class="grid grid-cols-3 gap-1.5">
-          ${presetBtn('basis', 'Basis')}
-          ${presetBtn('kitchen', '+ Vorrat &amp; Küche')}
-          ${presetBtn('all', 'Komplett')}
+          ${presetBtn('basis', t('navSettings.presetBasis'))}
+          ${presetBtn('kitchen', t('navSettings.presetKitchen'))}
+          ${presetBtn('all', t('navSettings.presetAll'))}
         </div>
       </div>`;
 
@@ -28106,16 +28107,16 @@ function openNavSettingsModal(tabOverride) {
       const items = APP_MODULES.filter(m => m.group === g.id);
       const rows = items.map(m => {
         const on = isModuleEnabled(m.id);
-        const reqLabels = (m.requires || []).map(r => (APP_MODULE_MAP[r] && APP_MODULE_MAP[r].label) || r);
+        const reqLabels = (m.requires || []).map(r => (APP_MODULE_MAP[r] && t(APP_MODULE_MAP[r].labelKey)) || r);
         return `
           <button type="button" onclick="toggleAppModuleUi('${m.id}')"
             class="w-full text-left flex items-center justify-between gap-3 p-3 rounded-2xl border transition ${
               on ? 'bg-cyan-500/10 border-cyan-500/40 text-white' : 'bg-zinc-900/75 border-border text-zinc-300 hover:bg-zinc-800/80'
             }">
             <div class="min-w-0 flex-1">
-              <div class="text-xs font-semibold ${on ? 'text-white' : 'text-zinc-200'}">${m.label}</div>
-              <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${m.desc}</div>
-              ${reqLabels.length ? `<div class="text-[10px] text-zinc-500 mt-1">Benötigt: ${reqLabels.join(', ')}</div>` : ''}
+              <div class="text-xs font-semibold ${on ? 'text-white' : 'text-zinc-200'}">${t(m.labelKey)}</div>
+              <div class="text-[11px] text-zinc-400 mt-0.5 leading-snug">${t(m.descKey)}</div>
+              ${reqLabels.length ? `<div class="text-[10px] text-zinc-500 mt-1">${t('navSettings.requires', { list: reqLabels.join(', ') })}</div>` : ''}
             </div>
             <span class="relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition ${on ? 'bg-cyan-500' : 'bg-zinc-700'}">
               <span class="inline-block h-4 w-4 transform rounded-full bg-white transition ${on ? 'translate-x-6' : 'translate-x-1'}"></span>
@@ -28125,8 +28126,8 @@ function openNavSettingsModal(tabOverride) {
       return `
         <div class="space-y-1.5">
           <div class="flex items-baseline justify-between">
-            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${g.title}</span>
-            <span class="text-[10px] text-zinc-500">${g.subtitle}</span>
+            <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${t(g.titleKey)}</span>
+            <span class="text-[10px] text-zinc-500">${t(g.subtitleKey)}</span>
           </div>
           <div class="space-y-1.5">${rows}</div>
         </div>`;
@@ -28139,10 +28140,10 @@ function openNavSettingsModal(tabOverride) {
     const visibleCount = activeOrder.filter(id => !cfg.hidden.includes(id)).length;
     const atCap = visibleCount >= NAV_MAX_TABS;
     const tileDefs = [
-      ...(isModuleEnabled('food') ? [{ id: 'calories', label: 'Kalorien & Makros', hint: 'Tagesbilanz mit Fortschritt' }] : []),
-      ...(isModuleEnabled('sport') ? [{ id: 'sport', label: 'Training', hint: 'Wochenziel & heutige Einheit, Sprung zum Training-Tab' }] : []),
-      ...(isModuleEnabled('habits') ? [{ id: 'habits', label: 'Habits', hint: 'Tagesstatus & Sprung zur Wochenmatrix' }] : []),
-      { id: 'shopping', label: 'Einkaufswagen', hint: 'Offene Artikel & Sprung in die Liste' }
+      ...(isModuleEnabled('food') ? [{ id: 'calories', label: t('navSettings.tileCalories'), hint: t('navSettings.tileCaloriesHint') }] : []),
+      ...(isModuleEnabled('sport') ? [{ id: 'sport', label: t('navSettings.tileSport'), hint: t('navSettings.tileSportHint') }] : []),
+      ...(isModuleEnabled('habits') ? [{ id: 'habits', label: t('navSettings.tileHabits'), hint: t('navSettings.tileHabitsHint') }] : []),
+      { id: 'shopping', label: t('navSettings.tileShopping'), hint: t('navSettings.tileShoppingHint') }
     ];
     const tabRows = activeOrder.map((id, idx) => {
       const def = NAV_TAB_DEFS[id];
@@ -28154,12 +28155,12 @@ function openNavSettingsModal(tabOverride) {
         <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-900/75 border border-border ${capBlocked ? 'opacity-65' : ''}">
           <svg class="w-5 h-5 shrink-0 ${on ? 'text-cyan-400' : 'text-zinc-500'}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${def.icon}</svg>
           <span class="min-w-0 flex-1">
-            <span class="block text-sm truncate ${on ? 'text-zinc-100' : 'text-zinc-500'}">${def.label}</span>
-            ${fixed ? '<span class="block text-[10px] text-zinc-500">Startseite – immer sichtbar</span>' : (NAV_MORE_TAB_IDS.includes(id) ? '<span class="block text-[10px] text-zinc-500">Aus „Mehr“ · Daten bleiben beim Ausblenden erhalten</span>' : '')}
+            <span class="block text-sm truncate ${on ? 'text-zinc-100' : 'text-zinc-500'}">${t(def.labelKey)}</span>
+            ${fixed ? `<span class="block text-[10px] text-zinc-500">${t('navSettings.homeAlwaysVisible')}</span>` : (NAV_MORE_TAB_IDS.includes(id) ? `<span class="block text-[10px] text-zinc-500">${t('navSettings.fromMoreHint')}</span>` : '')}
           </span>
-          <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="Nach oben" class="${arrowCls}">▲</button>
-          <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === activeOrder.length - 1 ? 'disabled' : ''} aria-label="Nach unten" class="${arrowCls}">▼</button>
-          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${def.label} anzeigen" class="w-5 h-5 shrink-0 accent-cyan-500 ${capBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}" />
+          <button type="button" onclick="moveNavTab('${id}', -1)" ${idx === 0 ? 'disabled' : ''} aria-label="${t('navSettings.moveUpAria')}" class="${arrowCls}">▲</button>
+          <button type="button" onclick="moveNavTab('${id}', 1)" ${idx === activeOrder.length - 1 ? 'disabled' : ''} aria-label="${t('navSettings.moveDownAria')}" class="${arrowCls}">▼</button>
+          <input type="checkbox" ${on ? 'checked' : ''} ${fixed ? 'disabled' : ''} onchange="toggleNavTab('${id}')" aria-label="${t('navSettings.showTabAria', { label: t(def.labelKey) })}" class="w-5 h-5 shrink-0 accent-cyan-500 ${capBlocked ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}" />
         </div>`;
     }).join('');
     const tileRows = tileDefs.length ? tileDefs.map(t => `
@@ -28169,31 +28170,31 @@ function openNavSettingsModal(tabOverride) {
             <span class="block text-[10px] text-zinc-500">${t.hint}</span>
           </span>
           <input type="checkbox" ${cfg.tiles[t.id] !== false ? 'checked' : ''} onchange="toggleNavTile('${t.id}')" class="w-5 h-5 shrink-0 accent-cyan-500" />
-        </label>`).join('') : '<p class="text-xs text-zinc-500 px-1">Keine Tracker-Kacheln für die aktuell aktiven Module.</p>';
+        </label>`).join('') : `<p class="text-xs text-zinc-500 px-1">${t('navSettings.tilesEmpty')}</p>`;
     bodyHtml = `
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
           <span class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tabs</span>
-          <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${atCap ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'}">${visibleCount} / ${NAV_MAX_TABS} aktiv</span>
+          <span class="px-2 py-0.5 rounded-full text-[10.5px] font-semibold border ${atCap ? 'bg-amber-500/15 border-amber-500/40 text-amber-300' : 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'}">${t('navSettings.activeCount', { count: visibleCount, max: NAV_MAX_TABS })}</span>
         </div>
-        ${atCap ? `<p class="text-[10.5px] text-zinc-400 leading-snug">Maximal ${NAV_MAX_TABS} Tabs in der Hauptleiste. Wähle zuerst einen Tab ab, um ein anderes Modul anzupinnen.</p>` : ''}
+        ${atCap ? `<p class="text-[10.5px] text-zinc-400 leading-snug">${t('navSettings.maxTabsHint', { max: NAV_MAX_TABS })}</p>` : ''}
         ${tabRows}
       </div>
       <div class="space-y-1.5">
-        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Tracker auf Heute</div>
+        <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">${t('navSettings.tilesSection')}</div>
         ${tileRows}
       </div>
       <div class="flex justify-start">
-        <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">Tab-Layout zurücksetzen</button>
+        <button type="button" onclick="resetNavConfig()" class="text-[11px] text-zinc-400 hover:text-white transition">${t('navSettings.resetLayout')}</button>
       </div>`;
   }
 
   const quickLinksHtml = `
     <div class="grid grid-cols-2 sm:grid-cols-3 gap-1.5 pt-2 border-t border-border">
-      <button type="button" onclick="closeModal(); openProfileModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Mein Profil</button>
-      <button type="button" onclick="closeModal(); openBackupModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Backup &amp; Sync</button>
-      <button type="button" onclick="closeModal(); openHeaderCustomizeModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Header-Icons</button>
-      <button type="button" onclick="toggleAppTheme(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Hell / Dunkel</button>
+      <button type="button" onclick="closeModal(); openProfileModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickProfile')}</button>
+      <button type="button" onclick="closeModal(); openBackupModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickBackup')}</button>
+      <button type="button" onclick="closeModal(); openHeaderCustomizeModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickHeaderIcons')}</button>
+      <button type="button" onclick="toggleAppTheme(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">${t('navSettings.quickTheme')}</button>
       <button type="button" onclick="toggleAppLanguage(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">DE / EN</button>
       <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${APP_VERSION}</button>
     </div>`;
@@ -28202,16 +28203,16 @@ function openNavSettingsModal(tabOverride) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Module &amp; Ansicht</h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Schalte Funktionsbereiche ein oder aus. Deine Daten bleiben beim Ausblenden erhalten.</p>
+          <h3 class="text-base font-semibold text-white">${t('navSettings.title')}</h3>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${t('navSettings.subtitle')}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${t('common.close')}" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${tabSwitcher}
       <div class="space-y-4">${bodyHtml}</div>
       ${quickLinksHtml}
       <div class="flex justify-end pt-1">
-        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">Fertig</button>
+        <button type="button" onclick="closeModal()" class="w-full py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold text-xs transition">${t('common.done')}</button>
       </div>
     </div>
   `);
@@ -28995,13 +28996,13 @@ function openModuleOnboardingModal() {
         <div class="w-11 h-11 mx-auto rounded-2xl bg-gradient-to-br from-rose-500 via-sky-500 to-cyan-400 flex items-center justify-center shadow-lg shadow-sky-500/20">
           <svg class="w-6 h-6 text-zinc-950" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12.4 2.5c.7 3.8 5.4 5.4 5.4 11.2 0 3.9-2.4 7-5.8 7s-5.8-3.1-5.8-7c0-2.6 1.4-4.4 2.8-5.8.1 1.9 1 3 2 3.4-.5-3.4 0-6.1 1.4-8.8z"/></svg>
         </div>
-        <h3 class="text-lg font-bold text-white">Willkommen bei Ember</h3>
-        <p class="text-xs text-zinc-400">Wähle dein Start-Setup – du kannst später jederzeit jedes Modul unter <b>Mehr → Module anpassen</b> ändern.</p>
+        <h3 class="text-lg font-bold text-white">${t('onboarding.title')}</h3>
+        <p class="text-xs text-zinc-400">${t('onboarding.subtitle')}</p>
       </div>
       <div class="space-y-2.5">
-        ${card('basis', 'Empfohlen', 'Basis', 'Ernährung, Training, Habits, Körperdaten & KI-Unterstützung – maximal aufgeräumt.')}
-        ${card('kitchen', '', '+ Vorrat & Küche', 'Zusätzlich Warenwirtschaft, Kassenbon-Scanner, Einkaufsarchiv & Rezept-Kalkulation.')}
-        ${card('all', '', 'Komplett (Power-User)', 'Alle Module inkl. Geräte & Instandhaltung, Diagnostik, Stash-Sync & CO₂-Bilanz.')}
+        ${card('basis', t('onboarding.recommended'), t('onboarding.basisTitle'), t('onboarding.basisDesc'))}
+        ${card('kitchen', '', t('onboarding.kitchenTitle'), t('onboarding.kitchenDesc'))}
+        ${card('all', '', t('onboarding.allTitle'), t('onboarding.allDesc'))}
       </div>
     </div>`);
 }
