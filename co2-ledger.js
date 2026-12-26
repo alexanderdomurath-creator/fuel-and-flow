@@ -299,7 +299,7 @@ function co2FmtKgOrHint(v, opts = {}) {
       : 'Kein Emissionsfaktor hinterlegt oder Wert = 0,00 kg';
     return {
       text: '—',
-      sub: hasMissing ? 'Kein Faktor' : '0,00 kg',
+      sub: hasMissing ? (typeof t === 'function' ? t('co2.noFactor') : 'Kein Faktor') : '0,00 kg',
       title,
       isZero: true
     };
@@ -632,7 +632,7 @@ async function co2LoadMeta(silent = false) {
     return true;
   } catch (e) {
     co2State.loadFailed = true;
-    co2State.msg = 'CO₂-Stammdaten laden fehlgeschlagen: ' + (e.message || e);
+    co2State.msg = typeof t === 'function' ? t('co2.metaLoadErr', { err: e.message || e }) : ('CO₂-Stammdaten laden fehlgeschlagen: ' + (e.message || e));
     co2State.msgErr = true;
     if (!silent && typeof sfRenderExport === 'function') sfRenderExport();
     return false;
@@ -733,10 +733,10 @@ async function co2SyncPurchases(purchases, { silent = false } = {}) {
 
   if (!co2State.factors || !co2State.costObjects) {
     const loaded = await co2LoadMeta(true);
-    if (!loaded) throw new Error(co2State.msg || 'CO₂-Stammdaten nicht verfügbar.');
+    if (!loaded) throw new Error(co2State.msg || (typeof t === 'function' ? t('co2.metaUnavailable') : 'CO₂-Stammdaten nicht verfügbar.'));
   }
   if (!(co2State.costObjects || []).some(o => o && o.is_active !== false)) {
-    throw new Error('Keine aktiven Kostenträger in fin_cost_objects gefunden.');
+    throw new Error(typeof t === 'function' ? t('co2.noCostObjects') : 'Keine aktiven Kostenträger in fin_cost_objects gefunden.');
   }
 
   const allRows = [];
@@ -1166,15 +1166,15 @@ function co2FmtNum(v, maxFrac = 4) {
 function co2ConsumptionStatusMeta(c, isReversedDoc = false) {
   const st = (c && c.status) || (isReversedDoc ? 'reversed' : 'pending');
   if (st === 'synced') {
-    return { label: 'an Stash übertragen', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' };
+    return { label: typeof t === 'function' ? t('co2.stSynced') : 'an Stash übertragen', cls: 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300' };
   }
   if (st === 'reversed') {
-    return { label: 'CO₂-Storno vorgemerkt/gebucht', cls: 'bg-rose-500/15 border-rose-500/35 text-rose-300' };
+    return { label: typeof t === 'function' ? t('co2.stReversed') : 'CO₂-Storno vorgemerkt/gebucht', cls: 'bg-rose-500/15 border-rose-500/35 text-rose-300' };
   }
   if (st === 'cancelled') {
-    return { label: 'storniert (lokal)', cls: 'bg-zinc-800 border-zinc-700 text-zinc-400' };
+    return { label: typeof t === 'function' ? t('co2.stCancelled') : 'storniert (lokal)', cls: 'bg-zinc-800 border-zinc-700 text-zinc-400' };
   }
-  return { label: 'vorgemerkt (lokal)', cls: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' };
+  return { label: typeof t === 'function' ? t('co2.stPending') : 'vorgemerkt (lokal)', cls: 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' };
 }
 
 function co2FindConsumptionDocsForEntry(entry) {
@@ -1310,9 +1310,9 @@ function co2Section(ex) {
     if (!finOff || typeof flOpenAuthModal !== 'function') return '';
     const isExpired = typeof flState !== 'undefined' && flState.authStatus === 'expired';
     return `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
-      <div class="text-xs font-semibold text-white">CO₂-Konto (Stash)</div>
-      <p class="text-[11px] ${isExpired ? 'text-cyan-300' : 'text-zinc-400'}">${isExpired ? 'Deine Stash-Sitzung ist abgelaufen. Bitte melde dich erneut an, um CO₂-Daten zu synchronisieren.' : 'Melde dich mit deinem Stash-Konto an, um CO₂-Daten und Emissionsfaktoren zu synchronisieren.'}</p>
-      <button type="button" onclick="flOpenAuthModal(${isExpired ? "'expired'" : "''"})" class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${isExpired ? 'Erneut anmelden' : 'Bei Stash anmelden'}</button>
+      <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('co2.authTitle') : 'CO₂-Konto (Stash)'}</div>
+      <p class="text-[11px] ${isExpired ? 'text-cyan-300' : 'text-zinc-400'}">${isExpired ? (typeof t === 'function' ? t('co2.authExpired') : 'Deine Stash-Sitzung ist abgelaufen. Bitte melde dich erneut an, um CO₂-Daten zu synchronisieren.') : (typeof t === 'function' ? t('co2.authPrompt') : 'Melde dich mit deinem Stash-Konto an, um CO₂-Daten und Emissionsfaktoren zu synchronisieren.')}</p>
+      <button type="button" onclick="flOpenAuthModal(${isExpired ? "'expired'" : "''"})" class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${isExpired ? (typeof t === 'function' ? t('co2.btnRelogin') : 'Erneut anmelden') : (typeof t === 'function' ? t('co2.btnLogin') : 'Bei Stash anmelden')}</button>
     </div>`;
   }
   if (!co2State.factors && !co2State.loading && !co2State.loadFailed) {
@@ -1339,9 +1339,9 @@ function co2Section(ex) {
 
   let metaHtml = '';
   if (co2State.loadFailed) {
-    metaHtml = '<button type="button" onclick="co2State.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">CO₂-Stammdaten erneut laden</button>';
+    metaHtml = `<button type="button" onclick="co2State.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">${typeof t === 'function' ? t('co2.btnReloadMeta') : 'CO₂-Stammdaten erneut laden'}</button>`;
   } else if (!co2State.costObjects) {
-    metaHtml = '<div class="text-[11px] text-zinc-500">Lade Kostenträger &amp; Emissionsfaktoren …</div>';
+    metaHtml = `<div class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('co2.loadingMeta') : 'Lade Kostenträger &amp; Emissionsfaktoren …'}</div>`;
   } else {
     const fCount = CO2_ACTIVITY_IDS.filter(id => co2FindFactor(id)).length;
     const customCount = pending.filter(p => p.co2CostObjectId || (p.co2CostObjects && Object.keys(p.co2CostObjects).length)).length;
@@ -1349,22 +1349,22 @@ function co2Section(ex) {
     const iaOrders = (co2State.costObjects || []).filter(o => o && o.is_active !== false && co2IsInternalOrder(o));
     const tlIaHtml = iaOrders.length ? `
       <label class="space-y-0.5 text-[10px] block">
-        <span class="text-zinc-400 block">Timeline Innenauftrag (optional)</span>
+        <span class="text-zinc-400 block">${typeof t === 'function' ? t('co2.tlOrder') : 'Timeline Innenauftrag (optional)'}</span>
         <select onchange="co2SetTimelineInternalOrder(this.value)" class="${inp} !px-2 !py-1.5 text-[11px]">
-          <option value="" ${!co2Cfg().timelineInternalOrderId ? 'selected' : ''}>Keiner (Standard-Mobilitäts-KST)</option>
+          <option value="" ${!co2Cfg().timelineInternalOrderId ? 'selected' : ''}>${typeof t === 'function' ? t('co2.tlOrderNone') : 'Keiner (Standard-Mobilitäts-KST)'}</option>
           ${iaOrders.map(o => `<option value="${invEsc(o.id)}" ${String(co2Cfg().timelineInternalOrderId || '') === String(o.id) ? 'selected' : ''}>${invEsc(co2CostObjectLabel(o))}</option>`).join('')}
         </select>
       </label>` : '';
     metaHtml = `
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <label class="space-y-0.5 text-[10px]">
-          <span class="text-cyan-300 block">Standard Ernährung</span>
+          <span class="text-cyan-300 block">${typeof t === 'function' ? t('co2.stdFood') : 'Standard Ernährung'}</span>
           <select onchange="co2SetCostObject(this.value)" class="${inp} !px-2 !py-1.5 text-[11px]">
             ${optHtml(curId)}
           </select>
         </label>
         <label class="space-y-0.5 text-[10px]">
-          <span class="text-sky-300 block">Standard Tank / Mobilität</span>
+          <span class="text-sky-300 block">${typeof t === 'function' ? t('co2.stdFuel') : 'Standard Tank / Mobilität'}</span>
           <select onchange="co2SetFuelCostObject(this.value)" class="${inp} !px-2 !py-1.5 text-[11px]">
             <option value="" ${!co2Cfg().fuelCostObjectId ? 'selected' : ''}>Auto (${invEsc(curFuelObj ? (curFuelObj.code || curFuelObj.name) : '–')})</option>
             ${optHtml(co2Cfg().fuelCostObjectId || '')}
@@ -1373,9 +1373,9 @@ function co2Section(ex) {
       </div>
       ${tlIaHtml}
       <div class="flex flex-wrap items-center justify-between gap-2 text-[10px] text-zinc-500">
-        <span>${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv</span>
+        <span>${typeof t === 'function' ? t('co2.factorsActive', { n: fCount, total: CO2_ACTIVITY_IDS.length }) : `${fCount}/${CO2_ACTIVITY_IDS.length} Emissionsfaktoren aktiv`}</span>
         ${pending.length ? `<button type="button" onclick="co2OpenSplitModal(${scopedArg})" class="px-2.5 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-cyan-300 font-semibold inline-flex items-center gap-1">
-          ${co2Svg('scale', 'w-3 h-3')}<span>Kontierung aufteilen (${pending.length})${customCount ? ` · ${customCount} angepasst` : ''}</span>
+          ${co2Svg('scale', 'w-3 h-3')}<span>${typeof t === 'function' ? t('co2.btnSplit', { n: pending.length }) : `Kontierung aufteilen (${pending.length})`}${customCount ? ` · ${customCount}` : ''}</span>
         </button>` : ''}
       </div>`;
   }
@@ -1384,11 +1384,11 @@ function co2Section(ex) {
 
   return `<div class="rounded-2xl bg-zinc-900/90 border border-cyan-500/30 p-3 space-y-2.5">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${co2Svg('leaf', 'w-3.5 h-3.5 text-zinc-300')}<span>CO₂-Ledger (Stash)</span></div>
+          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${co2Svg('leaf', 'w-3.5 h-3.5 text-zinc-300')}<span>CO₂-Ledger (Stash)</span></span>
       <span class="text-[10px] text-zinc-400 inline-flex items-center gap-1.5 whitespace-nowrap" title="Alle lokalen CO₂-Belege (Einkäufe, Haushalt, Abfall – Alle Monate)">
-        <span class="inline-flex items-center gap-1">${co2Svg('clock', 'w-3 h-3 text-cyan-300')}<span>${openCount} offen</span></span>
+        <span class="inline-flex items-center gap-1">${co2Svg('clock', 'w-3 h-3 text-cyan-300')}<span>${typeof t === 'function' ? t('co2.openCount', { n: openCount }) : `${openCount} offen`}</span></span>
         <span class="text-zinc-600">·</span>
-        <span class="inline-flex items-center gap-1">${co2Svg('check', 'w-3 h-3 text-emerald-400')}<span>${syncedCount} gebucht</span></span>
+        <span class="inline-flex items-center gap-1">${co2Svg('check', 'w-3 h-3 text-emerald-400')}<span>${typeof t === 'function' ? t('co2.bookedCount', { n: syncedCount }) : `${syncedCount} gebucht`}</span></span>
       </span>
     </div>
     ${metaHtml}
@@ -1396,7 +1396,7 @@ function co2Section(ex) {
       <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !openCount ? 'disabled' : ''}
         class="w-full sm:w-auto sm:flex-1 py-2 px-3 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-40">
         ${co2Svg(openCount ? 'upload' : 'check', 'w-3.5 h-3.5')}
-        <span>${openCount ? `${openCount} Beleg(e) ins CO₂-Ledger senden` : 'CO₂-Ledger aktuell'}</span>
+        <span>${openCount ? (typeof t === 'function' ? t('co2.btnSendDocs', { n: openCount }) : `${openCount} Beleg(e) ins CO₂-Ledger senden`) : (typeof t === 'function' ? t('co2.btnLedgerCurrent') : 'CO₂-Ledger aktuell')}</span>
       </button>
       ${typeof tmPendingDays === 'function' && tmPendingDays().length ? `<button type="button" onclick="tmSyncButton()" ${co2State.busy || !co2State.costObjects ? 'disabled' : ''}
         class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center justify-center gap-1 disabled:opacity-40" title="Timeline-Mobilität (UBA) ins CO₂-Ledger senden">
@@ -1408,11 +1408,11 @@ function co2Section(ex) {
       </label>
       <button type="button" onclick="co2OpenJournalModal()"
         class="flex-1 sm:flex-initial px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1">
-        ${co2Svg('bookOpen', 'w-3.5 h-3.5')}<span>Journal</span>
+        ${co2Svg('bookOpen', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('co2.btnJournal') : 'Journal'}</span>
       </button>
       <button type="button" onclick="co2OpenCorrectionModal()"
-        class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1" title="CO₂e-Korrekturlauf mit Vorschau">
-        ${co2Svg('wrench', 'w-3.5 h-3.5')}<span>Korrekturlauf</span>
+        class="flex-1 sm:flex-initial px-2.5 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1" title="${typeof t === 'function' ? t('co2.btnCorrection') : 'CO₂e-Korrekturlauf mit Vorschau'}">
+        ${co2Svg('wrench', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('co2.btnCorrection') : 'Korrekturlauf'}</span>
       </button>
     </div>
     ${msg}
@@ -1567,10 +1567,10 @@ function co2RenderSplitModal(keepFocus = false) {
     <div class="border-b border-border bg-card/95 backdrop-blur px-4 py-3">
       <div class="max-w-3xl mx-auto flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white truncate">⚖ CO₂-Kontierung aufteilen</h3>
-          <p class="text-[11px] text-zinc-400">${pending.length} offene Belege · ${co2FmtKg(totalKg)} CO₂e</p>
+          <h3 class="text-base font-semibold text-white truncate">${typeof t === 'function' ? t('co2.splitTitle') : '⚖ CO₂-Kontierung aufteilen'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('co2.splitSub', { n: pending.length, kg: co2FmtKg(totalKg) }) : `${pending.length} offene Belege · ${co2FmtKg(totalKg)} CO₂e`}</p>
         </div>
-        <button type="button" onclick="co2CloseSplitModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-300 hover:text-white text-xs font-semibold shrink-0">✕ Schließen</button>
+        <button type="button" onclick="co2CloseSplitModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-300 hover:text-white text-xs font-semibold shrink-0">${typeof t === 'function' ? t('co2.btnClose') : '✕ Schließen'}</button>
       </div>
     </div>
 
@@ -1579,13 +1579,13 @@ function co2RenderSplitModal(keepFocus = false) {
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
             <label class="space-y-0.5 text-[10px]">
-              <span class="text-cyan-300 block">Standard Ernährung</span>
+              <span class="text-cyan-300 block">${typeof t === 'function' ? t('co2.stdFood') : 'Standard Ernährung'}</span>
               <select onchange="co2SetCostObject(this.value)" class="${inp}">
                 ${optHtml(curId)}
               </select>
             </label>
             <label class="space-y-0.5 text-[10px]">
-              <span class="text-sky-300 block">Standard Tank / Mobilität</span>
+              <span class="text-sky-300 block">${typeof t === 'function' ? t('co2.stdFuel') : 'Standard Tank / Mobilität'}</span>
               <select onchange="co2SetFuelCostObject(this.value)" class="${inp}">
                 <option value="" ${!co2Cfg().fuelCostObjectId ? 'selected' : ''}>Auto (${invEsc(curFuelObj ? (curFuelObj.code || curFuelObj.name) : '–')})</option>
                 ${optHtml(co2Cfg().fuelCostObjectId || '')}
@@ -1595,10 +1595,10 @@ function co2RenderSplitModal(keepFocus = false) {
           <div class="flex items-center justify-between gap-2 pt-0.5">
             <span class="text-[10px] text-zinc-400">Kontierung aus Stash-Finanzbelegen (<code>fin_document_items</code>) abgleichen</span>
             <button type="button" onclick="co2PullCostObjectsFromStash(true)" ${co2State.pullingStash || !pending.length ? 'disabled' : ''} class="px-2.5 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-[11px] font-semibold shrink-0 disabled:opacity-40">
-              ${co2State.pullingStash ? 'Lade Stash …' : '🔄 Aus Stash-Belegen laden'}
+              ${co2State.pullingStash ? (typeof t === 'function' ? t('co2.loadingStash') : 'Lade Stash …') : (typeof t === 'function' ? t('co2.btnPullStash') : '🔄 Aus Stash-Belegen laden')}
             </button>
           </div>
-          ${pending.length > 5 ? `<input id="co2SplitSearch" type="search" value="${invEsc(co2State.splitQ)}" oninput="co2State.splitQ=this.value; co2RenderSplitModal(true)" placeholder="Belege filtern (Händler, Datum, Aktivität)…" class="${inp}" />` : ''}
+          ${pending.length > 5 ? `<input id="co2SplitSearch" type="search" value="${invEsc(co2State.splitQ)}" oninput="co2State.splitQ=this.value; co2RenderSplitModal(true)" placeholder="${typeof t === 'function' ? t('co2.splitSearchPh') : 'Belege filtern (Händler, Datum, Aktivität)…'}" class="${inp}" />` : ''}
         </div>
 
         <div class="space-y-2">
@@ -1658,7 +1658,7 @@ function co2RenderSplitModal(keepFocus = false) {
                 }).join('')}
               </div>` : ''}
             </div>`;
-          }).join('') : `<div class="rounded-2xl bg-zinc-900/60 border border-border p-6 text-center text-xs text-zinc-400">${pending.length ? 'Keine Belege passend zum Filter.' : '✓ Alle Belege wurden ins CO₂-Ledger übertragen.'}</div>`}
+          }).join('') : `<div class="rounded-2xl bg-zinc-900/60 border border-border p-6 text-center text-xs text-zinc-400">${pending.length ? (typeof t === 'function' ? t('co2.splitNoMatch') : 'Keine Belege passend zum Filter.') : (typeof t === 'function' ? t('co2.splitAllSynced') : '✓ Alle Belege wurden ins CO₂-Ledger übertragen.')}</div>`}
         </div>
       </div>
     </div>
@@ -1667,9 +1667,9 @@ function co2RenderSplitModal(keepFocus = false) {
       <div class="max-w-3xl mx-auto flex gap-2">
         <button type="button" onclick="co2SyncAllPending()" ${co2State.busy || !co2State.costObjects || !pending.length ? 'disabled' : ''}
           class="flex-1 py-2.5 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">
-          ${co2State.busy ? 'Sende …' : (pending.length ? `${pending.length} Beleg(e) ins CO₂-Ledger senden` : 'Alles gebucht')}
+          ${co2State.busy ? (typeof t === 'function' ? t('co2.sendingShort') : 'Sende …') : (pending.length ? (typeof t === 'function' ? t('co2.btnSendDocs', { n: pending.length }) : `${pending.length} Beleg(e) ins CO₂-Ledger senden`) : (typeof t === 'function' ? t('co2.allBooked') : 'Alles gebucht'))}
         </button>
-        <button type="button" onclick="co2CloseSplitModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">Fertig</button>
+        <button type="button" onclick="co2CloseSplitModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('co2.btnDone') : 'Fertig'}</button>
       </div>
     </div>`;
 
@@ -2139,13 +2139,13 @@ function co2RenderJournal(keepSearchFocus = false) {
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
         <div class="flex items-center gap-1.5">
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2 min-w-0">${co2Svg('leaf', 'w-4 h-4 text-zinc-300')}<span class="truncate">CO₂-Ledger &amp; Dashboard</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2 min-w-0">${co2Svg('leaf', 'w-4 h-4 text-zinc-300')}<span class="truncate">${typeof t === 'function' ? t('co2.journalTitle') : 'CO₂-Ledger &amp; Dashboard'}</span></h3>
           <button type="button" onclick="co2State.journalInfoOpen=!co2State.journalInfoOpen; co2RenderJournal()" aria-label="Prozesshilfe anzeigen" title="Was bedeuten Offen, Gebucht, 0,00 kg und Konto 4900?"
             class="p-1 rounded-lg transition ${co2State.journalInfoOpen ? 'text-cyan-300 bg-cyan-500/15' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}">
             ${co2Svg('info', 'w-4 h-4')}
           </button>
         </div>
-        <p class="text-[11px] text-zinc-400">Monatsauswertung, Belegjournal &amp; Stash-Einträge</p>
+        <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('co2.journalSub') : 'Monatsauswertung, Belegjournal &amp; Stash-Einträge'}</p>
       </div>
       <div class="flex items-center gap-1 shrink-0">
         <button type="button" onclick="sfRenderExport()" class="px-2 py-1 rounded-lg bg-zinc-900 border border-border text-[11px] text-zinc-300 hover:text-white inline-flex items-center gap-1">${co2Svg('arrowLeft', 'w-3 h-3')}<span>Export</span></button>
@@ -2164,9 +2164,9 @@ function co2RenderJournal(keepSearchFocus = false) {
         <p><b class="text-white">Konto 4900 &amp; Kreislauf:</b> <code class="text-zinc-200">4900</code> steht in der Finanzbuchung für <i>Inventurdifferenzen &amp; Verderb</i> (vermeidbare Verluste). Kompost- und Kreislaufbuchungen (z. B. Wurmkiste, Papier, Glas) sind davon getrennt als <b class="text-emerald-300">Kreislauf</b> gekennzeichnet.</p>
       </div>` : ''}
     <div class="flex gap-1.5">
-      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)} inline-flex items-center justify-center gap-1">${co2Svg('chart', 'w-3.5 h-3.5')}<span>Dashboard</span></button>
-      <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isDashboard && !isRemote)}">Lokal</button>
-      <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">Stash-Ledger</button>
+      <button type="button" onclick="co2OpenDashboardModal()" class="${tabCls(isDashboard)} inline-flex items-center justify-center gap-1">${co2Svg('chart', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('co2.tabDashboard') : 'Dashboard'}</span></button>
+      <button type="button" onclick="co2State.journalView='local'; co2RenderJournal()" class="${tabCls(!isDashboard && !isRemote)}">${typeof t === 'function' ? t('co2.tabLocal') : 'Lokal'}</button>
+      <button type="button" onclick="co2State.journalView='remote'; if (!co2State.remoteRows && !co2State.remoteLoading) co2LoadRemoteJournal(); else co2RenderJournal()" class="${tabCls(isRemote)}">${typeof t === 'function' ? t('co2.tabRemote') : 'Stash-Ledger'}</button>
     </div>`;
 
   let bodyHtml = '';
@@ -2198,7 +2198,7 @@ function co2RenderJournal(keepSearchFocus = false) {
     bodyHtml = `
       <div class="flex gap-2 items-center">
         <select onchange="co2State.journalMonth=this.value; co2RenderJournal()" class="bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white">
-          <option value="">Alle Monate</option>
+          <option value="">${typeof t === 'function' ? t('co2.allMonths') : 'Alle Monate'}</option>
           ${months.map(m => `<option value="${m}" ${m === co2State.journalMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
         </select>
         <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Notiz, Aktivität, KST)…"
@@ -2209,11 +2209,11 @@ function co2RenderJournal(keepSearchFocus = false) {
         ${rChips.map(([id, lbl]) => `<button type="button" onclick="co2State.remoteFilter='${id}'; co2RenderJournal()" class="${rChipCls(id)}">${lbl}</button>`).join('')}
       </div>
       ${co2State.remoteErr ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-300">${invEsc(co2State.remoteErr)}</div>` : ''}
-      ${co2State.remoteLoading ? '<div class="text-xs text-zinc-400 text-center py-6">Lade Stash carbon_ledger …</div>' : `
+      ${co2State.remoteLoading ? `<div class="text-xs text-zinc-400 text-center py-6">${typeof t === 'function' ? t('co2.loadingRemote') : 'Lade Stash carbon_ledger …'}</div>` : `
         <div class="grid grid-cols-3 gap-2 text-center">
-          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Einträge</div><div class="text-xs font-bold text-white">${rows.length}</div></div>
-          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Gesamt CO₂e</div><div class="text-xs font-bold text-cyan-300">${co2FmtKg(sumKg)}</div></div>
-          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">Aus Amber</div><div class="text-xs font-bold text-sky-300">${amberCount} / ${rows.length}</div></div>
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('co2.kpiEntries') : 'Einträge'}</div><div class="text-xs font-bold text-white">${rows.length}</div></div>
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('co2.kpiTotal') : 'Gesamt CO₂e'}</div><div class="text-xs font-bold text-cyan-300">${co2FmtKg(sumKg)}</div></div>
+          <div class="rounded-xl bg-zinc-900 border border-border py-1.5 px-2"><div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('co2.kpiFromAmber') : 'Aus Amber'}</div><div class="text-xs font-bold text-sky-300">${amberCount} / ${rows.length}</div></div>
         </div>
         <div class="space-y-1.5 max-h-[48vh] overflow-y-auto pr-0.5">
           ${rows.length ? rows.map(r => {
@@ -2244,7 +2244,7 @@ function co2RenderJournal(keepSearchFocus = false) {
               </div>
               ${r.notes ? `<div class="text-[10px] text-zinc-400 truncate">${invEsc(r.notes)}</div>` : ''}
             </div>`;
-          }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Einträge in carbon_ledger gefunden.</p>'}
+          }).join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('co2.remoteEmpty') : 'Keine Einträge in carbon_ledger gefunden.'}</p>`}
         </div>`}`;
   } else {
     const all = co2JournalBuildLocalEntries();
@@ -2310,7 +2310,7 @@ function co2RenderJournal(keepSearchFocus = false) {
             title="Alle aktuell offenen Belege im aktiven Filter idempotent ins Stash-Ledger überleiten"
             class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-40 transition">
             ${co2Svg(co2State.batchBusy ? 'refresh' : 'upload', `w-3.5 h-3.5 ${co2State.batchBusy ? 'animate-spin' : ''}`)}
-            <span>${co2State.batchBusy ? 'Überleite …' : `Alle offenen überleiten (${pendingCount})`}</span>
+            <span>${co2State.batchBusy ? (typeof t === 'function' ? t('co2.batchBusy') : 'Überleite …') : (typeof t === 'function' ? t('co2.btnBatchOpen', { n: pendingCount }) : `Alle offenen überleiten (${pendingCount})`)}</span>
           </button>
         </div>`
       : '';
@@ -2318,7 +2318,7 @@ function co2RenderJournal(keepSearchFocus = false) {
     bodyHtml = `
       <div class="flex gap-2 items-center">
         <select onchange="co2State.journalMonth=this.value; co2RenderJournal()" class="bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-xs text-white">
-          <option value="">Alle Monate</option>
+          <option value="">${typeof t === 'function' ? t('co2.allMonths') : 'Alle Monate'}</option>
           ${months.map(m => `<option value="${m}" ${m === co2State.journalMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
         </select>
         <input id="co2JournalSearch" type="search" value="${invEsc(co2State.journalQ)}" oninput="co2State.journalQ=this.value; co2RenderJournal(true)" placeholder="Suchen (Händler, Aktivität, KST)…"
@@ -2602,13 +2602,13 @@ function co2OpenCorrectionModal() {
       <div class="flex items-start justify-between gap-2 shrink-0">
         <div class="min-w-0">
           <div class="flex items-center gap-2 flex-wrap">
-            <h3 class="text-base font-semibold text-white">🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)</h3>
+            <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('co2.corrTitle') : '🔧 CO₂e-Korrekturlauf (Vorschau / Dry-Run)'}</h3>
             <button type="button" onclick="co2ToggleCorrectionInfo()" title="Erklärung anzeigen" aria-label="Erklärung anzeigen"
               class="px-2 py-0.5 rounded-full bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[11px] font-semibold transition">
               ℹ️ Info
             </button>
           </div>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Prüft ${dry.changes.length} abweichende Datensätze (inkl. Nonfood &amp; Strom à ${ef.toFixed(2)} kg/kWh).</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${typeof t === 'function' ? t('co2.corrSub', { n: dry.changes.length, ef: ef.toFixed(2) }) : `Prüft ${dry.changes.length} abweichende Datensätze (inkl. Nonfood &amp; Strom à ${ef.toFixed(2)} kg/kWh).`}</p>
         </div>
         <button type="button" onclick="co2CloseCorrectionModal()" class="text-zinc-400 hover:text-white px-2 py-1 text-sm shrink-0" aria-label="Schließen">✕</button>
       </div>
@@ -2628,15 +2628,15 @@ function co2OpenCorrectionModal() {
 
       <div class="grid grid-cols-3 gap-2 text-center shrink-0">
         <div class="rounded-xl bg-zinc-900 border border-border p-2">
-          <div class="text-[10px] text-zinc-400">Mahlzeiten</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('co2.corrMeals') : 'Mahlzeiten'}</div>
           <div class="text-sm font-bold text-white">${dry.counts.logs}</div>
         </div>
         <div class="rounded-xl bg-zinc-900 border border-border p-2">
-          <div class="text-[10px] text-zinc-400">Haushalt</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('co2.corrHousehold') : 'Haushalt'}</div>
           <div class="text-sm font-bold text-white">${dry.counts.household}</div>
         </div>
         <div class="rounded-xl bg-zinc-900 border border-border p-2">
-          <div class="text-[10px] text-zinc-400">Bons (Sync)</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('co2.corrReceipts') : 'Bons (Sync)'}</div>
           <div class="text-sm font-bold text-white">${dry.counts.purchases}</div>
         </div>
       </div>
@@ -2677,9 +2677,9 @@ function co2OpenCorrectionModal() {
         </div>
         <button id="co2-corr-apply-btn" type="button" onclick="co2ApplyCorrectionRun()"
           class="w-full shrink-0 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 font-semibold text-xs transition">
-          ✓ ${dry.changes.length} Änderung(en) anwenden${typeof flSession === 'function' && flSession() ? ' (inkl. CO₂-Konto)' : ''}
+          ${typeof t === 'function' ? t('co2.corrApply', { n: dry.changes.length }) : `✓ ${dry.changes.length} Änderung(en) anwenden`}${typeof flSession === 'function' && flSession() ? ' (inkl. CO₂-Konto)' : ''}
         </button>
-      ` : '<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-300 text-center">✓ Alle CO₂e-Daten sind bereits aktuell.</div>'}
+      ` : `<div class="rounded-xl bg-emerald-500/10 border border-emerald-500/30 p-3 text-xs text-emerald-300 text-center">${typeof t === 'function' ? t('co2.corrAllCurrent') : '✓ Alle CO₂e-Daten sind bereits aktuell.'}</div>`}
     </div>`;
   document.body.appendChild(overlay);
   co2State.lastCorrectionDry = dry;
@@ -2691,7 +2691,7 @@ function co2UpdateCorrectionSelectionCount() {
   if (!btn) return;
   btn.disabled = checked === 0;
   const suffix = typeof flSession === 'function' && flSession() ? ' (inkl. CO₂-Konto)' : '';
-  btn.textContent = checked > 0 ? `✓ ${checked} ausgewählte Änderung(en) anwenden${suffix}` : 'Keine Änderungen ausgewählt';
+  btn.textContent = checked > 0 ? `${typeof t === 'function' ? t('co2.corrApply', { n: checked }) : `✓ ${checked} Änderung(en) anwenden`}${suffix}` : (typeof t === 'function' ? t('co2.corrNoneSel') : 'Keine Änderungen ausgewählt');
 }
 
 function co2SelectAllCorrectionRows(checked) {
@@ -3204,7 +3204,7 @@ function co2RenderDashboardBody() {
   const online = typeof flSession === 'function' && !!flSession()
     && !(typeof isAppOffline === 'function' ? isAppOffline() : (typeof navigator !== 'undefined' && navigator.onLine === false));
 
-  let deltaHtml = '<span class="text-[11px] text-zinc-500">Kein Vormonatswert</span>';
+  let deltaHtml = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('co2.dashNoPrev') : 'Kein Vormonatswert'}</span>`;
   if (rep.prevTotalKg > 0 || rep.sources.prevCount > 0) {
     const sign = rep.deltaKg > 0 ? '+' : '';
     const pctStr = rep.deltaPct !== null ? ` (${rep.deltaKg > 0 ? '+' : ''}${rep.deltaPct.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} %)` : '';
@@ -3248,7 +3248,7 @@ function co2RenderDashboardBody() {
           <div class="h-full rounded-full bg-sky-400/80" style="width:${Math.min(100, Math.max(0, k.pct))}%"></div>
         </div>
       </div>`).join('')
-    : '<p class="text-[11px] text-zinc-500">Keine Buchungen in diesem Monat.</p>';
+    : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('co2.dashNoBookings') : 'Keine Buchungen in diesem Monat.'}</p>`;
 
   const ioHtml = rep.internalOrders.length
     ? rep.internalOrders.map(io => `
@@ -3261,7 +3261,7 @@ function co2RenderDashboardBody() {
           <div class="h-full rounded-full ${io.isNone ? 'bg-zinc-500' : 'bg-cyan-400'}" style="width:${Math.min(100, Math.max(0, io.pct))}%"></div>
         </div>
       </div>`).join('')
-    : '<p class="text-[11px] text-zinc-500">Keine Innenaufträge oder Alltagsbuchungen.</p>';
+    : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('co2.dashNoIo') : 'Keine Innenaufträge oder Alltagsbuchungen.'}</p>`;
 
   return `
     <div class="flex items-center gap-1.5">
@@ -3287,22 +3287,22 @@ function co2RenderDashboardBody() {
     </div>
     <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2.5">
-        <div class="text-xs font-semibold text-white">Kategorien (Mobilität · Ernährung · Konsum)</div>
+        <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('co2.dashCatsTitle') : 'Kategorien (Mobilität · Ernährung · Konsum)'}</div>
         ${categoriesHtml}
       </div>
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
-        <div class="text-xs font-semibold text-white">Kostenstellen</div>
+        <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('co2.dashKstTitle') : 'Kostenstellen'}</div>
         ${costCentersHtml}
       </div>
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3 space-y-2">
-        <div class="text-xs font-semibold text-white">Reise-Innenaufträge</div>
+        <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('co2.dashIoTitle') : 'Reise-Innenaufträge'}</div>
         ${ioHtml}
       </div>
       ${(typeof isModuleEnabled === 'function' ? isModuleEnabled('places') : true) && typeof openMoreSection === 'function' ? `
       <button type="button" onclick="if (typeof closeModal === 'function') closeModal(); openMoreSection('places')"
         class="w-full rounded-2xl bg-zinc-900/60 hover:bg-zinc-800/80 border border-border px-3 py-2.5 flex items-center justify-between gap-2 text-left transition">
-        <span class="text-[11px] text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('compass', 'w-3.5 h-3.5 text-cyan-400')}<span>Standorte &amp; Reisen (historische Aufenthalte, read-only)</span></span>
-        <span class="text-[11px] font-semibold text-cyan-300 shrink-0">Öffnen →</span>
+        <span class="text-[11px] text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('compass', 'w-3.5 h-3.5 text-cyan-400')}<span>${typeof t === 'function' ? t('co2.dashPlacesLink') : 'Standorte &amp; Reisen (historische Aufenthalte, read-only)'}</span></span>
+        <span class="text-[11px] font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('co2.btnOpen') : 'Öffnen →'}</span>
       </button>` : ''}
     </div>`;
 }

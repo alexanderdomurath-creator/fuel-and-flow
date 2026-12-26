@@ -35,9 +35,9 @@ function invDonutHtml(n) {
   const p = (Number(n.p100) || 0) * 4, c = (Number(n.c100) || 0) * 4, f = (Number(n.f100) || 0) * 9;
   const total = p + c + f;
   const segs = [
-    { label: 'Protein', g: n.p100 || 0, v: p, color: '#34C786' },
-    { label: 'Kohlenhydrate', g: n.c100 || 0, v: c, color: '#22d3ee' },
-    { label: 'Fett', g: n.f100 || 0, v: f, color: '#38bdf8' }
+    { label: typeof t === 'function' ? t('lg.donutProtein') : 'Protein', g: n.p100 || 0, v: p, color: '#34C786' },
+    { label: typeof t === 'function' ? t('lg.donutCarbs') : 'Kohlenhydrate', g: n.c100 || 0, v: c, color: '#22d3ee' },
+    { label: typeof t === 'function' ? t('lg.donutFat') : 'Fett', g: n.f100 || 0, v: f, color: '#38bdf8' }
   ];
   let off = 0;
   const arcs = total > 0 ? segs.map(s => {
@@ -257,7 +257,7 @@ function invSaveItemMaster(key) {
   const it = state.inventory && state.inventory[key];
   if (it) it.lastUpdated = new Date().toISOString();
   saveState();
-  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.masterSaved') : 'Artikelstamm gesichert');
   render();
 }
 
@@ -400,49 +400,49 @@ function invOpenCategoryModal(msg) {
   const usage = id => Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && it.category === id).length;
   const rows = custom.length ? custom.map((c, i) => `
     <div class="flex items-center gap-2">
-      <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="Farbe" />
+      <input type="color" value="${/^#[0-9a-f]{6}$/i.test(c.color) ? c.color : '#94a3b8'}" onchange="invCatUpdate(${i}, 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
       <input type="text" value="${invEsc(c.id)}" maxlength="30" onchange="invCatUpdate(${i}, 'id', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-      <span class="text-[10px] text-zinc-500 shrink-0">${usage(c.id)} Art.</span>
-      <button type="button" onclick="invCatDelete(${i})" class="text-zinc-500 hover:text-rose-400 px-1.5 py-1" aria-label="Löschen">✕</button>
-    </div>`).join('') : '<p class="text-[11px] text-zinc-500">Noch keine eigenen Kategorien.</p>';
+      <span class="text-[10px] text-zinc-500 shrink-0">${typeof t === 'function' ? t('lg.catArtAbbr', { n: usage(c.id) }) : `${usage(c.id)} Art.`}</span>
+      <button type="button" onclick="invCatDelete(${i})" class="text-zinc-500 hover:text-rose-400 px-1.5 py-1" aria-label="${typeof t === 'function' ? t('lg.catDelAria') : 'Löschen'}">✕</button>
+    </div>`).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.noCustomCats') : 'Noch keine eigenen Kategorien.'}</p>`;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Artikelkategorien</h3>
-          <p class="text-[11px] text-zinc-400">Kategorien umbenennen und einfärben, eigene ergänzen oder löschen. Standardkategorien lassen sich nur zurücksetzen, nicht löschen.</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('lg.catTitle') : 'Artikelkategorien'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.catDesc') : 'Kategorien umbenennen und einfärben, eigene ergänzen oder löschen. Standardkategorien lassen sich nur zurücksetzen, nicht löschen.'}</p>
         </div>
         <button type="button" onclick="closeModal(); render()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${msg ? `<p class="text-[11px] text-cyan-300">${invEsc(msg)}</p>` : ''}
       <div class="space-y-1.5">
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500">Standard</p>
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard'}</p>
         ${INV_CATEGORIES.filter(c => !c.custom).map(c => `
         <div class="flex items-center gap-2">
-          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="Farbe" />
+          <input type="color" value="${c.color}" onchange="invCatBuiltin('${invEsc(c.id)}', 'color', this.value)" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
           <input type="text" value="${invEsc(c.label)}" maxlength="30" onchange="invCatBuiltin('${invEsc(c.id)}', 'label', this.value)" class="min-w-0 flex-1 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-          <span class="text-[10px] text-zinc-500 shrink-0">${Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length} Art.</span>
-          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1">Standard</button>` : '<span class="w-[3.2rem]"></span>'}
+          <span class="text-[10px] text-zinc-500 shrink-0">${typeof t === 'function' ? t('lg.catArtAbbr', { n: Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length }) : `${Object.values(state.inventory).filter(it => (typeof invIsActiveItem !== 'function' || invIsActiveItem(it)) && invItemCategory(it) === c.id).length} Art.`}</span>
+          ${invCategoryOverrides()[c.id] ? `<button type="button" onclick="invCatBuiltin('${invEsc(c.id)}', 'reset')" class="text-[10px] text-sky-300 underline px-1">${typeof t === 'function' ? t('lg.catGroupStd') : 'Standard'}</button>` : '<span class="w-[3.2rem]"></span>'}
         </div>`).join('')}
-        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-1">Eigene</p>
+        <p class="text-[10px] uppercase tracking-wide text-zinc-500 pt-1">${typeof t === 'function' ? t('lg.catGroupCustom') : 'Eigene'}</p>
         ${rows}
       </div>
       <div class="flex items-center gap-2 pt-1 border-t border-border">
-        <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="Farbe" />
-        <input id="invCatNewName" type="text" maxlength="30" placeholder="Neue Kategorie" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        <button type="button" onclick="invCatAdd()" class="mt-2 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">Hinzufügen</button>
+        <input id="invCatNewColor" type="color" value="${INV_CAT_COLORS[custom.length % INV_CAT_COLORS.length]}" class="w-8 h-8 shrink-0 rounded-lg bg-zinc-900 border border-border p-0.5 mt-2" aria-label="${typeof t === 'function' ? t('lg.catColorAria') : 'Farbe'}" />
+        <input id="invCatNewName" type="text" maxlength="30" placeholder="${typeof t === 'function' ? t('lg.catNewPh') : 'Neue Kategorie'}" onkeydown="if(event.key==='Enter')invCatAdd()" class="min-w-0 flex-1 mt-2 px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
+        <button type="button" onclick="invCatAdd()" class="mt-2 px-3 py-1.5 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('lg.btnAdd') : 'Hinzufügen'}</button>
       </div>
     </div>`);
 }
 
 // Prüft den Namen; liefert Fehlertext oder ''
 function invCatNameError(name, exceptIdx) {
-  if (!name) return 'Bitte einen Namen eingeben.';
+  if (!name) return typeof t === 'function' ? t('lg.catErrEmpty') : 'Bitte einen Namen eingeben.';
   invSyncCategories();
   const low = name.toLowerCase();
   const taken = INV_CATEGORIES.some(c => !c.custom && (c.id.toLowerCase() === low || c.label.toLowerCase() === low))
     || invCustomCategories().some((c, i) => i !== exceptIdx && c.id.toLowerCase() === name.toLowerCase());
-  return taken ? 'Diese Kategorie gibt es schon.' : '';
+  return taken ? (typeof t === 'function' ? t('lg.catErrExists') : 'Diese Kategorie gibt es schon.') : '';
 }
 
 function invCatAdd() {
@@ -494,7 +494,7 @@ function invCatBuiltin(id, field, value) {
     if (name && name !== id) {
       const low = name.toLowerCase();
       const clash = INV_CATEGORIES.some(c => c.id !== id && (c.label.toLowerCase() === low || (!c.custom && c.id.toLowerCase() === low)));
-      if (clash) return invOpenCategoryModal('Diese Kategorie gibt es schon.');
+      if (clash) return invOpenCategoryModal(typeof t === 'function' ? t('lg.catErrExists') : 'Diese Kategorie gibt es schon.');
     }
     if (!name || name === id) delete cur.label; else cur.label = name;
     ov[id] = cur;
@@ -511,7 +511,7 @@ function invCatDelete(i) {
   const c = list[i];
   if (!c) return;
   const n = Object.values(state.inventory).filter(it => it.category === c.id).length;
-  if (n && !confirm(`„${c.id}“ wird von ${n} Artikel(n) verwendet. Diese fallen auf die automatische Zuordnung zurück. Löschen?`)) return;
+  if (n && !confirm(typeof t === 'function' ? t('lg.catDelConfirm', { id: c.id, n }) : `„${c.id}“ wird von ${n} Artikel(n) verwendet. Diese fallen auf die automatische Zuordnung zurück. Löschen?`)) return;
   Object.values(state.inventory).forEach(it => { if (it.category === c.id) { delete it.category; it.lastUpdated = new Date().toISOString(); } });
   state.settings.invCategories = list.filter((_, k) => k !== i);
   saveState();
@@ -538,7 +538,7 @@ function invSaveItemMaster(key) {
   const it = state.inventory && state.inventory[key];
   if (it) it.lastUpdated = new Date().toISOString();
   saveState();
-  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.masterSaved') : 'Artikelstamm gesichert');
   render();
 }
 
@@ -580,10 +580,10 @@ function invRenderOverview() {
         <button type="button" onclick="invOverviewOpen=true; render()" aria-expanded="false"
           class="w-full flex items-center justify-between gap-2 text-left">
           <span class="flex items-center gap-2 min-w-0">
-            <span class="text-xs font-semibold text-white">Bestand nach Kategorie</span>
-            <span class="text-[11px] text-zinc-400 truncate">${groups.length ? `${groups.length} Kategorien · ${nItems} Artikel` : 'noch leer'}</span>
+            <span class="text-xs font-semibold text-white">${typeof t === 'function' ? t('lg.ovTitle') : 'Bestand nach Kategorie'}</span>
+            <span class="text-[11px] text-zinc-400 truncate">${groups.length ? (typeof t === 'function' ? t('lg.ovSummary', { cats: groups.length, items: nItems }) : `${groups.length} Kategorien · ${nItems} Artikel`) : (typeof t === 'function' ? t('lg.ovEmpty') : 'noch leer')}</span>
           </span>
-          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 shrink-0">Details ${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
+          <span class="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-400 shrink-0">${typeof t === 'function' ? t('lg.ovDetails') : 'Details'} ${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
         </button>
         ${bar}
       </div>`;
@@ -593,16 +593,16 @@ function invRenderOverview() {
     <div class="flex items-center justify-between gap-2">
       <button type="button" onclick="invOverviewOpen=false; render()" aria-expanded="true"
         class="inline-flex items-center gap-1.5 text-xs font-semibold text-white hover:text-cyan-300 transition">
-        <span>Bestand nach Kategorie</span>
+        <span>${typeof t === 'function' ? t('lg.ovTitle') : 'Bestand nach Kategorie'}</span>
         <span class="rotate-90 text-zinc-400">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
       </button>
       <div class="flex items-center gap-1.5">
-        <button type="button" onclick="invOpenCategoryModal()" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-400 hover:text-white transition">Kategorien</button>
-        <div class="flex gap-0.5 bg-zinc-900 border border-border rounded-xl p-0.5">${metricBtn('value', 'Wert')}${metricBtn('qty', 'Menge')}</div>
+        <button type="button" onclick="invOpenCategoryModal()" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-border text-[10px] font-semibold text-zinc-400 hover:text-white transition">${typeof t === 'function' ? t('lg.ovBtnCats') : 'Kategorien'}</button>
+        <div class="flex gap-0.5 bg-zinc-900 border border-border rounded-xl p-0.5">${metricBtn('value', typeof t === 'function' ? t('lg.ovMetricVal') : 'Wert')}${metricBtn('qty', typeof t === 'function' ? t('lg.ovMetricQty') : 'Menge')}</div>
       </div>
     </div>`;
   if (!groups.length) {
-    return `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${head}<p class="text-[11px] text-zinc-500 text-center py-3">${byValue && Object.values(state.inventory).some(it => it.currentGrams > 0) ? 'Keine bewerteten Artikel – wechsle auf „Menge“.' : 'Noch keine Bestände vorhanden.'}</p></div>`;
+    return `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${head}<p class="text-[11px] text-zinc-500 text-center py-3">${byValue && Object.values(state.inventory).some(it => it.currentGrams > 0) ? (typeof t === 'function' ? t('lg.ovNoValued') : 'Keine bewerteten Artikel – wechsle auf „Menge“.') : (typeof t === 'function' ? t('lg.ovNoStock') : 'Noch keine Bestände vorhanden.')}</p></div>`;
   }
   const fmt = v => byValue ? invEur(v) : invFmtGrams(v, 'g');
   let off = 0;
@@ -824,7 +824,7 @@ function invSetTab(tab) {
 function invRenderWasteList() {
   invEnsureState();
   const list = [...state.invWaste].sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  if (!list.length) return '<p class="text-xs text-zinc-500 text-center py-4">Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.</p>';
+  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('lg.wasteEmpty') : 'Noch kein Verderb gebucht. Verdorbene Lebensmittel buchst du auf der Artikelseite aus.'}</p>`;
   const active = list.filter(w => w && !w.isReversed);
   const total = active.reduce((s, w) => s + (Number(w.value) || 0), 0);
   const co2Purchase = active.reduce((s, w) => s + (Number(w.co2PurchaseKg) || 0), 0);
@@ -832,8 +832,8 @@ function invRenderWasteList() {
   const co2Total = co2Purchase + co2Disposal;
   return `
     <div class="space-y-2">
-      <div class="text-xs text-zinc-400">Gesamtverlust (4900): <b class="text-rose-300">${invEur(total)}</b> · Monat: <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
-      ${co2Total > 0 ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] text-rose-200">Vermeidbare CO₂e-Verluste: <b>${co2Total.toFixed(2)} kg</b> (Einkauf ${co2Purchase.toFixed(2)} kg + Entsorgung Scope 3.5 ${co2Disposal.toFixed(2)} kg)</div>` : ''}
+      <div class="text-xs text-zinc-400">${typeof t === 'function' ? t('lg.wasteTotal') : 'Gesamtverlust (4900):'} <b class="text-rose-300">${invEur(total)}</b> · ${typeof t === 'function' ? t('lg.wasteMonth') : 'Monat:'} <b class="text-rose-300">${invEur(invWasteMonthValue())}</b></div>
+      ${co2Total > 0 ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 px-3 py-2 text-[11px] text-rose-200">${typeof t === 'function' ? t('lg.wasteCo2Line', { tot: co2Total.toFixed(2), pur: co2Purchase.toFixed(2), disp: co2Disposal.toFixed(2) }) : `Vermeidbare CO₂e-Verluste: <b>${co2Total.toFixed(2)} kg</b> (Einkauf ${co2Purchase.toFixed(2)} kg + Entsorgung Scope 3.5 ${co2Disposal.toFixed(2)} kg)`}</div>` : ''}
       ${list.map(w => {
         const [y, m, d] = String(w.date).split('-');
         const co2Sum = (Number(w.co2PurchaseKg) || 0) + (Number(w.co2DisposalKg) || 0);
@@ -844,13 +844,13 @@ function invRenderWasteList() {
             <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
               <span class="text-sm font-semibold text-white truncate">${invEsc(w.name)}</span>
               ${w.movementCode ? `<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px] shrink-0">${invEsc(w.movementCode)}</span>` : ''}
-              ${rev ? '<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px] shrink-0">Storniert</span>' : ''}
+              ${rev ? `<span class="px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px] shrink-0">${typeof t === 'function' ? t('lg.reversedBadge') : 'Storniert'}</span>` : ''}
             </div>
             <div class="text-xs text-zinc-400 mt-0.5">${d}.${m}.${y} · ${invFmtGrams(w.grams, w.unit)} · ${invEsc(w.reason || '')}${w.note ? ' · ' + invEsc(w.note) : ''}${co2Sum > 0 ? ` · ${co2Sum.toFixed(2)} kg CO₂e` : ''}</div>
           </div>
           <div class="text-right shrink-0 space-y-1">
             <div class="text-sm font-bold ${rev ? 'text-zinc-500 line-through' : 'text-rose-300'}">−${invEur(w.value)}</div>
-            ${!rev && typeof invReverseWasteAsk === 'function' && w.id ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline">↺ Storno</button>` : ''}
+            ${!rev && typeof invReverseWasteAsk === 'function' && w.id ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline">${typeof t === 'function' ? t('lg.btnReverse') : '↺ Storno'}</button>` : ''}
           </div>
         </div>`;
       }).join('')}
@@ -901,8 +901,8 @@ function invQuickResultsHtml() {
   if (!matches.length) {
     return `
       <div class="rounded-2xl bg-card border border-border px-3.5 py-3 text-xs text-zinc-400 flex items-center justify-between gap-2">
-        <span>Kein Artikel für „${invEsc(raw)}“ gefunden.</span>
-        <button type="button" onclick="invQuickClear()" class="text-zinc-300 hover:text-white underline shrink-0">Zurücksetzen</button>
+        <span>${typeof t === 'function' ? t('lg.quickNotFound', { q: invEsc(raw) }) : `Kein Artikel für „${invEsc(raw)}“ gefunden.`}</span>
+        <button type="button" onclick="invQuickClear()" class="text-zinc-300 hover:text-white underline shrink-0">${typeof t === 'function' ? t('lg.btnReset') : 'Zurücksetzen'}</button>
       </div>`;
   }
   const shown = matches.slice(0, 8);
@@ -914,7 +914,7 @@ function invQuickResultsHtml() {
     const u = it.unit === 'ml' ? 'ml' : 'g';
     const kgUnit = u === 'ml' ? 'l' : 'kg';
     const avg100 = Number(it.avgPricePer100g) || 0;
-    const stockTxt = noStock ? 'Leer' : invFmtStock(it);
+    const stockTxt = noStock ? (typeof t === 'function' ? t('lg.empty') : 'Leer') : invFmtStock(it);
     const stockCls = noStock ? 'text-zinc-500' : (low ? 'text-cyan-300' : 'text-cyan-300');
     return `
       <button type="button" onclick="invQuickJump('${key}')"
@@ -932,7 +932,7 @@ function invQuickResultsHtml() {
       </button>`;
   }).join('');
   const more = matches.length > shown.length
-    ? `<button type="button" onclick="invQuickFilterStock()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">Alle ${matches.length} Treffer im Bestand anzeigen</button>`
+    ? `<button type="button" onclick="invQuickFilterStock()" class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">${typeof t === 'function' ? t('lg.quickShowAll', { n: matches.length }) : `Alle ${matches.length} Treffer im Bestand anzeigen`}</button>`
     : '';
   return `${rows}${more}`;
 }
@@ -1028,7 +1028,7 @@ function invCloseActionMenu() {
 }
 
 function renderInventoryTab() {
-  if (!invEnabled()) return '<p class="text-sm text-zinc-500 text-center py-8">Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).</p>';
+  if (!invEnabled()) return `<p class="text-sm text-zinc-500 text-center py-8">${typeof t === 'function' ? t('lg.invDisabled') : 'Die Warenwirtschaft ist deaktiviert (Profil → Module &amp; Ansicht).'}</p>`;
   invEnsureState();
   invEnsureActionMenuListeners();
   if (invViewKey && state.inventory[invViewKey]) return invRenderItemPage();
@@ -1058,26 +1058,26 @@ function renderInventoryTab() {
   // Im Tab scrollt die ganze Seite – keine verschachtelten Scrollbereiche wie im früheren Modal
   body = body.replace(/max-h-\[\d+vh\] overflow-y-auto( pr-0\.5)?/g, '');
   const actionBtns = [
-    ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', 'Bon scannen']] : []),
+    ...(hasReceipts ? [['openReceiptScanModal()', 'receipt', typeof t === 'function' ? t('lg.actScanReceipt') : 'Bon scannen']] : []),
     ["openBarcodeModal('stock')", 'barcode', 'Barcode'],
-    ['invOpenStockAddForm()', 'plus', '+ Zugang'],
-    ['invOpenStockOutForm()', 'minus', '− Abgang'],
-    ...(typeof phOpenAddModal === 'function' ? [["phOpenAddModal({ type: 'medication' })", 'pill', '+ Medikament']] : [])
+    ['invOpenStockAddForm()', 'plus', typeof t === 'function' ? t('lg.actStockIn') : '+ Zugang'],
+    ['invOpenStockOutForm()', 'minus', typeof t === 'function' ? t('lg.actStockOut') : '− Abgang'],
+    ...(typeof phOpenAddModal === 'function' ? [["phOpenAddModal({ type: 'medication' })", 'pill', typeof t === 'function' ? t('lg.actAddMed') : '+ Medikament']] : [])
   ];
   return `
     <div class="space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2 min-w-0">
-          ${(typeof appNavStack !== 'undefined' && appNavStack.length > 1) || invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="Zurück" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Zurück') : ((invTabBackStack[invTabBackStack.length - 1] && invTabBackStack[invTabBackStack.length - 1].label) || 'Zurück'))}</button>` : ''}
-          <h2 class="text-xl font-bold text-white inline-flex items-center gap-2 shrink-0">${uiIcon('box', 'w-5 h-5 text-cyan-400')}Lager</h2>
+          ${(typeof appNavStack !== 'undefined' && appNavStack.length > 1) || invTabBackStack.length ? `<button type="button" onclick="invCloseTabJump()" aria-label="${typeof t === 'function' ? t('lg.back') : 'Zurück'}" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 max-w-[120px] truncate shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel(typeof t === 'function' ? t('lg.back') : 'Zurück') : ((invTabBackStack[invTabBackStack.length - 1] && invTabBackStack[invTabBackStack.length - 1].label) || (typeof t === 'function' ? t('lg.back') : 'Zurück')))}</button>` : ''}
+          <h2 class="text-xl font-bold text-white inline-flex items-center gap-2 shrink-0">${uiIcon('box', 'w-5 h-5 text-cyan-400')}${typeof t === 'function' ? t('lg.title') : 'Lager'}</h2>
         </div>
         <div class="flex items-center gap-2 ml-auto min-w-0">
           <div class="text-xs text-zinc-400 text-right leading-tight min-w-0 truncate">
             <span class="font-semibold text-white">${invEur(k.stockValue)}</span>
-            <span class="whitespace-nowrap">· Ø ${invEur(k.perDay)}/Tag</span>
+            <span class="whitespace-nowrap">${typeof t === 'function' ? t('lg.perDayShort', { val: invEur(k.perDay) }) : `· Ø ${invEur(k.perDay)}/Tag`}</span>
           </div>
           <div id="invActionMenuWrap" class="relative shrink-0">
-            <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="Lager-Aktionen" title="Aktionen" aria-haspopup="menu" aria-expanded="false"
+            <button id="invActionMenuBtn" type="button" onclick="invToggleActionMenu(event)" aria-label="${typeof t === 'function' ? t('lg.actionsAria') : 'Lager-Aktionen'}" title="${typeof t === 'function' ? t('lg.actionsTitle') : 'Aktionen'}" aria-haspopup="menu" aria-expanded="false"
               class="w-9 h-9 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white inline-flex items-center justify-center transition">
               ${uiIcon('plus', 'w-4 h-4')}
             </button>
@@ -1089,12 +1089,12 @@ function renderInventoryTab() {
         </div>
       </div>
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-2xl p-1">
-        ${tabBtn('stock', 'Artikel')}${tabBtn('docs', 'Belege')}${hasReporting ? tabBtn('stats', 'Reporting') : ''}
+        ${tabBtn('stock', typeof t === 'function' ? t('lg.tabStock') : 'Artikel')}${tabBtn('docs', typeof t === 'function' ? t('lg.tabDocs') : 'Belege')}${hasReporting ? tabBtn('stats', typeof t === 'function' ? t('lg.tabReport') : 'Reporting') : ''}
       </div>
       <div id="invBody">${body}</div>
       <details class="group rounded-2xl bg-card border border-border overflow-hidden">
         <summary class="flex items-center justify-between gap-2 px-3.5 py-2.5 cursor-pointer list-none [&::-webkit-details-marker]:hidden select-none text-xs font-semibold text-zinc-300 hover:text-white">
-          <span>Kennzahlen &amp; Pfandkonto (Monat)</span>
+          <span>${typeof t === 'function' ? t('lg.kpiDepositToggle') : 'Kennzahlen &amp; Pfandkonto (Monat)'}</span>
           <span class="text-zinc-500 transition-transform group-open:rotate-90">${uiIcon('chevron', 'w-3.5 h-3.5')}</span>
         </summary>
         <div class="px-3 pb-3 pt-1 border-t border-border/60">${invTabKpiHtml()}</div>
@@ -1292,19 +1292,19 @@ function invRenderItemPage() {
   const statusBanner = it.is_deleted
     ? `<div class="rounded-2xl bg-rose-500/10 border border-rose-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
         <div class="text-xs text-rose-200">
-          <b>Im Papierkorb</b>${it.deleted_at && typeof invFormatDeletedAt === 'function' ? ` · gelöscht am ${invEsc(invFormatDeletedAt(it.deleted_at))}` : ''}
+          <b>${typeof t === 'function' ? t('lg.inTrash') : 'Im Papierkorb'}</b>${it.deleted_at && typeof invFormatDeletedAt === 'function' ? (typeof t === 'function' ? t('lg.deletedOn', { dt: invEsc(invFormatDeletedAt(it.deleted_at)) }) : ` · gelöscht am ${invEsc(invFormatDeletedAt(it.deleted_at))}`) : ''}
         </div>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">Wiederherstellen</button>
-          <button type="button" onclick="invPurgeItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition">Endgültig löschen</button>
+          <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">${typeof t === 'function' ? t('lg.btnRestore') : 'Wiederherstellen'}</button>
+          <button type="button" onclick="invPurgeItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-rose-200 text-xs font-semibold transition">${typeof t === 'function' ? t('lg.btnPurge') : 'Endgültig löschen'}</button>
         </div>
       </div>`
     : (it.archived
       ? `<div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/35 p-3 flex flex-wrap items-center justify-between gap-2">
-          <div class="text-xs text-cyan-200"><b>Archiviert</b> · in der regulären Vorratsliste ausgeblendet</div>
+          <div class="text-xs text-cyan-200"><b>${typeof t === 'function' ? t('lg.archived') : 'Archiviert'}</b>${typeof t === 'function' ? t('lg.archivedHint') : ' · in der regulären Vorratsliste ausgeblendet'}</div>
           <div class="flex items-center gap-1.5">
-            <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition">Wiederherstellen</button>
-            <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 border border-border text-zinc-300 hover:text-rose-300 text-xs font-semibold transition">In den Papierkorb</button>
+            <button type="button" onclick="invRestoreItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-xs font-semibold transition">${typeof t === 'function' ? t('lg.btnRestore') : 'Wiederherstellen'}</button>
+            <button type="button" onclick="invSoftDeleteItem('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-rose-500/20 border border-border text-zinc-300 hover:text-rose-300 text-xs font-semibold transition">${typeof t === 'function' ? t('lg.btnToTrash') : 'In den Papierkorb'}</button>
           </div>
         </div>`
       : '');
@@ -1316,37 +1316,37 @@ function invRenderItemPage() {
         <button type="button" onclick="invCloseItem()" aria-label="Zurück"
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Lager') : ((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager'))}</button>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
-          <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 shrink-0">✓ Sichern</button>
-          ${mat && mat.materialType === 'RAW' && !it.nonFood && !isMedItem && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">↳ Als Rezept</button>` : ''}
-          ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">⇄ Harmonisieren</button>` : ''}
+          <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 shrink-0">${typeof t === 'function' ? t('lg.btnSave') : '✓ Sichern'}</button>
+          ${mat && mat.materialType === 'RAW' && !it.nonFood && !isMedItem && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('lg.btnAsRecipe') : '↳ Als Rezept'}</button>` : ''}
+          ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('lg.btnHarmonize') : '⇄ Harmonisieren'}</button>` : ''}
         </div>
       </div>
       <div class="flex items-center gap-3.5">
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
           <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
-          <div class="text-xs text-zinc-400 mt-1">${noStock ? 'Wird derzeit nicht gelagert' : `${isPharmItem && typeof phFmtQty === 'function' ? phFmtQty(it.currentGrams, it.unit) : invFmtStock(it)} auf Lager`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
+          <div class="text-xs text-zinc-400 mt-1">${noStock ? (typeof t === 'function' ? t('lg.notStocked') : 'Wird derzeit nicht gelagert') : `${isPharmItem && typeof phFmtQty === 'function' ? phFmtQty(it.currentGrams, it.unit) : invFmtStock(it)} ${typeof t === 'function' ? t('lg.inStockSuffix') : 'auf Lager'}`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
           ${isPharmItem && typeof phRowSublineHtml === 'function' && phRowSublineHtml(it) ? `<div class="text-[11px] text-violet-300 mt-0.5">${phRowSublineHtml(it)}</div>` : ''}
         </div>
       </div>
       <div class="flex flex-wrap items-center gap-2 text-xs">
         ${isPharmItem && typeof phRowBadgesHtml === 'function' ? phRowBadgesHtml(it) : ''}
-        ${noStock ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">Kein Lagerbestand</span>' : ''}
-        ${low && !isPharmItem ? '<span class="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-medium">niedriger Bestand</span>' : ''}
-        ${est ? '<span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">Preis geschätzt – wird beim nächsten Bon korrigiert</span>' : ''}
-        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 && !isMedItem ? '<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">unbewertet</span>' : ''}
+        ${noStock ? `<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">${typeof t === 'function' ? t('lg.noStockBadge') : 'Kein Lagerbestand'}</span>` : ''}
+        ${low && !isPharmItem ? `<span class="px-2.5 py-1 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 font-medium">${typeof t === 'function' ? t('lg.lowStockBadge') : 'niedriger Bestand'}</span>` : ''}
+        ${est ? `<span class="px-2.5 py-1 rounded-full bg-sky-500/15 border border-sky-500/35 text-sky-300">${typeof t === 'function' ? t('lg.estPriceBadge') : 'Preis geschätzt – wird beim nächsten Bon korrigiert'}</span>` : ''}
+        ${!(Number(it.totalValue) > 0) && it.currentGrams > 0 && !isMedItem ? `<span class="px-2.5 py-1 rounded-full bg-zinc-800 border border-border text-zinc-300">${typeof t === 'function' ? t('lg.unvaluedBadge') : 'unbewertet'}</span>` : ''}
         ${typeof matEanOpen === 'function' ? (mat && mat.barcode
           ? `<button type="button" onclick="invOpenItemEan('${key}')" title="EAN bearbeiten" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 font-mono">EAN ${invEsc(mat.barcode)} <span class="text-zinc-400 font-sans">✎</span></button>`
-          : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-semibold">+ EAN hinzufügen</button>`) : ''}
+          : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-semibold">${typeof t === 'function' ? t('lg.btnAddEan') : '+ EAN hinzufügen'}</button>`) : ''}
       </div>
       ${typeof phItemQuickBarHtml === 'function' ? phItemQuickBarHtml(it) : ''}
       ${nutrCardHtml}
       ${typeof matPriceRenderDetailCard === 'function' && mat ? matPriceRenderDetailCard(mat, it) : ''}
       <div class="grid grid-cols-2 gap-2.5">
-        ${kpi('Bestand', invFmtStock(it), `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
-        ${kpi('Lagerwert', invEur(it.totalValue), isDisc ? `Ø ${invEur((it.avgPricePer100g || 0) / 100)} / ${u}` : `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
-        ${kpi('Verbrauch (30 Tage)', g30 > 0 ? invFmtGrams(g30, u) : '–', g30 > 0 ? invEur(v30) : 'keine Buchungen')}
-        ${kpi('Reichweite', reach !== null ? `${reach} Tage` : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : 'noch kein Verbrauch')}
+        ${kpi(typeof t === 'function' ? t('lg.kpiStock') : 'Bestand', invFmtStock(it), typeof t === 'function' ? t('lg.kpiMinSub', { val: invFmtGrams(it.minThresholdGrams || 0, u) }) : `Mindestbestand ${invFmtGrams(it.minThresholdGrams || 0, u)}`)}
+        ${kpi(typeof t === 'function' ? t('lg.kpiValue') : 'Lagerwert', invEur(it.totalValue), isDisc ? `Ø ${invEur((it.avgPricePer100g || 0) / 100)} / ${u}` : `Ø ${invEur((it.avgPricePer100g || 0) * 10)} / ${kgUnit} (${invEur(it.avgPricePer100g || 0)}/100 ${u})`)}
+        ${kpi(typeof t === 'function' ? t('lg.kpiCons30') : 'Verbrauch (30 Tage)', g30 > 0 ? invFmtGrams(g30, u) : '–', g30 > 0 ? invEur(v30) : (typeof t === 'function' ? t('lg.noBookings') : 'keine Buchungen'))}
+        ${kpi(typeof t === 'function' ? t('lg.kpiReach') : 'Reichweite', reach !== null ? (typeof t === 'function' ? t('lg.daysN', { n: reach }) : `${reach} Tage`) : '–', perDay > 0 ? `Ø ${invFmtGrams(perDay, u)} / Tag` : (typeof t === 'function' ? t('lg.noConsYet') : 'noch kein Verbrauch'))}
       </div>
 
       ${(() => {
@@ -1354,9 +1354,9 @@ function invRenderItemPage() {
         const cols = it.currentGrams > 0 ? 'grid-cols-3' : 'grid-cols-2';
         return `
       <div class="grid ${cols} gap-2">
-        ${typeof invCountStart === 'function' ? `<button type="button" onclick="invCountStart('${jsKey}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl ${openIc ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-300' : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/35 text-sky-300'} border text-xs font-semibold transition">${uiIcon('check', 'w-4 h-4')}${openIc ? 'Inventur fortsetzen' : 'Inventur starten'}</button>` : ''}
-        ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}Verderb buchen</button>` : ''}
-        <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}Auf Einkaufsliste</button>
+        ${typeof invCountStart === 'function' ? `<button type="button" onclick="invCountStart('${jsKey}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl ${openIc ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-300' : 'bg-sky-500/15 hover:bg-sky-500/25 border-sky-500/35 text-sky-300'} border text-xs font-semibold transition">${uiIcon('check', 'w-4 h-4')}${openIc ? (typeof t === 'function' ? t('lg.btnResumeCount') : 'Inventur fortsetzen') : (typeof t === 'function' ? t('lg.btnStartCount') : 'Inventur starten')}</button>` : ''}
+        ${it.currentGrams > 0 ? `<button type="button" onclick="invOpenWasteModal('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('alert', 'w-4 h-4')}${typeof t === 'function' ? t('lg.btnBookWaste') : 'Verderb buchen'}</button>` : ''}
+        <button type="button" onclick="invItemToShoppingList('${key}')" class="inline-flex items-center justify-center gap-1.5 py-2.5 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-medium">${uiIcon('cart', 'w-4 h-4')}${typeof t === 'function' ? t('lg.btnToShop') : 'Auf Einkaufsliste'}</button>
       </div>`;
       })()}
 
@@ -1368,54 +1368,54 @@ function invRenderItemPage() {
         const canZero = (Number(it.currentGrams) || 0) > 0;
         const wasteHist = typeof invItemWasteHistory === 'function' ? invItemWasteHistory(it.foodId).slice(0, 5) : [];
         let previewCls = 'text-zinc-500';
-        let previewText = `Neuen Zielbestand in ${u} eingeben (z. B. 0 für Vollverderb oder kleiner/größer als ${invFmtGrams(ev.cur, u)}).`;
+        let previewText = typeof t === 'function' ? t('lg.adjHintDefault', { u, cur: invFmtGrams(ev.cur, u) }) : `Neuen Zielbestand in ${u} eingeben (z. B. 0 für Vollverderb oder kleiner/größer als ${invFmtGrams(ev.cur, u)}).`;
         let btnCls = 'bg-zinc-900 border-border text-zinc-400';
-        let btnText = 'Korrektur buchen';
+        let btnText = typeof t === 'function' ? t('lg.adjSubmitDefault') : 'Korrektur buchen';
         if (ev.negative) {
           previewCls = 'text-rose-400';
-          previewText = 'Der Zielbestand darf nicht negativ sein (≥ 0).';
+          previewText = typeof t === 'function' ? t('lg.adjErrNeg') : 'Der Zielbestand darf nicht negativ sein (≥ 0).';
         } else if (!ev.empty && !ev.valid) {
           previewCls = 'text-rose-400';
-          previewText = 'Bitte eine gültige Zahl ≥ 0 eingeben.';
+          previewText = typeof t === 'function' ? t('lg.adjErrInvalid') : 'Bitte eine gültige Zahl ≥ 0 eingeben.';
         } else if (ev.mode === 'unchanged') {
           previewCls = 'text-zinc-400';
-          previewText = `Keine Änderung (Zielbestand entspricht Ist-Bestand ${invFmtGrams(ev.cur, u)}).`;
+          previewText = typeof t === 'function' ? t('lg.adjUnchanged', { cur: invFmtGrams(ev.cur, u) }) : `Keine Änderung (Zielbestand entspricht Ist-Bestand ${invFmtGrams(ev.cur, u)}).`;
         } else if (ev.mode === 'waste') {
           previewCls = 'text-rose-300';
-          previewText = `Abgang ${invFmtGrams(Math.abs(ev.delta), u)} → Verderbbuchung (551 · Verlust ca. ${invEur(invWasteValue(it, Math.abs(ev.delta)))})`;
+          previewText = typeof t === 'function' ? t('lg.adjPrevWaste', { qty: invFmtGrams(Math.abs(ev.delta), u), val: invEur(invWasteValue(it, Math.abs(ev.delta))) }) : `Abgang ${invFmtGrams(Math.abs(ev.delta), u)} → Verderbbuchung (551 · Verlust ca. ${invEur(invWasteValue(it, Math.abs(ev.delta)))})`;
           btnCls = 'bg-rose-500/20 hover:bg-rose-500/30 border-rose-500/45 text-rose-200';
-          btnText = `Korrektur / Verderb (−${invFmtGrams(Math.abs(ev.delta), u)})`;
+          btnText = typeof t === 'function' ? t('lg.adjBtnWaste', { qty: invFmtGrams(Math.abs(ev.delta), u) }) : `Korrektur / Verderb (−${invFmtGrams(Math.abs(ev.delta), u)})`;
         } else if (ev.mode === 'increase') {
           previewCls = 'text-emerald-300';
-          previewText = `Zugang +${invFmtGrams(ev.delta, u)} → Inventur-/Korrekturzugang (kein Verderb)`;
+          previewText = typeof t === 'function' ? t('lg.adjPrevInc', { qty: invFmtGrams(ev.delta, u) }) : `Zugang +${invFmtGrams(ev.delta, u)} → Inventur-/Korrekturzugang (kein Verderb)`;
           btnCls = 'bg-emerald-500/20 hover:bg-emerald-500/30 border-emerald-500/45 text-emerald-200';
-          btnText = `Bestand erhöhen (+${invFmtGrams(ev.delta, u)})`;
+          btnText = typeof t === 'function' ? t('lg.adjBtnInc', { qty: invFmtGrams(ev.delta, u) }) : `Bestand erhöhen (+${invFmtGrams(ev.delta, u)})`;
         }
-        return card('Bestandskorrektur &amp; Zusatzfunktionen', `
-          <div class="text-[11px] text-zinc-400">Aktueller Ist-Bestand: <b class="text-white">${invFmtGrams(ev.cur, u)}</b></div>
+        return card(typeof t === 'function' ? t('lg.adjTitle') : 'Bestandskorrektur &amp; Zusatzfunktionen', `
+          <div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.adjCur') : 'Aktueller Ist-Bestand:'} <b class="text-white">${invFmtGrams(ev.cur, u)}</b></div>
           <div class="grid grid-cols-2 gap-1.5">
-            <label class="text-[10px] text-zinc-500">Neuer Zielbestand (${u})
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.adjTargetLbl', { u }) : `Neuer Zielbestand (${u})`}
               <input id="invAdjTarget" type="text" inputmode="decimal" value="${invEsc(d.targetRaw)}" placeholder="${Math.round(ev.cur)}"
                 oninput="invAdjSetDraft('${jsKey}', 'targetRaw', this.value)"
                 onkeydown="if(event.key==='Enter'){event.preventDefault();invConfirmStockAdjustment('${jsKey}', 'input');}"
                 class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
             </label>
-            <label class="text-[10px] text-zinc-500">Notiz / Grund (optional)
-              <input id="invAdjNote" type="text" value="${invEsc(d.note)}" placeholder="z. B. Schimmel, Reste…"
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.adjNoteLbl') : 'Notiz / Grund (optional)'}
+              <input id="invAdjNote" type="text" value="${invEsc(d.note)}" placeholder="${typeof t === 'function' ? t('lg.adjNotePh') : 'z. B. Schimmel, Reste…'}"
                 oninput="invAdjSetDraft('${jsKey}', 'note', this.value)"
                 class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
             </label>
           </div>
           <div id="invAdjWasteOpts" class="${ev.mode === 'waste' ? '' : 'hidden'} grid grid-cols-2 gap-1.5">
-            <label class="text-[10px] text-zinc-500">Verderb-Grund
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.adjReasonLbl') : 'Verderb-Grund'}
               <select onchange="invAdjSetDraft('${jsKey}', 'reason', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
                 ${['Verdorben', 'Abgelaufen', 'Zu viel gekocht', 'Schwund', 'Sonstiges'].map(r => `<option ${d.reason === r ? 'selected' : ''}>${r}</option>`).join('')}
               </select>
             </label>
-            <label class="text-[10px] text-zinc-500">Entsorgungsweg (Scope 3.5)
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.adjFracLbl') : 'Entsorgungsweg (Scope 3.5)'}
               <select onchange="invAdjSetDraft('${jsKey}', 'fraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-                <option value="worm" ${d.fraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
-                <option value="residual" ${d.fraction !== 'worm' ? 'selected' : ''}>🗑️ Restmüll</option>
+                <option value="worm" ${d.fraction === 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjWorm') : '🪱 Wurmkiste'}</option>
+                <option value="residual" ${d.fraction !== 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjResidual') : '🗑️ Restmüll'}</option>
               </select>
             </label>
           </div>
@@ -1424,11 +1424,11 @@ function invRenderItemPage() {
             <button id="invAdjSubmitBtn" type="button" ${canSubmit ? '' : 'disabled'} onclick="invConfirmStockAdjustment('${jsKey}', 'input')"
               class="flex-1 py-2 px-3 rounded-xl border text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed ${btnCls}">${invEsc(btnText)}</button>
             <button type="button" ${canZero ? '' : 'disabled'} onclick="invConfirmStockAdjustment('${jsKey}', 'zero')"
-              class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed">Bestand auf 0 (Verderb)</button>
+              class="py-2 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition disabled:opacity-40 disabled:cursor-not-allowed">${typeof t === 'function' ? t('lg.adjZeroBtn') : 'Bestand auf 0 (Verderb)'}</button>
           </div>
           ${wasteHist.length ? `
           <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
-            <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-semibold">Verderbbuchungen dieses Artikels</div>
+            <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-semibold">${typeof t === 'function' ? t('lg.adjWasteHist') : 'Verderbbuchungen dieses Artikels'}</div>
             ${wasteHist.map(w => {
               const rev = !!w.isReversed;
               return `
@@ -1436,61 +1436,61 @@ function invRenderItemPage() {
                 <div class="min-w-0 truncate">
                   <span class="text-zinc-200 font-medium">${invEsc(w.date || '')}</span>
                   <span class="text-zinc-400"> · −${invFmtGrams(w.grams, w.unit || u)} · ${invEsc(w.reason || 'Verderb')}${w.note ? ' (' + invEsc(w.note) + ')' : ''}</span>
-                  ${rev ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">Storniert</span>' : ''}
+                  ${rev ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">${typeof t === 'function' ? t('lg.reversedBadge') : 'Storniert'}</span>` : ''}
                 </div>
-                ${!rev ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">↺ Storno</button>` : '<span class="text-[10px] text-zinc-500 shrink-0">—</span>'}
+                ${!rev ? `<button type="button" onclick="invReverseWasteAsk('${invEsc(w.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">${typeof t === 'function' ? t('lg.btnReverse') : '↺ Storno'}</button>` : '<span class="text-[10px] text-zinc-500 shrink-0">—</span>'}
               </div>`;
             }).join('')}
           </div>` : ''}
         `);
       })()}
 
-      ${card('Pflege', `
+      ${card(typeof t === 'function' ? t('lg.careTitle') : 'Pflege', `
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Ist-Bestand (${u}) – Inventur
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careActual', { u }) : `Ist-Bestand (${u}) – Inventur`}
             <input type="text" inputmode="decimal" value="${invIsDiscreteUnit(u) ? invRound(it.currentGrams, 2) : Math.round(it.currentGrams)}" onchange="invSetStock('${key}', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-500">Mindestbestand (${u})
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careMin', { u }) : `Mindestbestand (${u})`}
             <input type="text" inputmode="decimal" value="${invIsDiscreteUnit(u) ? invRound(it.minThresholdGrams || 0, 2) : Math.round(it.minThresholdGrams || 0)}" onchange="invSetMin('${key}', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Standardportion (${u})
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careServing', { u }) : `Standardportion (${u})`}
             <input type="text" inputmode="decimal" value="${it.defaultServingSize || ''}" placeholder="z. B. 80" onchange="invSetMaster('${key}', 'defaultServingSize', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-500">Bezeichnung
-            <input type="text" value="${invEsc(it.servingLabel || '')}" placeholder="Portion, Scheibe …" onchange="invSetMaster('${key}', 'servingLabel', this.value)"
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careLabel') : 'Bezeichnung'}
+            <input type="text" value="${invEsc(it.servingLabel || '')}" placeholder="${typeof t === 'function' ? t('lg.careLabelPh') : 'Portion, Scheibe …'}" onchange="invSetMaster('${key}', 'servingLabel', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Gebinde brutto (${u})
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.carePackGross', { u }) : `Gebinde brutto (${u})`}
             <input type="text" inputmode="decimal" value="${it.defaultPackSize || ''}" placeholder="z. B. 400" onchange="invSetMaster('${key}', 'defaultPackSize', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-500">Abtropfgewicht netto (${u})
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careDrained', { u }) : `Abtropfgewicht netto (${u})`}
             <input type="text" inputmode="decimal" value="${it.drainedWeight || ''}" placeholder="z. B. 255" onchange="invSetMaster('${key}', 'drainedWeight', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
         <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-          <input type="checkbox" class="accent-cyan-500" ${it.itemType === 'CONSUMABLE' ? 'checked' : ''} onchange="invSetMaster('${key}', 'itemType', this.checked ? 'CONSUMABLE' : 'FOOD')"> Hilfsstoff / Verbrauchsmaterial im Rezept (0 kcal, wird beim Kochen abgebucht)
+          <input type="checkbox" class="accent-cyan-500" ${it.itemType === 'CONSUMABLE' ? 'checked' : ''} onchange="invSetMaster('${key}', 'itemType', this.checked ? 'CONSUMABLE' : 'FOOD')"> ${typeof t === 'function' ? t('lg.careConsumable') : 'Hilfsstoff / Verbrauchsmaterial im Rezept (0 kcal, wird beim Kochen abgebucht)'}
         </label>
         <div class="flex items-center justify-between gap-2 flex-wrap">
           <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
             <input type="checkbox" class="accent-cyan-500" ${it.trackDiscreteUnits ? 'checked' : ''} onchange="invSetMaster('${key}', 'trackDiscreteUnits', this.checked)">
-            <span>Stückzahl mitführen (z. B. Glas, Flasche, Obst)</span>
+            <span>${typeof t === 'function' ? t('lg.careTrackPieces') : 'Stückzahl mitführen (z. B. Glas, Flasche, Obst)'}</span>
           </label>
           ${it.trackDiscreteUnits && !it.pieceCountManualOverride
-            ? '<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">Automatisch aktiv</span>'
+            ? `<span class="px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]">${typeof t === 'function' ? t('lg.careAutoActive') : 'Automatisch aktiv'}</span>`
             : (it.pieceCountManualOverride
-              ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>Manuell</span><button type="button" onclick="invSetMaster('${key}', 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
+              ? `<span class="inline-flex items-center gap-1.5 text-[10px] text-zinc-500"><span>${typeof t === 'function' ? t('lg.careManual') : 'Manuell'}</span><button type="button" onclick="invSetMaster('${key}', 'trackDiscreteUnitsAuto', true)" class="text-sky-300 hover:text-sky-200 underline">Auto</button></span>`
               : '')}
         </div>
-        <label class="block text-[10px] text-zinc-500">Lagereinheit
+        <label class="block text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.careUnit') : 'Lagereinheit'}
           <select onchange="invSetMaster('${key}', 'unit', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
             ${['g', 'ml', 'Stk', 'Tropfen', 'Hub', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${u === un ? 'selected' : ''}>${un}</option>`).join('')}
           </select>
@@ -1691,7 +1691,7 @@ function invNutrSaveEdit(key) {
   if (Number.isNaN(kcal) || Number.isNaN(p) || Number.isNaN(c) || Number.isNaN(f)) {
     const errEl = document.getElementById('invNutrEditError');
     if (errEl) {
-      errEl.textContent = 'Bitte nur gültige positive Zahlen (z. B. 0 oder 12,5) eingeben oder Feld leer lassen.';
+      errEl.textContent = typeof t === 'function' ? t('lg.nutrInvalidNum') : 'Bitte nur gültige positive Zahlen (z. B. 0 oder 12,5) eingeben oder Feld leer lassen.';
       errEl.classList.remove('hidden');
     }
     return;
@@ -1717,7 +1717,7 @@ function invNutrSaveEdit(key) {
     invNutrDraft = null;
     saveState();
     render();
-    if (typeof showToast === 'function') showToast('Nährwerte geleert');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.nutrCleared') : 'Nährwerte geleert');
     return;
   }
 
@@ -1753,7 +1753,7 @@ function invNutrSaveEdit(key) {
         if (typeof showToast === 'function') {
           showToast(info && (info.updatedLogs > 0 || info.updatedRecipes > 0 || info.skippedNested > 0)
             ? matBuildRetroToast(it.name, info)
-            : '✓ Nährwerte gespeichert');
+            : (typeof t === 'function' ? t('lg.nutrSaved') : '✓ Nährwerte gespeichert'));
         }
       },
       onCancel: () => {
@@ -1772,7 +1772,7 @@ function invNutrSaveEdit(key) {
   finishCommit();
   saveState();
   render();
-  if (typeof showToast === 'function') showToast('✓ Nährwerte gespeichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.nutrSaved') : '✓ Nährwerte gespeichert');
 }
 
 function invNutrRenderCard(it, mat, u, key, jsKey) {
@@ -1792,28 +1792,28 @@ function invNutrRenderCard(it, mat, u, key, jsKey) {
       <section class="rounded-2xl bg-card border border-cyan-500/40 p-4 space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="min-w-0">
-            <div class="text-sm font-semibold text-white">Nährwerte bearbeiten</div>
-            <div class="text-[11px] text-zinc-400">Angaben je 100 ${invEsc(u)} · leere Felder bleiben ungepflegt (–)</div>
+            <div class="text-sm font-semibold text-white">${typeof t === 'function' ? t('lg.nutrEditTitle') : 'Nährwerte bearbeiten'}</div>
+            <div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('lg.nutrEditSub', { u: invEsc(u) }) : `Angaben je 100 ${invEsc(u)} · leere Felder bleiben ungepflegt (–)`}</div>
           </div>
-          <span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300">Editiermodus</span>
+          <span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300">${typeof t === 'function' ? t('lg.nutrEditBadge') : 'Editiermodus'}</span>
         </div>
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
           ${editInput('invNutrEditKcal', 'kcal100', 'kcal', d.kcal100)}
-          ${editInput('invNutrEditP', 'p100', 'Protein (g)', d.p100)}
-          ${editInput('invNutrEditC', 'c100', 'Kohlenhydrate (g)', d.c100)}
-          ${editInput('invNutrEditF', 'f100', 'Fett (g)', d.f100)}
+          ${editInput('invNutrEditP', 'p100', `${typeof t === 'function' ? t('lg.donutProtein') : 'Protein'} (g)`, d.p100)}
+          ${editInput('invNutrEditC', 'c100', `${typeof t === 'function' ? t('lg.donutCarbs') : 'Kohlenhydrate'} (g)`, d.c100)}
+          ${editInput('invNutrEditF', 'f100', `${typeof t === 'function' ? t('lg.donutFat') : 'Fett'} (g)`, d.f100)}
         </div>
         <div id="invNutrEditError" class="hidden text-[11px] text-rose-300"></div>
         <div class="space-y-2 pt-1 border-t border-zinc-800/80">
           <div class="flex flex-wrap items-center gap-2">
-            <button type="button" onclick="invNutrSearch('${jsKey}', false)" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-200 transition">Nährwerte suchen</button>
-            ${mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function' ? `<button type="button" onclick="invOpenItemEan('${jsKey}', { editNutr: true })" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">Per Barcode / Foto</button>` : ''}
+            <button type="button" onclick="invNutrSearch('${jsKey}', false)" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-200 transition">${typeof t === 'function' ? t('lg.nutrBtnSearch') : 'Nährwerte suchen'}</button>
+            ${mat && mat.materialType === 'RAW' && typeof matEanOpen === 'function' ? `<button type="button" onclick="invOpenItemEan('${jsKey}', { editNutr: true })" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 transition">${typeof t === 'function' ? t('lg.nutrBtnBarcode') : 'Per Barcode / Foto'}</button>` : ''}
           </div>
           <div id="invNutrBox" class="flex flex-wrap gap-1.5">${invNutrChipsHtml()}</div>
         </div>
         <div class="flex flex-wrap items-center justify-end gap-2 pt-1 border-t border-zinc-800/80">
-          <button type="button" onclick="invNutrCancelEdit()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">Abbrechen</button>
-          <button type="button" onclick="invNutrSaveEdit('${jsKey}')" class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 transition">✓ Speichern</button>
+          <button type="button" onclick="invNutrCancelEdit()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">${typeof t === 'function' ? t('lg.btnCancel') : 'Abbrechen'}</button>
+          <button type="button" onclick="invNutrSaveEdit('${jsKey}')" class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 transition">${typeof t === 'function' ? t('lg.btnSaveShort') : '✓ Speichern'}</button>
         </div>
       </section>`;
   }
@@ -1825,11 +1825,11 @@ function invNutrRenderCard(it, mat, u, key, jsKey) {
     ? `Im Bestand: <b class="text-white">${Math.round(fields.kcal100 * stockFactor).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</b> · Protein ${fmtNum((fields.p100 || 0) * stockFactor, 0)} g · KH ${fmtNum((fields.c100 || 0) * stockFactor, 0)} g · Fett ${fmtNum((fields.f100 || 0) * stockFactor, 0)} g`
     : '';
   const statusBadge = !fields.hasAny
-    ? '<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-[10px] text-zinc-400">Nicht gepflegt</span>'
+    ? `<span class="px-2 py-0.5 rounded-full bg-zinc-800 border border-border text-[10px] text-zinc-400">${typeof t === 'function' ? t('lg.nutrNotMaintained') : 'Nicht gepflegt'}</span>`
     : (n && n.est
-      ? '<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[10px] text-sky-300">≈ Geschätzt</span>'
+      ? `<span class="px-2 py-0.5 rounded-full bg-sky-500/15 border border-sky-500/35 text-[10px] text-sky-300">${typeof t === 'function' ? t('lg.nutrEstBadge') : '≈ Geschätzt'}</span>`
       : (n && n.auto
-        ? '<span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[10px] text-cyan-300">Automatisch</span>'
+        ? `<span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-[10px] text-cyan-300">${typeof t === 'function' ? t('lg.nutrAutoBadge') : 'Automatisch'}</span>`
         : ''));
   const readTile = (label, valStr, accent = 'text-white') => `
     <div class="rounded-xl bg-zinc-950/70 border border-zinc-800/80 px-2.5 py-2 min-w-0">
@@ -1841,24 +1841,24 @@ function invNutrRenderCard(it, mat, u, key, jsKey) {
   const srcText = fields.hasAny
     ? (n && n.src
       ? `Quelle: ${invEsc(n.src)}${n.est ? ' (≈ Näherung – wird beim Scan eines ähnlichen Artikels aktualisiert)' : n.auto ? ' (automatisch – bitte prüfen)' : ''}`
-      : 'Manuell gepflegt')
-    : 'Noch keine Nährwerte hinterlegt. Über „Bearbeiten“ manuell eintragen, online suchen oder per Barcode/Foto übernehmen.';
+      : (typeof t === 'function' ? t('lg.nutrSrcManual') : 'Manuell gepflegt'))
+    : (typeof t === 'function' ? t('lg.nutrSrcEmpty') : 'Noch keine Nährwerte hinterlegt. Über „Bearbeiten“ manuell eintragen, online suchen oder per Barcode/Foto übernehmen.');
 
   return `
     <section class="rounded-2xl bg-card border border-border p-4 space-y-2.5">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex flex-wrap items-center gap-2 min-w-0">
-          <span class="text-sm font-semibold text-white">Nährwerte je 100 ${invEsc(u)}</span>
+          <span class="text-sm font-semibold text-white">${typeof t === 'function' ? t('lg.nutrReadTitle', { u: invEsc(u) }) : `Nährwerte je 100 ${invEsc(u)}`}</span>
           ${statusBadge}
         </div>
-        <button type="button" onclick="invNutrStartEdit('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 shrink-0 transition">✎ Bearbeiten</button>
+        <button type="button" onclick="invNutrStartEdit('${jsKey}')" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 shrink-0 transition">${typeof t === 'function' ? t('lg.nutrBtnEdit') : '✎ Bearbeiten'}</button>
       </div>
       ${hasPositiveMacroOrKcal ? invDonutHtml({ kcal100: fields.kcal100 ?? 0, p100: fields.p100 ?? 0, c100: fields.c100 ?? 0, f100: fields.f100 ?? 0 }) : ''}
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
-        ${readTile('Kalorien', fields.kcal100 !== null ? invNutrFmtVal(fields.kcal100, 'kcal', 0) : '–', fields.kcal100 !== null ? 'text-white' : 'text-zinc-500')}
-        ${readTile('Protein', fields.p100 !== null ? invNutrFmtVal(fields.p100, 'g', 1) : '–', fields.p100 !== null ? 'text-sky-300' : 'text-zinc-500')}
-        ${readTile('Kohlenhydrate', fields.c100 !== null ? invNutrFmtVal(fields.c100, 'g', 1) : '–', fields.c100 !== null ? 'text-cyan-300' : 'text-zinc-500')}
-        ${readTile('Fett', fields.f100 !== null ? invNutrFmtVal(fields.f100, 'g', 1) : '–', fields.f100 !== null ? 'text-rose-300' : 'text-zinc-500')}
+        ${readTile(typeof t === 'function' ? t('lg.nutrCalories') : 'Kalorien', fields.kcal100 !== null ? invNutrFmtVal(fields.kcal100, 'kcal', 0) : '–', fields.kcal100 !== null ? 'text-white' : 'text-zinc-500')}
+        ${readTile(typeof t === 'function' ? t('lg.donutProtein') : 'Protein', fields.p100 !== null ? invNutrFmtVal(fields.p100, 'g', 1) : '–', fields.p100 !== null ? 'text-sky-300' : 'text-zinc-500')}
+        ${readTile(typeof t === 'function' ? t('lg.donutCarbs') : 'Kohlenhydrate', fields.c100 !== null ? invNutrFmtVal(fields.c100, 'g', 1) : '–', fields.c100 !== null ? 'text-cyan-300' : 'text-zinc-500')}
+        ${readTile(typeof t === 'function' ? t('lg.donutFat') : 'Fett', fields.f100 !== null ? invNutrFmtVal(fields.f100, 'g', 1) : '–', fields.f100 !== null ? 'text-rose-300' : 'text-zinc-500')}
       </div>
       ${nutrStock ? `<div class="text-[11px] text-zinc-400">${nutrStock}</div>` : ''}
       <div class="text-[11px] text-zinc-500">${srcText}</div>
@@ -1911,7 +1911,7 @@ function invSaveItemMaster(key) {
   const it = state.inventory && state.inventory[key];
   if (it) it.lastUpdated = new Date().toISOString();
   saveState();
-  if (typeof showToast === 'function') showToast('Artikelstamm gesichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.masterSaved') : 'Artikelstamm gesichert');
   render();
 }
 
@@ -1928,7 +1928,7 @@ function invNutrPick(i) {
     invNutrDraft.src = src;
     if (r.image) invNutrDraft.image = r.image;
     render();
-    if (typeof showToast === 'function') showToast('Werte in Entwurf übernommen – mit „Speichern“ sichern');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('lg.nutrDraftLoaded') : 'Werte in Entwurf übernommen – mit „Speichern“ sichern');
     return;
   }
   const oldNutr = { kcal100: 0, p100: 0, c100: 0, f100: 0, ...(it.nutr || {}) };
@@ -1966,7 +1966,7 @@ async function invNutrSearch(key, auto) {
   const it = state.inventory[key];
   if (!it) return;
   const box = document.getElementById('invNutrBox');
-  if (box) box.innerHTML = '<span class="text-[11px] text-zinc-500">Suche …</span>';
+  if (box) box.innerHTML = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.nutrSearching') : 'Suche …'}</span>`;
   let results = [];
   try {
     const clean = String(it.name).replace(/\s*\([^)]*\)\s*/g, ' ').replace(/\b\d{8,14}\b/g, '').trim();
@@ -1983,7 +1983,7 @@ async function invNutrSearch(key, auto) {
   if (!invNutrResults.length && !it.nonFood && (!it.nutr || !auto) && typeof invAiNutritionBatch === 'function') {
     const lsKey = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
     if ((localStorage.getItem(lsKey) || '').trim()) {
-      if (box) box.innerHTML = '<span class="text-[11px] text-zinc-500">KI-Schätzung …</span>';
+      if (box) box.innerHTML = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.nutrAiEst') : 'KI-Schätzung …'}</span>`;
       try {
         const est = await invAiNutritionBatch([it.name]);
         if (est[it.name] && invSetEstNutr(it, est[it.name], 'KI-Schätzung (Gemini)', 0.45)) {
@@ -1995,7 +1995,7 @@ async function invNutrSearch(key, auto) {
   }
   if (invViewKey === key && currentTab === 'inventory') {
     render();
-    if (!invNutrResults.length) { const b = document.getElementById('invNutrBox'); if (b) b.innerHTML = '<span class="text-[11px] text-zinc-500">Keine Treffer – Werte bitte manuell eintragen.</span>'; }
+    if (!invNutrResults.length) { const b = document.getElementById('invNutrBox'); if (b) b.innerHTML = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.nutrNoHits') : 'Keine Treffer – Werte bitte manuell eintragen.'}</span>`; }
   }
 }
 
@@ -2007,7 +2007,7 @@ function invItemToShoppingList(key) {
   const min = Number(it.minThresholdGrams) || 0;
   const grams = Math.max(1, Math.round(min > 0 ? min * 2 - Math.max(0, it.currentGrams) : (isDisc ? 1 : 500)));
   if (typeof mergeIngredientsIntoShoppingList === 'function') mergeIngredientsIntoShoppingList([{ name: it.name, grams, ...(isDisc ? { unit: u === 'Stk' ? 'Stk.' : u } : {}) }], 'Lager: Nachkauf');
-  showToast(`${it.name} auf die Einkaufsliste gesetzt`);
+  showToast(typeof t === 'function' ? t('lg.shopAdded', { name: it.name }) : `${it.name} auf die Einkaufsliste gesetzt`);
 }
 
 // =====================================================================
@@ -2154,8 +2154,8 @@ function invRenderReport() {
     const below = Number(it.minThresholdGrams) > 0 && it.currentGrams <= it.minThresholdGrams;
     const perDay = (cons30[it.foodId] || 0) / 30;
     const reach = perDay > 0 ? it.currentGrams / perDay : null;
-    if (below) critical.push({ it, why: it.currentGrams <= 0 ? 'leer' : 'unter Mindestbestand', rank: 0 });
-    else if (reach !== null && reach <= 7) critical.push({ it, why: `reicht noch ~${Math.max(0, Math.round(reach))} Tage`, rank: reach });
+    if (below) critical.push({ it, why: it.currentGrams <= 0 ? (typeof t === 'function' ? t('lg.empty').toLowerCase() : 'leer') : (typeof t === 'function' ? t('lg.repBelowMin') : 'unter Mindestbestand'), rank: 0 });
+    else if (reach !== null && reach <= 7) critical.push({ it, why: typeof t === 'function' ? t('lg.repReachDays', { n: Math.max(0, Math.round(reach)) }) : `reicht noch ~${Math.max(0, Math.round(reach))} Tage`, rank: reach });
   });
   critical.sort((a, b) => a.rank - b.rank);
 
@@ -2181,7 +2181,7 @@ function invRenderReport() {
   const wasteRate = consumeAndWaste > 0 ? Math.round((tot.waste / consumeAndWaste) * 100) : 0;
   const unvalued = items.filter(it => it.currentGrams > 0 && !(Number(it.totalValue) > 0)).length;
   const estimated = items.filter(it => invIsEstimated(it)).length;
-  const perLabel = gran === 'month' ? 'letzte 12 Monate' : 'letzte 12 Wochen';
+  const perLabel = gran === 'month' ? (typeof t === 'function' ? t('lg.rep12Months') : 'letzte 12 Monate') : (typeof t === 'function' ? t('lg.rep12Weeks') : 'letzte 12 Wochen');
 
   // ---- Eine Reporting-Seite, drei Ansichten: Verbrauch · Bestand · Zu-/Abgänge ----
   const mr = typeof matRepSections === 'function' ? matRepSections(card, periodStart, perLabel) : null;
@@ -2189,40 +2189,40 @@ function invRenderReport() {
   const viewBtn = (id, label, sub) => `<button type="button" onclick="invRepSetView('${id}')" class="flex-1 py-1.5 rounded-lg text-center transition ${view === id ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}"><span class="block text-[11px] font-semibold">${label}</span><span class="block text-[9px] ${view === id ? 'text-zinc-800' : 'text-zinc-500'}">${sub}</span></button>`;
   const unvaluedNote = (unvalued || estimated) ? `<p class="text-[10px] text-zinc-500">${unvalued ? `${unvalued} Artikel unbewertet` : ''}${unvalued && estimated ? ' · ' : ''}${estimated ? `${estimated} Artikel mit geschätztem Preis (werden beim nächsten Bon korrigiert)` : ''}.</p>` : '';
 
-  const cardFlow = card('Zugänge vs. Abgänge', `
+  const cardFlow = card(typeof t === 'function' ? t('lg.repFlowTitle') : 'Zugänge vs. Abgänge', `
         <div class="flex gap-0.5">${bars}</div>
-        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400"><span><span class="text-sky-400">■</span> Zugang ${invRepFmt(tot.inn, mode)}</span><span><span class="text-cyan-400">■</span> Verbrauch ${invRepFmt(tot.out, mode)}</span><span><span class="text-rose-400">■</span> Verderb ${invRepFmt(tot.waste, mode)}</span></div>
+        <div class="flex flex-wrap gap-x-3 gap-y-0.5 text-[10px] text-zinc-400"><span><span class="text-sky-400">■</span> ${typeof t === 'function' ? t('lg.repIn') : 'Zugang'} ${invRepFmt(tot.inn, mode)}</span><span><span class="text-cyan-400">■</span> ${typeof t === 'function' ? t('lg.repOut') : 'Verbrauch'} ${invRepFmt(tot.out, mode)}</span><span><span class="text-rose-400">■</span> ${typeof t === 'function' ? t('lg.repWaste') : 'Verderb'} ${invRepFmt(tot.waste, mode)}</span></div>
         <div class="text-[10px] text-zinc-500">Inventur-Korrekturen ${tot.adjust >= 0 ? '+' : '−'}${invRepFmt(tot.adjust, mode)}${mode === 'value' ? ` · Neubewertungen ${tot.revalue >= 0 ? '+' : '−'}${invRepFmt(tot.revalue, mode)}` : ''} · Verderbquote ${wasteRate} %`, perLabel);
-  const cardWaste = card('Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : '<p class="text-[11px] text-zinc-500">Kein Verderb im Zeitraum.</p>', perLabel);
-  const cardLevel = card(mode === 'qty' ? 'Bestandsmenge im Verlauf' : 'Lagerwert im Verlauf', `
+  const cardWaste = card(typeof t === 'function' ? t('lg.repWasteTitle') : 'Verderb nach Artikel', topWaste.length ? topWaste.map(([k, v]) => linkRow(k, '−' + invEur(v))).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repNoWaste') : 'Kein Verderb im Zeitraum.'}</p>`, perLabel);
+  const cardLevel = card(mode === 'qty' ? (typeof t === 'function' ? t('lg.repLevelQty') : 'Bestandsmenge im Verlauf') : (typeof t === 'function' ? t('lg.repLevelVal') : 'Lagerwert im Verlauf'), `
         ${levelSvg}
         <div class="text-[11px] text-zinc-400">Aktuell <b class="text-white">${invRepFmt(nowTotal, mode)}</b> · Spanne ${invRepFmt(lo, mode)} – ${invRepFmt(hi, mode)}</div>
         <div class="text-[10px] text-zinc-500">Aus den gebuchten Bewegungen rückgerechnet. Frühere manuelle Zugänge und Inventuren fehlen im Journal.</div>`, perLabel);
-  const cardCritical = card('Kritische Bestände', critical.length ? `
+  const cardCritical = card(typeof t === 'function' ? t('lg.repCritTitle') : 'Kritische Bestände', critical.length ? `
         ${critical.slice(0, 8).map(c => linkRow(c.it.foodId, invFmtGrams(c.it.currentGrams, c.it.unit), c.why)).join('')}
-        <button type="button" onclick="invLowStockToShoppingList()" class="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-[11px] transition">${uiIcon('cart', 'w-3.5 h-3.5')}Nachkauf auf die Einkaufsliste</button>`
-        : '<p class="text-[11px] text-zinc-500">Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.</p>');
-  const cardIdle = card('Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : 'nie verbraucht')).join('') : '<p class="text-[11px] text-zinc-500">Kein gebundenes Kapital ohne Verbrauch.</p>', 'seit 30 Tagen unbewegt');
+        <button type="button" onclick="invLowStockToShoppingList()" class="w-full inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-medium text-[11px] transition">${uiIcon('cart', 'w-3.5 h-3.5')}${typeof t === 'function' ? t('lg.repRestockBtn') : 'Nachkauf auf die Einkaufsliste'}</button>`
+        : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repCritOk') : 'Alles im grünen Bereich. Für Warnungen bei den Artikeln einen Mindestbestand setzen.'}</p>`);
+  const cardIdle = card(typeof t === 'function' ? t('lg.repIdleTitle') : 'Ladenhüter', idle.length ? idle.map(it => linkRow(it.foodId, invEur(it.totalValue), lastConsume[it.foodId] ? `zuletzt verbraucht ${lastConsume[it.foodId].split('-').reverse().join('.')}` : (typeof t === 'function' ? t('lg.repNeverUsed') : 'nie verbraucht'))).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repIdleOk') : 'Kein gebundenes Kapital ohne Verbrauch.'}</p>`, typeof t === 'function' ? t('lg.repIdleSub') : 'seit 30 Tagen unbewegt');
 
   const rorCard = typeof rorRenderCard === 'function' ? rorRenderCard() : '';
   let body;
   if (view === 'use') {
-    body = mr ? `${mr.period}${rorCard}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : `${rorCard}<p class="text-[11px] text-zinc-500">Materialstamm nicht geladen.</p>`;
+    body = mr ? `${mr.period}${rorCard}${mr.daily}${mr.co2 || ''}${mr.top}<p class="text-[10px] text-zinc-500">Aus den Materialbelegen (feste Ist-Werte zum Buchungszeitpunkt). Stornierte Belege und Vorkochen zählen nicht als Verbrauch.</p>` : `${rorCard}<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('lg.repUnloaded') : 'Materialstamm nicht geladen.'}</p>`;
   } else if (view === 'recipes') {
     body = `${rorCard}${mr ? mr.recipes : ''}`;
   } else if (view === 'stock') {
     body = `${mr ? mr.stock : ''}${cardCritical}${cardIdle}${cardLevel}${unvaluedNote}`;
   } else {
     body = `<div class="grid grid-cols-2 gap-2">
-        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', 'Wochen')}${seg('gran', gran, 'month', 'Monate')}</div>
-        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', 'Wert €')}${seg('mode', mode, 'qty', 'Menge')}</div>
+        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('gran', gran, 'week', typeof t === 'function' ? t('lg.repWeeks') : 'Wochen')}${seg('gran', gran, 'month', typeof t === 'function' ? t('lg.repMonths') : 'Monate')}</div>
+        <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">${seg('mode', mode, 'value', typeof t === 'function' ? t('lg.repValEur') : 'Wert €')}${seg('mode', mode, 'qty', typeof t === 'function' ? t('lg.repQty') : 'Menge')}</div>
       </div>${cardFlow}${mr ? mr.balance : ''}${cardWaste}`;
   }
 
   return `
     <div class="space-y-3">
       <div class="flex gap-1 bg-zinc-900 border border-border rounded-xl p-1">
-        ${viewBtn('use', 'Verbrauch', 'Tag · Zutaten')}${viewBtn('stock', 'Bestand', 'Wert · Warnungen')}${viewBtn('flow', 'Zu/Abgang', 'Verlauf · Saldo')}${viewBtn('recipes', 'Rezepte', 'Kosten')}
+        ${viewBtn('use', typeof t === 'function' ? t('lg.repTabUse') : 'Verbrauch', typeof t === 'function' ? t('lg.repTabUseSub') : 'Tag · Zutaten')}${viewBtn('stock', typeof t === 'function' ? t('lg.repTabStock') : 'Bestand', typeof t === 'function' ? t('lg.repTabStockSub') : 'Wert · Warnungen')}${viewBtn('flow', typeof t === 'function' ? t('lg.repTabFlow') : 'Zu/Abgang', typeof t === 'function' ? t('lg.repTabFlowSub') : 'Verlauf · Saldo')}${viewBtn('recipes', typeof t === 'function' ? t('lg.repTabRecipes') : 'Rezepte', typeof t === 'function' ? t('lg.repTabRecipesSub') : 'Kosten')}
       </div>
       ${body}
     </div>`;
