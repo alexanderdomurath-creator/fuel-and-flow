@@ -598,19 +598,21 @@ function sfJumpToStash(purId) {
 }
 
 function sfHandoverToStash(purId) {
-  const p = (state.purchases || []).find(x => x && x.id === purId);
-  if (!p) return;
+  const id = String(purId || '').trim();
+  if (!id) return;
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) {
+    if (typeof showToast === 'function') showToast('Beleg wurde nicht gefunden.');
+    return;
+  }
   if (typeof flSession === 'function' && !flSession() && typeof flOpenAuthModal === 'function') {
-    flOpenAuthModal();
+    flOpenAuthModal('');
     return;
   }
-  const anchor = document.getElementById('sfBookingAnchor');
-  if (anchor && typeof anchor.scrollIntoView === 'function') {
-    anchor.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    if (typeof showToast === 'function') showToast('Unten im Bereich „Stash-Buchung“ kannst du den Beleg übergeben.');
-    return;
+  if (typeof flPostSingle === 'function') {
+    return flPostSingle(id);
   }
-  if (typeof sfOpenAlloc === 'function') sfOpenAlloc(purId);
+  if (typeof showToast === 'function') showToast('Stash-Anbindung (finance-link.js) ist nicht verfügbar.');
 }
 
 function sfOpenReceiptDetail(purId) {
@@ -632,6 +634,8 @@ function sfRenderReceiptDetailsHtml(h, pur, st) {
   const hasStashRef = Boolean(finDocId);
   const docIds = sfReceiptDocIds(pur);
   const extUrl = sfStashExternalDocUrl(pur);
+  const isHandoverBusy = Boolean(typeof flState !== 'undefined' && flState.handoverBusyIds && typeof flState.handoverBusyIds.has === 'function' && flState.handoverBusyIds.has(purId));
+  const handoverErr = (typeof flState !== 'undefined' && flState.handoverErrors && flState.handoverErrors[purId]) ? String(flState.handoverErrors[purId]) : '';
   return `
     <div class="border-t border-zinc-800/80 bg-zinc-950/60 px-3 py-3 space-y-2.5 text-[11px]">
       <div class="grid grid-cols-1 sm:grid-cols-[148px_minmax(0,1fr)] gap-3 items-start">
@@ -670,13 +674,14 @@ function sfRenderReceiptDetailsHtml(h, pur, st) {
             <span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 tabular-nums">${h.splitCount || 0} Split${h.splitCount === 1 ? '' : 's'}</span>
             ${pur && pur.finPostedAt ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 truncate">Gebucht: ${invEsc(String(pur.finPostedAt).slice(0, 10))}</span>` : ''}
           </div>
+          ${handoverErr ? `<div role="alert" class="rounded-lg bg-rose-500/15 border border-rose-500/35 px-2.5 py-1.5 text-[10px] text-rose-200 leading-snug">⚠ ${invEsc(handoverErr)}</div>` : ''}
           <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
             ${hasStashRef
               ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold shrink-0 transition" title="${extUrl ? 'In Stash im neuen Tab öffnen' : 'Stash-Beleg-ID kopieren & Ansicht öffnen'}">In Stash öffnen ↗</button>`
               : (pur && pur.finSkipped
                 ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfRestoreToQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold shrink-0 transition">Wieder in Queue</button>`
-                : `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition">An Stash übergeben</button>
-                   <button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfConfirmDiscardFromQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-semibold shrink-0 transition" title="Beleg aus der Stash-Sync-Queue verwerfen (ember-Daten bleiben erhalten)">Aus Queue entfernen</button>`)}
+                : `<button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled aria-busy="true"' : ''} onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition disabled:opacity-50 disabled:cursor-wait">${isHandoverBusy ? '⏳ Übergabe…' : 'An Stash übergeben'}</button>
+                   <button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled' : ''} onclick="event.stopPropagation(); sfConfirmDiscardFromQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-semibold shrink-0 transition disabled:opacity-40" title="Beleg aus der Stash-Sync-Queue verwerfen (ember-Daten bleiben erhalten)">Aus Queue entfernen</button>`)}
             ${docIds.length || hasStashRef
               ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptDetail(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200 text-[10px] font-semibold shrink-0 transition">Beleg-Detail öffnen</button>`
               : ''}

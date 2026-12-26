@@ -20,7 +20,7 @@ const FL_DEFAULT_MAP = {
   DEPOSIT: ['1320'],
   OTHER: []
 };
-const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '', mapOpen: false };
+const flState = { email: '', accounts: null, costObjects: null, loading: false, loadFailed: false, busy: false, handoverBusyIds: new Set(), handoverErrors: {}, syncingStatus: false, statusLoaded: false, msg: '', msgErr: false, authStatus: 'unknown', authError: '', authModalOpen: false, authModalReason: '', mapOpen: false };
 let _flMemSession = null;
 let _flExpiredNotified = false;
 
@@ -1468,6 +1468,207 @@ function flPending(ex) {
     splitsByRec.set(s.receiptId, arr);
   });
   return ((ex && ex.headers) || []).filter(h => flIsPurchasePending(byId.get(h.id), h, splitsByRec.get(h.id) || []));
+}
+
+async function flPostSingle(purId) {
+  const id = String(purId || '').trim();
+  if (!id) return { ok: false, error: 'Keine Beleg-ID übergeben.' };
+  if (!(flState.handoverBusyIds instanceof Set)) flState.handoverBusyIds = new Set();
+  if (!flState.handoverErrors || typeof flState.handoverErrors !== 'object') flState.handoverErrors = {};
+  if (flState.busy || flState.handoverBusyIds.has(id)) return { ok: false, error: 'Übergabe läuft bereits.' };
+
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) {
+    const msg = `Beleg ${id} wurde nicht gefunden.`;
+    if (typeof showToast === 'function') showToast('Finance: ' + msg);
+    return { ok: false, error: msg };
+  }
+  if (!flSession()) {
+    if (typeof flOpenAuthModal === 'function') flOpenAuthModal('');
+    return { ok: false, error: 'Bitte zuerst bei Stash anmelden.' };
+  }
+  if (p.finDocId && p.finStatus !== 'reversed' && !p.finPendingResync) {
+    delete flState.handoverErrors[id];
+    if (typeof sfRenderExport === 'function') sfRenderExport();
+    if (typeof showToast === 'function') showToast('Beleg ist bereits in Stash verknüpft.');
+    return { ok: true, alreadyBooked: true, docId: p.finDocId };
+  }
+
+  const failHandover = (errMsg) => {
+    const clean = String(errMsg || 'Unbekannter Fehler bei der Übergabe.');
+    flState.handoverErrors[id] = clean;
+    if (typeof sfExpandedReceiptIds !== 'undefined' && sfExpandedReceiptIds && typeof sfExpandedReceiptIds.add === 'function') {
+      sfExpandedReceiptIds.add(id);
+    }
+    flState.msg = clean;
+    flState.msgErr = true;
+    if (typeof showToast === 'function') showToast('Finance: ' + clean);
+    return { ok: false, error: clean };
+  };
+
+  delete flState.handoverErrors[id];
+  flState.handoverBusyIds.add(id);
+  if (typeof sfExpandedReceiptIds !== 'undefined' && sfExpandedReceiptIds && typeof sfExpandedReceiptIds.add === 'function') {
+    sfExpandedReceiptIds.add(id);
+  }
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+
+  let ok = false, dup = false;
+  let result = null;
+  try {
+    await flToken();
+    if (!flState.accounts || !flState.accounts.length) {
+      await flLoadAccounts(true);
+    }
+    const hasAcc = accId => (flState.accounts || []).some(a => String(a.id) === String(accId));
+    if (!flState.accounts || !flState.accounts.length) {
+      result = failHandover('Stash-Konten konnten nicht geladen werden. Bitte Verbindung prüfen und erneut versuchen.');
+      return result;
+    }
+    if (!hasAcc(FL_CLEARING_ACCOUNT)) {
+      result = failHandover(`Konto ${FL_CLEARING_ACCOUNT} (Verrechnung Ember) fehlt in Stash.`);
+      return result;
+    }
+
+    const ex = sfBuildExport('', true);
+    const h = (ex.headers || []).find(x => x && x.id === id);
+    if (!h) {
+      result = failHandover('Beleg ist nicht für die Stash-Übergabe freigegeben oder ausgeschlossen.');
+      return result;
+    }
+    if (Math.abs(Number(h.totalAmount) || 0) < 0.005) {
+      result = failHandover('Belege mit 0,00 € können nicht an Stash übergeben werden.');
+      return result;
+    }
+    const hSplits = (ex.splits || []).filter(s => s && s.receiptId === h.id);
+    if (!hSplits.length) {
+      result = failHandover('Keine gültigen Splits für diesen Beleg vorhanden.');
+      return result;
+    }
+
+    const missingTags = new Set();
+    let missingCustomAcc = 0;
+    let summaryErr = '';
+    hSplits.forEach(s => {
+      const acc = s.accountId || flAccountFor(s.accountTag);
+      if (!acc || !hasAcc(acc)) {
+        if (s.accountId) missingCustomAcc++;
+        else missingTags.add(s.accountTag);
+      } else {
+        const accObj = (flState.accounts || []).find(a => String(a.id) === String(acc));
+        if (flIsSummaryAccount(accObj || acc) && !summaryErr) {
+          summaryErr = `Konto ${acc} ist ein Sammelkonto und kann nicht direkt bebucht werden.`;
+        }
+      }
+    });
+    if (missingTags.size) {
+      result = failHandover('Bitte zuerst Konten zuordnen: ' + [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '));
+      return result;
+    }
+    if (missingCustomAcc) {
+      result = failHandover('Mindestens eine Kontierungsaufteilung hat kein gültiges Konto.');
+      return result;
+    }
+    if (summaryErr) {
+      result = failHandover(summaryErr);
+      return result;
+    }
+
+    const merchantMap = await flResolveMerchants([h.merchant]);
+    const vInfo = flResolveVersionInfo(p, h, hSplits);
+    p.documentKey = vInfo.documentKey;
+    p.documentVersion = vInfo.version;
+    p.documentIdempotencyKey = vInfo.idempotencyKey;
+    const items = flBuildItems(h, hSplits, vInfo.idempotencyKey);
+    const needsCo = hSplits.some(s => s.needsCostAssignment || (s.accountTag === 'DIRECT_FOOD' && !s.costObjectId));
+    const mName = String(h.merchant || '').trim();
+    const merchantId = mName ? (merchantMap.get(mName) || null) : null;
+    const dmsPatch = flBuildDmsPatch(p);
+
+    let docId = null, fresh = false;
+    try {
+      docId = await flRest('rpc/fin_sync_ember_versioned_document', {
+        method: 'POST',
+        body: {
+          p_document_key: vInfo.documentKey,
+          p_document_version: vInfo.version,
+          p_document_idempotency_key: vInfo.idempotencyKey,
+          p_doc_date: h.date,
+          p_posting_date: h.date,
+          p_merchant_id: merchantId,
+          p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
+          p_items: items,
+          p_dms_ref: dmsPatch ? dmsPatch.dms_ref : null,
+          p_prev_doc_id: (vInfo.isResync && FL_UUID.test(String(p.finDocId))) ? p.finDocId : null
+        }
+      });
+      ok = true;
+      fresh = true;
+    } catch (rpcErr) {
+      const isMissingRpc = rpcErr && (rpcErr.status === 404 || rpcErr.code === 'PGRST202' || /fin_sync_ember_versioned_document/i.test(rpcErr.message || ''));
+      if (isMissingRpc && !vInfo.isResync) {
+        try {
+          docId = await flRest('rpc/fin_post_document', {
+            method: 'POST',
+            body: {
+              p_doc_date: h.date,
+              p_posting_date: h.date,
+              p_merchant_id: merchantId,
+              p_total_amount: Math.round(Number(h.totalAmount) * 100) / 100,
+              p_status: 'open',
+              p_source: 'ember_receipt',
+              p_raw_hash: 'ember:' + h.id,
+              p_ember_receipt_id: null,
+              p_items: items
+            }
+          });
+          ok = true;
+          fresh = true;
+        } catch (e2) {
+          if (e2.code !== '23505') throw e2;
+          dup = true;
+          const found = await flRest(`fin_documents?select=id&raw_hash=eq.${encodeURIComponent('ember:' + h.id)}&limit=1`).catch(() => []);
+          docId = found && found[0] ? found[0].id : 'vorhanden';
+        }
+      } else if (rpcErr && rpcErr.code === '23505') {
+        dup = true;
+        const found = await flRest(`fin_documents?select=id&or=(document_idempotency_key.eq.${encodeURIComponent(vInfo.idempotencyKey)},raw_hash.eq.${encodeURIComponent(vInfo.idempotencyKey)})&limit=1`).catch(() => []);
+        docId = found && found[0] ? found[0].id : (p.finDocId || 'vorhanden');
+      } else {
+        throw rpcErr;
+      }
+    }
+
+    p.finDocId = typeof docId === 'string' ? docId : String(docId);
+    p.finPostedAt = new Date().toISOString();
+    p.finSyncedVersion = vInfo.version;
+    p.finSyncedFingerprint = vInfo.fingerprint;
+    p.finPendingResync = false;
+    if (needsCo) p.finNeedsCostAssignment = true;
+    if (fresh) p.finStatus = 'open';
+    if (fresh) await flPostLinesBatch([{ docId: p.finDocId, p }]);
+    if (p.finDocId && p.finDocId !== 'vorhanden' && p.dmsRef) {
+      await flSyncDmsRef(p).catch(err => {
+        console.warn('DMS-Belegreferenz konnte nicht übertragen werden:', err && err.message ? err.message : err);
+      });
+    }
+    saveState();
+    if (typeof co2SyncPurchases === 'function') {
+      await co2SyncPurchases([p], { silent: true }).catch(() => {});
+    }
+    const label = dup ? 'Beleg war bereits in Stash vorhanden und wurde verknüpft.' : `Beleg an Stash übergeben (${h.merchant || id}).`;
+    flState.msg = label;
+    flState.msgErr = false;
+    if (typeof showToast === 'function') showToast(`✓ ${label}`);
+    result = { ok: true, dup, docId: p.finDocId };
+  } catch (e) {
+    result = failHandover(`${p.date || ''} ${p.store || id}: ${e && e.message ? e.message : e}`.trim());
+  } finally {
+    flState.handoverBusyIds.delete(id);
+    if (typeof sfRenderExport === 'function') sfRenderExport();
+    if (typeof invArchiveRefresh === 'function') invArchiveRefresh();
+  }
+  return result;
 }
 
 async function flPostAll() {
