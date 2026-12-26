@@ -673,7 +673,10 @@ function sfRenderReceiptDetailsHtml(h, pur, st) {
           <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
             ${hasStashRef
               ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold shrink-0 transition" title="${extUrl ? 'In Stash im neuen Tab öffnen' : 'Stash-Beleg-ID kopieren & Ansicht öffnen'}">In Stash öffnen ↗</button>`
-              : `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition">An Stash übergeben</button>`}
+              : (pur && pur.finSkipped
+                ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfRestoreToQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold shrink-0 transition">Wieder in Queue</button>`
+                : `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition">An Stash übergeben</button>
+                   <button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfConfirmDiscardFromQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-semibold shrink-0 transition" title="Beleg aus der Stash-Sync-Queue verwerfen (ember-Daten bleiben erhalten)">Aus Queue entfernen</button>`)}
             ${docIds.length || hasStashRef
               ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptDetail(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200 text-[10px] font-semibold shrink-0 transition">Beleg-Detail öffnen</button>`
               : ''}
@@ -1957,6 +1960,56 @@ function sfConfirmRemovePurchase(id) {
   });
 }
 
+function sfDiscardFromQueue(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return false;
+  if (p.finDocId && p.finStatus !== 'reversed') {
+    if (typeof showToast === 'function') showToast('⚠ Bereits in Stash gebuchte Belege können nicht verworfen werden.');
+    return false;
+  }
+  const nowIso = new Date().toISOString();
+  p.finSkipped = true;
+  p.finSkippedAt = nowIso;
+  p.updatedAt = nowIso;
+  if (sfAllocEdit && sfAllocEdit.id === id) sfAllocEdit = sfAllocEmptyState();
+  saveState();
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast('✓ Aus Stash-Sync-Queue entfernt');
+  return true;
+}
+
+function sfRestoreToQueue(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return false;
+  p.finSkipped = false;
+  delete p.finSkippedAt;
+  p.updatedAt = new Date().toISOString();
+  saveState();
+  sfRenderExport();
+  if (typeof showToast === 'function') showToast('✓ Wieder in Stash-Sync-Queue eingereiht');
+  return true;
+}
+
+function sfConfirmDiscardFromQueue(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  if (p.finDocId && p.finStatus !== 'reversed') {
+    if (typeof showToast === 'function') showToast('⚠ Bereits in Stash gebuchte Belege können nicht verworfen werden.');
+    return;
+  }
+  const merchant = (p.header && p.header.merchant) || p.store || 'Bon';
+  const info = `${p.date || ''} · ${merchant} · ${invEur(p.totalAmount)}`;
+  showConfirmDialog({
+    title: 'Aus Sync-Queue entfernen?',
+    message: info,
+    detail: 'Der Beleg wird dauerhaft als übersprungen markiert und nicht an Stash übergeben (auch nicht auf 1320 Pfandguthaben). Bereits fest verbuchte Belege und Stamm-Items in ember bleiben vollständig erhalten.',
+    confirmLabel: 'Verwerfen',
+    cancelLabel: 'Abbrechen',
+    danger: true,
+    onConfirm: () => sfDiscardFromQueue(id)
+  });
+}
+
 function sfToggleMerchantGuardrail(enabled) {
   if (!state.settings) state.settings = {};
   state.settings.merchantGuardrailEnabled = !!enabled;
@@ -2145,10 +2198,13 @@ function sfRenderAllocEditor(p) {
       <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
       ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">+ Split hinzufügen</button>` : ''}
     </div>
-    ${!locked ? `<div class="flex gap-2">
+    ${!locked ? `<div class="flex flex-wrap gap-2">
       ${p.finAllocations && p.finAllocations.length ? `<button type="button" onclick="sfAllocReset('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Zurücksetzen</button>` : ''}
+      ${p.finSkipped
+        ? `<button type="button" onclick="sfRestoreToQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">Wieder einreihen</button>`
+        : `<button type="button" onclick="sfConfirmDiscardFromQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold" title="Offenen Beleg aus der Stash-Sync-Queue entfernen, ohne ihn zu verbuchen">Verwerfen</button>`}
       <button type="button" onclick="sfAllocCancel()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Abbrechen</button>
-      <button id="sfAllocSaveBtn" type="button" onclick="sfAllocSave('${invEsc(p.id)}', ${total})" ${ok ? '' : 'disabled'} class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">Aufteilung speichern</button>
+      <button id="sfAllocSaveBtn" type="button" onclick="sfAllocSave('${invEsc(p.id)}', ${total})" ${ok ? '' : 'disabled'} class="flex-1 min-w-[140px] py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">Aufteilung speichern</button>
     </div>` : ''}
   </div>`;
 }
