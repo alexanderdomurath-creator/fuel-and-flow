@@ -197,13 +197,29 @@ function matPriceEstimatedCount() {
   return state.materials.filter(m => m.materialType === 'RAW' && Number(m.estPricePer100) > 0).length;
 }
 
+function matPriceCriteriaLabel(c) {
+  const fb = MAT_PRICE_CRITERIA_LABELS[c] || c;
+  return typeof t === 'function' ? t(`mp.crit.${c}`) : fb;
+}
+
+function matPriceMethodLabel(m) {
+  const fb = MAT_PRICE_METHOD_LABELS[m] || m;
+  return typeof t === 'function' ? t(`mp.method.${m}`) : fb;
+}
+
+function matPriceStatusLabel(s) {
+  const meta = MAT_PRICE_STATUS_META[s] || MAT_PRICE_STATUS_META.pruefen;
+  const key = MAT_PRICE_STATUS_META[s] ? s : 'pruefen';
+  return typeof t === 'function' ? t(`mp.status.${key}`) : meta.label;
+}
+
 function matPriceButtonHtml() {
   const unvalued = matPriceListUnvalued().length;
   const missingApprox = matPriceMissing(true).length;
   const parts = [];
-  parts.push(`<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-3.5 h-3.5')}<span>KI-Preisermittlung &amp; Plausibilität (${unvalued} unbewertet)</span></button>`);
+  parts.push(`<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('mp.btnBatch', { n: unvalued }) : `KI-Preisermittlung &amp; Plausibilität (${unvalued} unbewertet)`}</span></button>`);
   if (missingApprox) {
-    parts.push(`<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-border text-zinc-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${matPriceBusy ? 'Preise werden ermittelt …' : `${uiIcon('euro', 'w-3.5 h-3.5')}<span>Schnelle Näherungspreise (${missingApprox} ohne Preis)</span>`}</button>`);
+    parts.push(`<button type="button" onclick="matPriceFillRun(true)" ${matPriceBusy ? 'disabled' : ''} class="w-full py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-50 border border-border text-zinc-300 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${matPriceBusy ? (typeof t === 'function' ? t('mp.busyBtn') : 'Preise werden ermittelt …') : `${uiIcon('euro', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('mp.btnQuickApprox', { n: missingApprox }) : `Schnelle Näherungspreise (${missingApprox} ohne Preis)`}</span>`}</button>`);
   }
   return parts.join('');
 }
@@ -211,13 +227,13 @@ function matPriceButtonHtml() {
 async function matPriceFillRun(allRaw = false) {
   if (matPriceBusy) return;
   const list = matPriceMissing(allRaw);
-  if (!list.length) { if (typeof showToast === 'function') showToast('Es fehlen keine Preise.'); return; }
+  if (!list.length) { if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mp.noMissingPrices') : 'Es fehlen keine Preise.'); return; }
   matPriceBusy = true;
   if (typeof showToast === 'function') {
     const label = allRaw
-      ? (list.length === 1 ? '1 Artikel' : `${list.length} Artikel`)
-      : (list.length === 1 ? '1 Zutat' : `${list.length} Zutaten`);
-    showToast(`Preise für ${label} werden gesucht …`);
+      ? (list.length === 1 ? (typeof t === 'function' ? t('mp.unitItem1') : '1 Artikel') : (typeof t === 'function' ? t('mp.unitItemN', { n: list.length }) : `${list.length} Artikel`))
+      : (list.length === 1 ? (typeof t === 'function' ? t('mp.unitIng1') : '1 Zutat') : (typeof t === 'function' ? t('mp.unitIngN', { n: list.length }) : `${list.length} Zutaten`));
+    showToast(typeof t === 'function' ? t('mp.searchingToast', { label }) : `Preise für ${label} werden gesucht …`);
   }
   if (typeof render === 'function') render();
   const found = new Map();
@@ -236,8 +252,8 @@ async function matPriceFillRun(allRaw = false) {
           const slice = rest.slice(i, i + CHUNK);
           try {
             const est = await invTypicalPricesBatch(slice.map(m => m.name));
-            slice.forEach(m => { const kg = Number(est[m.name]); if (kg > 0 && kg < 500) found.set(m.id, { per100: kg / 10, src: 'Typischer Preis je kg (KI-Schätzung)' }); });
-          } catch (e) { failed = e && e.message ? e.message : 'KI-Schätzung fehlgeschlagen'; break; }
+            slice.forEach(m => { const kg = Number(est[m.name]); if (kg > 0 && kg < 500) found.set(m.id, { per100: kg / 10, src: typeof t === 'function' ? t('mp.aiEstSrc') : 'Typischer Preis je kg (KI-Schätzung)' }); });
+          } catch (e) { failed = e && e.message ? e.message : (typeof t === 'function' ? t('mp.aiEstFailed') : 'KI-Schätzung fehlgeschlagen'); break; }
         }
       }
     }
@@ -256,9 +272,11 @@ async function matPriceFillRun(allRaw = false) {
   }
   if (typeof render === 'function') render();
   const missingLeft = list.length - found.size;
-  let msg = found.size ? `≈ ${found.size} Näherungspreis${found.size === 1 ? '' : 'e'} eingetragen` : 'Keine Preise gefunden';
-  if (missingLeft > 0 && found.size) msg += ` · ${missingLeft} ohne Preis`;
-  if (noKey && missingLeft > 0) msg += ' (Gemini API-Key fehlt)';
+  let msg = found.size
+    ? (found.size === 1 ? (typeof t === 'function' ? t('mp.approxSaved1') : '≈ 1 Näherungspreis eingetragen') : (typeof t === 'function' ? t('mp.approxSavedN', { n: found.size }) : `≈ ${found.size} Näherungspreise eingetragen`))
+    : (typeof t === 'function' ? t('mp.noPricesFound') : 'Keine Preise gefunden');
+  if (missingLeft > 0 && found.size) msg += typeof t === 'function' ? t('mp.missingLeftSuffix', { n: missingLeft }) : ` · ${missingLeft} ohne Preis`;
+  if (noKey && missingLeft > 0) msg += typeof t === 'function' ? t('mp.missingKeySuffix') : ' (Gemini API-Key fehlt)';
   else if (failed && missingLeft > 0) msg += ` (${failed})`;
   if (typeof showToast === 'function') showToast(msg);
 }
@@ -363,7 +381,7 @@ function matPriceCollectContext(m, it = null) {
   if (m && m.name && typeof invOwnPricePer100 === 'function') {
     try {
       const own = invOwnPricePer100(m.name);
-      if (own && own.per100 > 0) history.push({ source: own.src || 'Eigener Bon', pricePer100: Math.round(own.per100 * 10000) / 10000 });
+      if (own && own.per100 > 0) history.push({ source: own.src || (typeof t === 'function' ? t('mp.ownReceipt') : 'Eigener Bon'), pricePer100: Math.round(own.per100 * 10000) / 10000 });
     } catch (e) {}
   }
 
@@ -419,23 +437,23 @@ function matPriceCollectContext(m, it = null) {
 function matPriceValidateRequest({ materialIds, valuationMethod, priceOverrides } = {}) {
   const errors = [];
   if (!Array.isArray(materialIds) || !materialIds.length) {
-    errors.push('Mindestens eine gültige materialId ist erforderlich.');
+    errors.push(typeof t === 'function' ? t('mp.valMinMatId') : 'Mindestens eine gültige materialId ist erforderlich.');
   } else {
     materialIds.forEach(id => {
-      if (typeof id !== 'string' || !id.trim()) errors.push('Ungültige materialId im Request.');
+      if (typeof id !== 'string' || !id.trim()) errors.push(typeof t === 'function' ? t('mp.valInvalidMatId') : 'Ungültige materialId im Request.');
       else {
         const m = matById(id);
-        if (!m || m.materialType !== 'RAW') errors.push(`Material nicht gefunden oder kein Rohmaterial: ${id}`);
+        if (!m || m.materialType !== 'RAW') errors.push(typeof t === 'function' ? t('mp.valMatNotFound', { id }) : `Material nicht gefunden oder kein Rohmaterial: ${id}`);
       }
     });
   }
   if (valuationMethod !== undefined && valuationMethod !== 'auto' && !MAT_PRICE_VALUATION_METHODS.includes(valuationMethod)) {
-    errors.push(`Ungültige Bewertungsart: ${valuationMethod}`);
+    errors.push(typeof t === 'function' ? t('mp.valInvalidMethod', { method: valuationMethod }) : `Ungültige Bewertungsart: ${valuationMethod}`);
   }
   if (priceOverrides && typeof priceOverrides === 'object') {
     Object.entries(priceOverrides).forEach(([id, p]) => {
       const n = Number(p);
-      if (!Number.isFinite(n) || n <= 0) errors.push(`Ungültiger Preis-Override für ${id}: muss > 0 sein.`);
+      if (!Number.isFinite(n) || n <= 0) errors.push(typeof t === 'function' ? t('mp.valInvalidOverride', { id }) : `Ungültiger Preis-Override für ${id}: muss > 0 sein.`);
     });
   }
   if (errors.length) return { ok: false, code: 'VALIDATION_ERROR', message: errors[0], errors };
@@ -552,11 +570,11 @@ function matPriceValidateSaveInput({ price, priceUnit, currency, unit, valuation
   const pu = Number(priceUnit);
   const cur = String(currency || '').trim().toUpperCase();
   const u = String(unit || '').trim();
-  if (!Number.isFinite(p) || p <= 0) errors.push('Preis muss eine gültige Zahl größer als 0 sein.');
-  if (!Number.isFinite(pu) || pu <= 0) errors.push('Preisbasis (Bezugsmenge) muss größer als 0 sein.');
-  if (!/^[A-Z]{3}$/.test(cur)) errors.push('Währung muss ein 3-stelliger ISO-Code sein (z. B. EUR).');
-  if (!u) errors.push('Mengeneinheit darf nicht leer sein.');
-  if (!MAT_PRICE_VALUATION_METHODS.includes(valuationMethod)) errors.push('Ungültige Bewertungsart.');
+  if (!Number.isFinite(p) || p <= 0) errors.push(typeof t === 'function' ? t('mp.valPricePos') : 'Preis muss eine gültige Zahl größer als 0 sein.');
+  if (!Number.isFinite(pu) || pu <= 0) errors.push(typeof t === 'function' ? t('mp.valPriceUnitPos') : 'Preisbasis (Bezugsmenge) muss größer als 0 sein.');
+  if (!/^[A-Z]{3}$/.test(cur)) errors.push(typeof t === 'function' ? t('mp.valCurrencyIso') : 'Währung muss ein 3-stelliger ISO-Code sein (z. B. EUR).');
+  if (!u) errors.push(typeof t === 'function' ? t('mp.valUnitEmpty') : 'Mengeneinheit darf nicht leer sein.');
+  if (!MAT_PRICE_VALUATION_METHODS.includes(valuationMethod)) errors.push(typeof t === 'function' ? t('mp.valMethodInvalid') : 'Ungültige Bewertungsart.');
   return { ok: errors.length === 0, errors, normalized: { price: p, priceUnit: pu, currency: cur, unit: u, valuationMethod } };
 }
 
@@ -586,7 +604,7 @@ async function matPriceEstimateForMaterials(materialIds, opts = {}) {
   const keyName = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
   const apiKey = (localStorage.getItem(keyName) || '').trim();
   if (!apiKey) {
-    return { ok: false, code: 'NO_API_KEY', message: 'Gemini API-Key fehlt. Bitte in den Einstellungen hinterlegen.', results: new Map(), errors: new Map() };
+    return { ok: false, code: 'NO_API_KEY', message: typeof t === 'function' ? t('mp.valNoApiKey') : 'Gemini API-Key fehlt. Bitte in den Einstellungen hinterlegen.', results: new Map(), errors: new Map() };
   }
 
   const contexts = materialIds.map(id => {
@@ -621,12 +639,12 @@ ${JSON.stringify(contexts)}`;
       else if (item && item.materialId) errors.set(String(item.materialId), v.message);
     });
     materialIds.forEach(id => {
-      if (!results.has(id) && !errors.has(id)) errors.set(id, 'Kein gültiges Ergebnis von der KI erhalten.');
+      if (!results.has(id) && !errors.has(id)) errors.set(id, typeof t === 'function' ? t('mp.errNoValidAi') : 'Kein gültiges Ergebnis von der KI erhalten.');
     });
-    return { ok: results.size > 0, code: results.size > 0 ? 'OK' : 'SCHEMA_ERROR', message: results.size ? '' : 'Keine gültigen Ergebnisse erhalten.', results, errors };
+    return { ok: results.size > 0, code: results.size > 0 ? 'OK' : 'SCHEMA_ERROR', message: results.size ? '' : (typeof t === 'function' ? t('mp.errNoValidResults') : 'Keine gültigen Ergebnisse erhalten.'), results, errors };
   } catch (e) {
-    if (e && e.message === '__cancelled__') return { ok: false, code: 'CANCELLED', message: 'Abgebrochen.', results, errors };
-    const msg = (e && e.message) || 'KI-Preisermittlung fehlgeschlagen.';
+    if (e && e.message === '__cancelled__') return { ok: false, code: 'CANCELLED', message: typeof t === 'function' ? t('mp.errCancelled') : 'Abgebrochen.', results, errors };
+    const msg = (e && e.message) || (typeof t === 'function' ? t('mp.errEstFailed') : 'KI-Preisermittlung fehlgeschlagen.');
     materialIds.forEach(id => errors.set(id, msg));
     return { ok: false, code: 'LLM_ERROR', message: msg, results, errors };
   }
@@ -642,7 +660,7 @@ async function matPricePlausibilityCheck(entries, opts = {}) {
   const keyName = typeof GEMINI_KEY_STORAGE === 'string' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
   const apiKey = (localStorage.getItem(keyName) || '').trim();
   if (!apiKey) {
-    return { ok: false, code: 'NO_API_KEY', message: 'Gemini API-Key fehlt.', results: new Map() };
+    return { ok: false, code: 'NO_API_KEY', message: typeof t === 'function' ? t('mp.valNoApiKeyShort') : 'Gemini API-Key fehlt.', results: new Map() };
   }
 
   const payload = entries.map(e => {
@@ -688,8 +706,8 @@ async function matPricePlausibilityCheck(entries, opts = {}) {
     });
     return { ok: out.size > 0, results: out };
   } catch (e) {
-    if (e && e.message === '__cancelled__') return { ok: false, code: 'CANCELLED', message: 'Abgebrochen.', results: out };
-    return { ok: false, code: 'LLM_ERROR', message: (e && e.message) || 'Plausibilitätsprüfung fehlgeschlagen.', results: out };
+    if (e && e.message === '__cancelled__') return { ok: false, code: 'CANCELLED', message: typeof t === 'function' ? t('mp.errCancelled') : 'Abgebrochen.', results: out };
+    return { ok: false, code: 'LLM_ERROR', message: (e && e.message) || (typeof t === 'function' ? t('mp.errPlausFailed') : 'Plausibilitätsprüfung fehlgeschlagen.'), results: out };
   }
 }
 
@@ -697,7 +715,7 @@ async function matPricePlausibilityCheck(entries, opts = {}) {
 
 function matPriceApplyToMaterial(materialId, proposal, opts = {}) {
   const m = matById(materialId);
-  if (!m) return { ok: false, errors: ['Materialstammsatz nicht gefunden.'] };
+  if (!m) return { ok: false, errors: [typeof t === 'function' ? t('mp.errMatNotFound') : 'Materialstammsatz nicht gefunden.'] };
   const val = matPriceValidateSaveInput({
     price: proposal.price,
     priceUnit: proposal.priceUnit,
@@ -711,7 +729,7 @@ function matPriceApplyToMaterial(materialId, proposal, opts = {}) {
   const baseU = m.baseUnit || (it && it.unit) || 'g';
   const per100 = matPriceToPer100(val.normalized.price, val.normalized.priceUnit, val.normalized.unit, baseU);
   if (!Number.isFinite(per100) || per100 <= 0) {
-    return { ok: false, errors: ['Umgerechneter Einheitspreis ist ungültig.'] };
+    return { ok: false, errors: [typeof t === 'function' ? t('mp.errConvInvalid') : 'Umgerechneter Einheitspreis ist ungültig.'] };
   }
 
   const nowIso = new Date().toISOString();
@@ -751,7 +769,7 @@ function matPriceApplyToMaterial(materialId, proposal, opts = {}) {
       const newVal = typeof invRound === 'function' ? invRound((Number(it.currentGrams) / 100) * per100, 4) : Math.round((Number(it.currentGrams) / 100) * per100 * 100) / 100;
       it.totalValue = newVal;
       if (typeof invMove === 'function') {
-        invMove('revalue', it.foodId, 0, newVal - oldVal, `KI-Preis (${MAT_PRICE_METHOD_LABELS[val.normalized.valuationMethod]})`);
+        invMove('revalue', it.foodId, 0, newVal - oldVal, typeof t === 'function' ? t('mp.revalueLabel', { method: matPriceMethodLabel(val.normalized.valuationMethod) }) : `KI-Preis (${MAT_PRICE_METHOD_LABELS[val.normalized.valuationMethod]})`);
       }
     }
     it.valueEst = true;
@@ -768,7 +786,7 @@ const matPriceDetailState = {}; // keyed by materialId: { busy, error, draft, ta
 
 function matPriceRenderPlausibilityBadge(status) {
   const meta = MAT_PRICE_STATUS_META[status] || MAT_PRICE_STATUS_META.pruefen;
-  return `<span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${meta.cls}">${meta.label}</span>`;
+  return `<span class="px-2 py-0.5 rounded-full border text-[10px] font-semibold ${meta.cls}">${matPriceStatusLabel(status)}</span>`;
 }
 
 function matPriceRenderDetailCard(mat, it = null) {
@@ -799,10 +817,10 @@ function matPriceRenderDetailCard(mat, it = null) {
     auditHtml = `
       <div class="rounded-xl bg-zinc-950/70 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-400 space-y-1">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <span class="text-zinc-300 font-medium">Letzte Bewertung: ${MAT_PRICE_METHOD_LABELS[a.valuationMethod] || a.valuationMethod}${a.adjusted ? ' (angepasst)' : ''}</span>
+          <span class="text-zinc-300 font-medium">${typeof t === 'function' ? t('mp.lastValuation', { method: matPriceMethodLabel(a.valuationMethod) }) : `Letzte Bewertung: ${MAT_PRICE_METHOD_LABELS[a.valuationMethod] || a.valuationMethod}`}${a.adjusted ? (typeof t === 'function' ? t('mp.adjustedSuffix') : ' (angepasst)') : ''}</span>
           ${a.plausibilityStatus ? matPriceRenderPlausibilityBadge(a.plausibilityStatus) : ''}
         </div>
-        ${dt ? `<div class="text-[10px] text-zinc-500">Übernommen am ${dt} · Quelle: KI-Ermittlung</div>` : ''}
+        ${dt ? `<div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mp.acceptedAt', { dt }) : `Übernommen am ${dt} · Quelle: KI-Ermittlung`}</div>` : ''}
       </div>`;
   }
 
@@ -821,53 +839,53 @@ function matPriceRenderDetailCard(mat, it = null) {
     const stockVal = per100 > 0 && stockG > 0 ? (stockG / 100) * per100 : 0;
     const refNames = (d.referenceMaterialIds || []).map(rid => (matById(rid) || {}).name).filter(Boolean);
     const critChips = (d.plausibility.triggeredCriteria || []).map(c =>
-      `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">${MAT_PRICE_CRITERIA_LABELS[c] || c}</span>`
+      `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">${matPriceCriteriaLabel(c)}</span>`
     ).join('');
 
     draftHtml = `
       <div class="rounded-xl bg-zinc-950 border border-cyan-500/35 p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <div class="text-xs font-semibold text-cyan-300">KI-Preisvorschlag</div>
+          <div class="text-xs font-semibold text-cyan-300">${typeof t === 'function' ? t('mp.proposalTitle') : 'KI-Preisvorschlag'}</div>
           <div class="flex items-center gap-1.5">
-            <span class="text-[10px] text-zinc-400">Konfidenz ${Math.round((d.confidence || 0) * 100)}%</span>
+            <span class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('mp.confidence', { pct: Math.round((d.confidence || 0) * 100) }) : `Konfidenz ${Math.round((d.confidence || 0) * 100)}%`}</span>
             ${matPriceRenderPlausibilityBadge(d.plausibility.status)}
           </div>
         </div>
         <div class="grid grid-cols-3 gap-1.5">
-          <label class="text-[10px] text-zinc-400">Preis (${invEsc(d.currency)})
+          <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('mp.lblPrice', { cur: invEsc(d.currency) }) : `Preis (${invEsc(d.currency)})`}
             <input type="text" inputmode="decimal" value="${String(d.priceInput).replace('.', ',')}" oninput="matPriceDetailEdit('${escId}', 'priceInput', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border ${valCheck.ok ? 'border-zinc-700' : 'border-rose-500'} text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-400">Bezugsmenge
+          <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('mp.lblRefQty') : 'Bezugsmenge'}
             <input type="text" inputmode="decimal" value="${d.priceUnit}" oninput="matPriceDetailEdit('${escId}', 'priceUnit', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-400">Einheit
+          <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('mp.lblUnit') : 'Einheit'}
             <input type="text" value="${invEsc(d.unit)}" oninput="matPriceDetailEdit('${escId}', 'unit', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
         </div>
         <div class="text-[11px] text-zinc-300 flex flex-wrap gap-x-3 gap-y-1">
-          <span>Normiert: <b>${per100 > 0 ? invEur(uInfo.isMass ? per100 * 10 : per100 / 100) : '–'}</b> / ${uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit}</span>
-          ${stockG > 0 && stockVal > 0 ? `<span>Bestandswert: <b>${invEur(stockVal)}</b></span>` : ''}
-          <span>Art: <b>${MAT_PRICE_METHOD_LABELS[d.valuationMethod]}</b></span>
+          <span>${typeof t === 'function' ? t('mp.lblNormalized') : 'Normiert:'} <b>${per100 > 0 ? invEur(uInfo.isMass ? per100 * 10 : per100 / 100) : '–'}</b> / ${uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit}</span>
+          ${stockG > 0 && stockVal > 0 ? `<span>${typeof t === 'function' ? t('mp.lblStockVal') : 'Bestandswert:'} <b>${invEur(stockVal)}</b></span>` : ''}
+          <span>${typeof t === 'function' ? t('mp.lblMethod') : 'Art:'} <b>${matPriceMethodLabel(d.valuationMethod)}</b></span>
         </div>
         <div class="text-[11px] text-zinc-400 leading-relaxed">${invEsc(d.rationale)}</div>
-        ${refNames.length ? `<div class="text-[10px] text-zinc-500">Referenzartikel: ${invEsc(refNames.join(', '))}</div>` : ''}
+        ${refNames.length ? `<div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('mp.lblRefArts', { names: invEsc(refNames.join(', ')) }) : `Referenzartikel: ${invEsc(refNames.join(', '))}`}</div>` : ''}
         <div class="rounded-lg bg-zinc-900/90 border border-zinc-800 p-2 space-y-1">
-          <div class="text-[10px] font-semibold text-zinc-300">Plausibilitätsprüfung: ${invEsc(d.plausibility.summary)}</div>
+          <div class="text-[10px] font-semibold text-zinc-300">${typeof t === 'function' ? t('mp.lblPlausCheck', { summary: invEsc(d.plausibility.summary) }) : `Plausibilitätsprüfung: ${invEsc(d.plausibility.summary)}`}</div>
           ${critChips ? `<div class="flex flex-wrap gap-1">${critChips}</div>` : ''}
           ${d.plausibility.revisedPrice > 0 ? `
             <div class="pt-1 flex items-center justify-between gap-2">
-              <span class="text-[10px] text-cyan-300">Korrekturvorschlag: ${invEur(d.plausibility.revisedPrice)} / ${d.priceUnit} ${invEsc(d.unit)}</span>
-              <button type="button" onclick="matPriceDetailUseRevised('${escId}')" class="px-2 py-0.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold">Übernehmen</button>
+              <span class="text-[10px] text-cyan-300">${typeof t === 'function' ? t('mp.lblCorrection', { price: invEur(d.plausibility.revisedPrice), pu: d.priceUnit, unit: invEsc(d.unit) }) : `Korrekturvorschlag: ${invEur(d.plausibility.revisedPrice)} / ${d.priceUnit} ${invEsc(d.unit)}`}</span>
+              <button type="button" onclick="matPriceDetailUseRevised('${escId}')" class="px-2 py-0.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-200 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.btnApply') : 'Übernehmen'}</button>
             </div>` : ''}
         </div>
         ${!valCheck.ok ? `<div class="text-[11px] text-rose-400">${invEsc(valCheck.errors.join(' '))}</div>` : ''}
         <div class="flex flex-wrap gap-1.5 pt-1">
-          <button type="button" onclick="matPriceDetailAccept('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">✓ Übernehmen &amp; speichern</button>
-          <button type="button" onclick="matPriceDetailRecheck('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">Plausibilität prüfen</button>
-          <button type="button" onclick="matPriceDetailDiscard('${escId}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 text-xs transition">Verwerfen</button>
+          <button type="button" onclick="matPriceDetailAccept('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnAcceptSave') : '✓ Übernehmen &amp; speichern'}</button>
+          <button type="button" onclick="matPriceDetailRecheck('${escId}')" ${!valCheck.ok || ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnCheckPlaus') : 'Plausibilität prüfen'}</button>
+          <button type="button" onclick="matPriceDetailDiscard('${escId}')" class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 text-xs transition">${typeof t === 'function' ? t('mp.btnDiscard') : 'Verwerfen'}</button>
         </div>
       </div>`;
   }
@@ -876,26 +894,26 @@ function matPriceRenderDetailCard(mat, it = null) {
     <section class="rounded-2xl bg-card border ${unvalued ? 'border-cyan-500/40' : 'border-border'} p-4 space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-2">
-          <span class="text-sm font-semibold text-white">Bewertung &amp; KI-Preisermittlung</span>
-          ${unvalued ? '<span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">Nicht bewertet</span>' : '<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold">Bewertet</span>'}
+          <span class="text-sm font-semibold text-white">${typeof t === 'function' ? t('mp.cardTitle') : 'Bewertung &amp; KI-Preisermittlung'}</span>
+          ${unvalued ? `<span class="px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.badgeUnvalued') : 'Nicht bewertet'}</span>` : `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 text-emerald-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.badgeValued') : 'Bewertet'}</span>`}
         </div>
         <label class="flex items-center gap-1.5 text-[10px] text-zinc-400 cursor-pointer">
           <input type="checkbox" class="accent-cyan-500" ${autoOpen ? 'checked' : ''} onchange="matPriceToggleAutoOpen(this.checked)">
-          <span>Auto beim Öffnen</span>
+          <span>${typeof t === 'function' ? t('mp.autoOnOpen') : 'Auto beim Öffnen'}</span>
         </label>
       </div>
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 items-end">
-        <label class="text-[10px] text-zinc-400">Bewertungslogik
+        <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('mp.lblValLogic') : 'Bewertungslogik'}
           <select onchange="matPriceDetailSetMethod('${escId}', this.value)" class="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-            <option value="standard_price" ${ds.targetMethod === 'standard_price' ? 'selected' : ''}>Standardpreis (Plan-/Richtwert)</option>
-            <option value="moving_average_price" ${ds.targetMethod === 'moving_average_price' ? 'selected' : ''}>Gleitender Durchschnittspreis (Markt/Historie)</option>
+            <option value="standard_price" ${ds.targetMethod === 'standard_price' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.optStdPrice') : 'Standardpreis (Plan-/Richtwert)'}</option>
+            <option value="moving_average_price" ${ds.targetMethod === 'moving_average_price' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.optMovAvg') : 'Gleitender Durchschnittspreis (Markt/Historie)'}</option>
           </select>
         </label>
         <div class="flex gap-1.5">
           <button type="button" onclick="matPriceDetailRun('${escId}')" ${ds.busy ? 'disabled' : ''} class="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold transition">
-            ${ds.busy ? 'Ermittle Preis …' : (unvalued ? 'KI-Preis ermitteln' : 'Preis neu ermitteln')}
+            ${ds.busy ? (typeof t === 'function' ? t('mp.btnEstimating') : 'Ermittle Preis …') : (unvalued ? (typeof t === 'function' ? t('mp.btnEstimate') : 'KI-Preis ermitteln') : (typeof t === 'function' ? t('mp.btnReestimate') : 'Preis neu ermitteln'))}
           </button>
-          ${!unvalued && curPer100 > 0 && !ds.draft ? `<button type="button" onclick="matPriceDetailCheckCurrent('${escId}')" ${ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Plausibilität</button>` : ''}
+          ${!unvalued && curPer100 > 0 && !ds.draft ? `<button type="button" onclick="matPriceDetailCheckCurrent('${escId}')" ${ds.busy ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnPlausShort') : 'Plausibilität'}</button>` : ''}
         </div>
       </div>
       ${ds.error ? `<div class="rounded-xl bg-rose-500/10 border border-rose-500/35 px-3 py-2 text-xs text-rose-300">${invEsc(ds.error)}</div>` : ''}
@@ -960,7 +978,7 @@ async function matPriceDetailRun(id) {
       const r = res.results.get(id);
       ds.draft = { ...r, priceInput: r.suggestedPrice, adjusted: false };
     } else {
-      ds.error = res.errors.get(id) || res.message || 'Preisermittlung fehlgeschlagen.';
+      ds.error = res.errors.get(id) || res.message || (typeof t === 'function' ? t('mp.errDetailFailed') : 'Preisermittlung fehlgeschlagen.');
     }
   } finally {
     ds.busy = false;
@@ -986,9 +1004,9 @@ async function matPriceDetailCheckCurrent(id) {
     unit: uInfo.unit,
     valuationMethod: ds.targetMethod,
     confidence: 1,
-    rationale: 'Aktuell hinterlegter Materialpreis zur Plausibilitäts-Nachbewertung.',
+    rationale: typeof t === 'function' ? t('mp.currentPriceRationale') : 'Aktuell hinterlegter Materialpreis zur Plausibilitäts-Nachbewertung.',
     referenceMaterialIds: [],
-    plausibility: { status: 'pruefen', triggeredCriteria: [], summary: 'Wird geprüft …', revisedPrice: null },
+    plausibility: { status: 'pruefen', triggeredCriteria: [], summary: typeof t === 'function' ? t('mp.checking') : 'Wird geprüft …', revisedPrice: null },
     adjusted: false
   };
   await matPriceDetailRecheck(id);
@@ -1015,7 +1033,7 @@ async function matPriceDetailRecheck(id) {
     if (res.ok && res.results.has(id)) {
       d.plausibility = res.results.get(id);
     } else {
-      ds.error = res.message || 'Plausibilitätsprüfung fehlgeschlagen.';
+      ds.error = res.message || (typeof t === 'function' ? t('mp.errPlausFailed') : 'Plausibilitätsprüfung fehlgeschlagen.');
     }
   } finally {
     ds.busy = false;
@@ -1045,7 +1063,7 @@ function matPriceDetailAccept(id) {
     return;
   }
   delete matPriceDetailState[id];
-  if (typeof showToast === 'function') showToast('Materialpreis übernommen und gespeichert.');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mp.savedToast') : 'Materialpreis übernommen und gespeichert.');
   if (typeof render === 'function') render();
 }
 
@@ -1136,15 +1154,15 @@ function matPriceBatchRender() {
     if (prop) {
       const valCheck = matPriceValidateSaveInput({ price: prop.priceInput, priceUnit: prop.priceUnit, currency: prop.currency, unit: prop.unit, valuationMethod: prop.valuationMethod });
       const critHtml = (prop.plausibility.triggeredCriteria || []).map(c =>
-        `<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[9px] text-zinc-300">${MAT_PRICE_CRITERIA_LABELS[c] || c}</span>`
+        `<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-zinc-700 text-[9px] text-zinc-300">${matPriceCriteriaLabel(c)}</span>`
       ).join('');
       propHtml = `
         <div class="mt-2 pt-2 border-t border-zinc-800 space-y-1.5">
           <div class="flex flex-wrap items-center justify-between gap-1.5">
             <div class="flex items-center gap-1.5 flex-wrap">
               ${matPriceRenderPlausibilityBadge(prop.plausibility.status)}
-              <span class="text-[10px] text-zinc-400">${MAT_PRICE_METHOD_LABELS[prop.valuationMethod]} · ${Math.round((prop.confidence || 0) * 100)}%</span>
-              ${prop.state === 'saved' ? '<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">Gespeichert</span>' : ''}
+              <span class="text-[10px] text-zinc-400">${matPriceMethodLabel(prop.valuationMethod)} · ${Math.round((prop.confidence || 0) * 100)}%</span>
+              ${prop.state === 'saved' ? `<span class="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.savedBadge') : 'Gespeichert'}</span>` : ''}
             </div>
             <div class="flex items-center gap-1">
               <input type="text" inputmode="decimal" value="${String(prop.priceInput).replace('.', ',')}" oninput="matPriceBatchEdit('${escId}', this.value)"
@@ -1157,10 +1175,10 @@ function matPriceBatchRender() {
           ${!valCheck.ok ? `<div class="text-[10px] text-rose-400">${invEsc(valCheck.errors.join(' '))}</div>` : ''}
           ${prop.errorMsg ? `<div class="text-[10px] text-rose-400">${invEsc(prop.errorMsg)}</div>` : ''}
           <div class="flex flex-wrap items-center justify-between gap-1.5">
-            ${prop.plausibility.revisedPrice > 0 ? `<button type="button" onclick="matPriceBatchUseRevised('${escId}')" class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">Korrektur ${invEur(prop.plausibility.revisedPrice)} übernehmen</button>` : '<span></span>'}
+            ${prop.plausibility.revisedPrice > 0 ? `<button type="button" onclick="matPriceBatchUseRevised('${escId}')" class="px-2 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.btnApplyFix', { price: invEur(prop.plausibility.revisedPrice) }) : `Korrektur ${invEur(prop.plausibility.revisedPrice)} übernehmen`}</button>` : '<span></span>'}
             <div class="flex items-center gap-1">
-              ${prop.state !== 'saved' ? `<button type="button" onclick="matPriceBatchAcceptOne('${escId}')" ${!valCheck.ok ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-[10px] font-semibold">Übernehmen</button>` : ''}
-              <button type="button" onclick="matPriceBatchDiscardOne('${escId}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px]">Verwerfen</button>
+              ${prop.state !== 'saved' ? `<button type="button" onclick="matPriceBatchAcceptOne('${escId}')" ${!valCheck.ok ? 'disabled' : ''} class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-[10px] font-semibold">${typeof t === 'function' ? t('mp.btnApply') : 'Übernehmen'}</button>` : ''}
+              <button type="button" onclick="matPriceBatchDiscardOne('${escId}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px]">${typeof t === 'function' ? t('mp.btnDiscard') : 'Verwerfen'}</button>
             </div>
           </div>
         </div>`;
@@ -1172,56 +1190,56 @@ function matPriceBatchRender() {
           <input type="checkbox" class="accent-cyan-500 shrink-0" ${checked ? 'checked' : ''} onchange="matPriceBatchToggle('${escId}', this.checked)" />
           <div class="min-w-0 flex-1">
             <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-            <div class="text-[10px] text-zinc-400 truncate">${invEsc(catLabel)} · ${uInfo.baseUnit}${curPer100 > 0 ? ` · Aktuell: ${invEur(uInfo.isMass ? curPer100 * 10 : curPer100 / 100)}/${uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit}` : ' · unbewertet'}</div>
+            <div class="text-[10px] text-zinc-400 truncate">${invEsc(catLabel)} · ${uInfo.baseUnit}${curPer100 > 0 ? (typeof t === 'function' ? t('mp.lblCurrent', { price: invEur(uInfo.isMass ? curPer100 * 10 : curPer100 / 100), unit: uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit }) : ` · Aktuell: ${invEur(uInfo.isMass ? curPer100 * 10 : curPer100 / 100)}/${uInfo.isMass ? (uInfo.baseUnit === 'ml' ? 'l' : 'kg') : uInfo.baseUnit}`) : (typeof t === 'function' ? t('mp.lblUnvaluedDot') : ' · unbewertet')}</div>
           </div>
         </div>
         ${propHtml}
       </div>`;
-  }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Materialien für diese Filterung.</p>';
+  }).join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('mp.emptyFilter') : 'Keine Materialien für diese Filterung.'}</p>`;
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">KI-Preisermittlung &amp; Plausibilität</h3>
-          <p class="text-[11px] text-zinc-400">Unbewertete Materialien im Batch ermitteln, gegen Peergruppen prüfen und gezielt übernehmen.</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('mp.batchTitle') : 'KI-Preisermittlung &amp; Plausibilität'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('mp.batchSub') : 'Unbewertete Materialien im Batch ermitteln, gegen Peergruppen prüfen und gezielt übernehmen.'}</p>
         </div>
         <button type="button" onclick="matPriceBatchClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-        <input type="text" value="${invEsc(b.q)}" oninput="matPriceBatch.q=this.value; matPriceBatchRender()" placeholder="Suchen…"
+        <input type="text" value="${invEsc(b.q)}" oninput="matPriceBatch.q=this.value; matPriceBatchRender()" placeholder="${typeof t === 'function' ? t('mp.searchPh') : 'Suchen…'}"
           class="col-span-2 sm:col-span-1 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
         <select onchange="matPriceBatch.statusFilter=this.value; matPriceBatchRender()" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white outline-none">
-          <option value="unvalued" ${b.statusFilter === 'unvalued' ? 'selected' : ''}>Nur unbewertete</option>
-          <option value="approx" ${b.statusFilter === 'approx' ? 'selected' : ''}>Mit Näherungspreis</option>
-          <option value="flagged" ${b.statusFilter === 'flagged' ? 'selected' : ''}>Auffällige Plausibilität</option>
-          <option value="all" ${b.statusFilter === 'all' ? 'selected' : ''}>Alle Rohmaterialien</option>
+          <option value="unvalued" ${b.statusFilter === 'unvalued' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltUnvalued') : 'Nur unbewertete'}</option>
+          <option value="approx" ${b.statusFilter === 'approx' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltApprox') : 'Mit Näherungspreis'}</option>
+          <option value="flagged" ${b.statusFilter === 'flagged' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltFlagged') : 'Auffällige Plausibilität'}</option>
+          <option value="all" ${b.statusFilter === 'all' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.fltAll') : 'Alle Rohmaterialien'}</option>
         </select>
         <select onchange="matPriceBatch.category=this.value; matPriceBatchRender()" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white outline-none">
-          <option value="all">Alle Gruppen</option>
+          <option value="all">${typeof t === 'function' ? t('mp.fltAllGroups') : 'Alle Gruppen'}</option>
           ${cats.map(c => `<option value="${invEsc(c.id)}" ${b.category === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
         </select>
         <select onchange="matPriceBatch.targetMethod=this.value; matPriceBatchRender()" class="px-2 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white outline-none">
-          <option value="auto" ${b.targetMethod === 'auto' ? 'selected' : ''}>Bewertung: Auto</option>
-          <option value="standard_price" ${b.targetMethod === 'standard_price' ? 'selected' : ''}>Standardpreis</option>
-          <option value="moving_average_price" ${b.targetMethod === 'moving_average_price' ? 'selected' : ''}>Gleitender Ø-Preis</option>
+          <option value="auto" ${b.targetMethod === 'auto' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.optAuto') : 'Bewertung: Auto'}</option>
+          <option value="standard_price" ${b.targetMethod === 'standard_price' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.method.standard_price') : 'Standardpreis'}</option>
+          <option value="moving_average_price" ${b.targetMethod === 'moving_average_price' ? 'selected' : ''}>${typeof t === 'function' ? t('mp.optMovAvgShort') : 'Gleitender Ø-Preis'}</option>
         </select>
       </div>
 
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-        <span>${rows.length} angezeigt · <b>${selCount}</b> ausgewählt</span>
+        <span>${typeof t === 'function' ? t('mp.shownSelected', { shown: rows.length, sel: selCount }) : `${rows.length} angezeigt · <b>${selCount}</b> ausgewählt`}</span>
         <div class="flex items-center gap-2">
-          <button type="button" onclick="matPriceBatchSelectAll(true)" class="text-cyan-300 hover:underline">Alle wählen</button>
-          <button type="button" onclick="matPriceBatchSelectAll(false)" class="text-zinc-400 hover:underline">Auswahl aufheben</button>
+          <button type="button" onclick="matPriceBatchSelectAll(true)" class="text-cyan-300 hover:underline">${typeof t === 'function' ? t('mp.btnSelectAll') : 'Alle wählen'}</button>
+          <button type="button" onclick="matPriceBatchSelectAll(false)" class="text-zinc-400 hover:underline">${typeof t === 'function' ? t('mp.btnClearSel') : 'Auswahl aufheben'}</button>
         </div>
       </div>
 
       ${b.busy ? `
         <div class="rounded-xl bg-zinc-900 border border-cyan-500/35 p-2.5 space-y-1.5">
           <div class="flex items-center justify-between text-xs text-cyan-300">
-            <span>Verarbeitung läuft: ${b.progressDone} / ${b.progressTotal}</span>
-            <button type="button" onclick="if(matPriceBatch&&matPriceBatch.abortCtrl)matPriceBatch.abortCtrl.abort()" class="text-rose-300 hover:underline">Abbrechen</button>
+            <span>${typeof t === 'function' ? t('mp.progressLabel', { done: b.progressDone, total: b.progressTotal }) : `Verarbeitung läuft: ${b.progressDone} / ${b.progressTotal}`}</span>
+            <button type="button" onclick="if(matPriceBatch&&matPriceBatch.abortCtrl)matPriceBatch.abortCtrl.abort()" class="text-rose-300 hover:underline">${typeof t === 'function' ? t('mp.btnCancel') : 'Abbrechen'}</button>
           </div>
           <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full bg-cyan-400 transition-all" style="width:${pct}%"></div></div>
         </div>` : ''}
@@ -1231,10 +1249,10 @@ function matPriceBatchRender() {
       <div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
 
       <div class="grid grid-cols-2 gap-1.5 pt-1">
-        <button type="button" onclick="matPriceBatchRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-xs font-semibold transition">KI-Preise ermitteln (${selCount})</button>
-        <button type="button" onclick="matPriceBatchPlausibilityRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">Plausibilität nachbewerten</button>
-        <button type="button" onclick="matPriceBatchAcceptAll(true)" ${b.busy || !plausibleCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">Plausible übernehmen (${plausibleCount})</button>
-        <button type="button" onclick="matPriceBatchAcceptAll(false)" ${b.busy || !validPropCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-zinc-200 text-xs font-semibold transition">Alle gültigen übernehmen (${validPropCount})</button>
+        <button type="button" onclick="matPriceBatchRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnRunBatch', { n: selCount }) : `KI-Preise ermitteln (${selCount})`}</button>
+        <button type="button" onclick="matPriceBatchPlausibilityRun()" ${b.busy || !selCount ? 'disabled' : ''} class="py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-40 border border-zinc-700 text-zinc-200 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnRunPlaus') : 'Plausibilität nachbewerten'}</button>
+        <button type="button" onclick="matPriceBatchAcceptAll(true)" ${b.busy || !plausibleCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 disabled:opacity-40 border border-emerald-500/40 text-emerald-200 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnAcceptPlaus', { n: plausibleCount }) : `Plausible übernehmen (${plausibleCount})`}</button>
+        <button type="button" onclick="matPriceBatchAcceptAll(false)" ${b.busy || !validPropCount ? 'disabled' : ''} class="py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-zinc-200 text-xs font-semibold transition">${typeof t === 'function' ? t('mp.btnAcceptValid', { n: validPropCount }) : `Alle gültigen übernehmen (${validPropCount})`}</button>
       </div>
     </div>`);
 }
@@ -1300,7 +1318,7 @@ function matPriceBatchAcceptOne(id) {
   if (!res.ok) { p.errorMsg = res.errors.join(' '); matPriceBatchRender(); return; }
   p.state = 'saved';
   p.errorMsg = '';
-  if (typeof showToast === 'function') showToast('Preis übernommen.');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mp.toastOneAccepted') : 'Preis übernommen.');
   matPriceBatchRender();
   if (typeof render === 'function') render();
 }
@@ -1329,7 +1347,8 @@ function matPriceBatchAcceptAll(plausibleOnly = false) {
   });
   if (saved && typeof saveState === 'function') saveState();
   if (typeof showToast === 'function') {
-    showToast(`${saved} Preis${saved === 1 ? '' : 'e'} übernommen${skipped ? ` · ${skipped} ungültig` : ''}`);
+    const base = saved === 1 ? (typeof t === 'function' ? t('mp.toastOneAccepted') : '1 Preis übernommen') : (typeof t === 'function' ? t('mp.toastManyAccepted', { saved }) : `${saved} Preise übernommen`);
+    showToast(`${base}${skipped ? (typeof t === 'function' ? t('mp.toastInvalidSuffix', { n: skipped }) : ` · ${skipped} ungültig`) : ''}`);
   }
   matPriceBatchRender();
   if (typeof render === 'function') render();
@@ -1414,7 +1433,7 @@ async function matPriceBatchPlausibilityRun() {
     }
   });
   if (!entries.length) {
-    b.bannerError = 'Keine Vorschläge oder bewerteten Preise zur Plausibilitätsprüfung ausgewählt.';
+    b.bannerError = typeof t === 'function' ? t('mp.errNoPlausSelected') : 'Keine Vorschläge oder bewerteten Preise zur Plausibilitätsprüfung ausgewählt.';
     matPriceBatchRender();
     return;
   }
@@ -1452,7 +1471,7 @@ async function matPriceBatchPlausibilityRun() {
             unit: e.unit,
             valuationMethod: e.valuationMethod,
             confidence: 1,
-            rationale: 'Bestehender Preis nachbewertet.',
+            rationale: typeof t === 'function' ? t('mp.existingPriceRationale') : 'Bestehender Preis nachbewertet.',
             referenceMaterialIds: [],
             plausibility: plaus,
             adjusted: false,
