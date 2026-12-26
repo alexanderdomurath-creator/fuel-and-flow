@@ -25,6 +25,11 @@ function setupCtx() {
       { id: '1300', name: 'Sammelkonto Forderungen', account_class: 'asset', is_active: true },
       { id: '1320', name: 'Pfandguthaben', account_class: 'asset', is_active: true },
       { id: '1400', name: 'Lebensmittelvorrat', account_class: 'asset', is_active: true },
+      { id: '1500', name: 'Sachanlagen (Anlagevermögen)', account_class: 'asset', is_active: true },
+      { id: '1510', name: 'Fahrräder & Fahrzeuge', account_class: 'asset', is_active: true },
+      { id: '1520', name: 'Elektronik & Geräte', account_class: 'asset', is_active: true },
+      { id: '1530', name: 'Möbel & Einrichtung', account_class: 'asset', is_active: true },
+      { id: '1590', name: 'Sonstige Sachanlagen', account_class: 'asset', is_active: true },
       { id: '1900', name: 'Verrechnung Ember', account_class: 'asset', is_active: true },
       { id: '4500', name: 'Sammelkonto Aufwand', account_class: 'expense', is_active: true },
       { id: '4510', name: 'Direktverzehr', account_class: 'expense', is_active: true },
@@ -46,16 +51,24 @@ test('Nummernlogik: schlägt nächste freie Nummer >= 10001 vor und ignoriert Al
   assert.equal(ctx.flNextInternalOrderNumberHint(), 10003);
 });
 
-test('Sammelkonto-Schutz: blockiert 1300, 1900, 4500 und is_summary in Auswahl und Validierung', () => {
+test('Sammelkonto-Schutz: blockiert 1300, 1500, 1900, 4500 und is_summary in Auswahl und Validierung', () => {
   const ctx = setupCtx();
   const ids = ctx.eval(`flAllAllocatableAccounts().map(a => a.id)`);
-  assert.deepEqual([...ids], ['1320', '4510']);
+  assert.deepEqual([...ids], ['1320', '1510', '1520', '1530', '1590', '4510']);
   const foodIds = ctx.eval(`flAccountsForTag('FOOD_STOCK').map(a => a.id)`);
   assert.deepEqual([...foodIds], ['1400', '4510']);
 
   const v1300 = ctx.eval(`flValidateKontierung({ accountId: '1300', costObjectId: 'io-1' })`);
   assert.equal(v1300.ok, false);
   assert.match(v1300.errors[0], /Sammelkonto/);
+
+  const v1500 = ctx.eval(`flValidateKontierung({ accountId: '1500', costObjectId: '' })`);
+  assert.equal(v1500.ok, false);
+  assert.match(v1500.errors[0], /Sammelkonto/);
+
+  const v1520 = ctx.eval(`flValidateKontierung({ accountId: '1520', costObjectId: '' })`);
+  assert.equal(v1520.ok, true);
+  assert.equal(v1520.errors.length, 0);
 
   const vClosed = ctx.eval(`flValidateKontierung({ accountId: '4510', costObjectId: 'io-3' })`);
   assert.equal(vClosed.ok, true);

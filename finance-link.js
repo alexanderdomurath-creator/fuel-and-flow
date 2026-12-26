@@ -1123,7 +1123,7 @@ async function flLoadAccounts(silent = false) {
 function flIsSummaryAccount(a) {
   if (!a) return false;
   const id = typeof a === 'object' ? String(a.id || '') : String(a);
-  if (id === FL_CLEARING_ACCOUNT || id === '1300' || id === '4500') return true;
+  if (id === FL_CLEARING_ACCOUNT || id === '1300' || id === '1500' || id === '4500') return true;
   if (typeof a === 'object' && (a.is_summary === true || a.allow_direct_posting === false)) return true;
   return false;
 }
@@ -1144,7 +1144,7 @@ function flAccountsForTag(tag) {
 
 function flAllAllocatableAccounts() {
   const all = flState.accounts || [];
-  return all.filter(a => !flIsSummaryAccount(a) && (/^13[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
+  return all.filter(a => !flIsSummaryAccount(a) && (/^(13|15)[0-9]{2}$/.test(String(a.id)) || flIsExpense(a)));
 }
 
 function flValidateKontierung({ accountId = '', costObjectId = '' } = {}) {

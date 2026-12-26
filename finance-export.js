@@ -1437,7 +1437,7 @@ function sfAllocUndoBulk() {
   if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.bulkUndone') : '↺ Übernahme rückgängig gemacht');
 }
 
-const SF_FORBIDDEN_SUMMARY_ACCOUNTS = new Set(['1000', '1100', '1300', '1400', '1900', '2000', '2100', '4300', '4400', '4500', '4600', '4700']);
+const SF_FORBIDDEN_SUMMARY_ACCOUNTS = new Set(['1000', '1100', '1300', '1400', '1500', '1900', '2000', '2100', '4300', '4400', '4500', '4600', '4700']);
 
 function sfAllocNormText(s) {
   return String(s || '').toLowerCase().replace(/[^a-z0-9äöüß]+/g, ' ').trim();
@@ -1778,7 +1778,7 @@ async function sfAllocSuggestWithAi(id) {
       'Du bist Buchhaltungsassistent für Stash (Doppelte Buchführung, SKR-nah).',
       'Schlage für jede offene Position in "positions" ausschließlich ein passendes bebuchbares Sachkonto aus "allowedAccounts" vor.',
       'Regeln:',
-      '1. Verwende AUSSCHLIESSLICH Konto-IDs aus "allowedAccounts". Niemals Sammelkonten (1000, 1100, 1300, 1400, 1900, 2000, 2100, 4300, 4400, 4500, 4600, 4700).',
+      '1. Verwende AUSSCHLIESSLICH Konto-IDs aus "allowedAccounts". Niemals Sammelkonten (1000, 1100, 1300, 1400, 1500, 1900, 2000, 2100, 4300, 4400, 4500, 4600, 4700).',
       '2. Pfand/Einlagen über Konto 1320 (falls in allowedAccounts vorhanden).',
       '3. Kostenstellen und Innenaufträge werden manuell gepflegt und dürfen nicht vorgeschlagen werden.',
       '4. Bevorzuge konsistente Treffer aus "recentHistory" (gleicher Händler/ähnlicher Text/Betrag) und setze dann source="Historie", sonst source="KI".',
