@@ -273,7 +273,7 @@ function getActiveSmartReminders(nowDate = new Date()) {
         id: 'evening',
         tone: 'amber',
         title: kcalToday === 0 ? 'Noch keine Mahlzeiten geloggt' : 'Tagesbilanz ergänzen',
-        body: `${kcalToday.toLocaleString('de-DE')} / ${target.toLocaleString('de-DE')} kcal erfasst – noch ${Math.max(0, remKcal).toLocaleString('de-DE')} kcal im Bedarf.`,
+        body: `${kcalToday.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} / ${target.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal erfasst – noch ${Math.max(0, remKcal).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal im Bedarf.`,
         actionsHtml: `
           <button type="button" onclick="state.selectedDate='${today}'; closeModal(); openQuickLogModal();"
             class="px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold transition">+ Mahlzeit</button>
@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-577';
+const APP_VERSION = 'v20261226-579';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3272,7 +3272,7 @@ function restoreLatestRecoverySnapshot() {
   const latest = snaps[0];
   const c = latest.counts || summarizeStateCounts(latest.payload);
   const when = latest.createdAt
-    ? new Date(latest.createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+    ? new Date(latest.createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : 'unbekannt';
   const ok = confirm(
     `Lokalen Sicherheits-Snapshot vom ${when} wiederherstellen?\n\n` +
@@ -3440,12 +3440,15 @@ function setSyncStatusText(msg, isError = false, modeOverride = null) {
 }
 
 function buildSyncHeaders(cfg, extra = {}) {
+  const userJwt = (typeof emberAuthGetAccessToken === 'function') ? emberAuthGetAccessToken() : '';
   const headers = {
     'apikey': cfg.anonKey,
-    'x-sync-key': cfg.syncKey,
+    ...(cfg.syncKey ? { 'x-sync-key': cfg.syncKey } : {}),
     ...extra
   };
-  if (cfg.anonKey.startsWith('eyJ')) {
+  if (userJwt) {
+    headers['Authorization'] = `Bearer ${userJwt}`;
+  } else if (cfg.anonKey.startsWith('eyJ')) {
     headers['Authorization'] = `Bearer ${cfg.anonKey}`;
   }
   return headers;
@@ -3727,7 +3730,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
         const fullyCleared = setPendingLocalPush(false, false, pushSeq);
         setLastSyncedRemoteTs(updatedAt);
         const wCount = Array.isArray(state.workouts) ? state.workouts.length : 0;
-        const timeStr = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+        const timeStr = new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' });
         if (fullyCleared) {
           setSyncStatusText(`Gesendet (${wCount} Wo., ${payloadKB} KB · ${timeStr})`);
         } else {
@@ -3830,7 +3833,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
         const headTs = headRows && headRows.length ? headRows[0].updated_at : '';
         if (headTs && parseSyncTs(headTs) === parseSyncTs(lastRemoteTimestamp)) {
           if (!hasPendingLocalPush) {
-            setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+            setSyncStatusText(`Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
             return { ok: true, action: 'unchanged' };
           }
           // Cloud ist unverändert, aber lokal liegen Änderungen vor -> direkt pushen ohne MB-Download!
@@ -3936,7 +3939,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       const wCount = (state.workouts || []).length;
       const gCount = (state.weightHistory || []).length;
       const rCount = (state.recipes || []).length;
-      setSyncStatusText(`Geladen (${wCount} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+      setSyncStatusText(`Geladen (${wCount} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
       alert(wCount > 0
         ? `✅ Aus Cloud geladen: ${wCount} Workouts, ${gCount} Gewichtstage, ${rCount} Rezepte.`
         : `ℹ️ Aus Cloud geladen (${gCount} Gewichtstage, ${rCount} Rezepte), aber aktuell 0 Workouts in der Cloud.\n\nBitte am Desktop unter „Backup“ einmal auf „↑ Senden“ tippen und dann hier erneut auf „↓ Laden“.`);
@@ -3986,7 +3989,7 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     }
 
     const wCount = (state.workouts || []).length;
-    setSyncStatusText(`Synchron (${wCount} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+    setSyncStatusText(`Synchron (${wCount} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
     return { ok: true, action: 'synced' };
   } catch (err) {
     if (isAppOffline()) {
@@ -4833,7 +4836,7 @@ function fmtSrcSyncTime(iso) {
   if (!iso) return 'Kein Sync';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return 'Kein Sync';
-  return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  return d.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
 function classifyEntryOrigin(entry) {
@@ -4891,7 +4894,7 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
       {
         dot: '#34C786',
         title: 'Basis- / Grundumsatz',
-        value: hasHc ? `${t.baseTdee.toLocaleString('de-DE')} kcal` : `${(t ? t.fallbackBaseTdee : 0).toLocaleString('de-DE')} kcal`,
+        value: hasHc ? `${t.baseTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : `${(t ? t.fallbackBaseTdee : 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal`,
         sub: hasHc
           ? (t.hasTotal && t.hasActive ? 'Google Health (Gesamt − Aktivität)' : (t.hasTotal ? 'Google Health (total_calories)' : 'Google Health (ausstehend)'))
           : `Mifflin-St Jeor Schätzung · ${profileMeta}`
@@ -4899,7 +4902,7 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
       {
         dot: '#06b6d4',
         title: 'Aktivität / Sport',
-        value: hasHc ? `+${t.effectiveActiveKcal.toLocaleString('de-DE')} kcal` : 'Kein Sync',
+        value: hasHc ? `+${t.effectiveActiveKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : 'Kein Sync',
         sub: hasHc
           ? `Google Health · ${t.activeFactor < 1 ? `Faktor ${Math.round(t.activeFactor * 100)} % · ` : ''}Sync: ${syncTs}`
           : `Kein Google-Health-Sync für ${dateLabel}`
@@ -4916,7 +4919,7 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
     rows.push({
       dot: '#34C786',
       title: 'Verzehrt',
-      value: `${meals.total.toLocaleString('de-DE')} kcal`,
+      value: `${meals.total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal`,
       sub: meals.count > 0 ? `${meals.count} Einträge am ${dateLabel}` : `Noch keine Mahlzeiten am ${dateLabel}`,
       groups: meals.groups
     });
@@ -4947,14 +4950,14 @@ function buildSourcePopoverData(key, dateStr = state.selectedDate) {
       {
         dot: cfg.dot,
         title: `${cfg.label} (Ist-Wert)`,
-        value: `${meals.total.toLocaleString('de-DE')} g${cfg.goal > 0 ? ` (${pct} %)` : ''}`,
+        value: `${meals.total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} g${cfg.goal > 0 ? ` (${pct} %)` : ''}`,
         sub: meals.count > 0 ? `Summe aus ${meals.count} Einträgen am ${dateLabel}` : `Noch keine Einträge am ${dateLabel}`,
         groups: meals.groups
       },
       {
         dot: '#64748b',
         title: 'Zielwert-Quelle',
-        value: cfg.goal > 0 ? `${Math.round(cfg.goal).toLocaleString('de-DE')} g` : 'Kein Ziel',
+        value: cfg.goal > 0 ? `${Math.round(cfg.goal).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} g` : 'Kein Ziel',
         sub: cfg.goal > 0 ? 'Profil & Tagesziele (manuell / Ziel-Setup)' : 'Noch kein Tagesziel im Profil festgelegt'
       }
     ],
@@ -4973,7 +4976,7 @@ function renderSourcePopoverHtml(data) {
                 <span class="text-zinc-200 font-medium">${escapeHtmlAttr(g.label)}</span>
                 <span class="text-zinc-500"> · ${escapeHtmlAttr(g.origins)}</span>
               </div>
-              <span class="text-zinc-300 font-semibold tabular-nums shrink-0">${g.value.toLocaleString('de-DE')} ${g.unit}</span>
+              <span class="text-zinc-300 font-semibold tabular-nums shrink-0">${g.value.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${g.unit}</span>
             </div>
           `).join('')}
         </div>`
@@ -7654,7 +7657,7 @@ function buildRecipeItemMacroHtml(it, isDiscrete, us, effG, itUnit) {
     if (us > 0 && Number(it.grams) > 0) {
       const share = Number(it.grams) / us;
       const dec = share > 0 && share < 0.01 ? 3 : 2;
-      const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString('de-DE', { maximumFractionDigits: dec });
+      const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: dec });
       extra = ` · <span class="text-emerald-400">≈ ${shareTxt} ${escapeHtmlAttr(dual.stockLabel)} aus Lager</span>`;
     } else {
       extra = ` · <span class="text-amber-300">Hinweis: Stückgewicht für Lagerabzug (${escapeHtmlAttr(dual.stockLabel)}) fehlt</span>`;
@@ -7824,10 +7827,10 @@ function formatRecipeQty(val, unit) {
   const n = Number(val) || 0;
   if (unit && unit !== 'g' && unit !== 'ml') {
     const r = Math.round(n * 100) / 100;
-    return r.toLocaleString('de-DE', { maximumFractionDigits: 2 });
+    return r.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 });
   }
   if (n > 0 && n < 10 && Math.abs(n - Math.round(n)) > 0.05) {
-    return (Math.round(n * 10) / 10).toLocaleString('de-DE', { maximumFractionDigits: 1 });
+    return (Math.round(n * 10) / 10).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 });
   }
   return String(Math.max(1, Math.round(n)));
 }
@@ -9063,14 +9066,14 @@ function renderFoodTodaySummaryCard() {
   const badge = !hasHealthGoal
     ? `<span class="text-xs font-medium text-zinc-400">Health ausstehend</span>`
     : (diff >= 0
-      ? `<span class="text-xs font-semibold text-cyan-400">${diff.toLocaleString('de-DE')} kcal übrig</span>`
-      : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString('de-DE')} kcal drüber</span>`);
+      ? `<span class="text-xs font-semibold text-cyan-400">${diff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal übrig</span>`
+      : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal drüber</span>`);
   return `
     <section id="sec-food-today" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
       <div class="flex items-baseline justify-between gap-2">
         <div class="flex items-baseline gap-2 min-w-0">
           <h2 class="text-sm font-semibold text-white">${formatDisplayDate(dateStr)}</h2>
-          <span class="text-xs text-zinc-400">${eaten.toLocaleString('de-DE')}${hasHealthGoal ? ` / ${goal.toLocaleString('de-DE')}` : ''} kcal</span>
+          <span class="text-xs text-zinc-400">${eaten.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}${hasHealthGoal ? ` / ${goal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : ''} kcal</span>
         </div>
         ${badge}
       </div>
@@ -10044,8 +10047,8 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
     const afterText = res.isProteinRescueMode
       ? `Danach noch ${Math.round(m.pAfter)}g Protein offen`
       : (m.kcalAfter >= 0
-        ? `Danach noch ${m.kcalAfter.toLocaleString('de-DE')} kcal · ${Math.round(m.pAfter)}g P offen`
-        : `+${Math.abs(m.kcalAfter).toLocaleString('de-DE')} kcal über Ziel · ${Math.round(m.pAfter)}g P offen`);
+        ? `Danach noch ${m.kcalAfter.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal · ${Math.round(m.pAfter)}g P offen`
+        : `+${Math.abs(m.kcalAfter).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal über Ziel · ${Math.round(m.pAfter)}g P offen`);
 
     const titleEl = m.kind === 'recipe'
       ? `<button type="button" onclick="openRecipeDetail('${escapeHtmlAttr(m.id)}')" class="text-left text-xs font-semibold text-white hover:text-cyan-300 transition truncate block max-w-full">${escapeHtmlAttr(m.name)}</button>`
@@ -10122,7 +10125,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
     bodyHtml = `
       <div class="rounded-2xl border border-cyan-500/30 bg-cyan-500/10 p-4 text-center space-y-1.5">
         <div class="text-sm font-semibold text-cyan-300">
-          ${res.overKcal > 0 ? `Tagesbedarf um +${res.overKcal.toLocaleString('de-DE')} kcal überschritten` : '✓ Tagesbudget bereits optimal erreicht'}
+          ${res.overKcal > 0 ? `Tagesbedarf um +${res.overKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal überschritten` : '✓ Tagesbudget bereits optimal erreicht'}
         </div>
         <p class="text-[11px] text-zinc-400">
           Dein Protein- und Kalorienbudget für ${formatDisplayDate(res.dateStr)} ist gut gedeckt.
@@ -10133,7 +10136,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
     bodyHtml = `
       <div class="rounded-2xl border border-border bg-zinc-900/60 p-4 text-center space-y-2.5">
         <div class="text-xs font-semibold text-zinc-200">
-          Keine passenden ${restbudgetMatcherFilter === 'recipe' ? 'Rezepte' : (restbudgetMatcherFilter === 'snack' ? 'Snacks' : 'Rezepte oder Snacks')} für ${res.remKcal.toLocaleString('de-DE')} kcal gefunden.
+          Keine passenden ${restbudgetMatcherFilter === 'recipe' ? 'Rezepte' : (restbudgetMatcherFilter === 'snack' ? 'Snacks' : 'Rezepte oder Snacks')} für ${res.remKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal gefunden.
         </div>
         <p class="text-[11px] text-zinc-500">
           Lege im Food-Tab ein schnelles Rezept oder einen Snack an — dann schlägt dir der Matcher sie hier direkt offline vor.
@@ -10471,13 +10474,13 @@ function computeWeeklyRecap(weekOffset = 0, anchorDateStr = state.selectedDate) 
 function formatVolumeCompact(kg) {
   const n = Math.round(Number(kg) || 0);
   if (n >= 1000) return `${(n / 1000).toFixed(1).replace('.', ',')} t`;
-  return `${n.toLocaleString('de-DE')} kg`;
+  return `${n.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg`;
 }
 
 function renderWeeklyRecapCard() {
   const r = computeWeeklyRecap(0, state.selectedDate);
   const kcalDiffStr = r.loggedFoodDays > 0
-    ? `${r.avgKcalDiff > 0 ? '+' : ''}${r.avgKcalDiff.toLocaleString('de-DE')} Ø`
+    ? `${r.avgKcalDiff > 0 ? '+' : ''}${r.avgKcalDiff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Ø`
     : 'keine Daten';
   const kcalDiffCls = r.loggedFoodDays === 0
     ? 'text-zinc-500'
@@ -10507,7 +10510,7 @@ function renderWeeklyRecapCard() {
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-2.5">
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
           <div class="text-xs sm:text-[11px] text-zinc-400">Ø Kalorien</div>
-          <div class="text-lg sm:text-sm font-bold tabular-nums text-white mt-1 sm:mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
+          <div class="text-lg sm:text-sm font-bold tabular-nums text-white mt-1 sm:mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
           <div class="text-[11px] tabular-nums ${kcalDiffCls} mt-0.5">${kcalDiffStr}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2.5">
@@ -10618,14 +10621,14 @@ function openWeeklyRecapModal(weekOffset = 0) {
         <div class="flex items-center justify-between">
           <span class="text-xs font-semibold text-white">Ernährung (${r.loggedFoodDays}/7 Tage getrackt)</span>
           <span class="text-xs font-bold ${balCls}">
-            ${r.loggedFoodDays > 0 ? `Saldo ${balSign}${r.totalKcalBalance.toLocaleString('de-DE')} kcal` : 'Noch offen'}
+            ${r.loggedFoodDays > 0 ? `Saldo ${balSign}${r.totalKcalBalance.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal` : 'Noch offen'}
           </span>
         </div>
         <div class="grid grid-cols-4 gap-1.5 text-center">
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
             <div class="text-[10px] text-zinc-500">Ø kcal</div>
-            <div class="text-xs font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString('de-DE') : '—'}</div>
-            <div class="text-[9px] text-zinc-500">Bed. ${r.avgTargetKcal.toLocaleString('de-DE')}</div>
+            <div class="text-xs font-bold text-white mt-0.5">${r.loggedFoodDays > 0 ? r.avgKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
+            <div class="text-[9px] text-zinc-500">Bed. ${r.avgTargetKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
           </div>
           <div class="rounded-xl bg-zinc-950/70 border border-border p-2">
             <div class="text-[10px] text-zinc-500">Ø Protein</div>
@@ -11382,17 +11385,17 @@ function renderCalorieMacroHistoryCard() {
       <div class="flex items-baseline justify-between gap-2 mt-2 text-xs flex-wrap tabular-nums">
         <div>
           <span class="text-zinc-400">Aufnahme:</span>
-          <span class="font-bold text-white ml-1">${hasLog ? d.kcal.toLocaleString('de-DE') + ' kcal' : '—'}</span>
+          <span class="font-bold text-white ml-1">${hasLog ? d.kcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) + ' kcal' : '—'}</span>
         </div>
         <div>
           <span class="text-zinc-400">Health:</span>
-          <span class="font-semibold text-cyan-400 ml-1">${d.hasHealth ? d.tdee.toLocaleString('de-DE') + ' kcal' : '—'}</span>
+          <span class="font-semibold text-cyan-400 ml-1">${d.hasHealth ? d.tdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) + ' kcal' : '—'}</span>
         </div>
       </div>
       ${d.hasHealth ? `
         <div class="flex items-center justify-between gap-2 mt-1.5 text-[11px] text-zinc-400 flex-wrap tabular-nums">
-          <span>Grund ${d.baseTdee.toLocaleString('de-DE')} + Aktivität ${d.sportBonus.toLocaleString('de-DE')} kcal</span>
-          <span>Tageskurve: <strong class="text-sky-300">${d.expectedTotal.toLocaleString('de-DE')} kcal</strong></span>
+          <span>Grund ${d.baseTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} + Aktivität ${d.sportBonus.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+          <span>Tageskurve: <strong class="text-sky-300">${d.expectedTotal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong></span>
         </div>
       ` : ''}
       <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 mt-3 text-xs tabular-nums">
@@ -11563,8 +11566,8 @@ function renderCalorieMacroHistoryCard() {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-2 text-left sm:text-center tabular-nums">
           <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2">
             <div class="text-xs sm:text-[11px] text-zinc-400">Ø kcal (${loggedDays.length}T)</div>
-            <div class="text-lg sm:text-sm font-bold text-white mt-1 sm:mt-0.5">${avgKcal.toLocaleString('de-DE')}</div>
-            <div class="text-[11px] text-cyan-400 mt-0.5">${avgTdee > 0 ? `Health ${avgTdee.toLocaleString('de-DE')}` : 'Health —'}</div>
+            <div class="text-lg sm:text-sm font-bold text-white mt-1 sm:mt-0.5">${avgKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
+            <div class="text-[11px] text-cyan-400 mt-0.5">${avgTdee > 0 ? `Health ${avgTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : 'Health —'}</div>
           </div>
           <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 sm:p-2">
             <div class="text-xs sm:text-[11px] text-zinc-400">Ø Protein</div>
@@ -11584,7 +11587,7 @@ function renderCalorieMacroHistoryCard() {
         </div>
       ` : `
         <p class="text-[11px] text-zinc-500 px-1">
-          Sobald du Mahlzeiten einträgst, erscheinen hier deine täglichen Kalorien- und Makro-Balken im Vergleich zum Health-Verbrauch (${avgTdee > 0 ? avgTdee.toLocaleString('de-DE') + ' kcal Ø' : 'noch ausstehend'}).
+          Sobald du Mahlzeiten einträgst, erscheinen hier deine täglichen Kalorien- und Makro-Balken im Vergleich zum Health-Verbrauch (${avgTdee > 0 ? avgTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) + ' kcal Ø' : 'noch ausstehend'}).
         </p>
       `}
     </section>
@@ -12254,7 +12257,7 @@ function computeAdaptiveTdee(windowDays = ADAPTIVE_TDEE_WINDOW_DAYS) {
 
 function renderAdaptiveTdeeCard() {
   const r = computeAdaptiveTdee();
-  const fmt = (n) => Math.round(n).toLocaleString('de-DE');
+  const fmt = (n) => Math.round(n).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'));
   const signed = (n) => `${n > 0 ? '+' : (n < 0 ? '−' : '')}${fmt(Math.abs(n))}`;
   const header = `
     <div class="flex items-center justify-between gap-2">
@@ -12363,7 +12366,7 @@ function openCalorieInfoModal() {
             <div class="text-zinc-200 font-medium">Grundumsatz (Health-Differenz)</div>
             <div class="text-[10px] text-zinc-500">${t.hasTotal && t.hasActive ? 'total_calories − active_calories' : (t.hasTotal ? 'Aus total_calories (ohne active_calories)' : 'Ausstehend (nur active_calories vorhanden)')}</div>
           </div>
-          <span class="font-semibold text-white shrink-0">${t.baseTdee.toLocaleString('de-DE')} kcal</span>
+          <span class="font-semibold text-white shrink-0">${t.baseTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
         </div>
 
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
@@ -12371,7 +12374,7 @@ function openCalorieInfoModal() {
             <div class="text-zinc-200 font-medium">Aktivität / Sport (Google Health)</div>
             <div class="text-[10px] text-zinc-500">active_calories${t.activeFactor < 1 ? ` · Faktor ${Math.round(t.activeFactor * 100)}%` : ''}</div>
           </div>
-          <span class="font-semibold text-cyan-400 shrink-0">+${t.effectiveActiveKcal.toLocaleString('de-DE')} kcal${t.activeFactor < 1 && t.sportBonus > 0 ? ` <span class="text-[10px] text-zinc-500 font-normal">(${t.sportBonus.toLocaleString('de-DE')})</span>` : ''}</span>
+          <span class="font-semibold text-cyan-400 shrink-0">+${t.effectiveActiveKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal${t.activeFactor < 1 && t.sportBonus > 0 ? ` <span class="text-[10px] text-zinc-500 font-normal">(${t.sportBonus.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))})</span>` : ''}</span>
         </div>
 
         <div class="py-1.5 border-t border-zinc-800/80 space-y-1.5">
@@ -12393,7 +12396,7 @@ function openCalorieInfoModal() {
             <div class="text-zinc-200 font-medium">Gesamtverbrauch (Health)</div>
             <div class="text-[10px] text-zinc-500">total_calories</div>
           </div>
-          <span class="font-semibold text-zinc-100 shrink-0">${t.totalBurned.toLocaleString('de-DE')} kcal</span>
+          <span class="font-semibold text-zinc-100 shrink-0">${t.totalBurned.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
         </div>
 
         <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
@@ -12401,7 +12404,7 @@ function openCalorieInfoModal() {
             <div class="text-sky-300 font-medium">${exp.isToday ? 'Angenommener Verbrauch bis jetzt' : 'Tageskurve (100 %)'}</div>
             <div class="text-[10px] text-zinc-500">Grundumsatz 24 h linear (${exp.expectedBmr} kcal) + Aktivität 07–23 Uhr (${exp.expectedActivity} kcal)</div>
           </div>
-          <span class="font-semibold text-sky-300 shrink-0">${exp.expectedTotal.toLocaleString('de-DE')} kcal</span>
+          <span class="font-semibold text-sky-300 shrink-0">${exp.expectedTotal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
         </div>
 
         ${t.offset !== 0 ? `
@@ -12413,7 +12416,7 @@ function openCalorieInfoModal() {
 
         <div class="flex items-center justify-between text-sm font-bold pt-2 mt-1 border-t border-zinc-700">
           <span class="text-white">Tagesbedarf gesamt</span>
-          <span class="text-cyan-400">${t.total.toLocaleString('de-DE')} kcal</span>
+          <span class="text-cyan-400">${t.total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
         </div>
       </div>
     `
@@ -12436,7 +12439,7 @@ function openCalorieInfoModal() {
     if (!iso) return '—';
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return '—';
-    return d.toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    return d.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   };
   const diagHtml = `
     <div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 px-3 py-2 text-[10px] text-zinc-400 space-y-0.5 tabular-nums">
@@ -13058,8 +13061,8 @@ function renderDashboard() {
     ? 'aufgenommen'
     : (isOverKcal ? 'drüber' : (kcalDiff === 0 ? 'Ziel erreicht' : 'Übrig'));
   const bilanzRingValue = !hasHealthCalories
-    ? eatenKcal.toLocaleString('de-DE')
-    : (isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE'));
+    ? eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))
+    : (isOverKcal ? `+${kcalDiff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : Math.abs(kcalDiff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')));
   let bilanzExpectedMarkerSvg = '';
   if (hasHealthCalories && expectedBurn && expectedBurn.hasHealthCalories && effectiveCalorieGoal > 0) {
     const expPct = Math.min(100, Math.max(0, (expectedBurn.expectedTotal / effectiveCalorieGoal) * 100));
@@ -13119,11 +13122,11 @@ function renderDashboard() {
         <div class="flex items-center gap-1.5">
           <span class="w-1.5 h-3.5 rounded-full bg-[#e2e8f0] shrink-0" aria-hidden="true"></span>
           <span class="text-zinc-400">${expectedBurn.isToday ? 'Angenommen bis jetzt' : 'Tageskurve'}:</span>
-          <strong class="text-zinc-200">${expectedBurn.expectedTotal.toLocaleString('de-DE')} kcal</strong>
+          <strong class="text-zinc-200">${expectedBurn.expectedTotal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>
         </div>
         <div class="text-zinc-400">
-          Health: <strong class="text-zinc-100">${dynTarget.totalBurned.toLocaleString('de-DE')} kcal</strong>
-          <span class="text-zinc-500 text-[11px]">(${dynTarget.baseTdee.toLocaleString('de-DE')} Grund + ${dynTarget.sportBonus.toLocaleString('de-DE')} Aktivität)</span>
+          Health: <strong class="text-zinc-100">${dynTarget.totalBurned.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>
+          <span class="text-zinc-500 text-[11px]">(${dynTarget.baseTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Grund + ${dynTarget.sportBonus.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Aktivität)</span>
         </div>
       </div>
     `
@@ -13149,8 +13152,8 @@ function renderDashboard() {
               ${renderInfoBtn('openCalorieInfoModal()', 'Berechnung des Tagesbedarfs anzeigen')}
             </div>
             <div class="mt-1 flex items-baseline gap-2 flex-wrap tabular-nums">
-              <span class="text-3xl sm:text-2xl font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString('de-DE')}</span>
-              <span class="text-[12px] text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
+              <span class="text-3xl sm:text-2xl font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</span>
+              <span class="text-[12px] text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
             </div>
           </div>
           <div class="flex gap-2 sm:gap-1.5 shrink-0">
@@ -13198,7 +13201,7 @@ function renderDashboard() {
             <div class="text-center tabular-nums leading-tight space-y-0.5">
               <div class="inline-flex items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap"
                 onmouseenter="scheduleSourcePopoverOpen('kcal', this)" onmouseleave="scheduleSourcePopoverClose()">
-                <span>${eatenKcal.toLocaleString('de-DE')} / ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
+                <span>${eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} / ${effectiveCalorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
                 ${renderSourceInfoBtn('kcal', 'Datenquellen & Herkunft für Kalorien')}
               </div>
               <div class="text-[10.5px] text-zinc-500 whitespace-nowrap">${rawKcalPct}% des Bedarfs</div>
@@ -13339,9 +13342,9 @@ function renderDashboard() {
     tiles.push({ span: true, html: tile("openDashboardSection('bilanz')", true, 'Tagesbilanz öffnen', `
       ${tileHead(uiIcon('flame', 'w-4 h-4 text-cyan-400 shrink-0'), 'Tagesbilanz')}
       <div class="flex items-baseline gap-1.5">
-        <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none">${eatenKcal.toLocaleString('de-DE')}</span>
-        <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString('de-DE')} kcal</span>
-        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-cyan-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString('de-DE')}` : Math.abs(kcalDiff).toLocaleString('de-DE')} ${isOverKcal ? 'drüber' : 'übrig'}</span>
+        <span class="text-2xl font-bold ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none">${eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</span>
+        <span class="text-xs text-zinc-400">/ ${effectiveCalorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+        <span class="ml-auto text-xs font-semibold ${isOverKcal ? 'text-rose-400' : 'text-cyan-400'}">${isOverKcal ? `+${kcalDiff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : Math.abs(kcalDiff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${isOverKcal ? 'drüber' : 'übrig'}</span>
       </div>
       ${miniBar(Math.min(100, rawKcalPct), isOverKcal ? 'bg-gradient-to-r from-sky-500 to-rose-500' : 'bg-gradient-to-r from-cyan-500 to-sky-400')}
       <div class="flex items-center gap-3 text-xs">
@@ -14249,7 +14252,7 @@ function openRecipePhotoLightbox(recipeId, photoId) {
   const photo = getRecipePhotos(rec).find(p => p.id === photoId);
   if (!photo) return;
   const dateLabel = photo.addedAt
-    ? new Date(photo.addedAt).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric' })
+    ? new Date(photo.addedAt).toLocaleDateString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', year: 'numeric' })
     : '';
   openModal(`
     <div class="space-y-3">
@@ -14399,7 +14402,7 @@ function setRecipeCostSplitScale(n) {
 function renderRecipeCostSplitCard(rec, portions = 1, opts = {}) {
   if (!rec) return '';
   const split = calculateRecipeCostSplit(rec, portions);
-  const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+  const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' }));
   const fmtPct = (v) => `${fmtNum(v, 0)} %`;
   const otherPct = split.fullCostEur > 0 ? Math.round((split.otherOverheadEur / split.fullCostEur) * 1000) / 10 : 0;
   const isPreview = !!(opts && opts.isPreview);
@@ -14643,7 +14646,7 @@ function renderRecipeActionBarHtml(rec, scale, scalePresets, scaleFnName) {
                 ${uiIcon('pot', 'w-4 h-4 shrink-0 text-sky-300')}
                 <span class="truncate">Vorkochen / auf Bestand buchen</span>
               </span>
-              ${prepStock > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-sky-500/25 text-[10px] tabular-nums">${prepStock.toLocaleString('de-DE', { maximumFractionDigits: 2 })}×</span>` : ''}
+              ${prepStock > 0 ? `<span class="shrink-0 px-1.5 py-0.5 rounded-full bg-sky-500/25 text-[10px] tabular-nums">${prepStock.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })}×</span>` : ''}
             </button>
           ` : ''}
           <button type="button" role="menuitem"
@@ -14724,11 +14727,11 @@ function renderRecipeDetailPage(rec) {
   const ecoParts = [];
   if (kwh > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('zap', 'w-3.5 h-3.5 text-cyan-400')}<span>${(kwh * scale).toFixed(2)} kWh</span></span>`);
   if (totalCo2Kg > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('globe', 'w-3.5 h-3.5 text-emerald-400')}<span>${totalCo2Kg.toFixed(3)} kg CO₂e</span></span>`);
-  if (wasteG > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5 text-zinc-400')}<span>${wasteG.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)</span></span>`);
+  if (wasteG > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5 text-zinc-400')}<span>${wasteG.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)</span></span>`);
 
   const overheadFallbackHtml = (() => {
     if (rcHtml || !ov1.breakdown.length) return '';
-    const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+    const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' }));
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -16273,7 +16276,7 @@ function renderRecipesTab() {
         ${(() => {
           const acts = Array.isArray(editingRecipe.activities) ? editingRecipe.activities : [];
           const ov = calculateRecipeOverhead(editingRecipe, 1);
-          const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+          const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' }));
           return `
             <div class="pt-2 border-t border-border space-y-2.5">
               <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -16368,7 +16371,7 @@ function renderRecipesTab() {
                   <div class="text-xs font-semibold text-zinc-300">Direkter Abfall (z. B. Kaffeesatz)</div>
                   <div class="text-[10px] text-zinc-500">Optional · wird beim Loggen direkt zugeordnet &amp; vom Müllbeutel abgezogen</div>
                 </div>
-                ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0 inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5')}<span>${rw.totalGrams.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g</span></span>` : ''}
+                ${rw && rw.totalGrams > 0 ? `<span class="text-[11px] font-semibold text-emerald-300 shrink-0 inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5')}<span>${rw.totalGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} g</span></span>` : ''}
               </div>
               <button type="button" onclick="wlAiSuggestRecipeWaste()"
                 class="w-full py-2 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-xs font-semibold text-sky-300 inline-flex items-center justify-center gap-1.5 transition">
@@ -16573,7 +16576,7 @@ function renderRecipeExpandedPanelHtml(rec) {
   const overheadFallbackHtml = (!rcHtml && typeof calculateRecipeOverhead === 'function') ? (() => {
     const ov = calculateRecipeOverhead(rec, 1);
     if (!ov.breakdown.length) return '';
-    const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString('de-DE', { style: 'currency', currency: 'EUR' }));
+    const fmtEur = (v) => (typeof invEur === 'function' ? invEur(v) : (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { style: 'currency', currency: 'EUR' }));
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
@@ -16592,7 +16595,7 @@ function renderRecipeExpandedPanelHtml(rec) {
   const ecoParts = [];
   if (kwh > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('zap', 'w-3.5 h-3.5 text-cyan-400')}<span>${(kwh * scale).toFixed(2)} kWh</span></span>`);
   if (totalCo2Kg > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('globe', 'w-3.5 h-3.5 text-emerald-400')}<span>${totalCo2Kg.toFixed(3)} kg CO₂e</span></span>`);
-  if (wasteG > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5 text-zinc-400')}<span>${wasteG.toLocaleString('de-DE', { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)</span></span>`);
+  if (wasteG > 0) ecoParts.push(`<span class="inline-flex items-center gap-1">${uiIcon('trash', 'w-3.5 h-3.5 text-zinc-400')}<span>${wasteG.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} g Abfall (${Math.round((rw.co2Kg || 0) * 1000)} g CO₂e)</span></span>`);
 
   const hasInfoTab = !!(costSplitHtml || rcHtml || overheadFallbackHtml || ecoParts.length);
   const activeTab = (!hasInfoTab && recipeDetailActiveTab === 'info') ? 'ingredients' : recipeDetailActiveTab;
@@ -17784,7 +17787,7 @@ function confirmSnackActionLog(mode) {
   })) return;
   const unit = isDisc ? u : (u === 'ml' ? 'ml' : 'g');
   const amtLabel = isDisc
-    ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${unit}`
+    ? `${qty.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${unit}`
     : (typeof formatScannedAmountLabel === 'function' ? formatScannedAmountLabel(qty, unit) : `${qty}${unit}`);
   const factor = effG / 100;
   const log = ensureDayLog(targetDate);
@@ -17896,7 +17899,7 @@ function logSnackToDay(snackId) {
   }
   const effG = isDisc ? (us > 0 ? qty * us : qty * 100) : qty;
   const amtLabel = isDisc
-    ? `${qty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${unit}`
+    ? `${qty.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${unit}`
     : (typeof formatScannedAmountLabel === 'function' ? formatScannedAmountLabel(qty, unit) : `${qty}${unit}`);
   const factor = effG / 100;
   const log = ensureDayLog(state.selectedDate);
@@ -23058,7 +23061,7 @@ function renderMealLogStockPreviewHtml(rec, mult) {
   if (!prev.rows.length) {
     return `<div class="rounded-xl bg-zinc-900/60 border border-border px-3 py-2 text-[11px] text-zinc-400">Dieses Rezept hat keine lagerfähigen Zutaten.</div>`;
   }
-  const fmtN = v => (Number(v) || 0).toLocaleString('de-DE', { maximumFractionDigits: 3 });
+  const fmtN = v => (Number(v) || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 3 });
   const shortageBanner = prev.shortages.length > 0 ? `
     <div class="rounded-xl bg-cyan-500/12 border border-cyan-500/40 px-3 py-2.5 text-[11px] text-cyan-200 space-y-1">
       <div class="font-semibold text-cyan-300 flex items-center gap-1.5">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>Unterdeckung im Lager — Abgang wird gedeckelt</span></div>
@@ -24101,13 +24104,13 @@ function updateGoalModalPreview() {
   const v = computeGoalModalPreviewValues();
   if (el) {
     el.innerHTML = v.hasHealth
-      ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${v.totalBurned.toLocaleString('de-DE')}</strong> <span class="text-zinc-500">(${v.baseTdee} + ${v.sportBonus})</span></span>
-         <span class="font-bold text-cyan-400">Ziel ${v.targetKcal.toLocaleString('de-DE')} kcal</span>`
+      ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${v.totalBurned.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</strong> <span class="text-zinc-500">(${v.baseTdee} + ${v.sportBonus})</span></span>
+         <span class="font-bold text-cyan-400">Ziel ${v.targetKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>`
       : `<span class="text-zinc-400">Health-Kalorien (${formatDisplayDate(state.selectedDate)}) ausstehend</span>
          <span class="font-semibold text-zinc-300">Offset ${v.offset > 0 ? '+' : ''}${v.offset} kcal</span>`;
   }
   if (macroEl) {
-    macroEl.textContent = `Makro-Summe: ${v.macroKcal.toLocaleString('de-DE')} kcal`;
+    macroEl.textContent = `Makro-Summe: ${v.macroKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal`;
   }
 }
 
@@ -24217,8 +24220,8 @@ function openGoalModal() {
         </div>
         <div id="goal-live-preview" class="rounded-xl bg-zinc-950/80 border border-border px-3 py-2 flex items-center justify-between gap-2 text-[11px]">
           ${initT.hasHealthCalories
-            ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${initT.totalBurned.toLocaleString('de-DE')}</strong> <span class="text-zinc-500">(${initT.baseTdee} + ${initT.sportBonus})</span></span>
-               <span class="font-bold text-cyan-400">Ziel ${Math.max(0, initT.totalBurned + curOffset).toLocaleString('de-DE')} kcal</span>`
+            ? `<span class="text-zinc-400">Health-Verbrauch <strong class="text-white">${initT.totalBurned.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</strong> <span class="text-zinc-500">(${initT.baseTdee} + ${initT.sportBonus})</span></span>
+               <span class="font-bold text-cyan-400">Ziel ${Math.max(0, initT.totalBurned + curOffset).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>`
             : `<span class="text-zinc-400">Health-Kalorien (${formatDisplayDate(state.selectedDate)}) ausstehend</span>
                <span class="font-semibold text-zinc-300">Offset ${curOffset > 0 ? '+' : ''}${curOffset} kcal</span>`}
         </div>
@@ -24250,7 +24253,7 @@ function openGoalModal() {
               class="w-full mt-1 px-2.5 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white text-center focus:outline-none focus:border-rose-400" />
           </div>
         </div>
-        <div id="goal-macro-kcal" class="text-[10px] text-zinc-500 text-right">Makro-Summe: ${initMacroKcal.toLocaleString('de-DE')} kcal</div>
+        <div id="goal-macro-kcal" class="text-[10px] text-zinc-500 text-right">Makro-Summe: ${initMacroKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</div>
       </div>
 
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
@@ -24283,7 +24286,7 @@ function saveGoals() {
   render();
   if (typeof showToast === 'function') {
     showToast(dynGoalSave.hasHealthCalories
-      ? `✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString('de-DE')} kcal) gespeichert`
+      ? `✓ Profil & Tagesziel (${state.calorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal) gespeichert`
       : '✓ Profil & Makro-Ziele gespeichert (Health-Kalorien ausstehend)');
   }
 }
@@ -24354,9 +24357,9 @@ function updateProfilePreview() {
   const tdee = Math.round(bmr * act);
   const offset = offsetForGoalDraft();
   const target = Math.max(1200, tdee + offset);
-  let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString('de-DE')} kcal</strong> · Tagesbedarf <strong class="text-cyan-400">${tdee.toLocaleString('de-DE')} kcal</strong>`;
+  let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong> · Tagesbedarf <strong class="text-cyan-400">${tdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>`;
   if (offset !== 0) {
-    html += `<br>Tagesziel mit Ziel „${PROFILE_GOAL_LABELS[profileGoalDraft]}“ (${offset > 0 ? '+' : ''}${offset} kcal): <strong class="text-sky-300">${target.toLocaleString('de-DE')} kcal</strong>`;
+    html += `<br>Tagesziel mit Ziel „${PROFILE_GOAL_LABELS[profileGoalDraft]}“ (${offset > 0 ? '+' : ''}${offset} kcal): <strong class="text-sky-300">${target.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>`;
   }
   el.innerHTML = html;
   const hint = document.getElementById('pf-target-hint');
@@ -24366,7 +24369,7 @@ function updateProfilePreview() {
       const diff = Math.round((tw - weight) * 10) / 10;
       hint.textContent = Math.abs(diff) < 0.05
         ? 'Zielgewicht erreicht 🎉'
-        : `Noch ${Math.abs(diff).toLocaleString('de-DE')} kg ${diff < 0 ? 'abnehmen' : 'zunehmen'} bis zum Zielgewicht`;
+        : `Noch ${Math.abs(diff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg ${diff < 0 ? 'abnehmen' : 'zunehmen'} bis zum Zielgewicht`;
     } else {
       hint.textContent = '';
     }
@@ -24427,6 +24430,8 @@ function openProfileModal() {
         <h3 id="pf-stealth-trigger" onclick="onProfileStealthTap()" class="text-base font-semibold text-white select-none cursor-default">Mein Profil</h3>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
+
+      ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard('profile') : ''}
 
       <div class="flex items-center gap-4">
         <button id="pf-avatar" type="button" onclick="openProfilePhotoLightbox()"
@@ -24666,7 +24671,7 @@ function saveProfileModal() {
   render();
   if (typeof showToast === 'function') {
     showToast(dynProfSave.hasHealthCalories
-      ? `✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`
+      ? `✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal`
       : '✓ Profil gespeichert');
   }
 }
@@ -24772,7 +24777,7 @@ function saveOnboarding() {
   closeModal();
   render();
   if (typeof showToast === 'function') {
-    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString('de-DE')} kcal`);
+    showToast(`✓ Profil gespeichert – Tagesziel ${state.calorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal`);
   }
   maybeShowSyncInfo();
 }
@@ -24894,7 +24899,7 @@ function openBackupModal() {
     ? `📡 Offline · ${syncMeta.pendingCount > 0 ? `${syncMeta.pendingCount} Änderung(en) warten auf Sync` : 'lokale Speicherung aktiv'}`
     : hasPendingLocalPush
       ? `⏳ ${Math.max(1, syncMeta.pendingCount)} lokale Änderung(en) noch nicht abgeglichen`
-      : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})` : ''}`;
+      : `✓ Alle Daten synchron${syncMeta.lastSyncedAt ? ` (Stand ${new Date(syncMeta.lastSyncedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})` : ''}`;
 
   openModal(`
     <div class="space-y-3">
@@ -24902,6 +24907,9 @@ function openBackupModal() {
         <h3 class="text-base font-semibold text-white">Cloud-Sync & Backup</h3>
         <button onclick="closeModal()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
+
+      ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard() : ''}
+      ${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : ''}
 
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -24911,7 +24919,7 @@ function openBackupModal() {
           </span>
         </div>
         <div class="text-[10px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
-          <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
+          <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
           <span class="text-zinc-500 font-mono shrink-0">${APP_VERSION}</span>
         </div>
         ${(lastSyncStatusErr && lastSyncDiagnostics) ? `<div class="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[10px] font-mono text-rose-200 break-words">${escapeHtmlAttr(formatSyncDiagnosticSummary(lastSyncDiagnostics))}</div>` : ''}
@@ -25046,7 +25054,7 @@ function openBackupModal() {
           <div class="rounded-xl bg-zinc-950/80 border border-cyan-500/30 px-2.5 py-2 flex items-center justify-between gap-2">
             <div class="text-[10px] text-zinc-300 min-w-0">
               <div class="font-semibold text-cyan-300">Automatischer Sicherheits-Snapshot (${recoverySnaps.length})</div>
-              <div class="text-zinc-400 truncate">Letzter: ${new Date(latestSnap.createdAt).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${(latestSnap.counts?.workouts || 0)} Wo.</div>
+              <div class="text-zinc-400 truncate">Letzter: ${new Date(latestSnap.createdAt).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })} · ${(latestSnap.counts?.workouts || 0)} Wo.</div>
             </div>
             <button type="button" onclick="restoreLatestRecoverySnapshot()" class="px-2.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 text-[10px] font-semibold shrink-0">Wiederherstellen</button>
           </div>` : ''}
@@ -25143,7 +25151,7 @@ async function saveSyncSettings() {
     setSyncStatusText('Verbinde...');
     const res = await pullStateFromCloud(keyChanged, { fromLogin: true });
     if (res && res.ok && !lastSyncStatusErr && (lastSyncStatusMsg === 'Verbinde...' || !lastSyncStatusMsg)) {
-      setSyncStatusText(`✓ Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })})`);
+      setSyncStatusText(`✓ Synchron (${(state.workouts || []).length} Wo. · ${new Date().toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })})`);
     }
     if (typeof render === 'function') render();
     if (document.getElementById('syncStatusLabel')) openBackupModal();
@@ -26288,7 +26296,7 @@ function confirmScannedFood(target) {
   const logUnit = pieceL.isPieceGood && usL > 0 ? pieceL.pieceUnit : unit;
   const logQty = pieceL.isPieceGood && usL > 0 ? Math.max(0.25, Math.round((g / usL) * 100) / 100) : g;
   const logLabel = pieceL.isPieceGood && usL > 0
-    ? `${logQty.toLocaleString('de-DE', { maximumFractionDigits: 2 })} ${logUnit}`
+    ? `${logQty.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} ${logUnit}`
     : amtLabel;
   log.entries.push({
     id: 'ent_' + Date.now(),
@@ -26633,12 +26641,12 @@ function buildHouseholdWasteSummary(hhSum, wlSum) {
     const countPart = `${hhSum.count}× Monat`;
     const detailPart = hhSum.lastLabel
       ? esc(hhSum.lastLabel)
-      : `${Number(hhSum.co2Kg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`;
+      : `${Number(hhSum.co2Kg || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg CO₂e`;
     parts.push(countPart, detailPart);
   }
   if (wlSum) {
-    const wPart = `${Number(wlSum.weightKg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg`;
-    const cPart = `${Number(wlSum.co2Kg || 0).toLocaleString('de-DE', { maximumFractionDigits: 1 })} kg CO₂e`;
+    const wPart = `${Number(wlSum.weightKg || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg`;
+    const cPart = `${Number(wlSum.co2Kg || 0).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg CO₂e`;
     const labelPart = wlSum.lastLabel ? esc(wlSum.lastLabel) : 'Monat';
     parts.push(wPart, cPart, labelPart);
   }
@@ -28123,7 +28131,7 @@ async function importGoogleTimelineJson(event) {
     try {
       parsedJson = JSON.parse(text);
     } catch (parseErr) {
-      throw new Error(`Ungültiges/unvollständiges JSON in "${file.name}" (${(file.size / 1048576).toFixed(1)} MB, ${text.length.toLocaleString('de-DE')} Zeichen): ${parseErr?.message || parseErr}. Falls aus Google Drive/Cloud gewählt, bitte zuerst komplett herunterladen.`);
+      throw new Error(`Ungültiges/unvollständiges JSON in "${file.name}" (${(file.size / 1048576).toFixed(1)} MB, ${text.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Zeichen): ${parseErr?.message || parseErr}. Falls aus Google Drive/Cloud gewählt, bitte zuerst komplett herunterladen.`);
     }
     // CYCLING gegen vorhandene Workouts deduplizieren + UBA-Emissionen je Verkehrsmittel (timeline-mobility.js)
     let tmRes = null;
@@ -30231,9 +30239,9 @@ function qaNum(v, fallback = 0) {
 function qaFmtSize(size, unit) {
   const s = Math.max(0, Number(size) || 0);
   if (unit === 'ml') {
-    if (s >= 1000) return (s / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' l';
-    if (s >= 100 && s % 10 === 0) return (s / 1000).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' l';
-    if (s === 330 || s === 250 || s === 750 || s === 125) return (s / 1000).toLocaleString('de-DE', { maximumFractionDigits: 2 }) + ' l';
+    if (s >= 1000) return (s / 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }) + ' l';
+    if (s >= 100 && s % 10 === 0) return (s / 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { minimumFractionDigits: 1, maximumFractionDigits: 2 }) + ' l';
+    if (s === 330 || s === 250 || s === 750 || s === 125) return (s / 1000).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }) + ' l';
     return Math.round(s) + ' ml';
   }
   return Math.round(s) + ' g';
