@@ -8705,14 +8705,14 @@ function renderLiveWorkoutView() {
                   <!-- Zwei ergonomische Inline-Stepper [- | Wert | +] -->
                   <div class="order-4 sm:order-2 w-full sm:w-auto sm:flex-1 grid grid-cols-2 gap-1.5 sm:gap-2 min-w-0">
                     <div class="min-w-0 space-y-1">
-                      <div class="sm:hidden text-[10px] font-medium text-zinc-500 px-0.5 leading-none">Gewicht (kg)</div>
+                      <div class="sm:hidden text-[10px] font-medium text-zinc-500 px-0.5 leading-none">${_t('sp.weightKgMobile')}</div>
                       <div class="flex items-stretch h-12 rounded-xl overflow-hidden bg-zinc-950 border ${fieldBorder} focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-500/25 transition-colors">
-                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', -2.5)" aria-label="Gewicht in kg verringern"
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', -2.5)" aria-label="${sportEsc(_t('sp.weightDec'))}"
                           class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-r border-border text-zinc-200 text-lg font-semibold leading-none">−</button>
-                        <input id="sport-in-${i}-${j}-kg" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="Gewicht in kg, Satz ${j + 1}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
+                        <input id="sport-in-${i}-${j}-kg" type="text" inputmode="decimal" enterkeyhint="next" autocomplete="off" aria-label="${sportEsc(_t('sp.weightAria', { n: j + 1 }))}" value="${hasKg ? fmtNum(Number(s.kg), 1) : ''}" placeholder="${defSet.kg !== '' ? fmtNum(Number(defSet.kg), 1) : 'BW'}"
                           onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, 'kg', this)" onchange="sportInlineSetField(${i}, ${j}, 'kg', this)" onblur="sportInlineSetField(${i}, ${j}, 'kg', this)"
                           class="min-w-0 flex-1 w-full px-1 bg-transparent text-[15px] font-bold tabular-nums text-center text-white placeholder:text-zinc-500 focus:outline-none caret-amber-400" />
-                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', 2.5)" aria-label="Gewicht in kg erhöhen"
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, 'kg', 2.5)" aria-label="${sportEsc(_t('sp.weightInc'))}"
                           class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-l border-border text-zinc-200 text-lg font-semibold leading-none">+</button>
                       </div>
                     </div>
@@ -8720,25 +8720,25 @@ function renderLiveWorkoutView() {
                     <div class="min-w-0 space-y-1">
                       <div class="sm:hidden text-[10px] font-medium text-zinc-500 px-0.5 leading-none">${secondShortLabel}</div>
                       <div class="flex items-stretch h-12 rounded-xl overflow-hidden bg-zinc-950 border ${fieldBorder} focus-within:border-cyan-400 focus-within:ring-2 focus-within:ring-cyan-500/25 transition-colors">
-                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', -${secondStep})" aria-label="${secondLabel} verringern"
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', -${secondStep})" aria-label="${sportEsc(_t('sp.decAria', { lbl: secondLabel }))}"
                           class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-r border-border text-zinc-200 text-lg font-semibold leading-none">−</button>
-                        <input id="sport-in-${i}-${j}-rs" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${secondLabel}, Satz ${j + 1}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
+                        <input id="sport-in-${i}-${j}-rs" type="text" inputmode="numeric" enterkeyhint="done" autocomplete="off" aria-label="${sportEsc(_t('sp.valAria', { lbl: secondLabel, n: j + 1 }))}" value="${hasSecond ? secondVal : ''}" placeholder="${defSecond !== '' ? defSecond : '—'}"
                           onfocus="sportInlineFocus(this)" oninput="sportInlineSetField(${i}, ${j}, '${secondField}', this)" onchange="sportInlineSetField(${i}, ${j}, '${secondField}', this)" onblur="sportInlineSetField(${i}, ${j}, '${secondField}', this)"
                           class="min-w-0 flex-1 w-full px-1 bg-transparent text-[15px] font-bold tabular-nums text-center text-white placeholder:text-zinc-500 focus:outline-none caret-amber-400" />
-                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', ${secondStep})" aria-label="${secondLabel} erhöhen"
+                        <button type="button" onclick="sportStepSet(${i}, ${j}, '${secondField}', ${secondStep})" aria-label="${sportEsc(_t('sp.incAria', { lbl: secondLabel }))}"
                           class="sport-step-btn shrink-0 bg-zinc-900/90 hover:bg-zinc-800 border-l border-border text-zinc-200 text-lg font-semibold leading-none">+</button>
                       </div>
                     </div>
                   </div>
 
                   <div class="order-3 flex items-center gap-1.5 shrink-0">
-                    <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="Satz abhaken" aria-label="Satz ${j + 1} abhaken"
+                    <button type="button" onclick="sportToggleSetDone(${i}, ${j})" title="${sportEsc(_t('sp.checkSetTitle'))}" aria-label="${sportEsc(_t('sp.checkSetAria', { n: j + 1 }))}"
                       class="sport-set-action w-12 h-11 rounded-xl border flex items-center justify-center ${
                         s.done
                           ? (setPr ? 'bg-cyan-400 text-zinc-950 border-cyan-300' : 'bg-cyan-500 text-zinc-950 border-cyan-400')
                           : 'bg-zinc-900 text-zinc-400 border-border hover:text-zinc-200'
                       }">${ICON_CHECK}</button>
-                    <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="Satz entfernen" aria-label="Satz ${j + 1} entfernen"
+                    <button type="button" onclick="sportRemoveSet(${i}, ${j})" title="${sportEsc(_t('sp.removeSetTitle'))}" aria-label="${sportEsc(_t('sp.removeSetAria', { n: j + 1 }))}"
                       class="sport-set-action w-11 h-11 rounded-xl border border-transparent hover:border-rose-500/30 hover:bg-rose-500/10 flex items-center justify-center text-zinc-500 hover:text-rose-400">${ICON_X}</button>
                   </div>
                 </div>
@@ -8756,13 +8756,13 @@ function renderLiveWorkoutView() {
             </div>
 
             <button type="button" onclick="sportAddSet(${i})"
-              class="w-full py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-dashed border-border text-zinc-300 hover:text-cyan-400 flex items-center justify-center gap-1 text-xs font-medium transition">${ICON_PLUS} Satz hinzufügen</button>
+              class="w-full py-2 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-dashed border-border text-zinc-300 hover:text-cyan-400 flex items-center justify-center gap-1 text-xs font-medium transition">${ICON_PLUS} ${_t('sp.addSetBtn')}</button>
           </section>`;
         }).join('')}
 
         <button type="button" onclick="openSportExercisePicker('add')"
           class="w-full py-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 flex items-center justify-center gap-1.5 text-xs font-semibold transition">
-          ${ICON_PLUS} Übung hinzufügen
+          ${ICON_PLUS} ${_t('sp.addExBtn')}
         </button>
       </div>`;
   } else if (d.type === 'cardio') {
@@ -8770,31 +8770,31 @@ function renderLiveWorkoutView() {
       <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
         <div class="grid grid-cols-2 gap-2.5">
           <div>
-            <label class="text-[11px] text-zinc-400">Distanz (km)</label>
+            <label class="text-[11px] text-zinc-400">${_t('sp.lblDistKm')}</label>
             <input type="number" inputmode="decimal" step="0.01" min="0" value="${d.distance}" oninput="sportDraftSet('distance', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
           </div>
           <div>
-            <label class="text-[11px] text-zinc-400">Zeit (min)</label>
+            <label class="text-[11px] text-zinc-400">${_t('sp.lblTimeMin')}</label>
             <input type="number" inputmode="decimal" step="0.1" min="0" value="${d.duration}" oninput="sportDraftSet('duration', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
           </div>
           <div>
-            <label class="text-[11px] text-zinc-400">Ø Puls (optional)</label>
+            <label class="text-[11px] text-zinc-400">${_t('sp.lblAvgHrOpt')}</label>
             <input type="number" inputmode="numeric" min="0" value="${d.hr}" oninput="sportDraftSet('hr', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
           </div>
           <div>
-            <label class="text-[11px] text-zinc-400">Höhenmeter (optional)</label>
+            <label class="text-[11px] text-zinc-400">${_t('sp.lblElevOpt')}</label>
             <input type="number" inputmode="numeric" min="0" value="${d.elev}" oninput="sportDraftSet('elev', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
           </div>
         </div>
         <div class="bg-zinc-900/80 border border-border rounded-2xl px-3 py-2 flex items-center justify-between">
-          <span class="text-[11px] text-zinc-400">Pace · Tempo</span>
+          <span class="text-[11px] text-zinc-400">${_t('sp.lblPaceSpeed')}</span>
           <span id="sport-live-pace" class="text-xs font-semibold text-cyan-400">—</span>
         </div>
       </section>`;
   } else {
     body = `
       <section class="bg-card border border-border rounded-3xl p-4">
-        <label class="text-[11px] text-zinc-400">Dauer (min)</label>
+        <label class="text-[11px] text-zinc-400">${_t('sp.lblDurMinShort')}</label>
         <input type="number" inputmode="numeric" min="0" value="${d.duration}" oninput="sportDraftSet('duration', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
       </section>`;
   }
@@ -8805,58 +8805,58 @@ function renderLiveWorkoutView() {
     <section class="bg-card border ${d.timerRunning ? 'border-cyan-500/50' : 'border-border'} rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <button onclick="closeWorkoutModalKeepDraft()" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300">
-          ← ${isEdit ? 'Abbrechen' : 'Übersicht'}
+          ← ${isEdit ? _t('common.cancel') : _t('sp.backOverview')}
         </button>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="openSportVoiceDictationModal(false)" title="Per Sprache diktieren"
+          <button type="button" onclick="openSportVoiceDictationModal(false)" title="${sportEsc(_t('sp.dictateShortTitle'))}"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
-            ${ICON_MIC}<span>Diktieren</span>
+            ${ICON_MIC}<span>${_t('sp.dictateShort')}</span>
           </button>
           ${!isEdit ? `
             <button onclick="openTemplatePickerModal()"
               class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
-              ${ICON_TEMPLATE}<span>Vorlage</span>
+              ${ICON_TEMPLATE}<span>${_t('sp.templateShort')}</span>
             </button>
           ` : `
-            <button type="button" onclick="startWorkoutFromTemplate('${d.id}')" title="Dieses Training in eine neue Session kopieren" aria-label="In neue Session kopieren"
+            <button type="button" onclick="startWorkoutFromTemplate('${d.id}')" title="${sportEsc(_t('sp.copySessionTitle'))}" aria-label="${sportEsc(_t('sp.copySessionAria'))}"
               class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 hover:text-white font-medium inline-flex items-center gap-1.5 transition">
-              ${ICON_COPY}<span>Kopieren</span>
+              ${ICON_COPY}<span>${_t('sp.copyShort')}</span>
             </button>
           `}
         </div>
       </div>
 
       ${!isEdit && startClockStr ? `
-        <div class="text-[11px] text-zinc-400 px-0.5">● Gestartet um ${startClockStr} Uhr · die Dauer wird beim Speichern berechnet</div>
+        <div class="text-[11px] text-zinc-400 px-0.5">${_t('sp.startedAtHint', { t: startClockStr })}</div>
       ` : ''}
 
       <div class="grid grid-cols-2 gap-2">
         <div>
-          <label class="text-[11px] text-zinc-400">Trainingsname</label>
-          <input type="text" value="${sportEsc(d.title)}" placeholder="z. B. Hygia, Push…" oninput="sportDraftSet('title', this.value)" class="${SPORT_INPUT} mt-1" />
+          <label class="text-[11px] text-zinc-400">${_t('sp.lblWorkoutName')}</label>
+          <input type="text" value="${sportEsc(d.title)}" placeholder="${sportEsc(_t('sp.phWorkoutName'))}" oninput="sportDraftSet('title', this.value)" class="${SPORT_INPUT} mt-1" />
         </div>
         <div>
-          <label class="text-[11px] text-zinc-400">Datum</label>
+          <label class="text-[11px] text-zinc-400">${_t('sp.lblDate')}</label>
           <input type="date" value="${d.date}" onchange="sportDraftSet('date', this.value)" class="${SPORT_INPUT} mt-1" />
         </div>
       </div>
 
       <div class="grid grid-cols-2 gap-2">
         <div>
-          <label class="text-[11px] text-zinc-400">Aktivität (Kalorienbonus)</label>
+          <label class="text-[11px] text-zinc-400">${_t('sp.lblActivityBonus')}</label>
           <select onchange="sportSetActivity(this.value)" class="${SPORT_INPUT} mt-1">
             ${(state.sportHabits || []).map(sp => `<option value="${sp.id}" ${sp.id === d.activityId ? 'selected' : ''}>${sportEsc(sp.name)}</option>`).join('')}
           </select>
         </div>
         <div>
-          <label class="text-[11px] text-zinc-400">Dauer manuell (min, optional)</label>
-          <input type="number" inputmode="numeric" min="0" value="${d.duration}" placeholder="Auto aus Timer"
+          <label class="text-[11px] text-zinc-400">${_t('sp.lblManualDur')}</label>
+          <input type="number" inputmode="numeric" min="0" value="${d.duration}" placeholder="${sportEsc(_t('sp.phAutoTimer'))}"
             oninput="sportDraftSet('duration', this.value === '' ? '' : Number(this.value))" class="${SPORT_INPUT} mt-1" />
         </div>
       </div>
 
       <div class="flex gap-1.5">
-        ${typeBtn('strength', uiIcon('dumbbell', 'w-3.5 h-3.5'), 'Kraft')}${typeBtn('cardio', uiIcon('activity', 'w-3.5 h-3.5'), 'Ausdauer')}${typeBtn('other', uiIcon('zap', 'w-3.5 h-3.5'), 'Sonstiges')}
+        ${typeBtn('strength', uiIcon('dumbbell', 'w-3.5 h-3.5'), _t('sp.typeStrength'))}${typeBtn('cardio', uiIcon('activity', 'w-3.5 h-3.5'), _t('sp.typeCardio'))}${typeBtn('other', uiIcon('zap', 'w-3.5 h-3.5'), _t('sp.typeOther'))}
       </div>
 
       ${d.type === 'strength' && (d.exercises || []).length > 0 ? (() => {
@@ -8864,12 +8864,12 @@ function renderLiveWorkoutView() {
         return `
           <div id="sport-workout-overview" class="pt-2.5 border-t border-border space-y-2">
             <div class="flex items-center justify-between gap-2 text-[11px]">
-              <span class="font-semibold text-zinc-200">Übungen im Training (${d.exercises.length})</span>
+              <span class="font-semibold text-zinc-200">${_t('sp.exInWorkout', { n: d.exercises.length })}</span>
               <span class="flex items-center gap-2">
-                <span class="text-[10px] text-zinc-400">${doneExCount}/${d.exercises.length} fertig${sportOverviewSortMode ? '' : ' · Antippen zum Springen'}</span>
+                <span class="text-[10px] text-zinc-400">${_t('sp.doneCount', { d: doneExCount, t: d.exercises.length })}${sportOverviewSortMode ? '' : _t('sp.tapToJump')}</span>
                 ${d.exercises.length > 1 ? `
                   <button type="button" onclick="toggleSportOverviewSort()" aria-pressed="${sportOverviewSortMode}"
-                    class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${sportOverviewSortMode ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">${sportOverviewSortMode ? '✓ Fertig' : '⠿ Sortieren'}</button>
+                    class="px-2 py-1 rounded-lg text-[10px] font-semibold border transition ${sportOverviewSortMode ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">${sportOverviewSortMode ? _t('sp.doneBtn') : _t('sp.sortBtn')}</button>
                 ` : ''}
               </span>
             </div>
@@ -8880,11 +8880,11 @@ function renderLiveWorkoutView() {
                 return `
                   <div data-sport-ex-idx="${i}" class="flex items-center gap-2 px-2 py-1.5 rounded-xl bg-zinc-900 border border-border transition-colors">
                     <button type="button" onpointerdown="startSportExerciseDrag(event, ${i})" style="touch-action:none"
-                      title="Ziehen zum Verschieben" aria-label="Übung per Drag and Drop verschieben"
+                      title="${sportEsc(_t('sp.dragShort'))}" aria-label="${sportEsc(_t('sp.dragAria'))}"
                       class="w-9 h-8 shrink-0 flex items-center justify-center rounded-xl bg-zinc-950 hover:bg-cyan-500/20 border border-zinc-700 text-zinc-300 hover:text-cyan-300 cursor-grab active:cursor-grabbing select-none transition">${ICON_GRIP}</button>
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
                     <span class="text-zinc-500 text-[11px] font-semibold">${i + 1}.</span>
-                    <span class="flex-1 min-w-0 truncate text-xs font-medium text-zinc-200">${sportEsc(ex.name || 'Übung')}</span>
+                    <span class="flex-1 min-w-0 truncate text-xs font-medium text-zinc-200">${sportEsc(ex.name || _t('sp.exWord'))}</span>
                   </div>
                 `;
               }).join('')}
@@ -8908,7 +8908,7 @@ function renderLiveWorkoutView() {
                     }">
                     <span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${catInfo.color}"></span>
                     <span class="text-zinc-500 font-semibold">${i + 1}.</span>
-                    <span class="truncate max-w-[140px]">${sportEsc(ex.name || 'Übung')}</span>
+                    <span class="truncate max-w-[140px]">${sportEsc(ex.name || _t('sp.exWord'))}</span>
                     <span class="text-[10px] shrink-0 ${allDone ? 'text-cyan-400 font-bold' : 'text-zinc-400'}">${allDone ? '✓' : `${exDone}/${sets.length}`}</span>
                   </button>
                 `;
@@ -8925,19 +8925,19 @@ function renderLiveWorkoutView() {
     <!-- Notiz & Beenden -->
     <section class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div>
-        <label class="text-[11px] text-zinc-400">Notiz zum Training (optional)</label>
-        <input type="text" value="${sportEsc(d.notes)}" placeholder="Gefühl, Energie, Hinweise…" oninput="sportDraftSet('notes', this.value)" class="${SPORT_INPUT} mt-1" />
+        <label class="text-[11px] text-zinc-400">${_t('sp.lblNotesOpt')}</label>
+        <input type="text" value="${sportEsc(d.notes)}" placeholder="${sportEsc(_t('sp.phNotes'))}" oninput="sportDraftSet('notes', this.value)" class="${SPORT_INPUT} mt-1" />
       </div>
 
       <div class="flex gap-2">
         ${!isEdit ? `
-          <button onclick="discardSavedWorkoutDraft()" class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-400 text-xs font-medium transition">Verwerfen</button>
+          <button onclick="discardSavedWorkoutDraft()" class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-rose-500/15 border border-border text-zinc-400 hover:text-rose-400 text-xs font-medium transition">${_t('sp.discardBtn')}</button>
         ` : `
-          <button onclick="closeWorkoutModalKeepDraft()" class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium transition">Abbrechen</button>
+          <button onclick="closeWorkoutModalKeepDraft()" class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-medium transition">${_t('common.cancel')}</button>
         `}
         <button onclick="saveWorkout()"
           class="flex-1 py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs flex items-center justify-center gap-1.5 transition">
-          ${ICON_CHECK} <span>${isEdit ? 'Änderungen speichern' : 'Training beendet & speichern'}</span>
+          ${ICON_CHECK} <span>${isEdit ? _t('sp.saveChangesBtn') : _t('sp.finishSaveBtn')}</span>
         </button>
       </div>
     </section>
@@ -10262,20 +10262,20 @@ function openCreateExerciseModal() {
       </div>
       <div>
         <label class="text-[11px] text-zinc-400">Übungsname</label>
-        <input id="new-ex-name" type="text" required placeholder="z. B. Kabel-Seitheben, Bulgarian Split Squats…" class="${SPORT_INPUT} mt-1" />
+        <input id="new-ex-name" type="text" required placeholder="${sportEsc(typeof t === 'function' ? t('sp.phNewExName') : 'z. B. Kabel-Seitheben, Bulgarian Split Squats…')}" class="${SPORT_INPUT} mt-1" />
       </div>
       <div>
-        <label class="text-[11px] text-zinc-400">Hauptmuskelgruppe</label>
+        <label class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('sp.lblMainMuscle') : 'Hauptmuskelgruppe'}</label>
         <select id="new-ex-cat" class="${SPORT_INPUT} mt-1">
           ${MUSCLE_GROUPS.map(g => `<option value="${g.id}">${g.label}</option>`).join('')}
         </select>
       </div>
       <div>
-        <label class="text-[11px] text-zinc-400">Technik-Notiz / Einstellung (optional)</label>
-        <input id="new-ex-notes" type="text" placeholder="z. B. Griffbreite, Sitzhöhe, Ausführung…" class="${SPORT_INPUT} mt-1" />
+        <label class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('sp.lblTechNotesOpt') : 'Technik-Notiz / Einstellung (optional)'}</label>
+        <input id="new-ex-notes" type="text" placeholder="${sportEsc(typeof t === 'function' ? t('sp.phTechNotes') : 'z. B. Griffbreite, Sitzhöhe, Ausführung…')}" class="${SPORT_INPUT} mt-1" />
       </div>
       <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
-        ✓ Übung anlegen &amp; öffnen
+        ${typeof t === 'function' ? t('sp.createOpenExBtn') : '✓ Übung anlegen &amp; öffnen'}
       </button>
     </form>
   `);
@@ -10304,27 +10304,28 @@ function renderExerciseLibrarySection() {
   });
   const shown = filtered.slice(0, sportExLibLimit);
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   return `
     <section id="sec-sport-exercises" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
-          <h2 class="text-sm font-semibold text-white">Meine Übungen</h2>
-          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportExercises')", 'Info zu Meine Übungen') : ''}
+          <h2 class="text-sm font-semibold text-white">${_t('sp.myExercises')}</h2>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportExercises')", _t('sp.myExInfo')) : ''}
         </div>
         <button type="button" onclick="openCreateExerciseModal()"
           class="px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold shrink-0 transition">
-          + Übung
+          ${_t('sp.addExShort')}
         </button>
       </div>
 
-      <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportExLibQuery)}" placeholder="Übung suchen (z. B. Bankdrücken, Klimmzüge, Plank…)"
+      <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportExLibQuery)}" placeholder="${sportEsc(_t('sp.phSearchExLib'))}"
         onchange="setSportExLibQuery(this.value)" class="${SPORT_INPUT}" />
 
       <div class="flex gap-1 overflow-x-auto pb-0.5">
         <button type="button" onclick="setSportExLibGroup('ALL')"
           class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
             sportExLibGroup === 'ALL' ? 'bg-cyan-500/20 text-cyan-300 border-cyan-500/40' : 'bg-zinc-900 text-zinc-400 border-border'
-          }">Alle (${all.length})</button>
+          }">${_t('sp.all')} (${all.length})</button>
         ${MUSCLE_GROUPS.filter(g => g.id !== 'Other').map(g => `
           <button type="button" onclick="setSportExLibGroup('${g.id}')"
             class="shrink-0 px-2.5 py-1 rounded-full text-[11px] font-medium border transition ${
@@ -10348,7 +10349,7 @@ function renderExerciseLibrarySection() {
                 </div>
                 <div class="text-[10px] text-zinc-400 mt-0.5 flex items-center gap-1.5">
                   <span>${info.label}</span>
-                  ${item.count > 0 ? `<span>· ${item.count} Sätze</span>` : ''}
+                  ${item.count > 0 ? `<span>${_t('sp.setsCount', { n: item.count })}</span>` : ''}
                   ${meta.photos.length > 0 ? `<span class="inline-flex items-center gap-1">· ${uiIcon('camera', 'w-3 h-3')}<span>${meta.photos.length}</span></span>` : ''}
                 </div>
               </div>
@@ -10361,7 +10362,7 @@ function renderExerciseLibrarySection() {
       ${filtered.length > shown.length ? `
         <button type="button" onclick="loadMoreSportExLib()"
           class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">
-          Mehr Übungen anzeigen (${filtered.length - shown.length} weitere)
+          ${_t('sp.showMoreEx', { n: filtered.length - shown.length })}
         </button>
       ` : ''}
     </section>
@@ -10438,11 +10439,12 @@ function renderExerciseDetailPage(rawName) {
 
   const ytUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(meta.name + ' Technik Ausführung')}`;
   const imgUrl = `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(meta.name + ' Übung Muskeln')}`;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const exSections = [
-    { id: 'ex-sec-focus', label: 'Muskelfokus' },
-    { id: 'ex-sec-progress', label: 'Leistung' },
-    { id: 'ex-sec-notes', label: `Notizen & Fotos${meta.photos.length ? ` (${meta.photos.length})` : ''}` },
-    ...(sessions.length > 0 ? [{ id: 'ex-sec-history', label: `Verlauf (${sessions.length})` }] : [])
+    { id: 'ex-sec-focus', label: _t('sp.exFocus') },
+    { id: 'ex-sec-progress', label: _t('sp.exProgress') },
+    { id: 'ex-sec-notes', label: `${_t('sp.exNotesPhotos')}${meta.photos.length ? ` (${meta.photos.length})` : ''}` },
+    ...(sessions.length > 0 ? [{ id: 'ex-sec-history', label: _t('sp.exHistory', { n: sessions.length }) }] : [])
   ];
 
   return `
@@ -10451,20 +10453,20 @@ function renderExerciseDetailPage(rawName) {
       <div class="flex items-center justify-between gap-2">
         <button type="button" onclick="closeExerciseDetail()"
           class="px-3 py-2 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1.5 transition">
-          <span>←</span><span>${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel(sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht') : ((exerciseDetailBackStack.length && exerciseDetailBackStack[exerciseDetailBackStack.length - 1].tab !== 'sport') ? (exerciseDetailBackStack[exerciseDetailBackStack.length - 1].label || 'Zurück') : (sportLiveOpen && sportDraft ? 'Zurück zum Training' : 'Sport-Übersicht'))}</span>
+          <span>←</span><span>${typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel(sportLiveOpen && sportDraft ? _t('sp.backToWorkout') : _t('sp.sportOverview')) : ((exerciseDetailBackStack.length && exerciseDetailBackStack[exerciseDetailBackStack.length - 1].tab !== 'sport') ? (exerciseDetailBackStack[exerciseDetailBackStack.length - 1].label || _t('common.back')) : (sportLiveOpen && sportDraft ? _t('sp.backToWorkout') : _t('sp.sportOverview')))}</span>
         </button>
         <div class="flex items-center gap-1.5">
-          <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="In „Aktuelle Leistungen“ auf der Sport-Übersicht anpinnen"
+          <button type="button" onclick="toggleExercisePinFromDetail('${safeName}')" title="${sportEsc(_t('sp.pinTitle'))}"
             class="px-3 py-2 rounded-2xl text-xs font-semibold border transition ${
               isPinned
                 ? 'bg-cyan-400/20 border-cyan-400/45 text-cyan-300'
                 : 'bg-card hover:bg-cardHover border-border text-zinc-300'
             }">
-            ${isPinned ? '★ Favorit' : '☆ Favorit'}
+            ${isPinned ? _t('sp.favOn') : _t('sp.favOff')}
           </button>
           <button type="button" onclick="startOrAddExerciseToWorkout('${safeName}')"
             class="px-3 py-2 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1 transition">
-            ${sportDraft ? '<span>+ Ins Training</span>' : `${uiIcon('play', 'w-3 h-3')}<span>Trainieren</span>`}
+            ${sportDraft ? `<span>${_t('sp.addToWorkout')}</span>` : `${uiIcon('play', 'w-3 h-3')}<span>${_t('sp.trainBtn')}</span>`}
           </button>
         </div>
       </div>
@@ -10481,28 +10483,28 @@ function renderExerciseDetailPage(rawName) {
               <h2 class="text-lg font-bold text-white leading-snug truncate">${sportEsc(meta.name)}</h2>
             </div>
             <p class="text-xs text-zinc-400 mt-0.5">
-              Hauptmuskel: <strong class="text-zinc-200">${primaryInfo.label}</strong>
-              ${meta.secondaryCategories.length ? ` · Hilfsmuskeln: ${meta.secondaryCategories.map(g => muscleGroupInfo(g).label).join(', ')}` : ''}
+              ${_t('sp.primaryMuscleLbl')} <strong class="text-zinc-200">${primaryInfo.label}</strong>
+              ${meta.secondaryCategories.length ? `${_t('sp.secondaryMuscleLbl')}${meta.secondaryCategories.map(g => muscleGroupInfo(g).label).join(', ')}` : ''}
             </p>
             ${isPinned ? `
               <div class="inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-lg bg-cyan-400/15 border border-cyan-400/35 text-[10px] font-medium text-cyan-300">
-                <span>★</span><span>Angepinnt unter „Aktuelle Leistungen“ im Sport-Tab</span>
+                <span>★</span><span>${_t('sp.pinnedBadge')}</span>
               </div>
             ` : ''}
           </div>
           <button type="button" onclick="toggleExerciseTimedMeta('${safeName}')"
             class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-300 inline-flex items-center gap-1 transition">
-            ${meta.timed ? `${uiIcon('timer', 'w-3 h-3')}<span>Zeit (Sek.)</span>` : `${uiIcon('hash', 'w-3 h-3')}<span>Gewicht × Wdh.</span>`}
+            ${meta.timed ? `${uiIcon('timer', 'w-3 h-3')}<span>${_t('sp.timeSec')}</span>` : `${uiIcon('hash', 'w-3 h-3')}<span>${_t('sp.weightReps')}</span>`}
           </button>
         </div>
 
         <!-- Anatomische Muskelfokus-Abbildung für diese Übung -->
         <div class="bg-[#151c24] border border-border rounded-2xl p-3 space-y-2.5">
           <div class="flex items-center justify-between text-[11px]">
-            <span class="font-semibold text-zinc-200">Muskelfokus-Abbildung</span>
+            <span class="font-semibold text-zinc-200">${_t('sp.muscleMapTitle')}</span>
             <div class="flex items-center gap-3 text-[10px] text-zinc-400">
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>Hauptmuskel</span>
-              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-300"></span>Hilfsmuskeln</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-600"></span>${_t('sp.primaryMuscle')}</span>
+              <span class="flex items-center gap-1"><span class="w-2 h-2 rounded-full bg-sky-300"></span>${_t('sp.secondaryMuscles')}</span>
             </div>
           </div>
           ${renderAnatomicalBodySvg(muscleCounts)}
@@ -10511,14 +10513,14 @@ function renderExerciseDetailPage(rawName) {
         <!-- Muskelgruppen flexibel feinjustieren -->
         <div class="space-y-2 pt-1 border-t border-border">
           <div class="flex items-center justify-between gap-2">
-            <label class="text-[11px] text-zinc-400">Hauptmuskel anpassen</label>
+            <label class="text-[11px] text-zinc-400">${_t('sp.adjustPrimary')}</label>
             <select onchange="setExercisePrimaryMuscle('${safeName}', this.value)"
               class="px-2.5 py-1 rounded-xl bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
               ${MUSCLE_GROUPS.map(g => `<option value="${g.id}" ${g.id === meta.category ? 'selected' : ''}>${g.label}</option>`).join('')}
             </select>
           </div>
           <div class="space-y-1">
-            <div class="text-[11px] text-zinc-400">Hilfsmuskeln (antippen zum Aktivieren):</div>
+            <div class="text-[11px] text-zinc-400">${_t('sp.secondaryHint')}</div>
             <div class="flex flex-wrap gap-1.5">
               ${MUSCLE_GROUPS.filter(g => g.id !== 'Other' && g.id !== meta.category).map(g => {
                 const isOn = meta.secondaryCategories.includes(g.id);
@@ -10540,37 +10542,37 @@ function renderExerciseDetailPage(rawName) {
 
       <!-- Section 2: Leistungs-KPIs & Fortschrittskurve -->
       <section id="ex-sec-progress" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-3">
-        <h3 class="text-sm font-semibold text-white">Bestleistungen &amp; Fortschritt</h3>
+        <h3 class="text-sm font-semibold text-white">${_t('sp.prProgressTitle')}</h3>
         ${renderSportProgressRangeBar(activeRange)}
         <div class="grid grid-cols-4 gap-2 text-center">
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
-            <div class="text-[10px] text-zinc-400">${meta.timed ? 'Max. Zeit' : 'Bestgewicht'}</div>
+            <div class="text-[10px] text-zinc-400">${meta.timed ? _t('sp.kpiMaxTime') : _t('sp.kpiBestWeight')}</div>
             <div class="text-sm font-bold text-cyan-400 mt-0.5">
               ${meta.timed ? (prSec ? `${prSec} s` : '—') : (prKg > 0 ? `${fmtNum(prKg, 1)} kg` : (prReps ? 'BW' : '—'))}
             </div>
           </div>
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
-            <div class="text-[10px] text-zinc-400">${meta.timed ? 'Einheiten' : (prKg > 0 ? 'Est. 1RM' : 'Max Wdh.')}</div>
+            <div class="text-[10px] text-zinc-400">${meta.timed ? _t('sp.kpiSessions') : (prKg > 0 ? 'Est. 1RM' : _t('sp.kpiMaxReps'))}</div>
             <div class="text-sm font-bold text-sky-400 mt-0.5">
               ${meta.timed ? filteredSessionsCount : (prKg > 0 ? `${fmtNum(pr1rm, 1)} kg` : (prReps ? `${prReps}` : '—'))}
             </div>
           </div>
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
-            <div class="text-[10px] text-zinc-400">Sätze ges.</div>
+            <div class="text-[10px] text-zinc-400">${_t('sp.kpiSetsTotal')}</div>
             <div class="text-sm font-bold text-cyan-400 mt-0.5">${totalSets}</div>
           </div>
           <div class="bg-zinc-900/90 border border-border rounded-2xl p-2.5">
-            <div class="text-[10px] text-zinc-400">Einheiten</div>
+            <div class="text-[10px] text-zinc-400">${_t('sp.kpiSessions')}</div>
             <div class="text-sm font-bold text-zinc-100 mt-0.5">${filteredSessionsCount}</div>
           </div>
         </div>
-        ${chartHtml || '<p class="text-xs text-zinc-500 text-center py-2">Keine Sätze in diesem Zeitraum erfasst.</p>'}
+        ${chartHtml || `<p class="text-xs text-zinc-500 text-center py-2">${_t('sp.noSetsPeriod')}</p>`}
       </section>
 
       <!-- Section 3: Technik-Notizen & Eigene Fotos -->
       <section id="ex-sec-notes" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-3">
-        <h3 class="text-sm font-semibold text-white">Notizen &amp; eigene Fotos</h3>
-        <textarea rows="2" placeholder="Sitzhöhe, Griffbreite, Technik-Hinweise…"
+        <h3 class="text-sm font-semibold text-white">${_t('sp.notesPhotosTitle')}</h3>
+        <textarea rows="2" placeholder="${sportEsc(_t('sp.phDetailNotes'))}"
           onchange="saveExerciseNotes('${safeName}', this.value)"
           class="${SPORT_INPUT} leading-relaxed">${sportEsc(meta.notes)}</textarea>
 
@@ -10581,7 +10583,7 @@ function renderExerciseDetailPage(rawName) {
                 <button type="button" onclick="openExercisePhotoLightbox('${safeName}', '${ph.id}')" class="block w-full h-full">
                   <img src="${ph.dataUrl}" alt="${sportEsc(meta.name)}" class="w-full h-full object-cover" />
                 </button>
-                <button type="button" onclick="deleteExercisePhoto('${safeName}', '${ph.id}')" title="Foto löschen"
+                <button type="button" onclick="deleteExercisePhoto('${safeName}', '${ph.id}')" title="${sportEsc(_t('sp.delPhotoTitle'))}"
                   class="absolute top-1 right-1 w-6 h-6 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-[10px] flex items-center justify-center">✕</button>
               </div>
             `).join('')}
@@ -10593,16 +10595,16 @@ function renderExerciseDetailPage(rawName) {
           allowPdf: false,
           multiple: true,
           compact: true,
-          ariaLabel: 'Übungsfoto per Kamera, Galerie oder Datei hinzufügen',
+          ariaLabel: _t('sp.addPhotoAria'),
           onFiles: (files, ev) => handleExercisePhotoUpload(ev, exName)
         }) : `
           <div class="flex gap-2">
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              ${typeof uiIcon === 'function' ? uiIcon('camera') : ''}<span>Kamera</span>
+              ${typeof uiIcon === 'function' ? uiIcon('camera') : ''}<span>${_t('sp.cameraBtn')}</span>
               <input type="file" accept="image/*" capture="environment" onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
             <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-              ${typeof uiIcon === 'function' ? uiIcon('image') : ''}<span>Foto hinzufügen</span>
+              ${typeof uiIcon === 'function' ? uiIcon('image') : ''}<span>${_t('sp.addPhotoBtn')}</span>
               <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleExercisePhotoUpload(event, '${safeName}')" class="hidden" />
             </label>
           </div>
@@ -10611,11 +10613,11 @@ function renderExerciseDetailPage(rawName) {
         <div class="flex flex-wrap gap-1.5 pt-1 border-t border-border">
           <a href="${ytUrl}" target="_blank" rel="noopener noreferrer"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-rose-300 inline-flex items-center gap-1 transition">
-            ${uiIcon('play', 'w-3 h-3')}<span>Technik-Video</span>
+            ${uiIcon('play', 'w-3 h-3')}<span>${_t('sp.techVideo')}</span>
           </a>
           <a href="${imgUrl}" target="_blank" rel="noopener noreferrer"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[11px] font-medium text-sky-300 inline-flex items-center gap-1 transition">
-            ${uiIcon('image', 'w-3 h-3')}<span>Ausführung ansehen</span>
+            ${uiIcon('image', 'w-3 h-3')}<span>${_t('sp.viewForm')}</span>
           </a>
         </div>
       </section>
@@ -10623,7 +10625,7 @@ function renderExerciseDetailPage(rawName) {
       <!-- Section 4: Letzte Einheiten dieser Übung -->
       ${sessions.length > 0 ? `
         <section id="ex-sec-history" class="scroll-mt-28 bg-card border border-border rounded-3xl p-4 space-y-2.5">
-          <h3 class="text-sm font-semibold text-white">Verlauf (${sessions.length})</h3>
+          <h3 class="text-sm font-semibold text-white">${_t('sp.exHistory', { n: sessions.length })}</h3>
           <div class="space-y-1.5">
             ${sessions.slice(0, 15).map(s => `
               <div class="bg-zinc-900/80 border border-border rounded-2xl px-3 py-2 flex items-center justify-between gap-2 text-xs">
