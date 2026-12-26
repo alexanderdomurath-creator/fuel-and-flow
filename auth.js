@@ -351,7 +351,7 @@
       } else if (_authMode === 'signup') {
         const res = await emberAuthSignUp(email, password);
         if (res.needsConfirmation) {
-          if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = '✓ Bestätigungs-Mail gesendet. Bitte Postfach prüfen und danach anmelden.'; }
+          if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = '✓ Bestätigungs-Mail gesendet. Bitte Postfach prüfen und danach anmelden. (Falls die E-Mail schon bei Stash existiert, direkt anmelden.)'; }
         } else {
           emberCloseAuthOverlay();
           if (typeof showToast === 'function') showToast('✓ Konto erstellt & angemeldet');
