@@ -152,7 +152,7 @@ function mdFindDuplicates() {
       const first = sx >= sy ? x : y, second = first === x ? y : x;
       out.push({
         a: first.m, b: second.m, core: x.p.core.join(' '),
-        note: (!!x.p.brands.length !== !!y.p.brands.length) ? 'Eine Seite nennt eine Marke, die andere nicht.' : ''
+        note: (!!x.p.brands.length !== !!y.p.brands.length) ? (typeof t === 'function' ? t('md.noteBrandMismatch') : 'Eine Seite nennt eine Marke, die andere nicht.') : ''
       });
     }
   }
@@ -175,9 +175,9 @@ function mdRepoint(node, from, to, depth = 0) {
 // Prüft, ob drop in keep aufgehen darf. Rückgabe: Fehlertext oder null.
 // Bestand auf beiden Seiten ist erlaubt (wird umgebucht); nur verschiedene Einheiten (g/ml) oder (im Auto-Modus) verschiedene EANs blockieren.
 function mdMergeBlocker(keep, drop, { allowDifferentEan = false } = {}) {
-  if (!keep || !drop || keep.id === drop.id) return 'Ungültige Auswahl.';
-  if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return 'Nur Rohwaren lassen sich zusammenführen.';
-  if (!allowDifferentEan && keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
+  if (!keep || !drop || keep.id === drop.id) return typeof t === 'function' ? t('md.errInvalidSelection') : 'Ungültige Auswahl.';
+  if (keep.materialType !== 'RAW' || drop.materialType !== 'RAW') return typeof t === 'function' ? t('md.errOnlyRaw') : 'Nur Rohwaren lassen sich zusammenführen.';
+  if (!allowDifferentEan && keep.barcode && drop.barcode && keep.barcode !== drop.barcode) return typeof t === 'function' ? t('md.errDiffEan') : 'Beide haben verschiedene EANs – das sind verschiedene Produkte.';
   const dropSlug = matSlug(drop.name);
   const ki = matInvItem(keep);
   let di = matInvItem(drop);
@@ -188,7 +188,7 @@ function mdMergeBlocker(keep, drop, { allowDifferentEan = false } = {}) {
     ) || null;
   }
   if (di && ki && di !== ki && Number(di.currentGrams) > 0 && (di.unit === 'ml') !== (ki.unit === 'ml')) {
-    return `„${drop.name}“ wird in ${di.unit === 'ml' ? 'ml' : 'g'}, „${keep.name}“ in ${ki.unit === 'ml' ? 'ml' : 'g'} geführt – der Bestand lässt sich nicht umbuchen.`;
+    return typeof t === 'function' ? t('md.errDiffUnit', { drop: drop.name, du: di.unit === 'ml' ? 'ml' : 'g', keep: keep.name, ku: ki.unit === 'ml' ? 'ml' : 'g' }) : `„${drop.name}“ wird in ${di.unit === 'ml' ? 'ml' : 'g'}, „${keep.name}“ in ${ki.unit === 'ml' ? 'ml' : 'g'} geführt – der Bestand lässt sich nicht umbuchen.`;
   }
   return null;
 }
@@ -199,7 +199,7 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
   const err = mdMergeBlocker(keep, drop, { allowDifferentEan });
   if (err) return err;
   if (!skipBackup) {
-    try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+    try { await matBackupState('pre-merge'); } catch (e) { return typeof t === 'function' ? t('md.errNoBackup') : 'Backup nicht möglich – nichts geändert.'; }
   }
   const dropSlug = matSlug(drop.name);
   const ki = matInvItem(keep);
@@ -217,13 +217,13 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
     const value = Math.max(0, Number(di.totalValue) || 0);
     const res = postMaterialDocument({
       movementType: 'INV_ADJUSTMENT', postingDate: getTodayStr(), referenceId: 'merge_' + dropId,
-      referenceLabel: `Umbuchung (Harmonisierung): „${drop.name}“ → „${keep.name}“`, save: false,
+      referenceLabel: typeof t === 'function' ? t('md.rebookLabel', { drop: drop.name, keep: keep.name }) : `Umbuchung (Harmonisierung): „${drop.name}“ → „${keep.name}“`, save: false,
       items: [
         { foodId: di.foodId, foodName: di.name, unit: di.unit, quantityGrams: -grams },
         { foodId: ki.foodId, foodName: ki.name, unit: ki.unit, quantityGrams: grams, totalValue: value }
       ]
     });
-    if (!res.ok) return (res.errors || [])[0] || 'Umbuchung des Bestands fehlgeschlagen – nichts geändert.';
+    if (!res.ok) return (res.errors || [])[0] || (typeof t === 'function' ? t('md.errRebookFailed') : 'Umbuchung des Bestands fehlgeschlagen – nichts geändert.');
     moved = grams;
   }
   if (di && !ki) {
@@ -335,8 +335,8 @@ async function mdMerge(keepId, dropId, { allowDifferentEan = false, skipBackup =
 // Mehrere Quell-Artikel auf einmal in einen Ziel-Artikel (Master) harmonisieren
 async function mdHarmonize(keepId, dropIds) {
   const list = [...new Set((dropIds || []).filter(id => id && id !== keepId))];
-  if (!keepId || !list.length) return 'Bitte Ziel-Artikel und mindestens einen Quell-Artikel auswählen.';
-  try { await matBackupState('pre-merge'); } catch (e) { return 'Backup nicht möglich – nichts geändert.'; }
+  if (!keepId || !list.length) return typeof t === 'function' ? t('md.errHarmPick') : 'Bitte Ziel-Artikel und mindestens einen Quell-Artikel auswählen.';
+  try { await matBackupState('pre-merge'); } catch (e) { return typeof t === 'function' ? t('md.errNoBackup') : 'Backup nicht möglich – nichts geändert.'; }
   let totalMoved = 0;
   let mergedCount = 0;
   for (const dropId of list) {
@@ -353,8 +353,8 @@ async function mdHarmonize(keepId, dropIds) {
 function mdButtonHtml() {
   return `
     <div class="grid grid-cols-2 gap-2">
-      <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('search')}<span>Dubletten prüfen</span></button>
-      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('link')}<span>Artikel harmonisieren</span></button>
+      <button type="button" onclick="mdOpen()" class="w-full py-2.5 px-3 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('search')}<span>${typeof t === 'function' ? t('md.btnCheckDupes') : 'Dubletten prüfen'}</span></button>
+      <button type="button" onclick="mdOpenHarmonize()" class="w-full py-2.5 px-3 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5">${uiIcon('link')}<span>${typeof t === 'function' ? t('md.btnHarmonize') : 'Artikel harmonisieren'}</span></button>
     </div>`;
 }
 
@@ -364,7 +364,7 @@ function mdSideHtml(m) {
   const x = m.macrosPerYield || {};
   return `<div class="min-w-0">
     <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
-    <div class="text-[10px] text-zinc-500">${m.barcode ? 'EAN ' + invEsc(m.barcode) : 'keine EAN'} · ${stock > 0 ? invFmtGrams(stock, matUnitLabel(m.baseUnit)) : 'kein Bestand'}${matHasMacros(m) ? ` · ${Math.round(x.kcal)} kcal/${m.yieldQuantity}` : ' · keine Nährwerte'}</div>
+    <div class="text-[10px] text-zinc-500">${m.barcode ? 'EAN ' + invEsc(m.barcode) : (typeof t === 'function' ? t('md.noEan') : 'keine EAN')} · ${stock > 0 ? invFmtGrams(stock, matUnitLabel(m.baseUnit)) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand')}${matHasMacros(m) ? ` · ${Math.round(x.kcal)} kcal/${m.yieldQuantity}` : ` · ${typeof t === 'function' ? t('md.noMacros') : 'keine Nährwerte'}`}</div>
   </div>`;
 }
 
@@ -374,12 +374,12 @@ function mdOpen(msg = '') {
   const cards = pairs.map(p => {
     const k = invEsc(p.a.id), l = invEsc(p.b.id);
     return `<div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-2">
-      <div class="text-[10px] text-zinc-500">Gemeinsamer Kern: <span class="text-zinc-300">${invEsc(p.core)}</span>${p.note ? ' · ' + invEsc(p.note) : ''}</div>
+      <div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('md.sharedCore') : 'Gemeinsamer Kern:'} <span class="text-zinc-300">${invEsc(p.core)}</span>${p.note ? ' · ' + invEsc(p.note) : ''}</div>
       ${mdSideHtml(p.a)}${mdSideHtml(p.b)}
       <div class="flex flex-wrap gap-1.5">
-        <button type="button" onclick="mdDoMerge('${k}','${l}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">„${invEsc(p.a.name.slice(0, 18))}“ behalten</button>
-        <button type="button" onclick="mdDoMerge('${l}','${k}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">„${invEsc(p.b.name.slice(0, 18))}“ behalten</button>
-        <button type="button" onclick="mdIgnore('${k}','${l}')" class="w-full py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 text-[11px] font-semibold">Kein Duplikat</button>
+        <button type="button" onclick="mdDoMerge('${k}','${l}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">${typeof t === 'function' ? t('md.btnKeep', { name: invEsc(p.a.name.slice(0, 18)) }) : `„${invEsc(p.a.name.slice(0, 18))}“ behalten`}</button>
+        <button type="button" onclick="mdDoMerge('${l}','${k}')" class="flex-1 min-w-[40%] py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('md.btnKeep', { name: invEsc(p.b.name.slice(0, 18)) }) : `„${invEsc(p.b.name.slice(0, 18))}“ behalten`}</button>
+        <button type="button" onclick="mdIgnore('${k}','${l}')" class="w-full py-1.5 rounded-xl bg-zinc-900 border border-border text-zinc-400 text-[11px] font-semibold">${typeof t === 'function' ? t('md.btnNotDupe') : 'Kein Duplikat'}</button>
       </div>
     </div>`;
   }).join('');
@@ -387,19 +387,19 @@ function mdOpen(msg = '') {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Dubletten prüfen</h3>
-          <p class="text-[11px] text-zinc-400">Gleiche Ware unter verschiedenem Namen (Singular/Plural, Deutsch/Englisch). Verschiedene Marken oder EANs gelten nie als Duplikat. Beim Zusammenführen wird zuvor ein Backup angelegt, der andere Name bleibt als Alias erhalten. Hat auch der andere Artikel Bestand, wird er per Inventurbeleg auf den behaltenen umgebucht.</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('md.btnCheckDupes') : 'Dubletten prüfen'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('md.dupesDesc') : 'Gleiche Ware unter verschiedenem Namen (Singular/Plural, Deutsch/Englisch). Verschiedene Marken oder EANs gelten nie als Duplikat. Beim Zusammenführen wird zuvor ein Backup angelegt, der andere Name bleibt als Alias erhalten. Hat auch der andere Artikel Bestand, wird er per Inventurbeleg auf den behaltenen umgebucht.'}</p>
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${msg ? `<div class="text-[11px] text-cyan-300">${invEsc(msg)}</div>` : ''}
-      <div class="text-[11px] text-zinc-400">${pairs.length ? `${pairs.length} Kandidat${pairs.length === 1 ? '' : 'en'}` : 'Keine Dubletten gefunden.'}</div>
+      <div class="text-[11px] text-zinc-400">${pairs.length ? (pairs.length === 1 ? (typeof t === 'function' ? t('md.cand1') : '1 Kandidat') : (typeof t === 'function' ? t('md.candN', { n: pairs.length }) : `${pairs.length} Kandidaten`)) : (typeof t === 'function' ? t('md.noDupes') : 'Keine Dubletten gefunden.')}</div>
       <div class="space-y-2 max-h-[55vh] overflow-y-auto">${cards}</div>
-      <label class="block text-[11px] text-zinc-400">Eigene Marken (kommagetrennt, werden nie zusammengeführt)
-        <input id="mdBrandInput" type="text" value="${invEsc(custom)}" placeholder="z. B. Seitenbacher, Bauer"
+      <label class="block text-[11px] text-zinc-400">${typeof t === 'function' ? t('md.brandsLabel') : 'Eigene Marken (kommagetrennt, werden nie zusammengeführt)'}
+        <input id="mdBrandInput" type="text" value="${invEsc(custom)}" placeholder="${typeof t === 'function' ? t('md.brandsPh') : 'z. B. Seitenbacher, Bauer'}"
           class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
       </label>
-      <button type="button" onclick="mdSaveBrands()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Marken speichern &amp; neu prüfen</button>
+      <button type="button" onclick="mdSaveBrands()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('md.btnSaveBrands') : 'Marken speichern &amp; neu prüfen'}</button>
     </div>`);
 }
 
@@ -425,7 +425,7 @@ async function mdDoMerge(keepId, dropId) {
   const res = await mdMerge(keepId, dropId);
   if (typeof res === 'string') { mdOpen(res); return; }
   mdOpen();
-  if (typeof showToast === 'function') showToast(`✓ „${drop ? drop.name : ''}“ in „${keep ? keep.name : ''}“ zusammengeführt${res.moved ? ` · ${Math.round(res.moved)} g Bestand umgebucht` : ''}`);
+  if (typeof showToast === 'function') showToast(`${typeof t === 'function' ? t('md.toastMerged', { drop: drop ? drop.name : '', keep: keep ? keep.name : '' }) : `✓ „${drop ? drop.name : ''}“ in „${keep ? keep.name : ''}“ zusammengeführt`}${res.moved ? (typeof t === 'function' ? t('md.toastMovedSuffix', { g: Math.round(res.moved) }) : ` · ${Math.round(res.moved)} g Bestand umgebucht`) : ''}`);
 }
 
 function mdIgnore(a, b) {
@@ -550,9 +550,9 @@ function mdHarmAiStatusHtml() {
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-2 min-w-0">
             <span class="inline-block w-2 h-2 rounded-full bg-cyan-400 animate-ping shrink-0"></span>
-            <span class="truncate">KI prüft Artikel: <b>${done} / ${total}</b> (${pct}%)${batchInfo}</span>
+            <span class="truncate">${typeof t === 'function' ? t('md.aiChecking', { done, total, pct, batch: batchInfo }) : `KI prüft Artikel: <b>${done} / ${total}</b> (${pct}%)${batchInfo}`}</span>
           </div>
-          <button type="button" onclick="mdHarmAiCancel()" class="shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-cyan-500/35 text-cyan-300 font-semibold">Abbrechen</button>
+          <button type="button" onclick="mdHarmAiCancel()" class="shrink-0 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-cyan-500/35 text-cyan-300 font-semibold">${typeof t === 'function' ? t('md.btnCancel') : 'Abbrechen'}</button>
         </div>
         <div class="w-full h-1.5 rounded-full bg-zinc-800 overflow-hidden">
           <div class="h-full bg-cyan-400 transition-all duration-200" style="width: ${pct}%"></div>
@@ -563,7 +563,7 @@ function mdHarmAiStatusHtml() {
     return `
       <div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-xs text-rose-200 flex items-center justify-between gap-2">
         <span class="min-w-0 break-words">${invEsc(mdHarmState.aiError)}</span>
-        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 underline font-semibold">Erneut</button>
+        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 underline font-semibold">${typeof t === 'function' ? t('md.btnRetry') : 'Erneut'}</button>
       </div>`;
   }
   if (mdHarmState.aiCancelled) {
@@ -573,17 +573,17 @@ function mdHarmAiStatusHtml() {
     const matchTxt = partial ? ` · ${partial} Treffer behalten` : '';
     return `
       <div class="flex items-center justify-between gap-2 text-[11px] rounded-xl bg-zinc-900/80 border border-border px-3 py-2">
-        <span class="text-zinc-300">KI-Suche abgebrochen${progressTxt}${matchTxt}.</span>
-        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">✨ Erneut</button>
+        <span class="text-zinc-300">${typeof t === 'function' ? t('md.aiCancelled', { prog: progressTxt, match: matchTxt }) : `KI-Suche abgebrochen${progressTxt}${matchTxt}.`}</span>
+        <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">${typeof t === 'function' ? t('md.btnRetrySpark') : '✨ Erneut'}</button>
       </div>`;
   }
   const summaryText = mdHarmState.aiDone
-    ? (mdHarmState.aiSummary || (mdHarmState.aiSimilar.length ? `✨ KI hat ${mdHarmState.aiSimilar.length} passenden Artikel gefunden` : 'KI hat keine weiteren passenden Artikel gefunden.'))
-    : 'Sprach- oder Synonym-Treffer nicht dabei?';
+    ? (mdHarmState.aiSummary || (mdHarmState.aiSimilar.length ? (mdHarmState.aiSimilar.length === 1 ? (typeof t === 'function' ? t('md.aiFoundOne') : '✨ KI hat 1 passenden Artikel gefunden') : (typeof t === 'function' ? t('md.aiFoundMany', { n: mdHarmState.aiSimilar.length }) : `✨ KI hat ${mdHarmState.aiSimilar.length} passende Artikel gefunden`)) : (typeof t === 'function' ? t('md.aiNone') : 'KI hat keine weiteren passenden Artikel gefunden.')))
+    : (typeof t === 'function' ? t('md.aiPromptHint') : 'Sprach- oder Synonym-Treffer nicht dabei?');
   return `
     <div class="flex items-center justify-between gap-2 text-[11px]">
       <span class="text-zinc-400 min-w-0">${invEsc(summaryText)}</span>
-      <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">✨ ${mdHarmState.aiDone ? 'KI-Suche wiederholen' : 'Mit KI suchen'}</button>
+      <button type="button" onclick="mdHarmAiSuggest('${srcEsc}', true)" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold">✨ ${mdHarmState.aiDone ? (typeof t === 'function' ? t('md.btnAiRepeat') : 'KI-Suche wiederholen') : (typeof t === 'function' ? t('md.btnAiSearch') : 'Mit KI suchen')}</button>
     </div>`;
 }
 
@@ -625,19 +625,19 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
   const apiKey = mdHarmApiKey();
   if (!apiKey) {
     mdHarmState.aiLoading = false;
-    mdHarmState.aiError = 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
+    mdHarmState.aiError = typeof t === 'function' ? t('md.errNoKey') : 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
     if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
     return;
   }
   if (typeof invCallGemini !== 'function') {
     mdHarmState.aiLoading = false;
-    mdHarmState.aiError = 'KI-Modul nicht verfügbar.';
+    mdHarmState.aiError = typeof t === 'function' ? t('md.errNoAiMod') : 'KI-Modul nicht verfügbar.';
     if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
     return;
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     mdHarmState.aiLoading = false;
-    mdHarmState.aiError = 'Keine Internetverbindung – KI-Suche nicht möglich.';
+    mdHarmState.aiError = typeof t === 'function' ? t('md.errOffline') : 'Keine Internetverbindung – KI-Suche nicht möglich.';
     if (!mdHarmUpdateAiStatusUi()) mdHarmRender();
     return;
   }
@@ -661,7 +661,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     mdHarmState.aiError = '';
     mdHarmState.aiSimilar = [];
     mdHarmState.aiProgress = null;
-    mdHarmState.aiSummary = 'Keine weiteren prüfbaren Rohwaren im Stamm vorhanden.';
+    mdHarmState.aiSummary = typeof t === 'function' ? t('md.errNoCandidates') : 'Keine weiteren prüfbaren Rohwaren im Stamm vorhanden.';
     mdHarmRender();
     return;
   }
@@ -672,8 +672,8 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     const cached = mdHarmAiCache.get(cacheKey).filter(x => matById(x.m.id));
     mdHarmState.aiError = '';
     mdHarmState.aiSummary = cached.length
-      ? `✨ ${cached.length} passende${cached.length === 1 ? 'n' : ''} Artikel aus Cache geladen`
-      : 'Keine passenden Artikel gefunden (Cache).';
+      ? (cached.length === 1 ? (typeof t === 'function' ? t('md.aiCacheHit1') : '✨ 1 passenden Artikel aus Cache geladen') : (typeof t === 'function' ? t('md.aiCacheHitN', { n: cached.length }) : `✨ ${cached.length} passende Artikel aus Cache geladen`))
+      : (typeof t === 'function' ? t('md.aiCacheNone') : 'Keine passenden Artikel gefunden (Cache).');
     mdHarmApplyAiMatches(src, cached);
     return;
   }
@@ -718,7 +718,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     const runOnce = () => {
       let guardTimer;
       const timeoutGuard = new Promise((_, reject) => {
-        guardTimer = setTimeout(() => reject(new Error('Zeitüberschreitung bei KI-Antwort.')), MD_HARM_AI_TIMEOUT_MS + 2500);
+        guardTimer = setTimeout(() => reject(new Error(typeof t === 'function' ? t('md.errAiTimeout') : 'Zeitüberschreitung bei KI-Antwort.')), MD_HARM_AI_TIMEOUT_MS + 2500);
       });
       return Promise.race([
         invCallGemini(apiKey, [{ text: prompt }], MD_HARM_AI_SCHEMA, ctrl.signal, {
@@ -761,14 +761,14 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
           seenMatchIds.add(cand.id);
           collectedMatches.push({
             m: cand,
-            reason: String(x.reason || 'KI-Treffer').trim(),
+            reason: String(x.reason || (typeof t === 'function' ? t('md.aiHitDefault') : 'KI-Treffer')).trim(),
             keepCandidate: Boolean(x.keepCandidate)
           });
         });
       } catch (err) {
         if (ctrl.signal.aborted || (err && err.message === '__cancelled__')) return;
         progress.failedBatches++;
-        if (!firstError) firstError = (err && err.message) ? err.message : 'KI-Anfrage fehlgeschlagen.';
+        if (!firstError) firstError = (err && err.message) ? err.message : (typeof t === 'function' ? t('md.errAiReq') : 'KI-Anfrage fehlgeschlagen.');
       } finally {
         if (!ctrl.signal.aborted && mdHarmState && mdHarmState.aiAbortCtrl === ctrl) {
           progress.doneItems = Math.min(progress.totalItems, progress.doneItems + batch.length);
@@ -796,7 +796,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     if (progress.failedBatches >= batches.length) {
       mdHarmState.aiLoading = false;
       mdHarmState.aiAbortCtrl = null;
-      mdHarmState.aiError = firstError || 'KI-Suche fehlgeschlagen.';
+      mdHarmState.aiError = firstError || (typeof t === 'function' ? t('md.errAiSearch') : 'KI-Suche fehlgeschlagen.');
       mdHarmRender();
       return;
     }
@@ -804,10 +804,10 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     if (progress.failedBatches === 0) {
       mdHarmAiCache.set(cacheKey, collectedMatches);
       mdHarmState.aiSummary = collectedMatches.length
-        ? `✨ KI hat ${collectedMatches.length} passende${collectedMatches.length === 1 ? 'n' : ''} Artikel gefunden (${candidates.length} / ${candidates.length} geprüft)`
-        : `KI hat keine weiteren passenden Artikel gefunden (${candidates.length} / ${candidates.length} geprüft).`;
+        ? (typeof t === 'function' ? t('md.aiDoneFound', { n: collectedMatches.length, total: candidates.length }) : `✨ KI hat ${collectedMatches.length} passende Artikel gefunden (${candidates.length} / ${candidates.length} geprüft)`)
+        : (typeof t === 'function' ? t('md.aiDoneNone', { total: candidates.length }) : `KI hat keine weiteren passenden Artikel gefunden (${candidates.length} / ${candidates.length} geprüft).`);
     } else {
-      mdHarmState.aiSummary = `⚠️ ${collectedMatches.length} Treffer · ${progress.failedBatches} von ${batches.length} Batches fehlgeschlagen (${firstError || 'Fehler'})`;
+      mdHarmState.aiSummary = typeof t === 'function' ? t('md.aiPartial', { hits: collectedMatches.length, failed: progress.failedBatches, batches: batches.length, err: firstError || 'Error' }) : `⚠️ ${collectedMatches.length} Treffer · ${progress.failedBatches} von ${batches.length} Batches fehlgeschlagen (${firstError || 'Fehler'})`;
     }
     mdHarmApplyAiMatches(src, collectedMatches);
   } catch (err) {
@@ -822,7 +822,7 @@ async function mdHarmAiSuggest(sourceId, forceRefresh = false) {
     }
     mdHarmState.aiLoading = false;
     mdHarmState.aiAbortCtrl = null;
-    mdHarmState.aiError = (err && err.message) ? err.message : 'KI-Suche fehlgeschlagen.';
+    mdHarmState.aiError = (err && err.message) ? err.message : (typeof t === 'function' ? t('md.errAiSearch') : 'KI-Suche fehlgeschlagen.');
     mdHarmRender();
   } finally {
     if (mdHarmState && mdHarmState.aiAbortCtrl === ctrl) {
@@ -1201,7 +1201,7 @@ function mdHarmIgnoreGroup(idsCsv) {
   mdHarmState.mode = 'groups';
   mdHarmState.groupIds = [];
   mdHarmState.dropIds = [];
-  mdHarmRender('✓ Gruppe als unterschiedliche Stammsätze markiert');
+  mdHarmRender(typeof t === 'function' ? t('md.msgGroupIgnored') : '✓ Gruppe als unterschiedliche Stammsätze markiert');
 }
 
 function mdHarmIgnoreOne(keepId, dropId) {
@@ -1209,14 +1209,14 @@ function mdHarmIgnoreOne(keepId, dropId) {
   mdHarmIgnorePairs([mdPairKey(keepId, dropId)]);
   mdHarmState.dropIds = mdHarmState.dropIds.filter(id => id !== dropId);
   mdHarmState.groupIds = mdHarmState.groupIds.filter(id => id !== dropId);
-  mdHarmRender('✓ Artikel als eigenständigen Stammsatz getrennt');
+  mdHarmRender(typeof t === 'function' ? t('md.msgOneIgnored') : '✓ Artikel als eigenständigen Stammsatz getrennt');
 }
 
 function mdHarmResetIgnored() {
   if (!state.settings || !(state.settings.matDupeIgnore || []).length) return;
   state.settings.matDupeIgnore = [];
   saveState();
-  mdHarmRender('✓ Alle Trennungen zurückgesetzt');
+  mdHarmRender(typeof t === 'function' ? t('md.msgIgnoredReset') : '✓ Alle Trennungen zurückgesetzt');
 }
 
 function mdHarmDropRowsHtml() {
@@ -1238,7 +1238,7 @@ function mdHarmDropRowsHtml() {
       const cb = mdHarmState.dropIds.includes(b.id) ? 0 : 1;
       return ca - cb || String(a.name || '').localeCompare(String(b.name || ''), 'de');
     });
-  if (!raws.length) return '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden Quell-Artikel gefunden.</p>';
+  if (!raws.length) return `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('md.noMatchingSources') : 'Keine passenden Quell-Artikel gefunden.'}</p>`;
   return raws.map(m => {
     const it = matInvItem(m);
     const stock = it ? Number(it.currentGrams) || 0 : 0;
@@ -1256,12 +1256,12 @@ function mdHarmDropRowsHtml() {
         <div class="min-w-0 flex-1">
           <div class="text-sm font-medium text-white truncate">${invEsc(m.name)}</div>
           <div class="text-xs text-zinc-400">
-            ${stock > 0 ? invFmtGrams(stock, u) : 'kein Bestand'}${avg > 0 ? ` · Ø ${invEur(avg * 10)}/${u === 'ml' ? 'l' : 'kg'}` : ''}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
-            ${unitMismatch ? ' · <span class="text-rose-400">andere Einheit</span>' : (eanDiff ? ' · <span class="text-cyan-300">andere EAN</span>' : '')}
+            ${stock > 0 ? invFmtGrams(stock, u) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand')}${avg > 0 ? ` · Ø ${invEur(avg * 10)}/${u === 'ml' ? 'l' : 'kg'}` : ''}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}
+            ${unitMismatch ? ` · <span class="text-rose-400">${typeof t === 'function' ? t('md.diffUnit') : 'andere Einheit'}</span>` : (eanDiff ? ` · <span class="text-cyan-300">${typeof t === 'function' ? t('md.diffEan') : 'andere EAN'}</span>` : '')}
           </div>
         </div>
-        ${keep && !unitMismatch ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); mdHarmIgnoreOne('${invEsc(keep.id)}','${invEsc(m.id)}')" title="Als unterschiedlichen Stammsatz trennen"
-          class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300">Trennen</button>` : ''}
+        ${keep && !unitMismatch ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); mdHarmIgnoreOne('${invEsc(keep.id)}','${invEsc(m.id)}')" title="${typeof t === 'function' ? t('md.btnSeparateTitle') : 'Als unterschiedlichen Stammsatz trennen'}"
+          class="shrink-0 px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300">${typeof t === 'function' ? t('md.btnSeparate') : 'Trennen'}</button>` : ''}
       </label>`;
   }).join('');
 }
@@ -1280,12 +1280,12 @@ function mdHarmRender(msg = '') {
       return `
         <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
           <div class="flex items-center justify-between gap-2">
-            <div class="text-xs font-semibold text-white min-w-0 truncate">„${invEsc(g.keep.name)}“ <span class="text-zinc-400 font-normal">(${g.members.length} ähnliche Artikel)</span></div>
+            <div class="text-xs font-semibold text-white min-w-0 truncate">„${invEsc(g.keep.name)}“ <span class="text-zinc-400 font-normal">${typeof t === 'function' ? t('md.similarCount', { n: g.members.length }) : `(${g.members.length} ähnliche Artikel)`}</span></div>
             <div class="flex items-center gap-1.5 shrink-0">
-              <button type="button" onclick="mdHarmIgnoreGroup('${invEsc(allIds)}')" title="Alle Artikel dieser Gruppe als unterschiedlich markieren"
-                class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 text-[11px] font-semibold">✕ Trennen</button>
+              <button type="button" onclick="mdHarmIgnoreGroup('${invEsc(allIds)}')" title="${typeof t === 'function' ? t('md.btnSeparateGroupTitle') : 'Alle Artikel dieser Gruppe als unterschiedlich markieren'}"
+                class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 text-[11px] font-semibold">✕ ${typeof t === 'function' ? t('md.btnSeparate') : 'Trennen'}</button>
               <button type="button" onclick="mdHarmPickGroup('${invEsc(g.keep.id)}','${invEsc(dropIds)}')"
-                class="px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">Auswählen →</button>
+                class="px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold">${typeof t === 'function' ? t('md.btnPickArrow') : 'Auswählen →'}</button>
             </div>
           </div>
           <div class="flex flex-wrap gap-1.5">${chips}</div>
@@ -1297,19 +1297,19 @@ function mdHarmRender(msg = '') {
       <div class="space-y-3.5">
         <div class="flex items-start justify-between gap-2">
           <div>
-            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>Artikel harmonisieren</span></h3>
-            <p class="text-xs text-zinc-400 mt-0.5">Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder markiere sie als unterschiedlich.</p>
+            <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('md.btnHarmonize') : 'Artikel harmonisieren'}</span></h3>
+            <p class="text-xs text-zinc-400 mt-0.5">${typeof t === 'function' ? t('md.harmGroupsDesc') : 'Artikel mit ähnlichen Begriffen, die mehrfach im Stamm vorkommen. Wähle eine Gruppe aus oder markiere sie als unterschiedlich.'}</p>
           </div>
           <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
         </div>
         ${msg ? `<div class="rounded-xl ${msg.startsWith('✓') ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'} border px-3 py-2 text-xs">${invEsc(msg)}</div>` : ''}
-        <div class="text-xs font-semibold ${groups.length ? 'text-cyan-300' : 'text-zinc-400'}">${groups.length ? `✨ ${groups.length} Harmonisierungsvorschlag${groups.length === 1 ? '' : 'e'} gefunden` : 'Keine weiteren Harmonisierungsvorschläge gefunden.'}</div>
+        <div class="text-xs font-semibold ${groups.length ? 'text-cyan-300' : 'text-zinc-400'}">${groups.length ? (groups.length === 1 ? (typeof t === 'function' ? t('md.sugg1') : '✨ 1 Harmonisierungsvorschlag gefunden') : (typeof t === 'function' ? t('md.suggN', { n: groups.length }) : `✨ ${groups.length} Harmonisierungsvorschläge gefunden`)) : (typeof t === 'function' ? t('md.noSuggs') : 'Keine weiteren Harmonisierungsvorschläge gefunden.')}</div>
         ${groups.length ? `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${cards}</div>` : ''}
         <button type="button" onclick="mdHarmSetMode('manual')"
           class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">
-          Freie Auswahl (alle Artikel anzeigen)
+          ${typeof t === 'function' ? t('md.btnFreeSelectAll') : 'Freie Auswahl (alle Artikel anzeigen)'}
         </button>
-        ${ignoredCount ? `<div class="text-center"><button type="button" onclick="mdHarmResetIgnored()" class="text-[11px] text-zinc-500 hover:text-zinc-300 underline">${ignoredCount} getrennte Paarung${ignoredCount === 1 ? '' : 'en'} zurücksetzen</button></div>` : ''}
+        ${ignoredCount ? `<div class="text-center"><button type="button" onclick="mdHarmResetIgnored()" class="text-[11px] text-zinc-500 hover:text-zinc-300 underline">${ignoredCount === 1 ? (typeof t === 'function' ? t('md.btnResetIgnored1') : '1 getrennte Paarung zurücksetzen') : (typeof t === 'function' ? t('md.btnResetIgnoredN', { n: ignoredCount }) : `${ignoredCount} getrennte Paarungen zurücksetzen`)}</button></div>` : ''}
       </div>`);
     return;
   }
@@ -1349,35 +1349,35 @@ function mdHarmRender(msg = '') {
     <div class="rounded-xl bg-zinc-900/90 border border-border px-3 py-2 flex items-center justify-between gap-2 text-xs">
       <div class="min-w-0 truncate text-zinc-300">
         ${mdHarmState.sourceAsKeep
-          ? `Ziel (Master): <b class="text-cyan-300">${invEsc(srcItem.name)}</b>`
-          : `Quelle: <b class="text-cyan-300">${invEsc(srcItem.name)}</b> → Ziel suchen`}
+          ? (typeof t === 'function' ? t('md.dirTarget', { name: invEsc(srcItem.name) }) : `Ziel (Master): <b class="text-cyan-300">${invEsc(srcItem.name)}</b>`)
+          : (typeof t === 'function' ? t('md.dirSource', { name: invEsc(srcItem.name) }) : `Quelle: <b class="text-cyan-300">${invEsc(srcItem.name)}</b> → Ziel suchen`)}
       </div>
       <button type="button" onclick="mdHarmFlipDirection()"
         class="shrink-0 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] font-semibold text-zinc-200">
-        ⇅ ${mdHarmState.sourceAsKeep ? 'Als Quelle nutzen' : 'Als Ziel nutzen'}
+        ⇅ ${mdHarmState.sourceAsKeep ? (typeof t === 'function' ? t('md.btnUseAsSource') : 'Als Quelle nutzen') : (typeof t === 'function' ? t('md.btnUseAsTarget') : 'Als Ziel nutzen')}
       </button>
     </div>` : '';
 
   const keepSuggestionsHtml = (mdHarmState.fromItem && mdHarmState.sourceAsKeep && srcItem) ? `
     <div class="space-y-1">
-      <span class="text-xs font-semibold text-cyan-300">1. Ziel-Artikel (Ausgangsartikel wird Master)</span>
+      <span class="text-xs font-semibold text-cyan-300">${typeof t === 'function' ? t('md.step1Self') : '1. Ziel-Artikel (Ausgangsartikel wird Master)'}</span>
       <div class="rounded-2xl border bg-cyan-500/15 border-cyan-500/45 px-3 py-2 flex items-center justify-between gap-2">
         <div class="min-w-0">
           <div class="text-xs font-semibold text-white truncate">${invEsc(srcItem.name)}</div>
-          <div class="text-[10px] text-zinc-400">${(() => { const it = matInvItem(srcItem); return it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(srcItem.baseUnit)) : 'kein Bestand'; })()}${srcItem.barcode ? ` · EAN ${invEsc(srcItem.barcode)}` : ''}</div>
+          <div class="text-[10px] text-zinc-400">${(() => { const it = matInvItem(srcItem); return it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(srcItem.baseUnit)) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand'); })()}${srcItem.barcode ? ` · EAN ${invEsc(srcItem.barcode)}` : ''}</div>
         </div>
-        <span class="text-xs font-semibold shrink-0 text-cyan-300">✓ Ziel</span>
+        <span class="text-xs font-semibold shrink-0 text-cyan-300">${typeof t === 'function' ? t('md.badgeTarget') : '✓ Ziel'}</span>
       </div>
     </div>` : (keepList.length && !mdHarmState.showAllKeep) ? `
     <div class="space-y-1.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-cyan-300">${groupKeepList.length ? '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)' : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)'}</span>
-        <button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-sky-300 underline">Freie Auswahl</button>
+        <span class="text-xs font-semibold text-cyan-300">${groupKeepList.length ? (typeof t === 'function' ? t('md.step1Group') : '✨ 1. Ziel-Artikel aus Gruppe (Master behalten)') : (typeof t === 'function' ? t('md.step1Similar') : '✨ 1. Vorgeschlagene Ziel-Artikel (ähnlicher Begriff)')}</span>
+        <button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-sky-300 underline">${typeof t === 'function' ? t('md.btnFreeSelect') : 'Freie Auswahl'}</button>
       </div>
       <div class="space-y-1.5 max-h-[26vh] overflow-y-auto pr-0.5">
         ${keepList.map(m => {
           const it = matInvItem(m);
-          const st = it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit)) : 'kein Bestand';
+          const st = it && it.currentGrams > 0 ? invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit)) : (typeof t === 'function' ? t('md.noStock') : 'kein Bestand');
           const reason = simReasonById.get(m.id);
           const sel = m.id === mdHarmState.keepId;
           return `<button type="button" onclick="mdHarmSetKeep('${invEsc(m.id)}')"
@@ -1386,20 +1386,20 @@ function mdHarmRender(msg = '') {
               <div class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</div>
               <div class="text-[10px] text-zinc-400">${st}${m.barcode ? ` · EAN ${invEsc(m.barcode)}` : ''}${reason ? ` · <span class="text-cyan-300">✨ ${invEsc(reason)}</span>` : ''}</div>
             </div>
-            <span class="text-xs font-semibold shrink-0 ${sel ? 'text-cyan-300' : 'text-zinc-500'}">${sel ? '✓ Ziel' : 'Wählen'}</span>
+            <span class="text-xs font-semibold shrink-0 ${sel ? 'text-cyan-300' : 'text-zinc-500'}">${sel ? (typeof t === 'function' ? t('md.badgeTarget') : '✓ Ziel') : (typeof t === 'function' ? t('md.btnPick') : 'Wählen')}</span>
           </button>`;
         }).join('')}
       </div>
     </div>` : `
     <label class="block space-y-1">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-xs font-semibold text-zinc-300">1. Ziel-Artikel (Master behalten)</span>
-        ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-cyan-300 underline">✨ Nur Vorschläge</button>` : ''}
+        <span class="text-xs font-semibold text-zinc-300">${typeof t === 'function' ? t('md.step1Manual') : '1. Ziel-Artikel (Master behalten)'}</span>
+        ${keepList.length ? `<button type="button" onclick="mdHarmToggleAllKeep()" class="text-[11px] text-cyan-300 underline">${typeof t === 'function' ? t('md.btnOnlySuggs') : '✨ Nur Vorschläge'}</button>` : ''}
       </div>
-      ${mdHarmState.fromItem && !similar.length && !mdHarmState.aiLoading ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Artikel gefunden – freie Auswahl:</div>' : ''}
-      ${!mdHarmState.fromItem && !groups.length ? '<div class="text-[11px] text-zinc-400">Keine ähnlichen Begriffsgruppen gefunden – freie Auswahl:</div>' : ''}
+      ${mdHarmState.fromItem && !similar.length && !mdHarmState.aiLoading ? `<div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('md.noSimFallback') : 'Keine ähnlichen Artikel gefunden – freie Auswahl:'}</div>` : ''}
+      ${!mdHarmState.fromItem && !groups.length ? `<div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('md.noGroupFallback') : 'Keine ähnlichen Begriffsgruppen gefunden – freie Auswahl:'}</div>` : ''}
       <select onchange="mdHarmSetKeep(this.value)" class="w-full rounded-2xl bg-zinc-900 border border-border px-3 py-2.5 text-sm text-white">
-        ${!mdHarmState.keepId ? '<option value="" selected>— Ziel-Artikel wählen —</option>' : ''}
+        ${!mdHarmState.keepId ? `<option value="" selected>${typeof t === 'function' ? t('md.optPickTarget') : '— Ziel-Artikel wählen —'}</option>` : ''}
         ${raws.map(m => {
           const it = matInvItem(m);
           const st = it && it.currentGrams > 0 ? ` (${invFmtGrams(it.currentGrams, matUnitLabel(m.baseUnit))})` : '';
@@ -1412,37 +1412,37 @@ function mdHarmRender(msg = '') {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>Artikel harmonisieren</span></h3>
-          <p class="text-xs text-zinc-400 mt-0.5">Führe doppelte oder ähnlich benannte Artikel auf einen Master-Artikel zusammen. Bestände, MAP, Belege, Rezepte, Bon-Aliase &amp; Einkaufsliste werden umgebucht.</p>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('link', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('md.btnHarmonize') : 'Artikel harmonisieren'}</span></h3>
+          <p class="text-xs text-zinc-400 mt-0.5">${typeof t === 'function' ? t('md.harmManualDesc') : 'Führe doppelte oder ähnlich benannte Artikel auf einen Master-Artikel zusammen. Bestände, MAP, Belege, Rezepte, Bon-Aliase &amp; Einkaufsliste werden umgebucht.'}</p>
         </div>
         <button type="button" onclick="mdClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-cyan-300 underline">← Zurück zu den Vorschlägen (${groups.length})</button>` : ''}
+      ${groups.length && !mdHarmState.fromItem ? `<button type="button" onclick="mdHarmSetMode('groups')" class="text-xs text-cyan-300 underline">${typeof t === 'function' ? t('md.btnBackToSuggs', { n: groups.length }) : `← Zurück zu den Vorschlägen (${groups.length})`}</button>` : ''}
       ${msg ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-3 py-2 text-xs text-cyan-300">${invEsc(msg)}</div>` : ''}
       ${aiStatusHtml}
       ${directionBarHtml}
       ${keepSuggestionsHtml}
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-zinc-300">${hasScopedDrops && !mdHarmState.showAllDrops ? '✨ 2. Passende Quell-Artikel' : '2. Quell-Artikel wählen (werden zusammengeführt)'}</span>
+          <span class="text-xs font-semibold text-zinc-300">${hasScopedDrops && !mdHarmState.showAllDrops ? (typeof t === 'function' ? t('md.step2Match') : '✨ 2. Passende Quell-Artikel') : (typeof t === 'function' ? t('md.step2All') : '2. Quell-Artikel wählen (werden zusammengeführt)')}</span>
           <div class="flex items-center gap-2.5">
-            ${hasScopedDrops ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? 'Nur Gruppe / Vorschläge' : 'Alle Artikel'}</button>` : ''}
-            <span class="text-xs text-cyan-400 font-semibold">${mdHarmState.dropIds.length} gewählt</span>
+            ${hasScopedDrops ? `<button type="button" onclick="mdHarmToggleAllDrops()" class="text-[11px] text-sky-300 underline">${mdHarmState.showAllDrops ? (typeof t === 'function' ? t('md.btnOnlyGroup') : 'Nur Gruppe / Vorschläge') : (typeof t === 'function' ? t('md.btnAllItems') : 'Alle Artikel')}</button>` : ''}
+            <span class="text-xs text-cyan-400 font-semibold">${typeof t === 'function' ? t('md.selectedCount', { n: mdHarmState.dropIds.length }) : `${mdHarmState.dropIds.length} gewählt`}</span>
           </div>
         </div>
-        <input type="text" value="${invEsc(mdHarmState.filter)}" oninput="mdHarmFilter(this.value)" placeholder="Quell-Artikel filtern …"
+        <input type="text" value="${invEsc(mdHarmState.filter)}" oninput="mdHarmFilter(this.value)" placeholder="${typeof t === 'function' ? t('md.filterPh') : 'Quell-Artikel filtern …'}"
           class="w-full rounded-2xl bg-zinc-900 border border-border px-3.5 py-2 text-sm text-white placeholder-zinc-500" />
         <div id="mdHarmDropList" class="space-y-1.5 max-h-[30vh] overflow-y-auto pr-0.5">${mdHarmDropRowsHtml()}</div>
       </div>
       ${keep && mdHarmState.dropIds.length > 0 ? `
         <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/35 p-3 space-y-1 text-xs">
-          <div class="font-semibold text-cyan-300">Ergebnis in „${invEsc(keep.name)}“:</div>
-          <div class="text-zinc-200">Bestand: <b>${invFmtGrams(sumG, keepUnit)}</b> · Wert: <b>${invEur(sumV)}</b> · Neuer MAP: <b>Ø ${invEur(newAvg100 * 10)}/${keepUnit === 'ml' ? 'l' : 'kg'}</b></div>
+          <div class="font-semibold text-cyan-300">${typeof t === 'function' ? t('md.resultIn', { name: invEsc(keep.name) }) : `Ergebnis in „${invEsc(keep.name)}“:`}</div>
+          <div class="text-zinc-200">${typeof t === 'function' ? t('md.resultSummary', { stock: invFmtGrams(sumG, keepUnit), val: invEur(sumV), avg: invEur(newAvg100 * 10), unit: keepUnit === 'ml' ? 'l' : 'kg' }) : `Bestand: <b>${invFmtGrams(sumG, keepUnit)}</b> · Wert: <b>${invEur(sumV)}</b> · Neuer MAP: <b>Ø ${invEur(newAvg100 * 10)}/${keepUnit === 'ml' ? 'l' : 'kg'}</b>`}</div>
         </div>
       ` : ''}
       <button type="button" onclick="mdHarmExecute()" ${!keep || !mdHarmState.dropIds.length ? 'disabled' : ''}
         class="w-full py-3 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-sm inline-flex items-center justify-center gap-1.5 transition">
-        ${uiIcon('link', 'w-4 h-4')}<span>${mdHarmState.dropIds.length} Artikel in Master zusammenführen</span>
+        ${uiIcon('link', 'w-4 h-4')}<span>${typeof t === 'function' ? t('md.btnMergeExec', { n: mdHarmState.dropIds.length }) : `${mdHarmState.dropIds.length} Artikel in Master zusammenführen`}</span>
       </button>
     </div>`);
 }
@@ -1451,7 +1451,7 @@ async function mdHarmExecute() {
   const keep = matById(mdHarmState.keepId);
   const res = await mdHarmonize(mdHarmState.keepId, mdHarmState.dropIds);
   if (typeof res === 'string') { mdHarmRender(res); return; }
-  const toastMsg = `✓ ${res.mergedCount} Artikel in „${keep ? keep.name : ''}“ harmonisiert${res.totalMoved ? ` · ${Math.round(res.totalMoved)} g umgebucht` : ''}`;
+  const toastMsg = `${typeof t === 'function' ? t('md.toastHarmonized', { n: res.mergedCount, name: keep ? keep.name : '' }) : `✓ ${res.mergedCount} Artikel in „${keep ? keep.name : ''}“ harmonisiert`}${res.totalMoved ? (typeof t === 'function' ? t('md.toastMovedShort', { g: Math.round(res.totalMoved) }) : ` · ${Math.round(res.totalMoved)} g umgebucht`) : ''}`;
   if (!mdHarmState.fromItem) {
     mdHarmState.mode = 'groups';
     mdHarmState.groupIds = [];
