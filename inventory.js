@@ -1520,6 +1520,24 @@ function invEntryItemsFromBookings(entry) {
   }).filter(Boolean);
 }
 
+function invSyncEntryDepositForMode(entry, mode) {
+  if (!entry) return;
+  if (mode === 'OUTSIDE' || mode === 'COMPANY') {
+    const curDep = Number(entry.deposit) || 0;
+    if (curDep > 0) {
+      if (!(Number(entry.origDeposit) > 0)) entry.origDeposit = curDep;
+      entry.deposit = 0;
+      entry.depositSuppressed = true;
+    } else if (entry.depositSuppressed && Number(entry.origDeposit) > 0) {
+      entry.deposit = 0;
+    }
+  } else if (entry.depositSuppressed && Number(entry.origDeposit) > 0) {
+    entry.deposit = Number(entry.origDeposit);
+    delete entry.depositSuppressed;
+    delete entry.origDeposit;
+  }
+}
+
 function invToggleEntryOutside(entryId) {
   invEnsureState();
   const log = ensureDayLog(state.selectedDate);
@@ -1534,6 +1552,7 @@ function invToggleEntryOutside(entryId) {
     entry.outside = true;
     entry.skipHouseholdWaste = true;
     delete entry.payer;
+    invSyncEntryDepositForMode(entry, 'OUTSIDE');
     if (items.length) { entry.invItems = items; invPostEntryDirect(entry, items, 'UNVALUED'); }
     showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht, Beleg ohne Wert');
   } else {
@@ -1544,6 +1563,7 @@ function invToggleEntryOutside(entryId) {
     delete entry.isToGo;
     delete entry.payer;
     delete entry.invItems;
+    invSyncEntryDepositForMode(entry, 'HOME');
     if (items.length) invBookConsumption(entry, items, true);
     if (entry.recipeId && typeof wlRecordRecipeWaste === 'function' && typeof state !== 'undefined' && Array.isArray(state.recipes)) {
       const rec = state.recipes.find(r => r && r.id === entry.recipeId);
@@ -1706,6 +1726,7 @@ function invSetEntryMode(entryId, mode) {
     if (typeof wlRevertDayEntry === 'function') wlRevertDayEntry(e.id);
   }
   e.invItems = items;
+  invSyncEntryDepositForMode(e, mode);
   invBookConsumption(e, items, mode === 'HOME', mode);
   if (mode === 'HOME' && e.recipeId && typeof wlRecordRecipeWaste === 'function' && typeof state !== 'undefined' && Array.isArray(state.recipes)) {
     const rec = state.recipes.find(r => r && r.id === e.recipeId);
@@ -2005,6 +2026,7 @@ const INV_RECEIPT_SCHEMA = {
     store: { type: 'string' },
     date: { type: 'string' },
     totalAmount: { type: 'number' },
+    isAwayOrGastro: { type: 'boolean' },
     items: {
       type: 'array',
       items: {
@@ -2051,6 +2073,7 @@ Regeln:
 - store: Name der Kette (z. B. "REWE", "EDEKA", "ALDI").
 - date: Kaufdatum als YYYY-MM-DD (leerer String, falls nicht lesbar).
 - totalAmount: Gesamtbetrag (Summe) in Euro.
+- isAwayOrGastro: true bei Auswärtskonsum / Gastronomie (Restaurant, Café, Bar, Bäckerei mit Verzehr vor Ort, Kiosk, Imbiss, Mensa, Kantine, Lieferservice/Takeaway-Getränk, Eisdiele, Pub usw.). false bei klassischem Supermarkt-, Discounter-, Drogerie- oder Getränkemarkt-Einkauf für zu Hause (z. B. REWE, EDEKA, ALDI, Lidl, Netto, Kaufland, dm, Trinkgut).
 - items: jede Artikelposition einzeln.
   - Menüs / Combos / Bundles (z. B. Fast-Food-Menüs wie „King Menü“, „McMenü“, Mittagsmenüs mit EINEM Gesamtpreis und darunter aufgelisteten Bestandteilen ohne Einzelpreis): Zerlege das Menü in seine einzelnen verzehrbaren Bestandteile (z. B. Burger/Hauptgericht, Pommes/Beilage, Getränk) als separate items. Reine Verpackungs- oder Zubereitungshinweise ohne eigenen Preis (z. B. „Einwegbecher“, „Ohne Sauce“, „mit Eis“) weglassen. Teile den Menüpreis realistisch und anteilig auf die Bestandteile auf, sodass deren Summe exakt dem Menüpreis entspricht, und gib jedem Bestandteil eigene unit/packSizeGrams/category/nutritionEstimate.
   - rawName: Text exakt wie auf dem Bon (bei aufgeteilten Menü-Bestandteilen den jeweiligen Unterpunkt, ggf. mit Menü-Hinweis in Klammern).
@@ -2077,6 +2100,7 @@ Reglas:
 - store: nombre de la cadena (p. ej. "Mercadona", "Carrefour", "Lidl", "Dia").
 - date: fecha de compra como YYYY-MM-DD (cadena vacía si no es legible). Las fechas en tickets españoles suelen ser DD/MM/AAAA.
 - totalAmount: importe total en euros. Los tickets españoles usan coma decimal ("1,98" = 1.98).
+- isAwayOrGastro: true en consumo fuera de casa / hostelería (restaurante, cafetería, bar, panadería con consumo en el local, quiosco, comida rápida, cantina, delivery/bebida para llevar). false en compras clásicas de supermercado, droguería o tienda de bebidas para casa (p. ej. Mercadona, Carrefour, Lidl, Dia, REWE, ALDI).
 - items: cada línea de artículo por separado.
   - Menús / combos / ofertas (p. ej. menús de comida rápida con UN precio total y componentes listados debajo sin precio individual): divide el menú en sus componentes comestibles/bebibles individuales (p. ej. hamburguesa/plato principal, patatas/guarnición, bebida) como items separados. Omite notas de envase o preparación sin precio propio (p. ej. «vaso desechable», «sin salsa», «con hielo»). Reparte el precio total del menú de forma realista y proporcional entre los componentes para que su suma coincida exactamente con el precio del menú, y asigna a cada uno su unit/packSizeGrams/category/nutritionEstimate.
   - rawName: texto exactamente como en el ticket (en componentes de un menú dividido, la sublínea correspondiente).
@@ -2537,11 +2561,57 @@ function invApplyDraftPieceTracking(it, invMatch = null) {
   return pt.track;
 }
 
+function invIsDepositItem(it) {
+  if (!it) return false;
+  if (it.accountTag === 'DEPOSIT' || it.origAccountTag === 'DEPOSIT') return true;
+  return /\bpfand\b|leergut/i.test(`${it.rawName || ''} ${it.name || ''}`);
+}
+
+function invApplyReceiptAwayMode(draft, isAway) {
+  if (!draft || !Array.isArray(draft.items)) return;
+  draft.isAwayOrGastro = !!isAway;
+  draft.items.forEach(it => {
+    if (!invIsDepositItem(it)) return;
+    if (isAway) {
+      if (!it.depositSuppressed) {
+        it.origDepositPrice = invRound(Number(it.totalPrice) || 0, 2);
+        it.origAccountTag = it.accountTag || 'DEPOSIT';
+        it.origConsumptionType = it.consumptionType || 'NON_FOOD';
+      }
+      it.depositSuppressed = true;
+      it.totalPrice = 0;
+      it.consumptionType = 'NON_FOOD';
+      it.logToDaily = false;
+      it.linkEntryId = '';
+      it.guestPct = 0;
+      if (typeof saEnabled === 'function' && saEnabled()) it.accountTag = 'OTHER';
+      else delete it.accountTag;
+    } else if (it.depositSuppressed) {
+      if (it.origDepositPrice !== undefined) it.totalPrice = invRound(Number(it.origDepositPrice) || 0, 2);
+      it.accountTag = it.origAccountTag || 'DEPOSIT';
+      it.consumptionType = it.origConsumptionType || 'NON_FOOD';
+      delete it.depositSuppressed;
+      delete it.origDepositPrice;
+      delete it.origAccountTag;
+      delete it.origConsumptionType;
+    }
+  });
+}
+
+function invDraftToggleAway(isAway) {
+  if (!invDraft) return;
+  invApplyReceiptAwayMode(invDraft, !!isAway);
+  invRenderReview();
+}
+
 function invBuildDraft(data) {
   invEnsureState();
   const today = getTodayStr();
   const date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : today;
-  const forceDirectFood = (invReceiptScanContext !== 'stock' && invConsumptionMode() !== 'HOME') || invIsGastroStore(data.store);
+  const isAwayOrGastro = (invReceiptScanContext !== 'stock' && invConsumptionMode() !== 'HOME')
+    || data.isAwayOrGastro === true
+    || invIsGastroStore(data.store);
+  const forceDirectFood = isAwayOrGastro;
   const items = (Array.isArray(data.items) ? data.items : []).map(raw => {
     const rawName = String(raw.rawName || '').trim();
     const name = String(raw.normalizedName || rawName).trim();
@@ -2701,9 +2771,11 @@ function invBuildDraft(data) {
     store: String(data.store || '').trim() || 'Unbekannt',
     date,
     totalAmount: invRound(invNum(data.totalAmount, 0), 2),
+    isAwayOrGastro,
     archiveToDms: typeof dmsConfig === 'function' ? dmsConfig().autoArchive : true,
     items
   };
+  if (isAwayOrGastro) invApplyReceiptAwayMode(invDraft, true);
 }
 
 function invDraftSplit() {
@@ -2751,9 +2823,14 @@ function invRenderReview() {
           </div>
           <div class="flex w-[9.5rem] shrink-0 rounded-lg overflow-hidden border border-zinc-800" role="group" aria-label="Buchungsart" title="Lager = in den Bestand · Direkt = sofort verzehrt · Sonst. = kein Lebensmittel">${seg}</div>
         </div>
-        ${typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
-          ? saRenderTagChips(i, it)
-          : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`}
+        ${it.depositSuppressed
+          ? `<div class="flex flex-wrap items-center gap-1.5">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-semibold bg-zinc-900 text-zinc-500 border border-zinc-800 line-through">Pfand (1320)</span>
+              <span class="text-[10px] text-cyan-300">Kein Pfand (auswärts/Gastro)${Number(it.origDepositPrice) > 0 ? ` · urspr. ${invEur(it.origDepositPrice)} → reale Ausgabe` : ''}</span>
+            </div>`
+          : (typeof saEnabled === 'function' && saEnabled() && typeof saRenderTagChips === 'function'
+            ? saRenderTagChips(i, it)
+            : `<div class="flex flex-wrap gap-1"><button type="button" onclick="invDraftToggleDeposit(${i})" aria-pressed="${it.accountTag === 'DEPOSIT'}" class="px-2 py-0.5 rounded-md text-[10px] font-semibold transition ${it.accountTag === 'DEPOSIT' ? 'bg-cyan-400 text-zinc-950' : 'bg-zinc-950 text-zinc-500 hover:text-white border border-zinc-800'}">Pfand (1320)</button></div>`)}
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Anzahl
             <input type="text" inputmode="decimal" value="${it.quantity}" onchange="invDraftSet(${i}, 'quantity', this.value)"
@@ -2763,9 +2840,9 @@ function invRenderReview() {
             <input type="text" inputmode="decimal" value="${it.packSizeGrams}" onchange="invDraftSet(${i}, 'packSizeGrams', this.value)"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border ${warn ? 'border-cyan-500/60' : 'border-zinc-800'} text-xs text-white focus:outline-none focus:border-cyan-500" />
           </label>
-          <label class="text-[10px] text-zinc-500">Preis (€)
-            <input type="text" inputmode="decimal" value="${it.totalPrice}" onchange="invDraftSet(${i}, 'totalPrice', this.value)"
-              class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+          <label class="text-[10px] text-zinc-500">${it.depositSuppressed ? 'Pfand (€)' : 'Preis (€)'}
+            <input type="text" inputmode="decimal" value="${it.depositSuppressed ? '0,00' : it.totalPrice}" ${it.depositSuppressed ? 'disabled' : `onchange="invDraftSet(${i}, 'totalPrice', this.value)"`}
+              class="mt-0.5 w-full px-2 py-1.5 rounded-lg border border-zinc-800 text-xs ${it.depositSuppressed ? 'bg-zinc-900 text-zinc-500 cursor-not-allowed opacity-70' : 'bg-zinc-950 text-white focus:outline-none focus:border-cyan-500'}" />
           </label>
         </div>
         <div class="flex items-center justify-between gap-2 flex-wrap">
@@ -2858,6 +2935,21 @@ function invRenderReview() {
             class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
         </label>
       </div>
+      <div class="flex gap-1 p-1 rounded-xl bg-zinc-900 border border-border" role="group" aria-label="Beleg-Art">
+        <button type="button" onclick="invDraftToggleAway(false)" aria-pressed="${!invDraft.isAwayOrGastro}"
+          class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${!invDraft.isAwayOrGastro ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Einkauf / Zuhause</button>
+        <button type="button" onclick="invDraftToggleAway(true)" aria-pressed="${!!invDraft.isAwayOrGastro}"
+          class="flex-1 py-1.5 px-2 rounded-lg text-[11px] font-semibold transition ${invDraft.isAwayOrGastro ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">Auswärts / Gastro</button>
+      </div>
+      ${invDraft.isAwayOrGastro ? (() => {
+        const suppressed = invDraft.items.filter(x => x.depositSuppressed);
+        const supSum = invRound(suppressed.reduce((s, x) => s + (Number(x.origDepositPrice) || 0), 0), 2);
+        return `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-1.5 text-[11px] text-cyan-200">
+          ${suppressed.length
+            ? `Pfand unterdrückt (auswärts/Gastro): <strong>0,00 €</strong>${supSum > 0 ? ` · urspr. ${invEur(supSum)} bleibt im gezahlten Gesamtbetrag als Ausgabe (kein Pfandguthaben 1320)` : ''}.`
+            : 'Auswärts / Gastro aktiv: Pfand-Positionen werden automatisch auf <strong>0,00 €</strong> / kein Pfand gesetzt.'}
+        </div>`;
+      })() : ''}
       <div id="invReviewList" class="space-y-2 max-h-[48vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Keine Positionen erkannt.</p>'}</div>
       <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
         <summary class="text-[11px] text-zinc-400 cursor-pointer select-none">${uiIcon('flag', 'w-3 h-3 inline -mt-0.5')} Einspruch gegen die gesamte Auswertung</summary>
@@ -2895,6 +2987,10 @@ function invUpdateDraftSum() {
 function invDraftToggleDeposit(i) {
   const it = invDraft && invDraft.items[i];
   if (!it) return;
+  if (invDraft.isAwayOrGastro) {
+    if (typeof showToast === 'function') showToast('Kein Pfand bei Auswärts / Gastro – erst auf „Einkauf / Zuhause“ umschalten.');
+    return;
+  }
   if (it.accountTag === 'DEPOSIT') {
     delete it.accountTag;
   } else {
@@ -3139,10 +3235,11 @@ function invSaveDraft(force = false) {
       ...(it.pieceCountManualOverride ? { pieceCountManualOverride: true } : {}),
       ...(it.unitLabel ? { unitLabel: it.unitLabel } : {}),
       ...(Number(it.unitWeightG) > 0 ? { unitWeightG: Number(it.unitWeightG) } : {}),
-      totalPrice: it.totalPrice,
+      totalPrice: it.depositSuppressed ? 0 : it.totalPrice,
+      ...(it.depositSuppressed ? { depositSuppressed: true, ...(it.origDepositPrice !== undefined ? { origDepositPrice: it.origDepositPrice } : {}) } : {}),
       category: it.category,
       ...(it.activityType ? { activityType: it.activityType } : (typeof co2ClassifyItem === 'function' && co2ClassifyItem(it, d.store) ? { activityType: co2ClassifyItem(it, d.store) } : {})),
-      ...(it.accountTag ? { accountTag: it.accountTag, taxRate: it.taxRate === undefined ? null : it.taxRate } : {}),
+      ...((it.accountTag && !(d.isAwayOrGastro && it.accountTag === 'DEPOSIT')) ? { accountTag: it.accountTag, taxRate: it.taxRate === undefined ? null : it.taxRate } : {}),
       ...(bookedKey ? { invKey: bookedKey, grams: invRound(grams, 1) } : {}),
       ...(directKey ? { directKey } : {})
     });
@@ -3236,6 +3333,7 @@ function invSaveDraft(force = false) {
     materialDocIds: [grDoc, dcDoc].filter(Boolean).map(x => x.docId),
     date: d.date,
     store: d.store,
+    ...(d.isAwayOrGastro ? { isAwayOrGastro: true } : {}),
     totalAmount: split.totalAmount,
     foodAmount: invRound(split.stockFood + split.directFood, 2),
     splitTotals: split,

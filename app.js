@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-573';
+const APP_VERSION = 'v20261226-574';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -30868,9 +30868,13 @@ function renderQuickAdhocReview() {
             class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
         </label>
         <label class="block">
-          <span class="text-[10px] text-zinc-400">Pfand € (opt.)</span>
-          <input type="text" inputmode="decimal" value="${escapeHtmlAttr(d.deposit)}" oninput="qaUpdateField('deposit', this.value)" placeholder="z. B. 0,32"
-            class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
+          <span class="text-[10px] ${d.mode !== 'HOME' ? 'text-zinc-500' : 'text-zinc-400'}">Pfand € (opt.)</span>
+          ${d.mode !== 'HOME'
+            ? `<input type="text" value="0,00" disabled
+                class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-500 cursor-not-allowed opacity-70" />
+              <span class="block mt-0.5 text-[9px] text-cyan-400/90 leading-tight">Kein Pfand (${d.mode === 'OUTSIDE' ? 'auswärts' : 'Firma'})${qaNum(d.deposit, 0) > 0 ? ` · urspr. ${escapeHtmlAttr(d.deposit)} €` : ''}</span>`
+            : `<input type="text" inputmode="decimal" value="${escapeHtmlAttr(d.deposit)}" oninput="qaUpdateField('deposit', this.value)" placeholder="z. B. 0,32"
+                class="w-full mt-0.5 px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />`}
         </label>
         <label class="block">
           <span class="text-[10px] text-zinc-400">Markt (opt.)</span>
@@ -30906,7 +30910,8 @@ function saveQuickAdhocEntry() {
     const totalC = qaRound1((Number(d.cPerUnit) || 0) * count);
     const totalF = qaRound1((Number(d.fPerUnit) || 0) * count);
     const price = d.mode === 'COMPANY' ? 0 : Math.max(0, Math.round(qaNum(d.price, 0) * 100) / 100);
-    const deposit = d.mode === 'COMPANY' ? 0 : Math.max(0, Math.round(qaNum(d.deposit, 0) * 100) / 100);
+    const rawDeposit = Math.max(0, Math.round(qaNum(d.deposit, 0) * 100) / 100);
+    const deposit = d.mode === 'HOME' ? rawDeposit : 0;
     const baseName = String(d.displayName || d.productName || 'Ad-hoc Artikel').trim();
     const labelAmt = `${count > 1 ? `${count}× ` : ''}${qaFmtSize(size, unit)}`;
     const dateStr = state.selectedDate || getTodayStr();
@@ -30966,11 +30971,13 @@ function saveQuickAdhocEntry() {
       adhocClientId: d.clientId,
       ...(d.brand ? { brand: d.brand } : {}),
       ...(d.alcoholPct > 0 ? { alcoholPct: d.alcoholPct } : {}),
+      ...(d.mode === 'OUTSIDE' ? { outside: true } : {}),
       ...(d.mode === 'COMPANY' ? { payer: 'company' } : {}),
       ...(directKey ? { directKey } : {}),
       ...(createdMat ? { materialId: createdMat.id } : {}),
       ...(price > 0 ? { unitPrice: Math.round((price / count) * 100) / 100 } : {}),
       ...(deposit > 0 ? { deposit } : {}),
+      ...(d.mode !== 'HOME' && rawDeposit > 0 ? { deposit: 0, origDeposit: rawDeposit, depositSuppressed: true } : {}),
       packInfo: { count, size, unit, label: d.containerLabel || qaContainerLabel(size, unit, '') }
     };
 

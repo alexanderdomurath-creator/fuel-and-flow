@@ -726,7 +726,7 @@ function sfGetReceiptLineItems(p) {
     const packSizeGrams = Number(it && it.packSizeGrams) || 0;
     const totalPrice = invRound(Number(it && (it.totalPrice ?? it.price)) || 0, 2);
     const accountTag = it ? sfTagFromItem(it) : 'OTHER';
-    const isDeposit = accountTag === 'DEPOSIT' || /\bpfand\b|leergut/i.test(`${name} ${rawName}`);
+    const isDeposit = !(p && p.isAwayOrGastro) && !(it && it.depositSuppressed) && (accountTag === 'DEPOSIT' || /\bpfand\b|leergut/i.test(`${name} ${rawName}`));
     return {
       idx,
       name,
@@ -1537,7 +1537,7 @@ function sfAllocEvaluateHistoryForLine(p, line, history, validAccMap, receiptIte
   const assignedItems = sfAllocLineItemsFor(line, itemsList);
   const assignedText = assignedItems.map(it => `${it.name} ${it.rawName}`).join(' ');
   const noteLow = sfAllocNormText(`${line.description || ''} ${assignedText}`);
-  const isDeposit = line.accountTag === 'DEPOSIT' || assignedItems.some(it => it.isDeposit) || /\bpfand\b|leergut/.test(noteLow);
+  const isDeposit = !(p && p.isAwayOrGastro) && !line.depositSuppressed && (line.accountTag === 'DEPOSIT' || assignedItems.some(it => it.isDeposit) || /\bpfand\b|leergut/.test(noteLow));
   if (isDeposit && sfAllocIsValidAccount('1320', validAccMap)) {
     const acc = validAccMap.get('1320');
     return {
