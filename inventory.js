@@ -1488,25 +1488,26 @@ function invRenderDayCostChip(dateStr) {
   const mode = invConsumptionMode();
   const oUntil = invOutsideUntil();
   const cUntil = invCompanyUntil();
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const oHhmm = oUntil > 0 ? new Date(oUntil).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' }) : '';
   const cHhmm = cUntil > 0 ? new Date(cUntil).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' }) : '';
   return `
     <div class="mt-1 flex items-center gap-1.5 flex-wrap text-[11px]">
-      ${d.booked ? `<span class="text-zinc-500" title="Geschätzte Lebensmittelkosten (gleitender Durchschnittspreis)">≈ ${invEur(d.cost)} Lebensmittelkosten</span>` : ''}
+      ${d.booked ? `<span class="text-zinc-500" title="${invEsc(_t('inv.estFoodCostTitle'))}">${_t('inv.estFoodCost', { v: invEur(d.cost) })}</span>` : ''}
       <button type="button" onclick="invSetConsumptionMode('HOME')"
-        title="Privat / Zuhause (Standard): neue Einträge buchen Verbrauch direkt vom Lager ab"
+        title="${invEsc(_t('inv.modeHomeTitle'))}"
         class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'HOME' ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        ${uiIcon('home', 'w-3 h-3')}<span>Privat</span>
+        ${uiIcon('home', 'w-3 h-3')}<span>${_t('inv.modeHome')}</span>
       </button>
       <button type="button" onclick="invSetConsumptionMode('OUTSIDE')"
-        title="Auswärts essen (${INV_OUTSIDE_HOURS} h): neue Einträge buchen nichts vom Lager ab"
+        title="${invEsc(_t('inv.modeOutsideTitle', { h: INV_OUTSIDE_HOURS }))}"
         class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'OUTSIDE' ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        ${uiIcon('utensils', 'w-3 h-3')}<span>Auswärts${oHhmm ? ` · bis ${oHhmm}` : ''}</span>
+        ${uiIcon('utensils', 'w-3 h-3')}<span>${_t('inv.modeOutside')}${oHhmm ? _t('inv.untilTime', { t: oHhmm }) : ''}</span>
       </button>
       <button type="button" onclick="invSetConsumptionMode('COMPANY')"
-        title="Firma zahlt (${INV_OUTSIDE_HOURS} h): neue Einträge buchen nichts vom Lager ab und entstehen als Beleg mit 0 €"
+        title="${invEsc(_t('inv.modeCompanyTitle', { h: INV_OUTSIDE_HOURS }))}"
         class="px-2 py-0.5 rounded-lg border inline-flex items-center gap-1 transition ${mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50 text-sky-300' : 'bg-zinc-900 border-border text-zinc-500 hover:text-zinc-300'}">
-        ${uiIcon('building', 'w-3 h-3')}<span>Firma zahlt${cHhmm ? ` · bis ${cHhmm}` : ''}</span>
+        ${uiIcon('building', 'w-3 h-3')}<span>${_t('inv.modeCompany')}${cHhmm ? _t('inv.untilTime', { t: cHhmm }) : ''}</span>
       </button>
     </div>`;
 }
@@ -1554,7 +1555,7 @@ function invToggleEntryOutside(entryId) {
     delete entry.payer;
     invSyncEntryDepositForMode(entry, 'OUTSIDE');
     if (items.length) { entry.invItems = items; invPostEntryDirect(entry, items, 'UNVALUED'); }
-    showToast('🍽️ Als auswärts markiert – Lagerabgang zurückgebucht, Beleg ohne Wert');
+    showToast(typeof t === 'function' ? t('inv.markedOutside') : '🍽️ Als auswärts markiert – Lagerabgang zurückgebucht, Beleg ohne Wert');
   } else {
     const items = entry.invItems || [];
     invRevertEntry(entry); // Direktverzehr-Beleg stornieren, danach normal vom Lager buchen
@@ -1572,7 +1573,7 @@ function invToggleEntryOutside(entryId) {
         wlRecordRecipeWaste({ recipe: rec, mult: Number(entry.mult) || 1, dayEntryId: entry.id, date: invEntryDate(entry) });
       }
     }
-    showToast('Vom Lager abgebucht');
+    showToast(typeof t === 'function' ? t('inv.bookedFromStock') : 'Vom Lager abgebucht');
   }
   saveState();
   closeModal();
@@ -1639,19 +1640,20 @@ function invOfferOrphanCleanup(pairs) {
   const docs = [];
   (pairs || []).forEach(p => invFindOrphanDirectDocs(p.entry, p.items).forEach(d => { if (!seen.has(d.docId)) { seen.add(d.docId); docs.push(d); } }));
   if (!docs.length || typeof showConfirmDialog !== 'function') return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   setTimeout(() => showConfirmDialog({
-    title: 'Doppelte Belege gefunden',
-    message: `Am selben Tag gibt es ${docs.length === 1 ? 'einen weiteren wertlosen Beleg' : docs.length + ' weitere wertlose Belege'} für denselben Artikel, ohne Verknüpfung zum Log-Eintrag. Mitstornieren, damit nichts doppelt zählt?`,
+    title: _t('inv.dupDocsTitle'),
+    message: _t('inv.dupDocsMsg', { n: docs.length === 1 ? _t('inv.dupDocOne') : _t('inv.dupDocMany', { n: docs.length }) }),
     detail: docs.map(d => `${d.docId} · ${d.referenceLabel}`).join(' | '),
-    confirmLabel: 'Mit stornieren',
-    cancelLabel: 'Behalten',
+    confirmLabel: _t('inv.cancelWithBtn'),
+    cancelLabel: _t('inv.keepBtn'),
     danger: true,
     onConfirm: () => {
       let n = 0;
-      docs.forEach(d => { const r = invReverseDocument(d.docId, { save: false, label: `Storno ${d.docId}: Doppelbeleg bereinigt` }); if (r && r.ok) n++; });
+      docs.forEach(d => { const r = invReverseDocument(d.docId, { save: false, label: _t('inv.revDupLabel', { id: d.docId }) }); if (r && r.ok) n++; });
       saveState();
       if (typeof render === 'function') render();
-      if (typeof showToast === 'function') showToast(`↺ ${n} Doppelbeleg${n === 1 ? '' : 'e'} storniert`);
+      if (typeof showToast === 'function') showToast(_t('inv.dupCancelled', { n, sfx: n === 1 ? '' : (typeof getLang === 'function' && getLang() === 'en' ? 's' : 'e') }));
     }
   }), 250);
 }
@@ -1676,7 +1678,7 @@ function invDetachFreePurchase(entry, keepIds) {
   const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
   docIds.forEach(id => {
     const dc = invDocFind(id);
-    if (dc && !dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Firma-zahlt-Einkauf aufgelöst (${p.date || ''})` });
+    if (dc && !dc.isReversed) invReverseDocument(dc.docId, { save: false, label: typeof t === 'function' ? t('inv.revCompanyLabel', { id: dc.docId, d: p.date || '' }) : `Storno ${dc.docId}: Firma-zahlt-Einkauf aufgelöst (${p.date || ''})` });
   });
   const siblings = [];
   Object.keys(state.logs || {}).forEach(dk => ((state.logs[dk] && state.logs[dk].entries) || []).forEach(e => {
@@ -1710,10 +1712,10 @@ function invSetEntryMode(entryId, mode) {
   if (typeof closeModal === 'function') closeModal();
   const e = invFindEntryAny(entryId);
   if (!e) return;
-  if (e.purchaseId && !invEntryFreePurchase(e)) { showToast('Schon mit Bon verknüpft – Verzehrtyp nicht änderbar'); return; }
+  if (e.purchaseId && !invEntryFreePurchase(e)) { showToast(typeof t === 'function' ? t('inv.linkedReceiptLocked') : 'Schon mit Bon verknüpft – Verzehrtyp nicht änderbar'); return; }
   if (invEntryModeOf(e) === mode && (e.dcDocId || e.docId) && !e.purchaseId) { render(); return; }
   const items = invEntryBookItems(e);
-  if (!items.length) { showToast('Menge fehlt – Eintrag kann nicht umgebucht werden'); return; }
+  if (!items.length) { showToast(typeof t === 'function' ? t('inv.missingQtyRebook') : 'Menge fehlt – Eintrag kann nicht umgebucht werden'); return; }
   if (e.purchaseId) invDetachFreePurchase(e);
   invRevertEntry(e);
   delete e.outside;
@@ -1738,7 +1740,9 @@ function invSetEntryMode(entryId, mode) {
   if (mode === 'COMPANY') delete e.receiptPending;
   saveState();
   render();
-  showToast(mode === 'COMPANY' ? '🏢 Firma zahlt gebucht (0 €)' : mode === 'OUTSIDE' ? '🍽️ Außer Haus gebucht (unbewertet)' : 'Vom Lager abgebucht');
+  showToast(typeof t === 'function'
+    ? (mode === 'COMPANY' ? t('inv.modeCompanyBooked') : mode === 'OUTSIDE' ? t('inv.modeOutsideBooked') : t('inv.bookedFromStock'))
+    : (mode === 'COMPANY' ? '🏢 Firma zahlt gebucht (0 €)' : mode === 'OUTSIDE' ? '🍽️ Außer Haus gebucht (unbewertet)' : 'Vom Lager abgebucht'));
   invOfferOrphanCleanup([{ entry: e, items }]);
 }
 
@@ -1748,65 +1752,69 @@ function invOpenEntryModeModal(entryId) {
   if (!e) return;
   const cur = invEntryModeOf(e);
   const id = invEsc(entryId);
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const opt = (m, icon, title, sub, tone) => `
     <button type="button" onclick="invSetEntryMode('${id}','${m}')"
       class="w-full text-left rounded-2xl border px-3 py-2.5 transition ${cur === m ? tone : 'bg-zinc-900 hover:bg-zinc-800 border-border'}">
-      <div class="text-xs font-semibold text-white">${icon} ${title}${cur === m ? ' · aktuell' : ''}</div>
+      <div class="text-xs font-semibold text-white">${icon} ${title}${cur === m ? _t('inv.currentTag') : ''}</div>
       <div class="text-[11px] text-zinc-400 mt-0.5">${sub}</div>
     </button>`;
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0 flex-1">
-          <h3 class="text-base font-semibold text-white">Wer zahlt / woher kommt es?</h3>
-          <p class="text-[11px] text-zinc-400 leading-snug mt-0.5 break-words">${invEsc(e.name)} · Kalorien und Log bleiben unverändert. Der bisherige Beleg wird storniert und ersetzt.</p>
+          <h3 class="text-base font-semibold text-white">${_t('inv.whoPaysTitle')}</h3>
+          <p class="text-[11px] text-zinc-400 leading-snug mt-0.5 break-words">${_t('inv.whoPaysSub', { name: invEsc(e.name) })}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="shrink-0 text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        <button type="button" onclick="closeModal()" aria-label="${invEsc(_t('common.close'))}" class="shrink-0 text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${opt('HOME', uiIcon('home', 'w-4 h-4 text-cyan-400'), 'Privat (Lager)', 'Vom Lager abgebucht und bewertet; ohne Lagerbestand ein Beleg ohne Wert.', 'bg-cyan-500/15 border-cyan-500/40')}
-      ${opt('OUTSIDE', uiIcon('utensils', 'w-4 h-4 text-cyan-400'), 'Außer Haus', 'Kein Lagerabgang, Beleg ohne Wert („unbewertet“). Kosten unbekannt oder privat, Bon kann später folgen.', 'bg-cyan-500/15 border-cyan-500/40')}
-      ${opt('COMPANY', uiIcon('building', 'w-4 h-4 text-sky-400'), 'Firma zahlt', 'Kein Lagerabgang, Beleg mit ausdrücklich 0 €. Kein Bon nötig.', 'bg-sky-500/15 border-sky-500/40')}
+      ${opt('HOME', uiIcon('home', 'w-4 h-4 text-cyan-400'), _t('inv.optHomeTitle'), _t('inv.optHomeSub'), 'bg-cyan-500/15 border-cyan-500/40')}
+      ${opt('OUTSIDE', uiIcon('utensils', 'w-4 h-4 text-cyan-400'), _t('inv.optOutTitle'), _t('inv.optOutSub'), 'bg-cyan-500/15 border-cyan-500/40')}
+      ${opt('COMPANY', uiIcon('building', 'w-4 h-4 text-sky-400'), _t('inv.optCompTitle'), _t('inv.optCompSub'), 'bg-sky-500/15 border-sky-500/40')}
     </div>`);
 }
 
 // Kompakter Schalter direkt in der Eintragszeile (funktioniert auch für Rezept-Einträge, die kein Detailfenster öffnen)
 function invRenderRowOutsideBtn(entry) {
   if (!invEnabled() || !entry) return '';
+  const _t = typeof t === 'function' ? t : (k) => k;
   const mode = invEntryModeOf(entry);
   const icon = mode === 'COMPANY' ? uiIcon('building', 'w-3.5 h-3.5') : uiIcon('utensils', 'w-3.5 h-3.5');
-  const title = mode === 'COMPANY' ? 'Firma zahlt – tippen zum Ändern' : mode === 'OUTSIDE' ? 'Außer Haus – tippen zum Ändern' : 'Verzehrtyp wählen: Privat, Außer Haus oder Firma zahlt';
+  const title = mode === 'COMPANY' ? _t('inv.rowModeCompanyTitle') : mode === 'OUTSIDE' ? _t('inv.rowModeOutTitle') : _t('inv.rowModeChooseTitle');
   const cls = mode === 'COMPANY' ? 'bg-sky-500/20 border-sky-500/50' : mode === 'OUTSIDE' ? 'bg-cyan-500/20 border-cyan-500/50' : 'border-transparent opacity-50 hover:opacity-100 hover:bg-zinc-800';
   return `<button type="button" onclick="invOpenEntryModeModal('${invEsc(entry.id)}')"
-    title="${title}" aria-label="Verzehrtyp ändern"
+    title="${invEsc(title)}" aria-label="${invEsc(_t('inv.rowModeAria'))}"
     class="w-7 h-7 flex items-center justify-center rounded-lg border text-xs transition ${cls}">${icon}</button>`;
 }
 
 function invRenderEntryOutsideBtn(entry, safeId) {
   if (!invEnabled() || !entry) return '';
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const out = entry.outside === true;
   const docIds = [...new Set([entry.docId, entry.dcDocId].filter(Boolean))];
-  const docLink = docIds.map(id => `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(id)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">Materialbeleg ${invEsc(id)} ansehen</button>`).join('');
+  const docLink = docIds.map(id => `<button type="button" onclick="closeModal(); invDocGoto('${invEsc(id)}')" class="w-full text-center text-[11px] text-sky-300 underline mb-1.5">${_t('inv.viewDoc', { id: invEsc(id) })}</button>`).join('');
   return `${docLink}
     <button type="button" onclick="invToggleEntryOutside('${safeId}')"
       class="w-full py-2.5 px-3 rounded-2xl border text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition ${out ? 'bg-cyan-500/15 hover:bg-cyan-500/25 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-200'}">
-      ${uiIcon('utensils', 'w-3.5 h-3.5')}<span>${out ? 'Auswärts gegessen – jetzt doch vom Lager abbuchen' : 'Auswärts gegessen (Lagerabgang zurückbuchen)'}</span>
+      ${uiIcon('utensils', 'w-3.5 h-3.5')}<span>${out ? _t('inv.entryOutBack') : _t('inv.entryOutMark')}</span>
     </button>`;
 }
 
 // ---------- Food-Tab Integration ----------
 function invRenderFoodActions() {
   if (!invEnabled()) return '';
+  const _t = typeof t === 'function' ? t : (k) => k;
   return `
     <div id="sec-food-inventory" class="flex items-center gap-2">
       <button type="button" onclick="openReceiptScanModal()"
         class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-        ${uiIcon('receipt')}<span class="truncate">Bon scannen</span>
+        ${uiIcon('receipt')}<span class="truncate">${_t('inv.scanReceiptBtn')}</span>
       </button>
       <button type="button" onclick="openInventoryModal('stock')"
         class="flex-1 min-w-0 px-3 py-2 rounded-2xl text-xs font-semibold transition flex items-center justify-center gap-1.5 border bg-card hover:bg-cardHover border-border text-zinc-200">
-        ${uiIcon('box')}<span class="truncate">Lager &amp; Einkäufe</span>
+        ${uiIcon('box')}<span class="truncate">${_t('inv.stockPurchasesBtn')}</span>
       </button>
-      <button type="button" onclick="invOpenGuideModal()" title="Anleitung: Verzehr & Belege" aria-label="Anleitung: Verzehr und Belege"
+      <button type="button" onclick="invOpenGuideModal()" title="${invEsc(_t('inv.guideTitle'))}" aria-label="${invEsc(_t('inv.guideAria'))}"
         class="w-9 h-9 shrink-0 flex items-center justify-center rounded-2xl bg-card hover:bg-cardHover border border-border text-sky-300 hover:text-sky-200 text-xs font-bold transition">?</button>
     </div>
   `;
@@ -1814,6 +1822,7 @@ function invRenderFoodActions() {
 
 // Anleitung zu den Verzehr-/Beleg-Anwendungsfällen
 function invOpenGuideModal() {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const sec = (icon, title, body) => `
     <div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-1">
       <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${icon}<span>${title}</span></div>
@@ -1823,22 +1832,23 @@ function invOpenGuideModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Anleitung: Verzehr &amp; Belege</h3>
-          <p class="text-[11px] text-zinc-400">Jeder Log-Eintrag bekommt automatisch einen Beleg. Welcher, hängt davon ab, woher es kommt und wer zahlt.</p>
+          <h3 class="text-base font-semibold text-white">${_t('inv.guideTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('inv.guideSub')}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+        <button type="button" onclick="closeModal()" aria-label="${invEsc(_t('common.close'))}" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${sec(uiIcon('home', 'w-3.5 h-3.5 text-cyan-400'), 'Zuhause aus dem Vorrat', 'Normal loggen (Suche, Rezept, Snack mit „+“). Der Verbrauch wird vom Lager abgebucht und mit dem Durchschnittspreis bewertet. Ist ein Artikel nicht im Lager, entsteht ein Beleg „unbewertet“.')}
-      ${sec(uiIcon('utensils', 'w-3.5 h-3.5 text-cyan-400'), 'Außer Haus (Kosten offen oder privat)', 'Vor dem Loggen oben im Tag <b>Auswärts</b> einschalten (6 Stunden) oder am Eintrag den Auswärts-Button tippen und „Außer Haus“ wählen. Kein Lagerabgang, Beleg „unbewertet“. Du verlierst nichts: Kalorien sind erfasst, der Preis kann später folgen.')}
-      ${sec(uiIcon('receipt', 'w-3.5 h-3.5 text-cyan-400'), 'Bon später zuordnen', '<b>Bon scannen</b>, Position als „Direkt“ lassen und im Feld „Mit geloggtem Snack / Außer-Haus-Eintrag verknüpfen“ den Eintrag wählen (wird bei ähnlichem Namen vorgewählt). Der Bon ersetzt den unbewerteten Beleg, es entsteht kein zweiter Log-Eintrag. Ohne Foto: <b>Beleg nachbuchen / ändern</b> → „Mit Preis“ und je Eintrag den Preis eintragen.')}
-      ${sec(uiIcon('building', 'w-3.5 h-3.5 text-sky-400'), 'Firma zahlt', 'Vor dem Loggen <b>Firma zahlt</b> einschalten (6 Stunden) oder am Eintrag „Firma zahlt“ wählen. Kein Lagerabgang, Beleg mit ausdrücklich 0 €, kein Bon nötig. Der Unterschied zu „Außer Haus“: Die Kosten sind hier endgültig null und werden nie nachbewertet.')}
-      ${sec(uiIcon('users', 'w-3.5 h-3.5 text-sky-400'), 'Jemand eingeladen / geteilt', '<b>Bon scannen</b>, bei den Positionen der anderen Person (Position auf „Direkt“) <b>Für Dritte / eingeladen</b> ankreuzen. Anteil 100 % = alles der andere, 50 % = geteilt. Nur dein Anteil geht ins Daily Log (Kalorien/Makros) und wird als Verbrauch bewertet; der Rest erscheint als „Dritte“ im Bon-Split. Der Bon bleibt in voller Höhe gespeichert.')}
-      ${sec(uiIcon('camera', 'w-3.5 h-3.5 text-cyan-400'), 'Barcode-Snack', 'Per Scan loggen. Der Eintrag erscheint unter „Offene Snacks“, bis ein Bon ihn bewertet. Dort kannst du ihn auch direkt als „Firma zahlt“ buchen oder „ohne Beleg“ abschließen.')}
-      ${sec(uiIcon('wrench', 'w-3.5 h-3.5 text-cyan-400'), 'Falsch gebucht? Korrigieren', 'Am Eintrag den Typ-Button tippen und den richtigen Typ wählen. Der alte Beleg wird storniert und ersetzt. Für ältere Tage: „Erfassen“ → <b>Beleg nachbuchen / ändern</b>. Findet die App danach einen übrig gebliebenen wertlosen Beleg zum selben Artikel, fragt sie, ob er mitstorniert werden soll. Einträge, die an einem echten Bon mit Preis hängen, sind gesperrt (Einkauf im Archiv löschen, um sie freizugeben).')}
+      ${sec(uiIcon('home', 'w-3.5 h-3.5 text-cyan-400'), _t('inv.guideHomeT'), _t('inv.guideHomeB'))}
+      ${sec(uiIcon('utensils', 'w-3.5 h-3.5 text-cyan-400'), _t('inv.guideOutT'), _t('inv.guideOutB'))}
+      ${sec(uiIcon('receipt', 'w-3.5 h-3.5 text-cyan-400'), _t('inv.guideLinkT'), _t('inv.guideLinkB'))}
+      ${sec(uiIcon('building', 'w-3.5 h-3.5 text-sky-400'), _t('inv.guideCompT'), _t('inv.guideCompB'))}
+      ${sec(uiIcon('users', 'w-3.5 h-3.5 text-sky-400'), _t('inv.guideGuestT'), _t('inv.guideGuestB'))}
+      ${sec(uiIcon('camera', 'w-3.5 h-3.5 text-cyan-400'), _t('inv.guideSnackT'), _t('inv.guideSnackB'))}
+      ${sec(uiIcon('wrench', 'w-3.5 h-3.5 text-cyan-400'), _t('inv.guideFixT'), _t('inv.guideFixB'))}
     </div>`);
 }
 
 function invRenderSettingsToggle() {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const on = invEnabled();
   return `
     <button type="button" onclick="invToggleEnabled()"
@@ -1846,10 +1856,10 @@ function invRenderSettingsToggle() {
         on ? 'bg-cyan-500/15 border-cyan-500/45 text-white' : 'bg-zinc-900/90 border-border text-zinc-200 hover:bg-zinc-800'
       }">
       <div class="text-left min-w-0">
-        <div class="text-xs font-semibold">Warenwirtschaft &amp; Einkaufsarchiv</div>
-        <div class="text-[11px] text-zinc-400 mt-0.5">Kassenbon-Scan, Lagerbestand &amp; Kosten (bucht Verbrauch automatisch)</div>
+        <div class="text-xs font-semibold">${_t('inv.toggleTitle')}</div>
+        <div class="text-[11px] text-zinc-400 mt-0.5">${_t('inv.toggleSub')}</div>
       </div>
-      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</span>
+      <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? _t('inv.on') : _t('inv.off')}</span>
     </button>
   `;
 }
@@ -3803,6 +3813,7 @@ function invRenderArchive() {
   if (typeof flSession === 'function' && flSession() && typeof flSyncStatus === 'function' && typeof flState !== 'undefined' && !flState.statusLoaded && !flState.syncingStatus) {
     setTimeout(() => flSyncStatus(true).catch(() => {}), 0);
   }
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const base = state.purchases.filter(p => p && !p.excludedFromEmber && !p.deleted_at && (!invIsEatOutPurchase(p) || p.id === invArchiveOpenId));
   const months = [...new Set(base.map(p => invMonthKey(p.date)).filter(Boolean))].sort().reverse();
   const hasFl = typeof flSession === 'function' && flSession();
@@ -3811,32 +3822,33 @@ function invRenderArchive() {
     <div class="space-y-2">
       <div class="flex gap-2">
         <div class="relative flex-1 min-w-0">
-          <input id="invArchiveSearchInput" type="text" value="${invEsc(invArchiveQ)}" placeholder="Markt oder Artikel suchen …" oninput="invArchiveQ = this.value; document.getElementById('invArchiveClearBtn')?.classList.toggle('hidden', !this.value.trim()); invArchiveRefresh()"
+          <input id="invArchiveSearchInput" type="text" value="${invEsc(invArchiveQ)}" placeholder="${invEsc(_t('inv.archiveSearchPh'))}" oninput="invArchiveQ = this.value; document.getElementById('invArchiveClearBtn')?.classList.toggle('hidden', !this.value.trim()); invArchiveRefresh()"
             class="w-full pl-3 pr-8 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-          <button id="invArchiveClearBtn" type="button" onclick="invArchiveQ=''; const i=document.getElementById('invArchiveSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invArchiveRefresh()" aria-label="Suche leeren"
+          <button id="invArchiveClearBtn" type="button" onclick="invArchiveQ=''; const i=document.getElementById('invArchiveSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invArchiveRefresh()" aria-label="${invEsc(_t('inv.clearSearchAria'))}"
             class="${String(invArchiveQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
         <select onchange="invArchiveMonth = this.value; invArchiveRefresh()" class="px-2 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white">
-          <option value="">Alle Monate</option>
+          <option value="">${_t('inv.allMonths')}</option>
           ${months.map(m => `<option value="${m}" ${m === invArchiveMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
         </select>
-        ${hasFl && typeof flSyncStatusFromArchive === 'function' ? `<button id="invArchiveStashBtn" type="button" onclick="flSyncStatusFromArchive()" ${syncingFl ? 'disabled' : ''} title="Stash-Status abgleichen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-sky-300 disabled:opacity-40 shrink-0">${syncingFl ? '…' : '↻ Stash'}</button>` : ''}
-        ${typeof flShowStatusHelp === 'function' ? `<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-8 h-8 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 hover:text-white flex items-center justify-center shrink-0">ⓘ</button>` : ''}
+        ${hasFl && typeof flSyncStatusFromArchive === 'function' ? `<button id="invArchiveStashBtn" type="button" onclick="flSyncStatusFromArchive()" ${syncingFl ? 'disabled' : ''} title="${invEsc(_t('inv.stashSyncTitle'))}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-sky-300 disabled:opacity-40 shrink-0">${syncingFl ? '…' : '↻ Stash'}</button>` : ''}
+        ${typeof flShowStatusHelp === 'function' ? `<button type="button" onclick="flShowStatusHelp()" title="${invEsc(_t('inv.stashHelpTitle'))}" aria-label="${invEsc(_t('inv.stashHelpAria'))}" class="w-8 h-8 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 hover:text-white flex items-center justify-center shrink-0">ⓘ</button>` : ''}
       </div>
       <div id="invArchiveList">${invArchiveRowsHtml()}</div>
-      ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-sky-200">📤 Finanz-Export (Bons &amp; Konto-Splits)</button>` : ''}
+      ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="sfOpenExportModal()" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-sky-200">${_t('inv.exportFinanceBtn')}</button>` : ''}
     </div>`;
 }
 
 function invArchiveRowsHtml() {
   invEnsureState();
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const q = invNormalizeText(invArchiveQ);
   const base = state.purchases.filter(p => p && !p.excludedFromEmber && !p.deleted_at && (!invIsEatOutPurchase(p) || p.id === invArchiveOpenId));
   const list = [...base]
     .filter(p => !invArchiveMonth || invMonthKey(p.date) === invArchiveMonth)
     .filter(p => !q || invNormalizeText(p.store).includes(q) || (p.items || []).some(it => invNormalizeText(it.name || it.rawName).includes(q)))
     .sort((a, b) => String(b.date).localeCompare(String(a.date)) || String(b.createdAt || '').localeCompare(String(a.createdAt || '')));
-  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${base.length ? 'Keine Einkäufe für diesen Filter.' : 'Noch keine Einkäufe archiviert.'}</p>`;
+  if (!list.length) return `<p class="text-xs text-zinc-500 text-center py-4">${base.length ? _t('inv.archiveNoMatch') : _t('inv.archiveEmpty')}</p>`;
   return `<div class="space-y-1.5 max-h-[46vh] overflow-y-auto pr-0.5">${list.map(p => {
     const [y, m, d] = String(p.date).split('-');
     const rows = (p.items || []).map(it => {
@@ -3847,7 +3859,7 @@ function invArchiveRowsHtml() {
       const inner = `
         <div class="min-w-0">
           <div class="truncate">${invEsc(it.name || it.rawName)}${targetKey ? ' <span class="text-sky-400">↗</span>' : ''}</div>
-          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ' · <span class="text-sky-300">Direktverzehr</span>' : it.isFood ? '' : ' · kein Lebensmittel'}${it.accountTag && typeof SA_TAGS !== 'undefined' && SA_TAGS[it.accountTag] ? ' · <span class="text-sky-300">' + SA_TAGS[it.accountTag].label + '</span>' : ''}</div>
+          <div class="text-[10px] text-zinc-500">${it.quantity}× ${it.packSizeGrams ? Math.round(it.packSizeGrams) + ' ' + (it.unit || 'g') : ''}${it.consumptionType === 'DIRECT_FOOD' ? ` · <span class="text-sky-300">${_t('inv.directFood')}</span>` : it.isFood ? '' : ` · ${_t('inv.nonFood')}`}${it.accountTag && typeof SA_TAGS !== 'undefined' && SA_TAGS[it.accountTag] ? ' · <span class="text-sky-300">' + SA_TAGS[it.accountTag].label + '</span>' : ''}</div>
         </div>
         <div class="shrink-0 font-semibold">${invEur(it.totalPrice)}</div>`;
       return targetKey
@@ -3859,25 +3871,25 @@ function invArchiveRowsHtml() {
         <summary class="cursor-pointer flex items-center justify-between gap-2 list-none">
           <div class="min-w-0">
             <div class="text-xs font-semibold text-white truncate">${invEsc(p.store)}</div>
-            <div class="text-[10px] text-zinc-500 flex flex-wrap items-center gap-1.5"><span>${d}.${m}.${y} · ${(p.items || []).length} Positionen · Food ${invEur(p.foodAmount)}</span>${(() => { const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(p) : null; return st ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''; })()}</div>
+            <div class="text-[10px] text-zinc-500 flex flex-wrap items-center gap-1.5"><span>${d}.${m}.${y} · ${(p.items || []).length} ${_t('inv.positions')} · Food ${invEur(p.foodAmount)}</span>${(() => { const st = typeof flPurchaseStatusInfo === 'function' ? flPurchaseStatusInfo(p) : null; return st ? `<button type="button" onclick="event.preventDefault(); event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp('${invEsc(st.status)}')" title="${invEsc(_t('inv.stashHelpTitle'))}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''; })()}</div>
           </div>
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
-          ${(() => { const sp = invPurchaseSplit(p); const cells = [['Lager', sp.stockFood, 'text-cyan-400'], ['Direkt', sp.directFood, 'text-sky-300'], ...(sp.guestAmount ? [['Dritte', sp.guestAmount, 'text-sky-300']] : []), ['Sonstiges', sp.nonFood, 'text-zinc-200'], ['Gesamt', sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
+          ${(() => { const sp = invPurchaseSplit(p); const cells = [[_t('inv.splitStock'), sp.stockFood, 'text-cyan-400'], [_t('inv.splitDirect'), sp.directFood, 'text-sky-300'], ...(sp.guestAmount ? [[_t('inv.splitGuest'), sp.guestAmount, 'text-sky-300']] : []), [_t('inv.splitOther'), sp.nonFood, 'text-zinc-200'], [_t('inv.splitTotal'), sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
             ${cells.map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
           <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2 flex-wrap">
-              <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">Einkauf löschen</button>
+              <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">${_t('inv.delPurchase')}</button>
               ${p.dmsRef && typeof dmsOpenPreview === 'function'
-                ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>Originalbeleg öffnen</span></button>`
+                ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>${_t('inv.openOriginal')}</span></button>`
                 : (typeof dmsIsQueuedForPurchase === 'function' && dmsIsQueuedForPurchase(p.id)
-                  ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-300 inline-flex items-center gap-1" title="Offline vorgemerkt – zum Hochladen tippen">${uiIcon('hourglass', 'w-3 h-3')}<span>DMS-Upload ausstehend</span></button>`
-                  : (typeof dmsPickAndAttach === 'function' ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(p.id)}', docIds: ${invEsc(JSON.stringify(p.materialDocIds || (p.docId ? [p.docId] : [])))}, dateStr: '${invEsc(p.date || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('paperclip', 'w-3 h-3')}<span>Beleg anhängen</span></button>` : ''))}
+                  ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[11px] text-cyan-300 inline-flex items-center gap-1" title="${invEsc(_t('inv.dmsPendingTitle'))}">${uiIcon('hourglass', 'w-3 h-3')}<span>${_t('inv.dmsPending')}</span></button>`
+                  : (typeof dmsPickAndAttach === 'function' ? `<button type="button" onclick="dmsPickAndAttach({ purchaseId: '${invEsc(p.id)}', docIds: ${invEsc(JSON.stringify(p.materialDocIds || (p.docId ? [p.docId] : [])))}, dateStr: '${invEsc(p.date || '')}' })" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('paperclip', 'w-3 h-3')}<span>${_t('inv.attachReceipt')}</span></button>` : ''))}
             </div>
-            <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">Beleg ${invEsc(id)}${((typeof invDocFind === 'function' ? invDocFind(id) : null) || {}).isReversed ? ' (storniert)' : ''}</button>`).join('')}</div>
+            <div class="flex flex-wrap justify-end gap-x-2">${[...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])].map(id => `<button type="button" onclick="invDocGoto('${invEsc(id)}')" class="text-[11px] text-sky-300 underline">${_t('inv.docLabel', { id: invEsc(id) })}${((typeof invDocFind === 'function' ? invDocFind(id) : null) || {}).isReversed ? _t('inv.reversedSuffix') : ''}</button>`).join('')}</div>
           </div>
         </div>
       </details>`;
@@ -3912,8 +3924,11 @@ function invRenderStats() {
       });
     });
   });
+  const _t = typeof t === 'function' ? t : (k) => k;
   const max = Math.max(1, ...months.map(m => Math.max(spent[m], used[m])));
-  const labels = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  const labels = (typeof getLang === 'function' && getLang() === 'en')
+    ? ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+    : ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
   const bars = months.map(m => `
     <div class="space-y-0.5">
       <div class="flex items-center justify-between text-[10px] text-zinc-400"><span>${labels[Number(m.slice(5)) - 1]} ${m.slice(2, 4)}</span><span>${invEur(spent[m])} · ${invEur(used[m])}</span></div>
@@ -3923,17 +3938,17 @@ function invRenderStats() {
   const top = Object.entries(drivers).sort((a, b) => b[1] - a[1]).slice(0, 8);
   const topHtml = top.length
     ? top.map(([key, v]) => `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-zinc-200">${invEsc((state.inventory[key] && state.inventory[key].name) || key)}</span><span class="font-semibold text-white shrink-0">${invEur(v)}</span></div>`).join('')
-    : (direct[curMonth] > 0 ? '' : '<p class="text-[11px] text-zinc-500">In diesem Monat noch kein gebuchter Verbrauch.</p>');
+    : (direct[curMonth] > 0 ? '' : `<p class="text-[11px] text-zinc-500">${_t('inv.statsNoUse')}</p>`);
   return `
     <div class="space-y-3 max-h-[46vh] overflow-y-auto pr-0.5">
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
-        <div class="flex items-center justify-between"><div class="text-xs font-semibold text-white">Ausgaben vs. Verbrauch</div>
-          <div class="text-[10px] text-zinc-400"><span class="text-sky-400">■</span> Einkauf <span class="text-cyan-400 ml-1">■</span> Verbrauch</div></div>
+        <div class="flex items-center justify-between"><div class="text-xs font-semibold text-white">${_t('inv.statsTitle')}</div>
+          <div class="text-[10px] text-zinc-400"><span class="text-sky-400">■</span> ${_t('inv.statsPurchase')} <span class="text-cyan-400 ml-1">■</span> ${_t('inv.statsUse')}</div></div>
         ${bars}
       </div>
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3">
-        <div class="text-xs font-semibold text-white mb-1">Top-Kostentreiber (aktueller Monat)</div>
-        ${direct[curMonth] > 0 ? `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-sky-300">Unterwegs / Direktverzehr</span><span class="font-semibold text-white shrink-0">${invEur(direct[curMonth])}</span></div>` : ''}
+        <div class="text-xs font-semibold text-white mb-1">${_t('inv.statsTopTitle')}</div>
+        ${direct[curMonth] > 0 ? `<div class="flex items-center justify-between text-[11px] py-1 border-t border-zinc-800"><span class="truncate text-sky-300">${_t('inv.statsDirect')}</span><span class="font-semibold text-white shrink-0">${invEur(direct[curMonth])}</span></div>` : ''}
         ${topHtml}
       </div>
     </div>`;
@@ -3958,59 +3973,60 @@ function invOpenStockAddForm(prefill) {
   invSsPackGrams = Number(pf.packGrams) || 0;
   invSsPriceAuto = false;
   invSsTrackManual = false;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const unit = invNormUnit(pf.unit);
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Bestand ohne Bon buchen</h3>
-          <p class="text-[11px] text-zinc-400">Bestehende Vorräte erfassen. Zählt nicht als Einkauf, nur als Lagerzugang.</p>
+          <h3 class="text-base font-semibold text-white">${_t('inv.ssTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('inv.ssSub')}</p>
         </div>
         <button type="button" onclick="openInventoryModal('stock')" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${lastDoc ? `
       <div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-3 py-2 flex items-center justify-between gap-2 text-xs">
-        <span class="text-cyan-200 truncate">✓ <b>${invEsc(lastDoc.docId)}</b> gebucht (${invEsc(lastDoc.name)})</span>
-        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-semibold text-[11px] hover:bg-cyan-400 transition">Beleg ↗</button>
+        <span class="text-cyan-200 truncate">${_t('inv.ssBooked', { id: invEsc(lastDoc.docId), name: invEsc(lastDoc.name) })}</span>
+        <button type="button" onclick="closeModal(); invDocGoto('${invEsc(lastDoc.docId)}')" class="shrink-0 px-2 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-semibold text-[11px] hover:bg-cyan-400 transition">${_t('inv.ssDocBtn')}</button>
       </div>` : ''}
       <div class="rounded-2xl bg-cyan-500/10 border border-cyan-500/30 p-2.5 space-y-1.5 ${pf.nonFood ? 'hidden' : ''}" id="invSsNutrTopScan">
-        <div class="text-[11px] font-semibold text-cyan-300">Nährwerttabelle scannen (Gemini Vision)</div>
+        <div class="text-[11px] font-semibold text-cyan-300">${_t('inv.ssNutrScanTitle')}</div>
         ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
           key: 'inv_ss_nutr',
           allowPdf: false,
           compact: true,
-          ariaLabel: 'Nährwerttabelle fotografieren oder wählen',
+          ariaLabel: _t('inv.ssNutrAria'),
           onFiles: (files, ev) => invSsScanNutrition(ev)
         }) : `<div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
-            ${uiIcon('camera', 'w-3.5 h-3.5')}Tabelle fotografieren
+            ${uiIcon('camera', 'w-3.5 h-3.5')}${_t('inv.ssTakePhoto')}
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsScanNutrition(event)">
           </label>
           <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-100 text-[11px] font-medium cursor-pointer transition">
-            ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
+            ${uiIcon('image', 'w-3.5 h-3.5')}${_t('inv.ssFromGallery')}
             <input type="file" accept="image/*" class="hidden" onchange="invSsScanNutrition(event)">
           </label>
         </div>`}
         <div id="invSsNutrStatus" class="text-[10px] text-zinc-400"></div>
       </div>
       <details class="rounded-2xl bg-zinc-900/60 border border-border p-2.5">
-        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Unbekannter Inhalt (z. B. Glas ohne Etikett)? KI-Vorschlag per Foto</summary>
+        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">${_t('inv.ssUnknownSummary')}</summary>
         <div class="mt-2 space-y-1.5">
-          <input id="invSsAiHint" type="text" placeholder="Hinweis optional: z. B. „Weckglas 1 l“, „trocken“, „Küchenschrank“"
+          <input id="invSsAiHint" type="text" placeholder="${invEsc(_t('inv.ssAiHintPh'))}"
             class="w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
           ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
             key: 'inv_ss_identify',
             allowPdf: false,
             compact: true,
-            ariaLabel: 'Foto zur KI-Erkennung wählen',
+            ariaLabel: _t('inv.ssAiAria'),
             onFiles: (files, ev) => invSsIdentify(ev)
           }) : `<div class="grid grid-cols-2 gap-1.5">
             <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
-              ${uiIcon('camera', 'w-3.5 h-3.5')}Foto aufnehmen
+              ${uiIcon('camera', 'w-3.5 h-3.5')}${_t('inv.ssPhotoBtn')}
               <input type="file" accept="image/*" capture="environment" class="hidden" onchange="invSsIdentify(event)">
             </label>
             <label class="inline-flex items-center justify-center gap-1.5 py-2 rounded-xl bg-card hover:bg-cardHover border border-border text-zinc-200 text-[11px] font-medium cursor-pointer transition">
-              ${uiIcon('image', 'w-3.5 h-3.5')}Aus Galerie
+              ${uiIcon('image', 'w-3.5 h-3.5')}${_t('inv.ssFromGallery')}
               <input type="file" accept="image/*" class="hidden" onchange="invSsIdentify(event)">
             </label>
           </div>`}
@@ -4019,8 +4035,8 @@ function invOpenStockAddForm(prefill) {
         </div>
       </details>
       <div class="space-y-1.5">
-        <label class="text-[10px] text-zinc-500">Artikel (Suchbegriff oder eigener Name)</label>
-        <input id="invSsName" type="text" value="${invEsc(pf.name || '')}" placeholder="z. B. Haferflocken, Olivenöl …" autocomplete="off"
+        <label class="text-[10px] text-zinc-500">${_t('inv.ssItemLbl')}</label>
+        <input id="invSsName" type="text" value="${invEsc(pf.name || '')}" placeholder="${invEsc(_t('inv.ssItemPh'))}" autocomplete="off"
           oninput="invSsOnName()"
           class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500" />
         <div id="invSsResults" class="flex flex-wrap gap-1.5"></div>
@@ -4028,53 +4044,53 @@ function invOpenStockAddForm(prefill) {
         <div id="invSsUnits"></div>
       </div>
       <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-        <input type="checkbox" id="invSsNonFoodChk" onchange="invSsNonFoodChanged()" ${pf.nonFood ? 'checked' : ''} class="accent-cyan-500"> Non-Food-Artikel (Seife, Putzmittel … ohne Nährwerte)
+        <input type="checkbox" id="invSsNonFoodChk" onchange="invSsNonFoodChanged()" ${pf.nonFood ? 'checked' : ''} class="accent-cyan-500"> ${_t('inv.ssNonFoodChk')}
       </label>
       <div class="grid grid-cols-3 gap-1.5">
-        <label class="text-[10px] text-zinc-500">Menge
+        <label class="text-[10px] text-zinc-500">${_t('inv.ssAmountLbl')}
           <input id="invSsAmount" type="text" inputmode="decimal" value="${pf.amount ? pf.amount : ''}" placeholder="500" oninput="invSsPreview()"
             class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500" />
         </label>
-        <label class="text-[10px] text-zinc-500">Einheit
+        <label class="text-[10px] text-zinc-500">${_t('inv.ssUnitLbl')}
           <select id="invSsUnit" onchange="invSsPreview()"
             class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500">
             ${['g', 'kg', 'ml', 'l', 'Stk', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(u => `<option value="${u}" ${u === unit ? 'selected' : ''}>${u}</option>`).join('')}
           </select>
         </label>
-        <label class="text-[10px] text-zinc-500">Wert (€, optional)
+        <label class="text-[10px] text-zinc-500">${_t('inv.ssValueLbl')}
           <input id="invSsPrice" type="text" inputmode="decimal" placeholder="auto" oninput="invSsPriceAuto = false; invSsPriceSrcSet(''); invSsPreview()"
             class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500" />
         </label>
       </div>
       <label class="flex items-center gap-2 text-[11px] text-zinc-400">
-        <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-cyan-500"> Ohne Preis buchen (nicht schätzen, bleibt unbewertet)
+        <input type="checkbox" id="invSsNoPrice" onchange="invSsNoPriceChanged()" class="accent-cyan-500"> ${_t('inv.ssNoPriceChk')}
       </label>
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <label class="flex items-center gap-2 text-[11px] text-zinc-400 cursor-pointer">
-          <input type="checkbox" id="invSsTrackDiscreteChk" onchange="invSsTrackChanged()" class="accent-cyan-500"> Stückzahl mitführen
+          <input type="checkbox" id="invSsTrackDiscreteChk" onchange="invSsTrackChanged()" class="accent-cyan-500"> ${_t('inv.ssTrackDiscrete')}
         </label>
         <span id="invSsTrackBadge" class="text-[10px]"></span>
       </div>
       <div id="invSsPriceSrc" class="text-[10px] text-sky-300"></div>
       <details id="invSsNutrBox" class="rounded-2xl bg-zinc-900/60 border border-border p-2.5 ${pf.nonFood ? 'hidden' : ''}" ${pf.kcal100 ? 'open' : ''}>
-        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Nährwerte je 100 g/ml (optional, z. B. von der Packung)</summary>
+        <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">${_t('inv.ssNutrSummary')}</summary>
         <div class="mt-2 grid grid-cols-4 gap-1.5">
-          ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', 'Protein', pf.p100], ['invSsC', 'KH', pf.c100], ['invSsF', 'Fett', pf.f100]].map(([id, lb, v]) => `
+          ${[['invSsKcal', 'kcal', pf.kcal100], ['invSsP', _t('inv.ssProtein'), pf.p100], ['invSsC', _t('inv.ssCarbs'), pf.c100], ['invSsF', _t('inv.ssFat'), pf.f100]].map(([id, lb, v]) => `
           <label class="text-[10px] text-zinc-500">${lb}
             <input id="${id}" type="text" inputmode="decimal" value="${v ? String(v).replace('.', ',') : ''}" placeholder="–" oninput="invSsNutrSrc = 'manuell'; invSsNutrAuto = false"
               class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white" />
           </label>`).join('')}
         </div>
-        <p class="mt-1.5 text-[10px] text-zinc-500">Ohne Eingabe sucht die App die Nährwerte später automatisch auf der Artikelseite.</p>
+        <p class="mt-1.5 text-[10px] text-zinc-500">${_t('inv.ssNutrHint')}</p>
       </details>
       <div id="invSsPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="closeModal(); openBarcodeModal('stock')"
-          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} Barcode scannen</button>
+          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} ${_t('inv.ssBarcodeBtn')}</button>
         <button type="button" onclick="invSsSave()"
-          class="py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">Zum Bestand buchen</button>
+          class="py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">${_t('inv.ssBookBtn')}</button>
       </div>
-      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Fertig</button>
+      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">${_t('inv.doneBtn')}</button>
     </div>
   `);
   invSsPreview();
@@ -4115,14 +4131,14 @@ function invSsPriceSrcSet(html) {
 function invOwnPricePer100(name) {
   invEnsureState();
   const m = invFindMatch(name);
-  if (m && Number(m.avgPricePer100g) > 0) return { per100: Number(m.avgPricePer100g), src: 'Eigene Einkäufe (Ø-Preis)' };
+  if (m && Number(m.avgPricePer100g) > 0) return { per100: Number(m.avgPricePer100g), src: typeof t === 'function' ? t('inv.ownAvgPrice') : 'Eigene Einkäufe (Ø-Preis)' };
   const buys = [...state.purchases].sort((a, b) => String(b.date).localeCompare(String(a.date)));
   for (const p of buys) {
     for (const it of (p.items || [])) {
       const grams = Number(it.grams) || ((Number(it.quantity) || 0) * (Number(it.packSizeGrams) || 0));
       if (!it.isFood || grams <= 0 || !(Number(it.totalPrice) > 0)) continue;
       if (invScoreNames(name, it.name || it.rawName) >= INV_MATCH_THRESHOLD) {
-        return { per100: (Number(it.totalPrice) / grams) * 100, src: `Eigener Bon (${p.store || 'Markt'}, ${p.date})` };
+        return { per100: (Number(it.totalPrice) / grams) * 100, src: typeof t === 'function' ? t('inv.ownReceiptPrice', { store: p.store || 'Markt', date: p.date }) : `Eigener Bon (${p.store || 'Markt'}, ${p.date})` };
       }
     }
   }
@@ -5128,20 +5144,20 @@ function invOpenStockOutForm(prefill) {
         </label>
       </div>
       <div class="flex items-center justify-between gap-2">
-        <button type="button" onclick="invSoAll()" class="text-[11px] text-sky-300 underline">Gesamten Bestand ausbuchen</button>
+        <button type="button" onclick="invSoAll()" class="text-[11px] text-sky-300 underline">${typeof t === 'function' ? t('inv.soAllBtn') : 'Gesamten Bestand ausbuchen'}</button>
       </div>
-      <label class="block text-[10px] text-zinc-500">Notiz (optional)
-        <input id="invSoNote" type="text" placeholder="z. B. beim Zählen gefehlt, ausgelaufen …"
+      <label class="block text-[10px] text-zinc-500">${typeof t === 'function' ? t('inv.soNoteLbl') : 'Notiz (optional)'}
+        <input id="invSoNote" type="text" placeholder="${invEsc(typeof t === 'function' ? t('inv.soNotePh') : 'z. B. beim Zählen gefehlt, ausgelaufen …')}"
           class="mt-0.5 w-full px-2.5 py-2 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
       </label>
       <div id="invSoPreview" class="text-[11px] text-zinc-400"></div>
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="closeModal(); openBarcodeModal('stock_out')"
-          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} Barcode scannen</button>
+          class="py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 font-semibold text-xs transition inline-flex items-center justify-center gap-1.5">${uiIcon('barcode', 'w-3.5 h-3.5')} ${typeof t === 'function' ? t('inv.ssBarcodeBtn') : 'Barcode scannen'}</button>
         <button type="button" onclick="invSoSave()"
-          class="py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-zinc-950 font-semibold text-xs transition">Abgang buchen</button>
+          class="py-2.5 rounded-2xl bg-rose-500 hover:bg-rose-400 text-zinc-950 font-semibold text-xs transition">${typeof t === 'function' ? t('inv.soBookBtn') : 'Abgang buchen'}</button>
       </div>
-      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">Fertig</button>
+      <button type="button" onclick="openInventoryModal('stock')" class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs transition">${typeof t === 'function' ? t('inv.doneBtn') : 'Fertig'}</button>
     </div>
   `);
   invSoRenderResults();
@@ -5165,7 +5181,7 @@ function invSoRenderResults() {
   const q = (document.getElementById('invSoName')?.value || '').trim();
   const list = invSoMatches(invSoKey && state.inventory[invSoKey] && q === state.inventory[invSoKey].name ? '' : q);
   if (!list.length) {
-    box.innerHTML = '<span class="text-[11px] text-zinc-500">Kein passender Artikel mit Bestand gefunden.</span>';
+    box.innerHTML = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('inv.soNoMatch') : 'Kein passender Artikel mit Bestand gefunden.'}</span>`;
     return;
   }
   box.innerHTML = list.map(it => {
@@ -5182,7 +5198,7 @@ function invSoRenderInfo() {
   if (!it) { el.innerHTML = ''; return; }
   const u = it.unit === 'ml' ? 'ml' : 'g';
   const avg = Number(it.avgPricePer100g) || 0;
-  el.innerHTML = `Gewählt: <b class="text-white">${invEsc(it.name)}</b> · Bestand <b class="text-cyan-300">${invFmtStock(it)}</b>${avg > 0 ? ` · Ø ${invEur(avg)}/100 ${u}` : ''}`;
+  el.innerHTML = `${typeof t === 'function' ? t('inv.soChosen', { name: invEsc(it.name), stock: invFmtStock(it) }) : `Gewählt: <b class="text-white">${invEsc(it.name)}</b> · Bestand <b class="text-cyan-300">${invFmtStock(it)}</b>`}${avg > 0 ? ` · Ø ${invEur(avg)}/100 ${u}` : ''}`;
 }
 
 function invSoOnName() {
@@ -5245,8 +5261,9 @@ function invSoPreview() {
   const val = invWasteValue(it, g);
   const rest = Math.max(0, invRound(cur - g, 1));
   const u = it.unit === 'ml' ? 'ml' : 'g';
-  const capped = reqG > cur + 0.05 ? ` <span class="text-cyan-300">(auf Bestand ${invFmtGrams(cur, u)} gekappt)</span>` : '';
-  el.innerHTML = `Abgang: <b class="text-white">−${invFmtGrams(g, u)}</b>${val > 0 ? ` · Wert <b class="text-rose-300">${invEur(val)}</b>` : ''} · Restbestand ${invFmtGrams(rest, u)}${capped}`;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
+  const capped = reqG > cur + 0.05 ? _t('inv.soCapped', { stock: invFmtGrams(cur, u) }) : '';
+  el.innerHTML = `${_t('inv.soOutPreview', { g: invFmtGrams(g, u) })}${val > 0 ? _t('inv.soValPreview', { val: invEur(val) }) : ''}${_t('inv.soRestPreview', { rest: invFmtGrams(rest, u) })}${capped}`;
 }
 
 function invSoSave() {
@@ -5257,18 +5274,19 @@ function invSoSave() {
     const m = name ? invFindMatch(name) : null;
     if (m && Number(m.currentGrams) > 0) key = m.foodId;
   }
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const it = key ? state.inventory[key] : null;
-  if (!it) { showToast('Bitte einen Artikel aus dem Bestand wählen'); return; }
+  if (!it) { showToast(_t('inv.soPickErr')); return; }
   const cur = Math.max(0, Number(it.currentGrams) || 0);
-  if (cur <= 0) { showToast('Artikel hat keinen Bestand'); return; }
+  if (cur <= 0) { showToast(_t('inv.soNoStockErr')); return; }
   const g = Math.min(invSoReadGrams(it), cur);
-  if (g <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
+  if (g <= 0) { showToast(_t('inv.soQtyErr')); return; }
 
   const note = (document.getElementById('invSoNote')?.value || '').trim();
   const isConsume = invSoType === 'consume';
   const isShrink = invSoType === 'shrink';
-  const reason = isShrink ? 'Schwund' : (document.getElementById('invSoReason')?.value || 'Verdorben');
-  const kindLabel = isConsume ? 'Verbrauch' : (isShrink ? 'Schwund' : `Verderb (${reason})`);
+  const reason = isShrink ? _t('inv.soTypeShrink') : (document.getElementById('invSoReason')?.value || _t('inv.soWasteDefault'));
+  const kindLabel = isConsume ? _t('inv.soTypeConsume') : (isShrink ? _t('inv.soTypeShrink') : _t('inv.soTypeWaste', { r: reason }));
   const referenceLabel = isConsume
     ? `Abgang (Verbrauch): ${it.name}${note ? ' (' + note + ')' : ''}`
     : (isShrink
@@ -5284,12 +5302,12 @@ function invSoSave() {
     strictStock: true,
     save: false
   });
-  if (!res.ok) { showToast(`Abgang nicht gebucht: ${res.errors[0]}`); return; }
+  if (!res.ok) { showToast(_t('inv.soBookFail', { err: res.errors[0] })); return; }
   const line = res.doc && res.doc.lines && res.doc.lines[0];
   const value = line ? Math.abs(Number(line.totalValue) || 0) : invWasteValue(it, g);
 
   if (isConsume) {
-    invMove('out_manual', key, -g, -value, note || 'Verbrauch ohne Mahlzeit');
+    invMove('out_manual', key, -g, -value, note || _t('inv.soConsumeNote'));
   } else {
     const wasteEntry = {
       id: 'w_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
@@ -5307,7 +5325,7 @@ function invSoSave() {
   invLastOutDoc = res.doc && res.doc.docId ? { docId: res.doc.docId, name: it.name, kindLabel } : null;
   saveState();
   render();
-  showToast(`✓ ${it.name}: −${invFmtGrams(g, it.unit)} (${kindLabel}) gebucht${res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : ''}`);
+  showToast(_t('inv.soBookedToast', { name: it.name, g: invFmtGrams(g, it.unit), k: kindLabel, doc: res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : '' }));
   invOpenStockOutForm({ type: invSoType, keepType: true });
 }
 
@@ -5330,12 +5348,13 @@ function invSsPreview() {
   invSsPriceTimer = setTimeout(invSsAutoPrice, 600);
   const el = document.getElementById('invSsPreview');
   const mEl = document.getElementById('invSsMatch');
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const r = invSsRead();
   const match = r.name ? invFindMatch(r.name) : null;
   if (mEl) {
     mEl.innerHTML = match
-      ? `Lager-Treffer: <span class="text-cyan-400">${invEsc(match.name)}</span> (aktuell ${invFmtGrams(match.currentGrams, match.unit)}) – wird aufgestockt`
-      : (r.name ? 'Neuer Lagerartikel' : '');
+      ? _t('inv.ssMatchHit', { name: invEsc(match.name), stock: invFmtGrams(match.currentGrams, match.unit) })
+      : (r.name ? _t('inv.ssMatchNew') : '');
   }
   const nonFood = document.getElementById('invSsNonFoodChk')?.checked === true;
   const trackChk = document.getElementById('invSsTrackDiscreteChk');
@@ -5343,7 +5362,7 @@ function invSsPreview() {
   if (trackChk && !invSsTrackManual) {
     if (match && match.pieceCountManualOverride === true) {
       trackChk.checked = !!match.trackDiscreteUnits;
-      if (trackBadge) { trackBadge.className = 'text-[10px] text-zinc-500'; trackBadge.textContent = 'Aus Artikelstamm (Manuell)'; }
+      if (trackBadge) { trackBadge.className = 'text-[10px] text-zinc-500'; trackBadge.textContent = _t('inv.ssTrackFromMaster'); }
     } else if (typeof resolvePieceTracking === 'function') {
       const pt = resolvePieceTracking({
         item: { name: r.name, unit: r.unit, nonFood, defaultPackSize: invSsPackGrams || 0 },
@@ -5353,7 +5372,7 @@ function invSsPreview() {
       if (trackBadge) {
         if (pt.track) {
           trackBadge.className = 'px-1.5 py-0.5 rounded-md bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[10px]';
-          trackBadge.textContent = 'Automatisch aktiv';
+          trackBadge.textContent = _t('inv.ssTrackAuto');
         } else {
           trackBadge.className = 'text-[10px]';
           trackBadge.textContent = '';
@@ -5367,7 +5386,7 @@ function invSsPreview() {
   const effUnitW = invHasUnits(match)
     ? Number(match.unit_weight_g || match.unitSize)
     : (uwRes && uwRes.eligible ? uwRes.unit_weight_g : 0);
-  const effLabel = invHasUnits(match) ? invUnitLabel(match, 2) : 'Stück';
+  const effLabel = invHasUnits(match) ? invUnitLabel(match, 2) : _t('inv.ssPiece');
   const uEl = document.getElementById('invSsUnits');
   if (uEl) {
     uEl.innerHTML = effUnitW > 0 ? `
@@ -5383,12 +5402,12 @@ function invSsPreview() {
   if (r.grams <= 0) { el.textContent = ''; return; }
   const avg = match ? Number(match.avgPricePer100g) || 0 : 0;
   const value = r.price !== null ? r.price : (r.grams / 100) * avg;
-  const hint = r.price !== null ? '' : (avg > 0 ? ' (zum bisherigen Ø-Preis)' : ' (ohne Preis – Bewertung folgt beim nächsten Bon)');
+  const hint = r.price !== null ? '' : (avg > 0 ? _t('inv.ssHintAvg') : _t('inv.ssHintNoPrice'));
   const pieceConv = effUnitW > 0 && typeof uwGramsToPieces === 'function'
     ? uwGramsToPieces(r.grams, effUnitW, { mode: 'stock' })
     : null;
   const pieceHint = pieceConv ? ` (${pieceConv.approx ? '~' : ''}${uwFmtPieces(pieceConv.pieces)} Stk)` : '';
-  el.textContent = `Zugang: ${invFmtGrams(r.grams, r.unit)}${pieceHint} · Wert ${invEur(value)}${hint}`;
+  el.textContent = _t('inv.ssInPreview', { g: invFmtGrams(r.grams, r.unit), p: pieceHint, val: invEur(value), h: hint });
 }
 
 // Stück-Stepper: rechnet Stückzahl * Inhalt in die Basiseinheit um und trägt sie in Menge/Einheit ein
@@ -5453,14 +5472,14 @@ function invSsOnName() {
   invSsTimer = setTimeout(async () => {
     if (invSsAbort) { try { invSsAbort.abort(); } catch (e) {} }
     invSsAbort = new AbortController();
-    box.innerHTML = '<span class="text-[11px] text-zinc-500">Suche …</span>';
+    box.innerHTML = `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('inv.ssSearching') : 'Suche …'}</span>`;
     try {
       const items = await searchFoodsLive(q, invSsAbort.signal);
       if ((document.getElementById('invSsName')?.value || '').trim() !== q) return;
       invSsResults = (items || []).slice(0, 8);
       box.innerHTML = invSsResults.length
         ? invSsResults.map((it, i) => `<button type="button" onclick="invSsPick(${i})" class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 max-w-full truncate">${invEsc(it.name)}</button>`).join('')
-        : '<span class="text-[11px] text-zinc-500">Keine Treffer – eigener Name wird übernommen.</span>';
+        : `<span class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('inv.ssNoHits') : 'Keine Treffer – eigener Name wird übernommen.'}</span>`;
     } catch (e) {
       if (e && e.name === 'AbortError') return;
       box.innerHTML = '';
@@ -5489,9 +5508,10 @@ function invSsPick(i) {
 }
 
 function invSsSave() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const r = invSsRead();
-  if (!r.name) { showToast('Bitte einen Artikel angeben'); return; }
-  if (r.grams <= 0) { showToast('Bitte eine Menge > 0 angeben'); return; }
+  if (!r.name) { showToast(_t('inv.ssItemReq')); return; }
+  if (r.grams <= 0) { showToast(_t('inv.soQtyErr')); return; }
   invEnsureState();
   let nonFood = document.getElementById('invSsNonFoodChk')?.checked === true;
   let match = invFindMatch(r.name);
@@ -5505,15 +5525,15 @@ function invSsSave() {
   const res = postMaterialDocument({
     movementType: 'INV_ADJUSTMENT',
     referenceId: key,
-    referenceLabel: `Zugang ohne Bon: ${match ? match.name : r.name}`,
+    referenceLabel: _t('inv.ssInLabel', { name: match ? match.name : r.name }),
     items: [{ foodId: key, foodName: match ? match.name : r.name, unit: match ? match.unit : r.unit, quantityGrams: r.grams, totalValue: value }],
     save: false
   });
-  if (!res.ok) { showToast(`Zugang nicht gebucht: ${res.errors[0]}`); return; }
+  if (!res.ok) { showToast(_t('inv.ssBookFail', { err: res.errors[0] })); return; }
   const it = state.inventory[key];
   if (nonFood) {
     it.nonFood = true;
-    if (!it.category) it.category = 'Haushalt & Hygiene';
+    if (!it.category) it.category = _t('inv.ssHouseholdCat');
     if (it.nutr && (it.nutr.est || it.nutr.auto)) delete it.nutr;
   }
   const trackChkEl = document.getElementById('invSsTrackDiscreteChk');
@@ -5530,7 +5550,7 @@ function invSsSave() {
     }
   }
   if (isNew) it.valueEst = invSsPriceAuto === true; // gemischte Bestände behalten ihr bisheriges Flag
-  invMove('in_manual', key, r.grams, value, invSsPriceAuto ? 'Preis geschätzt' : '');
+  invMove('in_manual', key, r.grams, value, invSsPriceAuto ? _t('inv.ssEstPriceNote') : '');
   const nv = id => Math.max(0, invNum(document.getElementById(id)?.value, 0));
   const kcal = nv('invSsKcal'), np = nv('invSsP'), nc = nv('invSsC'), nf = nv('invSsF');
   if (!nonFood && (kcal > 0 || np > 0 || nc > 0 || nf > 0)) {
@@ -5548,7 +5568,7 @@ function invSsSave() {
   saveState();
   render();
   if (!nonFood && !it.nutr) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
-  showToast(`✓ ${it.name}: +${invFmtGrams(r.grams, it.unit)} gebucht${res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : ''}`);
+  showToast(_t('inv.ssBookedToast', { name: it.name, g: invFmtGrams(r.grams, it.unit), doc: res.doc && res.doc.docId ? ' (' + res.doc.docId + ')' : '' }));
   invOpenStockAddForm();
 }
 
@@ -5580,65 +5600,67 @@ function invAiDirectSet(field, value) {
 // Wird in der Foto-Vorschau von app.js eingebunden (leer, wenn das Modul aus ist)
 function invAiDirectHtml() {
   if (!invEnabled()) return '';
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const d = invAiDirectEnsure();
   const inp = 'width:100%;box-sizing:border-box;background:#151c24;color:#fff;border:1px solid #334155;border-radius:8px;padding:6px 8px;font-size:0.82rem;';
   const sel = d.items.length > 1 ? `
-    <label style="display:block;margin-top:6px;font-size:0.72rem;color:#94a3b8;">Position auf dem Bon
+    <label style="display:block;margin-top:6px;font-size:0.72rem;color:#94a3b8;">${_t('inv.aiDirPos')}
       <select onchange="invAiDirectSet('sel', this.value)" style="${inp}margin-top:2px;">
         ${d.items.map((it, i) => `<option value="${i}" ${i === d.sel ? 'selected' : ''}>${invEsc(it.name)} · ${invEur(it.totalPrice)}</option>`).join('')}
       </select>
     </label>` : '';
   return `
     <div style="margin-top:12px;border:1px solid rgba(251,146,60,0.35);background:rgba(251,146,60,0.07);border-radius:10px;padding:10px;">
-      <div style="font-size:0.82rem;font-weight:700;color:#7dd3fc;">Als Direktverzehr verbuchen (optional)</div>
-      <div style="font-size:0.72rem;color:#94a3b8;margin:2px 0 8px;">Mit Preis wird ein Einkaufsbeleg angelegt (kein Lagerabgang); Kalorien/Makros kommen aus dem Foto.</div>
+      <div style="font-size:0.82rem;font-weight:700;color:#7dd3fc;">${_t('inv.aiDirTitle')}</div>
+      <div style="font-size:0.72rem;color:#94a3b8;margin:2px 0 8px;">${_t('inv.aiDirSub')}</div>
       <label style="display:flex;align-items:center;gap:8px;margin-bottom:8px;font-size:0.8rem;font-weight:600;color:#7dd3fc;cursor:pointer;">
         <input type="checkbox" ${d.free ? 'checked' : ''} onchange="invAiDirectSet('free', this.checked)" style="width:16px;height:16px;">
-        Firma zahlt / kostenlos (0 €)
+        ${_t('inv.aiDirFree')}
       </label>
       <div style="display:flex;gap:6px;${d.free ? 'opacity:.45;' : ''}">
-        <label style="flex:1;font-size:0.72rem;color:#94a3b8;">Preis (€)
-          <input type="text" inputmode="decimal" ${d.free ? 'disabled' : ''} value="${d.price || ''}" placeholder="z. B. 4,90" onchange="invAiDirectSet('price', this.value)" style="${inp}margin-top:2px;">
+        <label style="flex:1;font-size:0.72rem;color:#94a3b8;">${_t('inv.aiDirPrice')}
+          <input type="text" inputmode="decimal" ${d.free ? 'disabled' : ''} value="${d.price || ''}" placeholder="${invEsc(_t('inv.aiDirPricePh'))}" onchange="invAiDirectSet('price', this.value)" style="${inp}margin-top:2px;">
         </label>
-        <label style="flex:1;font-size:0.72rem;color:#94a3b8;">Markt
-          <input type="text" value="${invEsc(d.store)}" placeholder="z. B. Nordsee" onchange="invAiDirectSet('store', this.value)" style="${inp}margin-top:2px;">
+        <label style="flex:1;font-size:0.72rem;color:#94a3b8;">${_t('inv.aiDirStore')}
+          <input type="text" value="${invEsc(d.store)}" placeholder="${invEsc(_t('inv.aiDirStorePh'))}" onchange="invAiDirectSet('store', this.value)" style="${inp}margin-top:2px;">
         </label>
       </div>
       ${sel}
-      <div style="margin-top:8px;font-size:0.72rem;color:#94a3b8;">${d.busy ? '⏳ Bon wird ausgelesen …' : (d.items.length ? 'Anderen Bon scannen (füllt Preis & Markt)' : 'Bon scannen (füllt Preis & Markt)')}</div>
+      <div style="margin-top:8px;font-size:0.72rem;color:#94a3b8;">${d.busy ? _t('inv.aiDirBusy') : (d.items.length ? _t('inv.aiDirRescan') : _t('inv.aiDirScan'))}</div>
       ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
         key: 'inv_ai_direct_receipt',
         allowPdf: true,
         compact: true,
         disabled: !!d.busy,
         className: 'mt-1',
-        ariaLabel: 'Bon für Direktverzehr erfassen',
+        ariaLabel: _t('inv.aiDirAria'),
         onFiles: (files, ev) => invAiDirectScanReceipt(ev)
       }) : `<div style="display:flex;gap:6px;margin-top:4px;${d.busy ? 'opacity:.6;pointer-events:none;' : ''}">
-        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('camera', 'w-4 h-4')}<span>Kamera</span>
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('camera', 'w-4 h-4')}<span>${_t('inv.aiDirCamera')}</span>
           <input type="file" accept="image/*" capture="environment" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
-        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('file', 'w-4 h-4')}<span>Foto / PDF</span>
+        <label style="display:flex;flex:1;align-items:center;justify-content:center;gap:6px;background:#1c2530;color:#fff;border:1px dashed #475569;border-radius:8px;padding:8px;cursor:pointer;font-weight:600;font-size:0.8rem;">${uiIcon('file', 'w-4 h-4')}<span>${_t('inv.aiDirFile')}</span>
           <input type="file" accept="${INV_RECEIPT_ACCEPT}" onchange="invAiDirectScanReceipt(event)" style="display:none;">
         </label>
       </div>`}
-      ${d.items.length ? `<div style="margin-top:4px;font-size:0.72rem;color:#94a3b8;">Bon-Summe ${invEur(d.total)} – übrige Positionen zählen zu „Sonstiges“. Für Vorratsware den normalen Bon-Scan nutzen.</div>` : ''}
+      ${d.items.length ? `<div style="margin-top:4px;font-size:0.72rem;color:#94a3b8;">${_t('inv.aiDirSumHint', { t: invEur(d.total) })}</div>` : ''}
       ${d.error ? `<div style="margin-top:4px;font-size:0.74rem;color:#f87171;">${invEsc(d.error)}</div>` : ''}
     </div>`;
 }
 
 async function invAiDirectScanReceipt(ev) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const file = ev && ev.target && ev.target.files && ev.target.files[0];
   if (ev && ev.target) ev.target.value = '';
   if (!file) return;
   const d = invAiDirectEnsure();
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
-    d.error = 'Keine Internetverbindung. Für die Beleg-Auswertung wird Internet benötigt.';
+    d.error = _t('inv.aiDirOffline');
     renderAiMealPreview();
     return;
   }
   const apiKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
-  if (!apiKey) { d.error = 'Gemini API-Key fehlt.'; renderAiMealPreview(); return; }
+  if (!apiKey) { d.error = _t('inv.aiDirNoKey'); renderAiMealPreview(); return; }
   d.busy = true; d.error = '';
   renderAiMealPreview();
   try {
@@ -5649,7 +5671,7 @@ async function invAiDirectScanReceipt(ev) {
       totalPrice: invRound(invNum(r.totalPrice, 0), 2),
       consumptionType: invConsType(r)
     })).filter(it => it.totalPrice > 0);
-    if (!items.length) throw new Error('Keine Positionen auf dem Bon erkannt.');
+    if (!items.length) throw new Error(_t('inv.aiDirNoItems'));
     // Vorauswahl: teuerste Direktverzehr-Position, sonst teuerste Lebensmittelposition, sonst erste
     const best = (pred) => items.reduce((b, it, i) => (pred(it) && (b < 0 || it.totalPrice > items[b].totalPrice) ? i : b), -1);
     let sel = best(it => it.consumptionType === 'DIRECT_FOOD');
@@ -5662,7 +5684,7 @@ async function invAiDirectScanReceipt(ev) {
     d.date = /^\d{4}-\d{2}-\d{2}$/.test(String(data.date || '')) ? data.date : '';
     d.total = invRound(invNum(data.totalAmount, 0), 2) || invRound(items.reduce((s, it) => s + it.totalPrice, 0), 2);
   } catch (err) {
-    d.error = 'Bon konnte nicht gelesen werden: ' + (err && err.message ? err.message : 'Fehler');
+    d.error = _t('inv.aiDirReadErr', { err: err && err.message ? err.message : 'Error' });
   } finally {
     d.busy = false;
     renderAiMealPreview();
