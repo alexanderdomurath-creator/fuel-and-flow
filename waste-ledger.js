@@ -295,9 +295,9 @@ function wlUpdateCardDom(fractionId) {
   if (grossKg === null) {
     if (badgeEl) {
       badgeEl.textContent = '— kg';
-      badgeEl.title = 'Ungültige oder fehlende Eingabe';
+      badgeEl.title = typeof t === 'function' ? t('wl.invalidInput') : 'Ungültige oder fehlende Eingabe';
     }
-    if (submitEl) submitEl.textContent = 'Menge prüfen';
+    if (submitEl) submitEl.textContent = typeof t === 'function' ? t('wl.checkQty') : 'Menge prüfen';
     return;
   }
 
@@ -342,7 +342,7 @@ function wlOpenQuickModal() {
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2">
           <span class="text-cyan-400">${uiIcon('trash', 'w-4 h-4')}</span>
-          <h3 class="text-base font-bold text-white">Müll &amp; Abfall</h3>
+          <h3 class="text-base font-bold text-white">${typeof t === 'function' ? t('wl.title') : 'Müll &amp; Abfall'}</h3>
         </div>
         <button type="button" onclick="closeModal()" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center">✕</button>
       </div>
@@ -558,11 +558,11 @@ async function wlAiSuggestRecipeWaste() {
       type: typeof recipePosType === 'function' ? recipePosType(it) : 'L'
     }));
   if (!items.length) {
-    if (typeof showToast === 'function') showToast('Keine Zutaten für eine Schätzung vorhanden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.noIngForEst') : 'Keine Zutaten für eine Schätzung vorhanden.');
     return;
   }
   wlAiBusy = true;
-  if (typeof showToast === 'function') showToast('Abfall wird geschätzt …');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.estimating') : 'Abfall wird geschätzt …');
   try {
     const schema = {
       type: 'object',
@@ -599,14 +599,14 @@ async function wlAiSuggestRecipeWaste() {
     if (!(total > 0)) {
       delete editingRecipe.wasteGrams;
       delete editingRecipe.wasteFraction;
-      if (typeof showToast === 'function') showToast('KI: kein relevanter Zubereitungsabfall.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.aiNoWaste') : 'KI: kein relevanter Zubereitungsabfall.');
     } else {
       editingRecipe.wasteGrams = total;
       editingRecipe.wasteFraction = wormTotal > total / 2 ? 'worm' : 'residual';
-      if (typeof showToast === 'function') showToast(`KI-Vorschlag: ${total} g (${parts.slice(0, 3).join(', ')}) \u2013 bitte pr\u00fcfen.`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.aiSuggestion', { total, parts: parts.slice(0, 3).join(', ') }) : `KI-Vorschlag: ${total} g (${parts.slice(0, 3).join(', ')}) \u2013 bitte pr\u00fcfen.`);
     }
   } catch (e) {
-    if (typeof showToast === 'function') showToast('KI-Schätzung fehlgeschlagen: ' + (e && e.message ? e.message : 'Fehler'));
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.aiFailed', { err: e && e.message ? e.message : t('common.error') }) : ('KI-Schätzung fehlgeschlagen: ' + (e && e.message ? e.message : 'Fehler')));
   } finally {
     wlAiBusy = false;
     if (typeof render === 'function') render();
@@ -636,13 +636,13 @@ async function wlTriggerBag(fractionId, presetId, opts = {}) {
     const rawVal = explicitManual ? opts.manualKg : mState.raw;
     const parsedKg = wlParseKg(rawVal);
     if (!Number.isFinite(parsedKg) || parsedKg <= 0) {
-      mState.error = 'Bitte gültige Menge > 0 kg eingeben (z. B. 1,25).';
+      mState.error = typeof t === 'function' ? t('wl.enterValidKg') : 'Bitte gültige Menge > 0 kg eingeben (z. B. 1,25).';
       wlUpdateCardDom(fractionId);
       if (typeof document !== 'undefined' && typeof document.getElementById === 'function') {
         const inp = document.getElementById(`wl-manual-input-${fractionId}`);
         if (inp && typeof inp.focus === 'function') inp.focus();
       }
-      if (typeof showToast === 'function') showToast('Bitte gültige Müllmenge > 0 kg eingeben.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.enterValidWaste') : 'Bitte gültige Müllmenge > 0 kg eingeben.');
       return null;
     }
     grossWeightKg = invRound(parsedKg, 3);
@@ -652,9 +652,9 @@ async function wlTriggerBag(fractionId, presetId, opts = {}) {
     const pId = presetId || cfg.selectedPreset[fractionId];
     preset = pId ? def.presets.find(p => p.id === pId) : null;
     if (!preset) {
-      mState.error = 'Bitte Beutelgröße wählen oder Menge in kg eingeben.';
+      mState.error = typeof t === 'function' ? t('wl.pickBagOrKg') : 'Bitte Beutelgröße wählen oder Menge in kg eingeben.';
       wlUpdateCardDom(fractionId);
-      if (typeof showToast === 'function') showToast('Bitte Beutelgröße wählen oder Menge in kg eingeben.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('wl.pickBagOrKg') : 'Bitte Beutelgröße wählen oder Menge in kg eingeben.');
       return null;
     }
     cfg.selectedPreset[fractionId] = preset.id;
@@ -946,7 +946,7 @@ async function wlSyncPending(silent = true) {
     if (co2) {
       saveState();
       if (!silent && typeof showToast === 'function') {
-        showToast(`Abfall-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
+        showToast(typeof t === 'function' ? t('wl.syncToast', { count: co2 }) : `Abfall-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
       }
     }
   } finally {
@@ -1054,7 +1054,7 @@ function wlRenderQuickBar(opts = {}) {
       : '— kg';
     const submitLabel = co2 !== null
       ? `+${co2.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e`
-      : 'Menge prüfen';
+      : (typeof t === 'function' ? t('wl.checkQty') : 'Menge prüfen');
     const inputBorder = mState.error ? 'border-rose-500/70' : (hasManual ? 'border-cyan-500/50' : 'border-border');
 
     return `
@@ -1062,7 +1062,7 @@ function wlRenderQuickBar(opts = {}) {
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-cyan-400')}<span class="truncate">${invEsc(def.label)}</span></span>
-            ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="Gewicht ohne Waage schätzen" aria-label="Gewicht schätzen" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
+            ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="${typeof t === 'function' ? t('wl.estWeightTitle') : 'Gewicht ohne Waage schätzen'}" aria-label="${typeof t === 'function' ? t('wl.estWeightAria') : 'Gewicht schätzen'}" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
           <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg − ${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
         </div>
@@ -1096,7 +1096,7 @@ function wlRenderQuickBar(opts = {}) {
   const inner = `
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          ${opts.inModal ? '' : '<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Müll &amp; Abfall</span>'}
+          ${opts.inModal ? '' : `<span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">${typeof t === 'function' ? t('wl.title') : 'Müll &amp; Abfall'}</span>`}
           ${mStats.count > 0 ? `<span class="text-[11px] text-zinc-400 truncate">${mStats.weightKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg · ${mStats.co2Kg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e diesen Monat</span>` : ''}
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
@@ -1114,7 +1114,7 @@ function wlRenderQuickBar(opts = {}) {
 
       ${wlState.schemaNeedsMigration ? `
         <div class="flex items-center justify-between gap-2 rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-1.5 text-[10px] text-cyan-200">
-          <span>Stash-Spalten <code>category</code>/<code>fraction</code> fehlen noch in <code>carbon_ledger</code>.</span>
+          <span>${typeof t === 'function' ? t('wl.colsMissing') : 'Stash-Spalten <code>category</code>/<code>fraction</code> fehlen noch in <code>carbon_ledger</code>.'}</span>
           <button type="button" onclick="wlOpenConfigModal()" class="underline font-semibold shrink-0">SQL anzeigen</button>
         </div>` : ''}
 
@@ -1139,7 +1139,7 @@ function wlOpenConfigModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-cyan-400')}<span>Müll &amp; Abfall · Konfiguration</span></h3>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('trash', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('wl.configTitle') : 'Müll &amp; Abfall · Konfiguration'}</span></h3>
           <p class="text-[11px] text-zinc-400">Volumen-zu-Gewicht-Heuristik, Faktoren (Scope 3.5) &amp; Stash-Kontierung</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -1180,7 +1180,7 @@ function wlOpenConfigModal() {
 
         <details class="rounded-2xl bg-zinc-900/70 border border-border p-3">
           <summary class="text-xs font-semibold text-zinc-200 cursor-pointer">Supabase-Migration (carbon_ledger Scope 3.5)</summary>
-          <p class="text-[11px] text-zinc-400 mt-1.5">Einmalig im Stash Supabase SQL-Editor ausführen, damit <code>category</code> und <code>fraction</code> gespeichert werden:</p>
+          <p class="text-[11px] text-zinc-400 mt-1.5">${typeof t === 'function' ? t('wl.sqlHint') : 'Einmalig im Stash Supabase SQL-Editor ausführen, damit <code>category</code> und <code>fraction</code> gespeichert werden:'}</p>
           <pre class="mt-2 p-2.5 rounded-xl bg-zinc-950 border border-border text-[10px] text-zinc-300 overflow-x-auto">${invEsc(WL_MIGRATION_SQL)}</pre>
           <button type="button" onclick="wlCopySql()" class="mt-2 px-3 py-1.5 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 text-[11px] font-semibold">SQL kopieren</button>
         </details>
@@ -1228,27 +1228,27 @@ function wlOpenPaperHintModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('file', 'w-4 h-4 text-cyan-400')}<span>Altpapier-Gewicht schätzen</span></h3>
-          <p class="text-[11px] text-zinc-400">Faustregeln ohne Waage (Faktor 0,03 kg CO₂e/kg)</p>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('file', 'w-4 h-4 text-cyan-400')}<span>${typeof t === 'function' ? t('wl.paperTitle') : 'Altpapier-Gewicht schätzen'}</span></h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('wl.paperSub') : 'Faustregeln ohne Waage (Faktor 0,03 kg CO₂e/kg)'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <div class="space-y-2 text-xs text-zinc-300">
         <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-1">
-          <div class="font-semibold text-white">Behälter &amp; Gebinde</div>
+          <div class="font-semibold text-white">${typeof t === 'function' ? t('wl.paperContainers') : 'Behälter &amp; Gebinde'}</div>
           <div class="text-[11px] text-zinc-400 space-y-0.5">
-            <div>• <b>2 kg</b>: 1 volle Papiertüte (15–20L)</div>
-            <div>• <b>5 kg</b>: 1 voller Papierkorb / mittelgroßer Karton</div>
-            <div>• <b>10 kg</b>: 1 großer Umzugskarton / 60L-Sack voll</div>
+            <div>${typeof t === 'function' ? t('wl.paperBag') : '• <b>2 kg</b>: 1 volle Papiertüte (15–20L)'}</div>
+            <div>${typeof t === 'function' ? t('wl.paperBin') : '• <b>5 kg</b>: 1 voller Papierkorb / mittelgroßer Karton'}</div>
+            <div>${typeof t === 'function' ? t('wl.paperBox') : '• <b>10 kg</b>: 1 großer Umzugskarton / 60L-Sack voll'}</div>
             <div>• <b>12–18 kg</b>: 120L-Papiertonne voll</div>
           </div>
         </div>
         <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-1">
-          <div class="font-semibold text-white">Stapel &amp; Einzelstücke</div>
+          <div class="font-semibold text-white">${typeof t === 'function' ? t('wl.paperStacks') : 'Stapel &amp; Einzelstücke'}</div>
           <div class="text-[11px] text-zinc-400 space-y-0.5">
             <div>• 10 cm Stapel Papier/Zeitungen ≈ <b>3–4 kg</b></div>
             <div>• 10 cm Stapel gefaltete Kartons ≈ <b>2–2,5 kg</b></div>
-            <div>• Kleiner / großer Paketkarton ≈ <b>0,2 / 0,6 kg</b></div>
+            <div>${typeof t === 'function' ? t('wl.paperParcel') : '• Kleiner / großer Paketkarton ≈ <b>0,2 / 0,6 kg</b>'}</div>
             <div>• 100 Blatt A4 (80 g/m²) = <b>0,5 kg</b></div>
           </div>
         </div>
@@ -1298,7 +1298,7 @@ function wlOpenHistoryModal() {
           const b551 = l.kind === 'spoilage_551'
             ? '<span class="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-300 text-[9px]">551 · 4900</span>'
             : (l.kind === 'recipe_waste'
-              ? '<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">Rezept</span>'
+              ? `<span class="px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[9px]">${typeof t === 'function' ? t('wl.recipeBadge') : 'Rezept'}</span>`
               : '');
           const offText = l.kind === 'bag' && Number(l.offsetKg) > 0
             ? ` (${Number(l.grossWeightKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} − ${Number(l.offsetKg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} direkt)`
@@ -1318,7 +1318,7 @@ function wlOpenHistoryModal() {
                 ${!l.isReversed ? `<button type="button" onclick="wlReverseLog('${invEsc(l.id)}')" class="text-rose-300 hover:text-rose-200 underline shrink-0">Storno</button>` : ''}
               </div>
             </div>`;
-        }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Abfall-Buchungen erfasst.</p>'}
+        }).join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('wl.journalEmpty') : 'Noch keine Abfall-Buchungen erfasst.'}</p>`}
       </div>
     </div>
   `);

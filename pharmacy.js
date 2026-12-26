@@ -204,8 +204,8 @@ function phExpiryStatus(it, todayStr) {
       daysLeft: 0,
       effectiveDate,
       reason,
-      label: `Läuft heute ab (${reasonPrefix})`,
-      shortLabel: 'Läuft heute ab',
+      label: typeof t === 'function' ? t('ph.expToday', { prefix: reasonPrefix }) : `Läuft heute ab (${reasonPrefix})`,
+      shortLabel: typeof t === 'function' ? t('ph.expTodayShort') : 'Läuft heute ab',
       expiryDate: expDate,
       openedUntil
     };
@@ -216,8 +216,8 @@ function phExpiryStatus(it, todayStr) {
       daysLeft,
       effectiveDate,
       reason,
-      label: `Läuft bald ab · ${reasonPrefix} in ${daysLeft} T. (${phFmtDateDe(effectiveDate)})`,
-      shortLabel: `Läuft bald ab (${daysLeft} T.)`,
+      label: typeof t === 'function' ? t('ph.expSoon', { prefix: reasonPrefix, days: daysLeft, date: phFmtDateDe(effectiveDate) }) : `Läuft bald ab · ${reasonPrefix} in ${daysLeft} T. (${phFmtDateDe(effectiveDate)})`,
+      shortLabel: typeof t === 'function' ? t('ph.expSoonShort', { days: daysLeft }) : `Läuft bald ab (${daysLeft} T.)`,
       expiryDate: expDate,
       openedUntil
     };
@@ -228,8 +228,8 @@ function phExpiryStatus(it, todayStr) {
       daysLeft,
       effectiveDate,
       reason,
-      label: `Läuft bald ab · ${reasonPrefix} in ${daysLeft} T. (${phFmtDateDe(effectiveDate)})`,
-      shortLabel: `Läuft bald ab (${daysLeft} T.)`,
+      label: typeof t === 'function' ? t('ph.expSoon', { prefix: reasonPrefix, days: daysLeft, date: phFmtDateDe(effectiveDate) }) : `Läuft bald ab · ${reasonPrefix} in ${daysLeft} T. (${phFmtDateDe(effectiveDate)})`,
+      shortLabel: typeof t === 'function' ? t('ph.expSoonShort', { days: daysLeft }) : `Läuft bald ab (${daysLeft} T.)`,
       expiryDate: expDate,
       openedUntil
     };
@@ -344,7 +344,7 @@ function phAddToShoppingList(key, { silent = false } = {}) {
   const it = state && state.inventory && state.inventory[key];
   if (!it) return false;
   if (phIsOnShoppingList(it)) {
-    if (!silent && typeof showToast === 'function') showToast(`🛒 ${it.name} steht bereits auf der Einkaufsliste`);
+    if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.alreadyShop', { name: it.name }) : `🛒 ${it.name} steht bereits auf der Einkaufsliste`);
     return false;
   }
   const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit || 'Stk');
@@ -375,7 +375,7 @@ function phAddToShoppingList(key, { silent = false } = {}) {
       source: label
     });
   }
-  if (!silent && typeof showToast === 'function') showToast(`🛒 ${it.name} auf die Einkaufsliste gesetzt`);
+  if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.addedShop', { name: it.name }) : `🛒 ${it.name} auf die Einkaufsliste gesetzt`);
   return true;
 }
 
@@ -383,12 +383,12 @@ function phAddToShoppingList(key, { silent = false } = {}) {
 function phTakeDose(key, customAmount, opts = {}) {
   phEnsureState();
   const it = state && state.inventory && state.inventory[key];
-  if (!it) return { ok: false, error: 'Artikel nicht gefunden' };
+  if (!it) return { ok: false, error: typeof t === 'function' ? t('ph.notFound') : 'Artikel nicht gefunden' };
   const dose = customAmount != null && Number(customAmount) > 0 ? Number(customAmount) : phDefaultDose(it);
   const avail = Math.max(0, Number(it.currentGrams) || 0);
   if (avail <= 0) {
-    if (typeof showToast === 'function') showToast(`${it.name} ist leer – Bestand zuerst auffüllen.`);
-    return { ok: false, error: 'Bestand ist leer' };
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.emptyFillFirst', { name: it.name }) : `${it.name} ist leer – Bestand zuerst auffüllen.`);
+    return { ok: false, error: typeof t === 'function' ? t('ph.stockEmpty') : 'Bestand ist leer' };
   }
 
   const deduct = Math.min(dose, avail);
@@ -399,7 +399,7 @@ function phTakeDose(key, customAmount, opts = {}) {
   const isMed = phIsMedication(it);
   // Standard-Logging-Modus ist immer 'HOME' (Privat), sofern Logging-Modi greifen
   const loggingMode = 'HOME';
-  const modeLabel = 'Privat';
+  const modeLabel = typeof t === 'function' ? t('ph.modePrivate') : 'Privat';
 
   let docId = null;
   let bookedValue = 0;
@@ -415,7 +415,7 @@ function phTakeDose(key, customAmount, opts = {}) {
     });
     if (!res || !res.ok) {
       const msg = (res && res.errors && res.errors[0]) || 'Buchung fehlgeschlagen';
-      if (typeof showToast === 'function') showToast(`Einnahme nicht gebucht: ${msg}`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.notBooked', { err: msg }) : `Einnahme nicht gebucht: ${msg}`);
       return { ok: false, error: msg };
     }
     docId = res.doc ? res.doc.docId : null;
@@ -470,8 +470,8 @@ function phTakeDose(key, customAmount, opts = {}) {
   const rest = Math.max(0, Number(it.currentGrams) || 0);
   const parts = [`✓ ${phFmtQty(deduct, u)} ${it.name} eingenommen (${modeLabel})`];
   parts.push(rest <= 0 ? 'Bestand leer' : `Rest: ${phFmtQty(rest, u)}`);
-  if (autoOpened) parts.push('Anbruchdatum auf heute gesetzt');
-  if (addedToShop) parts.push('🛒 Auf Einkaufsliste (Nachkauf)');
+  if (autoOpened) parts.push(typeof t === 'function' ? t('ph.openedTodayNote') : 'Anbruchdatum auf heute gesetzt');
+  if (addedToShop) parts.push(typeof t === 'function' ? t('ph.addedShopNote') : '🛒 Auf Einkaufsliste (Nachkauf)');
   if (typeof showToast === 'function') showToast(parts.join(' · '));
 
   return { ok: true, entry, rest, addedToShop, autoOpened };
@@ -498,7 +498,7 @@ function phReverseIntake(logId) {
   entry.reversedAt = new Date().toISOString();
   if (typeof saveState === 'function') saveState();
   if (typeof render === 'function') render();
-  if (typeof showToast === 'function') showToast(`↺ Einnahme von ${entry.name} storniert (+${phFmtQty(entry.amount, entry.unit)})`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.revToast', { name: entry.name, qty: phFmtQty(entry.amount, entry.unit) }) : `↺ Einnahme von ${entry.name} storniert (+${phFmtQty(entry.amount, entry.unit)})`);
   return { ok: true };
 }
 
@@ -567,7 +567,7 @@ function phSetField(key, field, value) {
     } else {
       const url = phCleanUrl(raw);
       if (url) it.leaflet_url = url;
-      else if (typeof showToast === 'function') showToast('Bitte gültige URL (https://…) angeben.');
+      else if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.invalidUrl') : 'Bitte gültige URL (https://…) angeben.');
     }
   }
   it.lastUpdated = nowIso;
@@ -578,7 +578,7 @@ function phSetField(key, field, value) {
 
 function phMarkOpenedToday(key) {
   phSetField(key, 'opened_at', phTodayStr());
-  if (typeof showToast === 'function') showToast('✓ Anbruchdatum auf heute gesetzt');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.openedToast') : '✓ Anbruchdatum auf heute gesetzt');
 }
 
 // ---------- Verpackungsfoto / Beipackzettel-Anhänge (IndexedDB via collectPhotoLists) ----------
@@ -586,7 +586,7 @@ function phReadFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result));
-    fr.onerror = () => reject(fr.error || new Error('Datei nicht lesbar'));
+    fr.onerror = () => reject(fr.error || new Error(typeof t === 'function' ? t('ph.fileUnreadable') : 'Datei nicht lesbar'));
     fr.readAsDataURL(file);
   });
 }
@@ -595,7 +595,7 @@ async function phProcessAttachmentFile(file) {
   let dataUrl, mime;
   if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
     if (file.size > PH_MAX_PDF_BYTES) {
-      if (typeof showToast === 'function') showToast(`PDF „${file.name}“ ist zu groß (max. ${Math.round(PH_MAX_PDF_BYTES / 1000)} KB).`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.pdfTooBig', { name: file.name, max: Math.round(PH_MAX_PDF_BYTES / 1000) }) : `PDF „${file.name}“ ist zu groß (max. ${Math.round(PH_MAX_PDF_BYTES / 1000)} KB).`);
       return null;
     }
     dataUrl = await phReadFileAsDataUrl(file);
@@ -628,7 +628,7 @@ async function phHandleItemPhotoUpload(key, ev) {
       const att = await phProcessAttachmentFile(file);
       if (att) { it.photos.push(att); added++; }
     } catch (e) {
-      if (typeof showToast === 'function') showToast(`„${file.name}“ konnte nicht verarbeitet werden.`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.fileFailed', { name: file.name }) : `„${file.name}“ konnte nicht verarbeitet werden.`);
     }
   }
   if (added > 0) {
@@ -643,7 +643,7 @@ function phOpenItemPhoto(key, photoId) {
   const it = state && state.inventory && state.inventory[key];
   const p = it && Array.isArray(it.photos) ? it.photos.find(x => x && x.id === photoId) : null;
   if (!p || !p.dataUrl) {
-    if (typeof showToast === 'function') showToast('Anhang wird noch geladen …');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.attLoading') : 'Anhang wird noch geladen …');
     return;
   }
   try {
@@ -656,7 +656,7 @@ function phOpenItemPhoto(key, photoId) {
     window.open(url, '_blank', 'noopener');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   } catch (e) {
-    if (typeof showToast === 'function') showToast('Anhang konnte nicht geöffnet werden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.attOpenErr') : 'Anhang konnte nicht geöffnet werden.');
   }
 }
 
@@ -675,7 +675,7 @@ function phCreateItem(data) {
   if (typeof invEnsureState === 'function') invEnsureState();
   phEnsureState();
   const name = phCleanStr(data && data.name, 100);
-  if (!name) return { ok: false, error: 'Bitte einen Namen angeben.' };
+  if (!name) return { ok: false, error: typeof t === 'function' ? t('ph.nameRequired') : 'Bitte einen Namen angeben.' };
 
   const type = data.type === 'supplement' ? 'supplement' : 'medication';
   const unit = typeof invNormUnit === 'function' ? invNormUnit(data.unit || 'Stk') : (data.unit || 'Stk');
@@ -769,7 +769,7 @@ function phOpenAddModal(prefill = {}) {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${typeof uiIcon === 'function' ? uiIcon('pill', 'w-4 h-4 text-violet-400') : ''}<span>${type === 'medication' ? 'Medikament anlegen' : 'Supplement anlegen'}</span></h3>
-          <p class="text-[11px] text-zinc-400">Nutzt die bestehende Bestands-, Haltbarkeits- &amp; Einkaufslisten-Logik.</p>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('ph.addSub') : 'Nutzt die bestehende Bestands-, Haltbarkeits- &amp; Einkaufslisten-Logik.'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -785,7 +785,7 @@ function phOpenAddModal(prefill = {}) {
           <select id="phAddLoc" class="${inp}">
             <option value="Hausapotheke" ${loc === 'Hausapotheke' ? 'selected' : ''}>Hausapotheke</option>
             <option value="Reiseapotheke" ${loc === 'Reiseapotheke' ? 'selected' : ''}>Reiseapotheke</option>
-            <option value="" ${!loc ? 'selected' : ''}>Standard / Küche</option>
+            <option value="" ${!loc ? 'selected' : ''}>${typeof t === 'function' ? t('ph.locDefault') : 'Standard / Küche'}</option>
           </select>
         </label>
       </div>
@@ -807,7 +807,7 @@ function phOpenAddModal(prefill = {}) {
             ${PH_DOSAGE_FORMS.map(f => `<option value="${f}" ${prefill.dosage_form === f ? 'selected' : ''}>${f}</option>`).join('')}
           </select>
         </label>
-        <label class="text-[10px] text-zinc-400">Stärke / Dosierung
+        <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ph.strengthLabel') : 'Stärke / Dosierung'}
           <input id="phAddStrength" type="text" value="${invEsc(prefill.strength || '')}" placeholder="z. B. 400 mg, 1000 IE" class="${inp}" />
         </label>
       </div>
@@ -816,7 +816,7 @@ function phOpenAddModal(prefill = {}) {
         <label class="text-[10px] text-zinc-400">Aktueller Bestand
           <input id="phAddStock" type="text" inputmode="decimal" value="${prefill.stock != null ? prefill.stock : '20'}" placeholder="20" class="${inp}" />
         </label>
-        <label class="text-[10px] text-zinc-400">Packungsgröße
+        <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ph.packSizeLabel') : 'Packungsgröße'}
           <input id="phAddPack" type="text" inputmode="decimal" value="${prefill.pack_size || ''}" placeholder="z. B. 20" class="${inp}" />
         </label>
         <label class="text-[10px] text-zinc-400">Einheit
@@ -845,7 +845,7 @@ function phOpenAddModal(prefill = {}) {
         <label class="text-[10px] text-zinc-400">Anbruchdatum
           <input id="phAddOpened" type="date" value="${invEsc(prefill.opened_at || '')}" class="${inp}" />
         </label>
-        <label class="text-[10px] text-zinc-400">Haltbar nach Anbruch (T.)
+        <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ph.shelfAfterOpen') : 'Haltbar nach Anbruch (T.)'}
           <input id="phAddShelfDays" type="text" inputmode="numeric" value="${prefill.shelf_life_after_opening_days || ''}" placeholder="z. B. 30" class="${inp}" />
         </label>
       </div>
@@ -858,7 +858,7 @@ function phOpenAddModal(prefill = {}) {
       <details class="rounded-2xl bg-zinc-900/70 border border-border p-2.5">
         <summary class="text-[11px] text-zinc-300 cursor-pointer select-none">Beipackzettel / Verpackungsfoto (optional)</summary>
         <div class="mt-2 space-y-2">
-          <label class="block text-[10px] text-zinc-400">Link zum Beipackzettel / Fachinfo
+          <label class="block text-[10px] text-zinc-400">${typeof t === 'function' ? t('ph.leafletLink') : 'Link zum Beipackzettel / Fachinfo'}
             <input id="phAddLeaflet" type="url" value="${invEsc(prefill.leaflet_url || '')}" placeholder="https://..." class="${inp}" />
           </label>
           <div class="space-y-1.5">
@@ -867,10 +867,10 @@ function phOpenAddModal(prefill = {}) {
               allowPdf: true,
               multiple: true,
               compact: true,
-              ariaLabel: 'Foto oder PDF für Medikament anhängen',
+              ariaLabel: typeof t === 'function' ? t('ph.attachAria') : 'Foto oder PDF für Medikament anhängen',
               onFiles: (files, ev) => phHandleDraftFiles(ev)
             }) : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 cursor-pointer transition">
-              ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>Foto / PDF anhängen</span>
+              ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>${typeof t === 'function' ? t('ph.attachBtn') : 'Foto / PDF anhängen'}</span>
               <input type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="phHandleDraftFiles(event)" />
             </label>`}
             <span id="phDraftPhotoCount" class="block text-[11px] text-zinc-400"></span>
@@ -879,8 +879,8 @@ function phOpenAddModal(prefill = {}) {
       </details>
 
       <div class="flex gap-2 pt-1">
-        <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">Abbrechen</button>
-        <button type="button" onclick="phSubmitAddModal()" class="flex-1 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
+        <button type="button" onclick="closeModal()" class="flex-1 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">${typeof t === 'function' ? t('ph.cancel') : 'Abbrechen'}</button>
+        <button type="button" onclick="phSubmitAddModal()" class="flex-1 py-2.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">${typeof t === 'function' ? t('ph.save') : 'Speichern'}</button>
       </div>
     </div>`);
   phCheckAddDuplicate();
@@ -917,7 +917,7 @@ function phCheckAddDuplicate() {
     const loc = phStorageLocation(h.item);
     return `<b>${invEsc(h.item.name)}</b> (${phFmtQty(h.item.currentGrams, h.item.unit)}${loc ? `, ${invEsc(loc)}` : ''})`;
   }).join(', ');
-  box.innerHTML = `⚠ Doppelkauf-Hinweis: Wirkstoff bereits im Bestand – ${summary}`;
+  box.innerHTML = typeof t === 'function' ? t('ph.dupWarn', { summary }) : `⚠ Doppelkauf-Hinweis: Wirkstoff bereits im Bestand – ${summary}`;
   box.classList.remove('hidden');
 }
 
@@ -966,7 +966,7 @@ function phSubmitAddModal() {
     matDirFilter = res.item.type === 'medication' ? 'pharmacy' : 'supplement';
   }
   if (typeof render === 'function') render();
-  if (typeof showToast === 'function') showToast(`✓ ${res.item.name} in ${res.item.storage_location || 'Lager'} angelegt`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('ph.createdToast', { name: res.item.name, loc: res.item.storage_location || t('hi.defaultLoc') }) : `✓ ${res.item.name} in ${res.item.storage_location || 'Lager'} angelegt`);
 }
 
 // ---------- Directory Header (Hausapotheke / Supplements) ----------
@@ -1028,7 +1028,7 @@ function phDirectoryHeaderHtml(filterMode) {
             <div class="min-w-0">
               <span class="font-semibold text-white">${invEsc(l.name)}</span>
               <span class="text-zinc-400"> · −${phFmtQty(l.amount, l.unit)} · ${invEsc(timeStr)}</span>
-              <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[9px]">${invEsc(l.modeLabel || 'Privat')}</span>
+              <span class="ml-1 px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[9px]">${invEsc(l.modeLabel || (typeof t === 'function' ? t('ph.modePrivate') : 'Privat'))}</span>
             </div>
             <button type="button" onclick="phReverseIntake('${invEsc(l.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">↺ Storno</button>
           </div>`;
@@ -1041,7 +1041,7 @@ function phDirectoryHeaderHtml(filterMode) {
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="min-w-0">
           <div class="text-xs font-bold text-white inline-flex items-center gap-1.5">${typeof uiIcon === 'function' ? uiIcon('pill', 'w-4 h-4 text-violet-400') : ''}<span>${isMedView ? 'Hausapotheke &amp; Reiseapotheke' : 'Supplements &amp; Routine'}</span></div>
-          <div class="text-[11px] text-zinc-400">${isMedView ? 'Getrennt von Lebensmitteln · 1-Tap „Eingenommen“ bucht im Modus Privat' : 'Weiterhin nutzbar für Daily-Tracking &amp; Routine'}</div>
+          <div class="text-[11px] text-zinc-400">${isMedView ? (typeof t === 'function' ? t('ph.subMedView') : 'Getrennt von Lebensmitteln · 1-Tap „Eingenommen“ bucht im Modus Privat') : (typeof t === 'function' ? t('ph.subSuppView') : 'Weiterhin nutzbar für Daily-Tracking &amp; Routine')}</div>
         </div>
         <button type="button" onclick="phOpenAddModal({ type: '${isMedView ? 'medication' : 'supplement'}' })"
           class="px-3 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold shrink-0 transition">+ ${isMedView ? 'Medikament' : 'Supplement'}</button>
@@ -1049,7 +1049,7 @@ function phDirectoryHeaderHtml(filterMode) {
       ${isMedView ? `
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div class="flex items-center gap-1.5">
-          ${locChip('all', 'Alle')}${locChip('Hausapotheke', 'Hausapotheke')}${locChip('Reiseapotheke', 'Reiseapotheke')}
+          ${locChip('all', typeof t === 'function' ? t('ph.all') : 'Alle')}${locChip('Hausapotheke', 'Hausapotheke')}${locChip('Reiseapotheke', 'Reiseapotheke')}
         </div>
         ${warnPills ? `<div class="flex items-center gap-1.5 flex-wrap">${warnPills}</div>` : ''}
       </div>` : ''}
@@ -1108,7 +1108,7 @@ function phRowQuickTakeBtnHtml(it) {
       class="shrink-0 px-2 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] font-semibold text-cyan-300 transition">🛒 Nachkauf</button>`;
   }
   return `<button type="button" onclick="event.stopPropagation(); event.preventDefault(); phTakeDose('${key}')"
-    title="1-Tap Einnahme (−${phFmtQty(dose, it.unit)}, Privat)"
+    title="${typeof t === 'function' ? t('ph.takeTitle', { dose: phFmtQty(dose, it.unit) }) : `1-Tap Einnahme (−${phFmtQty(dose, it.unit)}, Privat)`}"
     class="shrink-0 px-2.5 py-1 rounded-xl bg-violet-500/20 hover:bg-violet-500/30 border border-violet-500/45 text-violet-200 text-[11px] font-semibold whitespace-nowrap transition">✓ Eingenommen</button>`;
 }
 
@@ -1144,7 +1144,7 @@ function phItemQuickBarHtml(it) {
     alerts.push(`<div class="rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${bannerCls}">
       <span>${isZero ? `⚠ Bestand leer (0 ${phUnitLabel(it.unit)})` : `⚠ Low-Stock: Bestand (${phFmtQty(stock, it.unit)}) ≤ Schwelle (${phFmtQty(effMin, it.unit)})`}${daysHint}</span>
       ${onList
-        ? '<span class="shrink-0 text-[11px] font-semibold text-emerald-300">✓ Auf Einkaufsliste</span>'
+        ? `<span class="shrink-0 text-[11px] font-semibold text-emerald-300">${typeof t === 'function' ? t('ph.onShopList') : '✓ Auf Einkaufsliste'}</span>`
         : `<button type="button" onclick="phAddToShoppingList('${key}')" class="shrink-0 px-2.5 py-1 rounded-lg bg-cyan-500 text-zinc-950 font-semibold text-[11px]">+ Einkaufsliste</button>`}
     </div>`);
   }
@@ -1156,9 +1156,9 @@ function phItemQuickBarHtml(it) {
         <button type="button" ${stock > 0 ? '' : 'disabled'} onclick="phTakeDose('${key}')"
           class="flex-1 min-w-[11rem] py-2.5 px-3.5 rounded-2xl bg-violet-500 hover:bg-violet-400 disabled:opacity-40 text-zinc-950 font-bold text-xs inline-flex items-center justify-center gap-1.5 transition">
           ${typeof uiIcon === 'function' ? uiIcon('check', 'w-4 h-4') : '✓'}
-          <span>Eingenommen (−${phFmtQty(dose, it.unit)} · Privat)</span>
+          <span>${typeof t === 'function' ? t('ph.takenBtn', { dose: phFmtQty(dose, it.unit) }) : `Eingenommen (−${phFmtQty(dose, it.unit)} · Privat)`}</span>
         </button>
-        ${!it.opened_at ? `<button type="button" onclick="phMarkOpenedToday('${key}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Heute angebrochen</button>` : ''}
+        ${!it.opened_at ? `<button type="button" onclick="phMarkOpenedToday('${key}')" class="py-2.5 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">${typeof t === 'function' ? t('ph.openedTodayBtn') : 'Heute angebrochen'}</button>` : ''}
       </div>
     </div>`;
 }
@@ -1172,7 +1172,7 @@ function phItemDetailCardHtml(it, card) {
   if (!phIsPharmacyItem(it)) {
     return card('Hausapotheke / Supplement', `
       <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-        <span>Diesen Artikel als Medikament (Hausapotheke) oder Supplement führen?</span>
+        <span>${typeof t === 'function' ? t('ph.asMedToggle') : 'Diesen Artikel als Medikament (Hausapotheke) oder Supplement führen?'}</span>
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="phSetField('${key}', 'type', 'medication')" class="px-2.5 py-1 rounded-lg bg-violet-500/15 hover:bg-violet-500/25 border border-violet-500/35 text-violet-300 font-semibold text-[11px] transition">Als Medikament</button>
           <button type="button" onclick="phSetField('${key}', 'type', 'supplement')" class="px-2.5 py-1 rounded-lg bg-lime-500/15 hover:bg-lime-500/25 border border-lime-500/35 text-lime-300 font-semibold text-[11px] transition">Als Supplement</button>
@@ -1197,7 +1197,7 @@ function phItemDetailCardHtml(it, card) {
           <button type="button" onclick="phDeleteItemPhoto('${key}', '${invEsc(p.id)}')" class="text-zinc-500 hover:text-rose-400 px-1" aria-label="Entfernen">✕</button>
         </div>`;
       }).join('')}</div>`
-    : '<div class="text-[11px] text-zinc-500">Noch kein Verpackungsfoto oder Beipackzettel hinterlegt.</div>';
+    : `<div class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('ph.noAttachments') : 'Noch kein Verpackungsfoto oder Beipackzettel hinterlegt.'}</div>`;
 
   const logsHtml = itemLogs.length ? `
     <div class="pt-2 border-t border-zinc-800/80 space-y-1.5">
@@ -1209,7 +1209,7 @@ function phItemDetailCardHtml(it, card) {
         <div class="flex items-center justify-between gap-2 text-[11px] rounded-xl bg-zinc-950/70 border border-zinc-800/90 px-2.5 py-1.5 ${l.isReversed ? 'opacity-55' : ''}">
           <div class="min-w-0 truncate">
             <span class="text-zinc-200 font-medium">${invEsc(timeStr)}</span>
-            <span class="text-zinc-400"> · −${phFmtQty(l.amount, l.unit)} · ${invEsc(l.modeLabel || 'Privat')}</span>
+            <span class="text-zinc-400"> · −${phFmtQty(l.amount, l.unit)} · ${invEsc(l.modeLabel || (typeof t === 'function' ? t('ph.modePrivate') : 'Privat'))}</span>
             ${l.isReversed ? '<span class="ml-1 px-1.5 py-0.5 rounded bg-zinc-800 text-zinc-400 text-[9px]">Storniert</span>' : ''}
           </div>
           ${!l.isReversed ? `<button type="button" onclick="phReverseIntake('${invEsc(l.id)}')" class="text-[10px] text-rose-300 hover:text-rose-200 underline shrink-0">↺ Storno</button>` : '<span class="text-[10px] text-zinc-500">—</span>'}
@@ -1218,7 +1218,7 @@ function phItemDetailCardHtml(it, card) {
     </div>` : '';
 
   const hiAuditHtml = typeof hiAuditCardHtml === 'function'
-    ? hiAuditCardHtml({ itemId: it.foodId, title: 'Habit-Abgänge dieses Artikels (Audit-Log)', limit: 10 })
+    ? hiAuditCardHtml({ itemId: it.foodId, title: typeof t === 'function' ? t('ph.auditTitle') : 'Habit-Abgänge dieses Artikels (Audit-Log)', limit: 10 })
     : '';
 
   return card(type === 'medication' ? 'Hausapotheke &amp; Medikation' : 'Supplement &amp; Haltbarkeit', `
@@ -1227,14 +1227,14 @@ function phItemDetailCardHtml(it, card) {
         <select onchange="phSetField('${key}', 'type', this.value)" class="${inp}">
           <option value="medication" ${type === 'medication' ? 'selected' : ''}>Medikament</option>
           <option value="supplement" ${type === 'supplement' ? 'selected' : ''}>Supplement</option>
-          <option value="food">Reguläres Lebensmittel</option>
+          <option value="food">${typeof t === 'function' ? t('ph.typeFood') : 'Reguläres Lebensmittel'}</option>
         </select>
       </label>
       <label class="text-[10px] text-zinc-500">Lagerort
         <select onchange="phSetField('${key}', 'storage_location', this.value)" class="${inp}">
           <option value="Hausapotheke" ${it.storage_location === 'Hausapotheke' ? 'selected' : ''}>Hausapotheke</option>
           <option value="Reiseapotheke" ${it.storage_location === 'Reiseapotheke' ? 'selected' : ''}>Reiseapotheke</option>
-          <option value="" ${!it.storage_location ? 'selected' : ''}>Standard / Küche</option>
+          <option value="" ${!it.storage_location ? 'selected' : ''}>${typeof t === 'function' ? t('ph.locDefault') : 'Standard / Küche'}</option>
         </select>
       </label>
     </div>
@@ -1243,7 +1243,7 @@ function phItemDetailCardHtml(it, card) {
       <label class="text-[10px] text-zinc-500">Wirkstoff (Doppelkauf-Schutz)
         <input type="text" value="${invEsc(it.active_ingredient || '')}" placeholder="z. B. Ibuprofen" onchange="phSetField('${key}', 'active_ingredient', this.value)" class="${inp}" />
       </label>
-      <label class="text-[10px] text-zinc-500">Stärke
+      <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('ph.strengthShort') : 'Stärke'}
         <input type="text" value="${invEsc(it.strength || '')}" placeholder="z. B. 400 mg, 1000 IE" onchange="phSetField('${key}', 'strength', this.value)" class="${inp}" />
       </label>
     </div>
@@ -1255,7 +1255,7 @@ function phItemDetailCardHtml(it, card) {
           ${PH_DOSAGE_FORMS.map(f => `<option value="${f}" ${it.dosage_form === f ? 'selected' : ''}>${f}</option>`).join('')}
         </select>
       </label>
-      <label class="text-[10px] text-zinc-500">Packungsgröße (${phUnitLabel(it.unit)})
+      <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('ph.packSizeUnit', { unit: phUnitLabel(it.unit) }) : `Packungsgröße (${phUnitLabel(it.unit)})`}
         <input type="text" inputmode="decimal" value="${it.pack_size || ''}" placeholder="z. B. 20" onchange="phSetField('${key}', 'pack_size', this.value)" class="${inp}" />
       </label>
       <label class="text-[10px] text-zinc-500">Standarddosis
@@ -1290,7 +1290,7 @@ function phItemDetailCardHtml(it, card) {
       <div class="text-[10px] uppercase tracking-wide text-zinc-400 font-semibold">Beipackzettel &amp; Verpackungsfoto</div>
       <div class="flex items-center gap-1.5">
         <input type="url" value="${invEsc(it.leaflet_url || '')}" placeholder="https://… (Link zum Beipackzettel)" onchange="phSetField('${key}', 'leaflet_url', this.value)" class="flex-1 min-w-0 px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-violet-400" />
-        ${it.leaflet_url ? `<a href="${invEsc(it.leaflet_url)}" target="_blank" rel="noopener noreferrer" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold">Öffnen ↗</a>` : ''}
+        ${it.leaflet_url ? `<a href="${invEsc(it.leaflet_url)}" target="_blank" rel="noopener noreferrer" class="shrink-0 px-2.5 py-1.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-xs font-semibold">${typeof t === 'function' ? t('ph.openBtn') : 'Öffnen ↗'}</a>` : ''}
       </div>
       ${photosHtml}
       ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
@@ -1298,10 +1298,10 @@ function phItemDetailCardHtml(it, card) {
         allowPdf: true,
         multiple: true,
         compact: true,
-        ariaLabel: 'Verpackungsfoto oder PDF hinzufügen',
+        ariaLabel: typeof t === 'function' ? t('ph.addPhotoAria') : 'Verpackungsfoto oder PDF hinzufügen',
         onFiles: (files, ev) => phHandleItemPhotoUpload(key, ev)
       }) : `<label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 cursor-pointer transition">
-        ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>Verpackungsfoto / PDF hinzufügen</span>
+        ${typeof uiIcon === 'function' ? uiIcon('camera', 'w-3.5 h-3.5') : ''}<span>${typeof t === 'function' ? t('ph.addPhotoBtn') : 'Verpackungsfoto / PDF hinzufügen'}</span>
         <input type="file" accept="image/*,application/pdf,.pdf" multiple class="hidden" onchange="phHandleItemPhotoUpload('${key}', event)" />
       </label>`}
     </div>
