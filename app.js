@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261224-570';
+const APP_VERSION = 'v20261226-571';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1934,7 +1934,7 @@ function buildInitialState() {
     shoppingHistory: [],
     exerciseMeta: {},
     waterGoalMl: 2500,
-    userProfile: { sex: 'male', heightCm: 175, age: 36, activityFactor: 1.35 },
+    userProfile: { sex: 'male', heightCm: 175, age: 36, activityFactor: 1.35, hideNicotine: true },
     profileOnboarded: false,
     sportWeeklyGoal: 3,
     sportStartConfig: { showFitness: true, activities: ['Joggen', 'Fußball'], customActivities: [] },
@@ -11810,7 +11810,8 @@ function normalizeUserProfile(raw) {
   const tw = Number(String(src.targetWeightKg ?? '').replace(',', '.'));
   const targetWeightKg = (isFinite(tw) && tw >= 30 && tw <= 300) ? Math.round(tw * 10) / 10 : null;
   const name = String(src.name || '').trim().slice(0, 40);
-  const hideNicotine = src.hideNicotine === true;
+  // Standardmäßig deaktiviert ("Ansicht ohne Nikotin"): nur explizites false zeigt Nikotin an
+  const hideNicotine = src.hideNicotine !== false;
   return { name, sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg, hideNicotine };
 }
 
@@ -11820,7 +11821,7 @@ function getUserProfile() {
 }
 
 function isNicotineHidden() {
-  return Boolean(state?.userProfile?.hideNicotine);
+  return state?.userProfile?.hideNicotine !== false;
 }
 
 function getActivityFactorLabel(factor) {
@@ -24282,7 +24283,7 @@ function updateProfilePreview() {
   }
 }
 
-let profileHideNicotineDraft = false;
+let profileHideNicotineDraft = true;
 let profileStealthTapCount = 0;
 let profileStealthTapTimer = null;
 
