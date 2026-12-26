@@ -1880,19 +1880,20 @@ function invIsImageFile(file) {
 }
 
 function invValidateReceiptFile(file) {
-  if (!file) throw new Error('Keine Datei ausgewählt.');
+  const _t = typeof t === 'function' ? t : (k) => k;
+  if (!file) throw new Error(_t('inv.errNoFile'));
   const isPdf = invIsPdfFile(file);
   const isImg = !isPdf && invIsImageFile(file);
   if (!isPdf && !isImg) {
-    throw new Error('Nicht unterstütztes Dateiformat. Bitte ein Foto (JPG, PNG, WebP, HEIC) oder ein PDF auswählen.');
+    throw new Error(_t('inv.errBadFormat'));
   }
   const size = Number(file.size || 0);
-  if (size <= 0) throw new Error('Die ausgewählte Datei ist leer.');
+  if (size <= 0) throw new Error(_t('inv.errEmptyFile'));
   if (isPdf && size > INV_RECEIPT_PDF_MAX_BYTES) {
-    throw new Error('PDF ist zu groß (max. 12 MB). Bitte eine kleinere Datei wählen.');
+    throw new Error(_t('inv.errPdfBig'));
   }
   if (isImg && size > INV_RECEIPT_IMG_MAX_BYTES) {
-    throw new Error('Bilddatei ist zu groß (max. 25 MB). Bitte eine kleinere Datei wählen.');
+    throw new Error(_t('inv.errImgBig'));
   }
   return { isPdf, isImg };
 }
@@ -1908,7 +1909,7 @@ function invBytesToBase64(bytes) {
     return btoa(bin);
   }
   if (typeof Buffer !== 'undefined') return Buffer.from(u8).toString('base64');
-  throw new Error('Base64-Kodierung nicht verfügbar.');
+  throw new Error(typeof t === 'function' ? t('inv.errNoBase64') : 'Base64-Kodierung nicht verfügbar.');
 }
 
 async function invReadPdfReceipt(file) {
@@ -1921,16 +1922,16 @@ async function invReadPdfReceipt(file) {
         const idx = res.indexOf(',');
         resolve(idx >= 0 ? res.slice(idx + 1) : res);
       };
-      fr.onerror = () => reject(new Error('PDF konnte nicht gelesen werden.'));
+      fr.onerror = () => reject(new Error(typeof t === 'function' ? t('inv.errPdfRead') : 'PDF konnte nicht gelesen werden.'));
       fr.readAsDataURL(file);
     });
   } else if (typeof file.arrayBuffer === 'function') {
     const buf = await file.arrayBuffer();
     base64 = invBytesToBase64(buf);
   } else {
-    throw new Error('PDF-Lesen wird in dieser Umgebung nicht unterstützt.');
+    throw new Error(typeof t === 'function' ? t('inv.errPdfUnsup') : 'PDF-Lesen wird in dieser Umgebung nicht unterstützt.');
   }
-  if (!base64 || base64.length < 16) throw new Error('PDF-Datei enthält keine lesbaren Daten.');
+  if (!base64 || base64.length < 16) throw new Error(typeof t === 'function' ? t('inv.errPdfNoData') : 'PDF-Datei enthält keine lesbaren Daten.');
   let previewUrl = '';
   try {
     if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
@@ -1966,7 +1967,7 @@ function invReceiptPreviewHtml(receipt) {
     const name = invEsc(receipt.fileName || 'PDF-Beleg');
     const sizeKb = receipt.fileSize > 0 ? `${Math.max(1, Math.round(receipt.fileSize / 1024))} KB` : '';
     const openLink = receipt.previewUrl
-      ? `<a href="${invEsc(receipt.previewUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-cyan-300 shrink-0">Öffnen</a>`
+      ? `<a href="${invEsc(receipt.previewUrl)}" target="_blank" rel="noopener" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('inv.openBtn') : 'Öffnen'}</a>`
       : '';
     return `
       <div class="flex items-center justify-between gap-2 rounded-xl bg-zinc-900/80 border border-border px-3 py-2">
@@ -1993,13 +1994,13 @@ async function invCompressReceipt(file) {
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) throw new Error('Canvas-Kontext nicht verfügbar.');
+    if (!ctx) throw new Error(typeof t === 'function' ? t('inv.errNoCanvas') : 'Canvas-Kontext nicht verfügbar.');
     ctx.fillStyle = '#fff';
     ctx.fillRect(0, 0, w, h);
     ctx.drawImage(source, 0, 0, w, h);
     const dataUrl = canvas.toDataURL('image/jpeg', 0.8);
     const b64 = dataUrl.split(',')[1];
-    if (!b64 || b64.length < 32) throw new Error('Bildkomprimierung ergab leere Daten.');
+    if (!b64 || b64.length < 32) throw new Error(typeof t === 'function' ? t('inv.errCompressEmpty') : 'Bildkomprimierung ergab leere Daten.');
     return { base64: b64, mimeType: 'image/jpeg', previewUrl: dataUrl };
   };
 
@@ -3131,7 +3132,7 @@ function invSaveDraft(force = false) {
         // der bisherige unbewertete Beleg wird storniert, der Bon bucht den bewerteten Beleg
         if (linked.dcDocId) {
           const old = invDocFind(linked.dcDocId);
-          if (old && !old.isReversed) invReverseDocument(old.docId, { save: false, label: `Storno ${old.docId}: Bon verknüpft` });
+          if (old && !old.isReversed) invReverseDocument(old.docId, { save: false, label: typeof t === 'function' ? t('inv.revLinkedLabel', { id: old.docId }) : `Storno ${old.docId}: Bon verknüpft` });
           delete linked.dcDocId;
         }
         directItems.push({ foodId: directKey, foodName: it.name, unit: it.unit, quantityGrams: lg, totalValue: Number(it.totalPrice) || 0, kcal: Number(linked.kcal) || 0, skipHouseholdWaste: true });
@@ -3208,15 +3209,16 @@ function invSaveDraft(force = false) {
 
   const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
   // Ein Sammel-Wareneingangsbeleg (GR_PURCHASE) für alle gebuchten Lebensmittelpositionen
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const grRes = invPostDoc({
     movementType: 'GR_PURCHASE',
     postingDate: d.date,
     referenceId: purId,
-    referenceLabel: `Einkauf: ${d.store || 'Kassenbon'} ${d.date}`,
+    referenceLabel: _t('inv.grRefLabel', { store: d.store || 'Kassenbon', date: d.date }),
     items: docItems,
     save: false
   });
-  if (!grRes.ok) { showToast(`Einkauf nicht gespeichert: ${grRes.errors[0]}`); return; } // alles oder nichts: nichts gebucht
+  if (!grRes.ok) { showToast(_t('inv.grSaveErr', { err: grRes.errors[0] })); return; } // alles oder nichts: nichts gebucht
   const grDoc = grRes.doc;
   docItems.forEach(di => {
     const inv = state.inventory[di.foodId];
@@ -3253,12 +3255,12 @@ function invSaveDraft(force = false) {
     movementType: 'DIRECT_CONSUMPTION',
     postingDate: d.date,
     referenceId: purId,
-    referenceLabel: `Direktverzehr: ${d.store || 'Kassenbon'} ${d.date}`,
+    referenceLabel: _t('inv.dcRefLabel', { store: d.store || 'Kassenbon', date: d.date }),
     items: directItems,
     save: false
   });
   const dcDoc = dcRes.doc;
-  if (!dcRes.ok) showToast(`Direktverzehr-Beleg nicht gebucht: ${dcRes.errors[0]}`);
+  if (!dcRes.ok) showToast(_t('inv.dcSaveErr', { err: dcRes.errors[0] }));
 
   // Verknüpfte Barcode-Einträge gehören ab jetzt zu diesem Beleg
   linkedEntries.forEach(e => { e.purchaseId = purId; delete e.receiptPending; });
@@ -3320,11 +3322,19 @@ function invSaveDraft(force = false) {
   if (booked > 0 || directItems.length > 0) setTimeout(() => { try { invFillMissingNutrition(); } catch (e) {} }, 250);
   if (typeof co2SyncPurchases === 'function' && typeof flSession === 'function' && flSession() && typeof co2PurchaseHasRelevantItems === 'function' && co2PurchaseHasRelevantItems(purchaseRecord)) {
     co2SyncPurchases([purchaseRecord], { silent: true }).then(r => {
-      if (r && r.ok && typeof showToast === 'function') showToast(`🌱 CO₂-Ledger: ${r.co2Total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg CO₂e gebucht`);
+      if (r && r.ok && typeof showToast === 'function') showToast(_t('inv.co2BookedToast', { v: r.co2Total.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }) }));
     }).catch(() => {});
   }
   const isEatOut = invIsEatOutPurchase(purchaseRecord);
-  showToast(`✓ ${isEatOut ? 'Direktverzehr' : 'Einkauf'} gespeichert · ${booked} Artikel im Lager gebucht${directItems.length ? ` · ${directItems.length} Direktverzehr` : ''}${logItems.length ? ` (${logItems.length} im Daily Log)` : ''}${guestItems ? ` · ${guestItems} für Dritte (${invEur(split.guestAmount || 0)})` : ''}${revalued ? ` · ${revalued} Schätzung(en) korrigiert` : ''}${assetsCreated ? ` · ${assetsCreated} Equipment angelegt` : ''}${recordsCreated ? ` · ${recordsCreated} Diagnostik-Beleg angelegt` : ''}`);
+  showToast(
+    _t('inv.savedToast', { kind: isEatOut ? _t('inv.savedEatOut') : _t('inv.savedPurchase'), booked })
+    + (directItems.length ? _t('inv.savedDirectPart', { n: directItems.length }) : '')
+    + (logItems.length ? _t('inv.savedLogPart', { n: logItems.length }) : '')
+    + (guestItems ? _t('inv.savedGuestPart', { n: guestItems, v: invEur(split.guestAmount || 0) }) : '')
+    + (revalued ? _t('inv.savedRevalPart', { n: revalued }) : '')
+    + (assetsCreated ? _t('inv.savedAssetPart', { n: assetsCreated }) : '')
+    + (recordsCreated ? _t('inv.savedRecPart', { n: recordsCreated }) : '')
+  );
   if (isEatOut) {
     if (dcDoc && typeof invDocGoto === 'function') setTimeout(() => invDocGoto(dcDoc.docId), 350);
     else { invTab = 'docs'; setTimeout(() => openInventoryModal('docs'), 350); }
@@ -3337,18 +3347,19 @@ function invSaveDraft(force = false) {
 function invDeletePurchase(id) {
   const p = state.purchases.find(x => x.id === id);
   if (!p) return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   showConfirmDialog({
-    title: 'Einkauf löschen?',
+    title: _t('inv.delPurTitle'),
     message: `${p.store} · ${p.date} · ${invEur(p.totalAmount)}`,
-    detail: 'Die gebuchten Zugänge werden wieder vom Lagerbestand abgezogen, Direktverzehr wird storniert und daraus erzeugte Daily-Log-Einträge werden entfernt.' + (p.finDocId ? ' Der Beleg im Finance-Modul (Stash) wird mit storniert, sofern er noch nicht mit der Bank ausgeglichen ist.' : ''),
-    confirmLabel: 'Löschen',
+    detail: _t('inv.delPurDetail') + (p.finDocId ? _t('inv.delPurStashNote') : ''),
+    confirmLabel: _t('common.delete'),
     danger: true,
     onConfirm: () => {
       const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
       const docs = docIds.map(invDocFind).filter(Boolean);
       if (docs.length) {
         // Beleg-Pfad: Storno-Belege (nur, falls nicht schon manuell storniert)
-        docs.forEach(dc => { if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Bon gelöscht (${p.store || ''} ${p.date})` }); });
+        docs.forEach(dc => { if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: _t('inv.revDelPurLabel', { id: dc.docId, store: p.store || '', date: p.date }) }); });
       } else {
         (p.items || []).forEach(it => {
           if (it.invKey && it.grams) invRemoveStock(it.invKey, it.grams, Number(it.totalPrice) || 0);
@@ -3454,6 +3465,7 @@ function openInventoryModal(tab, opts = null) {
 
 // --- Bestand ---
 function invRenderStock() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const unv = invUnvaluedItems().length;
   const act = (onclick, icon, label) => `<button type="button" onclick="${onclick}" class="flex-1 min-w-0 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-2xl bg-card hover:bg-cardHover border border-border text-zinc-200 hover:text-white text-xs font-semibold transition">${uiIcon(icon, 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${label}</span></button>`;
   return `
@@ -3463,23 +3475,23 @@ function invRenderStock() {
       <div class="flex flex-wrap items-center gap-2">
         <div class="relative flex-1 min-w-[10rem]">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500 pointer-events-none">${uiIcon('search', 'w-4 h-4')}</span>
-          <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="Liste filtern…" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
+          <input id="invStockSearchInput" type="text" value="${invEsc(invStockFilter)}" placeholder="${invEsc(_t('inv.filterPh'))}" oninput="invStockFilter = this.value; document.getElementById('invStockClearBtn')?.classList.toggle('hidden', !this.value.trim()); invRefreshStockList()"
             class="w-full pl-9 pr-8 py-2 rounded-2xl bg-card border border-border text-sm text-white placeholder:text-zinc-500" />
-          <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="Suche leeren"
+          <button id="invStockClearBtn" type="button" onclick="invStockFilter=''; const i=document.getElementById('invStockSearchInput'); if(i){i.value='';i.focus();} this.classList.add('hidden'); invRefreshStockList()" aria-label="${invEsc(_t('inv.clearSearchAria'))}"
             class="${String(invStockFilter || '').trim() ? '' : 'hidden '}absolute right-2.5 top-1/2 -translate-y-1/2 w-5 h-5 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-[11px] flex items-center justify-center transition">✕</button>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
           <button type="button" onclick="invStockInStockOnly = !invStockInStockOnly; render()" aria-pressed="${invStockInStockOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockInStockOnly ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">mit Bestand</button>
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockInStockOnly ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterInStock')}</button>
           <button type="button" onclick="invStockLowOnly = !invStockLowOnly; render()" aria-pressed="${invStockLowOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">niedrig</button>
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockLowOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterLow')}</button>
           <button type="button" onclick="invStockNoPriceOnly = !invStockNoPriceOnly; render()" aria-pressed="${invStockNoPriceOnly}"
-            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">ohne Preis</button>
+            class="shrink-0 px-3 py-2 rounded-2xl border text-xs font-semibold transition ${invStockNoPriceOnly ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:text-white'}">${_t('inv.filterNoPrice')}</button>
         </div>
       </div>
       <div class="flex gap-2">
-        ${unv ? act('invOpenBackfill()', 'euro', `${unv} bewerten`) : ''}
-        ${act('invLowStockToShoppingList()', 'cart', 'Nachkauf')}
+        ${unv ? act('invOpenBackfill()', 'euro', _t('inv.btnValueItems', { n: unv })) : ''}
+        ${act('invLowStockToShoppingList()', 'cart', _t('inv.btnRestock'))}
       </div>
       <div id="invStockList" class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${invStockRowsHtml()}</div>
     </div>`;
@@ -3501,9 +3513,10 @@ function invLowStockToShoppingList() {
       const qty = Math.max(1, Math.round(min * 2 - Math.max(0, it.currentGrams)));
       return { name: it.name, grams: isDisc && Number(it.pack_size) > 0 ? 1 : qty, ...(isDisc ? { unit: 'Stk.' } : {}) };
     });
-  if (!items.length) { if (typeof showToast === 'function') showToast('Keine Artikel unter dem Mindestbestand (Mindestbestand je Artikel setzen).'); return; }
-  const cnt = typeof mergeIngredientsIntoShoppingList === 'function' ? mergeIngredientsIntoShoppingList(items, 'Lager: Nachkauf') : 0;
-  if (typeof showToast === 'function') showToast(`${cnt || items.length} Artikel auf die Einkaufsliste gesetzt`);
+  const _t = typeof t === 'function' ? t : (k, p) => k;
+  if (!items.length) { if (typeof showToast === 'function') showToast(_t('inv.noLowStockToast')); return; }
+  const cnt = typeof mergeIngredientsIntoShoppingList === 'function' ? mergeIngredientsIntoShoppingList(items, _t('inv.restockSource')) : 0;
+  if (typeof showToast === 'function') showToast(_t('inv.addedToShopList', { n: cnt || items.length }));
 }
 
 // Kompakte KPI-Kachel fürs Haupt-Dashboard (nur bei aktivem Modul)
@@ -3538,16 +3551,18 @@ function invFilteredStockItems() {
 }
 
 function invStockCountHtml() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const list = invFilteredStockItems();
   const total = Object.values(state.inventory || {}).filter(invIsActiveItem).length;
   return list.length === total
-    ? `${total} Artikel`
-    : `${list.length} von ${total} Artikeln`;
+    ? _t('inv.stockCountAll', { n: total })
+    : _t('inv.stockCountPart', { l: list.length, t: total });
 }
 
 function invStockRowsHtml() {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const list = invFilteredStockItems();
-  if (!list.length) return '<p class="text-sm text-zinc-500 text-center py-8">Keine Artikel im Lager. Scanne einen Kassenbon oder buche einen Zugang.</p>';
+  if (!list.length) return `<p class="text-sm text-zinc-500 text-center py-8">${_t('inv.stockEmpty')}</p>`;
   return list.map(it => {
     const min = Number(it.minThresholdGrams) || 0;
     const noStock = !(Number(it.currentGrams) > 0);
@@ -3558,11 +3573,11 @@ function invStockRowsHtml() {
     const avg100 = Number(it.avgPricePer100g) || 0;
     const bar = min > 0 ? Math.max(3, Math.min(100, (it.currentGrams / (min * 2)) * 100)) : 0;
     const stockBadge = noStock
-      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs font-medium">Leer</span>`
+      ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-400 text-xs font-medium">${_t('inv.stockEmptyBadge')}</span>`
       : `<span class="px-2 py-0.5 rounded-lg ${low ? 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300' : 'bg-cyan-500/15 border-cyan-500/35 text-cyan-300'} border text-xs font-semibold">${invFmtStock(it)}</span>`;
     const valBadge = Number(it.totalValue) > 0
       ? `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${invEur(it.totalValue)}</span>`
-      : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-500 text-xs">unbewertet</span>`;
+      : `<span class="px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-zinc-500 text-xs">${_t('inv.stockUnvaluedBadge')}</span>`;
     const mapBadge = avg100 > 0
       ? `<span class="px-2 py-0.5 rounded-lg bg-sky-500/10 border border-sky-500/25 text-sky-300 text-xs font-medium">Ø ${invEur(avg100 * 10)}/${kgUnit}</span>`
       : '';
@@ -3595,16 +3610,17 @@ function invSetStock(key, value) {
   const eps = invIsDiscreteUnit(it.unit) ? 0.0005 : 0.04;
   if (Math.abs(g - oldG) > eps) {
     // Inventurdifferenz als Materialbeleg (INV_ADJUSTMENT), bewertet zum Ø-Preis
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     const res = postMaterialDocument({
       movementType: 'INV_ADJUSTMENT',
       referenceId: key,
-      referenceLabel: `Inventur: ${it.name}`,
+      referenceLabel: _t('inv.countRefLabel', { name: it.name }),
       items: [{ foodId: key, foodName: it.name, unit: it.unit, quantityGrams: g - oldG }],
       save: false
     });
-    if (!res.ok) { showToast(`Inventur nicht gebucht: ${res.errors[0]}`); return; }
+    if (!res.ok) { showToast(_t('inv.countErr', { err: res.errors[0] })); return; }
     const line = res.doc && res.doc.items[0];
-    invMove('adjust', key, g - oldG, line ? line.totalValue : 0, 'Inventur');
+    invMove('adjust', key, g - oldG, line ? line.totalValue : 0, _t('inv.countNote'));
   }
   saveState();
   openInventoryModal('stock');
@@ -3713,10 +3729,11 @@ function invSoftDeleteItem(key) {
     if (typeof invViewKey !== 'undefined' && invViewKey === key) invViewKey = null;
     saveState();
     if (typeof render === 'function') render();
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     const safeKey = invEscJsArg(key);
     const msg = refs.length
-      ? `„${it.name}“ im Papierkorb (${refs.length} Rezept-Ref. bleiben erhalten)`
-      : `„${it.name}“ in den Papierkorb verschoben`;
+      ? _t('inv.trashMsgRefs', { name: it.name, n: refs.length })
+      : _t('inv.trashMsg', { name: it.name });
     if (typeof showUndoToast === 'function') {
       showUndoToast(msg, `invUndoSoftDelete('${safeKey}')`);
     } else if (typeof showToast === 'function') {
@@ -3742,7 +3759,7 @@ function invArchiveItem(key) {
     if (typeof invViewKey !== 'undefined' && invViewKey === key) invViewKey = null;
     saveState();
     if (typeof render === 'function') render();
-    if (typeof showToast === 'function') showToast(`„${it.name}“ archiviert`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('inv.archivedToast', { name: it.name }) : `„${it.name}“ archiviert`);
   } finally {
     invStatusTransitionLock = false;
   }
@@ -3758,7 +3775,9 @@ function invRestoreItem(key, opts) {
     saveState();
     if (typeof render === 'function') render();
     if (typeof showToast === 'function') {
-      showToast(opts && opts.fromUndo ? `✓ „${it.name}“ wiederhergestellt` : `„${it.name}“ wiederhergestellt`);
+      showToast(typeof t === 'function'
+        ? t(opts && opts.fromUndo ? 'inv.restoredUndoToast' : 'inv.restoredToast', { name: it.name })
+        : (opts && opts.fromUndo ? `✓ „${it.name}“ wiederhergestellt` : `„${it.name}“ wiederhergestellt`));
     }
   } finally {
     invStatusTransitionLock = false;
@@ -3768,15 +3787,16 @@ function invRestoreItem(key, opts) {
 function invPurgeItem(key) {
   const it = state.inventory && state.inventory[key];
   if (!it) return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const refs = invFindRecipeReferences(key);
   const refNote = refs.length
-    ? ` Achtung: Wird in ${refs.length} Rezept(en) referenziert (${refs.slice(0, 3).map(r => r.name).join(', ')}${refs.length > 3 ? ' …' : ''}). Rezepte und Buchungshistorie bleiben erhalten, die Bestandsverknüpfung entfällt.`
-    : ' Buchungshistorie und Belege bleiben erhalten, der Vorrats-Datensatz wird endgültig entfernt.';
+    ? _t('inv.purgeRefNote', { n: refs.length, names: refs.slice(0, 3).map(r => r.name).join(', ') + (refs.length > 3 ? ' …' : '') })
+    : _t('inv.purgeNoRefNote');
   showConfirmDialog({
-    title: 'Artikel endgültig löschen?',
+    title: _t('inv.purgeTitle'),
     message: it.name,
-    detail: `Dieser Schritt kann nicht rückgängig gemacht werden.${refNote}`,
-    confirmLabel: 'Endgültig löschen',
+    detail: _t('inv.purgeDetail', { note: refNote }),
+    confirmLabel: _t('inv.purgeConfirm'),
     danger: true,
     onConfirm: () => {
       if (invStatusTransitionLock) return;
@@ -3790,7 +3810,7 @@ function invPurgeItem(key) {
         if (typeof invViewKey !== 'undefined' && invViewKey === key) invViewKey = null;
         saveState();
         if (typeof render === 'function') render();
-        if (typeof showToast === 'function') showToast(`„${name}“ endgültig gelöscht`);
+        if (typeof showToast === 'function') showToast(_t('inv.purgedToast', { name }));
       } finally {
         invStatusTransitionLock = false;
       }
