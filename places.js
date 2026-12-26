@@ -72,7 +72,8 @@ async function placesFetchWithTimeout(url, opts, timeoutMs) {
 }
 
 async function placesFetchNominatimFast(lat, lng, timeoutMs = PLACES_GEO_TIMEOUT_MS) {
-  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1&accept-language=de`;
+  const lang = typeof getLang === 'function' && getLang() === 'en' ? 'en' : 'de';
+  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&zoom=18&addressdetails=1&accept-language=${lang}`;
   const res = await placesFetchWithTimeout(url, { headers: { 'Accept': 'application/json' } }, timeoutMs);
   if (res.status === 429) {
     const err = new Error('RATE_LIMIT');
@@ -224,7 +225,7 @@ function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
 
   // 1) Exakter Treffer in placeLabels
   if (placeKey && labels[placeKey] && labels[placeKey].name && !placesIsCrypticLabel(labels[placeKey].name)) {
-    return { name: String(labels[placeKey].name).trim(), source: 'Lokal', matchType: 'exact' };
+    return { name: String(labels[placeKey].name).trim(), source: typeof t === 'function' ? t('pl.srcLocal') : 'Lokal', matchType: 'exact' };
   }
 
   // 2) Suffix-/Alias-Match über placeId oder "Ort (IqD-MM)" in placeLabels
@@ -241,7 +242,7 @@ function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
       const aliasList = Array.isArray(entry.aliases) ? entry.aliases.map(a => String(a || '').toLowerCase()) : [];
       const matched = needles.some(n => kLow === n || (n.length >= 5 && kLow.endsWith(n)) || aliasList.includes(n));
       if (matched) {
-        return { name: String(entry.name).trim(), source: 'Alias', matchType: 'alias' };
+        return { name: String(entry.name).trim(), source: typeof t === 'function' ? t('pl.srcAlias') : 'Alias', matchType: 'alias' };
       }
     }
   }
@@ -262,7 +263,7 @@ function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
       }
     }
     if (best) {
-      return { name: best.name, source: `Nähe (${Math.round(best.dist)} m)`, matchType: 'coord_near' };
+      return { name: best.name, source: typeof t === 'function' ? t('pl.srcNear', { m: Math.round(best.dist) }) : `Nähe (${Math.round(best.dist)} m)`, matchType: 'coord_near' };
     }
   }
 
@@ -270,12 +271,12 @@ function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
   if (cache && typeof cache === 'object') {
     const exact = (placeKey && cache[placeKey] && cache[placeKey].name) ? cache[placeKey] : null;
     if (exact && !placesIsCrypticLabel(exact.name) && exact.name !== rawLabel) {
-      return { name: String(exact.name).trim(), source: `${exact.source || 'Cache'} · Cache`, matchType: 'cache' };
+      return { name: String(exact.name).trim(), source: typeof t === 'function' ? t('pl.srcCache', { src: exact.source || 'Cache' }) : `${exact.source || 'Cache'} · Cache`, matchType: 'cache' };
     }
     const ck = placesCoordClusterKey(v);
     const ckHit = (ck && cache[ck] && cache[ck].name) ? cache[ck] : null;
     if (ckHit && !placesIsCrypticLabel(ckHit.name) && ckHit.name !== rawLabel) {
-      return { name: String(ckHit.name).trim(), source: `${ckHit.source || 'Cache'} · Cache`, matchType: 'cache_coord' };
+      return { name: String(ckHit.name).trim(), source: typeof t === 'function' ? t('pl.srcCache', { src: ckHit.source || 'Cache' }) : `${ckHit.source || 'Cache'} · Cache`, matchType: 'cache_coord' };
     }
     if (shortCode && shortCode.length >= 5) {
       const scLow = shortCode.toLowerCase();
@@ -285,7 +286,7 @@ function placesFindLocalMatch(placeKey, rawLabel, v, opts = {}) {
         const entry = cache[k];
         if (!entry || !entry.name || placesIsCrypticLabel(entry.name)) continue;
         if (String(k).toLowerCase().endsWith(scLow)) {
-          return { name: String(entry.name).trim(), source: `${entry.source || 'Cache'} · Suffix`, matchType: 'cache_suffix' };
+          return { name: String(entry.name).trim(), source: typeof t === 'function' ? t('pl.srcSuffix', { src: entry.source || 'Cache' }) : `${entry.source || 'Cache'} · Suffix`, matchType: 'cache_suffix' };
         }
       }
     }
@@ -321,7 +322,7 @@ function placesBuildNeighborContext(list, idx, maxEachSide = 2) {
 function placesParseGeminiPlaceResponse(rawText) {
   const txt = String(rawText || '').trim();
   if (!txt) {
-    return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI lieferte eine leere Antwort.' };
+    return { ok: false, name: '', candidates: [], kind: 'no_match', message: typeof t === 'function' ? t('pl.aiEmptyResp') : 'KI lieferte eine leere Antwort.' };
   }
   const cleanedJson = txt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
   if (cleanedJson.startsWith('{')) {
@@ -342,7 +343,7 @@ function placesParseGeminiPlaceResponse(rawText) {
           name: '',
           candidates,
           kind: candidates.length ? 'ambiguous' : 'no_match',
-          message: String(obj.reason || 'Kein eindeutiger Ort ermittelbar.').trim()
+          message: String(obj.reason || (typeof t === 'function' ? t('pl.aiNoMatch') : 'Kein eindeutiger Ort ermittelbar.')).trim()
         };
       }
       if (status === 'ambiguous' || (candidates.length > 1 && !name)) {
@@ -351,7 +352,7 @@ function placesParseGeminiPlaceResponse(rawText) {
           name: '',
           candidates: candidates.length ? candidates : (name ? [name] : []),
           kind: 'ambiguous',
-          message: String(obj.reason || 'Mehrere mögliche Orte gefunden – bitte auswählen.').trim()
+          message: String(obj.reason || (typeof t === 'function' ? t('pl.aiAmbiguous') : 'Mehrere mögliche Orte gefunden – bitte auswählen.')).trim()
         };
       }
       if (name && name.length >= 2 && name.length <= 120 && !placesIsCrypticLabel(name)) {
@@ -360,21 +361,21 @@ function placesParseGeminiPlaceResponse(rawText) {
       if (candidates.length === 1) {
         return { ok: true, name: candidates[0], candidates, kind: 'ok', message: '' };
       }
-      return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI konnte keinen eindeutigen Ortsnamen bestimmen.' };
+      return { ok: false, name: '', candidates: [], kind: 'no_match', message: typeof t === 'function' ? t('pl.aiNoName') : 'KI konnte keinen eindeutigen Ortsnamen bestimmen.' };
     } catch (e) {
-      return { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-Antwort nicht lesbar (${e.message}).` };
+      return { ok: false, name: '', candidates: [], kind: 'api_error', message: typeof t === 'function' ? t('pl.aiParseErr', { msg: e.message }) : `KI-Antwort nicht lesbar (${e.message}).` };
     }
   }
 
   // Fallback für Klartext-Antwort
   const firstLine = txt.split(/\r?\n/)[0].replace(/^["„']|["“']$/g, '').trim();
   if (/^(unbekannt|nicht ermittelbar|kein treffer|unknown|none|n\/a)/i.test(firstLine)) {
-    return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'Kein eindeutiger Ort ermittelbar.' };
+    return { ok: false, name: '', candidates: [], kind: 'no_match', message: typeof t === 'function' ? t('pl.aiNoMatch') : 'Kein eindeutiger Ort ermittelbar.' };
   }
   if (firstLine && firstLine.length >= 2 && firstLine.length <= 120 && !placesIsCrypticLabel(firstLine)) {
     return { ok: true, name: firstLine, candidates: [], kind: 'ok', message: '' };
   }
-  return { ok: false, name: '', candidates: [], kind: 'no_match', message: 'KI lieferte keinen verwertbaren Ortsnamen.' };
+  return { ok: false, name: '', candidates: [], kind: 'no_match', message: typeof t === 'function' ? t('pl.aiUnusable') : 'KI lieferte keinen verwertbaren Ortsnamen.' };
 }
 
 const PLACES_MONTH_NAMES_DE = [
@@ -528,7 +529,7 @@ function placesParseQuery(rawQuery) {
     } else if (foundMonth) {
       out.month = placesPad2(foundMonth);
       out.hasDateFilter = true;
-      labels.push(`${PLACES_MONTH_NAMES_DE[foundMonth - 1]} (alle Jahre)`);
+      labels.push(typeof t === 'function' ? t('pl.allYears', { month: PLACES_MONTH_NAMES_DE[foundMonth - 1] }) : `${PLACES_MONTH_NAMES_DE[foundMonth - 1]} (alle Jahre)`);
       work = keep.join(' ');
     } else if (foundYear) {
       out.year = foundYear;
@@ -563,15 +564,19 @@ function placesIcon(name, cls = 'w-4 h-4') {
 function placesFmtDur(min) {
   const m = Math.max(0, Math.round(Number(min) || 0));
   if (m === 0) return '';
-  if (m < 60) return `${m} Min`;
+  if (m < 60) return typeof t === 'function' ? t('pl.durMin', { m }) : `${m} Min`;
   const h = Math.floor(m / 60);
   const r = m % 60;
-  return r > 0 ? `${h} Std ${r} Min` : `${h} Std`;
+  return r > 0 ? (typeof t === 'function' ? t('pl.durHrMin', { h, r }) : `${h} Std ${r} Min`) : (typeof t === 'function' ? t('pl.durHr', { h }) : `${h} Std`);
 }
 
 function placesFmtDateDe(iso) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(iso || ''))) return String(iso || '');
   const [y, m, d] = String(iso).split('-').map(Number);
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  if (loc.startsWith('en')) {
+    return new Date(y, m - 1, d).toLocaleDateString(loc, { weekday: 'short', year: 'numeric', month: 'short', day: 'numeric' });
+  }
   const wd = PLACES_WEEKDAYS_SHORT_DE[new Date(y, m - 1, d).getDay()] || '';
   return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.${y}`;
 }
@@ -579,6 +584,10 @@ function placesFmtDateDe(iso) {
 function placesFmtMonthYear(ym) {
   if (!/^\d{4}-\d{2}$/.test(String(ym || ''))) return String(ym || '');
   const [y, m] = String(ym).split('-').map(Number);
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  if (loc.startsWith('en')) {
+    return new Date(y, m - 1, 1).toLocaleDateString(loc, { month: 'long', year: 'numeric' });
+  }
   return `${PLACES_MONTH_NAMES_DE[m - 1] || m} ${y}`;
 }
 
@@ -600,16 +609,16 @@ function placesGetLabelObj(key) {
 
 function placesGetDisplayName(v) {
   if (typeof getTimelinePlaceDisplayName === 'function') return getTimelinePlaceDisplayName(v);
-  if (!v || typeof v !== 'object') return 'Unbekannter Ort';
+  if (!v || typeof v !== 'object') return typeof t === 'function' ? t('pl.unknownPlace') : 'Unbekannter Ort';
   const key = placesGetVisitKey(v);
   const lbl = placesGetLabelObj(key);
   if (lbl && lbl.name) return lbl.name;
   if (v.name) return String(v.name);
-  const t = String(v.type || '').toUpperCase();
-  if (t === 'INFERRED_HOME' || t === 'HOME') return 'Zuhause';
-  if (t === 'INFERRED_WORK' || t === 'WORK') return 'Arbeit';
+  const ty = String(v.type || '').toUpperCase();
+  if (ty === 'INFERRED_HOME' || ty === 'HOME') return typeof t === 'function' ? t('pl.home') : 'Zuhause';
+  if (ty === 'INFERRED_WORK' || ty === 'WORK') return typeof t === 'function' ? t('pl.work') : 'Arbeit';
   if (v.lat != null && v.lng != null) return `${Number(v.lat).toFixed(4)}, ${Number(v.lng).toFixed(4)}`;
-  return 'Unbekannter Ort';
+  return typeof t === 'function' ? t('pl.unknownPlace') : 'Unbekannter Ort';
 }
 
 function placesClassifyCategory(v, label, customCategory) {
@@ -632,9 +641,9 @@ function placesClassifyCategory(v, label, customCategory) {
 }
 
 function placesCategoryMeta(cat) {
-  if (cat === 'home') return { label: 'Alltag / Wohnort', short: 'Zuhause', cls: 'bg-zinc-800/90 text-zinc-300 border-zinc-700/80' };
-  if (cat === 'work') return { label: 'Arbeit / Projekt', short: 'Arbeit', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
-  return { label: 'Aufenthalt / Reise', short: 'Reise / Ort', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' };
+  if (cat === 'home') return { label: typeof t === 'function' ? t('pl.catHomeLabel') : 'Alltag / Wohnort', short: typeof t === 'function' ? t('pl.home') : 'Zuhause', cls: 'bg-zinc-800/90 text-zinc-300 border-zinc-700/80' };
+  if (cat === 'work') return { label: typeof t === 'function' ? t('pl.catWorkLabel') : 'Arbeit / Projekt', short: typeof t === 'function' ? t('pl.work') : 'Arbeit', cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30' };
+  return { label: typeof t === 'function' ? t('pl.catTripLabel') : 'Aufenthalt / Reise', short: typeof t === 'function' ? t('pl.catTripShort') : 'Reise / Ort', cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30' };
 }
 
 function placesGetVisitMap(st) {
@@ -780,7 +789,7 @@ function placesDashboardTileSummary(st) {
   const map = placesGetVisitMap(s);
   const dates = placesGetSortedDates(map);
   if (!dates.length) {
-    return { days: 0, visits: 0, range: '', lastPlace: '', sub: 'Noch keine Standortdaten · Import & Sync' };
+    return { days: 0, visits: 0, range: '', lastPlace: '', sub: typeof t === 'function' ? t('pl.tileEmpty') : 'Noch keine Standortdaten · Import & Sync' };
   }
   let visits = 0;
   dates.forEach(d => {
@@ -794,10 +803,10 @@ function placesDashboardTileSummary(st) {
   const lastVisit = lastList.length ? lastList[lastList.length - 1] : null;
   const lastPlace = lastVisit ? placesGetDisplayName(lastVisit) : '';
   const parts = [
-    `${visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Aufenthalte`,
+    typeof t === 'function' ? t('pl.tileVisits', { n: visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) }) : `${visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Aufenthalte`,
     range
   ];
-  if (lastPlace) parts.push(`zuletzt: ${lastPlace}`);
+  if (lastPlace) parts.push(typeof t === 'function' ? t('pl.tileLast', { place: lastPlace }) : `zuletzt: ${lastPlace}`);
   return {
     days: dates.length,
     visits,
@@ -936,12 +945,12 @@ async function placesSyncCloud(direction = 'both') {
     ? isAppOffline()
     : (typeof navigator !== 'undefined' && navigator.onLine === false);
   if (offline) {
-    placesViewState.syncStatus = 'Offline – lokale Daten bleiben verfügbar.';
+    placesViewState.syncStatus = typeof t === 'function' ? t('pl.syncOffline') : 'Offline – lokale Daten bleiben verfügbar.';
     render();
     return;
   }
   placesViewState.syncBusy = true;
-  placesViewState.syncStatus = 'Synchronisiere mit Supabase …';
+  placesViewState.syncStatus = typeof t === 'function' ? t('pl.syncing') : 'Synchronisiere mit Supabase …';
   render();
 
   try {
@@ -956,13 +965,13 @@ async function placesSyncCloud(direction = 'both') {
           render();
           return;
         }
-        throw new Error((pullRes && (pullRes.message || pullRes.reason || `HTTP ${pullRes.status}`)) || 'Abruf fehlgeschlagen');
+        throw new Error((pullRes && (pullRes.message || pullRes.reason || `HTTP ${pullRes.status}`)) || (typeof t === 'function' ? t('pl.syncPullFailed') : 'Abruf fehlgeschlagen'));
       }
       pulled = Number(pullRes.count) || 0;
     }
     if ((direction === 'push' || direction === 'both') && typeof syncTimelineVisitsToCloud === 'function') {
       const pushRes = await syncTimelineVisitsToCloud(null, (done, total) => {
-        placesViewState.syncStatus = `Sichere Tage … ${done}/${total}`;
+        placesViewState.syncStatus = typeof t === 'function' ? t('pl.syncPushing', { done, total }) : `Sichere Tage … ${done}/${total}`;
         const el = typeof document !== 'undefined' ? document.getElementById('placesSyncStatus') : null;
         if (el) el.textContent = placesViewState.syncStatus;
       });
@@ -973,13 +982,13 @@ async function placesSyncCloud(direction = 'both') {
           render();
           return;
         }
-        throw new Error((pushRes && (pushRes.message || pushRes.reason || `HTTP ${pushRes.status}`)) || 'Upload fehlgeschlagen');
+        throw new Error((pushRes && (pushRes.message || pushRes.reason || `HTTP ${pushRes.status}`)) || (typeof t === 'function' ? t('pl.syncPushFailed') : 'Upload fehlgeschlagen'));
       }
       pushed = Number(pushRes.uploaded) || 0;
     }
-    placesViewState.syncStatus = `✓ Sync abgeschlossen (${pulled} Tage geladen, ${pushed} gesichert).`;
+    placesViewState.syncStatus = typeof t === 'function' ? t('pl.syncDone', { pulled, pushed }) : `✓ Sync abgeschlossen (${pulled} Tage geladen, ${pushed} gesichert).`;
   } catch (err) {
-    placesViewState.syncStatus = `Sync-Fehler: ${err?.message || String(err)} (lokaler Stand aktiv)`;
+    placesViewState.syncStatus = typeof t === 'function' ? t('pl.syncError', { err: err?.message || String(err) }) : `Sync-Fehler: ${err?.message || String(err)} (lokaler Stand aktiv)`;
   } finally {
     placesViewState.syncBusy = false;
     render();
@@ -1075,31 +1084,31 @@ async function placesHandleImportFile(event) {
       const parsed = placesParseSimpleCsvToVisits(text);
       const dayCount = Object.keys(parsed).length;
       if (!dayCount) {
-        placesViewState.importNotice = 'CSV konnte nicht gelesen werden (erwartet mindestens Spalte „date“ im Format JJJJ-MM-TT).';
+        placesViewState.importNotice = typeof t === 'function' ? t('pl.csvErr') : 'CSV konnte nicht gelesen werden (erwartet mindestens Spalte „date“ im Format JJJJ-MM-TT).';
         render();
         return;
       }
       if (!state.timelineVisits || typeof state.timelineVisits !== 'object') state.timelineVisits = {};
       const res = placesDedupeMergeVisits(state.timelineVisits, parsed);
       if (typeof saveState === 'function') saveState();
-      placesViewState.importNotice = `✓ CSV importiert: ${res.added} neue Aufenthalte (${res.skipped} Duplikate übersprungen).`;
+      placesViewState.importNotice = typeof t === 'function' ? t('pl.csvOk', { added: res.added, skipped: res.skipped }) : `✓ CSV importiert: ${res.added} neue Aufenthalte (${res.skipped} Duplikate übersprungen).`;
       render();
       return;
     }
 
     if (typeof importGoogleTimelineJson === 'function') {
-      placesViewState.importNotice = 'Importiere Timeline.json …';
+      placesViewState.importNotice = typeof t === 'function' ? t('pl.importingJson') : 'Importiere Timeline.json …';
       render();
       await importGoogleTimelineJson(event);
-      placesViewState.importNotice = '✓ Timeline.json verarbeitet.';
+      placesViewState.importNotice = typeof t === 'function' ? t('pl.importedJson') : '✓ Timeline.json verarbeitet.';
       render();
       return;
     }
 
-    placesViewState.importNotice = 'Timeline-Importer nicht verfügbar.';
+    placesViewState.importNotice = typeof t === 'function' ? t('pl.importerMissing') : 'Timeline-Importer nicht verfügbar.';
     render();
   } catch (err) {
-    placesViewState.importNotice = `Import-Fehler: ${err?.message || String(err)}`;
+    placesViewState.importNotice = typeof t === 'function' ? t('pl.importErr', { err: err?.message || String(err) }) : `Import-Fehler: ${err?.message || String(err)}`;
     render();
   }
 }
@@ -1133,7 +1142,7 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
 
   const sampleInfo = sample ? `
     <div class="rounded-xl bg-zinc-950/70 border border-border p-3 text-xs space-y-1">
-      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">Ausgewählter Aufenthalt</div>
+      <div class="text-[10px] uppercase tracking-wider text-zinc-500 font-semibold">${typeof t === 'function' ? t('pl.selectedVisit') : 'Ausgewählter Aufenthalt'}</div>
       <div class="text-white font-medium">${placesEsc(placesFmtDateDe(sampleDate))}</div>
       <div class="text-zinc-400 font-mono text-[11px]">${placesEsc((sample.start || '??:??') + '–' + (sample.end || '??:??'))}${sample.durMin > 0 ? ` · ${placesEsc(placesFmtDur(sample.durMin))}` : ''}</div>
     </div>` : '';
@@ -1145,7 +1154,7 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
           <span class="inline-flex items-center px-2 py-0.5 rounded-lg border text-[10px] font-semibold ${catMeta.cls}">${placesEsc(catMeta.label)}</span>
           <h3 class="text-base font-bold text-white mt-1.5 break-words">${placesEsc(displayName)}</h3>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${typeof t === 'function' ? t('pl.closeAria') : 'Schließen'}" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
       </div>
 
       ${sampleInfo}
@@ -1153,43 +1162,43 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-sm font-bold text-white">${agg ? agg.visits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
-          <div class="text-[10px] text-zinc-400">Besuche</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.lblVisits') : 'Besuche'}</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-sm font-bold text-white">${agg ? agg.days.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')) : '—'}</div>
-          <div class="text-[10px] text-zinc-400">Tage</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.lblDays') : 'Tage'}</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-sm font-bold text-white">${agg && agg.totalMin > 0 ? placesEsc(placesFmtDur(agg.totalMin)) : '—'}</div>
-          <div class="text-[10px] text-zinc-400">Gesamt</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.lblTotal') : 'Gesamt'}</div>
         </div>
       </div>
 
       ${hasCoords || (agg && agg.firstDate) ? `
         <div class="rounded-xl bg-zinc-950/60 border border-border p-3 space-y-1.5 text-xs">
-          ${agg && agg.firstDate ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Zeitraum</span><span class="text-zinc-200 font-medium">${placesEsc(placesFmtDateDe(agg.firstDate))} – ${placesEsc(placesFmtDateDe(agg.lastDate))}</span></div>` : ''}
-          ${hasCoords ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Koordinaten</span><span class="text-zinc-200 font-mono text-[11px]">${lat.toFixed(5)}, ${lng.toFixed(5)}</span></div>` : ''}
-          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1.5 text-cyan-300 hover:underline text-[11px] font-semibold">${placesIcon('map', 'w-3.5 h-3.5')}<span>In Google Maps öffnen</span></a>` : ''}
+          ${agg && agg.firstDate ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">${typeof t === 'function' ? t('pl.lblRange') : 'Zeitraum'}</span><span class="text-zinc-200 font-medium">${placesEsc(placesFmtDateDe(agg.firstDate))} – ${placesEsc(placesFmtDateDe(agg.lastDate))}</span></div>` : ''}
+          ${hasCoords ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">${typeof t === 'function' ? t('pl.lblCoords') : 'Koordinaten'}</span><span class="text-zinc-200 font-mono text-[11px]">${lat.toFixed(5)}, ${lng.toFixed(5)}</span></div>` : ''}
+          ${mapsUrl ? `<a href="${mapsUrl}" target="_blank" rel="noopener" class="mt-1 inline-flex items-center gap-1.5 text-cyan-300 hover:underline text-[11px] font-semibold">${placesIcon('map', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('pl.openMaps') : 'In Google Maps öffnen'}</span></a>` : ''}
         </div>` : ''}
 
       <div class="space-y-2.5 pt-1">
         <div>
-          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Ortsname</label>
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">${typeof t === 'function' ? t('pl.lblPlaceName') : 'Ortsname'}</label>
           <input id="placeDetailNameInput" type="text" value="${placesEsc(lblObj.name || '')}" placeholder="${placesEsc(displayName)}"
             class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Kategorie</label>
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">${typeof t === 'function' ? t('pl.lblCategory') : 'Kategorie'}</label>
           <select id="placeDetailCatSelect" class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50">
-            <option value="" ${!lblObj.category ? 'selected' : ''}>Automatisch (${placesEsc(catMeta.short)})</option>
-            <option value="home" ${lblObj.category === 'home' ? 'selected' : ''}>Alltag / Wohnort</option>
-            <option value="work" ${lblObj.category === 'work' ? 'selected' : ''}>Arbeit / Projekt</option>
-            <option value="trip" ${lblObj.category === 'trip' ? 'selected' : ''}>Aufenthalt / Reise</option>
+            <option value="" ${!lblObj.category ? 'selected' : ''}>${typeof t === 'function' ? t('pl.catAuto', { cat: placesEsc(catMeta.short) }) : `Automatisch (${placesEsc(catMeta.short)})`}</option>
+            <option value="home" ${lblObj.category === 'home' ? 'selected' : ''}>${typeof t === 'function' ? t('pl.catHomeLabel') : 'Alltag / Wohnort'}</option>
+            <option value="work" ${lblObj.category === 'work' ? 'selected' : ''}>${typeof t === 'function' ? t('pl.catWorkLabel') : 'Arbeit / Projekt'}</option>
+            <option value="trip" ${lblObj.category === 'trip' ? 'selected' : ''}>${typeof t === 'function' ? t('pl.catTripLabel') : 'Aufenthalt / Reise'}</option>
           </select>
         </div>
         <div>
-          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">Notiz</label>
-          <textarea id="placeDetailNoteInput" rows="2" placeholder="Optional: Reiseanlass, Projekt, Hinweis …"
+          <label class="block text-[11px] font-semibold text-zinc-400 mb-1">${typeof t === 'function' ? t('pl.lblNote') : 'Notiz'}</label>
+          <textarea id="placeDetailNoteInput" rows="2" placeholder="${typeof t === 'function' ? t('pl.notePh') : 'Optional: Reiseanlass, Projekt, Hinweis …'}"
             class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50">${placesEsc(noteVal)}</textarea>
         </div>
       </div>
@@ -1197,14 +1206,14 @@ function placesOpenDetailModal(placeKey, sampleDate = '', sampleIdx = -1) {
       <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
         <div class="flex items-center gap-1.5">
           <button type="button" onclick="closeModal(); placesFilterByPlace('${placesEsc(displayName).replace(/'/g, '&#39;')}')"
-            class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Filtern</button>
+            class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">${typeof t === 'function' ? t('pl.btnFilter') : 'Filtern'}</button>
           ${hasCoords && typeof resolvePlaceNameViaNominatim === 'function' ? `
             <button type="button" onclick="placesLookupName('${safeKey}', ${lat}, ${lng})"
-              class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition">${placesIcon('sparkles', 'w-3.5 h-3.5 text-cyan-400')}<span>Adresse</span></button>
+              class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition">${placesIcon('sparkles', 'w-3.5 h-3.5 text-cyan-400')}<span>${typeof t === 'function' ? t('pl.btnAddress') : 'Adresse'}</span></button>
           ` : ''}
         </div>
         <button type="button" onclick="placesSaveDetail('${safeKey}')"
-          class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
+          class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">${typeof t === 'function' ? t('pl.btnSave') : 'Speichern'}</button>
       </div>
     </div>
   `);
@@ -1233,7 +1242,7 @@ function placesSaveDetail(placeKey) {
   }
   if (typeof saveState === 'function') saveState();
   if (typeof closeModal === 'function') closeModal();
-  if (typeof showToast === 'function') showToast('Standort gespeichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastSaved') : 'Standort gespeichert');
   render();
 }
 
@@ -1265,10 +1274,10 @@ function placesExtractGeminiText(data) {
 async function placesResolveViaGemini(ctx) {
   const apiKey = placesGetGeminiApiKey();
   if (!apiKey) {
-    return { ok: false, name: '', candidates: [], kind: 'config', message: 'Kein Gemini-API-Key hinterlegt.', model: '' };
+    return { ok: false, name: '', candidates: [], kind: 'config', message: typeof t === 'function' ? t('pl.errNoGeminiKey') : 'Kein Gemini-API-Key hinterlegt.', model: '' };
   }
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('ai')) {
-    return { ok: false, name: '', candidates: [], kind: 'config', message: 'KI-Modul ist deaktiviert.', model: '' };
+    return { ok: false, name: '', candidates: [], kind: 'config', message: typeof t === 'function' ? t('pl.errAiDisabled') : 'KI-Modul ist deaktiviert.', model: '' };
   }
   const models = placesGetOrderedGeminiModels();
 
@@ -1311,7 +1320,7 @@ async function placesResolveViaGemini(ctx) {
       return { ok: false, name: '', candidates: [], kind, message: msg, model: aiCfg.model || aiCfg.provider };
     }
   }
-  return { ok: false, name: '', candidates: [], kind: 'config', message: 'Kein KI-API-Key hinterlegt.', model: '' };
+  return { ok: false, name: '', candidates: [], kind: 'config', message: typeof t === 'function' ? t('pl.errNoAiKey') : 'Kein KI-API-Key hinterlegt.', model: '' };
 }
 
 // Gebündelter KI-Aufruf: bis zu 8 Orte in EINEM Request (JSON-Map { "<id>": "<Ort>" })
@@ -1448,9 +1457,9 @@ async function placesResolveRow(date, idx, evt, options = {}) {
     ? isAppOffline()
     : (typeof navigator !== 'undefined' && navigator.onLine === false);
   if (offline) {
-    const msg = 'Offline – Ortsauflösung nicht möglich.';
+    const msg = typeof t === 'function' ? t('pl.errOfflineResolve') : 'Offline – Ortsauflösung nicht möglich.';
     placesViewState.rowErrors[rowId] = { rowId, message: msg, kind: 'offline' };
-    if (!silent && typeof showToast === 'function') showToast('Offline – bitte später erneut versuchen');
+    if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastOfflineLater') : 'Offline – bitte später erneut versuchen');
     if (!silent) render();
     return { status: 'error', kind: 'offline', rowId, message: msg };
   }
@@ -1532,33 +1541,33 @@ async function placesResolveRow(date, idx, evt, options = {}) {
         rowId,
         placeKey,
         suggestion: '',
-        source: 'KI · Kandidaten',
+        source: typeof t === 'function' ? t('pl.srcAiCandidates') : 'KI · Kandidaten',
         durationMs,
         candidates: aiResult.candidates,
-        reason: aiResult.message || 'Mehrere mögliche Orte gefunden.'
+        reason: aiResult.message || (typeof t === 'function' ? t('pl.aiAmbiguous') : 'Mehrere mögliche Orte gefunden.')
       };
-      if (!silent && typeof showToast === 'function') showToast('Mehrere Kandidaten – bitte auswählen');
+      if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastPickCand') : 'Mehrere Kandidaten – bitte auswählen');
       return { status: 'ambiguous', rowId, candidates: aiResult.candidates };
     }
 
     // Klare Fehlertrennung
     let kind = 'no_match';
-    let hint = 'Kein passender Ort gefunden.';
+    let hint = typeof t === 'function' ? t('pl.errNoPlaceMatch') : 'Kein passender Ort gefunden.';
     if (geoRateLimited || (aiResult && aiResult.kind === 'rate_limit')) {
       kind = 'rate_limit';
-      hint = (aiResult && aiResult.message) || 'Rate-Limit erreicht – kurz warten und erneut versuchen.';
+      hint = (aiResult && aiResult.message) || (typeof t === 'function' ? t('pl.errRateLimit') : 'Rate-Limit erreicht – kurz warten und erneut versuchen.');
     } else if (geoTimedOut && (!aiResult || aiResult.kind === 'no_match')) {
       kind = 'timeout';
-      hint = 'Zeitüberschreitung beim Geocoding (3 s).';
+      hint = typeof t === 'function' ? t('pl.errGeoTimeout') : 'Zeitüberschreitung beim Geocoding (3 s).';
     } else if (aiResult && (aiResult.kind === 'timeout' || aiResult.kind === 'api_error' || aiResult.kind === 'config')) {
       kind = aiResult.kind;
-      hint = aiResult.message || 'KI-Auflösung fehlgeschlagen.';
+      hint = aiResult.message || (typeof t === 'function' ? t('pl.errAiFailed') : 'KI-Auflösung fehlgeschlagen.');
     } else if (!hasCoords && !placesGetGeminiApiKey()) {
       kind = 'config';
-      hint = 'Keine Koordinaten & kein Gemini-Key hinterlegt.';
+      hint = typeof t === 'function' ? t('pl.errNoCoordsNoKey') : 'Keine Koordinaten & kein Gemini-Key hinterlegt.';
     } else if (!hasCoords && v.placeId) {
       kind = 'no_match';
-      hint = `Kein Treffer für ${rawLabel} (keine Koordinaten im Eintrag).`;
+      hint = typeof t === 'function' ? t('pl.errNoMatchNoCoords', { label: rawLabel }) : `Kein Treffer für ${rawLabel} (keine Koordinaten im Eintrag).`;
     } else if (aiResult && aiResult.message) {
       hint = aiResult.message;
     }
@@ -1568,7 +1577,7 @@ async function placesResolveRow(date, idx, evt, options = {}) {
     if (typeof console !== 'undefined' && console.debug) console.debug(`[places] ${kind} (${durationMs} ms): ${hint}`);
     return { status: 'error', kind, rowId, message: hint };
   } catch (err) {
-    const msg = `Auflösung fehlgeschlagen: ${err?.message || 'Fehler'}`;
+    const msg = typeof t === 'function' ? t('pl.errResolveFailed', { err: err?.message || 'Error' }) : `Auflösung fehlgeschlagen: ${err?.message || 'Fehler'}`;
     console.warn(`[places] Unerwarteter Fehler für ${rowId}:`, err);
     placesViewState.rowErrors[rowId] = { rowId, message: msg, kind: 'api_error' };
     if (!silent && typeof showToast === 'function') showToast(msg);
@@ -1593,7 +1602,7 @@ function placesAcceptResolve(rowId, evt, chosenName = '') {
   placesScheduleSave(false);
   delete placesViewState.pendingResolves[rowId];
   delete placesViewState.rowErrors[rowId];
-  if (typeof showToast === 'function') showToast(`Ort übernommen: ${name}`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastAccepted', { name }) : `Ort übernommen: ${name}`);
   render();
 }
 
@@ -1652,7 +1661,7 @@ async function placesResolveDay(date, evt, opts = {}) {
   const forceAll = Boolean(opts && opts.forceAll);
   const { targets, skipped } = placesCollectDayTargets(date, entries, labels, placesViewState.rowErrors, { includeErrors: true, forceAll });
   if (!targets.length) {
-    if (typeof showToast === 'function') showToast('Alle Orte dieses Tages sind bereits entschlüsselt');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastDayDone') : 'Alle Orte dieses Tages sind bereits entschlüsselt');
     return;
   }
 
@@ -1662,9 +1671,9 @@ async function placesResolveDay(date, evt, opts = {}) {
   if (offline) {
     placesViewState.dayBatch[date] = {
       running: false, done: 0, total: targets.length, ok: 0, failed: targets.length, skipped,
-      notice: 'Offline – Tag kann nicht entschlüsselt werden.'
+      notice: typeof t === 'function' ? t('pl.dayOffline') : 'Offline – Tag kann nicht entschlüsselt werden.'
     };
-    if (typeof showToast === 'function') showToast('Offline – bitte später erneut versuchen');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastOfflineLater') : 'Offline – bitte später erneut versuchen');
     render();
     return;
   }
@@ -1703,7 +1712,7 @@ async function placesResolveDay(date, evt, opts = {}) {
           rateLimitHits += 1;
         }
       }
-      st.notice = `${st.done}/${st.total}${st.failed ? ` · ${st.failed} offen` : ''}`;
+      st.notice = st.failed ? (typeof t === 'function' ? t('pl.dayOpenCount', { done: st.done, total: st.total, failed: st.failed }) : `${st.done}/${st.total} · ${st.failed} offen`) : `${st.done}/${st.total}`;
       render();
     }
   };
@@ -1716,13 +1725,13 @@ async function placesResolveDay(date, evt, opts = {}) {
   } finally {
     st.running = false;
     const parts = [];
-    if (st.ok) parts.push(`${st.ok} aufgelöst`);
-    if (st.ambiguous) parts.push(`${st.ambiguous} prüfen`);
-    if (st.failed) parts.push(`${st.failed} offen/Fehler`);
+    if (st.ok) parts.push(typeof t === 'function' ? t('pl.dayResolved', { n: st.ok }) : `${st.ok} aufgelöst`);
+    if (st.ambiguous) parts.push(typeof t === 'function' ? t('pl.dayCheck', { n: st.ambiguous }) : `${st.ambiguous} prüfen`);
+    if (st.failed) parts.push(typeof t === 'function' ? t('pl.dayFailed', { n: st.failed }) : `${st.failed} offen/Fehler`);
     if (rateLimitHits > 0) parts.push(`Rate-Limit: ${rateLimitHits}×`);
-    st.notice = parts.length ? parts.join(' · ') : 'Fertig';
+    st.notice = parts.length ? parts.join(' · ') : (typeof t === 'function' ? t('pl.dayDone') : 'Fertig');
     if (st.ok > 0) placesScheduleSave(true);
-    if (typeof showToast === 'function') showToast(`Tag ${placesFmtDateDe(date)}: ${st.notice}`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastDayResult', { date: placesFmtDateDe(date), notice: st.notice }) : `Tag ${placesFmtDateDe(date)}: ${st.notice}`);
     render();
   }
 }
@@ -1781,7 +1790,7 @@ function placesOpenBatchConfirmModal() {
   if (!placesIsAnyFilterActive(filtered.parsedQuery)) return;
   const { candidates, totalVisits } = placesCollectBatchCandidates(filtered.days);
   if (!candidates.length) {
-    if (typeof showToast === 'function') showToast('Keine kryptischen Orte im aktuellen Filter');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastNoCryptic') : 'Keine kryptischen Orte im aktuellen Filter');
     return;
   }
   placesViewState.batch.candidates = candidates;
@@ -1792,32 +1801,32 @@ function placesOpenBatchConfirmModal() {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-white">Gefilterte Orte auflösen</h3>
-          <p class="text-xs text-zinc-400 mt-0.5">Deduplizierter Batch nur für den aktuellen Filter</p>
+          <h3 class="text-base font-bold text-white">${typeof t === 'function' ? t('pl.batchTitle') : 'Gefilterte Orte auflösen'}</h3>
+          <p class="text-xs text-zinc-400 mt-0.5">${typeof t === 'function' ? t('pl.batchSub') : 'Deduplizierter Batch nur für den aktuellen Filter'}</p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${typeof t === 'function' ? t('pl.closeAria') : 'Schließen'}" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
       </div>
       <div class="grid grid-cols-3 gap-2 text-center">
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-base font-bold text-cyan-400">${candidates.length}</div>
-          <div class="text-[10px] text-zinc-400">Eindeutige Orte</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.batchUnique') : 'Eindeutige Orte'}</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-base font-bold text-white">${totalVisits}</div>
-          <div class="text-[10px] text-zinc-400">Aufenthalte</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.batchVisits') : 'Aufenthalte'}</div>
         </div>
         <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5">
           <div class="text-base font-bold text-white">${chunks}</div>
-          <div class="text-[10px] text-zinc-400">Chunks (à ${PLACES_BATCH_CHUNK_SIZE})</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.batchChunks', { n: PLACES_BATCH_CHUNK_SIZE }) : `Chunks (à ${PLACES_BATCH_CHUNK_SIZE})`}</div>
         </div>
       </div>
       <p class="text-[11px] text-zinc-400 leading-relaxed">
-        Quelle: <b class="text-zinc-200">${hasGemini ? 'KI (Gemini) + OpenStreetMap-Geocoding' : 'OpenStreetMap-Geocoding (Fallback ohne Gemini-Key)'}</b>.
-        Ergebnisse werden zuerst im Cache zwischengespeichert und zur Prüfung in einer Review-Liste angezeigt – nichts wird blind überschrieben.
+        ${typeof t === 'function' ? t('pl.batchSrcPrefix') : 'Quelle:'} <b class="text-zinc-200">${hasGemini ? (typeof t === 'function' ? t('pl.batchSrcAi') : 'KI (Gemini) + OpenStreetMap-Geocoding') : (typeof t === 'function' ? t('pl.batchSrcGeo') : 'OpenStreetMap-Geocoding (Fallback ohne Gemini-Key)')}</b>.
+        ${typeof t === 'function' ? t('pl.batchDesc') : 'Ergebnisse werden zuerst im Cache zwischengespeichert und zur Prüfung in einer Review-Liste angezeigt – nichts wird blind überschrieben.'}
       </p>
       <div class="flex items-center justify-end gap-2 pt-1">
-        <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">Abbrechen</button>
-        <button type="button" onclick="closeModal(); placesRunBatchResolve()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">Auflösung starten</button>
+        <button type="button" onclick="closeModal()" class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">${typeof t === 'function' ? t('pl.btnCancel') : 'Abbrechen'}</button>
+        <button type="button" onclick="closeModal(); placesRunBatchResolve()" class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">${typeof t === 'function' ? t('pl.btnStartBatch') : 'Auflösung starten'}</button>
       </div>
     </div>
   `);
@@ -1826,7 +1835,7 @@ function placesOpenBatchConfirmModal() {
 function placesAbortBatchResolve() {
   if (!placesViewState.batch.running) return;
   placesViewState.batch.abort = true;
-  placesViewState.batch.notice = 'Abbruch angefordert …';
+  placesViewState.batch.notice = typeof t === 'function' ? t('pl.batchAborting') : 'Abbruch angefordert …';
   render();
 }
 
@@ -1837,7 +1846,7 @@ async function placesRunBatchResolve() {
     ? isAppOffline()
     : (typeof navigator !== 'undefined' && navigator.onLine === false);
   if (offline) {
-    if (typeof showToast === 'function') showToast('Offline – Batch-Auflösung nicht möglich');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.batchOffline') : 'Offline – Batch-Auflösung nicht möglich');
     return;
   }
   const queue = Array.isArray(b.candidates) ? b.candidates.slice() : [];
@@ -1850,11 +1859,11 @@ async function placesRunBatchResolve() {
   b.total = queue.length;
   b.errors = 0;
   b.results = [];
-  b.notice = `Starte Fast-Path Batch (0 / ${queue.length}) …`;
+  b.notice = typeof t === 'function' ? t('pl.batchStarting', { total: queue.length }) : `Starte Fast-Path Batch (0 / ${queue.length}) …`;
   render();
 
   const updateProgress = () => {
-    b.notice = `Löse auf: ${b.done} / ${b.total}${b.errors ? ` · ${b.errors} ohne Treffer` : ''}`;
+    b.notice = `${typeof t === 'function' ? t('pl.batchProgress', { done: b.done, total: b.total }) : `Löse auf: ${b.done} / ${b.total}`}${b.errors ? (typeof t === 'function' ? t('pl.batchNoMatchSuffix', { n: b.errors }) : ` · ${b.errors} ohne Treffer`) : ''}`;
     const el = typeof document !== 'undefined' ? document.getElementById('placesBatchProgressText') : null;
     if (el) el.textContent = b.notice;
   };
@@ -1915,7 +1924,7 @@ async function placesRunBatchResolve() {
 
   // Phase 2: Verbleibende unklare Orte gebündelt per KI (bis zu 8 Orte je Request)
   if (needsLlm.length && !b.abort) {
-    b.notice = `KI-Feinauflösung (${needsLlm.length} offen) …`;
+    b.notice = typeof t === 'function' ? t('pl.batchAiPhase', { n: needsLlm.length }) : `KI-Feinauflösung (${needsLlm.length} offen) …`;
     const el = typeof document !== 'undefined' ? document.getElementById('placesBatchProgressText') : null;
     if (el) el.textContent = b.notice;
 
@@ -1945,14 +1954,14 @@ async function placesRunBatchResolve() {
   const tel = `${(totalMs / 1000).toFixed(1)} s · Cache ${cacheHits} · Geo ${geoHits} · KI ${llmHits}`;
   if (b.results.length > 0) {
     b.notice = b.abort
-      ? `Abgebrochen (${b.results.length} Vorschläge · ${tel}).`
-      : `✓ ${b.results.length} Vorschläge (${tel}${b.errors ? ` · ${b.errors} offen` : ''}).`;
+      ? (typeof t === 'function' ? t('pl.batchAborted', { n: b.results.length, tel }) : `Abgebrochen (${b.results.length} Vorschläge · ${tel}).`)
+      : (typeof t === 'function' ? t('pl.batchDone', { n: b.results.length, tel, open: b.errors ? t('pl.batchOpenSuffix', { n: b.errors }) : '' }) : `✓ ${b.results.length} Vorschläge (${tel}${b.errors ? ` · ${b.errors} offen` : ''}).`);
     render();
     placesOpenBatchReviewModal();
   } else {
     b.notice = b.abort
-      ? 'Batch abgebrochen – keine neuen Vorschläge.'
-      : `Keine neuen Vorschläge (${tel}${b.errors ? ` · ${b.errors} Fehler` : ''}).`;
+      ? (typeof t === 'function' ? t('pl.batchAbortedEmpty') : 'Batch abgebrochen – keine neuen Vorschläge.')
+      : (typeof t === 'function' ? t('pl.batchEmpty', { tel, err: b.errors ? t('pl.batchErrSuffix', { n: b.errors }) : '' }) : `Keine neuen Vorschläge (${tel}${b.errors ? ` · ${b.errors} Fehler` : ''}).`);
     render();
   }
 }
@@ -1989,17 +1998,17 @@ function placesOpenBatchReviewModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-white">Ortsvorschläge prüfen (${results.length})</h3>
-          <p class="text-xs text-zinc-400 mt-0.5">Auswahl wird in <code class="text-zinc-300">placeLabels</code> gespeichert &amp; gesynct</p>
+          <h3 class="text-base font-bold text-white">${typeof t === 'function' ? t('pl.reviewTitle', { n: results.length }) : `Ortsvorschläge prüfen (${results.length})`}</h3>
+          <p class="text-xs text-zinc-400 mt-0.5">${typeof t === 'function' ? t('pl.reviewSub') : 'Auswahl wird in <code class="text-zinc-300">placeLabels</code> gespeichert &amp; gesynct'}</p>
         </div>
-        <button type="button" onclick="placesDiscardBatchReview()" aria-label="Schließen" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
+        <button type="button" onclick="placesDiscardBatchReview()" aria-label="${typeof t === 'function' ? t('pl.closeAria') : 'Schließen'}" class="w-8 h-8 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white flex items-center justify-center shrink-0">✕</button>
       </div>
       <div class="space-y-1.5 max-h-[52vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
       <div class="flex items-center justify-between gap-2 pt-1">
-        <button type="button" onclick="placesDiscardBatchReview()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">Verwerfen</button>
+        <button type="button" onclick="placesDiscardBatchReview()" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">${typeof t === 'function' ? t('pl.btnDiscard') : 'Verwerfen'}</button>
         <button type="button" onclick="placesApplyBatchReview()" ${selectedCount === 0 ? 'disabled' : ''}
           class="px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 text-zinc-950 text-xs font-bold transition">
-          ${selectedCount === results.length ? `Alle übernehmen (${selectedCount})` : `Auswahl übernehmen (${selectedCount})`}
+          ${selectedCount === results.length ? (typeof t === 'function' ? t('pl.btnAcceptAll', { n: selectedCount }) : `Alle übernehmen (${selectedCount})`) : (typeof t === 'function' ? t('pl.btnAcceptSel', { n: selectedCount }) : `Auswahl übernehmen (${selectedCount})`)}
         </button>
       </div>
     </div>
@@ -2030,9 +2039,9 @@ function placesApplyBatchReview() {
   });
   if (typeof saveState === 'function') saveState();
   placesViewState.batch.results = [];
-  placesViewState.batch.notice = `✓ ${chosen.length} Ortsname${chosen.length === 1 ? '' : 'n'} übernommen & gespeichert.`;
+  placesViewState.batch.notice = chosen.length === 1 ? (typeof t === 'function' ? t('pl.batchApplied1') : '✓ 1 Ortsname übernommen & gespeichert.') : (typeof t === 'function' ? t('pl.batchAppliedN', { n: chosen.length }) : `✓ ${chosen.length} Ortsnamen übernommen & gespeichert.`);
   if (typeof closeModal === 'function') closeModal();
-  if (typeof showToast === 'function') showToast(`${chosen.length} Orte übernommen`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastBatchApplied', { n: chosen.length }) : `${chosen.length} Orte übernommen`);
   render();
 }
 
@@ -2043,12 +2052,12 @@ async function placesLookupName(placeKey, lat, lng) {
     const inp = document.getElementById('placeDetailNameInput');
     if (name && inp) {
       inp.value = name;
-      if (typeof showToast === 'function') showToast('Adresse ermittelt – bitte speichern');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastAddrFound') : 'Adresse ermittelt – bitte speichern');
     } else if (typeof showToast === 'function') {
-      showToast('Keine Adresse gefunden');
+      showToast(typeof t === 'function' ? t('pl.toastAddrMissing') : 'Keine Adresse gefunden');
     }
   } catch (e) {
-    if (typeof showToast === 'function') showToast('Adress-Abruf fehlgeschlagen (offline?)');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('pl.toastAddrFailed') : 'Adress-Abruf fehlgeschlagen (offline?)');
   }
 }
 
@@ -2069,11 +2078,11 @@ function renderPlacesMoreSection() {
           ${placesIcon('leaf', 'w-4 h-4')}
         </div>
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-white">Mobilitäts-CO₂e (Read-only)</div>
+          <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('pl.co2Title') : 'Mobilitäts-CO₂e (Read-only)'}</div>
           <div class="text-[11px] text-zinc-400 truncate">
             ${mobCo2.days > 0
-              ? `${mobCo2.totalKm.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 0 })} km · ${mobCo2.totalKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg CO₂e (${mobCo2.days} Tage) – keine Roh-GPS im Ledger`
-              : 'Keine Roh-GPS-Punkte im CO₂-Ledger – Auswertung erfolgt über Tages-km'}
+              ? (typeof t === 'function' ? t('pl.co2Sub', { km: mobCo2.totalKm.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 0 }), kg: mobCo2.totalKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 }), days: mobCo2.days }) : `${mobCo2.totalKm.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 0 })} km · ${mobCo2.totalKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 1 })} kg CO₂e (${mobCo2.days} Tage) – keine Roh-GPS im Ledger`)
+              : (typeof t === 'function' ? t('pl.co2Empty') : 'Keine Roh-GPS-Punkte im CO₂-Ledger – Auswertung erfolgt über Tages-km')}
           </div>
         </div>
       </div>
@@ -2088,8 +2097,8 @@ function renderPlacesMoreSection() {
   const syncNoticeHtml = placesViewState.syncStatus === 'MISSING_TABLE'
     ? `<div id="placesSyncStatus" class="rounded-2xl bg-cyan-500/10 border border-cyan-500/30 p-3 text-[11px] text-cyan-200 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span>Tabelle <code class="text-cyan-100">timeline_visits</code> fehlt in Supabase.</span>
-          <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-100 font-semibold">SQL kopieren</button>
+          <span>${typeof t === 'function' ? t('pl.missingTable') : 'Tabelle <code class="text-cyan-100">timeline_visits</code> fehlt in Supabase.'}</span>
+          <button type="button" onclick="copyTimelineVisitsSql()" class="px-2 py-0.5 rounded-lg bg-cyan-500/20 border border-cyan-500/40 text-cyan-100 font-semibold">${typeof t === 'function' ? t('pl.btnCopySql') : 'SQL kopieren'}</button>
         </div>
       </div>`
     : (placesViewState.syncStatus ? `<div id="placesSyncStatus" class="text-[11px] text-zinc-400 px-1">${placesEsc(placesViewState.syncStatus)}</div>` : '');
@@ -2104,12 +2113,12 @@ function renderPlacesMoreSection() {
         ${hiddenImportInput}
         <div class="flex items-center justify-between gap-2">
           <div>
-            <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>Standorte &amp; Reisen</span></h2>
-            <p class="text-xs text-zinc-400">Historische Aufenthalte &amp; Zeitachse</p>
+            <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>${typeof t === 'function' ? t('pl.title') : 'Standorte &amp; Reisen'}</span></h2>
+            <p class="text-xs text-zinc-400">${typeof t === 'function' ? t('pl.emptySubtitle') : 'Historische Aufenthalte &amp; Zeitachse'}</p>
           </div>
           <button type="button" onclick="placesSyncCloud('pull')" ${placesViewState.syncBusy ? 'disabled' : ''}
             class="px-3 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition disabled:opacity-50">
-            ${placesIcon('cloud', 'w-3.5 h-3.5')}<span>Laden</span>
+            ${placesIcon('cloud', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('pl.btnLoad') : 'Laden'}</span>
           </button>
         </div>
         ${syncNoticeHtml}
@@ -2119,19 +2128,19 @@ function renderPlacesMoreSection() {
             ${placesIcon('pin', 'w-6 h-6')}
           </div>
           <div class="space-y-1">
-            <h3 class="text-sm font-semibold text-white">Noch keine Standortdaten geladen</h3>
+            <h3 class="text-sm font-semibold text-white">${typeof t === 'function' ? t('pl.emptyTitle') : 'Noch keine Standortdaten geladen'}</h3>
             <p class="text-xs text-zinc-400 max-w-sm mx-auto">
-              Lade deine historischen Aufenthalte aus Supabase (<code class="text-zinc-300">timeline_visits</code>) oder importiere eine Google <code class="text-zinc-300">Timeline.json</code> bzw. CSV-Datei (inkl. Deduplizierung).
+              ${typeof t === 'function' ? t('pl.emptyDesc') : 'Lade deine historischen Aufenthalte aus Supabase (<code class="text-zinc-300">timeline_visits</code>) oder importiere eine Google <code class="text-zinc-300">Timeline.json</code> bzw. CSV-Datei (inkl. Deduplizierung).'}
             </p>
           </div>
           <div class="flex flex-wrap items-center justify-center gap-2 pt-1">
             <button type="button" onclick="placesSyncCloud('pull')" ${placesViewState.syncBusy ? 'disabled' : ''}
               class="px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1.5 transition">
-              ${placesIcon('cloud', 'w-4 h-4')}<span>Aus Supabase laden</span>
+              ${placesIcon('cloud', 'w-4 h-4')}<span>${typeof t === 'function' ? t('pl.btnLoadCloud') : 'Aus Supabase laden'}</span>
             </button>
             <button type="button" onclick="placesTriggerImport()"
               class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold inline-flex items-center gap-1.5 transition">
-              ${placesIcon('map', 'w-4 h-4')}<span>Timeline.json / CSV importieren</span>
+              ${placesIcon('map', 'w-4 h-4')}<span>${typeof t === 'function' ? t('pl.btnImportFiles') : 'Timeline.json / CSV importieren'}</span>
             </button>
           </div>
         </div>
@@ -2170,18 +2179,18 @@ function renderPlacesMoreSection() {
                   <div class="text-sm font-semibold text-white truncate">${placesEsc(p.label)}</div>
                   <div class="flex items-center gap-1.5 flex-wrap mt-0.5 text-[11px] text-zinc-400">
                     <span class="px-1.5 py-0.2 rounded-md border text-[10px] font-medium ${meta.cls}">${placesEsc(meta.short)}</span>
-                    <span>${p.days} ${p.days === 1 ? 'Tag' : 'Tage'} · ${p.visits}×</span>
+                    <span>${p.days} ${p.days === 1 ? (typeof t === 'function' ? t('pl.lblDay1') : 'Tag') : (typeof t === 'function' ? t('pl.lblDayN') : 'Tage')} · ${p.visits}×</span>
                     ${p.totalMin > 0 ? `<span>· ${placesEsc(placesFmtDur(p.totalMin))}</span>` : ''}
                   </div>
                 </div>
               </div>
               <span class="text-zinc-500 text-lg shrink-0" aria-hidden="true">›</span>
             </button>`;
-        }).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Orte für den aktuellen Filter.</p>'}
+        }).join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('pl.emptyTop') : 'Keine Orte für den aktuellen Filter.'}</p>`}
         ${remTop > 0 ? `
           <button type="button" onclick="placesLoadMoreTop()"
             class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
-            Weitere ${Math.min(20, remTop)} von ${remTop} Orten anzeigen
+            ${typeof t === 'function' ? t('pl.btnMoreTop', { next: Math.min(20, remTop), rem: remTop }) : `Weitere ${Math.min(20, remTop)} von ${remTop} Orten anzeigen`}
           </button>` : ''}
       </div>`;
   } else {
@@ -2195,7 +2204,7 @@ function renderPlacesMoreSection() {
       }
       const rows = day.entries.map(en => {
         const meta = placesCategoryMeta(en.cat);
-        const timeRange = (en.v.start || en.v.end) ? `${en.v.start || '??:??'}–${en.v.end || '??:??'}` : 'Tag';
+        const timeRange = (en.v.start || en.v.end) ? `${en.v.start || '??:??'}–${en.v.end || '??:??'}` : (typeof t === 'function' ? t('pl.lblTag') : 'Tag');
         const safeKey = placesEsc(en.key).replace(/'/g, '&#39;');
         const rowId = `${en.date}:${en.idx}`;
         const isCryptic = placesIsCrypticLabel(en.label, en.v);
@@ -2222,9 +2231,9 @@ function renderPlacesMoreSection() {
           pending.candidates && pending.candidates.length
             ? `<div class="px-3 py-2 bg-cyan-500/10 border-t border-cyan-500/25 space-y-1.5">
                 <div class="flex items-center justify-between gap-2">
-                  <span class="text-[10px] uppercase tracking-wider text-cyan-300/90 font-semibold">${placesEsc(pending.source)} · ${placesEsc(pending.reason || 'Kandidat wählen')}</span>
+                  <span class="text-[10px] uppercase tracking-wider text-cyan-300/90 font-semibold">${placesEsc(pending.source)} · ${placesEsc(pending.reason || (typeof t === 'function' ? t('pl.pickCand') : 'Kandidat wählen'))}</span>
                   <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
-                    class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold transition">Schließen</button>
+                    class="px-2 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold transition">${typeof t === 'function' ? t('pl.btnClose') : 'Schließen'}</button>
                 </div>
                 <div class="flex flex-wrap gap-1.5">
                   ${pending.candidates.map(c => {
@@ -2241,9 +2250,9 @@ function renderPlacesMoreSection() {
                 </div>
                 <div class="flex items-center gap-1.5 shrink-0">
                   <button type="button" onclick="placesAcceptResolve('${rowId}', event)"
-                    class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-bold transition">Übernehmen</button>
+                    class="px-2.5 py-1 rounded-lg bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-bold transition">${typeof t === 'function' ? t('pl.btnApply') : 'Übernehmen'}</button>
                   <button type="button" onclick="placesDiscardResolve('${rowId}', event)"
-                    class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">Verwerfen</button>
+                    class="px-2 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[11px] font-semibold transition">${typeof t === 'function' ? t('pl.btnDiscard') : 'Verwerfen'}</button>
                 </div>
               </div>`
         ) : '';
@@ -2264,13 +2273,13 @@ function renderPlacesMoreSection() {
               <div class="flex items-center gap-1.5 shrink-0">
                 <button type="button" onclick="placesResolveRow('${en.date}', ${en.idx}, event)"
                   ${isBusy ? 'disabled' : ''}
-                  aria-label="Ort per KI ermitteln"
-                  title="${isCryptic ? 'Ort per KI ermitteln' : 'Ort per KI prüfen / neu ermitteln'}"
+                  aria-label="${typeof t === 'function' ? t('pl.rowAiAria') : 'Ort per KI ermitteln'}"
+                  title="${isCryptic ? (typeof t === 'function' ? t('pl.rowAiAria') : 'Ort per KI ermitteln') : (typeof t === 'function' ? t('pl.rowAiRecheck') : 'Ort per KI prüfen / neu ermitteln')}"
                   class="w-7 h-7 rounded-lg border flex items-center justify-center transition ${btnCls}">
                   ${btnContent}
                 </button>
                 <button type="button" onclick="placesOpenDetailModal('${safeKey}', '${en.date}', ${en.idx})"
-                  aria-label="Details öffnen"
+                  aria-label="${typeof t === 'function' ? t('pl.detailsAria') : 'Details öffnen'}"
                   class="text-zinc-600 hover:text-zinc-300 text-base leading-none px-0.5">›</button>
               </div>
             </div>
@@ -2286,23 +2295,23 @@ function renderPlacesMoreSection() {
       const dayBatchState = (placesViewState.dayBatch && placesViewState.dayBatch[day.date]) ? placesViewState.dayBatch[day.date] : null;
       const dayBtnHtml = dayBatchState && dayBatchState.running
         ? `<button type="button" disabled
-            aria-label="Tag wird entschlüsselt (${placesEsc(dayBatchState.notice)})"
+            aria-label="${typeof t === 'function' ? t('pl.dayBusyAria', { notice: placesEsc(dayBatchState.notice) }) : `Tag wird entschlüsselt (${placesEsc(dayBatchState.notice)})`}"
             class="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 opacity-80 cursor-wait shrink-0 whitespace-nowrap">
             <span class="inline-block w-2.5 h-2.5 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin" aria-hidden="true"></span>
             <span>${placesEsc(dayBatchState.notice)}</span>
           </button>`
         : (dayTargets.targets.length > 0
           ? `<button type="button" onclick="placesResolveDay('${day.date}', event)"
-              title="Alle offenen und fehlgeschlagenen Orte dieses Tages entschlüsseln"
-              aria-label="Tag entschlüsseln (${dayTargets.targets.length})"
+              title="${typeof t === 'function' ? t('pl.dayBtnTitle') : 'Alle offenen und fehlgeschlagenen Orte dieses Tages entschlüsseln'}"
+              aria-label="${typeof t === 'function' ? t('pl.dayBtnLabel', { n: dayTargets.targets.length }) : `Tag entschlüsseln (${dayTargets.targets.length})`}"
               class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 transition shrink-0 whitespace-nowrap">
-              ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag entschlüsseln (${dayTargets.targets.length})</span>
+              ${placesIcon('sparkles', 'w-3 h-3')}<span>${typeof t === 'function' ? t('pl.dayBtnLabel', { n: dayTargets.targets.length }) : `Tag entschlüsseln (${dayTargets.targets.length})`}</span>
             </button>`
           : `<button type="button" onclick="placesResolveDay('${day.date}', event, { forceAll: true })"
-              title="Alle Orte dieses Tages erneut prüfen / entschlüsseln"
-              aria-label="Tag erneut prüfen / entschlüsseln"
+              title="${typeof t === 'function' ? t('pl.dayRecheckTitle') : 'Alle Orte dieses Tages erneut prüfen / entschlüsseln'}"
+              aria-label="${typeof t === 'function' ? t('pl.dayRecheckTitle') : 'Tag erneut prüfen / entschlüsseln'}"
               class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900/80 hover:bg-zinc-800 border border-border text-[10px] font-medium text-zinc-400 hover:text-cyan-300 transition shrink-0 whitespace-nowrap">
-              ${placesIcon('sparkles', 'w-3 h-3')}<span>Tag prüfen</span>
+              ${placesIcon('sparkles', 'w-3 h-3')}<span>${typeof t === 'function' ? t('pl.dayRecheckLabel') : 'Tag prüfen'}</span>
             </button>`);
 
       chunks.push(`
@@ -2310,7 +2319,7 @@ function renderPlacesMoreSection() {
           <div class="flex items-center justify-between gap-2 flex-wrap">
             <div class="min-w-0 flex items-baseline gap-1.5 flex-wrap">
               <span class="text-xs font-semibold text-white whitespace-nowrap">${placesEsc(placesFmtDateDe(day.date))}</span>
-              <span class="text-[10px] text-zinc-500 whitespace-nowrap">${day.entries.length} ${day.entries.length === 1 ? 'Aufenthalt' : 'Aufenthalte'}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
+              <span class="text-[10px] text-zinc-500 whitespace-nowrap">${day.entries.length} ${day.entries.length === 1 ? (typeof t === 'function' ? t('pl.visit1') : 'Aufenthalt') : (typeof t === 'function' ? t('pl.visitN') : 'Aufenthalte')}${day.totalMin > 0 ? ` · ${placesEsc(placesFmtDur(day.totalMin))}` : ''}</span>
             </div>
             ${dayBtnHtml}
           </div>
@@ -2321,11 +2330,11 @@ function renderPlacesMoreSection() {
 
     bodyHtml = `
       <div class="space-y-2">
-        ${visibleDays.length ? chunks.join('') : '<p class="text-xs text-zinc-500 text-center py-6">Keine Aufenthalte für die aktuelle Suche/Filterung.</p>'}
+        ${visibleDays.length ? chunks.join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('pl.emptyTimeline') : 'Keine Aufenthalte für die aktuelle Suche/Filterung.'}</p>`}
         ${remainingDays > 0 ? `
           <button type="button" onclick="placesLoadMore()"
             class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 transition">
-            Mehr laden (${Math.min(25, remainingDays)} weitere · ${remainingDays} offen)
+            ${typeof t === 'function' ? t('pl.btnMoreDays', { next: Math.min(25, remainingDays), rem: remainingDays }) : `Mehr laden (${Math.min(25, remainingDays)} weitere · ${remainingDays} offen)`}
           </button>` : ''}
       </div>`;
   }
@@ -2335,13 +2344,13 @@ function renderPlacesMoreSection() {
       ${hiddenImportInput}
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>Standorte &amp; Reisen</span></h2>
-          <p class="text-xs text-zinc-400 truncate">${allDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}</p>
+          <h2 class="text-lg font-semibold text-white inline-flex items-center gap-2">${placesIcon('compass', 'w-5 h-5 text-cyan-400')}<span>${typeof t === 'function' ? t('pl.title') : 'Standorte &amp; Reisen'}</span></h2>
+          <p class="text-xs text-zinc-400 truncate">${typeof t === 'function' ? t('pl.headerRange', { days: allDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), from: allDates[0].slice(0, 4), to: allDates[allDates.length - 1].slice(0, 4) }) : `${allDates.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} Tage · ${allDates[0].slice(0, 4)}–${allDates[allDates.length - 1].slice(0, 4)}`}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button type="button" onclick="placesTriggerImport()" title="Timeline.json oder CSV importieren"
+          <button type="button" onclick="placesTriggerImport()" title="${typeof t === 'function' ? t('pl.importTitle') : 'Timeline.json oder CSV importieren'}"
             class="px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 transition">Import</button>
-          <button type="button" onclick="placesSyncCloud('both')" ${placesViewState.syncBusy ? 'disabled' : ''} title="Mit Supabase (timeline_visits) synchronisieren"
+          <button type="button" onclick="placesSyncCloud('both')" ${placesViewState.syncBusy ? 'disabled' : ''} title="${typeof t === 'function' ? t('pl.syncTitle') : 'Mit Supabase (timeline_visits) synchronisieren'}"
             class="px-2.5 py-1.5 rounded-xl bg-card hover:bg-cardHover border border-border text-xs font-semibold text-zinc-200 inline-flex items-center gap-1 transition disabled:opacity-50">${placesIcon('cloud', 'w-3.5 h-3.5')}<span>Sync</span></button>
         </div>
       </div>
@@ -2352,15 +2361,15 @@ function renderPlacesMoreSection() {
       <div class="grid grid-cols-3 gap-2">
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
           <div class="text-base font-bold text-white">${filtered.days.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
-          <div class="text-[10px] text-zinc-400">Tage</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.lblDays') : 'Tage'}</div>
         </div>
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
           <div class="text-base font-bold text-white">${filtered.totalVisits.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
-          <div class="text-[10px] text-zinc-400">Aufenthalte</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.batchVisits') : 'Aufenthalte'}</div>
         </div>
         <div class="rounded-2xl bg-card border border-border p-3 text-center">
           <div class="text-base font-bold text-cyan-400">${topPlaces.length.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</div>
-          <div class="text-[10px] text-zinc-400">Orte</div>
+          <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('pl.lblPlaces') : 'Orte'}</div>
         </div>
       </div>
 
@@ -2368,12 +2377,12 @@ function renderPlacesMoreSection() {
         <div class="flex-1 min-w-0 relative">
           <input id="placesSearchInput" type="search" value="${placesEsc(placesViewState.query)}"
             oninput="placesSetQuery(this.value)"
-            placeholder="Ort, Monat/Jahr (z. B. Januar 2025, Q1 2025) oder Notiz …"
+            placeholder="${typeof t === 'function' ? t('pl.searchPh') : 'Ort, Monat/Jahr (z. B. Januar 2025, Q1 2025) oder Notiz …'}"
             class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500/50" />
         </div>
         <button type="button" onclick="placesToggleFilters()"
           class="shrink-0 px-3 py-2 rounded-xl border text-xs font-semibold inline-flex items-center gap-1.5 transition ${placesViewState.showFilters || activeFilterCount > 0 ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300' : 'bg-card border-border text-zinc-300 hover:bg-cardHover'}">
-          <span>Filter</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-cyan-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
+          <span>${typeof t === 'function' ? t('pl.btnFilterShort') : 'Filter'}</span>${activeFilterCount > 0 ? `<span class="px-1.5 py-0 rounded-md bg-cyan-500/25 text-[10px]">${activeFilterCount}</span>` : ''}
         </button>
       </div>
 
@@ -2386,7 +2395,7 @@ function renderPlacesMoreSection() {
             <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-medium text-zinc-200">
               ${placesIcon('search', 'w-3 h-3 text-zinc-400')}<span>${placesEsc(filtered.parsedQuery.text)}</span>
             </span>` : ''}
-          <button type="button" onclick="placesClearQuery()" aria-label="Suchfilter löschen"
+          <button type="button" onclick="placesClearQuery()" aria-label="${typeof t === 'function' ? t('pl.clearSearchAria') : 'Suchfilter löschen'}"
             class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-400 hover:text-white transition">×</button>
         </div>` : ''}
 
@@ -2396,62 +2405,62 @@ function renderPlacesMoreSection() {
             <span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-cyan-300 border-t-transparent animate-spin shrink-0" aria-hidden="true"></span>
             <span id="placesBatchProgressText" class="text-[11px] font-medium text-cyan-200 truncate">${placesEsc(batch.notice)}</span>
           </div>
-          <button type="button" onclick="placesAbortBatchResolve()" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200 transition">Abbrechen</button>
+          <button type="button" onclick="placesAbortBatchResolve()" class="shrink-0 px-2.5 py-1 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-[11px] font-semibold text-rose-200 transition">${typeof t === 'function' ? t('pl.btnCancel') : 'Abbrechen'}</button>
         </div>` : (isFilterActive && batchInfo.candidates.length > 0 ? `
         <div class="flex items-center justify-between gap-2">
           <button type="button" onclick="placesOpenBatchConfirmModal()"
             class="flex-1 sm:flex-initial px-3 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 inline-flex items-center justify-center gap-1.5 transition">
-            ${placesIcon('sparkles', 'w-3.5 h-3.5')}<span>Gefilterte Orte per KI auflösen (${batchInfo.candidates.length})</span>
+            ${placesIcon('sparkles', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('pl.btnResolveFiltered', { n: batchInfo.candidates.length }) : `Gefilterte Orte per KI auflösen (${batchInfo.candidates.length})`}</span>
           </button>
           ${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-zinc-200 transition">Review (${batch.results.length})</button>` : ''}
-        </div>` : (batch.notice ? `<div class="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2"><span>${placesEsc(batch.notice)}</span>${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="text-cyan-300 hover:underline font-semibold">Review öffnen</button>` : ''}</div>` : ''))}
+        </div>` : (batch.notice ? `<div class="text-[11px] text-zinc-400 px-1 flex items-center justify-between gap-2"><span>${placesEsc(batch.notice)}</span>${batch.results.length > 0 ? `<button type="button" onclick="placesOpenBatchReviewModal()" class="text-cyan-300 hover:underline font-semibold">${typeof t === 'function' ? t('pl.btnOpenReview') : 'Review öffnen'}</button>` : ''}</div>` : ''))}
 
       ${placesViewState.showFilters ? `
         <div class="rounded-2xl bg-card border border-border p-3 space-y-3">
           <div class="space-y-1.5">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Jahr</div>
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">${typeof t === 'function' ? t('pl.lblYear') : 'Jahr'}</div>
             <div class="flex flex-wrap gap-1.5">
-              <button type="button" onclick="placesSetYear('all')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === 'all' ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">Alle</button>
+              <button type="button" onclick="placesSetYear('all')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === 'all' ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${typeof t === 'function' ? t('pl.optAll') : 'Alle'}</button>
               ${years.map(y => `<button type="button" onclick="placesSetYear('${y}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.year === y ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${y}</button>`).join('')}
             </div>
           </div>
           <div class="space-y-1.5">
-            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Kategorie</div>
+            <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-500">${typeof t === 'function' ? t('pl.lblCategory') : 'Kategorie'}</div>
             <div class="flex flex-wrap gap-1.5">
               ${[
-                { id: 'all', label: 'Alle' },
-                { id: 'trip', label: 'Reise / Ort' },
-                { id: 'work', label: 'Arbeit' },
-                { id: 'home', label: 'Zuhause' }
+                { id: 'all', label: typeof t === 'function' ? t('pl.optAll') : 'Alle' },
+                { id: 'trip', label: typeof t === 'function' ? t('pl.catTripShort') : 'Reise / Ort' },
+                { id: 'work', label: typeof t === 'function' ? t('pl.work') : 'Arbeit' },
+                { id: 'home', label: typeof t === 'function' ? t('pl.home') : 'Zuhause' }
               ].map(c => `<button type="button" onclick="placesSetCategory('${c.id}')" class="px-2.5 py-1 rounded-xl text-[11px] font-semibold border transition ${placesViewState.category === c.id ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-400 hover:text-white'}">${c.label}</button>`).join('')}
             </div>
           </div>
           <div class="grid grid-cols-2 gap-2">
             <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Von</label>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">${typeof t === 'function' ? t('pl.lblFrom') : 'Von'}</label>
               <input type="date" value="${placesEsc(placesViewState.fromDate)}" onchange="placesSetDateRange('from', this.value)"
                 class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50" />
             </div>
             <div>
-              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">Bis</label>
+              <label class="block text-[10px] font-semibold uppercase tracking-wider text-zinc-500 mb-1">${typeof t === 'function' ? t('pl.lblTo') : 'Bis'}</label>
               <input type="date" value="${placesEsc(placesViewState.toDate)}" onchange="placesSetDateRange('to', this.value)"
                 class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500/50" />
             </div>
           </div>
           ${(activeFilterCount > 0 || placesViewState.query) ? `
             <div class="flex justify-end">
-              <button type="button" onclick="placesResetFilters()" class="text-[11px] font-semibold text-cyan-300 hover:underline">Filter zurücksetzen</button>
+              <button type="button" onclick="placesResetFilters()" class="text-[11px] font-semibold text-cyan-300 hover:underline">${typeof t === 'function' ? t('pl.btnResetFilters') : 'Filter zurücksetzen'}</button>
             </div>` : ''}
         </div>` : ''}
 
       <div class="grid grid-cols-2 gap-1 p-1 rounded-2xl bg-zinc-900 border border-border">
         <button type="button" onclick="placesSetSubView('timeline')"
           class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'timeline' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
-          ${placesIcon('calendar', 'w-3.5 h-3.5')}<span>Zeitachse</span>
+          ${placesIcon('calendar', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('pl.tabTimeline') : 'Zeitachse'}</span>
         </button>
         <button type="button" onclick="placesSetSubView('top')"
           class="py-2 rounded-xl text-xs font-semibold transition inline-flex items-center justify-center gap-1.5 ${placesViewState.subView === 'top' ? 'bg-cyan-500 text-zinc-950' : 'text-zinc-400 hover:text-white'}">
-          ${placesIcon('pin', 'w-3.5 h-3.5')}<span>Häufigste Orte</span>
+          ${placesIcon('pin', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('pl.tabTop') : 'Häufigste Orte'}</span>
         </button>
       </div>
 
