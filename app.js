@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-576';
+const APP_VERSION = 'v20261226-577';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1897,6 +1897,7 @@ function buildInitialState() {
 
   return {
     selectedDate: today,
+    language: (typeof detectBrowserLanguage === 'function' ? detectBrowserLanguage() : 'de'),
     calorieGoal: 2400,
     proteinGoal: 160,
     carbsGoal: 260,
@@ -1996,6 +1997,10 @@ let state = (() => {
         parsed.exerciseMeta = (parsed.exerciseMeta && typeof parsed.exerciseMeta === 'object' && !Array.isArray(parsed.exerciseMeta)) ? parsed.exerciseMeta : {};
         parsed.waterGoalMl = Math.max(500, Math.round(Number(parsed.waterGoalMl) || 2500));
         parsed.userProfile = normalizeUserProfile(parsed.userProfile);
+        // Spracheinstellung: 1) gespeicherter gültiger Wert ('de'|'en'), 2) Alt-Profil ohne Feld -> stillschweigend 'de'
+        parsed.language = (typeof resolveInitialLanguage === 'function')
+          ? resolveInitialLanguage(parsed, true)
+          : (parsed.language === 'en' ? 'en' : 'de');
         // Bestehende Daten ohne Flag = Bestandsnutzer → keine Erststart-Abfrage
         parsed.profileOnboarded = parsed.profileOnboarded !== false;
         parsed.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(parsed.sportWeeklyGoal) || 3)));
@@ -2032,7 +2037,12 @@ let state = (() => {
       }
     }
   } catch (e) {}
-  return buildInitialState();
+  const initSt = buildInitialState();
+  // Erststart ohne bestehendes Profil: erkannte Sprache sofort in fuel_and_flow_v4 speichern
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(initSt));
+  } catch (e) {}
+  return initSt;
 })();
 
 let lastAutoTodayDate = getTodayStr();
@@ -2432,6 +2442,9 @@ function normalizeLoadedState(obj) {
   obj.exerciseMeta = (obj.exerciseMeta && typeof obj.exerciseMeta === 'object' && !Array.isArray(obj.exerciseMeta)) ? obj.exerciseMeta : {};
   obj.waterGoalMl = Math.max(500, Math.round(Number(obj.waterGoalMl) || 2500));
   obj.userProfile = normalizeUserProfile(obj.userProfile);
+  obj.language = (typeof EmberI18n !== 'undefined' && EmberI18n.normalizeLang(obj.language))
+    ? EmberI18n.normalizeLang(obj.language)
+    : 'de';
   obj.profileOnboarded = obj.profileOnboarded !== false;
   obj.sportWeeklyGoal = Math.max(1, Math.min(7, Math.round(Number(obj.sportWeeklyGoal) || 3)));
   obj.sportStartConfig = (obj.sportStartConfig && typeof obj.sportStartConfig === 'object')
@@ -2873,6 +2886,10 @@ function mergeCloudStates(localSt, remoteSt) {
   const merged = { ...secondary, ...primary };
   // selectedDate ist ein lokaler Ansichts-Status – darf nie von einem anderen Gerät auf ein altes Datum überschrieben werden
   merged.selectedDate = (loc && loc.selectedDate) || getTodayStr();
+  // Spracheinstellung beibehalten (bevorzugt lokale gültige Auswahl)
+  merged.language = (loc && (loc.language === 'de' || loc.language === 'en'))
+    ? loc.language
+    : ((rem && (rem.language === 'de' || rem.language === 'en')) ? rem.language : 'de');
   merged._deletedIds = pruneDeletedIds(mergedDeleted);
   const pHcfg = normalizeHabitConfig(primary.habitConfig);
   const sHcfg = normalizeHabitConfig(secondary.habitConfig);
@@ -4721,10 +4738,10 @@ function resetHabitsWeek() {
 }
 
 function getHabitsWeekDays(weekOffset = 0) {
-  const weekdays = appLang === 'es'
-    ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
-    : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-  const todayWord = appLang === 'es' ? 'Hoy' : 'Heute';
+  const weekdays = appLang === 'en'
+    ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    : (appLang === 'es' ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']);
+  const todayWord = appLang === 'en' ? 'Today' : (appLang === 'es' ? 'Hoy' : 'Heute');
   const todayIso = getTodayStr();
   const now = new Date();
   const dow = (now.getDay() + 6) % 7; // Mo=0 .. So=6
@@ -5547,15 +5564,21 @@ function openHabitCustomizerModal() {
 
 const LANG_STORAGE_KEY = 'fuel_and_flow_lang';
 let appLang = (() => {
-  try {
-    return localStorage.getItem(LANG_STORAGE_KEY) === 'es' ? 'es' : 'de';
-  } catch (e) {
-    return 'de';
+  const stLang = (typeof state !== 'undefined' && state && (state.language === 'de' || state.language === 'en'))
+    ? state.language
+    : null;
+  const resolved = stLang || ((typeof resolveInitialLanguage === 'function') ? resolveInitialLanguage(null, false) : 'de');
+  if (typeof EmberI18n !== 'undefined' && typeof EmberI18n.setLanguage === 'function') {
+    EmberI18n.setLanguage(resolved);
   }
+  return resolved;
 })();
 
 function getAppLocale() {
-  return appLang === 'es' ? 'es-ES' : 'de-DE';
+  if (typeof EmberI18n !== 'undefined' && typeof EmberI18n.getLocale === 'function') {
+    return EmberI18n.getLocale(appLang);
+  }
+  return appLang === 'en' ? 'en-US' : 'de-DE';
 }
 
 // ---------- FOOD API (OPEN FOOD FACTS + USDA) ----------
@@ -7877,18 +7900,18 @@ function changeSelectedDate(offsetDays) {
 }
 
 function formatDisplayDate(dateStr) {
-  if (dateStr === getTodayStr()) return appLang === 'es' ? 'Hoy' : 'Heute';
-  if (dateStr === getPastDateStr(1)) return appLang === 'es' ? 'Ayer' : 'Gestern';
+  if (dateStr === getTodayStr()) return appLang === 'en' ? 'Today' : (appLang === 'es' ? 'Hoy' : 'Heute');
+  if (dateStr === getPastDateStr(1)) return appLang === 'en' ? 'Yesterday' : (appLang === 'es' ? 'Ayer' : 'Gestern');
   const [y, m, d] = dateStr.split('-');
-  return `${d}.${m}.${y}`;
+  return appLang === 'en' ? `${m}/${d}/${y}` : `${d}.${m}.${y}`;
 }
 
 function getLastNDays(n) {
   const days = [];
-  const weekdays = appLang === 'es'
-    ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb']
-    : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
-  const todayWord = appLang === 'es' ? 'Hoy' : 'Heute';
+  const weekdays = appLang === 'en'
+    ? ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
+    : (appLang === 'es' ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa']);
+  const todayWord = appLang === 'en' ? 'Today' : (appLang === 'es' ? 'Hoy' : 'Heute');
   for (let i = n - 1; i >= 0; i--) {
     const d = new Date();
     d.setDate(d.getDate() - i);
@@ -18063,6 +18086,7 @@ function getMealPlanDates(count = 7) {
   const out = [];
   const start = new Date(getTodayStr() + 'T12:00:00');
   const wdDe = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+  const wdEn = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const wdEs = ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'];
   for (let i = 0; i < count; i++) {
     const d = new Date(start);
@@ -18070,8 +18094,10 @@ function getMealPlanDates(count = 7) {
     const dateStr = formatDateStr(d);
     out.push({
       dateStr,
-      label: i === 0 ? (appLang === 'es' ? 'Hoy' : 'Heute') : (appLang === 'es' ? wdEs[d.getDay()] : wdDe[d.getDay()]),
-      shortDate: `${d.getDate()}.${d.getMonth() + 1}.`
+      label: i === 0
+        ? (appLang === 'en' ? 'Today' : (appLang === 'es' ? 'Hoy' : 'Heute'))
+        : (appLang === 'en' ? wdEn[d.getDay()] : (appLang === 'es' ? wdEs[d.getDay()] : wdDe[d.getDay()])),
+      shortDate: appLang === 'en' ? `${d.getMonth() + 1}/${d.getDate()}` : `${d.getDate()}.${d.getMonth() + 1}.`
     });
   }
   return out;
@@ -20611,9 +20637,9 @@ function renderHabitsTab() {
 
   const mainCounts = selectedHeatmapMetric ? getCountsForMetric(selectedHeatmapMetric) : { clean: 0, consumed: 0, open: 0 };
 
-  const weekHeaderLabels = appLang === 'es'
-    ? ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom']
-    : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+  const weekHeaderLabels = appLang === 'en'
+    ? ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+    : (appLang === 'es' ? ['Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb', 'Dom'] : ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']);
   const todayIso = getTodayStr();
 
   const renderHeatmapGrid = (metricKey, compact = false) => {
@@ -24489,7 +24515,23 @@ function openProfileModal() {
         ${jobPresetButtonsHtml('pf-act', prof.activityFactor, 'setProfileActivity')}
       </div>
 
-      <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">✓ Profil speichern</button>
+      <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-2">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <div class="text-xs font-semibold text-white" data-i18n="lang.sectionTitle">${typeof t === 'function' ? t('lang.sectionTitle') : 'Sprache / Language'}</div>
+            <label for="pf-language" class="text-[10px] text-zinc-400" data-i18n="lang.label">${typeof t === 'function' ? t('lang.label') : 'App-Sprache'}</label>
+          </div>
+          <select id="pf-language" aria-label="${typeof t === 'function' ? t('lang.label') : 'App-Sprache'}"
+            onchange="setAppLanguage(this.value, { preserveModal: true })"
+            class="px-3 py-2 rounded-xl bg-zinc-950 border border-border text-xs font-semibold text-white focus:outline-none focus:border-cyan-400">
+            <option value="de" ${appLang === 'de' ? 'selected' : ''}>Deutsch</option>
+            <option value="en" ${appLang === 'en' ? 'selected' : ''}>English</option>
+          </select>
+        </div>
+        <p class="text-[10px] text-zinc-500" data-i18n="lang.hint">${typeof t === 'function' ? t('lang.hint') : 'Ändert sofort alle Texte, Menüs, Buttons sowie Datums- und Zahlenformate. Eigene Rezepte, Habits und Notizen bleiben unverändert.'}</p>
+      </div>
+
+      <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition" data-i18n="profile.saveBtn">✓ Profil speichern</button>
       <button type="button" onclick="openGoalModal()" class="w-full text-[11px] text-sky-400 hover:text-sky-300 transition">Kalorien- &amp; Makroziele anpassen →</button>
     </form>
   `);
@@ -24585,8 +24627,15 @@ function removeProfilePhoto() {
 function saveProfileModal() {
   const weight = Number(String(document.getElementById('pf-weight')?.value || '').replace(',', '.'));
   if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
-    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('profile.invalidWeight') : 'Bitte ein gültiges Gewicht eingeben');
     return;
+  }
+  const selectedLangEl = document.getElementById('pf-language');
+  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en')) {
+    state.language = selectedLangEl.value;
+    if (appLang !== selectedLangEl.value) {
+      setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
+    }
   }
   state.userProfile = normalizeUserProfile({
     ...getUserProfile(),
@@ -24685,8 +24734,15 @@ function openOnboardingModal() {
 function saveOnboarding() {
   const weight = Number(String(document.getElementById('ob-weight')?.value || '').replace(',', '.'));
   if (!weight || isNaN(weight) || weight < 30 || weight > 300) {
-    if (typeof showToast === 'function') showToast('Bitte ein gültiges Gewicht eingeben');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('profile.invalidWeight') : 'Bitte ein gültiges Gewicht eingeben');
     return;
+  }
+  const selectedLangEl = document.getElementById('pf-language');
+  if (selectedLangEl && (selectedLangEl.value === 'de' || selectedLangEl.value === 'en')) {
+    state.language = selectedLangEl.value;
+    if (appLang !== selectedLangEl.value) {
+      setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
+    }
   }
   state.userProfile = normalizeUserProfile({
     ...getUserProfile(),
@@ -26357,7 +26413,7 @@ const HEADER_PIN_ITEMS = [
   { id: 'backup', label: 'Backup & Sync', hint: 'Mit Sync-Status-Punkt', icon: 'cloud', action: 'openBackupModal()' },
   { id: 'info', label: 'Wie sichere ich meine Daten?', hint: 'Hilfe zu Sync-Key & Backup', icon: 'info', action: 'openSyncInfoModal()' },
   { id: 'theme', label: 'Hell / Dunkel', hint: 'Design umschalten', icon: 'theme', action: 'toggleAppTheme()' },
-  { id: 'lang', label: 'Sprache / Idioma', hint: 'Deutsch ⇄ Español', icon: 'lang', action: 'toggleAppLanguage()' }
+  { id: 'lang', label: 'Sprache / Language', hint: 'Deutsch ⇄ English', icon: 'lang', action: 'toggleAppLanguage()' }
 ];
 
 function isHeaderPinsDeviceOnly() {
@@ -27514,7 +27570,7 @@ function openNavSettingsModal(tabOverride) {
       <button type="button" onclick="closeModal(); openBackupModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Backup &amp; Sync</button>
       <button type="button" onclick="closeModal(); openHeaderCustomizeModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Header-Icons</button>
       <button type="button" onclick="toggleAppTheme(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">Hell / Dunkel</button>
-      <button type="button" onclick="toggleAppLanguage(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">DE / ES</button>
+      <button type="button" onclick="toggleAppLanguage(); openNavSettingsModal()" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-medium text-zinc-200 transition">DE / EN</button>
       <button type="button" onclick="closeModal(); onHeaderVersionClick(true)" class="px-2.5 py-2 rounded-xl bg-zinc-900/75 hover:bg-zinc-800 border border-border text-[11px] font-mono text-zinc-400 hover:text-zinc-200 transition">${APP_VERSION}</button>
     </div>`;
 
@@ -33983,39 +34039,61 @@ function applyI18nToSubtree(root, storeOriginals = false) {
 
 function syncStaticShellLanguage() {
   if (typeof document === 'undefined') return;
+  if (typeof EmberI18n !== 'undefined' && typeof EmberI18n.setLanguage === 'function') {
+    EmberI18n.setLanguage(appLang);
+  }
   if (document.documentElement) document.documentElement.lang = appLang;
-  if (document.title) {
-    document.title = appLang === 'es'
-      ? 'Ember — Calorías, Recetas y Hábitos'
-      : 'Ember — Kalorien, Rezepte & Habits';
+  if (typeof t === 'function') {
+    document.title = t('app.title');
   }
   const deSpan = document.getElementById('langBadgeDe');
-  const esSpan = document.getElementById('langBadgeEs');
-  if (deSpan && esSpan) {
+  const enSpan = document.getElementById('langBadgeEn');
+  if (deSpan && enSpan) {
     deSpan.className = appLang === 'de' ? 'text-cyan-400 font-bold' : 'text-zinc-500';
-    esSpan.className = appLang === 'es' ? 'text-cyan-400 font-bold' : 'text-zinc-500';
+    enSpan.className = appLang === 'en' ? 'text-cyan-400 font-bold' : 'text-zinc-500';
   }
   document.querySelectorAll('.js-lang-code').forEach(el => { el.textContent = appLang.toUpperCase(); });
-  if (document.querySelectorAll) {
-    document.querySelectorAll('header, nav, #barcodeModal, #syncWarnBanner').forEach(el => {
-      if (el) applyI18nToSubtree(el, true);
-    });
-  } else {
-    ['header', 'nav', '#barcodeModal'].forEach(sel => {
-      const el = document.querySelector?.(sel);
-      if (el) applyI18nToSubtree(el, true);
-    });
+  if (typeof applyTranslations === 'function') {
+    applyTranslations(document, { storeOriginals: true });
+  }
+}
+
+function setAppLanguage(nextLang, opts = {}) {
+  const normalized = (typeof EmberI18n !== 'undefined' && EmberI18n.normalizeLang(nextLang))
+    ? EmberI18n.normalizeLang(nextLang)
+    : 'de';
+  appLang = normalized;
+  if (typeof state !== 'undefined' && state) {
+    state.language = normalized;
+  }
+  if (typeof EmberI18n !== 'undefined' && typeof EmberI18n.setLanguage === 'function') {
+    EmberI18n.setLanguage(normalized);
+  }
+  try { localStorage.setItem(LANG_STORAGE_KEY, appLang); } catch (e) {}
+  if (!opts.skipSave && typeof saveState === 'function') {
+    saveState();
+  }
+  syncStaticShellLanguage();
+  render();
+  if (typeof applyTranslations === 'function') {
+    const appRoot = document.getElementById('app-content');
+    if (appRoot) applyTranslations(appRoot);
+    const modalBox = document.getElementById('modal-box');
+    if (modalBox && opts.preserveModal) {
+      applyTranslations(modalBox);
+      const sel = document.getElementById('pf-language');
+      if (sel) sel.value = appLang;
+    }
+  }
+  if (!opts.skipToast && typeof showToast === 'function') {
+    showToast(typeof t === 'function'
+      ? t(appLang === 'en' ? 'lang.switchedToEn' : 'lang.switchedToDe')
+      : (appLang === 'en' ? '🇬🇧 Language switched to English' : '🇩🇪 Sprache auf Deutsch gewechselt'));
   }
 }
 
 function toggleAppLanguage() {
-  appLang = appLang === 'es' ? 'de' : 'es';
-  try { localStorage.setItem(LANG_STORAGE_KEY, appLang); } catch (e) {}
-  syncStaticShellLanguage();
-  render();
-  const appRoot = document.getElementById('app-content');
-  if (appRoot && appLang === 'es') applyI18nToSubtree(appRoot, false);
-  showToast(appLang === 'es' ? '🇪🇸 Idioma cambiado a Español' : '🇩🇪 Sprache auf Deutsch gewechselt');
+  setAppLanguage(appLang === 'en' ? 'de' : 'en');
 }
 
 const THEME_STORAGE_KEY = 'fuel_and_flow_theme';
@@ -34067,17 +34145,23 @@ setInterval(() => {
     checkSmartReminders();
   }
 }, 60000);
-if (appLang === 'es' && typeof document !== 'undefined') {
-  applyI18nToSubtree(document.getElementById('app-content'), false);
+if (appLang === 'en' && typeof document !== 'undefined' && typeof applyTranslations === 'function') {
+  applyTranslations(document.getElementById('app-content'));
 }
 if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined' && document.body) {
   i18nObserver = new MutationObserver((mutations) => {
-    if (isApplyingI18n || appLang !== 'es') return;
-    mutations.forEach(m => {
-      if (m.target && m.target.nodeType === 1) {
-        applyI18nToSubtree(m.target, false);
-      }
-    });
+    if (isApplyingI18n || appLang !== 'en' || typeof applyTranslations !== 'function') return;
+    isApplyingI18n = true;
+    try {
+      mutations.forEach(m => {
+        if (m.target && m.target.nodeType === 1) {
+          applyTranslations(m.target);
+        }
+      });
+    } finally {
+      if (i18nObserver) i18nObserver.takeRecords();
+      isApplyingI18n = false;
+    }
   });
   i18nObserver.observe(document.body, { childList: true, subtree: true });
 }
