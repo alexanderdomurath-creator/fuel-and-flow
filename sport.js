@@ -3,15 +3,24 @@
 // Nutzt globale Helfer aus app.js (state, saveState, render, openModal, ...)
 // ============================================================
 
+function _spT(key, params) { return typeof t === 'function' ? t(key, params) : key; }
+function getSportMonthName(idx, fmt) {
+  try {
+    const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+    return new Intl.DateTimeFormat(loc, { month: fmt || 'long' }).format(new Date(2024, idx, 15));
+  } catch (_) {
+    return SPORT_MONTH_NAMES[idx] || String(idx + 1);
+  }
+}
 const MUSCLE_GROUPS = [
-  { id: 'Back',      label: 'Rücken',     color: '#06b6d4' },
-  { id: 'Chest',     label: 'Brust',      color: '#0ea5e9' },
-  { id: 'Legs',      label: 'Beine',      color: '#06b6d4' },
-  { id: 'Shoulders', label: 'Schultern',  color: '#a855f7' },
-  { id: 'Triceps',   label: 'Trizeps',    color: '#fb7185' },
-  { id: 'Biceps',    label: 'Bizeps',     color: '#6366f1' },
-  { id: 'Abs',       label: 'Bauch/Core', color: '#14b8a6' },
-  { id: 'Other',     label: 'Sonstige',   color: '#64748b' }
+  { id: 'Back',      labelKey: 'sp.muscle.Back',      label: 'Rücken',     color: '#06b6d4' },
+  { id: 'Chest',     labelKey: 'sp.muscle.Chest',     label: 'Brust',      color: '#0ea5e9' },
+  { id: 'Legs',      labelKey: 'sp.muscle.Legs',      label: 'Beine',      color: '#06b6d4' },
+  { id: 'Shoulders', labelKey: 'sp.muscle.Shoulders', label: 'Schultern',  color: '#a855f7' },
+  { id: 'Triceps',   labelKey: 'sp.muscle.Triceps',   label: 'Trizeps',    color: '#fb7185' },
+  { id: 'Biceps',    labelKey: 'sp.muscle.Biceps',    label: 'Bizeps',     color: '#6366f1' },
+  { id: 'Abs',       labelKey: 'sp.muscle.Abs',       label: 'Bauch/Core', color: '#14b8a6' },
+  { id: 'Other',     labelKey: 'sp.muscle.Other',     label: 'Sonstige',   color: '#64748b' }
 ];
 
 // Konsolidierter Standard-Übungskatalog (einheitliche Namen & Muskelgruppen)
@@ -392,9 +401,9 @@ let sportHistoryChartMetric = 'count'; // 'count' | 'duration' | 'volume' | 'dis
 const SPORT_MONTH_NAMES = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 let sportSegment = 'training'; // 'training' | 'analyse' | 'mobilitaet' | 'bibliothek'
 const SPORT_SEGMENTS = [
-  { key: 'training', label: 'Training' },
-  { key: 'analyse', label: 'Analyse' },
-  { key: 'bibliothek', label: 'Bibliothek' }
+  { key: 'training', labelKey: 'sp.seg.training' },
+  { key: 'analyse', labelKey: 'sp.seg.analyse' },
+  { key: 'bibliothek', labelKey: 'sp.seg.bibliothek' }
 ];
 function getSportSegment() {
   return SPORT_SEGMENTS.some(x => x.key === sportSegment) ? sportSegment : 'training';
@@ -464,7 +473,8 @@ function normalizeMuscleGroup(raw) {
 }
 
 function muscleGroupInfo(id) {
-  return MUSCLE_GROUPS.find(g => g.id === id) || MUSCLE_GROUPS[MUSCLE_GROUPS.length - 1];
+  const g = MUSCLE_GROUPS.find(x => x.id === id) || MUSCLE_GROUPS[MUSCLE_GROUPS.length - 1];
+  return g && g.labelKey ? { ...g, label: _spT(g.labelKey) } : g;
 }
 
 function canonicalizeExercise(rawName, rawCategory) {
@@ -2977,10 +2987,10 @@ function renderSportWeeklyGoalCard() {
 
         <div class="min-w-0 flex-1 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">Wochenziel</span>
+            <span class="text-xs uppercase tracking-wider text-zinc-400 font-semibold">${_spT('sp.wkGoalShortLabel')}</span>
             <button type="button" onclick="openSportWeeklyGoalModal()"
               class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 hover:text-white transition">
-              ${s.goal}× / Wo ›
+              ${_spT('sp.wkGoalPerWeek', { n: s.goal })}
             </button>
           </div>
           <div class="text-base font-semibold ${s.goalReached ? 'text-cyan-400' : 'text-white'} truncate">
@@ -2995,7 +3005,7 @@ function renderSportWeeklyGoalCard() {
               ${typeof uiIcon === 'function' ? uiIcon('flame', 'w-3.5 h-3.5 shrink-0') : ''}
               <span>${streakLabel}</span>
             </span>
-            ${s.bestStreak > 0 ? `<span class="text-xs text-zinc-500">Rekord: ${s.bestStreak} Wo.</span>` : ''}
+            ${s.bestStreak > 0 ? `<span class="text-xs text-zinc-500">${_spT('sp.wkGoalRecordWeeks', { n: s.bestStreak })}</span>` : ''}
           </div>
         </div>
       </div>
@@ -5269,22 +5279,22 @@ function renderSportHistoryDashboard(histState) {
   const tab = sportHistoryChartTab;
 
   const metricTabs = [
-    { key: 'count', label: 'Einheiten' },
-    { key: 'duration', label: 'Stunden' },
-    { key: 'volume', label: 'Volumen (t)' },
-    { key: 'distance', label: 'Distanz (km)' }
+    { key: 'count', label: _spT('sp.hist.metricCount') },
+    { key: 'duration', label: _spT('sp.hist.metricDuration') },
+    { key: 'volume', label: _spT('sp.hist.metricVolume') },
+    { key: 'distance', label: _spT('sp.hist.metricDistance') }
   ];
 
   const chartTabs = [
-    { key: 'years', label: 'Jahre' },
-    { key: 'months', label: 'Monate' },
-    { key: 'titles', label: 'Bezeichnungen' },
-    { key: 'categories', label: 'Kategorien' },
-    { key: 'heatmap', label: 'Heatmap' },
-    { key: 'yoy', label: 'Vergleich' },
-    { key: 'weekdays', label: 'Wochentage' },
-    { key: 'mix', label: 'Mix' },
-    { key: 'prs', label: 'PRs' }
+    { key: 'years', label: _spT('sp.hist.tabYears') },
+    { key: 'months', label: _spT('sp.hist.tabMonths') },
+    { key: 'titles', label: _spT('sp.hist.tabTitles') },
+    { key: 'categories', label: _spT('sp.hist.tabCategories') },
+    { key: 'heatmap', label: _spT('sp.hist.tabHeatmap') },
+    { key: 'yoy', label: _spT('sp.hist.tabYoy') },
+    { key: 'weekdays', label: _spT('sp.hist.tabWeekdays') },
+    { key: 'mix', label: _spT('sp.hist.tabMix') },
+    { key: 'prs', label: _spT('sp.hist.tabPrs') }
   ];
 
   let chartBodyHtml = '';
@@ -5348,7 +5358,7 @@ function renderSportHistoryDashboard(histState) {
     });
     const entries = Object.keys(byMonth).sort().map(m => ({
       m,
-      short: (SPORT_MONTH_NAMES[Number(m) - 1] || m).slice(0, 3),
+      short: getSportMonthName(Number(m) - 1, 'short').replace('.', '').slice(0, 3),
       val: getSportChartMetricValue(byMonth[m], metric),
       count: byMonth[m].length
     }));
@@ -5365,7 +5375,7 @@ function renderSportHistoryDashboard(histState) {
               : (e.val === 0 ? 'bg-zinc-800/60' : (isDimmed ? 'bg-zinc-700/70 hover:bg-cyan-500/50' : 'bg-cyan-500/75 hover:bg-cyan-400'));
             return `
               <button type="button" onclick="setSportHistoryMonth(sportHistoryMonth === '${e.m}' ? 'ALL' : '${e.m}')"
-                title="${SPORT_MONTH_NAMES[Number(e.m) - 1]}: ${e.count} Einheiten (${fmtSportChartMetricValue(e.val, metric)})"
+                title="${sportEsc(_spT('sp.hist.monthBarTitle', { month: getSportMonthName(Number(e.m) - 1, 'long'), count: e.count, val: fmtSportChartMetricValue(e.val, metric) }))}"
                 class="h-full flex flex-col items-center justify-end gap-1">
                 <span class="text-[9px] font-medium ${isSelected ? 'text-cyan-300' : (e.val > 0 ? 'text-zinc-300' : 'text-zinc-600')} leading-none">${e.val > 0 ? (metric === 'count' ? e.val : Math.round(e.val)) : ''}</span>
                 <div class="w-full flex items-end justify-center h-[74px]">
@@ -5376,8 +5386,8 @@ function renderSportHistoryDashboard(histState) {
           }).join('')}
         </div>
         <div class="text-[10px] text-zinc-500 flex items-center justify-between gap-2">
-          <span>${sportHistoryYear !== 'ALL' ? `Monatsverteilung ${sportHistoryYear}` : 'Monatsverteilung (alle Jahre summiert)'}</span>
-          <span>Balken antippen = Monatsfilter</span>
+          <span>${sportHistoryYear !== 'ALL' ? _spT('sp.hist.monthDistYear', { year: sportHistoryYear }) : _spT('sp.hist.monthDistAll')}</span>
+          <span>${_spT('sp.hist.monthDistHint')}</span>
         </div>
       </div>`;
   } else if (tab === 'titles') {
@@ -5387,7 +5397,7 @@ function renderSportHistoryDashboard(histState) {
       .sort((a, b) => b.val - a.val)
       .slice(0, 8);
     if (!groups.length) {
-      chartBodyHtml = '<p class="text-[11px] text-zinc-500">Keine Daten für die gewählte Metrik.</p>';
+      chartBodyHtml = `<p class="text-[11px] text-zinc-500">${_spT('sp.hist.noDataMetric')}</p>`;
     } else {
       const maxVal = Math.max(1, ...groups.map(g => g.val));
       const totalVal = Math.max(1, groups.reduce((a, g) => a + g.val, 0));
@@ -5464,35 +5474,35 @@ function renderSportHistoryDashboard(histState) {
     <div class="bg-zinc-950/70 border border-border rounded-2xl p-3 space-y-3">
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
         <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
-          <div class="text-[10px] text-zinc-400">Einheiten</div>
+          <div class="text-[10px] text-zinc-400">${_spT('sp.hist.kpiUnits')}</div>
           <div class="text-sm font-bold text-white">${stats.count}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
-          <div class="text-[10px] text-zinc-400">Trainingszeit</div>
+          <div class="text-[10px] text-zinc-400">${_spT('sp.hist.kpiTime')}</div>
           <div class="text-sm font-bold text-cyan-300">${stats.totalMin > 0 ? fmtDuration(stats.totalMin) : '—'}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
-          <div class="text-[10px] text-zinc-400">${stats.totalVol > 0 ? 'Volumen' : 'Distanz'}</div>
+          <div class="text-[10px] text-zinc-400">${stats.totalVol > 0 ? _spT('sp.hist.kpiVolume') : _spT('sp.hist.kpiDistance')}</div>
           <div class="text-sm font-bold text-white">${stats.totalVol > 0 ? `${fmtNum(stats.totalVol / 1000, 1)} t` : (stats.totalDist > 0 ? `${fmtNum(stats.totalDist, 1)} km` : '—')}</div>
         </div>
         <div class="bg-zinc-900/80 border border-border/70 rounded-xl px-2.5 py-2">
-          <div class="text-[10px] text-zinc-400">Aktive Wochen</div>
-          <div class="text-sm font-bold text-white">${stats.activeWeeks}${stats.activeWeeks > 0 ? ` <span class="text-[10px] font-normal text-zinc-400">(${fmtNum(stats.count / stats.activeWeeks, 1)}/W)</span>` : ''}</div>
+          <div class="text-[10px] text-zinc-400">${_spT('sp.hist.kpiActiveWeeks')}</div>
+          <div class="text-sm font-bold text-white">${stats.activeWeeks}${stats.activeWeeks > 0 ? ` <span class="text-[10px] font-normal text-zinc-400">${_spT('sp.hist.kpiPerWeek', { n: fmtNum(stats.count / stats.activeWeeks, 1) })}</span>` : ''}</div>
         </div>
       </div>
 
       <div class="grid grid-cols-3 gap-2">
         <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
-          <span class="text-[10px] text-zinc-400 truncate">Aktuelle Streak</span>
-          <span class="text-xs font-bold ${streaks.currentWeekStreak > 0 ? 'text-emerald-300' : 'text-zinc-500'} shrink-0">${streaks.currentWeekStreak} W</span>
+          <span class="text-[10px] text-zinc-400 truncate">${_spT('sp.hist.kpiCurrentStreak')}</span>
+          <span class="text-xs font-bold ${streaks.currentWeekStreak > 0 ? 'text-emerald-300' : 'text-zinc-500'} shrink-0">${_spT('sp.hist.unitW', { n: streaks.currentWeekStreak })}</span>
         </div>
         <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
-          <span class="text-[10px] text-zinc-400 truncate">Längste Streak</span>
-          <span class="text-xs font-bold text-cyan-300 shrink-0">${streaks.longestWeekStreak} W</span>
+          <span class="text-[10px] text-zinc-400 truncate">${_spT('sp.hist.kpiLongestStreak')}</span>
+          <span class="text-xs font-bold text-cyan-300 shrink-0">${_spT('sp.hist.unitW', { n: streaks.longestWeekStreak })}</span>
         </div>
         <div class="bg-zinc-900/50 border border-border/50 rounded-xl px-2.5 py-1.5 flex items-center justify-between gap-1">
-          <span class="text-[10px] text-zinc-400 truncate">Längste Pause</span>
-          <span class="text-xs font-bold text-zinc-200 shrink-0">${streaks.longestPauseDays} T</span>
+          <span class="text-[10px] text-zinc-400 truncate">${_spT('sp.hist.kpiLongestPause')}</span>
+          <span class="text-xs font-bold text-zinc-200 shrink-0">${_spT('sp.hist.unitD', { n: streaks.longestPauseDays })}</span>
         </div>
       </div>
 
@@ -5502,7 +5512,7 @@ function renderSportHistoryDashboard(histState) {
             class="shrink-0 px-2 py-1 rounded-lg text-[11px] font-medium transition ${tab === t.key ? 'bg-cyan-500/20 text-cyan-300' : 'text-zinc-400 hover:text-zinc-200'}">${t.label}</button>`).join('')}
         </div>
         ${tab !== 'prs' ? `
-          <select onchange="setSportHistoryChartMetric(this.value)" aria-label="Chart-Metrik wählen"
+          <select onchange="setSportHistoryChartMetric(this.value)" aria-label="${sportEsc(_spT('sp.hist.metricAria'))}"
             class="px-2 py-1 rounded-xl bg-zinc-900 border border-border text-[11px] text-zinc-200 focus:outline-none focus:border-cyan-500">
             ${metricTabs.map(m => `<option value="${m.key}" ${metric === m.key ? 'selected' : ''}>${m.label}</option>`).join('')}
           </select>
@@ -5610,19 +5620,19 @@ function renderSportTab() {
   const shown = filtered.slice(0, sportHistoryLimit);
   const seg = getSportSegment();
   const segControl = `
-    <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border" role="tablist" aria-label="Sport-Bereich">
+    <div class="flex gap-1 p-1 rounded-2xl bg-zinc-900/80 border border-border" role="tablist" aria-label="${sportEsc(_spT('sp.seg.aria'))}">
       ${SPORT_SEGMENTS.map(x => `<button type="button" role="tab" aria-selected="${seg === x.key}" onclick="setSportSegment('${x.key}')"
-        class="flex-1 py-2.5 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${x.label}</button>`).join('')}
+        class="flex-1 py-2.5 sm:py-1.5 rounded-xl text-sm sm:text-xs font-semibold transition ${seg === x.key ? 'bg-card text-white shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${_spT(x.labelKey)}</button>`).join('')}
     </div>`;
   const recent = workouts.slice(0, 5);
   const historyShortHtml = `
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-5 sm:p-4 space-y-4 sm:space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-base sm:text-sm font-semibold text-white">Letzte Einheiten</h2>
-        ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-cyan-300 hover:text-cyan-200 py-1 transition">${workouts.length > recent.length ? `Alle ansehen (${workouts.length})` : 'Verlauf & Suche'} ›</button>` : ''}
+        <h2 class="text-base sm:text-sm font-semibold text-white">${_spT('sp.recentSessions')}</h2>
+        ${workouts.length > 0 ? `<button type="button" onclick="setSportSegment('bibliothek','sec-sport-history')" class="text-xs font-semibold text-cyan-300 hover:text-cyan-200 py-1 transition">${workouts.length > recent.length ? _spT('sp.viewAllCount', { n: workouts.length }) : _spT('sp.historySearch')} ›</button>` : ''}
       </div>
       ${recent.length === 0
-        ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
+        ? `<p class="text-xs text-zinc-500">${_spT('sp.noSessionsYet')}</p>`
         : recent.map(renderWorkoutCard).join('')}
     </section>`;
 
@@ -5632,16 +5642,16 @@ function renderSportTab() {
     ${savedDraft ? `
       <section role="button" tabindex="0" onclick="resumeSavedWorkoutDraft()"
         onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); resumeSavedWorkoutDraft();}"
-        aria-label="Laufendes Training öffnen"
+        aria-label="${sportEsc(_spT('sp.openRunningAria'))}"
         class="bg-cyan-500/15 hover:bg-cyan-500/20 active:bg-cyan-500/25 border border-cyan-500/45 rounded-3xl p-3.5 flex items-center justify-between gap-2 cursor-pointer transition">
         <div class="min-w-0">
           <div class="flex items-center gap-2">
-            <span class="text-xs font-semibold text-cyan-300 truncate inline-flex items-center gap-1.5">${uiIcon('dumbbell', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${sportEsc(savedDraft.title || 'Laufendes Training')}</span></span>
+            <span class="text-xs font-semibold text-cyan-300 truncate inline-flex items-center gap-1.5">${uiIcon('dumbbell', 'w-3.5 h-3.5 shrink-0')}<span class="truncate">${sportEsc(savedDraft.title || _spT('sp.runningTraining'))}</span></span>
           </div>
-          <div class="text-[11px] text-zinc-300 mt-0.5">${(savedDraft.exercises || []).length} Übungen${savedDraft.firstStartedAt ? ` · gestartet um ${new Date(savedDraft.firstStartedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })} Uhr` : ''}</div>
+          <div class="text-[11px] text-zinc-300 mt-0.5">${_spT('sp.exCount', { n: (savedDraft.exercises || []).length })}${savedDraft.firstStartedAt ? _spT('sp.startedAtTime', { time: new Date(savedDraft.firstStartedAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' }) }) : ''}</div>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          <button onclick="event.stopPropagation(); discardSavedWorkoutDraft()" title="Verwerfen" aria-label="Laufendes Training verwerfen" class="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
+          <button onclick="event.stopPropagation(); discardSavedWorkoutDraft()" title="${sportEsc(_spT('sp.discardTitle'))}" aria-label="${sportEsc(_spT('sp.discardRunningAria'))}" class="px-3 py-2 rounded-xl bg-zinc-900 text-zinc-400 hover:text-rose-400 text-xs border border-border transition">✕</button>
           <span class="text-cyan-300 text-lg leading-none" aria-hidden="true">›</span>
         </div>
       </section>
@@ -5650,10 +5660,10 @@ function renderSportTab() {
     ${unconsolidated > 0 ? `
       <section class="bg-sky-500/10 border border-sky-500/35 rounded-3xl p-3.5 flex items-center justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-xs font-semibold text-sky-300">Übungsnamen konsolidieren</div>
-          <div class="text-[11px] text-zinc-400">${unconsolidated} Einträge mit DE/EN-Varianten gefunden (z. B. Pull Up → Klimmzüge)</div>
+          <div class="text-xs font-semibold text-sky-300">${_spT('sp.consolidateTitle')}</div>
+          <div class="text-[11px] text-zinc-400">${_spT('sp.consolidateDesc', { n: unconsolidated })}</div>
         </div>
-        <button onclick="consolidateAllWorkouts(false)" class="shrink-0 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-semibold transition">Bereinigen</button>
+        <button onclick="consolidateAllWorkouts(false)" class="shrink-0 px-3 py-1.5 rounded-xl bg-sky-500 hover:bg-sky-400 text-zinc-950 text-xs font-semibold transition">${_spT('sp.consolidateBtn')}</button>
       </section>
     ` : ''}
 
@@ -5662,12 +5672,12 @@ function renderSportTab() {
     <section id="sec-sport-start" class="bg-card border border-border rounded-3xl p-5 sm:p-4 space-y-4 sm:space-y-3">
       <div class="flex items-center justify-between gap-2">
         <div class="flex items-center gap-1.5">
-          <h2 class="text-base sm:text-sm font-semibold text-white whitespace-nowrap">Training starten</h2>
-          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", 'Info zum Trainingsstart') : ''}
+          <h2 class="text-base sm:text-sm font-semibold text-white whitespace-nowrap">${_spT('sp.startTitle')}</h2>
+          ${typeof renderInfoBtn === 'function' ? renderInfoBtn("openSectionInfoModal('sportStart')", _spT('sp.startInfoTitle')) : ''}
         </div>
-        <button type="button" onclick="openSportStartCustomizerModal()" title="Sportarten anpassen" aria-label="Sportarten anpassen"
+        <button type="button" onclick="openSportStartCustomizerModal()" title="${sportEsc(_spT('sp.customizeSports'))}" aria-label="${sportEsc(_spT('sp.customizeSports'))}"
           class="px-3 py-2 sm:px-2.5 sm:py-1.5 flex items-center gap-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-xs font-medium transition shrink-0">
-          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : ''}<span>Anpassen</span>
+          ${typeof uiIcon === 'function' ? uiIcon('sliders', 'w-4 h-4 sm:w-3.5 sm:h-3.5') : ''}<span>${_spT('sp.customizeBtn')}</span>
         </button>
       </div>
 
@@ -5675,7 +5685,7 @@ function renderSportTab() {
         const cfg = getSportStartConfig();
         const totalTiles = (cfg.showFitness ? 1 : 0) + cfg.activities.length;
         if (totalTiles === 0) {
-          return `<div class="text-xs text-zinc-500">Keine Sportarten gewählt — tippe oben auf <strong>Anpassen</strong>.</div>`;
+          return `<div class="text-xs text-zinc-500">${_spT('sp.noSportsSelected')}</div>`;
         }
         const gridCls = totalTiles === 1
           ? 'grid-cols-1'
@@ -5684,11 +5694,11 @@ function renderSportTab() {
           <div class="grid ${gridCls} gap-2.5">
             ${cfg.showFitness ? `
               <div class="relative">
-                <button type="button" onclick="toggleFitnessStartMenu()" title="Fitness-Optionen öffnen" aria-label="Fitness-Menü öffnen" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
+                <button type="button" onclick="toggleFitnessStartMenu()" title="${sportEsc(_spT('sp.fitnessOptionsTitle'))}" aria-label="${sportEsc(_spT('sp.fitnessMenuAria'))}" aria-expanded="${sportFitnessMenuOpen ? 'true' : 'false'}"
                   class="w-full h-full py-3.5 sm:py-2.5 px-3.5 sm:px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/45 text-left transition flex items-center justify-between gap-2">
                   <div class="min-w-0">
-                    <div class="text-sm sm:text-xs font-bold text-cyan-300 truncate">Fitness</div>
-                    <div class="text-xs sm:text-[10px] text-cyan-200/75 truncate">Kraft · Sätze</div>
+                    <div class="text-sm sm:text-xs font-bold text-cyan-300 truncate">${_spT('sp.fitnessLabel')}</div>
+                    <div class="text-xs sm:text-[10px] text-cyan-200/75 truncate">${_spT('sp.strengthSetsSub')}</div>
                   </div>
                   <span class="text-cyan-300 text-xs font-bold shrink-0">${sportFitnessMenuOpen ? '▴' : '▾'}</span>
                 </button>
@@ -5697,22 +5707,22 @@ function renderSportTab() {
                   <div role="menu" class="absolute left-0 top-full mt-1.5 z-30 w-56 bg-card border border-border rounded-2xl p-1.5 shadow-2xl space-y-0.5">
                     <button type="button" role="menuitem" onclick="runFitnessStartAction('new')"
                       class="w-full px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold flex items-center gap-2 text-left transition">
-                      ${ICON_PLUS}<span>Freies Training starten</span>
+                      ${ICON_PLUS}<span>${_spT('sp.startFreeTraining')}</span>
                     </button>
                     ${templates.length > 0 ? `
                       <button type="button" role="menuitem" onclick="runFitnessStartAction('template')"
                         class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
-                        ${ICON_TEMPLATE}<span>Aus Vorlage starten</span>
+                        ${ICON_TEMPLATE}<span>${_spT('sp.startFromTemplate')}</span>
                       </button>
                     ` : ''}
                     <button type="button" role="menuitem" onclick="runFitnessStartAction('voice')"
                       class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-200 text-xs font-medium flex items-center gap-2 text-left transition">
-                      ${ICON_MIC}<span>Per Sprache diktieren</span>
+                      ${ICON_MIC}<span>${_spT('sp.dictateVoice')}</span>
                     </button>
                     <div class="border-t border-border my-1"></div>
                     <button type="button" role="menuitem" onclick="runFitnessStartAction('csv')"
                       class="w-full px-3 py-2 rounded-xl hover:bg-zinc-800/80 text-zinc-300 hover:text-white text-xs font-medium flex items-center gap-2 text-left transition">
-                      ${ICON_UPLOAD}<span>CSV importieren</span>
+                      ${ICON_UPLOAD}<span>${_spT('sp.importCsv')}</span>
                     </button>
                   </div>
                 ` : ''}
@@ -5726,7 +5736,7 @@ function renderSportTab() {
                   class="py-3.5 sm:py-2.5 px-3.5 sm:px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-cyan-500/40 text-left transition flex items-center justify-between gap-2">
                   <div class="min-w-0">
                     <div class="text-sm sm:text-xs font-semibold text-white truncate">${sportEsc(def.label)}</div>
-                    <div class="text-xs sm:text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? 'km · Pace' : 'Minuten'}</div>
+                    <div class="text-xs sm:text-[10px] text-zinc-400 truncate">${def.mode === 'distance' ? _spT('sp.kmPaceSub') : _spT('sp.minutesSub')}</div>
                   </div>
                   <span class="text-cyan-400 text-sm sm:text-xs font-bold shrink-0">+</span>
                 </button>
@@ -5739,12 +5749,12 @@ function renderSportTab() {
       ${getSportStartConfig().showFitness && templates.length > 0 ? `
         <div class="space-y-2 pt-0.5">
           <div class="flex items-center justify-between gap-2">
-            <span class="text-xs text-zinc-400 font-medium">Letzte Fitness-Vorlagen</span>
+            <span class="text-xs text-zinc-400 font-medium">${_spT('sp.recentTemplates')}</span>
             <div class="flex items-center gap-3">
               <button type="button" onclick="openSportVoiceDictationModal(true)" class="text-xs text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 py-1 transition">
-                ${ICON_MIC}<span>Diktieren</span>
+                ${ICON_MIC}<span>${_spT('sp.dictateShort')}</span>
               </button>
-              <button type="button" onclick="openTemplatePickerModal()" class="text-xs font-medium text-cyan-400 hover:text-cyan-300 py-1">Alle ›</button>
+              <button type="button" onclick="openTemplatePickerModal()" class="text-xs font-medium text-cyan-400 hover:text-cyan-300 py-1">${_spT('sp.allChevron')}</button>
             </div>
           </div>
           <div class="flex gap-2.5 overflow-x-auto snap-x-cards pb-1.5 -mx-0.5 px-0.5">
@@ -5752,7 +5762,7 @@ function renderSportTab() {
               <button onclick="startWorkoutFromTemplate('${t.workout.id}')"
                 class="snap-x-card shrink-0 text-left px-4 py-3 sm:px-3.5 sm:py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border hover:border-cyan-500/40 transition w-[224px] sm:w-auto sm:min-w-[175px] sm:max-w-[240px]">
                 <div class="text-sm sm:text-xs font-semibold text-white flex items-center gap-1.5 min-w-0">${typeof uiIcon === 'function' ? uiIcon('dumbbell', 'w-4 h-4 sm:w-3.5 sm:h-3.5 text-zinc-400 shrink-0') : ''}<span class="truncate">${sportEsc(t.label)}</span></div>
-                <div class="text-xs sm:text-[11px] text-zinc-400 mt-1 tabular-nums whitespace-nowrap">${t.workout.exercises.length} Übungen · ${workoutSetCount(t.workout)} Sätze</div>
+                <div class="text-xs sm:text-[11px] text-zinc-400 mt-1 tabular-nums whitespace-nowrap">${_spT('sp.exAndSetsCount', { ex: t.workout.exercises.length, sets: workoutSetCount(t.workout) })}</div>
               </button>
             `).join('')}
           </div>
@@ -5760,7 +5770,7 @@ function renderSportTab() {
       ` : `
         <div class="flex justify-end">
           <button type="button" onclick="openSportVoiceDictationModal(true)" class="text-[11px] text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1 transition">
-            ${ICON_MIC}<span>Training per Sprache diktieren</span>
+            ${ICON_MIC}<span>${_spT('sp.dictateTrainingLong')}</span>
           </button>
         </div>
       `}
@@ -5786,22 +5796,22 @@ function renderSportTab() {
     <section id="sec-sport-history" class="bg-card border border-border rounded-3xl p-4 space-y-3">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div class="flex items-center gap-2 min-w-0">
-          <h2 class="text-sm font-semibold text-white">Verlaufsanalyse <span class="text-xs font-normal text-zinc-500">(${hasActiveHistoryFilters ? `${filtered.length}/${workouts.length}` : filtered.length})</span></h2>
+          <h2 class="text-sm font-semibold text-white">${_spT('sp.hist.title')} <span class="text-xs font-normal text-zinc-500">(${hasActiveHistoryFilters ? `${filtered.length}/${workouts.length}` : filtered.length})</span></h2>
           ${hasActiveHistoryFilters ? `
-            <button type="button" onclick="resetSportHistoryFilters()" class="text-[11px] font-medium text-cyan-300 hover:text-cyan-200 transition">Zurücksetzen</button>
+            <button type="button" onclick="resetSportHistoryFilters()" class="text-[11px] font-medium text-cyan-300 hover:text-cyan-200 transition">${_spT('sp.hist.reset')}</button>
           ` : ''}
         </div>
         ${workouts.length > 0 ? `
           <div class="flex items-center gap-1.5 shrink-0">
-            <button type="button" onclick="toggleSportHistoryChart()" aria-pressed="${sportHistoryChartOpen}" title="Grafische Analyse ein-/ausblenden"
+            <button type="button" onclick="toggleSportHistoryChart()" aria-pressed="${sportHistoryChartOpen}" title="${sportEsc(_spT('sp.hist.chartToggleTitle'))}"
               class="px-2.5 py-1 rounded-xl border text-[11px] font-medium transition ${sportHistoryChartOpen ? 'bg-cyan-500/20 border-cyan-500/45 text-cyan-300' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">
-              Grafik
+              ${_spT('sp.hist.chartBtn')}
             </button>
-            <button type="button" onclick="exportSportHistory('json')" ${filtered.length === 0 ? 'disabled' : ''} title="Aktuelle Selektion als JSON exportieren"
+            <button type="button" onclick="exportSportHistory('json')" ${filtered.length === 0 ? 'disabled' : ''} title="${sportEsc(_spT('sp.hist.exportJsonTitle'))}"
               class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-[11px] font-medium text-zinc-200 transition">
               JSON
             </button>
-            <button type="button" onclick="exportSportHistory('csv')" ${filtered.length === 0 ? 'disabled' : ''} title="Aktuelle Selektion als CSV exportieren"
+            <button type="button" onclick="exportSportHistory('csv')" ${filtered.length === 0 ? 'disabled' : ''} title="${sportEsc(_spT('sp.hist.exportCsvTitle'))}"
               class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 disabled:opacity-40 border border-border text-[11px] font-medium text-zinc-200 transition">
               CSV
             </button>
@@ -5811,23 +5821,23 @@ function renderSportTab() {
       ${workouts.length > 0 ? `
         <div class="grid grid-cols-1 sm:grid-cols-12 gap-2">
           <div class="relative sm:col-span-6">
-            <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportHistoryQuery)}" placeholder="Suche (Übung, Aktivität, Datum, Notiz…)"
+            <input type="search" autocomplete="off" autocorrect="off" spellcheck="false" data-lpignore="true" enterkeyhint="search" value="${sportEsc(sportHistoryQuery)}" placeholder="${sportEsc(_spT('sp.hist.searchPh'))}"
               onchange="setSportHistoryQuery(this.value)"
               onkeydown="if(event.key==='Enter'){event.preventDefault(); setSportHistoryQuery(this.value);}"
               class="w-full pl-3 ${sportHistoryQuery ? 'pr-8' : 'pr-3'} py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
-            ${sportHistoryQuery ? `<button type="button" onclick="setSportHistoryQuery('')" title="Suche leeren" aria-label="Suche leeren" class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white text-xs px-1">✕</button>` : ''}
+            ${sportHistoryQuery ? `<button type="button" onclick="setSportHistoryQuery('')" title="${sportEsc(_spT('sp.hist.clearSearch'))}" aria-label="${sportEsc(_spT('sp.hist.clearSearch'))}" class="absolute right-2 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-white text-xs px-1">✕</button>` : ''}
           </div>
           <div class="grid grid-cols-2 gap-2 sm:col-span-6">
-            <select onchange="setSportHistoryYear(this.value)" aria-label="Nach Jahr filtern"
+            <select onchange="setSportHistoryYear(this.value)" aria-label="${sportEsc(_spT('sp.hist.filterYearAria'))}"
               class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500">
-              <option value="ALL" ${sportHistoryYear === 'ALL' ? 'selected' : ''}>Alle Jahre (${catBase.length})</option>
+              <option value="ALL" ${sportHistoryYear === 'ALL' ? 'selected' : ''}>${_spT('sp.hist.allYears', { n: catBase.length })}</option>
               ${yearList.map(([y, n]) => `<option value="${y}" ${sportHistoryYear === y ? 'selected' : ''}>${y} (${n})</option>`).join('')}
             </select>
-            <select onchange="setSportHistoryMonth(this.value)" aria-label="Nach Monat filtern"
+            <select onchange="setSportHistoryMonth(this.value)" aria-label="${sportEsc(_spT('sp.hist.filterMonthAria'))}"
               class="w-full px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500">
-              <option value="ALL" ${sportHistoryMonth === 'ALL' ? 'selected' : ''}>Alle Monate</option>
+              <option value="ALL" ${sportHistoryMonth === 'ALL' ? 'selected' : ''}>${_spT('sp.hist.allMonths')}</option>
               ${monthList.map(([m, n]) => {
-                const mName = SPORT_MONTH_NAMES[Number(m) - 1] || m;
+                const mName = getSportMonthName(Number(m) - 1, 'long') || m;
                 return `<option value="${m}" ${sportHistoryMonth === m ? 'selected' : ''}>${mName} (${n})</option>`;
               }).join('')}
             </select>
@@ -5835,8 +5845,8 @@ function renderSportTab() {
         </div>
       ` : ''}
       ${catList.length > 1 ? `
-        <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="group" aria-label="Nach Kategorie filtern">
-          ${[['ALL', 'Alle', workouts.length], ...catList.map(([c, n]) => [c, c, n])].map(([key, label, n]) => {
+        <div class="flex gap-1.5 overflow-x-auto -mx-1 px-1 pb-1" role="group" aria-label="${sportEsc(_spT('sp.hist.filterCatAria'))}">
+          ${[['ALL', _spT('common.all'), workouts.length], ...catList.map(([c, n]) => [c, c, n])].map(([key, label, n]) => {
             const active = sportHistoryCategory === key;
             const safeKey = String(key).replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/"/g, '&quot;');
             return `<button type="button" onclick="setSportHistoryCategory('${safeKey}')" aria-pressed="${active}"
@@ -5846,30 +5856,30 @@ function renderSportTab() {
       ` : ''}
       ${workouts.length > 0 ? `
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-border" role="group" aria-label="Verlauf gruppieren">
+          <div class="flex items-center gap-1 bg-zinc-950 p-1 rounded-xl border border-border" role="group" aria-label="${sportEsc(_spT('sp.hist.groupAria'))}">
             ${[
-              { key: 'none', label: 'Liste' },
-              { key: 'title', label: 'Nach Bezeichnung' },
-              { key: 'month', label: 'Nach Monat' },
-              { key: 'year', label: 'Nach Jahr' }
+              { key: 'none', label: _spT('sp.hist.groupNone') },
+              { key: 'title', label: _spT('sp.hist.groupTitle') },
+              { key: 'month', label: _spT('sp.hist.groupMonth') },
+              { key: 'year', label: _spT('sp.hist.groupYear') }
             ].map(g => `<button type="button" onclick="setSportHistoryGroupBy('${g.key}')" aria-pressed="${sportHistoryGroupBy === g.key}"
-              class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${sportHistoryGroupBy === g.key ? 'bg-card text-cyan-300 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${g.label}</button>`).join('')}
+              class="px-2.5 py-1 rounded-lg text-[11px] font-medium transition ${sportHistoryGroupBy === g.key ? 'bg-card text-cyan-300 shadow-sm' : 'text-zinc-400 hover:text-zinc-200'}">${_spT(g.labelKey || '') || g.label}</button>`).join('')}
           </div>
-          ${sportHistoryGroupBy !== 'none' && groupedList.length > 0 ? `<span class="text-[11px] text-zinc-400">${groupedList.length} ${groupedList.length === 1 ? 'Gruppe' : 'Gruppen'}</span>` : ''}
+          ${sportHistoryGroupBy !== 'none' && groupedList.length > 0 ? `<span class="text-[11px] text-zinc-400">${_spT(groupedList.length === 1 ? 'sp.hist.groupOne' : 'sp.hist.groupMany', { n: groupedList.length })}</span>` : ''}
         </div>
       ` : ''}
       ${sportHistoryChartOpen && workouts.length > 0 ? renderSportHistoryDashboard(histState) : ''}
       ${shown.length === 0
         ? (workouts.length === 0
-            ? '<p class="text-xs text-zinc-500">Noch keine Einheiten erfasst. Tippe oben auf <b>CSV</b> für deinen Import oder auf <b>+ Neu</b>.</p>'
-            : `<div class="py-4 text-center space-y-2"><p class="text-xs text-zinc-400">Keine Trainings für die aktuellen Filter gefunden.</p><button type="button" onclick="resetSportHistoryFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-cyan-300 transition">Filter zurücksetzen</button></div>`)
+            ? `<p class="text-xs text-zinc-500">${_spT('sp.noSessionsYet')}</p>`
+            : `<div class="py-4 text-center space-y-2"><p class="text-xs text-zinc-400">${_spT('sp.hist.noMatch')}</p><button type="button" onclick="resetSportHistoryFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-cyan-300 transition">${_spT('sp.hist.resetFilters')}</button></div>`)
         : (sportHistoryGroupBy === 'none'
             ? shown.map(renderWorkoutCard).join('')
             : renderSportHistoryGroupedList(groupedList, sportHistoryGroupBy))}
       ${sportHistoryGroupBy === 'none' && filtered.length > shown.length ? `
         <button onclick="loadMoreSportHistory()"
           class="w-full py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">
-          Mehr laden (${filtered.length - shown.length} weitere)
+          ${_spT('sp.hist.loadMore', { n: filtered.length - shown.length })}
         </button>
       ` : ''}
     </section>
@@ -9345,7 +9355,7 @@ function resetSportVoiceBtnUi() {
   const btn = document.getElementById('sportVoiceMicBtn');
   if (!btn) return;
   btn.className = 'w-full py-3 px-4 rounded-2xl bg-sky-500 hover:bg-sky-400 text-white font-semibold text-sm flex items-center justify-center gap-2 transition';
-  btn.innerHTML = `${uiIcon('mic', 'w-4 h-4')}<span>Aufnahme starten</span>`;
+  btn.innerHTML = `${uiIcon('mic', 'w-4 h-4')}<span>${_spT('sp.voiceStartRec')}</span>`;
 }
 
 function startSportVoiceRecUi(statusMsg) {
@@ -9386,8 +9396,8 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
     <div class="space-y-4">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('mic', 'w-4 h-4 text-sky-400')}<span>Training diktieren</span></h3>
-          <p class="text-[11px] text-zinc-400">Übungen, Gewichte, Sätze, Wiederholungen oder Zeiten einfach einsprechen</p>
+          <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('mic', 'w-4 h-4 text-sky-400')}<span>${_spT('sp.voiceModalTitle')}</span></h3>
+          <p class="text-[11px] text-zinc-400">${_spT('sp.voiceModalSub')}</p>
         </div>
         <button type="button" onclick="stopSportVoiceStreamOnly(); closeModal();" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -9398,35 +9408,35 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
       </button>
 
       <div class="space-y-1.5">
-        <label class="text-[11px] text-zinc-400">Erkannter Text (oder direkt eintippen / korrigieren)</label>
+        <label class="text-[11px] text-zinc-400">${_spT('sp.voiceTextLabel')}</label>
         <textarea id="sportVoiceTextInput" rows="3"
-          placeholder="z. B. Bankdrücken 80 Kilo, 10, 9 und 8 Wiederholungen. Danach 3 Sätze Klimmzüge mit 10 Kilo je 8 Wiederholungen und Plank 60 Sekunden."
+          placeholder="${sportEsc(_spT('sp.voicePlaceholder'))}"
           class="w-full px-3 py-2.5 rounded-2xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-sky-400"></textarea>
       </div>
 
       ${curExNames.length > 0 ? `
         <div class="text-[10px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-2.5 py-2">
-          Im aktuellen Training: <span class="text-zinc-200">${sportEsc(curExNames.join(', '))}</span>
-          <span class="block text-zinc-500 mt-0.5">Sätze für vorhandene Übungen werden automatisch ergänzt bzw. abgehakt.</span>
+          ${_spT('sp.voiceCurrentEx')} <span class="text-zinc-200">${sportEsc(curExNames.join(', '))}</span>
+          <span class="block text-zinc-500 mt-0.5">${_spT('sp.voiceCurrentExHint')}</span>
         </div>
       ` : ''}
 
-      <div id="sportVoiceStatus" class="text-xs text-zinc-400">Tippe auf „Aufnahme starten“ und sprich dein Training ein.</div>
+      <div id="sportVoiceStatus" class="text-xs text-zinc-400">${_spT('sp.voiceStatusInit')}</div>
 
       ${typeof renderGeminiKeyGuideTrigger === 'function' ? `
         <div class="flex items-center justify-between gap-2 pt-0.5">
-          ${renderGeminiKeyGuideTrigger(typeof hasSavedGeminiKey === 'function' && hasSavedGeminiKey() ? 'Gemini KI aktiv · Key-Info' : 'Optional: Gemini Key für freie Sprache (Anleitung)')}
+          ${renderGeminiKeyGuideTrigger(typeof hasSavedGeminiKey === 'function' && hasSavedGeminiKey() ? _spT('sp.voiceGeminiActive') : _spT('sp.voiceGeminiOpt'))}
         </div>
       ` : ''}
 
       <div class="flex gap-2">
         <button type="button" onclick="stopSportVoiceStreamOnly(); closeModal();"
           class="px-4 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-xs font-semibold transition">
-          Abbrechen
+          ${_spT('common.cancel')}
         </button>
         <button type="button" id="sportVoiceAnalyzeBtn" onclick="analyzeSportVoiceDictation()"
           class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold inline-flex items-center justify-center gap-1.5 transition">
-          ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>Erkennen &amp; eintragen</span>
+          ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>${_spT('sp.voiceDetectBtn')}</span>
         </button>
       </div>
     </div>
@@ -9435,7 +9445,7 @@ function openSportVoiceDictationModal(startNewIfNeeded = false) {
 
 async function startSportVoiceAudioFallback() {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-    throw new Error('Mikrofon wird in diesem Browser nicht unterstützt.');
+    throw new Error(_spT('sp.voiceMicUnsupported'));
   }
   sportVoiceAudioStream = await navigator.mediaDevices.getUserMedia({ audio: true });
   const mime = typeof pickSupportedAudioMime === 'function' ? pickSupportedAudioMime() : '';
@@ -9471,7 +9481,7 @@ async function startSportVoiceAudioFallback() {
     analyzeSportVoiceDictation();
   };
   sportVoiceMediaRecorder.start();
-  startSportVoiceRecUi('🔴 Aufnahme läuft… Sprich deine Übungen, Gewichte & Wiederholungen ein.');
+  startSportVoiceRecUi(_spT('sp.voiceRecRunning'));
 }
 
 async function toggleSportVoiceRecording() {
