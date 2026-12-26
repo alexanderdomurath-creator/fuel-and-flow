@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-571';
+const APP_VERSION = 'v20261226-572';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -28677,6 +28677,41 @@ function cancelAiMealAnalysis(silent = false) {
 
 let aiAutoAnalyzeAfterPhoto = false;
 
+function resetAiMealModalState() {
+  aiParsedMeal = null;
+  if (typeof invAiDirectReset === 'function') invAiDirectReset();
+  aiSelectedImageBase64 = null;
+  aiSelectedImageMime = 'image/jpeg';
+  aiSelectedImageDataUrl = null;
+  aiImagePrepPromise = null;
+  aiImagePrepSeq++;
+  aiAutoAnalyzeAfterPhoto = false;
+  if (typeof emberCaptureClearRecentHash === 'function') {
+    emberCaptureClearRecentHash('ai_meal_photo');
+  }
+  const photoInput = document.getElementById('aiPhotoInput');
+  if (photoInput) photoInput.value = '';
+  const camInput = document.getElementById('aiCameraInput');
+  if (camInput) camInput.value = '';
+  const previewImg = document.getElementById('aiPhotoPreviewImg');
+  if (previewImg) {
+    previewImg.onload = null;
+    previewImg.onerror = null;
+    previewImg.removeAttribute('src');
+  }
+  const previewWrap = document.getElementById('aiPhotoPreviewWrap');
+  if (previewWrap) previewWrap.style.display = 'none';
+  const photoStatus = document.getElementById('aiPhotoStatus');
+  if (photoStatus) {
+    photoStatus.style.display = 'none';
+    photoStatus.textContent = '';
+  }
+  const hintInput = document.getElementById('aiMealHintInput');
+  if (hintInput) hintInput.value = '';
+  const mealPreview = document.getElementById('aiMealPreview');
+  if (mealPreview) mealPreview.innerHTML = '';
+}
+
 function openAiMealModal(source) {
   let modal = document.getElementById('aiMealModal');
   if (!modal) {
@@ -28745,44 +28780,34 @@ function openAiMealModal(source) {
   cancelAiMealAnalysis(true);
 
   const savedKey = localStorage.getItem(GEMINI_KEY_STORAGE) || '';
-  document.getElementById('aiApiKeyInput').value = savedKey;
-  document.getElementById('aiKeyDetails').open = !savedKey;
+  const keyInput = document.getElementById('aiApiKeyInput');
+  if (keyInput) keyInput.value = savedKey;
+  const keyDetails = document.getElementById('aiKeyDetails');
+  if (keyDetails) keyDetails.open = !savedKey;
 
-  aiParsedMeal = null;
-  if (typeof invAiDirectReset === 'function') invAiDirectReset();
-  aiSelectedImageBase64 = null;
-  aiSelectedImageMime = 'image/jpeg';
-  aiSelectedImageDataUrl = null;
-  aiImagePrepPromise = null;
-  aiImagePrepSeq++;
-  document.getElementById('aiPhotoInput').value = '';
-  const camInput = document.getElementById('aiCameraInput');
-  if (camInput) camInput.value = '';
-  document.getElementById('aiPhotoPreviewWrap').style.display = 'none';
-  const photoStatus = document.getElementById('aiPhotoStatus');
-  if (photoStatus) {
-    photoStatus.style.display = 'none';
-    photoStatus.textContent = '';
-  }
-  document.getElementById('aiMealHintInput').value = '';
-  document.getElementById('aiMealPreview').innerHTML = '';
+  resetAiMealModalState();
   modal.style.display = 'flex';
 
   // Schnellstart aus der Schnellerfassung: Kamera bzw. Galerie sofort öffnen.
   // Der Klick läuft synchron im Tap-Handler, damit der Browser den Datei-Dialog erlaubt.
-  aiAutoAnalyzeAfterPhoto = false;
   if ((source === 'camera' || source === 'gallery') && savedKey) {
-    const pickerId = source === 'camera' ? 'aiCameraInput' : 'aiPhotoInput';
-    const picker = document.getElementById(pickerId);
-    if (picker) {
+    if (typeof emberCaptureTriggerRegistered === 'function') {
       aiAutoAnalyzeAfterPhoto = true;
-      picker.click();
+      emberCaptureTriggerRegistered('ai_meal_photo', source);
+    } else {
+      const pickerId = source === 'camera' ? 'aiCameraInput' : 'aiPhotoInput';
+      const picker = document.getElementById(pickerId);
+      if (picker) {
+        aiAutoAnalyzeAfterPhoto = true;
+        picker.click();
+      }
     }
   }
 }
 
 function closeAiMealModal() {
   cancelAiMealAnalysis(true);
+  resetAiMealModalState();
   const modal = document.getElementById('aiMealModal');
   if (modal) modal.style.display = 'none';
 }

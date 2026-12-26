@@ -200,6 +200,13 @@
     return false;
   }
 
+  function emberCaptureClearRecentHash(scopeKey) {
+    const prefix = `${String(scopeKey || 'default')}::`;
+    for (const k of Array.from(_recentHashes.keys())) {
+      if (k.startsWith(prefix)) _recentHashes.delete(k);
+    }
+  }
+
   function emberCaptureNormalizeError(err) {
     if (!_isOnline()) {
       return 'Offline – Upload pausiert. Datei kann lokal vorgemerkt bzw. später erneut hochgeladen werden.';
@@ -635,6 +642,7 @@
     emberCaptureAcquireLock,
     emberCaptureReleaseLock,
     emberCaptureCheckAndMarkRecentHash,
+    emberCaptureClearRecentHash,
     emberCaptureNormalizeError,
     emberCaptureBuildMeta,
     emberCapturePreviewHtml,
