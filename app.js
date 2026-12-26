@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-595';
+const APP_VERSION = 'v20261226-596';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2952,30 +2952,40 @@ function mergeCloudStates(localSt, remoteSt) {
     if (!cleanName) return;
     const key = cleanName.toLowerCase();
     const prev = shopHistMap.get(key);
-    const curTs = parseSyncTs(it.lastBoughtAt);
-    const prevTs = prev ? parseSyncTs(prev.lastBoughtAt) : -1;
+    const curTs = parseSyncTs(it.lastUsed || it.lastBoughtAt);
+    const prevTs = prev ? parseSyncTs(prev.lastUsed || prev.lastBoughtAt) : -1;
+    const validDept = (d) => (typeof d === 'string' && d.trim()) ? d.trim() : undefined;
     if (!prev) {
-      shopHistMap.set(key, {
+      const ts = it.lastUsed || it.lastBoughtAt || new Date().toISOString();
+      const entry = {
         name: cleanName,
-        grams: Math.max(1, Math.round(Number(it.grams) || 1)),
-        unit: it.unit === 'Stk.' ? 'Stk.' : 'g',
+        grams: Math.max(0, Math.round(Number(it.grams) || 0)),
+        unit: typeof normalizeShoppingUnit === 'function' ? normalizeShoppingUnit(it.unit) : (it.unit === 'Stk.' ? 'Stk.' : 'g'),
         count: Math.max(1, Math.round(Number(it.count) || 1)),
-        lastBoughtAt: it.lastBoughtAt || new Date().toISOString()
-      });
+        lastBoughtAt: ts,
+        lastUsed: ts
+      };
+      if (validDept(it.department)) entry.department = validDept(it.department);
+      shopHistMap.set(key, entry);
     } else {
       const newer = curTs >= prevTs ? it : prev;
-      shopHistMap.set(key, {
+      const ts = curTs >= prevTs ? (it.lastUsed || it.lastBoughtAt || prev.lastUsed || prev.lastBoughtAt) : (prev.lastUsed || prev.lastBoughtAt);
+      const dept = validDept(newer.department) || validDept(prev.department);
+      const entry = {
         name: String(newer.name || prev.name).trim(),
-        grams: Math.max(1, Math.round(Number(newer.grams) || prev.grams || 1)),
-        unit: newer.unit === 'Stk.' ? 'Stk.' : 'g',
+        grams: Math.max(0, Math.round(Number(newer.grams) || prev.grams || 0)),
+        unit: typeof normalizeShoppingUnit === 'function' ? normalizeShoppingUnit(newer.unit) : (newer.unit === 'Stk.' ? 'Stk.' : 'g'),
         count: Math.max(prev.count || 1, Math.round(Number(it.count) || 1)),
-        lastBoughtAt: curTs >= prevTs ? (it.lastBoughtAt || prev.lastBoughtAt) : prev.lastBoughtAt
-      });
+        lastBoughtAt: ts,
+        lastUsed: ts
+      };
+      if (dept) entry.department = dept;
+      shopHistMap.set(key, entry);
     }
   });
   merged.shoppingHistory = [...shopHistMap.values()]
-    .sort((a, b) => parseSyncTs(b.lastBoughtAt) - parseSyncTs(a.lastBoughtAt) || (b.count || 0) - (a.count || 0))
-    .slice(0, 30);
+    .sort((a, b) => parseSyncTs(b.lastUsed || b.lastBoughtAt) - parseSyncTs(a.lastUsed || a.lastBoughtAt) || (b.count || 0) - (a.count || 0))
+    .slice(0, 50);
   const allPlanDates = new Set([
     ...Object.keys((secondary.mealPlan && secondary.mealPlan.days) || {}),
     ...Object.keys((primary.mealPlan && primary.mealPlan.days) || {})
@@ -18278,32 +18288,42 @@ function recordShoppingHistoryItem(rawItem, incrementCount = true) {
   if (cleanName.length < 2) return;
   const hist = ensureShoppingHistory();
   const sug = suggestShoppingQuantity(cleanName);
-  const unit = rawItem?.unit === 'Stk.' ? 'Stk.' : (rawItem?.unit === 'g' ? 'g' : sug.unit);
-  const grams = Math.max(1, Math.round(Number(rawItem?.grams) || sug.amount || 1));
+  const unit = normalizeShoppingUnit(rawItem?.unit || sug.unit);
+  const grams = Math.max(0, Math.round(Number(rawItem?.grams) || 0));
+  const dept = (typeof rawItem?.department === 'string' && SHOPPING_DEPARTMENTS.some(d => d.id === rawItem.department))
+    ? rawItem.department
+    : undefined;
   const key = cleanName.toLowerCase();
   const idx = hist.findIndex(it => String(it?.name || '').trim().toLowerCase() === key);
   const nowIso = new Date().toISOString();
   if (idx >= 0) {
     const prev = hist[idx];
+    const ts = incrementCount ? nowIso : (prev.lastUsed || prev.lastBoughtAt || nowIso);
     const updated = {
       name: cleanName,
-      grams,
-      unit,
+      grams: grams > 0 ? grams : (Number(prev.grams) || 0),
+      unit: rawItem?.unit ? unit : normalizeShoppingUnit(prev.unit || sug.unit),
       count: incrementCount ? (Math.max(1, Number(prev.count) || 1) + 1) : Math.max(1, Number(prev.count) || 1),
-      lastBoughtAt: incrementCount ? nowIso : (prev.lastBoughtAt || nowIso)
+      lastBoughtAt: ts,
+      lastUsed: ts
     };
+    const finalDept = dept || (prev.department && SHOPPING_DEPARTMENTS.some(d => d.id === prev.department) ? prev.department : undefined);
+    if (finalDept) updated.department = finalDept;
     hist.splice(idx, 1);
     hist.unshift(updated);
   } else {
-    hist.unshift({
+    const entry = {
       name: cleanName,
-      grams,
+      grams: grams > 0 ? grams : sug.amount,
       unit,
       count: 1,
-      lastBoughtAt: nowIso
-    });
+      lastBoughtAt: nowIso,
+      lastUsed: nowIso
+    };
+    if (dept) entry.department = dept;
+    hist.unshift(entry);
   }
-  if (hist.length > 30) hist.length = 30;
+  if (hist.length > 50) hist.length = 50;
 }
 
 function getRecentShoppingSuggestions(limit = 12) {
@@ -18318,20 +18338,13 @@ function getRecentShoppingSuggestions(limit = 12) {
       const k = String(it?.name || '').trim().toLowerCase();
       return k.length >= 2 && !openKeys.has(k);
     })
-    .sort((a, b) => parseSyncTs(b.lastBoughtAt) - parseSyncTs(a.lastBoughtAt) || (b.count || 0) - (a.count || 0))
+    .sort((a, b) => parseSyncTs(b.lastUsed || b.lastBoughtAt) - parseSyncTs(a.lastUsed || a.lastBoughtAt) || (b.count || 0) - (a.count || 0))
     .slice(0, limit);
 }
 
 function readdRecentShoppingItem(name, amount, unit) {
-  const cleanName = String(name || '').trim();
-  if (!cleanName) return;
-  const sug = suggestShoppingQuantity(cleanName);
-  const finalUnit = unit === 'Stk.' || unit === 'g' ? unit : sug.unit;
-  const finalAmount = Math.max(1, Math.round(Number(amount) || sug.amount || 1));
-  mergeIngredientsIntoShoppingList([{ name: cleanName, grams: finalAmount, unit: finalUnit }], 'Zuletzt gekauft');
+  quickAddShoppingItem(name, { source: 'Zuletzt gekauft', silentEmpty: true });
   openShoppingListModal();
-  const qtyLabel = finalUnit === 'Stk.' ? `${finalAmount} Stk.` : `${finalAmount}g`;
-  showToast(`✓ ${qtyLabel} ${cleanName} wieder auf der Einkaufsliste`);
 }
 
 function getMealPlanDates(count = 7) {
@@ -19326,7 +19339,25 @@ function toggleShoppingGroupByDepartment() {
   openShoppingListModal();
 }
 
-function getShoppingDepartment(rawName) {
+const SHOPPING_UNITS = ['g', 'kg', 'ml', 'Stk.', 'Packung'];
+
+function normalizeShoppingUnit(rawUnit) {
+  const u = String(rawUnit || '').trim();
+  if (SHOPPING_UNITS.includes(u)) return u;
+  const l = u.toLowerCase();
+  if (l === 'kg' || l === 'kilo') return 'kg';
+  if (l === 'ml' || l === 'milliliter') return 'ml';
+  if (l === 'stk' || l === 'stk.' || l === 'stück' || l === 'stueck') return 'Stk.';
+  if (l === 'pack' || l === 'pack.' || l === 'packung' || l === 'pkg') return 'Packung';
+  return 'g';
+}
+
+function getShoppingDepartment(itemOrName) {
+  if (itemOrName && typeof itemOrName === 'object') {
+    const explicit = String(itemOrName.department || '').trim();
+    if (explicit && SHOPPING_DEPARTMENTS.some(d => d.id === explicit)) return explicit;
+  }
+  const rawName = (itemOrName && typeof itemOrName === 'object') ? itemOrName.name : itemOrName;
   const n = String(rawName || '').toLowerCase();
   if (typeof state !== 'undefined' && state && state.inventory && typeof phIsPharmacyItem === 'function') {
     const match = Object.values(state.inventory).find(it => it && String(it.name || '').trim().toLowerCase() === n.trim());
@@ -19353,7 +19384,7 @@ function getShoppingDepartment(rawName) {
   if (/reis|basmati|risotto|quinoa|couscous|bulgur|nudel|pasta|spaghetti|penne|fusilli|gnocchi|lasagne|hafer|müsli|porridge|cornflakes|granola|mehl|nuss|nüsse|mandel|walnuss|cashew|erdnuss|pistazie|haselnuss|kern|samen|chia|leinsamen|sesam|honig|sirup|marmelade|konfitüre|nutella|aufstrich|öl|olivenöl|essig|balsamico|sojasauce|senf|ketchup|mayo|passata|pesto|salz|pfeffer|gewürz|curry|zimt|kurkuma|brühe|bohne|linse|erbse|kichererbse|olive|schoko|riegel|snickers|twix|mars|knoppers|hanuta|duplo|keks|cookie|chips|cracker|popcorn|whey|proteinpulver|pizza|suppe|eis/.test(n)) {
     return 'pantry';
   }
-  return 'pantry';
+  return 'household';
 }
 
 function getShoppingItemIconName(rawName) {
@@ -19407,13 +19438,133 @@ function suggestShoppingQuantity(rawName) {
 }
 
 function getShoppingItemUnit(item) {
-  return item && item.unit === 'Stk.' ? 'Stk.' : 'g';
+  return normalizeShoppingUnit(item && item.unit);
+}
+
+function getShoppingPackCount(item) {
+  const n = Math.round(Number(item && item.packCount) || 0);
+  return n >= 1 ? n : 1;
 }
 
 function formatShoppingQty(item) {
-  const amt = Math.max(0, Math.round(Number(item?.grams) || 0));
-  if (amt <= 0) return '';
-  return getShoppingItemUnit(item) === 'Stk.' ? `${amt} Stk.` : `${amt}g`;
+  const pack = getShoppingPackCount(item);
+  const amt = Math.max(0, Number(item?.grams) || 0);
+  const unit = getShoppingItemUnit(item);
+  const amtStr = amt > 0
+    ? (unit === 'g' ? `${Math.round(amt)}g` : (unit === 'Packung' ? `${amt} Pack.` : `${amt} ${unit}`))
+    : '';
+  if (pack > 1 && amtStr) return `${pack}× ${amtStr}`;
+  if (pack > 1) return `${pack}×`;
+  return amtStr;
+}
+
+function getShoppingHistoryMeta(rawName) {
+  const key = String(rawName || '').trim().toLowerCase();
+  if (!key) return null;
+  return ensureShoppingHistory().find(it => String(it?.name || '').trim().toLowerCase() === key) || null;
+}
+
+let shoppingHighlightItemId = null;
+let shoppingHighlightTimer = null;
+let shoppingInputFocused = false;
+let shoppingSuggestionsBlurTimer = null;
+let shoppingDetailDraft = null;
+let shoppingLongPressTimer = null;
+let shoppingLongPressStart = null;
+let shoppingLongPressItemId = null;
+let shoppingSuppressClickUntil = 0;
+const SHOPPING_LONG_PRESS_MS = 500;
+const SHOPPING_LONG_PRESS_MOVE_TOLERANCE = 10;
+
+function triggerShoppingHaptic(ms = 25) {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(ms);
+    }
+  } catch (e) {}
+}
+
+function highlightShoppingItemTemporarily(id) {
+  shoppingHighlightItemId = id;
+  if (shoppingHighlightTimer) clearTimeout(shoppingHighlightTimer);
+  shoppingHighlightTimer = setTimeout(() => {
+    if (shoppingHighlightItemId === id) {
+      shoppingHighlightItemId = null;
+      document.querySelectorAll(`[data-shop-item-id="${id}"]`).forEach(el => el.classList.remove('shop-pulse'));
+    }
+  }, 1100);
+}
+
+function quickAddShoppingItem(rawInput, opts = {}) {
+  const trimmed = String(rawInput || '').trim();
+  if (!trimmed) return null;
+  const parsed = parseShoppingInputWithQty(trimmed);
+  const cleanName = String(parsed.query || trimmed).trim();
+  if (!cleanName) return null;
+  const norm = cleanName.toLowerCase();
+  const list = ensureShoppingList();
+  const sourceLabel = opts.source || 'Schnell-Erfassung';
+
+  // 1) Bereits offenes Item → Menge (packCount) um +1 erhöhen, kein Duplikat anlegen
+  const existingOpen = list.find(it => it && !it.checked && String(it.name || '').trim().toLowerCase() === norm);
+  if (existingOpen) {
+    const nextPack = getShoppingPackCount(existingOpen) + 1;
+    existingOpen.packCount = nextPack;
+    if (parsed.explicitAmount > 0 && !(Number(existingOpen.grams) > 0)) {
+      existingOpen.grams = parsed.explicitAmount;
+      if (parsed.explicitUnit) existingOpen.unit = normalizeShoppingUnit(parsed.explicitUnit);
+    }
+    recordShoppingHistoryItem(existingOpen, true);
+    highlightShoppingItemTemporarily(existingOpen.id);
+    saveState();
+    render();
+    showToast(`„${existingOpen.name}“ auf ${nextPack}× erhöht`);
+    return existingOpen;
+  }
+
+  // 2) Nur abgehaktes Item vorhanden → sauber wieder als offen (1×) aktivieren
+  const existingDone = list.find(it => it && it.checked && String(it.name || '').trim().toLowerCase() === norm);
+  if (existingDone) {
+    existingDone.checked = false;
+    existingDone.packCount = 1;
+    if (parsed.explicitAmount > 0) {
+      existingDone.grams = parsed.explicitAmount;
+      if (parsed.explicitUnit) existingDone.unit = normalizeShoppingUnit(parsed.explicitUnit);
+    }
+    recordShoppingHistoryItem(existingDone, true);
+    highlightShoppingItemTemporarily(existingDone.id);
+    saveState();
+    render();
+    showToast(`„${existingDone.name}“ wieder auf der Liste`);
+    return existingDone;
+  }
+
+  // 3) Neues Item direkt mit optionaler letzter Kategorie aus Historie anlegen
+  const hist = getShoppingHistoryMeta(cleanName);
+  const newItem = {
+    id: 'shop_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+    name: cleanName,
+    grams: parsed.explicitAmount > 0 ? parsed.explicitAmount : 0,
+    unit: parsed.explicitUnit ? normalizeShoppingUnit(parsed.explicitUnit) : (hist ? normalizeShoppingUnit(hist.unit) : 'g'),
+    packCount: 1,
+    checked: false,
+    source: sourceLabel
+  };
+  if (hist && hist.department && SHOPPING_DEPARTMENTS.some(d => d.id === hist.department)) {
+    newItem.department = hist.department;
+  }
+  list.unshift(newItem);
+  recordShoppingHistoryItem({
+    name: newItem.name,
+    grams: newItem.grams > 0 ? newItem.grams : (hist ? hist.grams : 0),
+    unit: newItem.unit,
+    department: newItem.department
+  }, true);
+  highlightShoppingItemTemporarily(newItem.id);
+  saveState();
+  render();
+  showToast(`✓ „${newItem.name}“ hinzugefügt`);
+  return newItem;
 }
 
 function mergeIngredientsIntoShoppingList(rawItems, sourceLabel = 'Rezept') {
@@ -19538,155 +19689,484 @@ function parseShoppingInputWithQty(rawVal) {
   return { explicitAmount: 0, explicitUnit: null, query: trimmed };
 }
 
-function renderShoppingSuggestions(rawVal) {
-  const box = document.getElementById('shopping-suggestions');
-  if (!box) return;
+function getShoppingSuggestions(rawVal, focused = shoppingInputFocused) {
   const parsed = parseShoppingInputWithQty(rawVal);
-  const qRaw = parsed.query;
+  const qRaw = String(parsed.query || '').trim();
   const q = qRaw.toLowerCase();
-  if (q.length < 2) {
-    box.innerHTML = '';
-    return;
+
+  if (!q && !focused) return [];
+
+  const openMap = new Map();
+  ensureShoppingList().forEach(it => {
+    if (it && !it.checked) {
+      const k = String(it.name || '').trim().toLowerCase();
+      if (k && !openMap.has(k)) openMap.set(k, getShoppingPackCount(it));
+    }
+  });
+
+  const historyMap = new Map();
+  ensureShoppingHistory().forEach(it => {
+    const clean = String(it?.name || '').trim();
+    if (clean.length < 2) return;
+    const key = clean.toLowerCase();
+    historyMap.set(key, {
+      name: clean,
+      count: Math.max(1, Number(it.count) || 1),
+      lastUsedTs: parseSyncTs(it.lastUsed || it.lastBoughtAt) || 0,
+      department: it.department && SHOPPING_DEPARTMENTS.some(d => d.id === it.department) ? it.department : null
+    });
+  });
+
+  // Leeres Suchfeld + Fokus: Top 6 nach Häufigkeit, dann lastUsed, dann Alphabet
+  if (!q) {
+    return [...historyMap.values()]
+      .sort((a, b) =>
+        (b.count - a.count) ||
+        (b.lastUsedTs - a.lastUsedTs) ||
+        a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })
+      )
+      .slice(0, 6)
+      .map(h => ({
+        name: h.name,
+        count: h.count,
+        lastUsedTs: h.lastUsedTs,
+        openPackCount: openMap.get(h.name.toLowerCase()) || 0,
+        department: h.department
+      }));
   }
 
   const pool = new Map();
-  const historyMap = new Map();
   const addToPool = (label) => {
     const clean = String(label || '').trim();
     if (clean.length < 2) return;
     const key = clean.toLowerCase();
     if (!pool.has(key)) pool.set(key, clean);
   };
-  ensureShoppingHistory().forEach(it => {
-    const clean = String(it?.name || '').trim();
-    if (clean.length >= 2) {
-      historyMap.set(clean.toLowerCase(), it);
-      addToPool(clean);
-    }
-  });
-  ensureShoppingList().forEach(it => addToPool(it.name));
-  SHOPPING_STAPLE_SUGGESTIONS.forEach(addToPool);
-  getFoodSuggestions(qRaw).forEach(addToPool);
 
-  const starts = [];
-  const contains = [];
-  pool.forEach((label, key) => {
-    if (key.startsWith(q)) starts.push(label);
-    else if (key.includes(q)) contains.push(label);
+  historyMap.forEach(h => addToPool(h.name));
+  ensureShoppingList().forEach(it => addToPool(it && it.name));
+  (state.recipes || []).forEach(rec => {
+    (rec && Array.isArray(rec.items) ? rec.items : []).forEach(it => addToPool(it && it.name));
   });
-  const matches = [...starts, ...contains].slice(0, 7);
+  if (state.inventory && typeof state.inventory === 'object') {
+    Object.values(state.inventory).forEach(it => {
+      if (it && it.name) addToPool(it.name);
+    });
+  }
+  SHOPPING_STAPLE_SUGGESTIONS.forEach(addToPool);
+  if (typeof getFoodSuggestions === 'function') {
+    getFoodSuggestions(qRaw).forEach(addToPool);
+  }
+
+  const scored = [];
+  pool.forEach((label, key) => {
+    let rank = -1;
+    if (key === q) rank = 0;
+    else if (key.startsWith(q)) rank = 1;
+    else if (key.includes(q)) rank = 2;
+    if (rank < 0) return;
+    const h = historyMap.get(key);
+    scored.push({
+      name: label,
+      rank,
+      count: h ? h.count : 0,
+      lastUsedTs: h ? h.lastUsedTs : 0,
+      openPackCount: openMap.get(key) || 0,
+      department: h ? h.department : null
+    });
+  });
+
+  scored.sort((a, b) =>
+    (a.rank - b.rank) ||
+    (b.count - a.count) ||
+    (b.lastUsedTs - a.lastUsedTs) ||
+    a.name.localeCompare(b.name, 'de', { sensitivity: 'base' })
+  );
+
+  return scored.slice(0, 7);
+}
+
+function renderShoppingSuggestions(rawVal, opts = {}) {
+  const box = document.getElementById('shopping-suggestions');
+  if (!box) return;
+  const focused = typeof opts.focused === 'boolean' ? opts.focused : shoppingInputFocused;
+  const matches = getShoppingSuggestions(rawVal, focused);
   if (!matches.length) {
     box.innerHTML = '';
     return;
   }
 
-  box.innerHTML = matches.map(label => {
-    const safe = label.replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-    const histHit = historyMap.get(label.toLowerCase());
-    const sug = histHit
-      ? { amount: Math.max(1, Math.round(Number(histHit.grams) || 1)), unit: histHit.unit === 'Stk.' ? 'Stk.' : 'g' }
-      : suggestShoppingQuantity(label);
-    const amount = parsed.explicitAmount > 0 ? parsed.explicitAmount : sug.amount;
-    const unit = parsed.explicitUnit || sug.unit;
-    const qtyLabel = unit === 'Stk.' ? `${amount} Stk.` : `${amount}g`;
+  box.innerHTML = matches.map(m => {
+    const safeAttr = escapeHtmlAttr(m.name);
+    const isOpen = m.openPackCount > 0;
+    const badge = isOpen
+      ? `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-500/40 text-[10px] font-semibold text-cyan-300 shrink-0">${m.openPackCount}×</span>`
+      : '';
     return `
-      <button type="button" onclick="pickShoppingSuggestion('${safe}', ${amount}, '${unit}')"
-        class="px-2.5 py-1 rounded-full bg-zinc-900 hover:bg-cyan-500/20 border border-border hover:border-cyan-500/45 text-xs text-zinc-200 hover:text-cyan-300 transition">
-        + <strong class="text-cyan-400">${qtyLabel}</strong> ${escapeHtmlAttr(label)}
+      <button type="button" data-shop-sug-name="${safeAttr}"
+        onmousedown="event.preventDefault()"
+        onclick="pickShoppingSuggestion(this.dataset.shopSugName)"
+        class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-xs transition ${
+          isOpen
+            ? 'bg-cyan-500/10 hover:bg-cyan-500/20 border-cyan-500/35 text-cyan-100'
+            : 'bg-zinc-900 hover:bg-cyan-500/20 border-border hover:border-cyan-500/45 text-zinc-200 hover:text-cyan-300'
+        }">
+        ${isOpen ? '' : '<span class="text-cyan-400 font-bold">+</span>'}
+        <span class="truncate max-w-[160px]">${escapeHtmlAttr(m.name)}</span>
+        ${badge}
       </button>
     `;
   }).join('');
 }
 
+function onShoppingInputFocus() {
+  if (shoppingSuggestionsBlurTimer) {
+    clearTimeout(shoppingSuggestionsBlurTimer);
+    shoppingSuggestionsBlurTimer = null;
+  }
+  shoppingInputFocused = true;
+  const inp = document.getElementById('shopping-manual-input');
+  renderShoppingSuggestions(inp ? inp.value : '', { focused: true });
+}
+
+function onShoppingInputBlur() {
+  if (shoppingSuggestionsBlurTimer) clearTimeout(shoppingSuggestionsBlurTimer);
+  shoppingSuggestionsBlurTimer = setTimeout(() => {
+    shoppingInputFocused = false;
+    const box = document.getElementById('shopping-suggestions');
+    if (box) box.innerHTML = '';
+  }, 180);
+}
+
 let shoppingQtyDraft = null;
 
 function openShoppingQtyPrompt(name, amount, unit, source = 'Manuell') {
-  const cleanName = String(name || '').trim();
-  if (!cleanName) return;
-  const sug = suggestShoppingQuantity(cleanName);
-  const safeUnit = unit === 'Stk.' || unit === 'g' ? unit : sug.unit;
-  const safeAmount = Number(amount) > 0 ? Math.round(Number(amount)) : sug.amount;
-  shoppingQtyDraft = { name: cleanName, amount: safeAmount, unit: safeUnit, source };
+  quickAddShoppingItem(name, { source });
   openShoppingListModal();
-  const inp = document.getElementById('shop-prompt-amount');
-  if (inp) {
-    inp.focus();
-    inp.select?.();
-  }
 }
 
 function closeShoppingQtyPrompt() {
   shoppingQtyDraft = null;
+  shoppingDetailDraft = null;
   openShoppingListModal();
 }
 
-function setShoppingQtyDraftAmount(val) {
-  if (!shoppingQtyDraft) return;
-  shoppingQtyDraft.amount = Math.max(1, Math.round(Number(val) || 1));
-  openShoppingListModal();
-}
+function setShoppingQtyDraftAmount(val) {}
+function stepShoppingQtyDraft(dir) {}
+function setShoppingQtyDraftUnit(newUnit) {}
 
-function stepShoppingQtyDraft(dir) {
-  if (!shoppingQtyDraft) return;
-  const inp = document.getElementById('shop-prompt-amount');
-  const cur = Math.max(1, Math.round(Number(inp ? inp.value : shoppingQtyDraft.amount) || 1));
-  const step = shoppingQtyDraft.unit === 'Stk.' ? 1 : (cur <= 100 ? 25 : 50);
-  shoppingQtyDraft.amount = Math.max(1, cur + dir * step);
-  openShoppingListModal();
-}
-
-function setShoppingQtyDraftUnit(newUnit) {
-  if (!shoppingQtyDraft) return;
-  const targetUnit = newUnit === 'Stk.' ? 'Stk.' : 'g';
-  if (shoppingQtyDraft.unit === targetUnit) return;
-  shoppingQtyDraft.unit = targetUnit;
-  if (targetUnit === 'Stk.' && shoppingQtyDraft.amount >= 30) shoppingQtyDraft.amount = 1;
-  if (targetUnit === 'g' && shoppingQtyDraft.amount <= 20) shoppingQtyDraft.amount = 250;
-  openShoppingListModal();
+function openShoppingDetailSheet(id) {
+  const item = ensureShoppingList().find(it => it && it.id === id);
+  if (!item) return;
+  const unit = getShoppingItemUnit(item);
+  const dept = getShoppingDepartment(item);
+  shoppingDetailDraft = {
+    id: item.id,
+    name: String(item.name || ''),
+    packCount: getShoppingPackCount(item),
+    grams: Math.max(0, Number(item.grams) || 0),
+    unit,
+    department: dept,
+    note: String(item.note || '')
+  };
+  if (document.getElementById('shoppingFullscreenOverlay')) {
+    openShoppingListModal();
+  } else {
+    renderShoppingDetailSheetStandalone();
+  }
 }
 
 function openEditShoppingItemQtyPrompt(id) {
-  const item = ensureShoppingList().find(it => it.id === id);
-  if (!item) return;
-  const unit = getShoppingItemUnit(item);
-  const amount = Math.max(1, Math.round(Number(item.grams) || suggestShoppingQuantity(item.name).amount || 1));
-  shoppingQtyDraft = { editId: item.id, name: item.name, amount, unit, source: item.source || 'Manuell' };
-  openShoppingListModal();
-  const inp = document.getElementById('shop-prompt-amount');
-  if (inp) {
-    inp.focus();
-    inp.select?.();
+  openShoppingDetailSheet(id);
+}
+
+function closeShoppingDetailSheet() {
+  shoppingDetailDraft = null;
+  const standalone = document.getElementById('shoppingDetailStandaloneOverlay');
+  if (standalone) standalone.remove();
+  if (document.getElementById('shoppingFullscreenOverlay')) {
+    openShoppingListModal();
   }
+}
+
+function syncShoppingDetailDraftFromDom() {
+  if (!shoppingDetailDraft) return;
+  const nameEl = document.getElementById('shop-detail-name');
+  const gramsEl = document.getElementById('shop-detail-grams');
+  const packEl = document.getElementById('shop-detail-pack');
+  const noteEl = document.getElementById('shop-detail-note');
+  if (nameEl) shoppingDetailDraft.name = nameEl.value;
+  if (gramsEl) shoppingDetailDraft.grams = Math.max(0, Number(gramsEl.value) || 0);
+  if (packEl) shoppingDetailDraft.packCount = Math.max(1, Math.round(Number(packEl.value) || 1));
+  if (noteEl) shoppingDetailDraft.note = noteEl.value;
+}
+
+function rerenderShoppingDetailSheet() {
+  if (document.getElementById('shoppingFullscreenOverlay')) {
+    openShoppingListModal();
+  } else {
+    renderShoppingDetailSheetStandalone();
+  }
+}
+
+function stepShoppingDetailPack(delta) {
+  if (!shoppingDetailDraft) return;
+  syncShoppingDetailDraftFromDom();
+  shoppingDetailDraft.packCount = Math.max(1, Math.round((Number(shoppingDetailDraft.packCount) || 1) + delta));
+  rerenderShoppingDetailSheet();
+}
+
+function setShoppingDetailUnit(newUnit) {
+  if (!shoppingDetailDraft) return;
+  syncShoppingDetailDraftFromDom();
+  shoppingDetailDraft.unit = normalizeShoppingUnit(newUnit);
+  rerenderShoppingDetailSheet();
+}
+
+function setShoppingDetailDept(deptId) {
+  if (!shoppingDetailDraft) return;
+  if (!SHOPPING_DEPARTMENTS.some(d => d.id === deptId)) return;
+  syncShoppingDetailDraftFromDom();
+  shoppingDetailDraft.department = deptId;
+  rerenderShoppingDetailSheet();
+}
+
+function saveShoppingDetailSheet(event) {
+  if (event) event.preventDefault();
+  if (!shoppingDetailDraft) return;
+  syncShoppingDetailDraftFromDom();
+  const item = ensureShoppingList().find(it => it && it.id === shoppingDetailDraft.id);
+  if (item) {
+    const cleanName = String(shoppingDetailDraft.name || '').trim();
+    if (cleanName) item.name = cleanName;
+    item.packCount = Math.max(1, Math.round(Number(shoppingDetailDraft.packCount) || 1));
+    item.grams = Math.max(0, Number(shoppingDetailDraft.grams) || 0);
+    item.unit = normalizeShoppingUnit(shoppingDetailDraft.unit);
+    item.department = SHOPPING_DEPARTMENTS.some(d => d.id === shoppingDetailDraft.department)
+      ? shoppingDetailDraft.department
+      : getShoppingDepartment(item.name);
+    const cleanNote = String(shoppingDetailDraft.note || '').trim();
+    if (cleanNote) item.note = cleanNote;
+    else delete item.note;
+    recordShoppingHistoryItem(item, false);
+    saveState();
+    render();
+    showToast(`✓ „${item.name}“ gespeichert`);
+  }
+  closeShoppingDetailSheet();
+}
+
+function deleteShoppingDetailItem(id) {
+  shoppingDetailDraft = null;
+  const standalone = document.getElementById('shoppingDetailStandaloneOverlay');
+  if (standalone) standalone.remove();
+  state.shoppingList = ensureShoppingList().filter(it => it && it.id !== id);
+  markDeletedId(id);
+  saveState();
+  render();
+  if (document.getElementById('shoppingFullscreenOverlay')) {
+    openShoppingListModal();
+  }
+}
+
+function renderShoppingDetailSheetMarkup() {
+  if (!shoppingDetailDraft) return '';
+  const d = shoppingDetailDraft;
+  return `
+    <div class="fixed inset-0 z-[70] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3"
+      onclick="if(event.target===this) closeShoppingDetailSheet()">
+      <form onsubmit="saveShoppingDetailSheet(event)" class="w-full max-w-md rounded-3xl bg-card border border-border p-5 space-y-4 shadow-2xl max-h-[90dvh] overflow-y-auto">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Artikel-Details</div>
+            <h4 class="text-base font-semibold text-white truncate mt-0.5">${escapeHtmlAttr(d.name || 'Artikel')}</h4>
+          </div>
+          <button type="button" onclick="closeShoppingDetailSheet()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1 text-sm">✕</button>
+        </div>
+
+        <div class="space-y-1">
+          <label for="shop-detail-name" class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">Artikelname</label>
+          <input id="shop-detail-name" type="text" value="${escapeHtmlAttr(d.name)}" required
+            class="w-full px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 focus:border-cyan-500 text-sm text-white focus:outline-none" />
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">Anzahl / Packungen</label>
+          <div class="flex items-center gap-2">
+            <button type="button" onclick="stepShoppingDetailPack(-1)"
+              class="w-11 h-11 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-lg font-bold text-zinc-200 shrink-0 transition">−</button>
+            <div class="flex-1 flex items-center justify-center gap-1 bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-2xl px-3 py-2">
+              <input id="shop-detail-pack" type="number" inputmode="numeric" min="1" value="${d.packCount}"
+                class="w-full bg-transparent text-lg font-bold text-white text-center focus:outline-none" />
+              <span class="text-xs font-semibold text-zinc-400 shrink-0">×</span>
+            </div>
+            <button type="button" onclick="stepShoppingDetailPack(1)"
+              class="w-11 h-11 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-lg font-bold text-zinc-200 shrink-0 transition">+</button>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label for="shop-detail-grams" class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">Menge / Gewicht je Einheit</label>
+          <div class="flex gap-2">
+            <input id="shop-detail-grams" type="number" inputmode="decimal" min="0" step="any" placeholder="optional" value="${d.grams > 0 ? d.grams : ''}"
+              class="w-28 shrink-0 px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 focus:border-cyan-500 text-sm font-semibold text-white text-center focus:outline-none" />
+            <div class="flex-1 flex flex-wrap gap-1">
+              ${SHOPPING_UNITS.map(u => `
+                <button type="button" onclick="setShoppingDetailUnit('${u}')"
+                  class="px-2.5 py-2 rounded-xl text-xs font-semibold border transition ${
+                    d.unit === u
+                      ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
+                      : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                  }">${u}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <div class="space-y-1.5">
+          <label class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">Supermarkt-Kategorie</label>
+          <div class="flex flex-wrap gap-1.5">
+            ${SHOPPING_DEPARTMENTS.map(dept => `
+              <button type="button" onclick="setShoppingDetailDept('${dept.id}')"
+                class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-medium border transition ${
+                  d.department === dept.id
+                    ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-200'
+                    : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
+                }">
+                ${uiIcon(dept.icon, 'w-3.5 h-3.5')}
+                <span>${dept.label}</span>
+              </button>
+            `).join('')}
+          </div>
+        </div>
+
+        <div class="space-y-1">
+          <label for="shop-detail-note" class="text-[11px] font-semibold text-zinc-400 uppercase tracking-wider">Notiz (optional)</label>
+          <input id="shop-detail-note" type="text" placeholder="z. B. Bio, ungesüßt, Angebote beachten…" value="${escapeHtmlAttr(d.note)}"
+            class="w-full px-3.5 py-2.5 rounded-2xl bg-zinc-900 border border-zinc-700 focus:border-cyan-500 text-sm text-white placeholder:text-zinc-500 focus:outline-none" />
+        </div>
+
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="deleteShoppingDetailItem('${d.id}')" title="Artikel löschen" aria-label="Artikel löschen"
+            class="px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-rose-500/15 border border-border hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-xs font-semibold transition">
+            ${uiIcon('trash', 'w-4 h-4')}
+          </button>
+          <button type="button" onclick="closeShoppingDetailSheet()"
+            class="px-4 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 font-semibold text-xs transition">
+            Abbrechen
+          </button>
+          <button type="submit"
+            class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
+            ✓ Speichern
+          </button>
+        </div>
+      </form>
+    </div>
+  `;
+}
+
+function renderShoppingDetailSheetStandalone() {
+  let el = document.getElementById('shoppingDetailStandaloneOverlay');
+  if (!shoppingDetailDraft) {
+    if (el) el.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'shoppingDetailStandaloneOverlay';
+    document.body.appendChild(el);
+  }
+  el.innerHTML = renderShoppingDetailSheetMarkup();
+}
+
+function clearShoppingLongPress() {
+  if (shoppingLongPressTimer) {
+    clearTimeout(shoppingLongPressTimer);
+    shoppingLongPressTimer = null;
+  }
+  shoppingLongPressStart = null;
+  shoppingLongPressItemId = null;
+}
+
+function bindShoppingLongPressHandlers(rootEl) {
+  if (!rootEl) return;
+  if (rootEl === document) {
+    if (typeof window !== 'undefined' && window.__ffShopLpDocBound) return;
+    if (typeof window !== 'undefined') window.__ffShopLpDocBound = true;
+  } else {
+    if (!rootEl.dataset || rootEl.dataset.shopLpBound === '1') return;
+    rootEl.dataset.shopLpBound = '1';
+  }
+
+  rootEl.addEventListener('pointerdown', (e) => {
+    const itemEl = e.target && e.target.closest ? e.target.closest('[data-shop-item-id]') : null;
+    if (!itemEl || (e.button !== undefined && e.button !== 0)) return;
+    if (e.target.closest && e.target.closest('[data-shop-no-lp]')) return;
+    const id = itemEl.getAttribute('data-shop-item-id');
+    if (!id) return;
+    clearShoppingLongPress();
+    shoppingLongPressItemId = id;
+    shoppingLongPressStart = { x: e.clientX, y: e.clientY };
+    shoppingLongPressTimer = setTimeout(() => {
+      const triggeredId = shoppingLongPressItemId;
+      clearShoppingLongPress();
+      if (!triggeredId) return;
+      shoppingSuppressClickUntil = Date.now() + 450;
+      triggerShoppingHaptic(25);
+      openShoppingDetailSheet(triggeredId);
+    }, SHOPPING_LONG_PRESS_MS);
+  });
+
+  rootEl.addEventListener('pointermove', (e) => {
+    if (!shoppingLongPressTimer || !shoppingLongPressStart) return;
+    const dx = Math.abs(e.clientX - shoppingLongPressStart.x);
+    const dy = Math.abs(e.clientY - shoppingLongPressStart.y);
+    if (dx > SHOPPING_LONG_PRESS_MOVE_TOLERANCE || dy > SHOPPING_LONG_PRESS_MOVE_TOLERANCE) {
+      clearShoppingLongPress();
+    }
+  });
+
+  rootEl.addEventListener('pointerup', clearShoppingLongPress);
+  rootEl.addEventListener('pointercancel', clearShoppingLongPress);
+  rootEl.addEventListener('pointerleave', clearShoppingLongPress);
+
+  rootEl.addEventListener('contextmenu', (e) => {
+    const itemEl = e.target && e.target.closest ? e.target.closest('[data-shop-item-id]') : null;
+    if (itemEl) e.preventDefault();
+  });
+
+  rootEl.addEventListener('click', (e) => {
+    if (Date.now() < shoppingSuppressClickUntil) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+  }, true);
+}
+
+if (typeof document !== 'undefined') {
+  bindShoppingLongPressHandlers(document);
 }
 
 function confirmShoppingQtyPrompt(event) {
   if (event) event.preventDefault();
-  if (!shoppingQtyDraft) return;
-  const inp = document.getElementById('shop-prompt-amount');
-  const finalAmount = Math.max(1, Math.round(Number(inp ? inp.value : shoppingQtyDraft.amount) || shoppingQtyDraft.amount || 1));
-  const { editId, name, unit, source } = shoppingQtyDraft;
-  shoppingQtyDraft = null;
-  if (editId) {
-    const item = ensureShoppingList().find(it => it.id === editId);
-    if (item) {
-      item.grams = finalAmount;
-      item.unit = unit;
-      recordShoppingHistoryItem(item, false);
-      saveState();
-      render();
-    }
-    openShoppingListModal();
-    return;
-  }
-  mergeIngredientsIntoShoppingList([{ name, grams: finalAmount, unit }], source);
-  openShoppingListModal();
-  const mainInp = document.getElementById('shopping-manual-input');
-  if (mainInp) mainInp.focus();
+  saveShoppingDetailSheet(event);
 }
 
-function pickShoppingSuggestion(name, amount = 0, unit = null) {
+function pickShoppingSuggestion(name) {
   if (!name) return;
-  openShoppingQtyPrompt(name, amount, unit, 'Vorschlag');
+  if (shoppingSuggestionsBlurTimer) {
+    clearTimeout(shoppingSuggestionsBlurTimer);
+    shoppingSuggestionsBlurTimer = null;
+  }
+  quickAddShoppingItem(name, { source: 'Vorschlag' });
+  shoppingInputFocused = true;
+  openShoppingListModal();
+  const mainInp = document.getElementById('shopping-manual-input');
+  if (mainInp) {
+    mainInp.value = '';
+    mainInp.focus();
+  }
+  renderShoppingSuggestions('', { focused: true });
 }
 
 function addManualShoppingItem(event) {
@@ -19694,12 +20174,19 @@ function addManualShoppingItem(event) {
   const inp = document.getElementById('shopping-manual-input');
   const raw = (inp?.value || '').trim();
   if (!raw) return;
-  const parsed = parseShoppingInputWithQty(raw);
-  const name = parsed.query || raw;
-  const sug = suggestShoppingQuantity(name);
-  const amount = parsed.explicitAmount > 0 ? parsed.explicitAmount : sug.amount;
-  const unit = parsed.explicitUnit || sug.unit;
-  openShoppingQtyPrompt(name, amount, unit, 'Manuell');
+  if (shoppingSuggestionsBlurTimer) {
+    clearTimeout(shoppingSuggestionsBlurTimer);
+    shoppingSuggestionsBlurTimer = null;
+  }
+  quickAddShoppingItem(raw, { source: 'Manuell' });
+  shoppingInputFocused = true;
+  openShoppingListModal();
+  const mainInp = document.getElementById('shopping-manual-input');
+  if (mainInp) {
+    mainInp.value = '';
+    mainInp.focus();
+  }
+  renderShoppingSuggestions('', { focused: true });
 }
 
 function toggleEditShoppingItemQty(id) {
@@ -19774,15 +20261,12 @@ function dashAddShoppingItem(event) {
   const inp = document.getElementById('dash-shop-input');
   const raw = (inp?.value || '').trim();
   if (!raw) return;
-  const parsed = parseShoppingInputWithQty(raw);
-  const name = parsed.query || raw;
-  const sug = suggestShoppingQuantity(name);
-  const amount = parsed.explicitAmount > 0 ? parsed.explicitAmount : sug.amount;
-  const unit = parsed.explicitUnit || sug.unit;
-  mergeIngredientsIntoShoppingList([{ name, grams: amount, unit }], 'Startseite');
-  if (inp) inp.value = '';
-  render();
-  showToast(`🛒 ${name} auf die Einkaufsliste gesetzt`);
+  quickAddShoppingItem(raw, { source: 'Startseite' });
+  const refreshed = document.getElementById('dash-shop-input');
+  if (refreshed) {
+    refreshed.value = '';
+    refreshed.focus();
+  }
 }
 
 function dashToggleShoppingItem(id) {
@@ -19823,21 +20307,25 @@ function renderDashboardShoppingCard() {
   const renderRow = (it) => {
     const qtyStr = formatShoppingQty(it);
     const done = !!it.checked;
+    const isPulsing = it.id === shoppingHighlightItemId;
     const icon = getShoppingItemIcon(it.name, `w-6 h-6 shrink-0 ${done ? 'text-zinc-500' : 'text-zinc-400'}`);
     return `
-      <div class="flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
+      <div data-shop-item-id="${it.id}" class="shop-longpress-item flex items-center gap-2.5 rounded-2xl px-3 py-2 border transition ${
         done ? 'bg-zinc-900/50 border-border/60 opacity-70' : 'bg-zinc-900/90 border-border hover:border-cyan-500/35'
-      }">
+      }${isPulsing ? ' shop-pulse' : ''}">
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" aria-label="${done ? 'Wieder öffnen' : 'Abhaken'}"
           class="w-7 h-7 shrink-0 rounded-xl border flex items-center justify-center transition ${
             done ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-950 border-zinc-700 text-transparent hover:border-cyan-400'
           }">${uiIcon('check', 'w-3.5 h-3.5')}</button>
         <button type="button" onclick="dashToggleShoppingItem('${it.id}')" class="min-w-0 flex-1 flex items-center gap-2 text-left py-0.5">
           ${icon}
-          <span class="text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-sm font-medium truncate ${done ? 'line-through text-zinc-400' : 'text-white'}">${escapeHtmlAttr(it.name)}</span>
+            ${it.note ? `<span class="block text-[11px] text-zinc-400 truncate">${escapeHtmlAttr(it.note)}</span>` : ''}
+          </span>
         </button>
         ${qtyStr ? `<span class="text-xs font-semibold ${done ? 'text-zinc-500' : 'text-cyan-400'} shrink-0">${qtyStr}</span>` : ''}
-        <button type="button" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
+        <button type="button" data-shop-no-lp="1" onclick="dashDeleteShoppingItem('${it.id}')" aria-label="Entfernen"
           class="w-7 h-7 shrink-0 rounded-xl text-zinc-500 hover:text-rose-400 hover:bg-rose-500/10 flex items-center justify-center transition">${uiIcon('x', 'w-3.5 h-3.5')}</button>
       </div>`;
   };
@@ -19950,6 +20438,13 @@ function toggleShoppingImportDrawer() {
 function closeShoppingListModal(fromPopState = false) {
   const hadHist = shoppingListHistoryPushed;
   shoppingQtyDraft = null;
+  shoppingDetailDraft = null;
+  shoppingInputFocused = false;
+  if (shoppingSuggestionsBlurTimer) {
+    clearTimeout(shoppingSuggestionsBlurTimer);
+    shoppingSuggestionsBlurTimer = null;
+  }
+  clearShoppingLongPress();
   shoppingListHistoryPushed = false;
   const overlay = document.getElementById('shoppingFullscreenOverlay');
   if (overlay) overlay.remove();
@@ -20069,19 +20564,21 @@ function openShoppingListModal() {
           ${openItems.length > 0 ? (() => {
             const renderOpenTile = (it) => {
               const qtyStr = formatShoppingQty(it);
+              const isPulsing = it.id === shoppingHighlightItemId;
               const icon = getShoppingItemIcon(it.name, 'w-9 h-9 text-zinc-300');
               return `
-                <div class="relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-cyan-500/30 p-2.5 flex flex-col items-center justify-between text-center transition select-none">
-                  <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
+                <div data-shop-item-id="${it.id}" class="shop-longpress-item relative aspect-square rounded-2xl bg-card hover:bg-cardHover border border-cyan-500/30 p-2.5 flex flex-col items-center justify-between text-center transition${isPulsing ? ' shop-pulse' : ''}">
+                  <button type="button" data-shop-no-lp="1" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
                     class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-500 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
                   <button type="button" onclick="toggleShoppingItem('${it.id}')"
-                    class="w-full flex-1 flex flex-col items-center justify-center gap-1.5 pt-2 px-0.5 min-h-0">
+                    class="w-full flex-1 flex flex-col items-center justify-center gap-1 pt-2 px-0.5 min-h-0">
                     ${icon}
                     <span class="text-xs font-semibold text-white leading-tight line-clamp-2 break-words w-full">${escapeHtmlAttr(it.name)}</span>
+                    ${it.note ? `<span class="text-[10px] text-zinc-400 leading-tight truncate w-full">${escapeHtmlAttr(it.note)}</span>` : ''}
                   </button>
-                  <button type="button" onclick="openEditShoppingItemQtyPrompt('${it.id}')" title="Menge / Einheit anpassen"
+                  <button type="button" data-shop-no-lp="1" onclick="openShoppingDetailSheet('${it.id}')" title="Details anpassen"
                     class="w-full mt-1 py-1 px-1.5 rounded-xl bg-zinc-900/90 hover:bg-cyan-500/20 border border-border hover:border-cyan-500/45 text-[11px] font-semibold text-cyan-400 truncate transition">
-                    ${qtyStr || 'Menge'}
+                    ${qtyStr || 'Details'}
                   </button>
                 </div>
               `;
@@ -20094,7 +20591,7 @@ function openShoppingListModal() {
             return `
               <div class="space-y-3.5">
                 ${SHOPPING_DEPARTMENTS.map(dept => {
-                  const deptItems = openItems.filter(it => getShoppingDepartment(it.name) === dept.id);
+                  const deptItems = openItems.filter(it => getShoppingDepartment(it) === dept.id);
                   if (!deptItems.length) return '';
                   return `
                     <div class="space-y-2" data-shop-dept="${dept.id}">
@@ -20132,9 +20629,9 @@ function openShoppingListModal() {
                     const qtyStr = formatShoppingQty(it);
                     const icon = getShoppingItemIcon(it.name, 'w-8 h-8 text-zinc-500');
                     return `
-                      <div class="relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition select-none">
+                      <div data-shop-item-id="${it.id}" class="shop-longpress-item relative aspect-square rounded-2xl bg-zinc-950/70 border border-zinc-900 p-2.5 flex flex-col items-center justify-between text-center opacity-60 hover:opacity-85 transition">
                         <span class="absolute top-1.5 left-1.5 w-5 h-5 rounded-md bg-cyan-500/20 border border-cyan-500/45 text-cyan-300 flex items-center justify-center">${uiIcon('check', 'w-3 h-3')}</span>
-                        <button type="button" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
+                        <button type="button" data-shop-no-lp="1" onclick="deleteShoppingItem('${it.id}')" title="Entfernen" aria-label="Entfernen"
                           class="absolute top-1.5 right-1.5 w-6 h-6 flex items-center justify-center rounded-lg text-zinc-600 hover:text-rose-400 hover:bg-rose-500/15 transition z-10">${uiIcon('x', 'w-3.5 h-3.5')}</button>
                         <button type="button" onclick="toggleShoppingItem('${it.id}')"
                           class="w-full flex-1 flex flex-col items-center justify-center gap-1.5 pt-2 px-0.5 min-h-0">
@@ -20205,10 +20702,12 @@ function openShoppingListModal() {
       <div class="max-w-3xl mx-auto space-y-2">
         <div id="shopping-suggestions" class="flex flex-wrap gap-1.5"></div>
         <form onsubmit="addManualShoppingItem(event)" class="flex gap-2 min-w-0">
-          <input id="shopping-manual-input" type="search" name="ff_shopping_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" placeholder="Artikel eingeben (z. B. Avocado, Milch, Skyr, 500g Reis…)"
-            oninput="renderShoppingSuggestions(this.value)"
+          <input id="shopping-manual-input" type="search" name="ff_shopping_lookup" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" placeholder="Artikel eingeben (z. B. Hafermilch, Eier, Skyr…)"
+            onfocus="onShoppingInputFocus()"
+            onblur="onShoppingInputBlur()"
+            oninput="renderShoppingSuggestions(this.value, { focused: true })"
             class="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl bg-zinc-900 border border-zinc-700 text-sm text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
-          <button type="submit" class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-sm shrink-0 transition">
+          <button type="submit" aria-label="Hinzufügen" class="px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-sm shrink-0 transition">
             +
           </button>
         </form>
@@ -20234,74 +20733,7 @@ function openShoppingListModal() {
       </div>
     </footer>
 
-    ${shoppingQtyDraft ? (() => {
-      const d = shoppingQtyDraft;
-      const isStk = d.unit === 'Stk.';
-      const presets = isStk ? [1, 2, 3, 4, 6, 10] : [100, 200, 250, 400, 500, 1000];
-      const step = isStk ? 1 : (d.amount <= 100 ? 25 : 50);
-      const qtyPreview = isStk ? `${d.amount} Stk.` : `${d.amount}g`;
-      return `
-        <div class="fixed inset-0 z-[60] bg-black/75 backdrop-blur-sm flex items-end sm:items-center justify-center p-3">
-          <form onsubmit="confirmShoppingQtyPrompt(event)" class="w-full max-w-sm rounded-3xl bg-card border border-border p-5 space-y-4 shadow-2xl">
-            <div class="flex items-start justify-between gap-2">
-              <div class="min-w-0">
-                <div class="text-[11px] uppercase tracking-wider text-zinc-400 font-semibold">Menge anpassen</div>
-                <h4 class="text-base font-semibold text-white truncate mt-0.5">${escapeHtmlAttr(d.name)}</h4>
-              </div>
-              <button type="button" onclick="closeShoppingQtyPrompt()" class="text-zinc-400 hover:text-white px-2 py-1 text-sm">✕</button>
-            </div>
-
-            <div class="grid grid-cols-2 gap-1.5 bg-zinc-950 p-1 rounded-2xl border border-border">
-              <button type="button" onclick="setShoppingQtyDraftUnit('g')"
-                class="py-1.5 rounded-xl text-xs font-semibold transition ${!isStk ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
-                Gramm (g)
-              </button>
-              <button type="button" onclick="setShoppingQtyDraftUnit('Stk.')"
-                class="py-1.5 rounded-xl text-xs font-semibold transition ${isStk ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/45' : 'text-zinc-400 hover:text-zinc-200'}">
-                Stück (Stk.)
-              </button>
-            </div>
-
-            <div class="flex flex-wrap gap-1.5">
-              ${presets.map(p => `
-                <button type="button" onclick="setShoppingQtyDraftAmount(${p})"
-                  class="px-2.5 py-1.5 rounded-xl text-xs font-medium border transition ${
-                    d.amount === p
-                      ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300'
-                      : 'bg-zinc-900 hover:bg-zinc-800 border-border text-zinc-300'
-                  }">
-                  ${isStk ? `${p} Stk.` : `${p}g`}
-                </button>
-              `).join('')}
-            </div>
-
-            <div class="flex items-center gap-2">
-              <button type="button" onclick="stepShoppingQtyDraft(-1)"
-                class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">−${step}</button>
-              <div class="flex-1 flex items-center gap-1.5 bg-zinc-900 border border-zinc-700 focus-within:border-cyan-500 rounded-2xl px-3.5 py-2.5">
-                <input id="shop-prompt-amount" type="number" inputmode="decimal" min="1" value="${d.amount}"
-                  oninput="if(shoppingQtyDraft){shoppingQtyDraft.amount=Math.max(1,Math.round(Number(this.value)||1));}"
-                  class="w-full bg-transparent text-lg font-bold text-white text-center focus:outline-none" />
-                <span class="text-xs font-semibold text-zinc-400 shrink-0">${d.unit}</span>
-              </div>
-              <button type="button" onclick="stepShoppingQtyDraft(1)"
-                class="px-3.5 py-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 text-sm font-bold text-zinc-200 shrink-0 transition">+${step}</button>
-            </div>
-
-            <div class="flex gap-2 pt-1">
-              <button type="button" onclick="closeShoppingQtyPrompt()"
-                class="px-4 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 font-semibold text-xs transition">
-                Abbrechen
-              </button>
-              <button type="submit"
-                class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
-                ✓ ${d.editId ? 'Speichern' : 'Hinzufügen'} (${qtyPreview})
-              </button>
-            </div>
-          </form>
-        </div>
-      `;
-    })() : ''}
+    ${renderShoppingDetailSheetMarkup()}
   `;
 
   if (appLang === 'en' && typeof applyTranslations === 'function') {
