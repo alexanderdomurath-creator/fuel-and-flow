@@ -76,7 +76,7 @@ function mtrOpen(materialId) {
     sourceMacros: typeof matHasMacros === 'function' && matHasMacros(m) ? m.macrosPerYield : null,
     hint: '',
     loading: hasKey,
-    error: hasKey ? '' : 'Kein Gemini API-Key hinterlegt – Zutaten können manuell ergänzt werden.',
+    error: hasKey ? '' : (typeof t === 'function' ? t('mtr.noKeyHint') : 'Kein Gemini API-Key hinterlegt – Zutaten können manuell ergänzt werden.'),
     recipeName: m.name,
     ingredients: hasKey ? [] : [mtrNewRow()],
     removeOld: !hasStock,
@@ -101,13 +101,13 @@ async function mtrRunAi() {
   const apiKey = mtrApiKey();
   if (!apiKey) {
     mtrState.loading = false;
-    mtrState.error = 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
+    mtrState.error = typeof t === 'function' ? t('mtr.needKey') : 'Bitte zuerst einen Gemini API-Key in den Einstellungen hinterlegen.';
     mtrRenderModal();
     return;
   }
   if (typeof invCallGemini !== 'function') {
     mtrState.loading = false;
-    mtrState.error = 'KI-Modul nicht verfügbar.';
+    mtrState.error = typeof t === 'function' ? t('mtr.aiUnavailable') : 'KI-Modul nicht verfügbar.';
     mtrRenderModal();
     return;
   }
@@ -171,7 +171,7 @@ async function mtrRunAi() {
       });
     if (!mtrState.ingredients.length) {
       mtrState.ingredients = [mtrNewRow()];
-      mtrState.error = 'Keine Zutaten erkannt – bitte manuell ergänzen.';
+      mtrState.error = typeof t === 'function' ? t('mtr.noIngFound') : 'Keine Zutaten erkannt – bitte manuell ergänzen.';
     }
   } catch (err) {
     if (err && err.message === '__cancelled__') return;
@@ -255,14 +255,14 @@ function mtrUpdateSummaryAndBadges() {
     if (!b) return;
     const ex = mtrFindExistingRaw(row.name);
     b.innerHTML = ex
-      ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">✓ im Stamm</span>'
-      : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">neu im Stamm</span>';
+      ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">${typeof t === 'function' ? t('mtr.inMaster') : '✓ im Stamm'}</span>`
+      : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">${typeof t === 'function' ? t('mtr.newInMaster') : 'neu im Stamm'}</span>`;
   });
 }
 
 function mtrBuildRecipeObject() {
   if (!mtrState) return null;
-  const name = String(mtrState.recipeName || '').trim() || mtrState.sourceName || 'Rezept';
+  const name = String(mtrState.recipeName || '').trim() || mtrState.sourceName || (typeof t === 'function' ? t('mtr.defaultRecipe') : 'Rezept');
   const baseTs = Date.now();
   const items = mtrState.ingredients
     .filter(it => String(it.name || '').trim() && Number(it.grams) > 0)
@@ -321,7 +321,7 @@ async function mtrSave(openInEditor = false) {
   if (!mtrState) return;
   const rec = mtrBuildRecipeObject();
   if (!rec) {
-    if (typeof showToast === 'function') showToast('⚠️ Bitte mindestens eine Zutat mit Menge > 0 angeben.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mtr.needOneIng') : '⚠️ Bitte mindestens eine Zutat mit Menge > 0 angeben.');
     return;
   }
 
@@ -345,8 +345,8 @@ async function mtrSave(openInEditor = false) {
     if (typeof render === 'function') render();
     if (typeof showToast === 'function') {
       showToast(existingRec
-        ? `✎ Vorhandenes Rezept „${draftRec.name}“ zum Aktualisieren im Editor geöffnet`
-        : `✎ Entwurf „${draftRec.name}“ im Rezept-Editor geöffnet`);
+        ? (typeof t === 'function' ? t('mtr.openedUpdate', { name: draftRec.name }) : `✎ Vorhandenes Rezept „${draftRec.name}“ zum Aktualisieren im Editor geöffnet`)
+        : (typeof t === 'function' ? t('mtr.openedDraft', { name: draftRec.name }) : `✎ Entwurf „${draftRec.name}“ im Rezept-Editor geöffnet`));
     }
     return;
   }
@@ -383,7 +383,7 @@ async function mtrSave(openInEditor = false) {
       state.recipes = prevRecipes;
       if (prevMaterials !== null) state.materials = prevMaterials;
       if (prevEans !== null) state.materialEans = prevEans;
-      if (typeof showToast === 'function') showToast('⚠️ Speichern fehlgeschlagen – Änderungen wurden verworfen.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mtr.saveFailed') : '⚠️ Speichern fehlgeschlagen – Änderungen wurden verworfen.');
       return;
     }
 
@@ -391,17 +391,17 @@ async function mtrSave(openInEditor = false) {
     if (typeof render === 'function') render();
     if (typeof showToast === 'function') {
       const removedNote = removedOld ? ' · Artikelstamm-Eintrag entfernt' : '';
-      showToast(`✓ Rezept „${finalRec.name}“ ${actionLabel} (${finalRec.items.length} Zutaten)${removedNote}`);
+      showToast(typeof t === 'function' ? t('mtr.savedToast', { name: finalRec.name, action: actionLabel, count: finalRec.items.length, note: removedNote }) : `✓ Rezept „${finalRec.name}“ ${actionLabel} (${finalRec.items.length} Zutaten)${removedNote}`);
     }
   };
 
   if (existingRec && typeof showConfirmDialog === 'function') {
     showConfirmDialog({
-      title: 'Gleichnamiges Rezept vorhanden',
-      message: `Es existiert bereits ein Rezept „${existingRec.name}“. Möchtest du es mit den neuen Zutaten aktualisieren (kein Duplikat)?`,
-      detail: removeOld ? 'Der alte Artikelstamm-Eintrag wird dabei automatisch entfernt.' : undefined,
+      title: typeof t === 'function' ? t('mtr.dupTitle') : 'Gleichnamiges Rezept vorhanden',
+      message: typeof t === 'function' ? t('mtr.dupMsg', { name: existingRec.name }) : `Es existiert bereits ein Rezept „${existingRec.name}“. Möchtest du es mit den neuen Zutaten aktualisieren (kein Duplikat)?`,
+      detail: removeOld ? (typeof t === 'function' ? t('mtr.dupDetail') : 'Der alte Artikelstamm-Eintrag wird dabei automatisch entfernt.') : undefined,
       confirmLabel: 'Bestehendes aktualisieren',
-      cancelLabel: 'Abbrechen',
+      cancelLabel: typeof t === 'function' ? t('mtr.cancel') : 'Abbrechen',
       onConfirm: () => commitSave(true)
     });
     return;
@@ -418,8 +418,8 @@ function mtrRenderModal() {
   const rowsHtml = mtrState.ingredients.map((row, idx) => {
     const ex = mtrFindExistingRaw(row.name);
     const badge = ex
-      ? '<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">✓ im Stamm</span>'
-      : '<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">neu im Stamm</span>';
+      ? `<span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[9px] font-semibold">${typeof t === 'function' ? t('mtr.inMaster') : '✓ im Stamm'}</span>`
+      : `<span class="px-1.5 py-0.5 rounded bg-zinc-800 border border-border text-zinc-400 text-[9px]">${typeof t === 'function' ? t('mtr.newInMaster') : 'neu im Stamm'}</span>`;
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-2.5 space-y-2">
         <div class="flex items-center gap-1.5">
@@ -438,7 +438,7 @@ function mtrRenderModal() {
             </select>
           </div>
           <div class="col-span-8">
-            <input type="text" value="${esc(row.reason)}" placeholder="Mengenbegründung (optional)" oninput="mtrSetIng(${idx}, 'reason', this.value)"
+            <input type="text" value="${esc(row.reason)}" placeholder="${typeof t === 'function' ? t('mtr.reasonPh') : 'Mengenbegründung (optional)'}" oninput="mtrSetIng(${idx}, 'reason', this.value)"
               class="w-full bg-zinc-950 border border-zinc-800 rounded-lg px-2 py-1 text-[11px] text-zinc-300 placeholder-zinc-600 outline-none focus:border-cyan-500" />
           </div>
         </div>
@@ -455,7 +455,7 @@ function mtrRenderModal() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Stammsatz in Rezept umwandeln</h3>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('mtr.modalTitle') : 'Stammsatz in Rezept umwandeln'}</h3>
           <p class="text-[11px] text-zinc-400">Quelle: <b class="text-zinc-200">${esc(mtrState.sourceName)}</b></p>
         </div>
         <button type="button" onclick="mtrClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -463,9 +463,9 @@ function mtrRenderModal() {
 
       <div class="grid grid-cols-2 gap-2">
         <button type="button" onclick="mtrSave(true)" ${mtrState.loading ? 'disabled' : ''}
-          class="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-200 text-xs font-semibold">✎ Im Editor öffnen</button>
+          class="py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 disabled:opacity-50 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('mtr.openEditor') : '✎ Im Editor öffnen'}</button>
         <button type="button" onclick="mtrSave(false)" ${mtrState.loading ? 'disabled' : ''}
-          class="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">✓ Rezept anlegen</button>
+          class="py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('mtr.createRecipe') : '✓ Rezept anlegen'}</button>
       </div>
 
       <div class="space-y-1.5">
@@ -474,11 +474,11 @@ function mtrRenderModal() {
             class="mt-1 w-full bg-zinc-950 border border-zinc-800 rounded-xl px-3 py-2 text-xs font-semibold text-white outline-none focus:border-cyan-500" />
         </label>
         <div class="flex gap-1.5">
-          <input type="text" value="${esc(mtrState.hint)}" oninput="mtrSetField('hint', this.value)" placeholder="Optionaler Hinweis (z. B. Vollkorn, 2 Scheiben Käse …)"
+          <input type="text" value="${esc(mtrState.hint)}" oninput="mtrSetField('hint', this.value)" placeholder="${typeof t === 'function' ? t('mtr.hintPh') : 'Optionaler Hinweis (z. B. Vollkorn, 2 Scheiben Käse …)'}"
             class="min-w-0 flex-1 bg-zinc-950 border border-zinc-800 rounded-xl px-2.5 py-1.5 text-[11px] text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
           <button type="button" onclick="mtrRunAi()" ${mtrState.loading ? 'disabled' : ''}
             class="shrink-0 px-3 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 disabled:opacity-50 border border-cyan-500/40 text-cyan-200 text-[11px] font-semibold">
-            ${mtrState.loading ? 'Lädt …' : '↻ KI-Vorschlag'}
+            ${mtrState.loading ? (typeof t === 'function' ? t('mtr.loading') : 'Lädt …') : (typeof t === 'function' ? t('mtr.aiSuggest') : '↻ KI-Vorschlag')}
           </button>
         </div>
       </div>
@@ -488,11 +488,11 @@ function mtrRenderModal() {
       ${mtrState.loading
         ? `<div class="rounded-2xl bg-zinc-900/70 border border-border p-5 text-center space-y-1.5">
              <div class="text-sm font-semibold text-cyan-300">KI zerlegt „${esc(mtrState.sourceName)}“ …</div>
-             <div class="text-[11px] text-zinc-400">Rezeptname, Zutaten und Mengenvorschläge werden ermittelt.</div>
+             <div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('mtr.loadingDesc') : 'Rezeptname, Zutaten und Mengenvorschläge werden ermittelt.'}</div>
            </div>`
         : `<div class="space-y-1.5 max-h-[42vh] overflow-y-auto pr-0.5">${rowsHtml}</div>
            <div class="flex items-center justify-between gap-2">
-             <button type="button" onclick="mtrAddIng()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">+ Zutat hinzufügen</button>
+             <button type="button" onclick="mtrAddIng()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('mtr.addIng') : '+ Zutat hinzufügen'}</button>
              <div id="mtrTotalsSummary" class="text-[11px] text-zinc-300 font-medium">${mtrSummaryText()}</div>
            </div>`
       }
@@ -502,8 +502,8 @@ function mtrRenderModal() {
           onchange="mtrSetField('removeOld', this.checked)" class="mt-0.5 accent-cyan-500" />
         <span class="text-zinc-300">
           ${mtrState.hasStock
-            ? `Alten Rohwaren-Stammsatz behalten (${esc(mtrState.stockLabel)} im Lagerbestand).`
-            : 'Alten Rohwaren-Stammsatz nach dem Anlegen entfernen (Verweise werden auf das Rezept umgehängt).'}
+            ? (typeof t === 'function' ? t('mtr.keepOld', { stock: esc(mtrState.stockLabel) }) : `Alten Rohwaren-Stammsatz behalten (${esc(mtrState.stockLabel)} im Lagerbestand).`)
+            : (typeof t === 'function' ? t('mtr.removeOld') : 'Alten Rohwaren-Stammsatz nach dem Anlegen entfernen (Verweise werden auf das Rezept umgehängt).')}
         </span>
       </label>
     </div>`);

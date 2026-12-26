@@ -62,11 +62,11 @@ function invCountFindOpen(foodId) {
 
 function invCountParseDecimal(raw) {
   const s = String(raw == null ? '' : raw).trim().replace(/\s+/g, '').replace(',', '.');
-  if (!s) return { valid: false, value: null, error: 'Bitte einen gezählten Ist-Bestand eingeben.' };
-  if (!/^-?\d+(\.\d+)?$/.test(s)) return { valid: false, value: null, error: 'Ungültige Zahl. Bitte Dezimalzahl >= 0 eingeben.' };
+  if (!s) return { valid: false, value: null, error: typeof t === 'function' ? t('iv.errEmpty') : 'Bitte einen gezählten Ist-Bestand eingeben.' };
+  if (!/^-?\d+(\.\d+)?$/.test(s)) return { valid: false, value: null, error: typeof t === 'function' ? t('iv.errInvalidNum') : 'Ungültige Zahl. Bitte Dezimalzahl >= 0 eingeben.' };
   const num = Number(s);
-  if (!Number.isFinite(num)) return { valid: false, value: null, error: 'Ungültiger Zahlenwert.' };
-  if (num < 0) return { valid: false, value: null, error: 'Der Ist-Bestand darf nicht negativ sein.' };
+  if (!Number.isFinite(num)) return { valid: false, value: null, error: typeof t === 'function' ? t('iv.errBadVal') : 'Ungültiger Zahlenwert.' };
+  if (num < 0) return { valid: false, value: null, error: typeof t === 'function' ? t('iv.errNeg') : 'Der Ist-Bestand darf nicht negativ sein.' };
   return { valid: true, value: invRound(num, 1), error: '' };
 }
 
@@ -77,7 +77,7 @@ function invCountValuationInfo(it, mat) {
   if (avg > 0) return { avgPer100: avg, source: 'avg', label: 'Ø-Preis' };
   if (grams > 0 && val > 0) return { avgPer100: invRound((val / grams) * 100, 4), source: 'avg', label: 'Ø-Preis (Lagerwert)' };
   const est = mat && Number(mat.estPricePer100) > 0 ? Number(mat.estPricePer100) : 0;
-  if (est > 0) return { avgPer100: est, source: 'est', label: '≈ Näherungspreis' };
+  if (est > 0) return { avgPer100: est, source: 'est', label: typeof t === 'function' ? t('iv.estLabel') : '≈ Näherungspreis' };
   return { avgPer100: 0, source: 'none', label: 'Unbewertet' };
 }
 
@@ -103,7 +103,7 @@ function invCountCostCenter(it) {
 // Startet oder setzt eine offene Inventur für einen Artikel fort (idempotent: keine offenen Duplikate)
 function invCountStart(foodId, opts = {}) {
   if (typeof invEnabled === 'function' && !invEnabled()) {
-    if (typeof showToast === 'function') showToast('Warenwirtschaft ist deaktiviert.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.invDisabled') : 'Warenwirtschaft ist deaktiviert.');
     return null;
   }
   if (typeof invEnsureState === 'function') invEnsureState();
@@ -117,7 +117,7 @@ function invCountStart(foodId, opts = {}) {
     it = state.inventory[key];
   }
   if (!it && !mat) {
-    if (typeof showToast === 'function') showToast('Artikel nicht gefunden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.notFound') : 'Artikel nicht gefunden.');
     return null;
   }
   if (!key) key = (mat && (mat.invKey || (typeof invSlug === 'function' ? invSlug(mat.name) : mat.id))) || '';
@@ -195,7 +195,7 @@ function invCountOpenModal(countId, resumed = false) {
   const valInfo = invCountValuationInfo(it, mat);
   const avgDisplay = valInfo.avgPer100 > 0
     ? `${invEur(isDisc ? (valInfo.avgPer100 / 100) : valInfo.avgPer100)} / ${refUnit} (${valInfo.label})`
-    : 'Unbewertet (kein Ø-Preis hinterlegt)';
+    : (typeof t === 'function' ? t('iv.unvalued') : 'Unbewertet (kein Ø-Preis hinterlegt)');
   const istInitial = entry.istGrams != null ? String(entry.istGrams).replace('.', ',') : String(entry.sollGrams).replace('.', ',');
   const isOpen = entry.status === 'open';
   const finActive = typeof flSession === 'function' && !!flSession();
@@ -213,10 +213,10 @@ function invCountOpenModal(countId, resumed = false) {
             ID: <span class="font-mono">${invEsc(entry.foodId)}</span>${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}${entry.category ? ` · ${invEsc(entry.category)}` : ''}
           </p>
         </div>
-        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1 shrink-0">✕</button>
+        <button type="button" onclick="closeModal()" aria-label="${typeof t === 'function' ? t('iv.closeAria') : 'Schließen'}" class="text-zinc-400 hover:text-white px-2 py-1 shrink-0">✕</button>
       </div>
 
-      ${resumed ? `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-200">Für diesen Artikel lag bereits eine offene Inventur (<b>${invEsc(entry.docNo)}</b>) vor – sie wurde geladen, um Duplikate zu vermeiden.</div>` : ''}
+      ${resumed ? `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-3 py-2 text-[11px] text-cyan-200">${typeof t === 'function' ? t('iv.resumedBanner', { docNo: invEsc(entry.docNo) }) : `Für diesen Artikel lag bereits eine offene Inventur (<b>${invEsc(entry.docNo)}</b>) vor – sie wurde geladen, um Duplikate zu vermeiden.`}</div>` : ''}
 
       <div class="grid grid-cols-2 gap-2">
         <div class="rounded-xl bg-zinc-900 border border-border p-2.5">
@@ -231,10 +231,10 @@ function invCountOpenModal(countId, resumed = false) {
 
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <label for="invCountIstInput" class="text-[11px] font-medium text-zinc-300">Gezählter Ist-Bestand (${invEsc(u)})</label>
+          <label for="invCountIstInput" class="text-[11px] font-medium text-zinc-300">${typeof t === 'function' ? t('iv.countedLabel', { unit: invEsc(u) }) : `Gezählter Ist-Bestand (${invEsc(u)})`}</label>
           <div class="flex items-center gap-2 text-[11px]">
-            <button type="button" onclick="invCountSetQuick('${invEsc(entry.id)}', ${entry.sollGrams})" class="text-sky-300 hover:text-sky-200 underline">Soll übernehmen</button>
-            <button type="button" onclick="invCountSetQuick('${invEsc(entry.id)}', 0)" class="text-zinc-400 hover:text-white underline">Auf 0</button>
+            <button type="button" onclick="invCountSetQuick('${invEsc(entry.id)}', ${entry.sollGrams})" class="text-sky-300 hover:text-sky-200 underline">${typeof t === 'function' ? t('iv.takeSoll') : 'Soll übernehmen'}</button>
+            <button type="button" onclick="invCountSetQuick('${invEsc(entry.id)}', 0)" class="text-zinc-400 hover:text-white underline">${typeof t === 'function' ? t('iv.setZero') : 'Auf 0'}</button>
           </div>
         </div>
         <input id="invCountIstInput" type="text" inputmode="decimal" value="${invEsc(istInitial)}"
@@ -246,7 +246,7 @@ function invCountOpenModal(countId, resumed = false) {
 
       ${valInfo.source === 'none' ? `
       <div class="space-y-1">
-        <label for="invCountManualPrice" class="text-[10px] text-zinc-400">Optionaler Preisansatz je ${invEsc(refUnit)} (€) für Mehrbestand</label>
+        <label for="invCountManualPrice" class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('iv.manualPriceLabel', { unit: invEsc(refUnit) }) : `Optionaler Preisansatz je ${invEsc(refUnit)} (€) für Mehrbestand`}</label>
         <input id="invCountManualPrice" type="text" inputmode="decimal" placeholder="leer = unbewertet (0,00 €)"
           oninput="invCountPreview('${invEsc(entry.id)}')"
           ${isOpen ? '' : 'disabled'}
@@ -255,26 +255,26 @@ function invCountOpenModal(countId, resumed = false) {
 
       <div id="invCountPreviewBox" class="rounded-xl bg-zinc-900/90 border border-border p-3 space-y-1.5"></div>
 
-      <label class="block text-[10px] text-zinc-400">Bemerkung / Zählhinweis (optional)
-        <input id="invCountNoteInput" type="text" value="${invEsc(entry.note || '')}" placeholder="z. B. Geöffnet, Restmenge gewogen …"
+      <label class="block text-[10px] text-zinc-400">${typeof t === 'function' ? t('iv.noteLabel') : 'Bemerkung / Zählhinweis (optional)'}
+        <input id="invCountNoteInput" type="text" value="${invEsc(entry.note || '')}" placeholder="${typeof t === 'function' ? t('iv.notePh') : 'z. B. Geöffnet, Restmenge gewogen …'}"
           ${isOpen ? '' : 'disabled'}
           class="mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
       </label>
 
       <div class="text-[10px] text-zinc-500 flex flex-wrap items-center justify-between gap-1">
         <span>Stash-Konto: <b class="text-zinc-300">${invEsc(entry.stockAccount)}</b> ↔ <b class="text-zinc-300">4900</b></span>
-        <span>${finActive ? '● Stash-Sync aktiv' : '○ Offline / Stash nicht angemeldet (lokale Buchung)'}</span>
+        <span>${finActive ? (typeof t === 'function' ? t('iv.stashOn') : '● Stash-Sync aktiv') : (typeof t === 'function' ? t('iv.stashOff') : '○ Offline / Stash nicht angemeldet (lokale Buchung)')}</span>
       </div>
 
       ${isOpen ? `
       <div class="flex flex-col gap-2 pt-1">
         <button id="invCountCommitBtn" type="button" onclick="invCountCommit('${invEsc(entry.id)}')"
           class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs transition">
-          Inventur abschließen &amp; buchen
+          ${typeof t === 'function' ? t('iv.finishBtn') : 'Inventur abschließen &amp; buchen'}
         </button>
         <div class="flex items-center justify-between gap-2">
-          <button type="button" onclick="invCountCancel('${invEsc(entry.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300 underline">Vorgang abbrechen</button>
-          <button type="button" onclick="closeModal()" class="text-[11px] text-zinc-400 hover:text-white">Später fortsetzen</button>
+          <button type="button" onclick="invCountCancel('${invEsc(entry.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300 underline">${typeof t === 'function' ? t('iv.cancelBtn') : 'Vorgang abbrechen'}</button>
+          <button type="button" onclick="closeModal()" class="text-[11px] text-zinc-400 hover:text-white">${typeof t === 'function' ? t('iv.resumeLater') : 'Später fortsetzen'}</button>
         </div>
       </div>` : ''}
     </div>
@@ -339,7 +339,7 @@ function invCountPreview(countId) {
   if (!parsed.valid) {
     if (errEl) { errEl.textContent = parsed.error; errEl.classList.remove('hidden'); }
     if (btn) btn.disabled = true;
-    box.innerHTML = '<div class="text-[11px] text-zinc-500">Gültigen Ist-Bestand eingeben, um Differenz und Bewertung zu berechnen.</div>';
+    box.innerHTML = `<div class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('iv.enterValid') : 'Gültigen Ist-Bestand eingeben, um Differenz und Bewertung zu berechnen.'}</div>`;
     return;
   }
   if (errEl) { errEl.textContent = ''; errEl.classList.add('hidden'); }
@@ -351,17 +351,17 @@ function invCountPreview(countId) {
   const diffCls = calc.diff > 0.04 ? 'text-emerald-400' : (calc.diff < -0.04 ? 'text-rose-400' : 'text-sky-300');
   const diffLabel = calc.diff > 0.04
     ? `+${invFmtGrams(calc.diff, u)} (Mehrbestand)`
-    : (calc.diff < -0.04 ? `−${invFmtGrams(Math.abs(calc.diff), u)} (Minderbestand)` : `0 ${u} (Bestand bestätigt)`);
+    : (calc.diff < -0.04 ? (typeof t === 'function' ? t('iv.diffMinus', { qty: invFmtGrams(Math.abs(calc.diff), u) }) : `−${invFmtGrams(Math.abs(calc.diff), u)} (Minderbestand)`) : (typeof t === 'function' ? t('iv.diffZero', { unit: u }) : `0 ${u} (Bestand bestätigt)`));
   const valLabel = calc.valSource === 'none'
     ? (Math.abs(calc.diff) > 0.04 ? 'Unbewertet (0,00 €)' : '0,00 €')
     : `${calc.diffValue > 0 ? '+' : (calc.diffValue < 0 ? '−' : '')}${invEur(Math.abs(calc.diffValue))}${calc.valSource === 'est' ? ' (≈)' : ''}`;
   const bookingHint = Math.abs(calc.diff) > 0.04
-    ? `Erzeugt Materialbeleg <span class="text-sky-300 font-semibold">INV_ADJUSTMENT</span> mit Referenz <span class="font-mono text-zinc-300">${invEsc(entry.docNo)}</span>.`
-    : `Keine Bestandsänderung nötig – Inventur wird mit Null-Differenz als bestätigt protokolliert.`;
+    ? (typeof t === 'function' ? t('iv.createsDoc', { docNo: invEsc(entry.docNo) }) : `Erzeugt Materialbeleg <span class="text-sky-300 font-semibold">INV_ADJUSTMENT</span> mit Referenz <span class="font-mono text-zinc-300">${invEsc(entry.docNo)}</span>.`)
+    : (typeof t === 'function' ? t('iv.noChangeDoc') : `Keine Bestandsänderung nötig – Inventur wird mit Null-Differenz als bestätigt protokolliert.`);
 
   box.innerHTML = `
     <div class="flex items-center justify-between gap-2 text-xs">
-      <span class="text-zinc-400">Inventurdifferenz (Ist − Soll)</span>
+      <span class="text-zinc-400">${typeof t === 'function' ? t('iv.diffHeader') : 'Inventurdifferenz (Ist − Soll)'}</span>
       <span class="font-bold ${diffCls}">${diffLabel}</span>
     </div>
     <div class="flex items-center justify-between gap-2 text-xs">
@@ -376,7 +376,7 @@ function invCountCommit(countId) {
   const entry = invCountFindById(countId);
   if (!entry) return;
   if (entry.status !== 'open') {
-    if (typeof showToast === 'function') showToast(`Inventur ${entry.docNo} ist bereits abgeschlossen.`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.alreadyDone', { docNo: entry.docNo }) : `Inventur ${entry.docNo} ist bereits abgeschlossen.`);
     return;
   }
   const inp = document.getElementById('invCountIstInput');
@@ -398,7 +398,7 @@ function invCountCommit(countId) {
 
   if (Math.abs(diff) > 0.04) {
     if (typeof postMaterialDocument !== 'function') {
-      if (typeof showToast === 'function') showToast('Buchungs-Engine (belege.js) nicht verfügbar.');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.engineMissing') : 'Buchungs-Engine (belege.js) nicht verfügbar.');
       return;
     }
     const itemPayload = {
@@ -423,7 +423,7 @@ function invCountCommit(countId) {
     });
     if (!res || !res.ok || !res.doc) {
       const errMsg = (res && res.errors && res.errors[0]) || 'Buchung fehlgeschlagen';
-      if (typeof showToast === 'function') showToast(`Inventur nicht gebucht: ${errMsg}`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.notPosted', { err: errMsg }) : `Inventur nicht gebucht: ${errMsg}`);
       return;
     }
     matDocId = res.doc.docId;
@@ -468,7 +468,7 @@ function invCountCommit(countId) {
   const u = entry.unit || 'g';
   const summary = Math.abs(diff) > 0.04
     ? `✓ Inventur ${entry.docNo} gebucht (${diff > 0 ? '+' : '−'}${invFmtGrams(Math.abs(diff), u)}${matDocId ? ' · ' + matDocId : ''})`
-    : `✓ Inventur ${entry.docNo} bestätigt (0 ${u} Differenz)`;
+    : (typeof t === 'function' ? t('iv.confirmedZero', { docNo: entry.docNo, unit: u }) : `✓ Inventur ${entry.docNo} bestätigt (0 ${u} Differenz)`);
   if (typeof showToast === 'function') showToast(summary);
 
   if (absVal >= 0.01 && typeof flSession === 'function' && flSession()) {
@@ -487,7 +487,7 @@ function invCountCancel(countId) {
   if (typeof saveState === 'function') saveState();
   if (typeof closeModal === 'function') closeModal();
   if (typeof render === 'function') render();
-  if (typeof showToast === 'function') showToast(`Inventur ${entry.docNo} abgebrochen (keine Bestandsänderung).`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.cancelledToast', { docNo: entry.docNo }) : `Inventur ${entry.docNo} abgebrochen (keine Bestandsänderung).`);
 }
 
 // Stash-Finanzbuchung für Inventurdifferenz (niemals Sammelkonten 1000/1100/1300/1400/4300-4700; nutzt 4900 & Unterkonto)
@@ -565,12 +565,12 @@ async function invCountRetryStash(countId) {
   const entry = invCountFindById(countId);
   if (!entry) return;
   if (typeof flSession !== 'function' || !flSession()) {
-    if (typeof showToast === 'function') showToast('Bitte zuerst im Finanz-Export an Stash anmelden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('iv.loginFirst') : 'Bitte zuerst im Finanz-Export an Stash anmelden.');
     return;
   }
   const ok = await invCountSyncStash(entry);
   if (typeof showToast === 'function') {
-    showToast(ok ? `✓ Inventur ${entry.docNo} in Stash gebucht.` : `Stash-Buchung fehlgeschlagen: ${entry.finNote || 'Unbekannter Fehler'}`);
+    showToast(ok ? (typeof t === 'function' ? t('iv.stashPosted', { docNo: entry.docNo }) : `✓ Inventur ${entry.docNo} in Stash gebucht.`) : (typeof t === 'function' ? t('iv.stashFailed', { err: entry.finNote || t('common.error') }) : `Stash-Buchung fehlgeschlagen: ${entry.finNote || 'Unbekannter Fehler'}`));
   }
 }
 
@@ -585,7 +585,7 @@ function invCountOnDocReversed(origDoc, revDoc) {
   if (entry.finDocId && typeof flSession === 'function' && flSession() && typeof flRest === 'function') {
     flRest('rpc/fin_reverse_document', { method: 'POST', body: { p_doc_id: entry.finDocId } })
       .then(() => { entry.finStatus = 'reversed'; if (typeof saveState === 'function') saveState(); })
-      .catch(() => { entry.finNote = 'Materialbeleg storniert – Stash-Beleg ggf. manuell prüfen.'; if (typeof saveState === 'function') saveState(); });
+      .catch(() => { entry.finNote = typeof t === 'function' ? t('iv.revCheckManual') : 'Materialbeleg storniert – Stash-Beleg ggf. manuell prüfen.'; if (typeof saveState === 'function') saveState(); });
   }
 }
 
@@ -600,7 +600,7 @@ function invCountItemCardHtml(it) {
     <div class="rounded-xl bg-cyan-500/10 border border-cyan-500/35 p-2.5 flex items-center justify-between gap-2">
       <div class="min-w-0">
         <div class="text-xs font-semibold text-cyan-300">Offene Inventur: ${invEsc(open.docNo)}</div>
-        <div class="text-[10px] text-zinc-400">Gestartet ${invEsc(open.postingDate)} · Soll ${invFmtGrams(open.sollGrams, open.unit)}</div>
+        <div class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('iv.startedMeta', { date: invEsc(open.postingDate), qty: invFmtGrams(open.sollGrams, open.unit) }) : `Gestartet ${invEsc(open.postingDate)} · Soll ${invFmtGrams(open.sollGrams, open.unit)}`}</div>
       </div>
       <button type="button" onclick="invCountOpenModal('${invEsc(open.id)}', true)" class="shrink-0 px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">Fortsetzen</button>
     </div>` : '';
@@ -610,7 +610,7 @@ function invCountItemCardHtml(it) {
     const val = Number(c.diffValue) || 0;
     const diffTxt = Math.abs(diff) > 0.04
       ? `${diff > 0 ? '+' : '−'}${invFmtGrams(Math.abs(diff), c.unit)}`
-      : '0 ' + c.unit + ' (bestätigt)';
+      : (typeof t === 'function' ? t('iv.zeroConfirmed', { unit: c.unit }) : ('0 ' + c.unit + ' (bestätigt)'));
     const valTxt = Math.abs(val) >= 0.01 ? `${val > 0 ? '+' : '−'}${invEur(Math.abs(val))}` : '0,00 €';
     const stashBtn = c.status === 'posted' && Math.abs(val) >= 0.01 && !c.finDocId
       ? `<button type="button" onclick="invCountRetryStash('${invEsc(c.id)}')" class="text-[10px] text-sky-300 underline ml-1">Stash nachbuchen</button>`

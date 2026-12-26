@@ -21,7 +21,7 @@ function matEanMissing() {
 function matEanBatchButtonHtml() {
   const n = matEanMissing().length;
   if (!n) return '';
-  return `<button type="button" onclick="matEanOpenBatch()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('tag')}<span>Fehlende EANs suchen (${n} ohne Barcode)</span></button>`;
+  return `<button type="button" onclick="matEanOpenBatch()" class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('tag')}<span>${typeof t === 'function' ? t('mean.findMissingBtn', { n }) : `Fehlende EANs suchen (${n} ohne Barcode)`}</span></button>`;
 }
 
 function matEanBatchClose() {
@@ -105,7 +105,7 @@ async function meRunSearch() {
       meRenderModal();
     }
   } catch (e) {
-    if (!abort.signal.aborted) meState.err = 'Suche unterbrochen – bitte erneut versuchen.';
+    if (!abort.signal.aborted) meState.err = typeof t === 'function' ? t('mean.aborted') : 'Suche unterbrochen – bitte erneut versuchen.';
   } finally {
     meState.busy = false;
     meState.abort = null;
@@ -145,8 +145,8 @@ function meApplyPicked() {
   if (typeof render === 'function') render();
   if (typeof showToast === 'function') {
     const msg = saved
-      ? `✓ ${saved} EAN${saved === 1 ? '' : 's'} übernommen${skipped ? ` · ${skipped} übersprungen` : ''}`
-      : 'Keine EANs übernommen (bereits vergeben oder ungültig)';
+      ? (typeof t === 'function' ? t('mean.applied', { saved, skip: skipped ? t('mean.skippedSuffix', { n: skipped }) : '' }) : `✓ ${saved} EAN${saved === 1 ? '' : 's'} übernommen${skipped ? ` · ${skipped} übersprungen` : ''}`)
+      : (typeof t === 'function' ? t('mean.noneApplied') : 'Keine EANs übernommen (bereits vergeben oder ungültig)');
     showToast(msg);
   }
 }
@@ -179,29 +179,29 @@ function meRenderModal() {
   }).join('');
 
   const statusLine = meState.busy
-    ? `Suche läuft: ${meState.done} / ${meState.total} Artikel geprüft …`
+    ? (typeof t === 'function' ? t('mean.progress', { done: meState.done, total: meState.total }) : `Suche läuft: ${meState.done} / ${meState.total} Artikel geprüft …`)
     : (missingTotal === 0
-        ? 'Alle Rohwaren haben bereits eine EAN.'
-        : `${withHits.length} Artikel mit Treffern${noHitsCount ? ` · ${noHitsCount} ohne Treffer` : ''}${missingTotal > meState.total ? ` (${missingTotal} insgesamt ohne EAN)` : ''}`);
+        ? (typeof t === 'function' ? t('mean.allHaveEan') : 'Alle Rohwaren haben bereits eine EAN.')
+        : (typeof t === 'function' ? t('mean.hitsSummary', { hits: withHits.length, none: noHitsCount ? t('mean.noHitsSuffix', { n: noHitsCount }) : '', more: missingTotal > meState.total ? t('mean.moreSuffix', { n: missingTotal }) : '' }) : `${withHits.length} Artikel mit Treffern${noHitsCount ? ` · ${noHitsCount} ohne Treffer` : ''}${missingTotal > meState.total ? ` (${missingTotal} insgesamt ohne EAN)` : ''}`));
 
   openModal(`
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">${uiIcon('tag', 'w-4 h-4 text-cyan-400')}<span>Fehlende EANs suchen</span></h3>
-          <p class="text-[11px] text-zinc-400">Vorschläge von Open Food / Beauty / Products Facts (max. ${ME_BATCH_LIMIT} Artikel je Durchlauf). Nur passende Produkte antippen und übernehmen.</p>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('mean.batchSub', { limit: ME_BATCH_LIMIT }) : `Vorschläge von Open Food / Beauty / Products Facts (max. ${ME_BATCH_LIMIT} Artikel je Durchlauf). Nur passende Produkte antippen und übernehmen.`}</p>
         </div>
         <button type="button" onclick="matEanBatchClose()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       ${meState.err ? `<div class="text-[11px] text-cyan-300">${invEsc(meState.err)}</div>` : ''}
       <div class="text-[11px] text-zinc-400">${invEsc(statusLine)}</div>
       <div class="space-y-2 max-h-[50vh] overflow-y-auto pr-0.5">
-        ${cardsHtml || (!meState.busy && meState.rows.length ? '<p class="text-xs text-zinc-500 text-center py-4">Keine passenden EAN-Treffer gefunden.</p>' : '')}
+        ${cardsHtml || (!meState.busy && meState.rows.length ? `<p class="text-xs text-zinc-500 text-center py-4">${typeof t === 'function' ? t('mean.noHitsEmpty') : 'Keine passenden EAN-Treffer gefunden.'}</p>` : '')}
       </div>
       <div class="flex gap-2">
         ${meState.busy
-          ? `<button type="button" onclick="matEanBatchClose()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">Abbrechen</button>`
-          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen</button>`}
+          ? `<button type="button" onclick="matEanBatchClose()" class="w-full py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('mean.cancel') : 'Abbrechen'}</button>`
+          : `<button type="button" onclick="meApplyPicked()" ${!pickCount ? 'disabled' : ''} class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-40 disabled:cursor-not-allowed text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('mean.applyPicked', { n: pickCount }) : `✓ ${pickCount} EAN${pickCount === 1 ? '' : 's'} übernehmen`}</button>`}
       </div>
     </div>`);
 }
@@ -331,7 +331,7 @@ function matOpenNewFromEanFromScan(found, ean) {
     if (existing) {
       if (typeof closeBarcodeModal === 'function') closeBarcodeModal();
       if (typeof matEanOpen === 'function') matEanOpen(existing.id);
-      if (typeof showToast === 'function') showToast(`✓ EAN ${cleanEan} gehört bereits zu „${existing.name}“`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mean.alreadyExists', { ean: cleanEan, name: existing.name }) : `✓ EAN ${cleanEan} gehört bereits zu „${existing.name}“`);
       return;
     }
   }
@@ -350,15 +350,15 @@ function matOpenNewFromEanModal(draft) {
   const nv = v => (Number(v) > 0 ? String(v).replace('.', ',') : '');
   const inp = 'mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500';
   let bannerClass = 'bg-emerald-500/10 border-emerald-500/35 text-emerald-200';
-  let bannerText = `✓ Produktdaten aus ${d.source || 'Open Food Facts'} geladen – bitte prüfen und anlegen.`;
+  let bannerText = typeof t === 'function' ? t('mean.loadedBanner', { src: d.source || 'Open Food Facts' }) : `✓ Produktdaten aus ${d.source || 'Open Food Facts'} geladen – bitte prüfen und anlegen.`;
   if (d.notFound) {
     bannerClass = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200';
     bannerText = d.networkOk
-      ? 'ℹ️ Nicht in Open Food Facts gefunden – Angaben ergänzen oder Nährwerttabelle per Foto/OCR auslesen.'
-      : 'ℹ️ Keine Verbindung zu Open Food Facts – Angaben manuell oder per Foto/OCR der Nährwerttabelle erfassen.';
+      ? (typeof t === 'function' ? t('mean.notFoundBanner') : 'ℹ️ Nicht in Open Food Facts gefunden – Angaben ergänzen oder Nährwerttabelle per Foto/OCR auslesen.')
+      : (typeof t === 'function' ? t('mean.offlineBanner') : 'ℹ️ Keine Verbindung zu Open Food Facts – Angaben manuell oder per Foto/OCR der Nährwerttabelle erfassen.');
   } else if (d.incomplete) {
     bannerClass = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-200';
-    bannerText = `⚠️ ${d.source || 'Open Food Facts'} liefert unvollständige Daten – bitte per Foto/OCR oder manuell ergänzen.`;
+    bannerText = typeof t === 'function' ? t('mean.incompleteBanner', { src: d.source || 'Open Food Facts' }) : `⚠️ ${d.source || 'Open Food Facts'} liefert unvollständige Daten – bitte per Foto/OCR oder manuell ergänzen.`;
   }
 
   openModal(`
@@ -376,12 +376,12 @@ function matOpenNewFromEanModal(draft) {
           class="${inp} font-mono" />
       </label>
       <label class="block text-[11px] text-zinc-400">Produktname *
-        <input id="matNewName" type="text" autocomplete="off" value="${invEsc(d.name || '')}" placeholder="z. B. Haferflocken Kölln"
+        <input id="matNewName" type="text" autocomplete="off" value="${invEsc(d.name || '')}" placeholder="${typeof t === 'function' ? t('mean.namePh') : 'z. B. Haferflocken Kölln'}"
           class="${inp} text-sm" />
       </label>
       <div class="grid grid-cols-2 gap-2">
         <label class="block text-[11px] text-zinc-400">Marke
-          <input id="matNewBrand" type="text" autocomplete="off" value="${invEsc(d.brand || '')}" placeholder="z. B. Kölln" class="${inp}" />
+          <input id="matNewBrand" type="text" autocomplete="off" value="${invEsc(d.brand || '')}" placeholder="${typeof t === 'function' ? t('mean.brandPh') : 'z. B. Kölln'}" class="${inp}" />
         </label>
         <label class="block text-[11px] text-zinc-400">Basis-Artikel (optional)
           <input id="matNewBaseName" type="text" autocomplete="off" value="${invEsc(d.baseName || '')}" placeholder="z. B. Haferflocken" class="${inp}" />
@@ -406,8 +406,8 @@ function matOpenNewFromEanModal(draft) {
       </div>
       <div id="matNewNutrBox" class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2 ${d.nonFood ? 'hidden' : ''}">
         <div class="flex items-center justify-between gap-2">
-          <div class="text-[11px] font-semibold text-white">Nährwerte je 100 g / 100 ml</div>
-          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3 h-3')}<span>KI schätzen</span></button>` : ''}
+          <div class="text-[11px] font-semibold text-white">${typeof t === 'function' ? t('mean.macrosHeader') : 'Nährwerte je 100 g / 100 ml'}</div>
+          ${typeof invAiNutritionBatch === 'function' ? `<button type="button" onclick="matNewEanAiEstimate()" class="text-[10px] font-semibold text-cyan-400 hover:text-cyan-300 inline-flex items-center gap-1">${uiIcon('sparkles', 'w-3 h-3')}<span>${typeof t === 'function' ? t('mean.aiEstimate') : 'KI schätzen'}</span></button>` : ''}
         </div>
         <div class="grid grid-cols-4 gap-1.5">
           <label class="text-[10px] text-zinc-400">kcal
@@ -431,15 +431,15 @@ function matOpenNewFromEanModal(draft) {
           key: 'mat_ean_ocr',
           allowPdf: false,
           compact: true,
-          ariaLabel: 'Nährwerttabelle per Kamera, Galerie oder Datei erfassen',
+          ariaLabel: typeof t === 'function' ? t('mean.ocrAria') : 'Nährwerttabelle per Kamera, Galerie oder Datei erfassen',
           onFiles: (files, ev) => matNewEanScanNutrition(ev)
         }) : `<div class="grid grid-cols-2 gap-1.5">
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('camera')}<span>Nährwerttabelle (OCR)</span>
+            ${uiIcon('camera')}<span>${typeof t === 'function' ? t('mean.ocrCam') : 'Nährwerttabelle (OCR)'}</span>
             <input type="file" accept="image/*" capture="environment" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
           <label class="inline-flex items-center justify-center gap-1 py-2 px-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold cursor-pointer transition text-center">
-            ${uiIcon('image')}<span>Foto wählen</span>
+            ${uiIcon('image')}<span>${typeof t === 'function' ? t('mean.ocrGallery') : 'Foto wählen'}</span>
             <input type="file" accept="image/*" class="hidden" onchange="matNewEanScanNutrition(event)">
           </label>
         </div>`}
@@ -447,8 +447,8 @@ function matOpenNewFromEanModal(draft) {
       </div>
       <div id="matNewSaveErr" class="text-[11px] text-rose-300 min-h-[1rem]"></div>
       <div class="flex gap-2">
-        <button type="button" onclick="closeModal(); matStartEanCreate()" class="py-2.5 px-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">↻ Neu scannen</button>
-        <button type="button" onclick="matNewFromEanSave()" class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">✓ Im Materialstamm anlegen</button>
+        <button type="button" onclick="closeModal(); matStartEanCreate()" class="py-2.5 px-3 rounded-2xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('mean.rescan') : '↻ Neu scannen'}</button>
+        <button type="button" onclick="matNewFromEanSave()" class="flex-1 py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('mean.createInMaster') : '✓ Im Materialstamm anlegen'}</button>
       </div>
     </div>`);
 }
@@ -459,17 +459,17 @@ async function matNewEanScanNutrition(ev) {
   if (!file) return;
   const setStatus = html => { const el = document.getElementById('matNewOcrStatus'); if (el) el.innerHTML = html; };
   if (typeof invExtractNutritionFromFile !== 'function') {
-    setStatus('<span class="text-rose-400">Nährwert-OCR ist nicht geladen.</span>');
+    setStatus(`<span class="text-rose-400">${typeof t === 'function' ? t('mean.ocrNotLoaded') : 'Nährwert-OCR ist nicht geladen.'}</span>`);
     return;
   }
   try {
     const res = await invExtractNutritionFromFile(file, stage => {
-      setStatus(stage === 'preparing' ? '<span class="text-zinc-300">Foto wird vorbereitet …</span>' : '<span class="text-zinc-300">Nährwerttabelle wird per Gemini OCR ausgelesen …</span>');
+      setStatus(stage === 'preparing' ? `<span class="text-zinc-300">${typeof t === 'function' ? t('mean.ocrPrep') : 'Foto wird vorbereitet …'}</span>` : `<span class="text-zinc-300">${typeof t === 'function' ? t('mean.ocrReading') : 'Nährwerttabelle wird per Gemini OCR ausgelesen …'}</span>`);
     });
     if (!res.ok) {
       setStatus(res.reason === 'missing_key'
-        ? '<span class="text-rose-400">Gemini API-Key fehlt (im Bon-Scan hinterlegen).</span>'
-        : '<span class="text-cyan-400">Keine Nährwerttabelle erkannt – bitte näher heran oder manuell eintragen.</span>');
+        ? `<span class="text-rose-400">${typeof t === 'function' ? t('mean.ocrNoKey') : 'Gemini API-Key fehlt (im Bon-Scan hinterlegen).'}</span>`
+        : `<span class="text-cyan-400">${typeof t === 'function' ? t('mean.ocrNone') : 'Keine Nährwerttabelle erkannt – bitte näher heran oder manuell eintragen.'}</span>`);
       return;
     }
     const fmt = v => (Number(v) > 0 ? String(invRound(Number(v), 1)).replace('.', ',') : '0');
@@ -484,7 +484,7 @@ async function matNewEanScanNutrition(ev) {
     if (unitEl && res.unit === 'ml') unitEl.value = 'ml';
     const packEl = document.getElementById('matNewPack');
     if (packEl && !packEl.value.trim() && res.packSize > 0) packEl.value = String(res.packSize);
-    setStatus('<span class="text-emerald-300">✓ Nährwerte per OCR übernommen – bitte kurz prüfen.</span>');
+    setStatus(`<span class="text-emerald-300">${typeof t === 'function' ? t('mean.ocrDone') : '✓ Nährwerte per OCR übernommen – bitte kurz prüfen.'}</span>`);
   } catch (err) {
     setStatus(`<span class="text-rose-400">${invEsc(err && err.message ? err.message : 'OCR fehlgeschlagen')}</span>`);
   }
@@ -493,14 +493,14 @@ async function matNewEanScanNutrition(ev) {
 async function matNewEanAiEstimate() {
   const name = String(document.getElementById('matNewName')?.value || '').trim();
   const setStatus = html => { const el = document.getElementById('matNewOcrStatus'); if (el) el.innerHTML = html; };
-  if (!name) { setStatus('<span class="text-cyan-300">Bitte zuerst einen Produktnamen eingeben.</span>'); return; }
+  if (!name) { setStatus(`<span class="text-cyan-300">${typeof t === 'function' ? t('mean.needName') : 'Bitte zuerst einen Produktnamen eingeben.'}</span>`); return; }
   if (typeof invAiNutritionBatch !== 'function') return;
-  setStatus('<span class="text-zinc-300">✨ Nährwerte werden per KI geschätzt …</span>');
+  setStatus(`<span class="text-zinc-300">${typeof t === 'function' ? t('mean.aiBusy') : '✨ Nährwerte werden per KI geschätzt …'}</span>`);
   try {
     const res = await invAiNutritionBatch([name]);
     const r = res && res[name];
     if (!r || !(Number(r.kcal100) > 0)) {
-      setStatus('<span class="text-cyan-400">Keine KI-Schätzung gefunden – bitte manuell oder per OCR erfassen.</span>');
+      setStatus(`<span class="text-cyan-400">${typeof t === 'function' ? t('mean.aiNone') : 'Keine KI-Schätzung gefunden – bitte manuell oder per OCR erfassen.'}</span>`);
       return;
     }
     const fmt = v => String(invRound(Number(v) || 0, 1)).replace('.', ',');
@@ -509,9 +509,9 @@ async function matNewEanAiEstimate() {
     set('matNewP', fmt(r.p100));
     set('matNewC', fmt(r.c100));
     set('matNewF', fmt(r.f100));
-    setStatus('<span class="text-cyan-300">✨ Nährwerte per KI geschätzt – bitte prüfen.</span>');
+    setStatus(`<span class="text-cyan-300">${typeof t === 'function' ? t('mean.aiDone') : '✨ Nährwerte per KI geschätzt – bitte prüfen.'}</span>`);
   } catch (err) {
-    setStatus('<span class="text-rose-400">KI-Schätzung fehlgeschlagen.</span>');
+    setStatus(`<span class="text-rose-400">${typeof t === 'function' ? t('mean.aiFailed') : 'KI-Schätzung fehlgeschlagen.'}</span>`);
   }
 }
 
@@ -530,17 +530,17 @@ function matNewFromEanSave() {
 
   const ean = typeof matEanClean === 'function' ? matEanClean(val('matNewEan')) : val('matNewEan').replace(/\D/g, '');
   if (!ean || (typeof matEanValid === 'function' && !matEanValid(ean))) {
-    return fail('Bitte eine gültige EAN-8 oder EAN-13 (Prüfziffer) eingeben.');
+    return fail(typeof t === 'function' ? t('mean.invalidEan') : 'Bitte eine gültige EAN-8 oder EAN-13 (Prüfziffer) eingeben.');
   }
   const existing = typeof matByBarcode === 'function' ? matByBarcode(ean) : null;
   if (existing) {
-    return fail(`Diese EAN gehört bereits zu „${existing.name}“.`);
+    return fail(typeof t === 'function' ? t('mean.eanTaken', { name: existing.name }) : `Diese EAN gehört bereits zu „${existing.name}“.`);
   }
   const name = val('matNewName');
-  if (!name) return fail('Bitte einen Produktnamen eingeben.');
+  if (!name) return fail(typeof t === 'function' ? t('mean.needName') : 'Bitte einen Produktnamen eingeben.');
   const clash = typeof matNameClash === 'function' ? matNameClash(name) : null;
   if (clash) {
-    return fail(`„${clash.name}“ existiert bereits im Materialstamm – bitte Marke ergänzen oder dort die EAN hinzufügen.`);
+    return fail(typeof t === 'function' ? t('mean.nameClash', { name: clash.name }) : `„${clash.name}“ existiert bereits im Materialstamm – bitte Marke ergänzen oder dort die EAN hinzufügen.`);
   }
 
   const nonFood = val('matNewKind') === 'nonfood';
