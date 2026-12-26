@@ -1128,9 +1128,11 @@ async function uwEstimateUnitWeightWithAI({
 
   const key = apiKey !== null
     ? String(apiKey || '').trim()
-    : (typeof localStorage !== 'undefined' ? (localStorage.getItem('fuel_and_flow_gemini_key') || '').trim() : '');
+    : (typeof getAiConfig === 'function'
+      ? (getAiConfig().apiKey || '').trim()
+      : (typeof localStorage !== 'undefined' ? (localStorage.getItem('fuel_and_flow_gemini_key') || '').trim() : ''));
   if (!key) {
-    return { ok: false, noKey: true, error: 'Kein Gemini-Key hinterlegt' };
+    return { ok: false, noKey: true, error: 'Kein KI-API-Key hinterlegt' };
   }
 
   if (!forceRefresh && _uwAiInflight.has(cacheKey)) {
@@ -1143,56 +1145,20 @@ async function uwEstimateUnitWeightWithAI({
   }
 
   const promise = (async () => {
-    const models = (typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined' && Array.isArray(GEMINI_FAST_MODELS_TO_TRY))
-      ? GEMINI_FAST_MODELS_TO_TRY
-      : ['gemini-2.5-flash', 'gemini-2.0-flash'];
-    const body = JSON.stringify({
-      contents: [{
-        role: 'user',
-        parts: [{
-          text: `Schätze für das Lebensmittel "${cleanName}" (angeforderte Einheit: "${normUnit}") das typische Stück- bzw. Einheitsgewicht in Gramm für ein Ernährungstagebuch/Rezept in Deutschland. Gib die plausibelste Standard-Einheit ("g", "ml" oder "Stk"), das geschätzte Gewicht pro 1 Stück/Einheit in Gramm (unitWeightG, 0 wenn reines Schüttgut/Flüssigkeit ohne Stückgewicht), optional Dichte g/ml (densityGPerMl, Standard 1), Konfidenz ("high", "medium", "low") und eine kurze deutsche Begründung zurück.`
-        }]
-      }],
-      generationConfig: {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: 'OBJECT',
-          properties: {
-            unit: { type: 'STRING' },
-            unitWeightG: { type: 'NUMBER' },
-            densityGPerMl: { type: 'NUMBER' },
-            confidence: { type: 'STRING' },
-            reason: { type: 'STRING' }
-          },
-          required: ['unit', 'unitWeightG', 'confidence', 'reason']
-        }
-      }
-    });
-
-    for (const model of models) {
-      const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const tid = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 12000) : null;
+    const promptText = `Schätze für das Lebensmittel "${cleanName}" (angeforderte Einheit: "${normUnit}") das typische Stück- bzw. Einheitsgewicht in Gramm für ein Ernährungstagebuch/Rezept in Deutschland. Gib als JSON die plausibelste Standard-Einheit ("unit": "g", "ml" oder "Stk"), das geschätzte Gewicht pro 1 Stück/Einheit in Gramm ("unitWeightG", 0 wenn reines Schüttgut/Flüssigkeit ohne Stückgewicht), optional Dichte g/ml ("densityGPerMl", Standard 1), Konfidenz ("confidence": "high", "medium", "low") und eine kurze deutsche Begründung ("reason") zurück.`;
+    if (typeof aiGenerate === 'function' && !fetchImpl) {
       try {
-        const res = await doFetch(
-          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-            ...(ctrl ? { signal: ctrl.signal } : {})
-          }
-        );
-        if (tid) clearTimeout(tid);
-        if (!res || !res.ok) {
-          if (res && ![404, 429, 500, 502, 503, 504].includes(res.status)) break;
-          continue;
-        }
-        const data = await res.json();
-        const text = typeof extractGeminiJsonText === 'function'
-          ? extractGeminiJsonText(data)
-          : (data?.candidates?.[0]?.content?.parts?.[0]?.text || '');
-        const cleanJson = String(text || '').replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
+        const res = await aiGenerate({
+          prompt: promptText,
+          jsonMode: true,
+          temperature: 0.1,
+          maxTokens: 256,
+          timeoutMs: 12000,
+          overrideConfig: apiKey !== null ? { provider: 'gemini', apiKey: key } : null
+        });
+        const cleanJson = typeof aiExtractJson === 'function'
+          ? aiExtractJson(res.text)
+          : String(res.text || '').replace(/^```json\s*/i, '').replace(/```\s*$/, '').trim();
         const parsed = JSON.parse(cleanJson);
         const estWeight = Number(parsed.unitWeightG) > 0 ? Math.round(Number(parsed.unitWeightG) * 10) / 10 : 0;
         const estUnit = uwNormalizeUnit(parsed.unit || normUnit);
@@ -1207,11 +1173,12 @@ async function uwEstimateUnitWeightWithAI({
         _uwAiCooldown.delete(cacheKey);
         return { ok: true, cached: false, ...out };
       } catch (err) {
-        if (tid) clearTimeout(tid);
+        _uwAiCooldown.set(cacheKey, Date.now());
+        return { ok: false, error: (err && err.message) || 'KI-Schätzung fehlgeschlagen' };
       }
     }
     _uwAiCooldown.set(cacheKey, Date.now());
-    return { ok: false, error: 'KI-Schätzung fehlgeschlagen' };
+    return { ok: false, error: 'KI-Adapter nicht verfügbar' };
   })();
 
   _uwAiInflight.set(cacheKey, promise);

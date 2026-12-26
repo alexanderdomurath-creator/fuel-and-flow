@@ -9853,44 +9853,26 @@ ${spokenText ? `Diktierter Text: "${spokenText}"` : 'Analysiere die angehängte 
     }
   });
 
-  const models = typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
-    ? GEMINI_FAST_MODELS_TO_TRY
-    : ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-flash-latest'];
   const timeoutMs = typeof GEMINI_FETCH_TIMEOUT_MS !== 'undefined' ? GEMINI_FETCH_TIMEOUT_MS : 25000;
 
   try {
-    let res = null;
-    let lastError = 'Unbekannter Fehler';
-    for (const model of models) {
-      const controller = new AbortController();
-      sportVoiceAbortController = controller;
-      const tid = setTimeout(() => { try { controller.abort(); } catch (e) {} }, timeoutMs);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (fetchErr) {
-        clearTimeout(tid);
-        lastError = fetchErr.message || 'Netzwerkfehler';
-        res = null;
-        continue;
-      } finally {
-        clearTimeout(tid);
-        if (sportVoiceAbortController === controller) sportVoiceAbortController = null;
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-      res = null;
+    const controller = new AbortController();
+    sportVoiceAbortController = controller;
+    let res;
+    try {
+      res = await aiGenerate({
+        parts,
+        jsonMode: true,
+        responseJsonSchema: JSON.parse(requestBody).generationConfig.responseJsonSchema,
+        temperature: 0.1,
+        maxTokens: 2048,
+        timeoutMs,
+        signal: controller.signal
+      });
+    } finally {
+      if (sportVoiceAbortController === controller) sportVoiceAbortController = null;
     }
-
-    if (!res) { if (typeof geminiFlushQuotaNotice === 'function') geminiFlushQuotaNotice(); throw new Error(lastError); }
-    const jsonRes = await res.json();
-    const raw = extractGeminiJsonText(jsonRes);
+    const raw = typeof aiExtractJson === 'function' ? aiExtractJson(res.text) : String(res.text || '');
     const parsed = JSON.parse(raw);
 
     const applied = applyVoiceWorkoutResult(parsed);

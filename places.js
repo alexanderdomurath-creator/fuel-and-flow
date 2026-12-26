@@ -1241,6 +1241,10 @@ function placesSaveDetail(placeKey) {
 
 function placesGetGeminiApiKey() {
   try {
+    if (typeof getAiConfig === 'function') {
+      const cfg = getAiConfig();
+      if (cfg && cfg.apiKey) return cfg.apiKey;
+    }
     const k = typeof GEMINI_KEY_STORAGE !== 'undefined' ? GEMINI_KEY_STORAGE : 'fuel_and_flow_gemini_key';
     if (typeof localStorage !== 'undefined') return String(localStorage.getItem(k) || '').trim();
   } catch (e) {}
@@ -1288,61 +1292,26 @@ async function placesResolveViaGemini(ctx) {
     ctx.neighbors ? `Nachbaraufenthalte am selben Tag: ${ctx.neighbors}` : ''
   ].filter(Boolean).join('\n');
 
-  let lastError = null;
-  for (const model of models) {
+  const aiCfg = typeof getAiConfig === 'function' ? getAiConfig() : { provider: 'gemini', model: '', apiKey };
+  if (typeof aiGenerate === 'function' && aiCfg && aiCfg.apiKey) {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await placesFetchWithTimeout(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: lines }] }],
-          generationConfig: {
-            temperature: 0.1,
-            maxOutputTokens: 256,
-            responseMimeType: 'application/json'
-          }
-        })
-      }, PLACES_LLM_TIMEOUT_MS);
-      if (res.status === 404) {
-        placesDeadGeminiModels.add(model);
-        console.warn(`[places] Modell ${model} nicht verfügbar (404), überspringe.`);
-        lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-Modell ${model} nicht gefunden (404).`, model };
-        continue;
-      }
-      if (res.status === 429) {
-        console.warn(`[places] Gemini Rate-Limit (429) bei ${model}.`);
-        return { ok: false, name: '', candidates: [], kind: 'rate_limit', message: 'KI-Rate-Limit erreicht – kurz warten und erneut versuchen.', model };
-      }
-      if (res.status === 401 || res.status === 403) {
-        console.warn(`[places] Gemini Auth-Fehler (${res.status}) bei ${model}.`);
-        return { ok: false, name: '', candidates: [], kind: 'config', message: `Gemini-Key ungültig oder ohne Berechtigung (HTTP ${res.status}).`, model };
-      }
-      if (!res.ok) {
-        console.warn(`[places] Gemini HTTP ${res.status} bei ${model}.`);
-        lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `KI-API-Fehler (HTTP ${res.status}).`, model };
-        continue;
-      }
-      const data = await res.json();
-      const txt = placesExtractGeminiText(data);
-      const parsed = placesParseGeminiPlaceResponse(txt);
-      if (parsed.ok || parsed.kind === 'ambiguous' || parsed.kind === 'no_match') {
-        placesWorkingGeminiModel = model;
-        return { ...parsed, model };
-      }
-      console.warn(`[places] Parse-Fehler bei ${model}:`, parsed.message);
-      lastError = { ...parsed, model };
+      const res = await aiGenerate({
+        prompt: lines,
+        jsonMode: true,
+        temperature: 0.1,
+        maxTokens: 256,
+        timeoutMs: PLACES_LLM_TIMEOUT_MS
+      });
+      const parsed = placesParseGeminiPlaceResponse(res.text || '');
+      return { ...parsed, model: res.model || aiCfg.model || aiCfg.provider };
     } catch (e) {
-      const isTimeout = e && e.name === 'AbortError';
-      console.warn(`[places] Gemini-Anfrage (${model}) fehlgeschlagen:`, isTimeout ? 'Timeout' : (e && e.message) || e);
-      if (isTimeout) {
-        lastError = { ok: false, name: '', candidates: [], kind: 'timeout', message: `Zeitüberschreitung bei KI-Anfrage (${Math.round(PLACES_LLM_TIMEOUT_MS / 1000)} s).`, model };
-        continue;
-      }
-      lastError = { ok: false, name: '', candidates: [], kind: 'api_error', message: `Netzwerk-/KI-Fehler: ${(e && e.message) || 'Unbekannt'}`, model };
+      const st = Number(e && e.status || 0);
+      const msg = String((e && e.message) || e || '');
+      const kind = st === 429 ? 'rate_limit' : (st === 401 || st === 403 ? 'config' : (/zeitüberschreitung|timeout/i.test(msg) ? 'timeout' : 'api_error'));
+      return { ok: false, name: '', candidates: [], kind, message: msg, model: aiCfg.model || aiCfg.provider };
     }
   }
-  return lastError || { ok: false, name: '', candidates: [], kind: 'no_match', message: 'Kein passender Ort gefunden.', model: '' };
+  return { ok: false, name: '', candidates: [], kind: 'config', message: 'Kein KI-API-Key hinterlegt.', model: '' };
 }
 
 // Gebündelter KI-Aufruf: bis zu 8 Orte in EINEM Request (JSON-Map { "<id>": "<Ort>" })
@@ -1372,44 +1341,29 @@ async function placesResolveViaGeminiBatch(items) {
     JSON.stringify(payload)
   ].join('\n');
 
-  const models = placesGetOrderedGeminiModels();
-  for (const model of models) {
+  if (typeof aiGenerate === 'function') {
     try {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-      const res = await placesFetchWithTimeout(url, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { temperature: 0.1, maxOutputTokens: 1024, responseMimeType: 'application/json' }
-        })
-      }, PLACES_LLM_TIMEOUT_MS + 3000);
-      if (res.status === 404) {
-        placesDeadGeminiModels.add(model);
-        console.warn(`[places-batch] Modell ${model} nicht verfügbar (404).`);
-        continue;
-      }
-      if (res.status === 429 || !res.ok) {
-        console.warn(`[places-batch] Gemini HTTP ${res.status} bei ${model}.`);
-        return out;
-      }
-      const data = await res.json();
-      const rawTxt = placesExtractGeminiText(data);
-      const cleanedJson = rawTxt.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+      const res = await aiGenerate({
+        prompt,
+        jsonMode: true,
+        temperature: 0.1,
+        maxTokens: 1024,
+        timeoutMs: PLACES_LLM_TIMEOUT_MS + 3000
+      });
+      const cleanedJson = typeof aiExtractJson === 'function'
+        ? aiExtractJson(res.text)
+        : String(res.text || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
       const parsed = JSON.parse(cleanedJson);
       if (parsed && typeof parsed === 'object') {
-        placesWorkingGeminiModel = model;
         items.forEach((it, idx) => {
           const name = String(parsed[String(idx)] || '').trim();
           if (name && name.length >= 2 && name.length <= 120 && !placesIsCrypticLabel(name)) {
             out[it.key] = name;
           }
         });
-        return out;
       }
     } catch (e) {
-      console.warn(`[places-batch] Fehler bei ${model}:`, (e && e.message) || e);
-      if (e && e.name === 'AbortError') return out;
+      console.warn('[places-batch] Fehler:', (e && e.message) || e);
     }
   }
   return out;

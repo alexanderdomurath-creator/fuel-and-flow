@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-585';
+const APP_VERSION = 'v20261226-586';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -6611,50 +6611,28 @@ async function searchFoodsWithGemini(query, signal = null) {
     }
   });
 
-  let res = null;
-  let lastError = '';
-  for (const model of GEMINI_FAST_MODELS_TO_TRY) {
+  let parsedReq = {};
+  try { parsedReq = JSON.parse(requestBody); } catch (e) {}
+  let resData = null;
+  try {
     if (signal && signal.aborted) return { items: null, error: false, aborted: true };
-    const reqCtrl = new AbortController();
-    let timedOut = false;
-    const onParentAbort = () => { try { reqCtrl.abort(); } catch (e) {} };
-    if (signal) signal.addEventListener('abort', onParentAbort, { once: true });
-    const tid = setTimeout(() => { timedOut = true; try { reqCtrl.abort(); } catch (e) {} }, 15000);
-    try {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: requestBody,
-        signal: reqCtrl.signal
-      });
-    } catch (err) {
-      clearTimeout(tid);
-      if (signal) signal.removeEventListener('abort', onParentAbort);
-      if (signal && signal.aborted) return { items: null, error: false, aborted: true };
-      if (timedOut) { lastError = 'Timeout'; res = null; continue; }
-      return { items: [], error: true, noKey: false };
-    } finally {
-      clearTimeout(tid);
-      if (signal) signal.removeEventListener('abort', onParentAbort);
-    }
-    if (res.ok) break;
-    lastError = `HTTP ${res.status}`;
-    if (![404, 429, 500, 502, 503, 504].includes(res.status)) {
-      return { items: [], error: true, noKey: false };
-    }
-    res = null;
-  }
-
-  if (!res) {
-    if (typeof geminiFlushQuotaNotice === 'function') try { geminiFlushQuotaNotice(); } catch (e) {}
-    return { items: [], error: true, noKey: false, errorMsg: lastError };
+    const aiRes = await aiGenerate({
+      parts: parsedReq?.contents?.[0]?.parts || [],
+      jsonMode: true,
+      responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+      temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.1,
+      maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 2048,
+      timeoutMs: 15000,
+      signal
+    });
+    resData = aiRes.text || '{}';
+  } catch (err) {
+    if (signal && signal.aborted) return { items: null, error: false, aborted: true };
+    return { items: [], error: true, noKey: err?.code === 'MISSING_AI_KEY', errorMsg: String(err?.message || err) };
   }
 
   try {
-    const result = await res.json();
-    const rawJson = typeof extractGeminiJsonText === 'function'
-      ? extractGeminiJsonText(result)
-      : (result?.candidates?.[0]?.content?.parts?.[0]?.text || '{}');
+    const rawJson = typeof aiExtractJson === 'function' ? aiExtractJson(resData) : String(resData || '{}');
     const parsed = JSON.parse(rawJson);
     const list = Array.isArray(parsed?.items) ? parsed.items : (Array.isArray(parsed) ? parsed : []);
     const items = list.map(g => {
@@ -15737,38 +15715,25 @@ Aufgabe:
   });
 
   try {
-    let res = null;
-    let lastError = 'Unbekannter Fehler';
-    for (const model of GEMINI_FAST_MODELS_TO_TRY) {
-      const controller = new AbortController();
-      raAbortController = controller;
-      let timedOut = false;
-      const tid = setTimeout(() => { timedOut = true; try { controller.abort(); } catch (e) {} }, 22000);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (err) {
-        clearTimeout(tid);
-        if (timedOut) { lastError = `Timeout bei ${model}`; res = null; continue; }
-        throw err;
-      } finally {
-        clearTimeout(tid);
-        if (raAbortController === controller) raAbortController = null;
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-      res = null;
+    const parsedReq = JSON.parse(requestBody);
+    const controller = new AbortController();
+    raAbortController = controller;
+    let aiRes;
+    try {
+      aiRes = await aiGenerate({
+        parts: parsedReq?.contents?.[0]?.parts || [],
+        jsonMode: true,
+        responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+        temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.3,
+        maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 2048,
+        timeoutMs: 22000,
+        signal: controller.signal
+      });
+    } finally {
+      if (raAbortController === controller) raAbortController = null;
     }
-    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
-    const result = await res.json();
-    const rawJson = extractGeminiJsonText(result);
+    const rawJson = typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : String(aiRes.text || '{}');
     const data = JSON.parse(rawJson);
 
     raRecordedAudioBase64 = null;
@@ -18793,39 +18758,25 @@ Gib für jede Mahlzeit die konkreten Lebensmittel mit Gramm-Mengen ("items"), re
   });
 
   try {
-    let res = null;
-    let lastError = 'Unbekannter Fehler';
     const timeoutMs = isWeek ? 35000 : 20000;
-    for (const model of GEMINI_FAST_MODELS_TO_TRY) {
-      const controller = new AbortController();
-      mpAiAbortController = controller;
-      let timedOut = false;
-      const tid = setTimeout(() => { timedOut = true; try { controller.abort(); } catch (e) {} }, timeoutMs);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (err) {
-        clearTimeout(tid);
-        if (timedOut) { lastError = `Timeout bei ${model}`; res = null; continue; }
-        throw err;
-      } finally {
-        clearTimeout(tid);
-        if (mpAiAbortController === controller) mpAiAbortController = null;
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-      res = null;
+    const controller = new AbortController();
+    mpAiAbortController = controller;
+    let aiRes;
+    try {
+      aiRes = await aiGenerate({
+        parts,
+        jsonMode: true,
+        responseJsonSchema,
+        temperature: 0.35,
+        maxTokens: isWeek ? 6000 : 1400,
+        timeoutMs,
+        signal: controller.signal
+      });
+    } finally {
+      if (mpAiAbortController === controller) mpAiAbortController = null;
     }
-    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
-    const result = await res.json();
-    const rawJson = extractGeminiJsonText(result);
+    const rawJson = typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : String(aiRes.text || '{}');
     const data = JSON.parse(rawJson);
     const mp = ensureMealPlan();
     const now = Date.now();
@@ -24928,13 +24879,7 @@ function openBackupModal() {
       ${typeof emberAuthRenderSettingsCard === 'function' ? emberAuthRenderSettingsCard() : ''}
       ${typeof aiRenderSettingsCard === 'function' ? aiRenderSettingsCard() : ''}
 
-      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('cloud', 'w-3.5 h-3.5 text-cyan-400')}<span>Ember-Anmeldung (Sync-Key)</span></span>
-          <span id="syncStatusLabel" class="text-[11px] ${lastSyncStatusErr ? 'text-rose-400' : (lastSyncStatusMsg ? 'text-cyan-400' : (cfg.syncKey ? 'text-emerald-400' : 'text-zinc-400'))}">
-            ${lastSyncStatusMsg || (cfg.syncKey ? '✓ Angemeldet' : 'Nicht angemeldet')}
-          </span>
-        </div>
+      <div class="rounded-2xl bg-zinc-900/70 border border-zinc-800 px-3 py-2.5 space-y-2">
         <div class="text-[10px] text-zinc-400 flex items-center justify-between gap-2 tabular-nums">
           <span>${syncLine}${_hcLastSuccessAt ? ` · Health ${new Date(_hcLastSuccessAt).toLocaleTimeString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { hour: '2-digit', minute: '2-digit' })}` : ''}</span>
           <span class="text-zinc-500 font-mono shrink-0">${APP_VERSION}</span>
@@ -24946,17 +24891,6 @@ function openBackupModal() {
           <button type="button" onclick="DemoStorage.exit()" class="px-2 py-1 rounded-lg bg-rose-500/25 hover:bg-rose-500/35 border border-rose-500/40 text-rose-100 font-semibold text-[10px] shrink-0">Demo beenden</button>
         </div>` : ''}
         <div class="flex gap-1.5">
-          <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Dein persönlicher Sync-Key (z. B. alex-ff-2026)"
-            onkeydown="if(event.key==='Enter') saveSyncSettings()"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs text-white" />
-          <button type="button" title="Key anzeigen / verbergen" aria-label="Key anzeigen oder verbergen"
-            onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
-            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
-        </div>
-        <button id="syncSaveBtn" type="button" onclick="saveSyncSettings()" class="w-full py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs disabled:opacity-50">
-          ${cfg.syncKey ? 'Sync starten' : 'Mit Sync-Key anmelden'}
-        </button>
-        <div class="flex gap-1.5">
           <button onclick="pushStateToCloud(false, true)" title="Daten dieses Geräts in die Cloud senden"
             class="flex-1 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/35 text-sky-300 text-xs font-medium">
             ↑ Senden
@@ -24967,61 +24901,6 @@ function openBackupModal() {
           </button>
         </div>
       </div>
-
-      ${(() => {
-        const gKey = (() => { try { return (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim(); } catch (e) { return ''; } })();
-        const syncGeminiOn = state?.settings?.syncGeminiKey !== false;
-        let finSess = null;
-        try {
-          finSess = typeof flSession === 'function'
-            ? flSession()
-            : JSON.parse(localStorage.getItem('fuel_flow_fin_session') || 'null');
-        } catch (e) {}
-        const finLoggedIn = Boolean(finSess && (finSess.access_token || finSess.refresh_token));
-        const finExpired = !finLoggedIn && typeof flState !== 'undefined' && flState.authStatus === 'expired';
-        const finLabel = finLoggedIn
-          ? `✓ Angemeldet${finSess.email ? ` (${escapeHtmlAttr(finSess.email)})` : ''}`
-          : (finExpired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
-        const finActionBtn = typeof flOpenAuthModal === 'function'
-          ? (finLoggedIn
-            ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
-            : `<button type="button" onclick="flOpenAuthModal(${finExpired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${finExpired ? 'Stash neu anmelden' : 'Bei Stash anmelden'}</button>`)
-          : '';
-        return `
-      <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('key', 'w-3.5 h-3.5 text-cyan-400')}<span>Zentrale Zugangsdaten &amp; KI</span></span>
-          <span id="centralGeminiStatus" class="text-[11px] ${gKey ? 'text-cyan-400' : 'text-cyan-300'}">
-            ${gKey ? 'Gemini-Key aktiv' : 'Gemini-Key fehlt'}
-          </span>
-        </div>
-        <div class="flex gap-1.5">
-          <input id="centralGeminiKeyInput" type="password" value="${escapeHtmlAttr(gKey)}" placeholder="Gemini API-Key (AIza...)"
-            onkeydown="if(event.key==='Enter') saveCentralGeminiKey()"
-            class="flex-1 min-w-0 px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs text-white" />
-          <button type="button" title="Key anzeigen / verbergen" aria-label="Key anzeigen oder verbergen"
-            onclick="const i=document.getElementById('centralGeminiKeyInput'); i.type = i.type==='password' ? 'text' : 'password'"
-            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
-          <button type="button" title="Anleitung öffnen" onclick="openGeminiKeyHelpModal()"
-            class="px-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-300">?</button>
-        </div>
-        <button type="button" onclick="saveCentralGeminiKey()" class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-300 font-semibold text-xs">
-          Gemini-Key speichern
-        </button>
-        <label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer select-none">
-          <input id="centralSyncGeminiKey" type="checkbox" ${syncGeminiOn ? 'checked' : ''} onchange="toggleSyncGeminiKey(this.checked)"
-            class="rounded border-zinc-700 bg-zinc-900 text-cyan-500 focus:ring-cyan-500" />
-          <span>Gemini-Key über Sync-Key auf anderen Geräten mitsyncen</span>
-        </label>
-        <div id="backupFinStatusRow" class="text-[10px] text-zinc-400 pt-1 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-          <span>Finance-Link (Stash):</span>
-          <span class="flex items-center gap-2">
-            <span class="${finLoggedIn ? 'text-cyan-400' : (finExpired ? 'text-cyan-300' : 'text-zinc-500')}">${finLabel}</span>
-            ${finActionBtn}
-          </span>
-        </div>
-      </div>`;
-      })()}
 
       ${status.isDue ? badgeHtml : ''}
 
@@ -29333,55 +29212,31 @@ ${catalogCtx.promptBlock}`;
   try {
     let res = null;
     let lastError = 'Unbekannter Fehler';
+    const cfg = typeof getAiConfig === 'function' ? getAiConfig() : { provider: 'gemini', model: 'gemini-2.5-flash' };
+    activeModel = cfg.model || cfg.provider;
+    renderProgress();
 
-    for (const model of GEMINI_MODELS_TO_TRY) {
+    const controller = new AbortController();
+    aiAnalyzeAbortController = controller;
+    let aiRes = null;
+    try {
+      const parsedReq = JSON.parse(requestBody);
+      aiRes = await aiGenerate({
+        parts: parsedReq?.contents?.[0]?.parts || [],
+        jsonMode: true,
+        responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+        temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.1,
+        maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 4096,
+        timeoutMs: GEMINI_FETCH_TIMEOUT_MS,
+        signal: controller.signal
+      });
+    } catch (fetchErr) {
       if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
-      activeModel = model;
-      renderProgress();
-
-      const controller = new AbortController();
-      aiAnalyzeAbortController = controller;
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        try { controller.abort(); } catch (e) {}
-      }, GEMINI_FETCH_TIMEOUT_MS);
-
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (fetchErr) {
-        clearTimeout(timeoutId);
-        if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
-        if (timedOut) {
-          lastError = `Zeitüberschreitung bei ${model} (> ${Math.round(GEMINI_FETCH_TIMEOUT_MS / 1000)}s).`;
-          res = null;
-          continue;
-        }
-        throw new Error(navigator.onLine === false
-          ? 'Keine Internetverbindung. Bitte Verbindung prüfen und erneut versuchen.'
-          : `Netzwerkfehler (${fetchErr.message || 'Verbindung unterbrochen'}).`);
-      } finally {
-        clearTimeout(timeoutId);
-        if (aiAnalyzeAbortController === controller) {
-          aiAnalyzeAbortController = null;
-        }
-      }
-
-      if (res.ok) break;
-
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      // Bei Überlastung (503/500/502/504), Rate-Limit (429) oder nicht verfügbarem Modell (404) nächstes Modell probieren
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) {
-        throw new Error(lastError);
-      }
-      res = null;
+      throw fetchErr;
+    } finally {
+      if (aiAnalyzeAbortController === controller) aiAnalyzeAbortController = null;
     }
+    res = { ok: true, json: async () => ({ candidates: [{ content: { parts: [{ text: typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : aiRes.text }] } }] }) };
 
     if (aiAnalyzeUserCancelled || runId !== aiAnalyzeRunId) return;
     if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
@@ -30693,34 +30548,24 @@ Antworte ausschließlich als JSON.`;
   });
 
   try {
-    let res = null;
-    let lastErr = 'Unbekannter Fehler';
-    for (const model of GEMINI_MODELS_TO_TRY) {
-      const ctrl = new AbortController();
-      qaState.abortCtrl = ctrl;
-      const tId = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, GEMINI_FETCH_TIMEOUT_MS);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' }, body, signal: ctrl.signal
-        });
-      } catch (fe) {
-        clearTimeout(tId);
-        lastErr = fe.message || 'Verbindung unterbrochen';
-        res = null;
-        continue;
-      } finally {
-        clearTimeout(tId);
-        if (qaState.abortCtrl === ctrl) qaState.abortCtrl = null;
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastErr = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastErr);
-      res = null;
+    const parsedReq = JSON.parse(body);
+    const ctrl = new AbortController();
+    qaState.abortCtrl = ctrl;
+    let aiRes;
+    try {
+      aiRes = await aiGenerate({
+        parts: parsedReq?.contents?.[0]?.parts || [],
+        jsonMode: true,
+        responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+        temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.1,
+        maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 2048,
+        timeoutMs: GEMINI_FETCH_TIMEOUT_MS,
+        signal: ctrl.signal
+      });
+    } finally {
+      if (qaState.abortCtrl === ctrl) qaState.abortCtrl = null;
     }
-    if (!res) throw new Error(lastErr);
-    const json = await res.json();
-    const data = JSON.parse(extractGeminiJsonText(json));
+    const data = JSON.parse(typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : String(aiRes.text || '{}'));
     const unit = data.containerUnit === 'g' ? 'g' : 'ml';
     const size = Math.max(1, Math.round(qaNum(data.containerSize, unit === 'ml' ? 330 : 100)));
     const count = Math.max(1, Math.round(qaNum(data.count, 1)));
@@ -31616,45 +31461,25 @@ ${catalogCtx.promptBlock}`;
   });
 
   try {
-    let res = null;
-    let lastError = 'Unbekannter Fehler';
-    for (const model of GEMINI_FAST_MODELS_TO_TRY) {
-      const controller = new AbortController();
-      vqlAbortController = controller;
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        try { controller.abort(); } catch (e) {}
-      }, 15000);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (fetchErr) {
-        clearTimeout(timeoutId);
-        if (timedOut) {
-          lastError = `Zeitüberschreitung bei ${model}`;
-          res = null;
-          continue;
-        }
-        throw fetchErr;
-      } finally {
-        clearTimeout(timeoutId);
-        if (vqlAbortController === controller) vqlAbortController = null;
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-      res = null;
+    const parsedReq = JSON.parse(requestBody);
+    const controller = new AbortController();
+    vqlAbortController = controller;
+    let aiRes;
+    try {
+      aiRes = await aiGenerate({
+        parts: parsedReq?.contents?.[0]?.parts || [],
+        jsonMode: true,
+        responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+        temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.1,
+        maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 2048,
+        timeoutMs: 15000,
+        signal: controller.signal
+      });
+    } finally {
+      if (vqlAbortController === controller) vqlAbortController = null;
     }
-    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
 
-    const result = await res.json();
-    const rawJson = extractGeminiJsonText(result);
+    const rawJson = typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : String(aiRes.text || '{}');
     const parsed = parseVoiceQuickLogResult(JSON.parse(rawJson), catalogCtx);
     if (!parsed.transcript && textNote) parsed.transcript = textNote;
     if (!parsed.meals.length && !parsed.habitUpdates.length) {
@@ -32137,43 +31962,17 @@ ${catalogCtx.promptBlock}`;
   });
 
   try {
-    let res = null;
-    let lastError = 'Unbekannter Fehler';
-    for (const model of modelsToTry) {
-      const controller = new AbortController();
-      let timedOut = false;
-      const timeoutId = setTimeout(() => {
-        timedOut = true;
-        try { controller.abort(); } catch (e) {}
-      }, GEMINI_FETCH_TIMEOUT_MS);
-      try {
-        res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: requestBody,
-          signal: controller.signal
-        });
-      } catch (fetchErr) {
-        clearTimeout(timeoutId);
-        if (timedOut) {
-          lastError = `Zeitüberschreitung bei ${model}`;
-          res = null;
-          continue;
-        }
-        throw fetchErr;
-      } finally {
-        clearTimeout(timeoutId);
-      }
-      if (res.ok) break;
-      const errData = await res.json().catch(() => ({}));
-      lastError = errData.error?.message || `HTTP ${res.status}`;
-      if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-      res = null;
-    }
-    if (!res) { geminiFlushQuotaNotice(); throw new Error(lastError); }
+    const parsedReq = JSON.parse(requestBody);
+    const aiRes = await aiGenerate({
+      parts: parsedReq?.contents?.[0]?.parts || [],
+      jsonMode: true,
+      responseJsonSchema: parsedReq?.generationConfig?.responseJsonSchema || null,
+      temperature: typeof parsedReq?.generationConfig?.temperature === 'number' ? parsedReq.generationConfig.temperature : 0.1,
+      maxTokens: parsedReq?.generationConfig?.maxOutputTokens || 4096,
+      timeoutMs: GEMINI_FETCH_TIMEOUT_MS
+    });
 
-    const result = await res.json();
-    const rawJson = extractGeminiJsonText(result);
+    const rawJson = typeof aiExtractJson === 'function' ? aiExtractJson(aiRes.text) : String(aiRes.text || '{}');
     const data = JSON.parse(rawJson);
     const now = Date.now();
     const newItems = (data.items || []).map((it, idx) => {
@@ -34639,12 +34438,8 @@ async function coachCallGemini(apiKey) {
   let lastErr = null;
   for (let i = 0; i < models.length; i++) {
     const model = models[i];
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => { try { controller.abort(); } catch (e) {} }, 10000);
     try {
-      const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: controller.signal
-      });
+      const res = await aiGeminiGenerateRaw({ model, body, apiKey, timeoutMs: 10000 });
       if (res.ok) return await res.json();
       const err = await res.json().catch(() => ({}));
       const msg = res.status === 429 ? 'Gemini-Limit erreicht. Bitte kurz warten.' : (err.error?.message || `HTTP ${res.status}`);
@@ -34661,8 +34456,6 @@ async function coachCallGemini(apiKey) {
           throw e;
         }
       }
-    } finally {
-      clearTimeout(timeoutId);
     }
   }
   throw lastErr || new Error('Gemini nicht erreichbar.');

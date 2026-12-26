@@ -2132,76 +2132,27 @@ const invNoThinkingModels = new Set(JSON.parse(localStorage.getItem('fuel_flow_n
 let invLastFastModel = localStorage.getItem('fuel_flow_fast_model') || '';
 
 async function invCallGemini(apiKey, parts, schema, signal, opts = {}) {
-  // Denk-Budget 0 spart Tokens (reine Extraktion braucht kein Reasoning). Lehnt ein Modell die Option ab,
-  // wird derselbe Aufruf einmalig ohne thinkingConfig wiederholt und dauerhaft gemerkt.
-  const buildBody = (noThinking) => JSON.stringify({
-    ...(opts.systemInstruction ? { systemInstruction: { parts: [{ text: String(opts.systemInstruction) }] } } : {}),
-    contents: [{ parts }],
-    generationConfig: {
-      responseMimeType: 'application/json',
-      responseJsonSchema: schema,
-      temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.1,
-      ...(typeof opts.maxOutputTokens === 'number' ? { maxOutputTokens: opts.maxOutputTokens } : {}),
-      ...(noThinking ? { thinkingConfig: { thinkingBudget: 0 } } : {})
-    }
-  });
-  let lastError = 'Unbekannter Fehler';
-  // Günstiges Lite-Modell zuerst (gleiche Kette wie Sprach-Quick-Log), letztes funktionierendes Modell priorisieren
-  const baseModels = Array.isArray(opts.models) && opts.models.length
-    ? opts.models
-    : (typeof GEMINI_FAST_MODELS_TO_TRY !== 'undefined'
-        ? GEMINI_FAST_MODELS_TO_TRY
-        : (typeof GEMINI_MODELS_TO_TRY !== 'undefined' ? GEMINI_MODELS_TO_TRY : ['gemini-2.5-flash']));
-  const models = invLastFastModel && baseModels.includes(invLastFastModel)
-    ? [invLastFastModel, ...baseModels.filter(m => m !== invLastFastModel)]
-    : baseModels;
-  for (const model of models) {
-   for (const noThinking of [true, false]) {
-    if (noThinking && (!model.includes('2.5') || invNoThinkingModels.has(model))) continue; // thinkingBudget 0 nur für 2.5-Modelle
-    const body = buildBody(noThinking);
-    const controller = new AbortController();
-    let timedOut = false;
-    const onAbort = () => controller.abort();
-    if (signal) signal.addEventListener('abort', onAbort);
-    const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : INV_RECEIPT_TIMEOUT_MS;
-    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, timeoutMs);
-    let res;
+  const timeoutMs = Number(opts.timeoutMs) > 0 ? Number(opts.timeoutMs) : INV_RECEIPT_TIMEOUT_MS;
+  if (typeof aiGenerate === 'function') {
     try {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body,
-        signal: controller.signal
+      const res = await aiGenerate({
+        parts,
+        system: opts.systemInstruction ? String(opts.systemInstruction) : '',
+        jsonMode: true,
+        responseJsonSchema: schema || null,
+        temperature: typeof opts.temperature === 'number' ? opts.temperature : 0.1,
+        maxTokens: typeof opts.maxOutputTokens === 'number' ? opts.maxOutputTokens : 4096,
+        timeoutMs,
+        signal
       });
+      const raw = typeof aiExtractJson === 'function' ? aiExtractJson(res.text) : String(res.text || '');
+      return JSON.parse(raw);
     } catch (err) {
       if (signal && signal.aborted) throw new Error('__cancelled__');
-      if (timedOut) { lastError = `Zeitüberschreitung bei ${model}.`; break; }
-      throw new Error(navigator.onLine === false ? 'Keine Internetverbindung.' : `Netzwerkfehler (${err.message || 'Verbindung unterbrochen'}).`);
-    } finally {
-      clearTimeout(timer);
-      if (signal) signal.removeEventListener('abort', onAbort);
+      throw err;
     }
-    if (res.ok) {
-      invLastFastModel = model;
-      try { localStorage.setItem('fuel_flow_fast_model', model); } catch (e) {}
-      const json = await res.json();
-      return JSON.parse(extractGeminiJsonText(json));
-    }
-    const errData = await res.json().catch(() => ({}));
-    lastError = (errData.error && errData.error.message) || `HTTP ${res.status}`;
-    // Modell unterstützt thinkingBudget 0 nicht → gleicher Aufruf ohne Option
-    // Jedes 400 mit Denk-Budget 0: einmal ohne thinkingConfig wiederholen (Meldung nennt "thinking" nicht immer)
-    if (noThinking && res.status === 400) {
-      invNoThinkingModels.add(model);
-      try { localStorage.setItem('fuel_flow_no_think_models', JSON.stringify([...invNoThinkingModels])); } catch (e) {}
-      continue;
-    }
-    if (![404, 429, 500, 502, 503, 504].includes(res.status)) throw new Error(lastError);
-    break;
-   }
   }
-  if (typeof geminiFlushQuotaNotice === 'function') geminiFlushQuotaNotice();
-  throw new Error(lastError);
+  throw new Error('KI-Adapter nicht geladen.');
 }
 
 // ---------- Scan-Modal ----------

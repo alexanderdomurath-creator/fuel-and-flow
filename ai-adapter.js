@@ -187,7 +187,9 @@
     prompt = '',
     system = '',
     images = [],
+    parts = null,
     jsonMode = false,
+    responseJsonSchema = null,
     temperature = 0.2,
     maxTokens = 2048,
     timeoutMs = 30000,
@@ -206,7 +208,30 @@
       throw err;
     }
 
-    const normImages = (Array.isArray(images) ? images : []).map(_normalizeImage).filter(Boolean);
+    let effPrompt = prompt;
+    const rawImages = Array.isArray(images) ? images.slice() : [];
+    let hasAudio = false;
+    if (Array.isArray(parts) && parts.length) {
+      const textParts = [];
+      parts.forEach(p => {
+        if (!p) return;
+        if (typeof p.text === 'string') textParts.push(p.text);
+        else if (p.inlineData && p.inlineData.data) {
+          const mt = String(p.inlineData.mimeType || 'image/jpeg');
+          if (mt.startsWith('audio/')) hasAudio = true;
+          rawImages.push({ mimeType: mt, base64: p.inlineData.data });
+        }
+      });
+      if (!effPrompt) effPrompt = textParts.join('\n\n');
+    }
+
+    if (hasAudio && cfg.provider !== 'gemini') {
+      const err = new Error('Direkte Audio-Analyse wird aktuell nur mit Google Gemini unterstützt. Bitte Text eingeben oder im Profil auf Gemini wechseln.');
+      err.status = 400;
+      throw err;
+    }
+
+    const normImages = rawImages.map(_normalizeImage).filter(Boolean);
     const ctrl = new AbortController();
     const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
     if (signal) {
@@ -216,15 +241,20 @@
 
     try {
       if (cfg.provider === 'gemini') {
-        const parts = [];
-        normImages.forEach(im => parts.push({ inlineData: { mimeType: im.mimeType, data: im.base64 } }));
-        if (prompt) parts.push({ text: prompt });
+        const gParts = [];
+        if (Array.isArray(parts) && parts.length) {
+          parts.forEach(p => { if (p) gParts.push(p); });
+        } else {
+          normImages.forEach(im => gParts.push({ inlineData: { mimeType: im.mimeType, data: im.base64 } }));
+          if (effPrompt) gParts.push({ text: effPrompt });
+        }
         const body = {
-          contents: [{ role: 'user', parts }],
+          contents: [{ role: 'user', parts: gParts }],
           generationConfig: {
             temperature,
             maxOutputTokens: maxTokens,
-            ...(jsonMode ? { responseMimeType: 'application/json' } : {})
+            ...(jsonMode ? { responseMimeType: 'application/json' } : {}),
+            ...(jsonMode && responseJsonSchema ? { responseJsonSchema } : {})
           }
         };
         if (system) body.systemInstruction = { parts: [{ text: system }] };
@@ -255,8 +285,8 @@
           });
         });
         const finalPrompt = jsonMode
-          ? `${prompt}\n\nAntworte ausschließlich mit validem JSON ohne Markdown-Codeblöcke.`
-          : prompt;
+          ? `${effPrompt}\n\nAntworte ausschließlich mit validem JSON ohne Markdown-Codeblöcke.`
+          : effPrompt;
         if (finalPrompt) content.push({ type: 'text', text: finalPrompt });
         const body = {
           model: cfg.model,
@@ -292,7 +322,7 @@
 
       // OpenAI Chat Completions
       const userContent = [];
-      if (prompt) userContent.push({ type: 'text', text: prompt });
+      if (effPrompt) userContent.push({ type: 'text', text: effPrompt });
       normImages.forEach(im => {
         userContent.push({
           type: 'image_url',
@@ -301,7 +331,7 @@
       });
       const messages = [];
       if (system) messages.push({ role: 'system', content: system });
-      messages.push({ role: 'user', content: normImages.length ? userContent : prompt });
+      messages.push({ role: 'user', content: normImages.length ? userContent : effPrompt });
       const body = {
         model: cfg.model,
         temperature,
@@ -528,6 +558,48 @@
     if (typeof showToast === 'function') showToast('KI-API-Key entfernt');
   }
 
+  async function aiGeminiGenerateRaw({ model, body, apiKey, signal = null, timeoutMs = 15000 } = {}) {
+    const cfg = getAiConfig();
+    const key = String(apiKey || (cfg.provider === 'gemini' ? cfg.apiKey : '')).trim();
+    if (!key) {
+      const err = new Error('Kein Gemini-API-Key hinterlegt.');
+      err.code = 'MISSING_AI_KEY';
+      throw err;
+    }
+    const mdl = String(model || cfg.model || AI_PROVIDER_DEFAULTS.gemini.model).trim();
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, timeoutMs);
+    const onAbort = () => { try { ctrl.abort(); } catch (e) {} };
+    if (signal) signal.addEventListener('abort', onAbort, { once: true });
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(mdl)}:generateContent?key=${encodeURIComponent(key)}`;
+      return await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: typeof body === 'string' ? body : JSON.stringify(body),
+        signal: ctrl.signal
+      });
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onAbort);
+    }
+  }
+
+  function aiExtractJson(text) {
+    const s = String(text || '').trim().replace(/^```(?:json)?\s*/i, '').replace(/```\s*$/i, '').trim();
+    const firstObj = s.indexOf('{');
+    const firstArr = s.indexOf('[');
+    if (firstArr >= 0 && (firstObj < 0 || firstArr < firstObj)) {
+      const lastArr = s.lastIndexOf(']');
+      if (lastArr > firstArr) return s.slice(firstArr, lastArr + 1);
+    }
+    if (firstObj >= 0) {
+      const lastObj = s.lastIndexOf('}');
+      if (lastObj > firstObj) return s.slice(firstObj, lastObj + 1);
+    }
+    return s;
+  }
+
   root.AI_PROVIDER_DEFAULTS = AI_PROVIDER_DEFAULTS;
   root.getAiConfig = getAiConfig;
   root.setAiConfig = setAiConfig;
@@ -536,6 +608,8 @@
   root.hasSavedAiKey = hasSavedAiKey;
   root.aiFormatError = aiFormatError;
   root.aiGenerate = aiGenerate;
+  root.aiGeminiGenerateRaw = aiGeminiGenerateRaw;
+  root.aiExtractJson = aiExtractJson;
   root.aiTestConnection = aiTestConnection;
   root.aiRenderHowToDetails = aiRenderHowToDetails;
   root.aiRenderSettingsCard = aiRenderSettingsCard;
