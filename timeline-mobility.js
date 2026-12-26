@@ -145,7 +145,7 @@ function tmPathDistanceMeters(points) {
 // Alle Bewegungs-Segmente einer Timeline.json (semanticSegments[] oder Takeout timelineObjects[])
 function tmParseActivities(data) {
   if (!data || (!Array.isArray(data.semanticSegments) && !Array.isArray(data.timelineObjects))) {
-    throw new Error('Keine gültige Timeline.json (semanticSegments oder timelineObjects fehlt).');
+    throw new Error(typeof t === 'function' ? t('tm.invalidJson') : 'Keine gültige Timeline.json (semanticSegments oder timelineObjects fehlt).');
   }
   const acts = [];
 
@@ -493,10 +493,10 @@ async function tmSyncToStash({ silent = true } = {}) {
   const dates = Object.keys(map).sort();
   if (!dates.length) return none;
   if (!co2State.factors || !co2State.costObjects) {
-    if (!(await co2LoadMeta(true))) throw new Error(co2State.msg || 'CO₂-Stammdaten nicht verfügbar.');
+    if (!(await co2LoadMeta(true))) throw new Error(co2State.msg || (typeof t === 'function' ? t('tm.metaUnavailable') : 'CO₂-Stammdaten nicht verfügbar.'));
   }
   const costObj = co2DefaultCostObject(true);
-  if (!costObj) throw new Error('Keine aktiven Kostenträger in fin_cost_objects gefunden.');
+  if (!costObj) throw new Error(typeof t === 'function' ? t('tm.noCostObjects') : 'Keine aktiven Kostenträger in fin_cost_objects gefunden.');
   const missing = new Set();
   let days = 0, count = 0;
   for (const date of dates) {
@@ -521,7 +521,7 @@ async function tmSyncToStash({ silent = true } = {}) {
     days++; count += rows.length;
   }
   if (days) saveState();
-  if (missing.size && !silent && typeof showToast === 'function') showToast('Fehlende Faktoren in Stash: ' + [...missing].join(', '));
+  if (missing.size && !silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('tm.missingFactors', { list: [...missing].join(', ') }) : ('Fehlende Faktoren in Stash: ' + [...missing].join(', ')));
   return { days, rows: count, missing: [...missing] };
 }
 
@@ -533,11 +533,11 @@ function tmPendingDays() {
 async function tmSyncButton() {
   if (co2State.busy) return;
   co2State.busy = true;
-  co2State.msg = 'Sende Mobilitäts-CO₂ (Timeline) …'; co2State.msgErr = false;
+  co2State.msg = typeof t === 'function' ? t('tm.sending') : 'Sende Mobilitäts-CO₂ (Timeline) …'; co2State.msgErr = false;
   if (typeof sfRenderExport === 'function') sfRenderExport();
   try {
     const r = await tmSyncToStash({ silent: true });
-    co2State.msg = `Timeline: ${r.days} Tag(e) / ${r.rows} Buchung(en) im Ledger` + (r.missing.length ? ` · Faktoren fehlen in Stash: ${r.missing.join(', ')}` : '');
+    co2State.msg = (typeof t === 'function' ? t('tm.syncedSummary', { days: r.days, rows: r.rows }) : `Timeline: ${r.days} Tag(e) / ${r.rows} Buchung(en) im Ledger`) + (r.missing.length ? (typeof t === 'function' ? t('tm.missingFactorsSuffix', { list: r.missing.join(', ') }) : ` · Faktoren fehlen in Stash: ${r.missing.join(', ')}`) : '');
     co2State.msgErr = !!r.missing.length;
   } catch (e) { co2State.msg = e.message || String(e); co2State.msgErr = true; }
   finally { co2State.busy = false; if (typeof sfRenderExport === 'function') sfRenderExport(); }

@@ -167,47 +167,47 @@ function rorRenderCard() {
     <div class="rounded-2xl bg-card border border-border p-3.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2 flex-wrap">
         <div>
-          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-cyan-400')}${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400')}<span>Monats-Gemeinkosten</span></div>
-          <div class="text-[10px] text-zinc-500">${agg.mealCount} ${agg.mealCount === 1 ? 'geloggte Mahlzeit' : 'geloggte Mahlzeiten'} mit Kostensplit</div>
+          <div class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('zap', 'w-3.5 h-3.5 text-cyan-400')}${uiIcon('droplet', 'w-3.5 h-3.5 text-sky-400')}<span>${typeof t === 'function' ? t('ror.title') : 'Monats-Gemeinkosten'}</span></div>
+          <div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t(agg.mealCount === 1 ? 'ror.mealCountOne' : 'ror.mealCountMany', { count: agg.mealCount }) : `${agg.mealCount} ${agg.mealCount === 1 ? 'geloggte Mahlzeit' : 'geloggte Mahlzeiten'} mit Kostensplit`}</div>
         </div>
         <div class="inline-flex items-center gap-1 bg-zinc-950 border border-border rounded-xl p-0.5">
-          <button type="button" onclick="rorShiftMonth(-1)" class="px-2 py-1 text-xs text-zinc-400 hover:text-white" aria-label="Vorheriger Monat">‹</button>
+          <button type="button" onclick="rorShiftMonth(-1)" class="px-2 py-1 text-xs text-zinc-400 hover:text-white" aria-label="${typeof t === 'function' ? t('ror.prevMonthAria') : 'Vorheriger Monat'}">‹</button>
           <span class="text-[11px] font-semibold text-zinc-200 px-1.5 tabular-nums">${rorMonthLabel(mKey)}</span>
-          <button type="button" onclick="rorShiftMonth(1)" class="px-2 py-1 text-xs text-zinc-400 hover:text-white" aria-label="Nächster Monat">›</button>
+          <button type="button" onclick="rorShiftMonth(1)" class="px-2 py-1 text-xs text-zinc-400 hover:text-white" aria-label="${typeof t === 'function' ? t('ror.nextMonthAria') : 'Nächster Monat'}">›</button>
         </div>
       </div>
 
       ${agg.mealCount === 0 ? `
-        <p class="text-[11px] text-zinc-500">In ${rorMonthLabel(mKey)} noch keine Rezepte mit Kostensplit geloggt.</p>
+        <p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('ror.emptyMonth', { month: rorMonthLabel(mKey) }) : `In ${rorMonthLabel(mKey)} noch keine Rezepte mit Kostensplit geloggt.`}</p>
       ` : `
         <div class="grid grid-cols-3 gap-1.5">
-          ${tile('Strom', fmtEur(agg.energyCostEur), `${fmtN(agg.energyKwh, 2)} kWh`, 'text-sky-300')}
-          ${tile('Wasser', fmtEur(agg.waterCostEur), `${fmtN(agg.waterLiters, 1)} l`, 'text-sky-200')}
-          ${tile('Verschleiß', fmtEur(agg.depreciationCostEur), 'kalk. AfA', 'text-cyan-300')}
+          ${tile(typeof t === 'function' ? t('ror.energyLabel') : 'Strom', fmtEur(agg.energyCostEur), `${fmtN(agg.energyKwh, 2)} kWh`, 'text-sky-300')}
+          ${tile(typeof t === 'function' ? t('ror.waterLabel') : 'Wasser', fmtEur(agg.waterCostEur), `${fmtN(agg.waterLiters, 1)} l`, 'text-sky-200')}
+          ${tile(typeof t === 'function' ? t('ror.wearLabel') : 'Verschleiß', fmtEur(agg.depreciationCostEur), typeof t === 'function' ? t('ror.wearSub') : 'kalk. AfA', 'text-cyan-300')}
         </div>
         <div class="rounded-xl bg-zinc-950/70 border border-border px-2.5 py-2 flex items-center justify-between gap-2 text-[11px]">
-          <span class="text-zinc-400">Vollkosten (Mat. ${fmtEur(agg.materialCostEur)} + GK ${fmtEur(overheadTotal)})</span>
+          <span class="text-zinc-400">${typeof t === 'function' ? t('ror.fullCost', { mat: fmtEur(agg.materialCostEur), oh: fmtEur(overheadTotal) }) : `Vollkosten (Mat. ${fmtEur(agg.materialCostEur)} + GK ${fmtEur(overheadTotal)})`}</span>
           <span class="font-bold text-cyan-300 tabular-nums shrink-0">${fmtEur(agg.fullCostEur)}</span>
         </div>
-        ${agg.totalCo2g > 0 ? `<div class="text-[10px] text-zinc-500 flex justify-between px-0.5"><span>CO₂e gesamt (inkl. Medien)</span><span class="tabular-nums">${fmtN(agg.totalCo2g / 1000, 2)} kg</span></div>` : ''}
+        ${agg.totalCo2g > 0 ? `<div class="text-[10px] text-zinc-500 flex justify-between px-0.5"><span>${typeof t === 'function' ? t('ror.co2Total') : 'CO₂e gesamt (inkl. Medien)'}</span><span class="tabular-nums">${fmtN(agg.totalCo2g / 1000, 2)} kg</span></div>` : ''}
       `}
 
       <details class="pt-1 border-t border-zinc-800/80">
-        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">Soll/Ist-Abgleich (Monats-Abschlag)</summary>
+        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">${typeof t === 'function' ? t('ror.budgetSummary') : 'Soll/Ist-Abgleich (Monats-Abschlag)'}</summary>
         <div class="mt-2 space-y-2">
           <div class="grid grid-cols-2 gap-2">
-            <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">Strom €/Monat
-              <input type="text" inputmode="decimal" value="${cfg.energyEur > 0 ? String(cfg.energyEur).replace('.', ',') : ''}" placeholder="z. B. 25"
+            <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">${typeof t === 'function' ? t('ror.energyPerMonth') : 'Strom €/Monat'}
+              <input type="text" inputmode="decimal" value="${cfg.energyEur > 0 ? String(cfg.energyEur).replace('.', ',') : ''}" placeholder="25"
                 onchange="rorSetBudget('energyEur', this.value)" class="${inputCls}">
             </label>
-            <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">Wasser €/Monat
-              <input type="text" inputmode="decimal" value="${cfg.waterEur > 0 ? String(cfg.waterEur).replace('.', ',') : ''}" placeholder="z. B. 10"
+            <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">${typeof t === 'function' ? t('ror.waterPerMonth') : 'Wasser €/Monat'}
+              <input type="text" inputmode="decimal" value="${cfg.waterEur > 0 ? String(cfg.waterEur).replace('.', ',') : ''}" placeholder="10"
                 onchange="rorSetBudget('waterEur', this.value)" class="${inputCls}">
             </label>
           </div>
-          ${barRow('Strom-Abgleich', agg.energyCostEur, cfg.energyEur)}
-          ${barRow('Wasser-Abgleich', agg.waterCostEur, cfg.waterEur)}
-          ${!(cfg.energyEur > 0) && !(cfg.waterEur > 0) ? '<p class="text-[10px] text-zinc-500">Trage deinen monatlichen Abschlag ein, um den Anteil deiner Mahlzeiten zu sehen.</p>' : ''}
+          ${barRow(typeof t === 'function' ? t('ror.energyBar') : 'Strom-Abgleich', agg.energyCostEur, cfg.energyEur)}
+          ${barRow(typeof t === 'function' ? t('ror.waterBar') : 'Wasser-Abgleich', agg.waterCostEur, cfg.waterEur)}
+          ${!(cfg.energyEur > 0) && !(cfg.waterEur > 0) ? `<p class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('ror.budgetHint') : 'Trage deinen monatlichen Abschlag ein, um den Anteil deiner Mahlzeiten zu sehen.'}</p>` : ''}
         </div>
       </details>
     </div>`;

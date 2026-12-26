@@ -371,14 +371,14 @@
           rawSeed = this._seedCache;
         } else if (origFetch) {
           const res = await origFetch(SEED_URL, { cache: 'no-store' });
-          if (!res.ok) throw new Error(`Demo-Seed konnte nicht geladen werden (HTTP ${res.status})`);
+          if (!res.ok) throw new Error(typeof t === 'function' ? t('demo.seedLoadErr', { status: res.status }) : `Demo-Seed konnte nicht geladen werden (HTTP ${res.status})`);
           rawSeed = await res.json();
           this._seedCache = rawSeed;
         }
       } else {
         this._seedCache = rawSeed;
       }
-      if (!rawSeed || typeof rawSeed !== 'object') throw new Error('Ungültige Demo-Seed-Struktur.');
+      if (!rawSeed || typeof rawSeed !== 'object') throw new Error(typeof t === 'function' ? t('demo.seedInvalid') : 'Ungültige Demo-Seed-Struktur.');
 
       const version = Math.max(1, Math.round(Number(rawSeed.seedVersion) || 1));
       const materializedState = materializeDates(rawSeed.state || {}, baseDate);
@@ -437,7 +437,7 @@
       if (!this._active) return;
       const { state: matState } = await this.loadSeed();
       this.applyToApp(matState);
-      if (typeof showToast === 'function') showToast('🧪 Demodaten zurückgesetzt');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('demo.resetToast') : '🧪 Demodaten zurückgesetzt');
     },
 
     exportSeed(baseDate = new Date(), { download = true } = {}) {
@@ -536,7 +536,7 @@
         if (src === 'ember_consumption' || src === 'ember_household' || src === 'ember_waste_551'
           || hash.startsWith('ember_cons:') || hash.startsWith('ember_hh:') || hash.startsWith('ember_w551:')) {
           console.warn('DemoStorage: Verbrauchsbeleg aus ember abgelehnt:', src || hash);
-          return makeJsonResponse({ code: 'EMBER_CONSUMPTION_BLOCKED', message: 'Verbrauchsbelege werden nicht nach Stash übergeleitet.' }, 400);
+          return makeJsonResponse({ code: 'EMBER_CONSUMPTION_BLOCKED', message: typeof t === 'function' ? t('demo.consumptionBlocked') : 'Verbrauchsbelege werden nicht nach Stash übergeleitet.' }, 400);
         }
         const docId = 'fin_demo_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6);
         const doc = {
@@ -556,7 +556,7 @@
         const docs = this._db.tables.fin_documents || [];
         const found = docs.find(d => String(d.id) === String(targetId));
         if (found && found.status === 'cleared') {
-          return makeJsonResponse({ message: 'Beleg bereits mit Bank ausgeglichen (cleared)' }, 409);
+          return makeJsonResponse({ message: typeof t === 'function' ? t('demo.alreadyCleared') : 'Beleg bereits mit Bank ausgeglichen (cleared)' }, 409);
         }
         if (found) found.status = 'reversed';
         this._saveDbToStorage();

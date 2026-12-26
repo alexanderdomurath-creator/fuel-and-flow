@@ -238,14 +238,14 @@
           <div class="min-w-0">
             <div class="flex items-center gap-1.5">
               <span class="px-1.5 py-0.5 rounded bg-cyan-500/15 border border-cyan-500/30 text-[10px] font-bold text-cyan-300">F4</span>
-              <h3 class="text-sm font-semibold text-white truncate">${vhEsc(opts.title || 'Wertehilfe')}</h3>
+              <h3 class="text-sm font-semibold text-white truncate">${vhEsc(opts.title || (typeof t === 'function' ? t('vh.titleDefault') : 'Wertehilfe'))}</h3>
             </div>
             ${opts.subtitle ? `<p class="text-[11px] text-zinc-400 mt-0.5 truncate">${vhEsc(opts.subtitle)}</p>` : ''}
           </div>
-          <button type="button" data-vh-close class="text-zinc-400 hover:text-white px-2 py-1 text-sm" aria-label="Schließen">✕</button>
+          <button type="button" data-vh-close class="text-zinc-400 hover:text-white px-2 py-1 text-sm" aria-label="${vhEsc(typeof t === 'function' ? t('vh.closeAria') : 'Schließen')}">✕</button>
         </div>
         <div class="px-4 py-2.5 border-b border-border space-y-2">
-          <input type="text" data-vh-search value="${vhEsc(query)}" placeholder="${vhEsc(opts.placeholder || 'Suchen oder filtern …')}"
+          <input type="text" data-vh-search value="${vhEsc(query)}" placeholder="${vhEsc(opts.placeholder || (typeof t === 'function' ? t('vh.searchPlaceholder') : 'Suchen oder filtern …'))}"
             class="w-full px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
           ${groups ? `<div class="flex flex-wrap gap-1.5" data-vh-groups>${groups.map(g =>
             `<button type="button" data-vh-group="${vhEsc(g.id)}" class="px-2.5 py-1 rounded-lg text-[11px] font-medium border transition">${vhEsc(g.label)}</button>`
@@ -298,13 +298,13 @@
       if (!q && recentVals.length) {
         const recItems = recentVals.map(v => matches.find(m => String(m.value) === v)).filter(Boolean);
         if (recItems.length) {
-          rows.push('<div class="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Zuletzt verwendet</div>');
+          rows.push(`<div class="px-2 pt-1 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">${vhEsc(typeof t === 'function' ? t('vh.recentTitle') : 'Zuletzt verwendet')}</div>`);
           recItems.forEach(it => {
             const idx = visibleEntries.length;
             visibleEntries.push(it);
             rows.push(rowHtml(it, idx, true));
           });
-          rows.push('<div class="px-2 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">Alle Einträge</div>');
+          rows.push(`<div class="px-2 pt-2 pb-0.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">${vhEsc(typeof t === 'function' ? t('vh.allTitle') : 'Alle Einträge')}</div>`);
         }
       }
 
@@ -315,14 +315,14 @@
       });
 
       if (opts.allowCustom && q && !matches.some(m => String(m.label || '').toLowerCase() === q.toLowerCase())) {
-        const customIt = { value: q, label: q, sublabel: opts.customPlaceholder || 'Als Freitext übernehmen', badge: 'Neu', _isCustom: true };
+        const customIt = { value: q, label: q, sublabel: opts.customPlaceholder || (typeof t === 'function' ? t('vh.customSub') : 'Als Freitext übernehmen'), badge: typeof t === 'function' ? t('vh.customBadge') : 'Neu', _isCustom: true };
         const idx = visibleEntries.length;
         visibleEntries.push(customIt);
         rows.push(rowHtml(customIt, idx, false));
       }
 
       if (!visibleEntries.length) {
-        rows.push('<div class="py-8 text-center text-xs text-zinc-500">Keine passenden Einträge gefunden.</div>');
+        rows.push(`<div class="py-8 text-center text-xs text-zinc-500">${vhEsc(typeof t === 'function' ? t('vh.empty') : 'Keine passenden Einträge gefunden.')}</div>`);
       }
       if (cursor >= visibleEntries.length) cursor = Math.max(0, visibleEntries.length - 1);
       listEl.innerHTML = rows.join('');

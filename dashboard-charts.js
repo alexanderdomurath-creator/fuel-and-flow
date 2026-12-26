@@ -1838,7 +1838,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
 
   let hasData = false;
   let emptyIcon = 'flame';
-  let emptyTitle = 'Noch keine Daten in den letzten 7 Tagen';
+  let emptyTitle = (typeof t === 'function' ? t('dash.empty7d') : 'Noch keine Daten in den letzten 7 Tagen');
   let emptyBtn = '';
   let svgInner = '';
   let readoutHtml = '';
