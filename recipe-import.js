@@ -75,48 +75,48 @@ function riNormalizeUnit(unit) {
 function riParseAndValidateJson(rawText) {
   const text = String(rawText || '').trim();
   if (!text) {
-    return { ok: false, error: 'Bitte ein Rezept-JSON einfügen oder eine JSON-Datei auswählen.' };
+    return { ok: false, error: typeof t === 'function' ? t('ri.errEmpty') : 'Bitte ein Rezept-JSON einfügen oder eine JSON-Datei auswählen.' };
   }
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch (e) {
-    return { ok: false, error: `Ungültiges JSON: ${e && e.message ? e.message : 'Syntaxfehler'}` };
+    return { ok: false, error: typeof t === 'function' ? t('ri.errInvalidJson', { msg: e && e.message ? e.message : t('ri.errSyntax') }) : `Ungültiges JSON: ${e && e.message ? e.message : 'Syntaxfehler'}` };
   }
   if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
-    return { ok: false, error: 'Ungültiges Schema: Das Root-Element muss ein JSON-Objekt sein.' };
+    return { ok: false, error: typeof t === 'function' ? t('ri.errRootObj') : 'Ungültiges Schema: Das Root-Element muss ein JSON-Objekt sein.' };
   }
 
   const errors = [];
   const name = typeof parsed.name === 'string' ? parsed.name.trim() : '';
-  if (!name) errors.push('Pflichtfeld "name" fehlt oder ist leer.');
+  if (!name) errors.push(typeof t === 'function' ? t('ri.errNameReq') : 'Pflichtfeld "name" fehlt oder ist leer.');
 
   const servingsNum = Number(parsed.servings);
   if (!Number.isFinite(servingsNum) || servingsNum <= 0) {
-    errors.push('Pflichtfeld "servings" muss eine positive Zahl sein.');
+    errors.push(typeof t === 'function' ? t('ri.errServingsPos') : 'Pflichtfeld "servings" muss eine positive Zahl sein.');
   }
 
   if (!Array.isArray(parsed.ingredients) || parsed.ingredients.length === 0) {
-    errors.push('Pflichtfeld "ingredients" muss eine nicht-leere Liste sein.');
+    errors.push(typeof t === 'function' ? t('ri.errIngList') : 'Pflichtfeld "ingredients" muss eine nicht-leere Liste sein.');
   }
 
   const normalizedIngredients = [];
   if (Array.isArray(parsed.ingredients)) {
     parsed.ingredients.forEach((ing, idx) => {
       if (!ing || typeof ing !== 'object' || Array.isArray(ing)) {
-        errors.push(`Zutat #${idx + 1}: Muss ein Objekt sein.`);
+        errors.push(typeof t === 'function' ? t('ri.errIngObj', { n: idx + 1 }) : `Zutat #${idx + 1}: Muss ein Objekt sein.`);
         return;
       }
       const itemName = typeof ing.item === 'string' && ing.item.trim()
         ? ing.item.trim()
         : (typeof ing.name === 'string' ? ing.name.trim() : '');
       if (!itemName) {
-        errors.push(`Zutat #${idx + 1}: Feld "item" fehlt oder ist leer.`);
+        errors.push(typeof t === 'function' ? t('ri.errIngItem', { n: idx + 1 }) : `Zutat #${idx + 1}: Feld "item" fehlt oder ist leer.`);
       }
       const rawAmt = ing.amount !== undefined ? ing.amount : (ing.grams !== undefined ? ing.grams : ing.qty);
       const amount = Number(rawAmt);
       if (!Number.isFinite(amount) || amount <= 0) {
-        errors.push(`Zutat #${idx + 1} (${itemName || 'unbenannt'}): "amount" muss eine positive Zahl sein.`);
+        errors.push(typeof t === 'function' ? t('ri.errIngAmt', { n: idx + 1, name: itemName || t('ri.unnamed') }) : `Zutat #${idx + 1} (${itemName || 'unbenannt'}): "amount" muss eine positive Zahl sein.`);
       }
       const unit = ing.unit !== undefined && ing.unit !== null && String(ing.unit).trim()
         ? riNormalizeUnit(ing.unit)
@@ -368,9 +368,9 @@ function riCheckUnitMismatch(recipeUnit, candidate) {
   if ((riIsMassUnit(rU) && riIsDiscreteUnit(cU)) || (riIsDiscreteUnit(rU) && riIsMassUnit(cU))) {
     const conv = riCandidateConversionFactor(riIsMassUnit(rU) ? rU : cU, candidate);
     if (conv.factor > 0) return null;
-    return `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} — für automatischen Lagerabzug fehlt noch das Stück-/Gebindegewicht`;
+    return typeof t === 'function' ? t('ri.unitMismatchNoWeight', { ru: rU, cu: cLbl }) : `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} — für automatischen Lagerabzug fehlt noch das Stück-/Gebindegewicht`;
   }
-  return `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} (keine automatische Umrechnung)`;
+  return typeof t === 'function' ? t('ri.unitMismatch', { ru: rU, cu: cLbl }) : `Einheit weicht ab: Rezept ${rU} vs. Stamm ${cLbl} (keine automatische Umrechnung)`;
 }
 
 function riConversionHint(row, candidate) {
@@ -388,13 +388,13 @@ function riConversionHint(row, candidate) {
     const share = baseMass / conv.factor;
     const dec = share > 0 && share < 0.01 ? 3 : 2;
     const shareTxt = (Math.round(share * Math.pow(10, dec)) / Math.pow(10, dec)).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: dec });
-    return `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} ≈ ${shareTxt} ${cLbl} (à ${conv.factor} ${conv.massUnit})`;
+    return typeof t === 'function' ? t('ri.convHintApprox', { amt: amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), ru: rU, share: shareTxt, cu: cLbl, factor: conv.factor, mu: conv.massUnit }) : `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} ≈ ${shareTxt} ${cLbl} (à ${conv.factor} ${conv.massUnit})`;
   }
   if (riIsDiscreteUnit(rU) && riIsMassUnit(cU)) {
     const conv = riCandidateConversionFactor(cU, candidate);
     if (!(conv.factor > 0)) return null;
     const mass = Math.round(amt * conv.factor * 10) / 10;
-    return `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} = ${mass.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${conv.massUnit} (à ${conv.factor} ${conv.massUnit})`;
+    return typeof t === 'function' ? t('ri.convHintExact', { amt: amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), ru: rU, mass: mass.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')), mu: conv.massUnit, factor: conv.factor }) : `✓ Automatische Umrechnung: ${amt.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${rU} = ${mass.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} ${conv.massUnit} (à ${conv.factor} ${conv.massUnit})`;
   }
   return null;
 }
@@ -478,7 +478,7 @@ function riCalcPreviewMacros(preview, candidates) {
 
 function riBuildRecipeObject(preview, candidates) {
   const list = Array.isArray(candidates) ? candidates : riGetCatalogCandidates();
-  const cleanName = String((preview && preview.name) || '').trim() || 'Importiertes Rezept';
+  const cleanName = String((preview && preview.name) || '').trim() || (typeof t === 'function' ? t('ri.defaultName') : 'Importiertes Rezept');
   const servings = Math.max(0.25, Math.round((Number(preview && preview.servings) || 1) * 100) / 100);
   const prepMinutes = Number(preview && preview.prepMinutes) > 0 ? Math.round(Number(preview.prepMinutes)) : null;
   const tags = Array.isArray(preview && preview.tags)
@@ -596,7 +596,7 @@ function riOnFileSelected(inputEl) {
   };
   reader.onerror = () => {
     if (!riModalState) return;
-    riModalState.error = 'JSON-Datei konnte nicht gelesen werden.';
+    riModalState.error = typeof t === 'function' ? t('ri.errReadFile') : 'JSON-Datei konnte nicht gelesen werden.';
     riRenderModal();
   };
   reader.readAsText(file, 'utf-8');
@@ -649,7 +649,7 @@ function riConfirmSave(andLog) {
   if (!riModalState || !riModalState.preview) return;
   const cleanName = String(riModalState.preview.name || '').trim();
   if (!cleanName) {
-    riModalState.error = 'Bitte einen Rezeptnamen angeben.';
+    riModalState.error = typeof t === 'function' ? t('ri.errNameMissing') : 'Bitte einen Rezeptnamen angeben.';
     riRenderModal();
     return;
   }
@@ -660,7 +660,7 @@ function riConfirmSave(andLog) {
     meal: riModalState.meal
   });
   if (!saved) {
-    riModalState.error = 'Rezept konnte nicht lokal gespeichert werden (Speicher voll oder blockiert). Bitte Speicher freigeben oder Backup exportieren.';
+    riModalState.error = typeof t === 'function' ? t('ri.errSaveLocal') : 'Rezept konnte nicht lokal gespeichert werden (Speicher voll oder blockiert). Bitte Speicher freigeben oder Backup exportieren.';
     riRenderModal();
     return;
   }
@@ -671,8 +671,8 @@ function riConfirmSave(andLog) {
     if (typeof render === 'function') render();
     if (typeof showToast === 'function') {
       showToast(andLog
-        ? `✓ „${saved.name}“ gespeichert & geloggt`
-        : `✓ Rezept „${saved.name}“ importiert`);
+        ? (typeof t === 'function' ? t('ri.toastSavedLog', { name: saved.name }) : `✓ „${saved.name}“ gespeichert & geloggt`)
+        : (typeof t === 'function' ? t('ri.toastImported', { name: saved.name }) : `✓ Rezept „${saved.name}“ importiert`));
     }
   }
 }
@@ -689,22 +689,22 @@ function riRenderModal() {
     <div class="p-4 sm:p-5 space-y-4 max-h-[88dvh] overflow-y-auto">
       <div class="flex items-center justify-between gap-2">
         <div>
-          <h3 class="text-base font-bold text-white">Rezept-JSON importieren</h3>
-          <p class="text-[11px] text-zinc-400">Priorisiert automatisch Lagerbestand vor Artikelstamm.</p>
+          <h3 class="text-base font-bold text-white">${typeof t === 'function' ? t('ri.title') : 'Rezept-JSON importieren'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('ri.subtitle') : 'Priorisiert automatisch Lagerbestand vor Artikelstamm.'}</p>
         </div>
         <button type="button" onclick="riModalState=null; closeModal();" class="w-8 h-8 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-400 hover:text-white">✕</button>
       </div>
 
       <div class="space-y-2">
         <div class="flex items-center justify-between gap-2 flex-wrap">
-          <label for="ri-json-input" class="text-xs font-medium text-zinc-300">Rezept-JSON einfügen oder Datei laden</label>
+          <label for="ri-json-input" class="text-xs font-medium text-zinc-300">${typeof t === 'function' ? t('ri.inputLabel') : 'Rezept-JSON einfügen oder Datei laden'}</label>
           <div class="flex items-center gap-1.5">
             <label class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] text-zinc-200 font-medium cursor-pointer transition">
-              <span>JSON-Datei</span>
+              <span>${typeof t === 'function' ? t('ri.btnJsonFile') : 'JSON-Datei'}</span>
               <input type="file" accept=".json,application/json" onchange="riOnFileSelected(this)" class="hidden" />
             </label>
             <button type="button" onclick="riLoadExample()" class="px-2.5 py-1.5 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 text-[11px] text-cyan-300 font-medium transition">
-              Beispiel laden
+              ${typeof t === 'function' ? t('ri.btnExample') : 'Beispiel laden'}
             </button>
           </div>
         </div>
@@ -713,7 +713,7 @@ function riRenderModal() {
           class="w-full px-3 py-2 rounded-2xl bg-zinc-950 border border-border text-xs font-mono text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-cyan-500">${riEsc(riModalState.rawJson)}</textarea>
         <div class="flex justify-end">
           <button type="button" onclick="riParseFromState()" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition">
-            JSON prüfen &amp; Vorschau laden
+            ${typeof t === 'function' ? t('ri.btnParse') : 'JSON prüfen &amp; Vorschau laden'}
           </button>
         </div>
       </div>
@@ -728,17 +728,17 @@ function riRenderModal() {
         <div class="rounded-2xl bg-zinc-950/75 border border-border p-3.5 space-y-3">
           <div class="grid grid-cols-1 sm:grid-cols-4 gap-2">
             <div class="sm:col-span-2">
-              <label class="text-[10px] text-zinc-400">Rezeptname</label>
+              <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ri.lblName') : 'Rezeptname'}</label>
               <input type="text" value="${riEsc(pv.name)}" oninput="riUpdatePreviewField('name', this.value)"
                 class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
             <div>
-              <label class="text-[10px] text-zinc-400">Portionen</label>
+              <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ri.lblServings') : 'Portionen'}</label>
               <input type="number" min="0.25" step="0.5" value="${riEsc(pv.servings)}" oninput="riUpdatePreviewField('servings', this.value)"
                 class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
             <div>
-              <label class="text-[10px] text-zinc-400">Zeit (Min.)</label>
+              <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('ri.lblTime') : 'Zeit (Min.)'}</label>
               <input type="number" min="0" step="1" value="${pv.prepMinutes ? riEsc(pv.prepMinutes) : ''}" placeholder="—" oninput="riUpdatePreviewField('prepMinutes', this.value)"
                 class="w-full mt-0.5 px-2.5 py-1.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
             </div>
@@ -754,7 +754,7 @@ function riRenderModal() {
 
           ${Array.isArray(pv.steps) && pv.steps.length ? `
             <div class="rounded-xl bg-zinc-900/70 border border-border p-2.5 space-y-1.5">
-              <div class="text-[11px] font-semibold text-zinc-300">Zubereitung (${pv.steps.length} Schritte)</div>
+              <div class="text-[11px] font-semibold text-zinc-300">${typeof t === 'function' ? t('ri.stepsTitle', { n: pv.steps.length }) : `Zubereitung (${pv.steps.length} Schritte)`}</div>
               <ol class="list-decimal list-inside space-y-1 text-[11px] text-zinc-300">
                 ${pv.steps.map(st => `<li>${riEsc(st)}</li>`).join('')}
               </ol>
@@ -762,15 +762,15 @@ function riRenderModal() {
           ` : ''}
 
           <div class="flex flex-wrap items-center gap-2 text-[11px] bg-zinc-900/90 border border-border rounded-xl px-3 py-2">
-            <span class="text-zinc-400">Pro Portion:</span>
+            <span class="text-zinc-400">${typeof t === 'function' ? t('ri.perServing') : 'Pro Portion:'}</span>
             <span class="font-semibold text-cyan-400">${macros.kcal} kcal</span>
             <span class="font-semibold text-sky-400">${macros.p} g Protein</span>
-            <span class="text-zinc-400">${macros.c} g KH · ${macros.f} g F</span>
-            ${pv.proteinEst !== null ? `<span class="ml-auto text-[10px] text-zinc-400">JSON-Schätzung: ${riEsc(pv.proteinEst)} g Protein/Portion</span>` : ''}
+            <span class="text-zinc-400">${macros.c} g ${typeof t === 'function' ? t('ri.carbsAbbr') : 'KH'} · ${macros.f} g ${typeof t === 'function' ? t('ri.fatAbbr') : 'F'}</span>
+            ${pv.proteinEst !== null ? `<span class="ml-auto text-[10px] text-zinc-400">${typeof t === 'function' ? t('ri.jsonEst', { val: riEsc(pv.proteinEst) }) : `JSON-Schätzung: ${riEsc(pv.proteinEst)} g Protein/Portion`}</span>` : ''}
           </div>
 
           <div class="space-y-2">
-            <div class="text-xs font-semibold text-zinc-300">Zutaten &amp; Zuordnung (${pv.ingredients.length})</div>
+            <div class="text-xs font-semibold text-zinc-300">${typeof t === 'function' ? t('ri.ingSectionTitle', { n: pv.ingredients.length }) : `Zutaten &amp; Zuordnung (${pv.ingredients.length})`}</div>
             ${pv.ingredients.map((row, idx) => {
               const cand = riResolveRowCandidate(row, candidates);
               const mismatch = riCheckUnitMismatch(row.unit, cand);
@@ -780,11 +780,11 @@ function riRenderModal() {
               const rowUnitNorm = riNormalizeUnit(row.unit);
               const unitOpts = ['g', 'ml', 'Stk.'];
               if (rowUnitNorm && !unitOpts.includes(rowUnitNorm)) unitOpts.push(rowUnitNorm);
-              let badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">Neu / Unmapped</span>`;
+              let badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-zinc-800 border border-zinc-700 text-[10px] text-zinc-300">${typeof t === 'function' ? t('ri.badgeUnmapped') : 'Neu / Unmapped'}</span>`;
               if (cand && cand.inStock) {
-                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">Auf Lager: ${riEsc(cand.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }))} ${riEsc(stockDispU)}</span>`;
+                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/15 border border-emerald-500/40 text-[10px] font-medium text-emerald-300">${typeof t === 'function' ? t('ri.badgeInStock', { qty: riEsc(cand.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })), unit: riEsc(stockDispU) }) : `Auf Lager: ${riEsc(cand.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }))} ${riEsc(stockDispU)}`}</span>`;
               } else if (cand) {
-                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-[10px] font-medium text-sky-300">Im Artikelstamm</span>`;
+                badgeHtml = `<span class="px-2 py-0.5 rounded-lg bg-sky-500/15 border border-sky-500/40 text-[10px] font-medium text-sky-300">${typeof t === 'function' ? t('ri.badgeMaster') : 'Im Artikelstamm'}</span>`;
               }
               return `
                 <div class="rounded-xl bg-zinc-900/80 border border-border p-2.5 space-y-1.5">
@@ -796,20 +796,20 @@ function riRenderModal() {
                     <input type="number" min="0.01" step="any" value="${riEsc(row.amount)}"
                       onchange="riUpdateIngredientField(${idx}, 'amount', this.value)"
                       class="col-span-3 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-                    <select onchange="riUpdateIngredientField(${idx}, 'unit', this.value)" aria-label="Rezepteinheit"
+                    <select onchange="riUpdateIngredientField(${idx}, 'unit', this.value)" aria-label="${typeof t === 'function' ? t('ri.unitAria') : 'Rezepteinheit'}"
                       class="col-span-3 px-1.5 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-white focus:outline-none focus:border-cyan-500">
                       ${unitOpts.map(u => `<option value="${riEsc(u)}" ${rowUnitNorm === u ? 'selected' : ''}>${riEsc(u === 'Stk.' ? stkOptLabel : u)}</option>`).join('')}
                     </select>
                     <select onchange="riUpdateIngredientField(${idx}, 'candidate', this.value)"
                       class="col-span-6 px-2 py-1 rounded-lg bg-zinc-950 border border-border text-xs text-zinc-200 focus:outline-none focus:border-cyan-500">
-                      <option value="" ${!row.selectedCandidateId ? 'selected' : ''}>— Neu / Unmapped belassen —</option>
+                      <option value="" ${!row.selectedCandidateId ? 'selected' : ''}>${typeof t === 'function' ? t('ri.optUnmapped') : '— Neu / Unmapped belassen —'}</option>
                       ${inStockList.length ? `
-                        <optgroup label="Auf Lager (Bestand &gt; 0)">
+                        <optgroup label="${typeof t === 'function' ? t('ri.grpInStock') : 'Auf Lager (Bestand &gt; 0)'}">
                           ${inStockList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.stockGrams.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 }))} ${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
                         </optgroup>
                       ` : ''}
                       ${masterOnlyList.length ? `
-                        <optgroup label="Im Artikelstamm (Bestand 0)">
+                        <optgroup label="${typeof t === 'function' ? t('ri.grpMaster') : 'Im Artikelstamm (Bestand 0)'}">
                           ${masterOnlyList.map(c => `<option value="${riEsc(c.candidateId)}" ${row.selectedCandidateId === c.candidateId ? 'selected' : ''}>${riEsc(c.name)} (${riEsc(c.unitLabel || c.unit)})</option>`).join('')}
                         </optgroup>
                       ` : ''}
@@ -824,12 +824,12 @@ function riRenderModal() {
 
           <div class="rounded-xl bg-zinc-900/70 border border-border p-3 space-y-2">
             <div class="flex items-center justify-between gap-2 flex-wrap">
-              <span class="text-xs font-medium text-zinc-200">Optional: Direkt ins Meal-Log übernehmen</span>
+              <span class="text-xs font-medium text-zinc-200">${typeof t === 'function' ? t('ri.optMealLog') : 'Optional: Direkt ins Meal-Log übernehmen'}</span>
               <div class="flex items-center gap-1">
                 ${[0.5, 1, 2].map(p => `
                   <button type="button" onclick="if(riModalState){riModalState.portions=${p}; riRenderModal();}"
                     class="px-2 py-1 rounded-lg text-[11px] font-semibold border transition ${Math.abs((riModalState.portions || 1) - p) < 0.01 ? 'bg-cyan-500/20 border-cyan-500/50 text-cyan-300' : 'bg-zinc-950 border-border text-zinc-400'}">
-                    ${p} Port.
+                    ${typeof t === 'function' ? t('ri.portionShort', { p }) : `${p} Port.`}
                   </button>
                 `).join('')}
               </div>
@@ -838,16 +838,16 @@ function riRenderModal() {
               <input type="checkbox" ${riModalState.deductInventory ? 'checked' : ''}
                 onchange="if(riModalState) riModalState.deductInventory = this.checked;"
                 class="rounded border-border bg-zinc-950 text-cyan-500" />
-              <span>Verknüpfte Lagerartikel beim Loggen entsprechend abbuchen</span>
+              <span>${typeof t === 'function' ? t('ri.chkDeduct') : 'Verknüpfte Lagerartikel beim Loggen entsprechend abbuchen'}</span>
             </label>
           </div>
 
           <div class="flex items-center justify-end gap-2 pt-1 flex-wrap">
             <button type="button" onclick="riConfirmSave(false)" class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-semibold text-white transition">
-              Als Rezept speichern
+              ${typeof t === 'function' ? t('ri.btnSaveOnly') : 'Als Rezept speichern'}
             </button>
             <button type="button" onclick="riConfirmSave(true)" class="px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 transition">
-              Speichern &amp; ins Meal-Log (${riEsc(riModalState.portions)} Port.)
+              ${typeof t === 'function' ? t('ri.btnSaveLog', { p: riEsc(riModalState.portions) }) : `Speichern &amp; ins Meal-Log (${riEsc(riModalState.portions)} Port.)`}
             </button>
           </div>
         </div>

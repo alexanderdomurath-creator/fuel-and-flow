@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-593';
+const APP_VERSION = 'v20261226-594';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -9710,7 +9710,10 @@ function computeRestbudgetMatches(dateStr = state.selectedDate) {
 
   const dynTarget = getDynamicCalorieTarget(targetDate);
   const hasHealthCalories = !!dynTarget.hasHealthCalories;
-  const targetKcal = hasHealthCalories ? Math.max(0, Math.round(dynTarget.total)) : 0;
+  const targetKcal = hasHealthCalories
+    ? Math.max(0, Math.round(dynTarget.total))
+    : Math.max(0, Math.round(Number(dynTarget.fallbackTotal) || 0));
+  const hasCalorieTarget = targetKcal > 0;
   const targetP = Math.max(1, Number(state.proteinGoal) || 150);
   const targetC = Math.max(1, Number(state.carbsGoal) || 250);
   const targetF = Math.max(1, Number(state.fatGoal) || 70);
@@ -9720,10 +9723,11 @@ function computeRestbudgetMatches(dateStr = state.selectedDate) {
   const eatenC = Math.round(totals.c * 10) / 10;
   const eatenF = Math.round(totals.f * 10) / 10;
 
-  if (!hasHealthCalories) {
+  if (!hasCalorieTarget) {
     return {
       dateStr: targetDate,
       hasHealthCalories: false,
+      hasCalorieTarget: false,
       targetKcal: 0,
       targetP,
       eatenKcal,
@@ -10088,17 +10092,23 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
   ` : '';
 
   let bodyHtml = '';
-  if (!res.hasHealthCalories) {
+  if (!res.hasHealthCalories && !res.hasCalorieTarget) {
     bodyHtml = `
       <div class="rounded-2xl border border-border bg-zinc-900/75 p-4 text-center space-y-2.5">
-        <div class="text-sm font-semibold text-zinc-200">Health-Kalorien ausstehend</div>
+        <div class="text-sm font-semibold text-zinc-200">Tagesbedarf ausstehend</div>
         <p class="text-[11px] text-zinc-400">
-          Für ${formatDisplayDate(res.dateStr)} liegen noch keine Health-Kaloriendaten vor. Ohne Health-Verbrauch wird kein Restbudget geschätzt.
+          Für ${formatDisplayDate(res.dateStr)} liegen noch keine Health-Kaloriendaten vor. Bitte vervollständige dein Profil oder synchronisiere Google Health.
         </p>
-        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${res.dateStr}', force: true }); closeModal();"
-          class="px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-semibold transition">
-          ↻ Google Health synchronisieren
-        </button>
+        <div class="flex items-center justify-center gap-2 flex-wrap">
+          <button type="button" onclick="closeModal(); openProfileModal();"
+            class="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
+            Profil vervollständigen
+          </button>
+          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${res.dateStr}', force: true }); closeModal();"
+            class="px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-semibold transition">
+            ↻ Google Health synchronisieren
+          </button>
+        </div>
       </div>
     `;
   } else if (res.remKcal <= 35 && !res.isProteinRescueMode) {
@@ -11869,12 +11879,47 @@ function highlightJobPresets(idPrefix, factor) {
   });
 }
 
+const DEFAULT_FALLBACK_AGE = 35;
+const DEFAULT_FALLBACK_KCAL = 2000;
+
+function deriveAgeFromBirthDate(birthDateStr) {
+  if (!birthDateStr || typeof birthDateStr !== 'string') return null;
+  const m = birthDateStr.trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!m) return null;
+  const y = Number(m[1]), mo = Number(m[2]), d = Number(m[3]);
+  const birth = new Date(y, mo - 1, d);
+  if (Number.isNaN(birth.getTime()) || birth.getFullYear() !== y || birth.getMonth() !== mo - 1 || birth.getDate() !== d) return null;
+  const now = new Date();
+  let age = now.getFullYear() - y;
+  if (now.getMonth() + 1 < mo || (now.getMonth() + 1 === mo && now.getDate() < d)) age--;
+  if (!Number.isFinite(age) || age < 14 || age > 100) return null;
+  return Math.round(age);
+}
+
 function normalizeUserProfile(raw) {
   const src = raw && typeof raw === 'object' ? raw : {};
-  const sex = src.sex === 'female' ? 'female' : 'male';
-  const heightCm = Math.max(120, Math.min(230, Math.round(Number(src.heightCm) || 175)));
-  const age = Math.max(14, Math.min(100, Math.round(Number(src.age) || 36)));
-  const rawAct = Number(src.activityFactor);
+  const rawSex = typeof src.sex === 'string' ? src.sex.trim().toLowerCase() : '';
+  const hasExplicitSex = src.sexExplicit === false ? false : ['male', 'female', 'diverse'].includes(rawSex);
+  const sex = hasExplicitSex ? rawSex : 'male';
+  const rawHeight = Number(String(src.heightCm ?? '').replace(',', '.'));
+  const hasExplicitHeight = src.heightExplicit === false ? false : (Number.isFinite(rawHeight) && rawHeight >= 120 && rawHeight <= 230);
+  const heightCm = hasExplicitHeight ? Math.round(rawHeight) : 175;
+  const birthDateRaw = typeof src.birthDate === 'string' ? src.birthDate.trim() : '';
+  const birthDate = deriveAgeFromBirthDate(birthDateRaw) != null ? birthDateRaw : '';
+  const derivedAge = birthDate ? deriveAgeFromBirthDate(birthDate) : null;
+  const rawAgeStr = src.age === null || src.age === undefined ? '' : String(src.age).trim();
+  const rawAge = rawAgeStr === '' ? NaN : Number(rawAgeStr.replace(',', '.'));
+  const hasExplicitAge = src.ageExplicit === false
+    ? false
+    : ((Number.isFinite(rawAge) && rawAge >= 14 && rawAge <= 100) || derivedAge != null);
+  const age = derivedAge != null
+    ? derivedAge
+    : (Number.isFinite(rawAge) && rawAge >= 14 && rawAge <= 100 ? Math.round(rawAge) : DEFAULT_FALLBACK_AGE);
+  const rawWeight = Number(String(src.weightKg ?? '').replace(',', '.'));
+  const weightKg = (Number.isFinite(rawWeight) && rawWeight >= 30 && rawWeight <= 300)
+    ? Math.round(rawWeight * 10) / 10
+    : null;
+  const rawAct = Number(String(src.activityFactor ?? '').replace(',', '.'));
   const activityFactor = (isFinite(rawAct) && rawAct >= 1.1 && rawAct <= 2.2)
     ? Math.round(rawAct * 100) / 100
     : 1.35;
@@ -11888,7 +11933,25 @@ function normalizeUserProfile(raw) {
   const name = String(src.name || '').trim().slice(0, 40);
   // Standardmäßig deaktiviert ("Ansicht ohne Nikotin"): nur explizites false zeigt Nikotin an
   const hideNicotine = src.hideNicotine !== false;
-  return { name, sex, heightCm, age, activityFactor, jobTitle, photos, goal, targetWeightKg, hideNicotine };
+  const profileSaved = src.profileSaved === true;
+  return {
+    name,
+    sex,
+    heightCm,
+    age,
+    birthDate,
+    weightKg,
+    ageExplicit: hasExplicitAge,
+    heightExplicit: hasExplicitHeight,
+    sexExplicit: hasExplicitSex,
+    profileSaved,
+    activityFactor,
+    jobTitle,
+    photos,
+    goal,
+    targetWeightKg,
+    hideNicotine
+  };
 }
 
 function getUserProfile() {
@@ -12025,6 +12088,144 @@ function setHcActiveFactor(factor) {
   render();
 }
 
+function getMifflinSexOffset(sex) {
+  if (sex === 'female') return -161;
+  if (sex === 'diverse') return -78;
+  return 5;
+}
+
+function getProfileSexLabel(sex) {
+  if (sex === 'female') return 'Weiblich';
+  if (sex === 'diverse') return 'Divers';
+  return 'Männlich';
+}
+
+function getRecordedWeightKg(profile) {
+  if (typeof state !== 'undefined' && state && Array.isArray(state.weightHistory) && state.weightHistory.length > 0) {
+    const valid = state.weightHistory
+      .filter(w => w && w.date && Number.isFinite(Number(w.weight)) && Number(w.weight) >= 30 && Number(w.weight) <= 300)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)));
+    if (valid.length > 0) return Number(valid[valid.length - 1].weight);
+  }
+  const pw = Number(profile && profile.weightKg);
+  if (Number.isFinite(pw) && pw >= 30 && pw <= 300) return pw;
+  return null;
+}
+
+function estimateWorkoutsKcalForDate(dateStr, weightKg) {
+  const ds = String(dateStr || '');
+  const safeWeight = (Number.isFinite(Number(weightKg)) && Number(weightKg) >= 30) ? Number(weightKg) : 74;
+  const ws = (typeof getWorkouts === 'function' ? getWorkouts() : (typeof state !== 'undefined' && state && Array.isArray(state.workouts) ? state.workouts : []));
+  if (!Array.isArray(ws) || !ds) return { kcal: 0, count: 0, details: [] };
+
+  let totalKcal = 0;
+  let count = 0;
+  const details = [];
+
+  for (const w of ws) {
+    if (!w || String(w.date || '') !== ds) continue;
+    let wKcal = 0;
+    const directKcal = Number(w.kcal ?? w.calories);
+    const durMin = Number(w.duration) || 0;
+    const distKm = Number(w.distance) || 0;
+    const label = String(w.title || (w.type === 'strength' ? 'Krafttraining' : (w.type === 'cardio' ? 'Cardio' : 'Workout')));
+
+    if (Number.isFinite(directKcal) && directKcal > 0) {
+      wKcal = Math.round(directKcal);
+    } else if (w.type === 'cardio' && typeof estimateCardioKcal === 'function' && (durMin > 0 || distKm > 0)) {
+      wKcal = Math.max(0, Math.round(Number(estimateCardioKcal(label, durMin, distKm)) || 0));
+    } else if (durMin > 0) {
+      // Einfache, transparente MET-Schätzung (MET * Gewicht * Stunden)
+      const met = w.type === 'strength' ? 5.0 : (w.type === 'cardio' ? 7.0 : 4.0);
+      wKcal = Math.max(0, Math.round(met * safeWeight * (durMin / 60)));
+    } else if (distKm > 0) {
+      wKcal = Math.max(0, Math.round(distKm * safeWeight * 0.95));
+    }
+
+    if (wKcal > 0) {
+      totalKcal += wKcal;
+      count += 1;
+      details.push({ name: label, kcal: wKcal, duration: durMin, type: w.type || 'other' });
+    }
+  }
+
+  return { kcal: Math.round(totalKcal), count, details };
+}
+
+/**
+ * Lokale Fallback-Berechnung des Tageskalorienbedarfs ohne Tasker / Google Health Connect.
+ * Nutzt Mifflin-St-Jeor (male: +5, female: -161, diverse: -78), multipliziert mit
+ * dem Alltagsfaktor (PAL) und addiert etwaige für den Tag in ember erfasste Workout-Kalorien.
+ * Bei fehlenden Pflichtdaten (Gewicht, Größe, Geschlecht) wird kein NaN erzeugt, sondern
+ * auf den statischen Fallback-Wert (state.calorieGoal / 2000 kcal) zurückgefallen.
+ */
+function calculateDailyCaloriesFallback(profile, dateStr = (typeof state !== 'undefined' && state ? state.selectedDate : '')) {
+  const prof = normalizeUserProfile(profile);
+  const weightKg = getRecordedWeightKg(prof);
+  const hasWeight = weightKg != null && Number.isFinite(weightKg) && weightKg >= 30;
+  const hasHeight = !!prof.heightExplicit && Number.isFinite(prof.heightCm) && prof.heightCm >= 120;
+  const hasSex = !!prof.sexExplicit && ['male', 'female', 'diverse'].includes(prof.sex);
+  const hasAge = !!prof.ageExplicit && Number.isFinite(prof.age) && prof.age >= 14;
+
+  const missingFields = [];
+  if (!hasWeight) missingFields.push('Gewicht');
+  if (!hasHeight) missingFields.push('Größe');
+  if (!hasSex) missingFields.push('Geschlecht');
+
+  const staticGoalRaw = Number(typeof state !== 'undefined' && state ? state.calorieGoal : NaN);
+  const staticDefault = (Number.isFinite(staticGoalRaw) && staticGoalRaw >= 1000 && staticGoalRaw <= 8000)
+    ? Math.round(staticGoalRaw)
+    : DEFAULT_FALLBACK_KCAL;
+
+  const isComplete = missingFields.length === 0;
+  const calcWeight = hasWeight ? weightKg : 74;
+  const calcAge = hasAge ? prof.age : DEFAULT_FALLBACK_AGE;
+  const workoutInfo = estimateWorkoutsKcalForDate(dateStr, calcWeight);
+
+  if (!isComplete) {
+    return {
+      source: 'default',
+      isComplete: false,
+      usedDefaultAge: !hasAge,
+      missingFields,
+      bmr: 0,
+      activityFactor: prof.activityFactor,
+      baseTdee: staticDefault,
+      workoutKcal: workoutInfo.kcal,
+      workoutCount: workoutInfo.count,
+      workoutDetails: workoutInfo.details,
+      totalBurned: staticDefault + workoutInfo.kcal,
+      weightKg: hasWeight ? weightKg : null,
+      heightCm: hasHeight ? prof.heightCm : null,
+      age: calcAge,
+      sex: hasSex ? prof.sex : null
+    };
+  }
+
+  const rawBmr = 10 * calcWeight + 6.25 * prof.heightCm - 5 * calcAge + getMifflinSexOffset(prof.sex);
+  const bmr = Number.isFinite(rawBmr) ? Math.max(900, Math.round(rawBmr)) : 1600;
+  const baseTdee = Math.max(1200, Math.round(bmr * prof.activityFactor));
+  const totalBurned = Math.max(1200, baseTdee + workoutInfo.kcal);
+
+  return {
+    source: 'calculated',
+    isComplete: true,
+    usedDefaultAge: !hasAge,
+    missingFields: [],
+    bmr,
+    activityFactor: prof.activityFactor,
+    baseTdee,
+    workoutKcal: workoutInfo.kcal,
+    workoutCount: workoutInfo.count,
+    workoutDetails: workoutInfo.details,
+    totalBurned,
+    weightKg: calcWeight,
+    heightCm: prof.heightCm,
+    age: calcAge,
+    sex: prof.sex
+  };
+}
+
 function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   const hm = typeof getHealthMetricsForDate === 'function' ? getHealthMetricsForDate(dateStr) : null;
   const hcWeight = (hm && hm.weight_kg != null && Number.isFinite(Number(hm.weight_kg)) && Number(hm.weight_kg) > 0)
@@ -12066,18 +12267,28 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
   }
 
   const offset = Number(state.calorieOffset) || 0;
-  const fallbackBmr = 10 * weightKg + 6.25 * prof.heightCm - 5 * prof.age + (prof.sex === 'female' ? -161 : 5);
-  const fallbackBaseTdee = Math.max(1200, Math.round(fallbackBmr * prof.activityFactor));
+  const fallbackCalc = calculateDailyCaloriesFallback(prof, dateStr);
+  const fallbackBaseTdee = fallbackCalc.baseTdee;
+  const fallbackWorkoutKcal = fallbackCalc.workoutKcal;
+  const fallbackTotalBurned = fallbackCalc.totalBurned;
+  const fallbackTotal = Math.max(0, fallbackTotalBurned + offset);
+
   const baseGoal = (hasHealthCalories && baseTdee > 0)
     ? Math.max(0, baseTdee + offset)
     : Math.max(0, fallbackBaseTdee + offset);
   const extendedGoal = (hasHealthCalories && baseTdee > 0)
     ? Math.max(baseGoal, baseTdee + effectiveActiveKcal + offset)
-    : (hasHealthCalories ? Math.max(0, effectiveActiveKcal + offset) : baseGoal);
+    : (hasHealthCalories ? Math.max(0, effectiveActiveKcal + offset) : fallbackTotal);
 
   const total = hasHealthCalories
     ? (baseTdee > 0 ? extendedGoal : Math.max(0, effectiveActiveKcal + offset))
     : 0;
+
+  const effectiveTotal = hasHealthCalories ? total : fallbackTotal;
+  const effectiveBaseTdee = hasHealthCalories ? baseTdee : fallbackBaseTdee;
+  const effectiveSportBonus = hasHealthCalories ? effectiveActiveKcal : fallbackWorkoutKcal;
+  const effectiveTotalBurned = hasHealthCalories ? totalBurned : fallbackTotalBurned;
+  const calorieSource = hasHealthCalories ? 'health_connect' : fallbackCalc.source;
 
   const stepsVal = (hm && hm.steps != null && Number.isFinite(Number(hm.steps))) ? Math.max(0, Math.round(Number(hm.steps))) : null;
   const hcUpdatedAt = (hm && hm.updated_at) || null;
@@ -12089,23 +12300,37 @@ function getDynamicCalorieTarget(dateStr = state.selectedDate) {
 
   return {
     hasHealthCalories,
+    hasCalorieTarget: true,
+    isFallback: !hasHealthCalories,
+    calorieSource,
     hasTotal,
     hasActive,
     total,
-    bmr: baseTdee,
+    effectiveTotal,
+    effectiveBaseTdee,
+    effectiveSportBonus,
+    effectiveTotalBurned,
+    bmr: hasHealthCalories ? baseTdee : fallbackCalc.bmr,
     heightCm: prof.heightCm,
     age: prof.age,
     sex: prof.sex,
     activityFactor: prof.activityFactor,
     baseTdee,
     fallbackBaseTdee,
+    fallbackWorkoutKcal,
+    fallbackWorkoutCount: fallbackCalc.workoutCount,
+    fallbackTotalBurned,
+    fallbackTotal,
+    fallbackCalc,
+    profileIncomplete: !hasHealthCalories && !fallbackCalc.isComplete,
+    profileMissingFields: !hasHealthCalories ? fallbackCalc.missingFields : [],
     baseGoal,
     extendedGoal,
     sportBonus,
     activeFactor,
     effectiveActiveKcal,
     totalBurned,
-    sportDetails,
+    sportDetails: hasHealthCalories ? sportDetails : fallbackCalc.workoutDetails,
     offset,
     weightKg,
     steps: stepsVal,
@@ -12407,16 +12632,60 @@ function openCalorieInfoModal() {
       </div>
     `
     : `
-      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2">
-        <div class="text-xs font-semibold text-zinc-200">Keine Health-Kaloriendaten für ${dateLabel}</div>
-        <p class="text-[11px] text-zinc-400 leading-relaxed">
-          Für diesen Tag liegen weder <code class="text-zinc-200">total_calories</code> noch <code class="text-zinc-200">active_calories</code> aus Google Health vor.
-          Ember berechnet keine Ersatzwerte über Schätzformeln oder Workouts.
-        </p>
-        <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true }); closeModal();"
-          class="w-full py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-semibold transition">
-          ↻ Google Health jetzt synchronisieren
-        </button>
+      <div class="bg-zinc-900/80 border border-border rounded-2xl p-3.5 space-y-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <div class="text-xs font-semibold text-zinc-200">${t.profileIncomplete ? 'Standardwert aktiv (Profil unvollständig)' : 'Berechneter Tagesbedarf (Fallback)'}</div>
+          <span class="px-2 py-0.5 rounded-full text-[10px] font-semibold ${t.profileIncomplete ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30' : 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/30'}">${t.profileIncomplete ? 'Standardwert' : 'Berechnet'}</span>
+        </div>
+        ${t.profileIncomplete ? `
+          <p class="text-[11px] text-amber-200/90 leading-relaxed">
+            Für eine genaue Berechnung fehlen: <strong>${escapeHtmlAttr((t.profileMissingFields || []).join(', '))}</strong>. Aktuell wird dein statischer Zielwert verwendet.
+          </p>
+        ` : `
+          <div class="space-y-1.5">
+            <div class="flex items-center justify-between text-xs py-1">
+              <div>
+                <div class="text-zinc-200 font-medium">Grundumsatz (Mifflin-St-Jeor)</div>
+                <div class="text-[10px] text-zinc-500">${t.fallbackCalc.weightKg} kg · ${t.fallbackCalc.heightCm} cm · ${getProfileSexLabel(t.fallbackCalc.sex)} · ${t.fallbackCalc.age} J.${t.fallbackCalc.usedDefaultAge ? ' (Default)' : ''}</div>
+              </div>
+              <span class="font-semibold text-white shrink-0">${t.fallbackCalc.bmr.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+            </div>
+            <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
+              <div>
+                <div class="text-zinc-200 font-medium">Alltagsfaktor (PAL ${String(t.fallbackCalc.activityFactor).replace('.', ',')})</div>
+                <div class="text-[10px] text-zinc-500">Grund-Tagesbedarf ohne Workouts</div>
+              </div>
+              <span class="font-semibold text-zinc-100 shrink-0">${t.fallbackCalc.baseTdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+            </div>
+            <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
+              <div>
+                <div class="text-zinc-200 font-medium">Workouts (${t.fallbackCalc.workoutCount})</div>
+                <div class="text-[10px] text-zinc-500">${t.fallbackCalc.workoutCount > 0 ? t.fallbackCalc.workoutDetails.map(d => escapeHtmlAttr(d.name)).join(', ') : 'Keine Workouts für diesen Tag'}</div>
+              </div>
+              <span class="font-semibold text-cyan-400 shrink-0">+${t.fallbackCalc.workoutKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+            </div>
+            ${t.offset !== 0 ? `
+              <div class="flex items-center justify-between text-xs py-1 border-t border-zinc-800/80">
+                <span class="text-zinc-300">Ziel-Offset (Defizit / Überschuss)</span>
+                <span class="font-semibold text-cyan-300">${t.offset > 0 ? '+' : ''}${t.offset} kcal</span>
+              </div>
+            ` : ''}
+            <div class="flex items-center justify-between text-sm font-bold pt-2 mt-1 border-t border-zinc-700">
+              <span class="text-white">Tagesbedarf gesamt</span>
+              <span class="text-cyan-400">${t.fallbackTotal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</span>
+            </div>
+          </div>
+        `}
+        <div class="flex gap-2 pt-1">
+          <button type="button" onclick="closeModal(); openProfileModal();"
+            class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
+            Profil anpassen
+          </button>
+          <button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true }); closeModal();"
+            class="flex-1 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-cyan-300 text-xs font-semibold transition">
+            ↻ Health sync
+          </button>
+        </div>
       </div>
     `;
 
@@ -12839,7 +13108,10 @@ function renderDashboard() {
 
   const dynTarget = getDynamicCalorieTarget(state.selectedDate);
   const hasHealthCalories = !!dynTarget.hasHealthCalories;
-  const effectiveCalorieGoal = hasHealthCalories ? dynTarget.total : 0;
+  const effectiveCalorieGoal = hasHealthCalories
+    ? dynTarget.total
+    : Math.max(0, Math.round(Number(dynTarget.fallbackTotal) || 0));
+  const hasCalorieTarget = effectiveCalorieGoal > 0;
   const expectedBurn = getExpectedCalorieBurn(state.selectedDate, dynTarget);
   const kcalPct = effectiveCalorieGoal > 0 ? Math.min(100, Math.round((totals.kcal / effectiveCalorieGoal) * 100)) : 0;
 
@@ -12998,14 +13270,14 @@ function renderDashboard() {
   ` : '';
 
   const eatenKcal = Math.round(totals.kcal);
-  const kcalDiff = hasHealthCalories ? (eatenKcal - effectiveCalorieGoal) : 0;
-  const isOverKcal = hasHealthCalories && effectiveCalorieGoal > 0 && kcalDiff > 0;
-  const rawKcalPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.round((eatenKcal / effectiveCalorieGoal) * 100) : 0;
+  const kcalDiff = hasCalorieTarget ? (eatenKcal - effectiveCalorieGoal) : 0;
+  const isOverKcal = hasCalorieTarget && effectiveCalorieGoal > 0 && kcalDiff > 0;
+  const rawKcalPct = (hasCalorieTarget && effectiveCalorieGoal > 0) ? Math.round((eatenKcal / effectiveCalorieGoal) * 100) : 0;
   // Skala mit sichtbarer Bedarf-Grenze (bei 85% im Normalbereich, skaliert dynamisch bei starkem Überschuss)
-  const barScaleMax = hasHealthCalories
+  const barScaleMax = hasCalorieTarget
     ? Math.max(effectiveCalorieGoal / 0.85, expectedBurn.expectedTotal, eatenKcal, 1)
     : Math.max(eatenKcal * 1.15, 2200, 1);
-  const goalMarkerPct = hasHealthCalories && effectiveCalorieGoal > 0
+  const goalMarkerPct = hasCalorieTarget && effectiveCalorieGoal > 0
     ? Math.max(20, Math.min(92, Math.round((effectiveCalorieGoal / barScaleMax) * 100)))
     : 0;
   const expectedMarkerPct = hasHealthCalories
@@ -13014,9 +13286,11 @@ function renderDashboard() {
   const totalFillPct = Math.min(100, Math.round((eatenKcal / barScaleMax) * 100));
   const normalFillPct = isOverKcal ? goalMarkerPct : totalFillPct;
   const overFillPct = isOverKcal ? Math.max(2, totalFillPct - goalMarkerPct) : 0;
-  const kcalStatusBadge = !hasHealthCalories
-    ? `<button type="button" onclick="syncHealthMetricsFromCloud({ dateStr: '${state.selectedDate}', force: true })" title="Google Health Kaloriendaten abrufen" class="px-2.5 py-1 rounded-full bg-zinc-800/90 hover:bg-zinc-700 text-zinc-300 text-[12px] font-semibold inline-flex items-center gap-1 transition"><span>↻ Health ausstehend</span></button>`
-    : '';
+  const kcalStatusBadge = hasHealthCalories
+    ? `<span class="px-2 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-[11px] font-semibold inline-flex items-center gap-1">Health Connect</span>`
+    : (dynTarget.profileIncomplete
+      ? `<button type="button" onclick="openProfileModal()" title="Profil vervollständigen für genaue Kalorienberechnung" class="px-2.5 py-0.5 rounded-full bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>Standardwert · Profil ausfüllen</span></button>`
+      : `<button type="button" onclick="openCalorieInfoModal()" title="Lokal berechnet (Mifflin-St-Jeor + Workouts)" class="px-2.5 py-0.5 rounded-full bg-zinc-800/90 hover:bg-zinc-700 border border-border text-zinc-300 text-[11px] font-semibold inline-flex items-center gap-1 transition"><span>Berechnet</span></button>`);
 
   const pGoalVal = Number(state.proteinGoal) > 0 ? Number(state.proteinGoal) : 0;
   const cGoalVal = Number(state.carbsGoal) > 0 ? Number(state.carbsGoal) : 0;
@@ -13037,16 +13311,16 @@ function renderDashboard() {
   const bilanzRingR = 74;
   const bilanzRingStroke = 14;
   const bilanzRingCirc = 2 * Math.PI * bilanzRingR;
-  const bilanzRingPct = (hasHealthCalories && effectiveCalorieGoal > 0) ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
+  const bilanzRingPct = (hasCalorieTarget && effectiveCalorieGoal > 0) ? Math.min(100, Math.max(0, rawKcalPct)) : 0;
   const bilanzRingOffset = bilanzRingCirc * (1 - bilanzRingPct / 100);
-  const bilanzHitGoal = hasHealthCalories && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
+  const bilanzHitGoal = hasCalorieTarget && eatenKcal > 0 && !isOverKcal && rawKcalPct >= 90;
   const bilanzGradColors = isOverKcal
     ? ['#38bdf8', '#D95C5C']
     : (bilanzHitGoal ? ['#22A86E', '#34C786'] : ['#06b6d4', '#22d3ee']);
-  const bilanzRingLabel = !hasHealthCalories
+  const bilanzRingLabel = !hasCalorieTarget
     ? 'aufgenommen'
     : (isOverKcal ? 'drüber' : (kcalDiff === 0 ? 'Ziel erreicht' : 'Übrig'));
-  const bilanzRingValue = !hasHealthCalories
+  const bilanzRingValue = !hasCalorieTarget
     ? eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))
     : (isOverKcal ? `+${kcalDiff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : Math.abs(kcalDiff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE')));
   let bilanzExpectedMarkerSvg = '';
@@ -13139,7 +13413,7 @@ function renderDashboard() {
             </div>
             <div class="mt-1 flex items-baseline gap-2 flex-wrap tabular-nums">
               <span class="text-3xl sm:text-2xl font-extrabold ${isOverKcal ? 'text-rose-400' : 'text-white'}">${eatenKcal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}</span>
-              <span class="text-[12px] text-zinc-400">${hasHealthCalories ? `/ ${effectiveCalorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
+              <span class="text-[12px] text-zinc-400">${hasCalorieTarget ? `/ ${effectiveCalorieGoal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal Bedarf` : 'kcal · Bedarf ausstehend'}</span>
             </div>
           </div>
           <div class="flex gap-2 sm:gap-1.5 shrink-0">
@@ -13180,10 +13454,10 @@ function renderDashboard() {
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-3">
               <span class="text-[20px] sm:text-[26px] font-extrabold tabular-nums ${isOverKcal ? 'text-rose-400' : 'text-white'} leading-none tracking-tight">${bilanzRingValue}</span>
-              <span class="text-[10.5px] sm:text-[12px] font-medium ${hasHealthCalories ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none mt-1.5">${bilanzRingLabel}</span>
+              <span class="text-[10.5px] sm:text-[12px] font-medium ${hasCalorieTarget ? (isOverKcal ? 'text-rose-400' : (bilanzHitGoal ? 'text-emerald-400' : 'text-zinc-400')) : 'text-zinc-400'} leading-none mt-1.5">${bilanzRingLabel}</span>
             </div>
           </button>
-          ${(hasHealthCalories && effectiveCalorieGoal > 0) ? `
+          ${(hasCalorieTarget && effectiveCalorieGoal > 0) ? `
             <div class="text-center tabular-nums leading-tight space-y-0.5">
               <div class="inline-flex items-center justify-center gap-1 text-[11px] font-medium text-zinc-400 whitespace-nowrap"
                 onmouseenter="scheduleSourcePopoverOpen('kcal', this)" onmouseleave="scheduleSourcePopoverClose()">
@@ -24018,13 +24292,11 @@ let goalModalSexDraft = 'male';
 let goalModalActivityDraft = 1.35;
 
 function setGoalModalSex(sex) {
-  goalModalSexDraft = sex === 'female' ? 'female' : 'male';
-  const mBtn = document.getElementById('p-sex-male');
-  const fBtn = document.getElementById('p-sex-female');
-  if (mBtn && fBtn) {
-    mBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'male' ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
-    fBtn.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === 'female' ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
-  }
+  goalModalSexDraft = ['male', 'female', 'diverse'].includes(sex) ? sex : 'male';
+  ['male', 'female', 'diverse'].forEach(s => {
+    const b = document.getElementById('p-sex-' + s);
+    if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${goalModalSexDraft === s ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
+  });
   updateGoalModalPreview();
 }
 
@@ -24120,7 +24392,7 @@ function openGoalModal() {
       <!-- Körperprofil -->
       <div class="rounded-2xl bg-zinc-900/75 border border-border p-3.5 space-y-3">
         <div class="text-xs font-semibold text-white">Körperprofil</div>
-        <div class="grid grid-cols-2 gap-1.5">
+        <div class="grid grid-cols-3 gap-1.5">
           <button id="p-sex-male" type="button" onclick="setGoalModalSex('male')"
             class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'male' ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
             Männlich
@@ -24128,6 +24400,10 @@ function openGoalModal() {
           <button id="p-sex-female" type="button" onclick="setGoalModalSex('female')"
             class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'female' ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
             Weiblich
+          </button>
+          <button id="p-sex-diverse" type="button" onclick="setGoalModalSex('diverse')"
+            class="py-2 rounded-xl text-xs font-semibold border transition ${prof.sex === 'diverse' ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}">
+            Divers
           </button>
         </div>
 
@@ -24269,8 +24545,8 @@ function profileAvatarHtml(url) {
 }
 
 function setProfileSex(sex) {
-  profileSexDraft = sex === 'female' ? 'female' : 'male';
-  ['male', 'female'].forEach(s => {
+  profileSexDraft = ['male', 'female', 'diverse'].includes(sex) ? sex : 'male';
+  ['male', 'female', 'diverse'].forEach(s => {
     const b = document.getElementById('pf-sex-' + s);
     if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${profileSexDraft === s ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
@@ -24319,13 +24595,16 @@ function updateProfilePreview() {
   const el = document.getElementById('pf-preview');
   if (!el) return;
   const num = id => Number(String(document.getElementById(id)?.value || '').replace(',', '.'));
-  const weight = num('pf-weight'), height = num('pf-height'), age = num('pf-age'), act = num('pf-activity');
-  if (!(weight > 0 && height > 0 && age > 0 && act > 0)) { el.textContent = 'Bitte alle Werte ausfüllen'; return; }
-  const bmr = Math.round(10 * weight + 6.25 * height - 5 * age + (profileSexDraft === 'female' ? -161 : 5));
+  const weight = num('pf-weight'), height = num('pf-height'), rawAge = num('pf-age'), act = num('pf-activity');
+  const age = (rawAge >= 14 && rawAge <= 100) ? Math.round(rawAge) : DEFAULT_FALLBACK_AGE;
+  const usedDefaultAge = !(rawAge >= 14 && rawAge <= 100);
+  if (!(weight > 0 && height > 0 && act > 0)) { el.textContent = 'Bitte Gewicht, Größe und Alltagsfaktor ausfüllen'; return; }
+  const bmr = Math.round(10 * weight + 6.25 * height - 5 * age + getMifflinSexOffset(profileSexDraft));
   const tdee = Math.round(bmr * act);
   const offset = offsetForGoalDraft();
   const target = Math.max(1200, tdee + offset);
   let html = `Grundumsatz <strong class="text-white">${bmr.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong> · Tagesbedarf <strong class="text-cyan-400">${tdee.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>`;
+  if (usedDefaultAge) html += ` <span class="text-zinc-500">(Alter: ${DEFAULT_FALLBACK_AGE} J. Default)</span>`;
   if (offset !== 0) {
     html += `<br>Tagesziel mit Ziel „${PROFILE_GOAL_LABELS[profileGoalDraft]}“ (${offset > 0 ? '+' : ''}${offset} kcal): <strong class="text-sky-300">${target.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal</strong>`;
   }
@@ -24441,14 +24720,15 @@ function openProfileModal() {
           <input id="pf-name" type="text" maxlength="40" placeholder="z. B. Lukas" value="${escapeHtmlAttr(prof.name || '')}" class="w-full mt-1 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-sm font-semibold text-white focus:outline-none focus:border-cyan-400" />
         </div>
         <div class="text-xs font-semibold text-white">Körperdaten</div>
-        <div class="grid grid-cols-2 gap-1.5">
+        <div class="grid grid-cols-3 gap-1.5">
           <button id="pf-sex-male" type="button" onclick="setProfileSex('male')" class="${btnCls('male')}">Männlich</button>
           <button id="pf-sex-female" type="button" onclick="setProfileSex('female')" class="${btnCls('female')}">Weiblich</button>
+          <button id="pf-sex-diverse" type="button" onclick="setProfileSex('diverse')" class="${btnCls('diverse')}">Divers</button>
         </div>
         <div class="grid grid-cols-2 gap-2">
           <div>
-            <label for="pf-age" class="text-[10px] text-zinc-400">Alter (Jahre)</label>
-            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" required value="${prof.age}" oninput="updateProfilePreview()" class="${inputCls}" />
+            <label for="pf-age" class="text-[10px] text-zinc-400">Alter (optional, J.)</label>
+            <input id="pf-age" type="number" inputmode="numeric" min="14" max="100" placeholder="z. B. 35" value="${prof.ageExplicit ? prof.age : ''}" oninput="updateProfilePreview()" class="${inputCls}" />
           </div>
           <div>
             <label for="pf-height" class="text-[10px] text-zinc-400">Größe (cm)</label>
@@ -24610,12 +24890,15 @@ function saveProfileModal() {
       setAppLanguage(selectedLangEl.value, { skipSave: true, skipToast: true, preserveModal: false });
     }
   }
+  const rounded = Math.round(weight * 10) / 10;
   state.userProfile = normalizeUserProfile({
     ...getUserProfile(),
     name: document.getElementById('pf-name')?.value,
     sex: profileSexDraft,
     age: document.getElementById('pf-age')?.value,
     heightCm: document.getElementById('pf-height')?.value,
+    weightKg: rounded,
+    profileSaved: true,
     activityFactor: String(document.getElementById('pf-activity')?.value || '').replace(',', '.'),
     jobTitle: document.getElementById('pf-job')?.value,
     goal: profileGoalDraft,
@@ -24624,7 +24907,6 @@ function saveProfileModal() {
   });
   ensureValidSelectedHeatmapMetric();
   if (profileGoalDraft !== profileGoalInitial) state.calorieOffset = PROFILE_GOAL_OFFSETS[profileGoalDraft];
-  const rounded = Math.round(weight * 10) / 10;
   if (Math.abs(rounded - getLatestWeightKg()) >= 0.05 || state.weightHistory.length === 0) {
     const today = getTodayStr();
     const prev = state.weightHistory.find(w => w.date === today) || {};
@@ -24654,8 +24936,8 @@ function setOnboardingActivity(f) {
 }
 
 function setOnboardingSex(sex) {
-  onboardingSexDraft = sex === 'female' ? 'female' : 'male';
-  ['male', 'female'].forEach(s => {
+  onboardingSexDraft = ['male', 'female', 'diverse'].includes(sex) ? sex : 'male';
+  ['male', 'female', 'diverse'].forEach(s => {
     const b = document.getElementById('ob-sex-' + s);
     if (b) b.className = `py-2 rounded-xl text-xs font-semibold border transition ${onboardingSexDraft === s ? 'bg-cyan-500 border-cyan-400 text-zinc-950' : 'bg-zinc-900 border-border text-zinc-300'}`;
   });
@@ -24673,9 +24955,10 @@ function openOnboardingModal() {
         <h3 class="text-base font-semibold text-white">Willkommen bei Ember</h3>
         <p class="text-[11px] text-zinc-400">Ein paar Angaben, damit Kalorien- &amp; Makroziele zu dir passen. Alles bleibt auf deinem Gerät und lässt sich später unter „Profil &amp; Tagesziele“ ändern.</p>
       </div>
-      <div class="grid grid-cols-2 gap-1.5">
+      <div class="grid grid-cols-3 gap-1.5">
         <button id="ob-sex-male" type="button" onclick="setOnboardingSex('male')" class="${btnCls('male')}">Männlich</button>
         <button id="ob-sex-female" type="button" onclick="setOnboardingSex('female')" class="${btnCls('female')}">Weiblich</button>
+        <button id="ob-sex-diverse" type="button" onclick="setOnboardingSex('diverse')" class="${btnCls('diverse')}">Divers</button>
       </div>
       <div class="grid grid-cols-3 gap-2">
         <div>
@@ -24722,6 +25005,8 @@ function saveOnboarding() {
     sex: onboardingSexDraft,
     heightCm: document.getElementById('ob-height')?.value,
     age: document.getElementById('ob-age')?.value,
+    weightKg: Math.round(weight * 10) / 10,
+    profileSaved: true,
     activityFactor: onboardingActivityDraft,
     jobTitle: document.getElementById('ob-job')?.value
   });
