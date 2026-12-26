@@ -163,15 +163,15 @@
 
   async function emberAuthSignIn(email, password) {
     const cleanEmail = String(email || '').trim();
-    if (!cleanEmail || !password) throw new Error('Bitte E-Mail und Passwort eingeben.');
+    if (!cleanEmail || !password) throw new Error(typeof t === 'function' ? t('auth.errEmailPass') : 'Bitte E-Mail und Passwort eingeben.');
     const data = await _authFetch('token?grant_type=password', { email: cleanEmail, password });
     return _saveSession(data);
   }
 
   async function emberAuthSignUp(email, password) {
     const cleanEmail = String(email || '').trim();
-    if (!cleanEmail || !password) throw new Error('Bitte E-Mail und Passwort eingeben.');
-    if (String(password).length < 6) throw new Error('Passwort muss mindestens 6 Zeichen lang sein.');
+    if (!cleanEmail || !password) throw new Error(typeof t === 'function' ? t('auth.errEmailPass') : 'Bitte E-Mail und Passwort eingeben.');
+    if (String(password).length < 6) throw new Error(typeof t === 'function' ? t('auth.errPassLen') : 'Passwort muss mindestens 6 Zeichen lang sein.');
     const data = await _authFetch('signup', { email: cleanEmail, password });
     if (data && data.access_token) return { session: _saveSession(data), needsConfirmation: false };
     return { session: null, needsConfirmation: true };
@@ -179,7 +179,7 @@
 
   async function emberAuthMagicLink(email) {
     const cleanEmail = String(email || '').trim();
-    if (!cleanEmail) throw new Error('Bitte eine E-Mail-Adresse eingeben.');
+    if (!cleanEmail) throw new Error(typeof t === 'function' ? t('auth.errEmail') : 'Bitte eine E-Mail-Adresse eingeben.');
     const redirectTo = (typeof location !== 'undefined') ? `${location.origin}${location.pathname}` : undefined;
     await _authFetch('otp', { email: cleanEmail, create_user: true, ...(redirectTo ? { email_redirect_to: redirectTo } : {}) });
     return true;
@@ -187,7 +187,7 @@
 
   async function emberAuthResetPassword(email) {
     const cleanEmail = String(email || '').trim();
-    if (!cleanEmail) throw new Error('Bitte eine E-Mail-Adresse eingeben.');
+    if (!cleanEmail) throw new Error(typeof t === 'function' ? t('auth.errEmail') : 'Bitte eine E-Mail-Adresse eingeben.');
     const redirectTo = (typeof location !== 'undefined') ? `${location.origin}${location.pathname}` : undefined;
     await _authFetch('recover', { email: cleanEmail, ...(redirectTo ? { redirect_to: redirectTo } : {}) });
     return true;
@@ -275,16 +275,16 @@
     emberCloseAuthOverlay();
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const modeTitle = {
-      login: 'Bei Ember anmelden',
-      signup: 'Neues Ember-Konto erstellen',
-      magic: 'Per Magic Link anmelden',
-      reset: 'Passwort zurücksetzen'
+      login: typeof t === 'function' ? t('auth.titleLogin') : 'Bei Ember anmelden',
+      signup: typeof t === 'function' ? t('auth.titleSignup') : 'Neues Ember-Konto erstellen',
+      magic: typeof t === 'function' ? t('auth.titleMagic') : 'Per Magic Link anmelden',
+      reset: typeof t === 'function' ? t('auth.titleReset') : 'Passwort zurücksetzen'
     }[_authMode];
     const submitLabel = {
-      login: 'Anmelden',
-      signup: 'Registrieren',
-      magic: 'Anmelde-Link senden',
-      reset: 'Reset-Link senden'
+      login: typeof t === 'function' ? t('auth.submitLogin') : 'Anmelden',
+      signup: typeof t === 'function' ? t('auth.submitSignup') : 'Registrieren',
+      magic: typeof t === 'function' ? t('auth.submitMagic') : 'Anmelde-Link senden',
+      reset: typeof t === 'function' ? t('auth.submitReset') : 'Reset-Link senden'
     }[_authMode];
     const showPassword = _authMode === 'login' || _authMode === 'signup';
     const overlay = document.createElement('div');
@@ -301,10 +301,10 @@
         </div>
         ${reason ? `<div class="rounded-xl bg-amber-500/15 border border-amber-500/30 px-3 py-2 text-[11px] text-amber-200">${esc(reason)}</div>` : ''}
         <form onsubmit="emberSubmitAuthForm(event)" class="space-y-2.5">
-          <input id="emberAuthEmail" type="email" required autocomplete="email" placeholder="E-Mail-Adresse"
+          <input id="emberAuthEmail" type="email" required autocomplete="email" placeholder="${typeof t === 'function' ? t('auth.emailPh') : 'E-Mail-Adresse'}"
             class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-sm text-white" />
           ${showPassword ? `
-            <input id="emberAuthPassword" type="password" required autocomplete="${_authMode === 'signup' ? 'new-password' : 'current-password'}" placeholder="Passwort"
+            <input id="emberAuthPassword" type="password" required autocomplete="${_authMode === 'signup' ? 'new-password' : 'current-password'}" placeholder="${typeof t === 'function' ? t('auth.passPh') : 'Passwort'}"
               class="w-full px-3.5 py-2.5 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-sm text-white" />
           ` : ''}
           <div id="emberAuthMsg" class="text-[11px] text-zinc-400 hidden"></div>
@@ -313,18 +313,18 @@
         </form>
 
         <div class="flex flex-wrap justify-between gap-2 text-[11px] text-zinc-400 pt-1">
-          ${_authMode !== 'login' ? `<button type="button" onclick="emberSetAuthMode('login')" class="hover:text-white underline decoration-dotted">Zur Anmeldung</button>` : `<button type="button" onclick="emberSetAuthMode('signup')" class="hover:text-white underline decoration-dotted">Konto erstellen</button>`}
+          ${_authMode !== 'login' ? `<button type="button" onclick="emberSetAuthMode('login')" class="hover:text-white underline decoration-dotted">${typeof t === 'function' ? t('auth.toLogin') : 'Zur Anmeldung'}</button>` : `<button type="button" onclick="emberSetAuthMode('signup')" class="hover:text-white underline decoration-dotted">${typeof t === 'function' ? t('auth.toSignup') : 'Konto erstellen'}</button>`}
           ${_authMode !== 'magic' ? `<button type="button" onclick="emberSetAuthMode('magic')" class="hover:text-white underline decoration-dotted">Magic Link</button>` : ''}
-          ${_authMode !== 'reset' ? `<button type="button" onclick="emberSetAuthMode('reset')" class="hover:text-white underline decoration-dotted">Passwort vergessen?</button>` : ''}
+          ${_authMode !== 'reset' ? `<button type="button" onclick="emberSetAuthMode('reset')" class="hover:text-white underline decoration-dotted">${typeof t === 'function' ? t('auth.forgot') : 'Passwort vergessen?'}</button>` : ''}
         </div>
 
         <div class="border-t border-zinc-800 pt-3">
           <button type="button" onclick="emberAuthStartDemo()"
             class="w-full py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs font-medium">
-            Ohne Login testen (Sandbox-Demo)
+            ${typeof t === 'function' ? t('auth.tryDemo') : 'Ohne Login testen (Sandbox-Demo)'}
           </button>
           <p class="text-[10px] text-zinc-500 text-center mt-2 leading-relaxed">
-            <strong class="text-zinc-400">ember</strong> funktioniert komplett standalone · <strong class="text-zinc-400">Stash</strong> ist optional mit demselben Konto nutzbar.
+            ${typeof t === 'function' ? t('auth.standaloneHint') : '<strong class="text-zinc-400">ember</strong> funktioniert komplett standalone · <strong class="text-zinc-400">Stash</strong> ist optional mit demselben Konto nutzbar.'}
           </p>
         </div>
       </div>
@@ -339,7 +339,7 @@
     const msgEl = document.getElementById('emberAuthMsg');
     const btn = document.getElementById('emberAuthSubmitBtn');
     if (btn) btn.disabled = true;
-    if (msgEl) { msgEl.classList.remove('hidden'); msgEl.className = 'text-[11px] text-zinc-400'; msgEl.textContent = 'Bitte warten…'; }
+    if (msgEl) { msgEl.classList.remove('hidden'); msgEl.className = 'text-[11px] text-zinc-400'; msgEl.textContent = typeof t === 'function' ? t('auth.pleaseWait') : 'Bitte warten…'; }
     try {
       if (_authMode === 'login') {
         await emberAuthSignIn(email, password);
@@ -351,17 +351,17 @@
       } else if (_authMode === 'signup') {
         const res = await emberAuthSignUp(email, password);
         if (res.needsConfirmation) {
-          if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = '✓ Bestätigungs-Mail gesendet. Bitte Postfach prüfen und danach anmelden. (Falls die E-Mail schon bei Stash existiert, direkt anmelden.)'; }
+          if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = typeof t === 'function' ? t('auth.signupSent') : '✓ Bestätigungs-Mail gesendet. Bitte Postfach prüfen und danach anmelden. (Falls die E-Mail schon bei Stash existiert, direkt anmelden.)'; }
         } else {
           emberCloseAuthOverlay();
           if (typeof showToast === 'function') showToast('✓ Konto erstellt & angemeldet');
         }
       } else if (_authMode === 'magic') {
         await emberAuthMagicLink(email);
-        if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = '✓ Magic Link gesendet. Bitte Postfach prüfen.'; }
+        if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = typeof t === 'function' ? t('auth.magicSent') : '✓ Magic Link gesendet. Bitte Postfach prüfen.'; }
       } else if (_authMode === 'reset') {
         await emberAuthResetPassword(email);
-        if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = '✓ Passwort-Reset-Link gesendet. Bitte Postfach prüfen.'; }
+        if (msgEl) { msgEl.className = 'text-[11px] text-emerald-400'; msgEl.textContent = typeof t === 'function' ? t('auth.resetSent') : '✓ Passwort-Reset-Link gesendet. Bitte Postfach prüfen.'; }
       }
     } catch (e) {
       if (msgEl) { msgEl.className = 'text-[11px] text-rose-400'; msgEl.textContent = String(e?.message || e); }
@@ -380,27 +380,27 @@
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white">Ember-Konto <span class="text-zinc-400 font-normal">(Stash optional)</span></span>
+          <span class="text-xs font-semibold text-white">${typeof t === 'function' ? t('auth.cardTitle') : 'Ember-Konto <span class="text-zinc-400 font-normal">(Stash optional)</span>'}</span>
           <span class="text-[11px] font-medium ${sess && sess.access_token ? 'text-emerald-400' : (isDemo ? 'text-cyan-300' : 'text-zinc-400')}">
-            ${sess && sess.access_token ? '✓ Angemeldet' : (isDemo ? 'Sandbox-Demo' : 'Nicht angemeldet')}
+            ${sess && sess.access_token ? (typeof t === 'function' ? t('auth.signedIn') : '✓ Angemeldet') : (isDemo ? (typeof t === 'function' ? t('auth.demo') : 'Sandbox-Demo') : (typeof t === 'function' ? t('auth.signedOut') : 'Nicht angemeldet'))}
           </span>
         </div>
         ${sess && sess.access_token ? `
           <div class="text-[11px] text-zinc-300 flex items-center justify-between gap-2">
-            <span class="truncate">${esc(email || 'Angemeldeter Nutzer')}</span>
+            <span class="truncate">${esc(email || (typeof t === 'function' ? t('auth.signedInUser') : 'Angemeldeter Nutzer'))}</span>
             <code class="text-[10px] text-zinc-500 shrink-0">${esc(uid ? uid.slice(0, 8) + '…' : '')}</code>
           </div>
           <div class="flex gap-1.5">
             <button type="button" onclick="emberAuthSignOut().then(()=>${afterLogout})"
-              class="flex-1 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-medium">Abmelden</button>
+              class="flex-1 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-medium">${typeof t === 'function' ? t('auth.signOut') : 'Abmelden'}</button>
           </div>
         ` : `
           <p class="text-[11px] text-zinc-400 leading-relaxed">
-            Nutze <strong class="text-zinc-200">ember</strong> komplett standalone mit deinem eigenen Konto. Falls du <strong class="text-zinc-200">Stash</strong> ebenfalls verwendest, gilt optional dasselbe Login.
+            ${typeof t === 'function' ? t('auth.cardHint') : 'Nutze <strong class="text-zinc-200">ember</strong> komplett standalone mit deinem eigenen Konto. Falls du <strong class="text-zinc-200">Stash</strong> ebenfalls verwendest, gilt optional dasselbe Login.'}
           </p>
           <div class="flex gap-1.5">
             <button type="button" onclick="emberOpenAuthOverlay({ allowClose: true })"
-              class="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">Anmelden / Registrieren</button>
+              class="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('auth.signInUp') : 'Anmelden / Registrieren'}</button>
             ${isDemo ? '' : `<button type="button" onclick="emberAuthStartDemo()" class="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-zinc-200 text-xs">Sandbox</button>`}
           </div>
         `}

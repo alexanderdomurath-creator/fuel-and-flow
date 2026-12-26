@@ -186,7 +186,7 @@ let hhSyncBusy = false;
 async function hhTriggerAction(actionId, variantId, opts = {}) {
   const allowWithoutStock = !!(opts && opts.allowWithoutStock);
   if (!allowWithoutStock && typeof invEnabled === 'function' && !invEnabled()) {
-    if (typeof showToast === 'function') showToast('Bitte zuerst das Lager-Modul aktivieren.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hh.enableInventory') : 'Bitte zuerst das Lager-Modul aktivieren.');
     return;
   }
   const cfg = hhCfg();
@@ -201,7 +201,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
   if (!assigned.length && !allowWithoutStock) {
     saveState();
     render();
-    if (typeof showToast === 'function') showToast(`Bitte zuerst einen Artikel für „${action.name}“ zuweisen.`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hh.assignItem', { name: action.name }) : `Bitte zuerst einen Artikel für „${action.name}“ zuweisen.`);
     hhOpenConfigModal(actionId);
     return;
   }
@@ -262,7 +262,7 @@ async function hhTriggerAction(actionId, variantId, opts = {}) {
     }
     if (res.warnings && res.warnings.length) warnMsg = res.warnings[0];
   } else {
-    warnMsg = 'Bestand ist 0 – nur CO₂e protokolliert';
+    warnMsg = typeof t === 'function' ? t('hh.stockZero') : 'Bestand ist 0 – nur CO₂e protokolliert';
   }
 
   const stockAccount = hhStockAccountFor(action, primaryItem);
@@ -400,7 +400,7 @@ async function hhSyncPending(silent = true) {
     }
     if (co2) {
       saveState();
-      if (!silent && typeof showToast === 'function') showToast(`Haushalt-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
+      if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('hh.syncToast', { count: co2 }) : `Haushalt-Sync: ${co2} CO₂-Buchung(en) nach Stash gesendet.`);
     }
   } finally {
     hhSyncBusy = false;
@@ -555,7 +555,7 @@ function hhRenderQuickBar(opts = {}) {
 
   const stockBadge = (action, variant) => {
     const main = (action.bom || []).find(b => b.foodId && state.inventory && state.inventory[b.foodId]);
-    if (!main) return { html: '<span class="text-[10px] text-cyan-300">Artikel wählen</span>', low: false, item: null };
+    if (!main) return { html: `<span class="text-[10px] text-cyan-300">${typeof t === 'function' ? t('hh.pickItemShort') : 'Artikel wählen'}</span>`, low: false, item: null };
     const it = state.inventory[main.foodId];
     const cur = Math.max(0, Number(it.currentGrams) || 0);
     const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : it.unit;
@@ -593,7 +593,7 @@ function hhRenderQuickBar(opts = {}) {
             </div>` : ''}
             <button type="button" onclick="hhTriggerAction('${action.id}', '${invEsc(v.id)}')"
               class="flex-1 py-2 px-2.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/45 text-cyan-300 text-xs font-semibold transition truncate">
-              Buchen (−${hhSlotQty(action.bom[0], v)} ${st.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(st.item.unit) : st.item.unit) : fallbackUnit})
+              ${typeof t === 'function' ? t('hh.bookBtn', { qty: hhSlotQty(action.bom[0], v), unit: st.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(st.item.unit) : st.item.unit) : fallbackUnit }) : `Buchen (−${hhSlotQty(action.bom[0], v)} ${st.item ? invEsc(typeof invNormUnit === 'function' ? invNormUnit(st.item.unit) : st.item.unit) : fallbackUnit})`}
             </button>
           </div>
         </div>`;
@@ -660,7 +660,7 @@ function hhOpenConfigModal(focusActionId = '') {
         <div class="grid grid-cols-3 gap-1.5">
           <label class="col-span-2 text-[10px] text-zinc-400">${invEsc(mainSlot.label)} (aktiver Artikel)
             <select onchange="hhUpdateBom('${a.id}', 0, 'foodId', this.value)" class="${inp}">
-              <option value="">– Artikel wählen –</option>
+              <option value="">${typeof t === 'function' ? t('hh.pickItemOpt') : '– Artikel wählen –'}</option>
               ${allItems.map(it => `<option value="${invEsc(it.foodId)}" ${mainSlot.foodId === it.foodId ? 'selected' : ''}>${invEsc(it.name)} (${invFmtGrams(it.currentGrams, it.unit)})</option>`).join('')}
             </select>
           </label>
@@ -673,7 +673,7 @@ function hhOpenConfigModal(focusActionId = '') {
           <div class="grid grid-cols-3 gap-1.5 items-end">
             <label class="col-span-2 text-[10px] text-zinc-400">Zusatz (${invEsc(ex.label)})
               <select onchange="hhUpdateBom('${a.id}', ${i + 1}, 'foodId', this.value)" class="${inp}">
-                <option value="">– kein Zusatz –</option>
+                <option value="">${typeof t === 'function' ? t('hh.noExtraOpt') : '– kein Zusatz –'}</option>
                 ${allItems.map(it => `<option value="${invEsc(it.foodId)}" ${ex.foodId === it.foodId ? 'selected' : ''}>${invEsc(it.name)} (${invFmtGrams(it.currentGrams, it.unit)})</option>`).join('')}
               </select>
             </label>
@@ -684,7 +684,7 @@ function hhOpenConfigModal(focusActionId = '') {
               <button type="button" onclick="hhRemoveBom('${a.id}', ${i + 1})" class="px-2 py-1.5 rounded-lg bg-zinc-800 text-zinc-400 hover:text-rose-300 text-xs">✕</button>
             </div>
           </div>`).join('')}
-        <button type="button" onclick="hhAddExtraBom('${a.id}')" class="text-[11px] text-sky-300 underline">+ Zusatzmittel (z. B. Weichspüler)</button>
+        <button type="button" onclick="hhAddExtraBom('${a.id}')" class="text-[11px] text-sky-300 underline">${typeof t === 'function' ? t('hh.addExtraBtn') : '+ Zusatzmittel (z. B. Weichspüler)'}</button>
 
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 pt-1 border-t border-zinc-800">
           <label class="text-[10px] text-zinc-400">Meldebestand (${invEsc(mainUnit)})
@@ -696,7 +696,7 @@ function hhOpenConfigModal(focusActionId = '') {
               <option value="1100" ${a.costCenter === '1100' ? 'selected' : ''}>1100 Alltag</option>
             </select>
           </label>
-          <label class="text-[10px] text-zinc-400">Soll-Konto
+          <label class="text-[10px] text-zinc-400">${typeof t === 'function' ? t('hh.debitAccLabel') : 'Soll-Konto'}
             <input type="text" value="${invEsc(a.expenseAccount)}" maxlength="10" onchange="hhUpdateAction('${a.id}', 'expenseAccount', this.value)" class="${inp}" />
           </label>
           <label class="text-[10px] text-zinc-400">Haben-Konto (14xx)
@@ -742,7 +742,7 @@ function hhUpdateBom(actionId, idx, field, val) {
 function hhAddExtraBom(actionId) {
   const a = hhAction(actionId);
   if (!a) return;
-  a.bom.push({ id: 'extra_' + Date.now(), role: 'extra', label: 'Weichspüler / Zusatz', foodId: '', qty: 1 });
+  a.bom.push({ id: 'extra_' + Date.now(), role: 'extra', label: typeof t === 'function' ? t('hh.extraDefault') : 'Weichspüler / Zusatz', foodId: '', qty: 1 });
   saveState();
   hhOpenConfigModal(actionId);
 }
@@ -765,7 +765,7 @@ function hhUpdateAction(actionId, field, val) {
   } else if (field === 'expenseAccount' || field === 'stockAccount') {
     const clean = String(val || '').trim();
     if (HH_SUMMARY_ACCOUNTS.has(clean)) {
-      if (typeof showToast === 'function') showToast(`Sammelkonto ${clean} darf nicht direkt bebucht werden!`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hh.summaryAccBlocked', { acc: clean }) : `Sammelkonto ${clean} darf nicht direkt bebucht werden!`);
       hhOpenConfigModal(actionId);
       return;
     }
@@ -791,7 +791,7 @@ function hhOpenHistoryModal() {
       <div class="flex items-start justify-between gap-2">
         <div>
           <h3 class="text-base font-semibold text-white">Haushalts-Journal (Material, Stash &amp; CO₂e)</h3>
-          <p class="text-[11px] text-zinc-400">Letzte ${logs.length} Vorgänge inkl. Beleg-, Finanz- und CO₂e-Status.</p>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('hh.journalSubtitle', { count: logs.length }) : `Letzte ${logs.length} Vorgänge inkl. Beleg-, Finanz- und CO₂e-Status.`}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -802,7 +802,7 @@ function hhOpenHistoryModal() {
             <span class="text-[10px] text-zinc-400">${invEsc(l.date)} · KST ${invEsc(l.costCenter)}</span>
           </div>
           <div class="flex flex-wrap gap-2 text-[10px] text-zinc-400">
-            ${l.matDocId ? `<span>Beleg: <b class="text-zinc-200">${invEsc(l.matDocId)}</b></span>` : ''}
+            ${l.matDocId ? `<span>${typeof t === 'function' ? t('hh.docLabel', { id: invEsc(l.matDocId) }) : `Beleg: <b class="text-zinc-200">${invEsc(l.matDocId)}</b>`}</span>` : ''}
             <span>Wert: <b class="text-zinc-200">${invEur(l.totalValue)}</b> (${invEsc(l.expenseAccount)}/${invEsc(l.stockAccount)})</span>
             <span>CO₂e: <b class="text-cyan-300">${Number(l.co2Kg).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg</b></span>
           </div>
@@ -810,14 +810,14 @@ function hhOpenHistoryModal() {
             <span class="text-zinc-500">Stash: ${l.finDocId ? '✓ gebucht (Altbestand)' : 'Nur intern in ember'} · CO₂: ${l.co2SyncedAt ? '✓ synced' : 'lokal'}</span>
             ${!l.isReversed ? `<button type="button" onclick="hhReverseLog('${invEsc(l.id)}'); hhOpenHistoryModal();" class="text-sky-300 underline">↺ Stornieren</button>` : ''}
           </div>
-        </div>`).join('') : '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Haushalts-Aktionen gebucht.</p>'}
+        </div>`).join('') : `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('hh.journalEmpty') : 'Noch keine Haushalts-Aktionen gebucht.'}</p>`}
     </div>`);
 }
 
 function hhLogHandwashForMeal(dateStr, mealLabel) {
   return hhTriggerAction('hh_handwash', 'hand', {
     dateStr: dateStr || (typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10)),
-    label: mealLabel ? `Handspülgang (${mealLabel})` : 'Handspülgang',
+    label: mealLabel ? (typeof t === 'function' ? t('hh.handwashMeal', { meal: mealLabel }) : `Handspülgang (${mealLabel})`) : (typeof t === 'function' ? t('hh.handwashDefault') : 'Handspülgang'),
     allowWithoutStock: true
   });
 }

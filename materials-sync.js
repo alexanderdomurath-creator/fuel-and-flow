@@ -258,11 +258,11 @@ function mirrorHash(obj) {
 const mirrorMemStore = new Map();
 function mirrorOpenDb() {
   return new Promise((resolve, reject) => {
-    if (typeof indexedDB === 'undefined') { reject(new Error('IndexedDB nicht verfügbar')); return; }
+    if (typeof indexedDB === 'undefined') { reject(new Error(typeof t === 'function' ? t('ms.idbUnavailable') : 'IndexedDB nicht verfügbar')); return; }
     const req = indexedDB.open(MIRROR_DB, 1);
     req.onupgradeneeded = () => { if (!req.result.objectStoreNames.contains(MIRROR_STORE)) req.result.createObjectStore(MIRROR_STORE); };
     req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('Spiegel-DB nicht öffnbar'));
+    req.onerror = () => reject(req.error || new Error(typeof t === 'function' ? t('ms.dbOpenErr') : 'Spiegel-DB nicht öffnbar'));
   });
 }
 async function mirrorKvGet(key) {
@@ -319,7 +319,7 @@ async function matMirrorRun({ force = false } = {}) {
   if (!force && !matMirrorEnabled()) return;
   const cfg = getSyncConfig();
   if (!cfg.syncKey) { matMirrorSetStatus('error', 'Sync-Key fehlt (Cloud-Sync einrichten).'); return; }
-  if (isAppOffline()) { matMirrorSetStatus('offline', 'Offline – Abgleich folgt, sobald wieder Empfang da ist.'); return; }
+  if (isAppOffline()) { matMirrorSetStatus('offline', typeof t === 'function' ? t('ms.offline') : 'Offline – Abgleich folgt, sobald wieder Empfang da ist.'); return; }
   matMirrorBusy = true;
   matMirrorSetStatus('running', 'Gleiche ab …');
   let pushed = 0, total = 0;
@@ -370,10 +370,10 @@ async function matMirrorRun({ force = false } = {}) {
     }
     store.lastOk = new Date().toISOString();
     await mirrorKvPut(skey, store);
-    matMirrorSetStatus('ok', pushed ? `${pushed} Zeilen gesendet` : 'Alles aktuell', { pushed, total, at: store.lastOk });
+    matMirrorSetStatus('ok', pushed ? (typeof t === 'function' ? t('ms.sentRows', { count: pushed }) : `${pushed} Zeilen gesendet`) : (typeof t === 'function' ? t('ms.allUpToDate') : 'Alles aktuell'), { pushed, total, at: store.lastOk });
   } catch (e) {
-    if (e && e.missing) matMirrorSetStatus('missing', 'Tabellen/Spalten fehlen – SQL im Supabase-SQL-Editor ausführen („Tabellen-SQL“), danach „Jetzt abgleichen“.', { pushed, total });
-    else matMirrorSetStatus('error', `Abgleich fehlgeschlagen: ${e && e.message ? e.message : 'Fehler'} – wird später erneut versucht.`, { pushed, total });
+    if (e && e.missing) matMirrorSetStatus('missing', typeof t === 'function' ? t('ms.tablesMissing') : 'Tabellen/Spalten fehlen – SQL im Supabase-SQL-Editor ausführen („Tabellen-SQL“), danach „Jetzt abgleichen“.', { pushed, total });
+    else matMirrorSetStatus('error', typeof t === 'function' ? t('ms.syncErr', { msg: e && e.message ? e.message : t('common.error') }) : `Abgleich fehlgeschlagen: ${e && e.message ? e.message : 'Fehler'} – wird später erneut versucht.`, { pushed, total });
   } finally {
     matMirrorBusy = false;
     if (matMirrorDirty) { matMirrorDirty = false; matMirrorSchedule(3000); }
@@ -383,10 +383,10 @@ async function matMirrorRun({ force = false } = {}) {
 // ---------- Oberfläche (Karte im Food-Zahnrad) ----------
 function matMirrorStatusText() {
   const s = matMirrorStatus;
-  if (!matMirrorEnabled()) return 'Aus – lokale Daten werden nicht in Tabellen gespiegelt.';
-  const when = s.at ? ` · letzter Abgleich ${new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}` : '';
-  if (s.state === 'ok') return `${s.message}${s.total ? ` · ${s.total} Zeilen gespiegelt` : ''}${when}`;
-  return (s.message || 'Bereit.') + when;
+  if (!matMirrorEnabled()) return typeof t === 'function' ? t('ms.statusOff') : 'Aus – lokale Daten werden nicht in Tabellen gespiegelt.';
+  const when = s.at ? (typeof t === 'function' ? t('ms.lastSync', { when: new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }) : ` · letzter Abgleich ${new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`) : '';
+  if (s.state === 'ok') return `${s.message}${s.total ? (typeof t === 'function' ? t('ms.mirroredRows', { total: s.total }) : ` · ${s.total} Zeilen gespiegelt`) : ''}${when}`;
+  return (s.message || (typeof t === 'function' ? t('ms.ready') : 'Bereit.')) + when;
 }
 
 function matMirrorUpdateStatusUi() {
@@ -401,14 +401,14 @@ function matMirrorRenderCard() {
   return `
     <div class="p-3.5 rounded-2xl border bg-zinc-900/90 border-border space-y-2">
       <div class="flex items-center justify-between gap-2">
-        <div class="text-xs font-semibold text-white">Relationaler Spiegel (Supabase)</div>
-        <button type="button" onclick="matMirrorToggle()" class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? 'An' : 'Aus'}</button>
+        <div class="text-xs font-semibold text-white">${typeof t === 'function' ? t('ms.cardTitle') : 'Relationaler Spiegel (Supabase)'}</div>
+        <button type="button" onclick="matMirrorToggle()" class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 ${on ? 'bg-cyan-500 text-zinc-950' : 'bg-zinc-800 text-zinc-400'}">${on ? (typeof t === 'function' ? t('ms.on') : 'An') : (typeof t === 'function' ? t('ms.off') : 'Aus')}</button>
       </div>
-      <div class="text-[10px] text-zinc-500">Stammdaten, Stücklisten und Materialbelege zusätzlich in Tabellen (Auswertungen, Power BI). Die App arbeitet weiter lokal zuerst.</div>
+      <div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('ms.cardDesc') : 'Stammdaten, Stücklisten und Materialbelege zusätzlich in Tabellen (Auswertungen, Power BI). Die App arbeitet weiter lokal zuerst.'}</div>
       <div id="mat-mirror-status" class="text-[11px] text-zinc-300">${matMirrorStatusText()}</div>
       <div class="flex gap-2">
-        ${on ? `<button type="button" onclick="matMirrorNow()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Jetzt abgleichen</button>` : ''}
-        <button type="button" onclick="matMirrorShowSql()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">Tabellen-SQL</button>
+        ${on ? `<button type="button" onclick="matMirrorNow()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('ms.syncNow') : 'Jetzt abgleichen'}</button>` : ''}
+        <button type="button" onclick="matMirrorShowSql()" class="flex-1 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold">${typeof t === 'function' ? t('ms.tableSql') : 'Tabellen-SQL'}</button>
       </div>
     </div>`;
 }
@@ -427,13 +427,13 @@ function matMirrorShowSql() {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Tabellen-SQL</h3>
-          <p class="text-[11px] text-zinc-400">Einmalig im Supabase-SQL-Editor ausführen, danach „Jetzt abgleichen“.</p>
+          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('ms.tableSql') : 'Tabellen-SQL'}</h3>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('ms.sqlDesc') : 'Einmalig im Supabase-SQL-Editor ausführen, danach „Jetzt abgleichen“.'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
       <pre class="max-h-72 overflow-auto rounded-xl bg-zinc-950 border border-border p-3 text-[10px] leading-snug text-zinc-300 whitespace-pre">${invEsc(MIRROR_SQL)}</pre>
-      <button type="button" onclick="matMirrorCopySql()" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">SQL kopieren</button>
+      <button type="button" onclick="matMirrorCopySql()" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">${typeof t === 'function' ? t('ms.copySql') : 'SQL kopieren'}</button>
     </div>`);
 }
 

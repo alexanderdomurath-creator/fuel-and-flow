@@ -94,10 +94,10 @@ function nfSyncHabit(habitId, dateStr) {
     const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
     if (!done) {
       if (existing) {
-        const rev = invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${habit ? habit.name : 'Habit'} zurückgenommen` });
+        const rev = invReverseDocument(existing.docId, { save: false, label: typeof t === 'function' ? t('nf.revLabel', { docId: existing.docId, name: habit ? habit.name : 'Habit' }) : `Storno ${existing.docId}: ${habit ? habit.name : 'Habit'} zurückgenommen` });
         if (rev && rev.ok && typeof showToast === 'function') {
           const revQty = (existing.items || []).reduce((s, l) => s + Math.abs(Number(l.quantityGrams) || 0), 0);
-          showToast(`${habit ? habit.name : 'Habit'}-Verbrauch storniert (+${fmtQty(revQty)} ${u} zurückgebucht)`);
+          showToast(typeof t === 'function' ? t('nf.revToast', { name: habit ? habit.name : 'Habit', qty: fmtQty(revQty), unit: u }) : `${habit ? habit.name : 'Habit'}-Verbrauch storniert (+${fmtQty(revQty)} ${u} zurückgebucht)`);
         }
       }
       return;
@@ -105,7 +105,7 @@ function nfSyncHabit(habitId, dateStr) {
     if (existing) return;
     if (typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return;
     const avail = Number(it.currentGrams) || 0;
-    if (avail <= 0) { if (typeof showToast === 'function') showToast(`${it.name} ist leer (0 ${u}) – Verbrauch nicht gebucht`); return; }
+    if (avail <= 0) { if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('nf.emptyToast', { name: it.name, unit: u }) : `${it.name} ist leer (0 ${u}) – Verbrauch nicht gebucht`); return; }
     const deduct = Math.min(amount, avail);
     const res = invPostDoc({
       movementType: 'GI_CONSUMPTION', postingDate: dateStr, referenceId: refId,
@@ -114,7 +114,7 @@ function nfSyncHabit(habitId, dateStr) {
       save: false
     });
     if (!res.ok) {
-      if (typeof showToast === 'function') showToast(`Verbrauch nicht gebucht: ${res.errors[0]}`);
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('nf.errBook', { err: res.errors[0] }) : `Verbrauch nicht gebucht: ${res.errors[0]}`);
       return;
     }
     const rest = Math.max(0, avail - deduct);
@@ -142,7 +142,7 @@ function nfItemCardHtml(it, card) {
   const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
   const chk = `<label class="flex items-start gap-2 text-[11px] text-zinc-300">
       <input type="checkbox" ${it.nonFood ? 'checked' : ''} onchange="nfSetNonFood('${key}', this.checked)" class="accent-cyan-500 mt-0.5">
-      <span>Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting</span></label>`;
+      <span>${typeof t === 'function' ? t('nf.flagLabel') : 'Non-Food-Artikel (Seife, Putzmittel …) – ohne Nährwerte, nicht im Ernährungs-Reporting'}</span></label>`;
   if (!it.nonFood) return card('Non-Food', chk);
   const hu = it.habitUse || { habitId: '', amount: 0 };
   const selectedHabitId = nfResolveEffectiveHabitId(hu.habitId);
@@ -171,20 +171,20 @@ function nfItemCardHtml(it, card) {
       <span>${co2Val
         ? `CO₂e hinterlegt: <b class="text-white">${co2Val} kg / ${invEsc(u)}</b>${autoCo2 > 0 ? ` (Fallback: ${autoCo2Str} kg)` : ''}`
         : `CO₂e-Fallback (Auto): <b class="text-zinc-200">${autoCo2Str} kg / ${invEsc(u)}</b>`}</span>
-      <button type="button" id="nfCo2Btn_${key}" onclick="nfEstimateCo2('${key}')" class="text-sky-300 underline">${co2Val ? 'CO₂e neu schätzen' : 'CO₂e automatisch schätzen'}</button>
+      <button type="button" id="nfCo2Btn_${key}" onclick="nfEstimateCo2('${key}')" class="text-sky-300 underline">${co2Val ? (typeof t === 'function' ? t('nf.co2Reest') : 'CO₂e neu schätzen') : (typeof t === 'function' ? t('nf.co2Auto') : 'CO₂e automatisch schätzen')}</button>
     </div>
     <div class="grid grid-cols-2 gap-1.5">
-      <label class="text-[10px] text-zinc-500">Habit (Auslöser)
+      <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('nf.habitLabel') : 'Habit (Auslöser)'}
         <select onchange="nfSetHabitUse('${key}', 'habitId', this.value)" class="${inp}">
-          <option value="">– kein Habit –</option>
+          <option value="">${typeof t === 'function' ? t('nf.noHabit') : '– kein Habit –'}</option>
           ${habits.map(h => `<option value="${invEsc(h.id)}" ${h.id === selectedHabitId ? 'selected' : ''}>${invEsc(h.icon)} ${invEsc(h.name)}</option>`).join('')}
         </select></label>
       <label class="text-[10px] text-zinc-500">Verbrauch je Abhaken (${u})
-        <input type="text" inputmode="decimal" value="${amount > 0 ? String(amount).replace('.', ',') : ''}" placeholder="z. B. 5" onchange="nfSetHabitUse('${key}', 'amount', this.value)" class="${inp}"></label>
+        <input type="text" inputmode="decimal" value="${amount > 0 ? String(amount).replace('.', ',') : ''}" placeholder="5" onchange="nfSetHabitUse('${key}', 'amount', this.value)" class="${inp}"></label>
     </div>
-    ${uses !== null ? `<div class="text-[11px] text-zinc-400">Bestand reicht für ca. <b class="text-white">${uses}×</b> ${invEsc(cur.name)}. Jedes Abhaken bucht ${invFmtGrams(amount, u)} ab, Zurücknehmen storniert den Beleg.</div>`
-      : '<div class="text-[11px] text-zinc-500">Habit und Menge wählen – dann wird der Bestand beim Abhaken automatisch gebucht.</div>'}
-    ${nfFindShowerHabit() ? '' : `<button type="button" onclick="nfCreateShowerHabit('${key}')" class="text-[11px] text-sky-300 underline inline-flex items-center gap-1">${uiIcon('shower', 'w-3.5 h-3.5')}<span>Habit „Duschen“ anlegen und verknüpfen</span></button>`}`);
+    ${uses !== null ? `<div class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('nf.usesHint', { uses, name: invEsc(cur.name), amount: invFmtGrams(amount, u) }) : `Bestand reicht für ca. <b class="text-white">${uses}×</b> ${invEsc(cur.name)}. Jedes Abhaken bucht ${invFmtGrams(amount, u)} ab, Zurücknehmen storniert den Beleg.`}</div>`
+      : `<div class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('nf.pickHint') : 'Habit und Menge wählen – dann wird der Bestand beim Abhaken automatisch gebucht.'}</div>`}
+    ${nfFindShowerHabit() ? '' : `<button type="button" onclick="nfCreateShowerHabit('${key}')" class="text-[11px] text-sky-300 underline inline-flex items-center gap-1">${uiIcon('shower', 'w-3.5 h-3.5')}<span>${typeof t === 'function' ? t('nf.createShowerBtn') : 'Habit „Duschen“ anlegen und verknüpfen'}</span></button>`}`);
 }
 
 function nfSetNonFood(key, on) {
@@ -244,7 +244,7 @@ async function nfEstimateCo2(key) {
   let kg = 0;
   let reason = '';
   if (apiKey && typeof invCallGemini === 'function') {
-    if (btn) { btn.disabled = true; btn.textContent = 'Schätze …'; }
+    if (btn) { btn.disabled = true; btn.textContent = typeof t === 'function' ? t('nf.estimating') : 'Schätze …'; }
     try {
       const packHint = Number(it.unitSize) > 0 ? ` (Inhalt je Stück: ${it.unitSize} ${u})` : (Number(it.defaultPackSize) > 0 ? ` (Gebindegröße: ${it.defaultPackSize} ${u})` : '');
       const schema = {
@@ -273,8 +273,8 @@ async function nfEstimateCo2(key) {
   const fmt = String(rounded).replace('.', ',');
   if (typeof showToast === 'function') {
     showToast(usedFallback
-      ? `CO₂e-Heuristik übernommen: ${fmt} kg / ${u}`
-      : `CO₂e geschätzt: ${fmt} kg / ${u}${reason ? ` (${reason})` : ''}`);
+      ? (typeof t === 'function' ? t('nf.co2Heuristic', { val: fmt, unit: u }) : `CO₂e-Heuristik übernommen: ${fmt} kg / ${u}`)
+      : (typeof t === 'function' ? t('nf.co2Estimated', { val: fmt, unit: u, reason: reason ? ` (${reason})` : '' }) : `CO₂e geschätzt: ${fmt} kg / ${u}${reason ? ` (${reason})` : ''}`));
   }
 }
 
@@ -283,7 +283,7 @@ function nfSetInventoryAccount(key, acc) {
   if (!it) return;
   const clean = String(acc || '').trim();
   if (clean === '1400' || clean === '4300' || clean === '1300') {
-    if (typeof showToast === 'function') showToast(`Sammelkonto ${clean} darf nicht direkt bebucht werden – bitte Unterkonto (z. B. 1410) wählen.`);
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('nf.summaryAccountBlocked', { acc: clean }) : `Sammelkonto ${clean} darf nicht direkt bebucht werden – bitte Unterkonto (z. B. 1410) wählen.`);
     render();
     return;
   }

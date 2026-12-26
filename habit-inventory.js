@@ -428,7 +428,7 @@ function hiSyncHabit(habitId, dateStr, opts = {}) {
     });
 
     if (!opts.silent && typeof showToast === 'function') {
-      showToast(`↺ ${habitName}: +${hiFmtQty(restoreQty, uncheckEntry.unit)} ${uncheckEntry.item_name} zurückgebucht`);
+      showToast(typeof t === 'function' ? t('hi.undoToast', { habit: habitName, qty: `${hiFmtQty(restoreQty, uncheckEntry.unit)}`, name: uncheckEntry.item_name }) : `↺ ${habitName}: +${hiFmtQty(restoreQty, uncheckEntry.unit)} ${uncheckEntry.item_name} zurückgebucht`);
     }
     hiScheduleAuditSync(1500);
     return { ok: true, action: 'uncheck', audit: uncheckEntry, stockAfter };
@@ -444,16 +444,16 @@ function hiSyncHabit(habitId, dateStr, opts = {}) {
   const qty = Number(link.quantityPerCheckin);
   if (!Number.isFinite(qty) || qty <= 0) {
     if (!opts.silent && typeof showToast === 'function') {
-      showToast(`⚠️ ${habitName}: Abgangsmenge muss > 0 sein – bitte Verknüpfung prüfen.`);
+      showToast(typeof t === 'function' ? t('hi.qtyPositiveErr', { habit: habitName }) : `⚠️ ${habitName}: Abgangsmenge muss > 0 sein – bitte Verknüpfung prüfen.`);
     }
     return { ok: false, action: 'invalid_qty' };
   }
 
   const it = state && state.inventory ? state.inventory[link.itemId] : null;
   if (!it || (typeof invIsActiveItem === 'function' && !invIsActiveItem(it))) {
-    const locTxt = link.locationOrCategory || 'Lager';
+    const locTxt = link.locationOrCategory || (typeof t === 'function' ? t('hi.defaultLoc') : 'Lager');
     if (!opts.silent && typeof showToast === 'function') {
-      showToast(`⚠️ ${habitName}: Verknüpfter Artikel nicht in ${locTxt} gefunden – kein Abgang gebucht.`);
+      showToast(typeof t === 'function' ? t('hi.itemNotFound', { habit: habitName, loc: locTxt }) : `⚠️ ${habitName}: Verknüpfter Artikel nicht in ${locTxt} gefunden – kein Abgang gebucht.`);
     }
     return { ok: false, action: 'missing_item' };
   }
@@ -474,7 +474,7 @@ function hiSyncHabit(habitId, dateStr, opts = {}) {
       addedShop = phAddToShoppingList(it.foodId, { silent: true });
     }
     if (!opts.silent && typeof showToast === 'function') {
-      showToast(`⚠️ ${it.name} ist leer (0 ${hiUnitLabel(u)}) in ${locLabel} – kein Abgang gebucht${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
+      showToast(typeof t === 'function' ? t('hi.itemEmpty', { name: it.name, unit: hiUnitLabel(u), loc: locLabel, shop: addedShop ? t('hi.addedShopSuffix') : '' }) : `⚠️ ${it.name} ist leer (0 ${hiUnitLabel(u)}) in ${locLabel} – kein Abgang gebucht${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
     }
     return { ok: false, action: 'empty_stock', lowStock: lowInfo, addedShop };
   }
@@ -575,12 +575,12 @@ function hiSyncHabit(habitId, dateStr, opts = {}) {
 
   if (!opts.silent && typeof showToast === 'function') {
     if (shortfall > 0) {
-      showToast(`⚠️ ${habitName}: nur ${hiFmtQty(deduct, u)} statt ${hiFmtQty(qty, u)} von ${it.name} verfügbar – Bestand jetzt leer${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
+      showToast(typeof t === 'function' ? t('hi.shortfallToast', { habit: habitName, deduct: hiFmtQty(deduct, u), qty: hiFmtQty(qty, u), name: it.name, shop: addedShop ? t('hi.addedShopSuffix') : '' }) : `⚠️ ${habitName}: nur ${hiFmtQty(deduct, u)} statt ${hiFmtQty(qty, u)} von ${it.name} verfügbar – Bestand jetzt leer${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
     } else if (lowStock.isEmpty) {
-      showToast(`⚠️ ${it.name} jetzt leer (0 ${hiUnitLabel(u)}) in ${locLabel} – Nachkauf nötig${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
+      showToast(typeof t === 'function' ? t('hi.nowEmptyToast', { name: it.name, unit: hiUnitLabel(u), loc: locLabel, shop: addedShop ? t('hi.addedShopSuffix') : '' }) : `⚠️ ${it.name} jetzt leer (0 ${hiUnitLabel(u)}) in ${locLabel} – Nachkauf nötig${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
     } else if (lowStock.isLow) {
       const daysTxt = lowStock.daysLeft !== null ? ` (~${lowStock.daysLeft} ${lowStock.daysLeft === 1 ? 'Tag' : 'Tage'})` : '';
-      showToast(`⚠️ ${it.name} wird knapp: noch ${hiFmtQty(stockAfter, u)}${daysTxt} in ${locLabel}${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
+      showToast(typeof t === 'function' ? t('hi.lowStockToast', { name: it.name, stock: hiFmtQty(stockAfter, u), days: daysTxt, loc: locLabel, shop: addedShop ? t('hi.addedShopSuffix') : '' }) : `⚠️ ${it.name} wird knapp: noch ${hiFmtQty(stockAfter, u)}${daysTxt} in ${locLabel}${addedShop ? ' · 🛒 Auf Einkaufsliste' : ''}`);
     } else {
       showToast(`✓ ${habitName}: −${hiFmtQty(deduct, u)} ${it.name} (Rest: ${hiFmtQty(stockAfter, u)})`);
     }
@@ -707,7 +707,7 @@ async function hiSyncAuditToSupabase({ silent = false } = {}) {
         status: missing ? 'missing_table' : 'error',
         lastSyncedAt: hiAuditSyncState.lastSyncedAt,
         lastError: missing
-          ? 'Tabelle habit_inventory_audit fehlt in Supabase (SQL-Migration ausführen)'
+          ? (typeof t === 'function' ? t('hi.auditTableMissing') : 'Tabelle habit_inventory_audit fehlt in Supabase (SQL-Migration ausführen)')
           : (errBody.message || `HTTP ${res.status}`)
       };
       if (!silent && typeof showToast === 'function') showToast(`Audit-Sync: ${hiAuditSyncState.lastError}`);
@@ -721,7 +721,7 @@ async function hiSyncAuditToSupabase({ silent = false } = {}) {
     });
     hiAuditSyncState = { status: 'ok', lastSyncedAt: syncedAt, lastError: '' };
     if (typeof persistStateLocal === 'function') { try { persistStateLocal(); } catch (e) {} }
-    if (!silent && typeof showToast === 'function') showToast(`☁️ ${pending.length} Audit-Eintrag/-Einträge synchronisiert`);
+    if (!silent && typeof showToast === 'function') showToast(typeof t === 'function' ? t('hi.auditSynced', { count: pending.length }) : `☁️ ${pending.length} Audit-Eintrag/-Einträge synchronisiert`);
     if (typeof render === 'function') render();
     return { ok: true, pushed: pending.length };
   } catch (err) {
@@ -767,7 +767,7 @@ function hiInventoryCandidates(locFilter = 'all') {
 function hiItemOptionsHtml(locFilter, selectedItemId = '') {
   const items = hiInventoryCandidates(locFilter);
   const esc = typeof escapeHtmlAttr === 'function' ? escapeHtmlAttr : (s => String(s == null ? '' : s));
-  const opts = ['<option value="">– keinen Artikel verknüpfen –</option>'];
+  const opts = [`<option value="">${typeof t === 'function' ? t('hi.noItemLinkOpt') : '– keinen Artikel verknüpfen –'}</option>`];
   items.forEach(it => {
     const loc = hiItemLocationOrCategory(it);
     const stockTxt = hiFmtQty(it.currentGrams || 0, it.unit);
@@ -796,17 +796,17 @@ function hiOpenLinkEditorModal(habitId) {
         <div>
           <h3 class="text-base font-semibold text-white inline-flex items-center gap-2">
             ${typeof uiIcon === 'function' ? uiIcon('link', 'w-4 h-4 text-violet-400') : '🔗'}
-            <span>Lager-Verknüpfung: ${esc(meta.name)}</span>
+            <span>${typeof t === 'function' ? t('hi.modalTitle', { name: esc(meta.name) }) : `Lager-Verknüpfung: ${esc(meta.name)}`}</span>
           </h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Beim Abhaken wird die konfigurierte Menge automatisch abgebucht und beim Zurücknehmen sauber storniert.</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">${typeof t === 'function' ? t('hi.modalDesc') : 'Beim Abhaken wird die konfigurierte Menge automatisch abgebucht und beim Zurücknehmen sauber storniert.'}</p>
         </div>
         <button type="button" onclick="openHabitCustomizerModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
 
       ${showSertralineQuickAdd ? `
         <div class="rounded-2xl bg-violet-500/10 border border-violet-500/35 p-3 space-y-2">
-          <div class="text-xs font-semibold text-violet-200">Noch kein „Sertralin“ in der Hausapotheke gefunden</div>
-          <p class="text-[11px] text-zinc-400">Lege Sertralin direkt in der Hausapotheke an, um es mit diesem Habit zu koppeln.</p>
+          <div class="text-xs font-semibold text-violet-200">${typeof t === 'function' ? t('hi.sertralineTitle') : 'Noch kein „Sertralin“ in der Hausapotheke gefunden'}</div>
+          <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('hi.sertralineDesc') : 'Lege Sertralin direkt in der Hausapotheke an, um es mit diesem Habit zu koppeln.'}</p>
           <button type="button" onclick="hiQuickCreateSertralineAndLink()" class="px-3 py-1.5 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">+ Sertralin in Hausapotheke anlegen</button>
         </div>
       ` : ''}
@@ -814,7 +814,7 @@ function hiOpenLinkEditorModal(habitId) {
       <div class="space-y-2.5">
         <label class="block text-[10px] text-zinc-400">Standort- / Kategorie-Filter
           <select id="hiEditLocFilter" onchange="hiRefreshEditorItems('${esc(habitId)}')" class="${inp}">
-            <option value="all" ${hiEditorLocFilter === 'all' ? 'selected' : ''}>Alle Lagerorte &amp; Kategorien</option>
+            <option value="all" ${hiEditorLocFilter === 'all' ? 'selected' : ''}>${typeof t === 'function' ? t('hi.allLocations') : 'Alle Lagerorte &amp; Kategorien'}</option>
             <option value="Hausapotheke" ${hiEditorLocFilter === 'Hausapotheke' ? 'selected' : ''}>Hausapotheke (Medikamente)</option>
             <option value="Reiseapotheke" ${hiEditorLocFilter === 'Reiseapotheke' ? 'selected' : ''}>Reiseapotheke</option>
             <option value="Supplements" ${hiEditorLocFilter === 'Supplements' ? 'selected' : ''}>Supplements</option>
@@ -823,7 +823,7 @@ function hiOpenLinkEditorModal(habitId) {
           </select>
         </label>
 
-        <label class="block text-[10px] text-zinc-400">Verknüpfter Artikel (per eindeutiger Artikel-ID)
+        <label class="block text-[10px] text-zinc-400">${typeof t === 'function' ? t('hi.linkedItemLabel') : 'Verknüpfter Artikel (per eindeutiger Artikel-ID)'}
           <select id="hiEditItemId" class="${inp}">
             ${hiItemOptionsHtml(hiEditorLocFilter, cur && cur.itemId ? cur.itemId : '')}
           </select>
@@ -846,14 +846,14 @@ function hiOpenLinkEditorModal(habitId) {
 
       ${cur && cur.itemId && !linkedItem ? `
         <div class="rounded-xl bg-rose-500/15 border border-rose-500/35 px-3 py-2 text-[11px] text-rose-200">
-          ⚠️ Hinweis: Der zuvor verknüpfte Artikel (<code>${esc(cur.itemId)}</code>) existiert nicht mehr im Bestand. Bitte neu zuordnen oder Verknüpfung entfernen.
+          ${typeof t === 'function' ? t('hi.missingLinkedWarn', { id: esc(cur.itemId) }) : `⚠️ Hinweis: Der zuvor verknüpfte Artikel (<code>${esc(cur.itemId)}</code>) existiert nicht mehr im Bestand. Bitte neu zuordnen oder Verknüpfung entfernen.`}
         </div>
       ` : ''}
 
       <div class="flex gap-2 pt-1">
         ${cur && cur.itemId ? `<button type="button" onclick="hiRemoveLinkFromModal('${esc(habitId)}')" class="px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold transition">Entfernen</button>` : ''}
-        <button type="button" onclick="openHabitCustomizerModal()" class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">Zurück</button>
-        <button type="button" onclick="hiSaveLinkFromModal('${esc(habitId)}')" class="flex-1 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">Speichern</button>
+        <button type="button" onclick="openHabitCustomizerModal()" class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-300 transition">${typeof t === 'function' ? t('hi.btnBack') : 'Zurück'}</button>
+        <button type="button" onclick="hiSaveLinkFromModal('${esc(habitId)}')" class="flex-1 py-2 rounded-xl bg-violet-500 hover:bg-violet-400 text-zinc-950 text-xs font-bold transition">${typeof t === 'function' ? t('hi.btnSave') : 'Speichern'}</button>
       </div>
     </div>
   `);
@@ -892,12 +892,12 @@ function hiSaveLinkFromModal(habitId) {
   const enabled = document.getElementById('hiEditEnabled')?.checked !== false;
   if (!itemId) {
     hiRemoveLink(habitId, { save: true, renderUi: true });
-    if (typeof showToast === 'function') showToast('Verknüpfung entfernt');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hi.linkRemoved') : 'Verknüpfung entfernt');
     if (typeof openHabitCustomizerModal === 'function') openHabitCustomizerModal();
     return;
   }
   if (!qty || qty <= 0) {
-    if (typeof showToast === 'function') showToast('Bitte eine Abgangsmenge > 0 angeben.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hi.qtyRequired') : 'Bitte eine Abgangsmenge > 0 angeben.');
     return;
   }
   const it = state.inventory && state.inventory[itemId];
@@ -909,14 +909,14 @@ function hiSaveLinkFromModal(habitId) {
     lowStockThreshold: thr
   });
   if (typeof showToast === 'function') {
-    showToast(`✓ Verknüpfung gespeichert: −${hiFmtQty(qty, it ? it.unit : 'Stk')} ${it ? it.name : itemId}`);
+    showToast(typeof t === 'function' ? t('hi.linkSaved', { qty: hiFmtQty(qty, it ? it.unit : 'Stk'), name: it ? it.name : itemId }) : `✓ Verknüpfung gespeichert: −${hiFmtQty(qty, it ? it.unit : 'Stk')} ${it ? it.name : itemId}`);
   }
   if (typeof openHabitCustomizerModal === 'function') openHabitCustomizerModal();
 }
 
 function hiRemoveLinkFromModal(habitId) {
   hiRemoveLink(habitId);
-  if (typeof showToast === 'function') showToast('Lager-Verknüpfung entfernt');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('hi.stockLinkRemoved') : 'Lager-Verknüpfung entfernt');
   if (typeof openHabitCustomizerModal === 'function') openHabitCustomizerModal();
 }
 
@@ -948,18 +948,18 @@ function hiCustomizerRoutineLinksHtml() {
       <div class="flex items-center justify-between gap-2 text-[11px] bg-zinc-950/70 border border-zinc-800/80 rounded-xl px-2.5 py-1.5">
         <div class="min-w-0">
           <div class="font-semibold text-zinc-200 truncate">${esc(r.name)}</div>
-          <div class="text-[10px] text-zinc-400 truncate">${summary || 'Keine Lager-Verknüpfung'}</div>
+          <div class="text-[10px] text-zinc-400 truncate">${summary || (typeof t === 'function' ? t('hi.noStockLink') : 'Keine Lager-Verknüpfung')}</div>
         </div>
         <button type="button" onclick="hiOpenLinkEditorModal('${esc(r.id)}')"
           class="shrink-0 px-2.5 py-1 rounded-lg border text-[10px] font-semibold transition ${hasLink ? 'bg-violet-500/15 border-violet-500/40 text-violet-200 hover:bg-violet-500/25' : 'bg-zinc-900 border-border text-zinc-300 hover:text-white'}">
-          ${hasLink ? '✎ Lager' : '+ Lager'}
+          ${hasLink ? (typeof t === 'function' ? t('hi.btnEditStock') : '✎ Lager') : (typeof t === 'function' ? t('hi.btnAddStock') : '+ Lager')}
         </button>
       </div>`;
   }).join('');
   if (!rows) return '';
   return `
     <div class="pt-2 border-t border-zinc-800 space-y-1.5">
-      <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">Lager- &amp; Hausapotheken-Kopplung</div>
+      <div class="text-[10px] font-semibold uppercase tracking-wider text-zinc-400">${typeof t === 'function' ? t('hi.sectionTitle') : 'Lager- &amp; Hausapotheken-Kopplung'}</div>
       ${rows}
     </div>`;
 }
@@ -968,11 +968,11 @@ function hiNewHabitLinkFieldsHtml() {
   const inp = 'mt-0.5 w-full px-2.5 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-violet-400';
   return `
     <details class="rounded-xl bg-zinc-900/70 border border-border p-2.5">
-      <summary class="text-[11px] font-medium text-zinc-300 cursor-pointer select-none">🔗 Lager- / Hausapotheken-Artikel verknüpfen (optional)</summary>
+      <summary class="text-[11px] font-medium text-zinc-300 cursor-pointer select-none">${typeof t === 'function' ? t('hi.linkSummary') : '🔗 Lager- / Hausapotheken-Artikel verknüpfen (optional)'}</summary>
       <div class="mt-2 space-y-2">
         <label class="block text-[10px] text-zinc-400">Standort-Filter
           <select id="custom-habit-inv-loc" onchange="hiRefreshNewHabitItems()" class="${inp}">
-            <option value="all">Alle Lagerorte</option>
+            <option value="all">${typeof t === 'function' ? t('hi.allLocsShort') : 'Alle Lagerorte'}</option>
             <option value="Hausapotheke">Hausapotheke (Medikamente)</option>
             <option value="Reiseapotheke">Reiseapotheke</option>
             <option value="Supplements">Supplements</option>
@@ -1084,7 +1084,7 @@ function hiAuditCardHtml({ itemId = '', habitId = '', limit = 8, title = 'Habit-
           <div class="text-[9px] ${a.synced_at ? 'text-emerald-400/80' : 'text-amber-300/90'}">${a.synced_at ? '☁️' : 'lokal'}</div>
         </div>
       </div>`;
-  }).join('') : '<p class="text-[11px] text-zinc-500">Noch keine Lager-Abgänge aus Habits protokolliert.</p>';
+  }).join('') : `<p class="text-[11px] text-zinc-500">${typeof t === 'function' ? t('hi.auditEmpty') : 'Noch keine Lager-Abgänge aus Habits protokolliert.'}</p>`;
 
   return `
     <details class="group rounded-2xl bg-card border border-border overflow-hidden">

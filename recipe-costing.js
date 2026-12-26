@@ -150,7 +150,7 @@ function rcSparkline(series) {
   const y = v => H - pad - ((v - min) / span) * (H - 2 * pad);
   const line = pts.map(p => `${x(p.i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   const dots = pts.map(p => `<circle cx="${x(p.i).toFixed(1)}" cy="${y(p.v).toFixed(1)}" r="2.2" fill="#22d3ee"><title>${escapeHtmlAttr(series[p.i].label)}: ${invEur(p.v)}</title></circle>`).join('');
-  return `<svg viewBox="0 0 ${W} ${H}" class="w-full h-11" role="img" aria-label="Verlauf der Portionskosten"><polyline points="${line}" fill="none" stroke="#22d3ee" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
+  return `<svg viewBox="0 0 ${W} ${H}" class="w-full h-11" role="img" aria-label="${typeof t === 'function' ? t('rc.chartAria') : 'Verlauf der Portionskosten'}"><polyline points="${line}" fill="none" stroke="#22d3ee" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round"/>${dots}</svg>`;
 }
 
 // ---------- Darstellung ----------
@@ -192,10 +192,10 @@ function rcRenderCard(rec, scale) {
     const buyBetter = cfg.rate > 0 && hourly != null && hourly < cfg.rate;
     bench = `
       <div class="rounded-xl bg-zinc-950/70 border border-border p-2.5 space-y-1 text-[11px]">
-        <div class="flex justify-between gap-2"><span class="text-zinc-400">Ersparnis vs. Fremdbezug (nur Zutaten)</span><span class="font-semibold ${saveMat >= 0 ? 'text-cyan-300' : 'text-rose-300'}">${saveMat >= 0 ? '+' : '−'}${invEur(Math.abs(saveMat))} (${fmtNum(Math.abs(saveMat) / market * 100, 0)} %)</span></div>
-        ${cfg.rate > 0 && mins > 0 ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">Ersparnis inkl. Zeitkosten</span><span class="font-semibold ${saveFull >= 0 ? 'text-cyan-300' : 'text-rose-300'}">${saveFull >= 0 ? '+' : '−'}${invEur(Math.abs(saveFull))}</span></div>` : ''}
-        ${hourly != null ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">„Stundenlohn“ der Eigenproduktion</span><span class="font-semibold text-white">${invEur(hourly)}/h</span></div>` : ''}
-        ${buyBetter ? `<div class="text-cyan-300">Make-or-Buy: Dein Satz (${invEur(cfg.rate)}/h) liegt über der Ersparnis – Fremdbezug ist hier günstiger, sofern die Zeit nicht anders genutzt wird.</div>` : (cfg.rate > 0 && hourly != null ? '<div class="text-cyan-300">Make-or-Buy: Selbst kochen lohnt sich, auch bewertet mit deinem Zeitsatz.</div>' : '')}
+        <div class="flex justify-between gap-2"><span class="text-zinc-400">${typeof t === 'function' ? t('rc.savingsMat') : 'Ersparnis vs. Fremdbezug (nur Zutaten)'}</span><span class="font-semibold ${saveMat >= 0 ? 'text-cyan-300' : 'text-rose-300'}">${saveMat >= 0 ? '+' : '−'}${invEur(Math.abs(saveMat))} (${fmtNum(Math.abs(saveMat) / market * 100, 0)} %)</span></div>
+        ${cfg.rate > 0 && mins > 0 ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">${typeof t === 'function' ? t('rc.savingsFull') : 'Ersparnis inkl. Zeitkosten'}</span><span class="font-semibold ${saveFull >= 0 ? 'text-cyan-300' : 'text-rose-300'}">${saveFull >= 0 ? '+' : '−'}${invEur(Math.abs(saveFull))}</span></div>` : ''}
+        ${hourly != null ? `<div class="flex justify-between gap-2"><span class="text-zinc-400">${typeof t === 'function' ? t('rc.hourlyRate') : '„Stundenlohn“ der Eigenproduktion'}</span><span class="font-semibold text-white">${invEur(hourly)}/h</span></div>` : ''}
+        ${buyBetter ? `<div class="text-cyan-300">${typeof t === 'function' ? t('rc.mobBuy', { rate: invEur(cfg.rate) }) : `Make-or-Buy: Dein Satz (${invEur(cfg.rate)}/h) liegt über der Ersparnis – Fremdbezug ist hier günstiger, sofern die Zeit nicht anders genutzt wird.`}</div>` : (cfg.rate > 0 && hourly != null ? `<div class="text-cyan-300">${typeof t === 'function' ? t('rc.mobMake') : 'Make-or-Buy: Selbst kochen lohnt sich, auch bewertet mit deinem Zeitsatz.'}</div>` : '')}
       </div>`;
   }
 
@@ -210,13 +210,13 @@ function rcRenderCard(rec, scale) {
       const d = a.cost > 0 ? (b.cost - a.cost) / a.cost : 0;
       histHtml = `
         <div class="rounded-xl bg-zinc-950/70 border border-border p-2.5 space-y-1">
-          <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-400">Portionskosten (letzte 6 Monate, aus Einkaufspreisen)</span><span class="font-semibold ${d > 0.005 ? 'text-cyan-300' : d < -0.005 ? 'text-cyan-300' : 'text-zinc-300'}">${d > 0.005 ? '▲' : d < -0.005 ? '▼' : '→'} ${fmtNum(Math.abs(d) * 100, 0)} % seit ${escapeHtmlAttr(a.label)}</span></div>
+          <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-400">${typeof t === 'function' ? t('rc.histTitle') : 'Portionskosten (letzte 6 Monate, aus Einkaufspreisen)'}</span><span class="font-semibold ${d > 0.005 ? 'text-cyan-300' : d < -0.005 ? 'text-cyan-300' : 'text-zinc-300'}">${d > 0.005 ? '▲' : d < -0.005 ? '▼' : '→'} ${typeof t === 'function' ? t('rc.histSince', { pct: fmtNum(Math.abs(d) * 100, 0), label: escapeHtmlAttr(a.label) }) : `${fmtNum(Math.abs(d) * 100, 0)} % seit ${escapeHtmlAttr(a.label)}`}</span></div>
           ${spark}
           <div class="flex justify-between text-[9px] text-zinc-500"><span>${escapeHtmlAttr(a.label)} ${invEur(a.cost)}</span><span>${escapeHtmlAttr(b.label)} ${invEur(b.cost)}</span></div>
           ${hist.changes.length ? `<div class="pt-1 border-t border-zinc-800 space-y-0.5">${hist.changes.map(ch => `<div class="flex justify-between gap-2 text-[10px]"><span class="text-zinc-400 truncate">${escapeHtmlAttr(ch.name)}</span><span class="text-zinc-300 shrink-0">${invEur(ch.from)} → ${invEur(ch.to)} /100 g <span class="${ch.pct > 0 ? 'text-cyan-300' : 'text-cyan-300'}">(${ch.pct > 0 ? '+' : '−'}${fmtNum(Math.abs(ch.pct) * 100, 0)} %)</span></span></div>`).join('')}</div>` : ''}
         </div>`;
     } else if (have.length < 2) {
-      histHtml = '<p class="text-[10px] text-zinc-500">Preisverlauf erscheint, sobald für alle Zutaten Einkäufe aus mindestens zwei Monaten vorliegen.</p>';
+      histHtml = `<p class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('rc.histEmpty') : 'Preisverlauf erscheint, sobald für alle Zutaten Einkäufe aus mindestens zwei Monaten vorliegen.'}</p>`;
     }
   }
 
@@ -224,37 +224,37 @@ function rcRenderCard(rec, scale) {
   return `
     <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[11px] font-semibold text-zinc-300">Kalkulation je Portion</span>
+        <span class="text-[11px] font-semibold text-zinc-300">${typeof t === 'function' ? t('rc.cardTitle') : 'Kalkulation je Portion'}</span>
         <span class="text-base font-bold text-cyan-400 tabular-nums">${approx ? '≈ ' : ''}${invEur(c.cost + overheadCost)}</span>
       </div>
-      ${!c.complete ? `<div class="text-[10px] text-cyan-300">Preis fehlt für: ${c.missing.map(n => escapeHtmlAttr(n)).join(', ')} – Summe unvollständig.</div>` : ''}
-      ${c.estimated.length ? `<div class="text-[10px] text-zinc-500">≈ enthält Näherungspreise (${c.estimated.map(n => escapeHtmlAttr(n)).join(', ')}).</div>` : ''}
+      ${!c.complete ? `<div class="text-[10px] text-cyan-300">${typeof t === 'function' ? t('rc.missingPriceWarn', { list: c.missing.map(n => escapeHtmlAttr(n)).join(', ') }) : `Preis fehlt für: ${c.missing.map(n => escapeHtmlAttr(n)).join(', ')} – Summe unvollständig.`}</div>` : ''}
+      ${c.estimated.length ? `<div class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('rc.estimatedWarn', { list: c.estimated.map(n => escapeHtmlAttr(n)).join(', ') }) : `≈ enthält Näherungspreise (${c.estimated.map(n => escapeHtmlAttr(n)).join(', ')}).`}</div>` : ''}
       ${hasOverhead ? `
       <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-        ${tile('Materialkosten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : 'Zutaten')}
-        ${tile('Leistungsarten', invEur(overheadCost), `Strom & Verschleiß${ov.totalCo2g > 0 ? ` · ${Math.round(ov.totalCo2g)} g CO₂e` : ''}`)}
-        ${tile('Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}` : 'keine Zeitangabe')}
-        ${tile('Gesamtkosten', invEur(full), c.protein > 0 && full > 0 ? `${fmtNum(c.protein / full, 1)} g Protein/€` : 'pro Portion', 'text-cyan-300')}
+        ${tile(typeof t === 'function' ? t('rc.tileMat') : 'Materialkosten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : (typeof t === 'function' ? t('rc.tileIng') : 'Zutaten'))}
+        ${tile(typeof t === 'function' ? t('rc.tileOh') : 'Leistungsarten', invEur(overheadCost), `${typeof t === 'function' ? t('rc.tileOhSub') : 'Strom & Verschleiß'}${ov.totalCo2g > 0 ? ` · ${Math.round(ov.totalCo2g)} g CO₂e` : ''}`)}
+        ${tile(typeof t === 'function' ? t('rc.tileTime') : 'Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? (typeof t === 'function' ? (scale > 1 ? t('rc.tileTimeOn', { mins, scale: formatRecipeScaleLabel(scale) }) : t('rc.tileTimeMin', { mins })) : `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}`) : (typeof t === 'function' ? t('rc.tileTimeNone') : 'keine Zeitangabe'))}
+        ${tile(typeof t === 'function' ? t('rc.tileTotal') : 'Gesamtkosten', invEur(full), c.protein > 0 && full > 0 ? (typeof t === 'function' ? t('rc.proteinPerEur', { val: fmtNum(c.protein / full, 1) }) : `${fmtNum(c.protein / full, 1)} g Protein/€`) : (typeof t === 'function' ? t('rc.perPortion') : 'pro Portion'), 'text-cyan-300')}
       </div>` : `
       <div class="grid grid-cols-3 gap-1.5">
-        ${tile('Zutaten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : '')}
-        ${tile('Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}` : 'keine Zeitangabe')}
-        ${tile('Vollkosten', invEur(full), c.protein > 0 && full > 0 ? `${fmtNum(c.protein / full, 1)} g Protein/€` : '', 'text-cyan-300')}
+        ${tile(typeof t === 'function' ? t('rc.tileIng') : 'Zutaten', invEur(c.cost), scale !== 1 ? `${formatRecipeScaleLabel(scale)}: ${invEur(c.cost * scale)}` : '')}
+        ${tile(typeof t === 'function' ? t('rc.tileTime') : 'Zeit', timePerPortion > 0 ? invEur(timePerPortion) : '–', mins > 0 ? (typeof t === 'function' ? (scale > 1 ? t('rc.tileTimeOn', { mins, scale: formatRecipeScaleLabel(scale) }) : t('rc.tileTimeMin', { mins })) : `${mins} Min.${scale > 1 ? ' auf ' + formatRecipeScaleLabel(scale) : ''}`) : (typeof t === 'function' ? t('rc.tileTimeNone') : 'keine Zeitangabe'))}
+        ${tile(typeof t === 'function' ? t('rc.tileFull') : 'Vollkosten', invEur(full), c.protein > 0 && full > 0 ? (typeof t === 'function' ? t('rc.proteinPerEur', { val: fmtNum(c.protein / full, 1) }) : `${fmtNum(c.protein / full, 1)} g Protein/€`) : '', 'text-cyan-300')}
       </div>`}
       ${c.lines.length ? `
       <details>
-        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">Kosten nach Zutat (${c.lines.length})</summary>
+        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">${typeof t === 'function' ? t('rc.byIngSummary', { count: c.lines.length }) : `Kosten nach Zutat (${c.lines.length})`}</summary>
         <div class="mt-1.5 space-y-1.5">
           ${c.lines.map(l => `
             <div>
-              <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-200 truncate">${escapeHtmlAttr(l.name)} <span class="text-zinc-500">${fmtNum(l.qty, 0)} ${escapeHtmlAttr(l.unit === 'PORTION' ? 'Port.' : l.unit)}</span></span><span class="font-semibold text-white shrink-0">${l.missing ? '<span class="text-cyan-300">kein Preis</span>' : (l.estimated ? '≈ ' : '') + invEur(l.cost)}</span></div>
+              <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-200 truncate">${escapeHtmlAttr(l.name)} <span class="text-zinc-500">${fmtNum(l.qty, 0)} ${escapeHtmlAttr(l.unit === 'PORTION' ? 'Port.' : l.unit)}</span></span><span class="font-semibold text-white shrink-0">${l.missing ? `<span class="text-cyan-300">${typeof t === 'function' ? t('rc.noPrice') : 'kein Preis'}</span>` : (l.estimated ? '≈ ' : '') + invEur(l.cost)}</span></div>
               <div class="h-1 rounded bg-zinc-800 mt-0.5 overflow-hidden"><div class="h-full ${l.missing ? 'bg-cyan-400/70' : 'bg-cyan-400/80'}" style="width:${Math.max(2, Math.round(l.cost / maxLine * 100))}%"></div></div>
             </div>`).join('')}
         </div>
       </details>` : ''}
       ${hasOverhead ? `
       <details>
-        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">Leistungsarten / Gemeinkosten (${ov.breakdown.length})</summary>
+        <summary class="text-[11px] text-zinc-400 cursor-pointer hover:text-zinc-200">${typeof t === 'function' ? t('rc.ohSummary', { count: ov.breakdown.length }) : `Leistungsarten / Gemeinkosten (${ov.breakdown.length})`}</summary>
         <div class="mt-1.5 space-y-1">
           ${ov.breakdown.map(a => `
             <div class="flex justify-between gap-2 text-[11px]">
@@ -264,15 +264,15 @@ function rcRenderCard(rec, scale) {
         </div>
       </details>` : ''}
       <div class="grid grid-cols-2 gap-2">
-        <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">Zeitsatz €/h
+        <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">${typeof t === 'function' ? t('rc.rateLabel') : 'Zeitsatz €/h'}
           <input type="text" inputmode="decimal" value="${cfg.rate > 0 ? String(cfg.rate).replace('.', ',') : ''}" placeholder="0" onchange="rcSetRate(this.value)" class="${inputCls}">
         </label>
-        <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">Fremdbezug €/Portion
-          <input type="text" inputmode="decimal" value="${market > 0 ? String(market).replace('.', ',') : ''}" placeholder="z. B. 12" onchange="rcSetMarket('${rec.id}', this.value)" class="${inputCls}">
+        <label class="text-[10px] text-zinc-500 flex items-center justify-between gap-1.5">${typeof t === 'function' ? t('rc.marketLabel') : 'Fremdbezug €/Portion'}
+          <input type="text" inputmode="decimal" value="${market > 0 ? String(market).replace('.', ',') : ''}" placeholder="12" onchange="rcSetMarket('${rec.id}', this.value)" class="${inputCls}">
         </label>
       </div>
       ${bench}
       ${histHtml}
-      <p class="text-[10px] text-zinc-600">Preise: gleitender Durchschnitt aus dem Lager (Wareneinsatz). Der Zeitsatz gilt für alle Rezepte; die Kochzeit fällt einmal je Zubereitung an.</p>
+      <p class="text-[10px] text-zinc-600">${typeof t === 'function' ? t('rc.footnote') : 'Preise: gleitender Durchschnitt aus dem Lager (Wareneinsatz). Der Zeitsatz gilt für alle Rezepte; die Kochzeit fällt einmal je Zubereitung an.'}</p>
     </div>`;
 }
