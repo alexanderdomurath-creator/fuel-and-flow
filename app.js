@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-589';
+const APP_VERSION = 'v20261226-590';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;

@@ -278,7 +278,7 @@ function saGetExpenseAccountOptions() {
 function saCostCenterOptionsHtml(selectedCode) {
   const sel = String(selectedCode || '').trim();
   const list = saGetCostCenterOptions();
-  const opts = ['<option value="">– keine Kostenstelle –</option>'];
+  const opts = [`<option value="">${typeof t === 'function' ? t('sa.noCostCenterOpt') : '– keine Kostenstelle –'}</option>`];
   list.forEach(c => {
     opts.push(`<option value="${invEsc(c.id)}" ${sel === c.id ? 'selected' : ''}>${invEsc(c.label)}</option>`);
   });
@@ -291,7 +291,7 @@ function saCostCenterOptionsHtml(selectedCode) {
 function saExpenseAccountOptionsHtml(selectedCode) {
   const sel = String(selectedCode || '').trim();
   const list = saGetExpenseAccountOptions();
-  const opts = ['<option value="">– kein Aufwandskonto –</option>'];
+  const opts = [`<option value="">${typeof t === 'function' ? t('sa.noExpenseAccOpt') : '– kein Aufwandskonto –'}</option>`];
   list.forEach(ac => {
     opts.push(`<option value="${invEsc(ac.id)}" ${sel === ac.id ? 'selected' : ''}>${invEsc(ac.label)}</option>`);
   });
@@ -392,7 +392,7 @@ function saEnsureCategoriesLoaded(rerender = false) {
 function saAddCategory(rawName) {
   saEnsureCategories();
   const name = String(rawName || '').trim();
-  if (!name) return { ok: false, error: 'Bitte einen Kategorienamen eingeben.' };
+  if (!name) return { ok: false, error: typeof t === 'function' ? t('sa.catNameRequired') : 'Bitte einen Kategorienamen eingeben.' };
   if (saCategoryExists(name)) return { ok: false, error: `Kategorie „${name}“ existiert bereits.` };
   const maxSort = state.equipmentCategories.reduce((m, c) => Math.max(m, Number(c.sortOrder) || 0), 0);
   const now = new Date().toISOString();
@@ -421,9 +421,9 @@ function saAddCategory(rawName) {
 function saRenameCategory(id, rawNewName) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
-  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
   const nextName = String(rawNewName || '').trim();
-  if (!nextName) return { ok: false, error: 'Bitte einen Kategorienamen eingeben.' };
+  if (!nextName) return { ok: false, error: typeof t === 'function' ? t('sa.catNameRequired') : 'Bitte einen Kategorienamen eingeben.' };
   if (saCategoryExists(nextName, cat.id)) return { ok: false, error: `Kategorie „${nextName}“ existiert bereits.` };
   const oldName = cat.name;
   const oldKey = oldName.trim().toLowerCase();
@@ -452,7 +452,7 @@ function saRenameCategory(id, rawNewName) {
 function saToggleCategoryActive(id) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
-  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
   cat.isActive = cat.isActive === false;
   cat.updatedAt = new Date().toISOString();
   if (typeof saveState === 'function') saveState();
@@ -465,9 +465,9 @@ function saToggleCategoryActive(id) {
 function saDeleteCategory(id) {
   saEnsureCategories();
   const cat = saFindCategoryById(id);
-  if (!cat) return { ok: false, error: 'Kategorie nicht gefunden.' };
+  if (!cat) return { ok: false, error: typeof t === 'function' ? t('sa.catNotFound') : 'Kategorie nicht gefunden.' };
   const used = saCategoryUsageCount(cat.name);
-  if (used > 0) return { ok: false, error: `„${cat.name}“ wird von ${used} Asset${used === 1 ? '' : 's'} genutzt – bitte stattdessen deaktivieren.` };
+  if (used > 0) return { ok: false, error: typeof t === 'function' ? t('sa.catInUse', { name: cat.name, used }) : `„${cat.name}“ wird von ${used} Asset${used === 1 ? '' : 's'} genutzt – bitte stattdessen deaktivieren.` };
   state.equipmentCategories = state.equipmentCategories.filter(c => String(c.id) !== String(cat.id));
   if (typeof markDeletedId === 'function') markDeletedId(cat.id);
   if (typeof saveState === 'function') saveState();
@@ -498,9 +498,9 @@ function saRenderSportSection() {
       <button type="button" onclick="saToggleEnabled()" class="w-full flex items-center justify-between gap-3 text-left">
         <div class="min-w-0">
           <div class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('shirt', 'w-4 h-4 text-sky-400')}<span>Sport-Belege &amp; Equipment</span></div>
-          <div class="text-[11px] text-zinc-400 mt-0.5">Equipment mit Laufleistung, Konto-Tags je Bon-Position, Supplement-Verbrauch, Import-Storno</div>
+          <div class="text-[11px] text-zinc-400 mt-0.5">${typeof t === 'function' ? t('sa.moduleSub') : 'Equipment mit Laufleistung, Konto-Tags je Bon-Position, Supplement-Verbrauch, Import-Storno'}</div>
         </div>
-        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">Aus</span>
+        <span class="px-2.5 py-1 rounded-xl text-[11px] font-bold shrink-0 bg-zinc-800 text-zinc-400">${typeof t === 'function' ? t('sa.off') : 'Aus'}</span>
       </button>
     </section>`;
   }
@@ -521,18 +521,18 @@ function saRenderSportSection() {
           <div class="text-xs font-bold text-white shrink-0">${saFmtUnits(a, a.currentUnits)}</div>
         </div>
         ${a.targetLifeUnits > 0 ? `<div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-cyan-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>` : ''}
-        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-cyan-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-cyan-300'}">${cpu === null ? '–' : invEur(cpu) + ' je ' + u}</span></div>
+        <div class="flex justify-between text-[10px] ${maint.due || warn ? 'text-cyan-300' : 'text-zinc-500'}"><span>${maint.due ? maint.reason : (a.targetLifeUnits > 0 ? pct + '% von ' + saFmtUnits(a, a.targetLifeUnits) : invEsc(a.category))}</span><span class="${cpu === null ? '' : 'text-cyan-300'}">${cpu === null ? '–' : (typeof t === 'function' ? t('sa.perUnit', { price: invEur(cpu), unit: u }) : (invEur(cpu) + ' je ' + u))}</span></div>
       </button>`;
   }).join('');
   return `
     <section id="sec-sport-assets" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <h2 class="text-sm font-semibold text-white whitespace-nowrap inline-flex items-center gap-1.5">${uiIcon('shirt', 'w-4 h-4 text-sky-400')}<span>Sport-Equipment</span></h2>
-        <button type="button" onclick="saOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition shrink-0">Alle verwalten${state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : ''}</button>
+        <button type="button" onclick="saOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold transition shrink-0">${typeof t === 'function' ? t('sa.manageAll', { count: state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : '' }) : ('Alle verwalten' + (state.sportAssets.length ? ' (' + state.sportAssets.length + ')' : ''))}</button>
       </div>
-      ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Gear-Positionen oder lege es manuell an.</p>'}
+      ${rows ? `<div class="space-y-2">${rows}</div>` : `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('sa.emptyEquip') : 'Noch kein Equipment. Scanne einen Bon mit Gear-Positionen oder lege es manuell an.'}</p>`}
       <div class="grid ${canScan ? 'grid-cols-2' : 'grid-cols-1'} gap-2">
-        ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5">${uiIcon('receipt')}<span>Bon scannen</span></button>` : ''}
+        ${canScan ? `<button type="button" onclick="openReceiptScanModal()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white inline-flex items-center justify-center gap-1.5">${uiIcon('receipt')}<span>${typeof t === 'function' ? t('sa.scanReceipt') : 'Bon scannen'}</span></button>` : ''}
         <button type="button" onclick="saView = { mode: 'form', id: null }; saTab = 'assets'; saRender()" class="py-2 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-white">+ Equipment</button>
       </div>
       <button type="button" onclick="saToggleEnabled()" class="text-[10px] text-zinc-500 hover:text-zinc-300">Modul deaktivieren (Daten bleiben erhalten)</button>
@@ -805,10 +805,10 @@ function saOnOwnershipChange() {
   if (ownedBox) ownedBox.classList.toggle('hidden', type !== 'owned');
   if (flatBox) flatBox.classList.toggle('hidden', type !== 'shared' && type !== 'leased');
   if (hint) {
-    if (type === 'owned') hint.textContent = 'Eigenes Anlagevermögen mit Anlagenkonto & monatlicher AfA.';
-    else if (type === 'shared') hint.textContent = 'Geteiltes/genutztes Fahrzeug mit Monatspauschale – ohne Anlagenkonto oder AfA.';
-    else if (type === 'leased') hint.textContent = 'Geleastes Fahrzeug/Gerät mit monatlicher Leasingrate – ohne Anlagenkonto oder AfA.';
-    else hint.textContent = 'Kurzzeit-/Mietfahrzeug – ohne Anlagenkonto, AfA oder Monatspauschale.';
+    if (type === 'owned') hint.textContent = typeof t === 'function' ? t('sa.ownHintOwned') : 'Eigenes Anlagevermögen mit Anlagenkonto & monatlicher AfA.';
+    else if (type === 'shared') hint.textContent = typeof t === 'function' ? t('sa.ownHintShared') : 'Geteiltes/genutztes Fahrzeug mit Monatspauschale – ohne Anlagenkonto oder AfA.';
+    else if (type === 'leased') hint.textContent = typeof t === 'function' ? t('sa.ownHintLeased') : 'Geleastes Fahrzeug/Gerät mit monatlicher Leasingrate – ohne Anlagenkonto oder AfA.';
+    else hint.textContent = typeof t === 'function' ? t('sa.ownHintRental') : 'Kurzzeit-/Mietfahrzeug – ohne Anlagenkonto, AfA oder Monatspauschale.';
   }
 }
 
@@ -821,8 +821,8 @@ function saMaintenanceStatus(a) {
   const refDate = a.lastMaintDate || a.purchaseDate || getTodayStr();
   const daysSince = Math.max(0, Math.floor((Date.parse(getTodayStr()) - Date.parse(refDate)) / 86400000) || 0);
   const unitsSince = invRound((Number(a.currentUnits) || 0) - Math.max(0, Number(a.lastMaintUnits) || 0), 1);
-  if (daysInt > 0 && daysSince >= daysInt) return { configured: true, due: true, reason: `${task} fällig (${daysSince}/${daysInt} T)` };
-  if (unitsInt > 0 && unitsSince >= unitsInt) return { configured: true, due: true, reason: `${task} fällig (${unitsSince}/${unitsInt} ${saUnitLabel(a.unitType)})` };
+  if (daysInt > 0 && daysSince >= daysInt) return { configured: true, due: true, reason: typeof t === 'function' ? t('sa.maintDueDays', { task, cur: daysSince, int: daysInt }) : `${task} fällig (${daysSince}/${daysInt} T)` };
+  if (unitsInt > 0 && unitsSince >= unitsInt) return { configured: true, due: true, reason: typeof t === 'function' ? t('sa.maintDueUnits', { task, cur: unitsSince, int: unitsInt, unit: saUnitLabel(a.unitType) }) : `${task} fällig (${unitsSince}/${unitsInt} ${saUnitLabel(a.unitType)})` };
   return { configured: true, due: false, reason: `${task} OK` };
 }
 
@@ -835,7 +835,7 @@ function saLogMaintenance(id, inline = false) {
   saveState();
   render();
   if (!inline) saRender();
-  if (typeof showToast === 'function') showToast(`✓ Wartung für ${a.name} protokolliert`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sa.maintLogged', { name: a.name }) : `✓ Wartung für ${a.name} protokolliert`);
 }
 
 function saAssetCreate(fields) {
@@ -998,14 +998,14 @@ function saSyncWorkoutAsset(w) {
   const units = want ? invRound(want.units, 2) : 0;
   const existing = saActiveUsageDocs(w.id);
   if (asset && existing.length === 1 && existing[0].assetId === asset.id && existing[0].units === units && existing[0].postingDate === w.date) return;
-  existing.forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Workout geändert`));
+  existing.forEach(d => saReverseDoc(d.docId, typeof t === 'function' ? t('sa.revWorkoutChanged', { docId: d.docId }) : `Storno ${d.docId}: Workout geändert`));
   if (asset) saPostUsage(asset, units, { date: w.date, workoutId: w.id, label: `${w.title || 'Workout'} ${w.date}` });
 }
 
 // Beim Löschen eines Workouts immer zurückbuchen (auch bei deaktiviertem Modul – Datenkonsistenz)
 function saReverseWorkout(workoutId) {
   if (!workoutId) return;
-  if (Array.isArray(state.sportDocuments)) saActiveUsageDocs(workoutId).forEach(d => saReverseDoc(d.docId, `Storno ${d.docId}: Workout gelöscht`));
+  if (Array.isArray(state.sportDocuments)) saActiveUsageDocs(workoutId).forEach(d => saReverseDoc(d.docId, typeof t === 'function' ? t('sa.revWorkoutDeleted', { docId: d.docId }) : `Storno ${d.docId}: Workout gelöscht`));
   saSyncSupplements('supw_' + workoutId, '', '', 'workout', false);
 }
 
@@ -1038,9 +1038,9 @@ function saSyncCyclingFromHealthMetrics({ save = true } = {}) {
 
 function saSyncCyclingNow() {
   const res = saSyncCyclingFromHealthMetrics({ save: true });
-  if (!res.ok) { if (typeof showToast === 'function') showToast('Kein aktives Bike-Asset (km) vorhanden.'); return; }
+  if (!res.ok) { if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sa.noBikeAsset') : 'Kein aktives Bike-Asset (km) vorhanden.'); return; }
   if (typeof showToast === 'function') {
-    showToast(res.changed ? `✓ ${invRound(res.totalKm, 1)} Rad-km auf ${res.bike.name} synchronisiert` : `${res.bike.name}: bereits aktuell (${invRound(res.totalKm, 1)} km)`);
+    showToast(res.changed ? (typeof t === 'function' ? t('sa.bikeSynced', { km: invRound(res.totalKm, 1), name: res.bike.name }) : `✓ ${invRound(res.totalKm, 1)} Rad-km auf ${res.bike.name} synchronisiert`) : (typeof t === 'function' ? t('sa.bikeUpToDate', { name: res.bike.name, km: invRound(res.totalKm, 1) }) : `${res.bike.name}: bereits aktuell (${invRound(res.totalKm, 1)} km)`));
   }
 }
 
@@ -1064,14 +1064,14 @@ function saFindConsumptionDoc(refId) {
 function saSyncSupplements(refId, date, label, trigger, active) {
   if (typeof invEnabled !== 'function' || !invEnabled()) return;
   const existing = saFindConsumptionDoc(refId);
-  if (!active) { if (existing) invReverseDocument(existing.docId, { save: false, label: `Storno ${existing.docId}: ${label || 'Supplement-Verbrauch zurückgenommen'}` }); return; }
+  if (!active) { if (existing) invReverseDocument(existing.docId, { save: false, label: typeof t === 'function' ? t('sa.revSupp', { docId: existing.docId, label: label || t('sa.revSuppDefault') }) : `Storno ${existing.docId}: ${label || 'Supplement-Verbrauch zurückgenommen'}` }); return; }
   if (existing) return;
   const items = saSupplementItems()
     .filter(it => it.sportDose && it.sportDose.trigger === trigger && Number(it.sportDose.grams) > 0 && Number(it.currentGrams) > 0)
     .map(it => ({ foodId: it.foodId, foodName: it.name, unit: it.unit, quantityGrams: -Math.min(Number(it.sportDose.grams), Number(it.currentGrams)) }));
   if (!items.length) return;
   const res = invPostDoc({ movementType: 'GI_CONSUMPTION', postingDate: date || getTodayStr(), referenceId: refId, referenceLabel: `Supplements: ${label}`, items, save: false });
-  if (!res.ok && typeof showToast === 'function') showToast(`Supplement-Verbrauch nicht gebucht: ${res.errors[0]}`);
+  if (!res.ok && typeof showToast === 'function') showToast(typeof t === 'function' ? t('sa.suppBookErr', { err: res.errors[0] }) : `Supplement-Verbrauch nicht gebucht: ${res.errors[0]}`);
 }
 
 // Routine-Check (Kreatin): nach toggleRoutine/toggleHeatmapRoutineDay aufrufen
@@ -1127,16 +1127,16 @@ function saRenderAssetsTab() {
       <div class="flex items-center justify-between gap-2">
         <div class="min-w-0">
           <h3 class="text-xs font-semibold text-white">Sachwerte &amp; Equipment (${state.sportAssets.length})</h3>
-          <p class="text-[11px] text-zinc-400">${sumParts.length ? sumParts.join(' · ') : 'Nutzung, Wartung (PM) &amp; AfA / Pauschalen'}${dueCount ? ` · <span class="text-cyan-300 font-semibold">${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig</span>` : ''}</p>
+          <p class="text-[11px] text-zinc-400">${sumParts.length ? sumParts.join(' · ') : (typeof t === 'function' ? t('sa.listSubDefault') : 'Nutzung, Wartung (PM) &amp; AfA / Pauschalen')}${dueCount ? ` · <span class="text-cyan-300 font-semibold">${typeof t === 'function' ? t('sa.maintDueCount', { n: dueCount }) : `${dueCount} Wartung${dueCount === 1 ? '' : 'en'} fällig`}</span>` : ''}</p>
         </div>
         <div class="flex items-center gap-1.5 shrink-0">
-          ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>Rad-km</span></button>` : ''}
-          ${hasStashSync ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? 'Equipment & Anlagen (FI-AA) nach Stash syncen' : 'Im Finanz-Export anmelden, um Equipment nach Stash zu syncen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
+          ${hasBike ? `<button type="button" onclick="saSyncCyclingNow()" title="${typeof t === 'function' ? t('sa.bikeKmTitle') : 'Rad-km aus Google Timeline / Mobilität seit Kaufdatum übernehmen'}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('refresh')}<span>${typeof t === 'function' ? t('sa.bikeKmLabel') : 'Rad-km'}</span></button>` : ''}
+          ${hasStashSync ? `<button type="button" onclick="${finLoggedIn ? 'flSyncAssets(true)' : 'sfOpenExportModal()'}" title="${finLoggedIn ? (typeof t === 'function' ? t('sa.stashSyncTitleOn') : 'Equipment & Anlagen (FI-AA) nach Stash syncen') : (typeof t === 'function' ? t('sa.stashSyncTitleOff') : 'Im Finanz-Export anmelden, um Equipment nach Stash zu syncen')}" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-sky-500/40 text-sky-200 text-xs font-semibold inline-flex items-center gap-1 transition">${uiIcon('cloud')}<span>Stash</span></button>` : ''}
           <button type="button" onclick="saOpenCategories(false)" title="Equipment-Kategorien verwalten" class="px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold transition">Kategorien</button>
           <button type="button" onclick="saOpenDirect('form')" class="px-3 py-2 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold transition">+ Asset</button>
         </div>
       </div>
-      <div class="space-y-2">${sorted.map(a => saAssetCardHtml(a, true)).join('') || '<p class="text-xs text-zinc-500 text-center py-6">Noch keine Assets vorhanden. Lege dein Fahrrad, VW Up, Kaffeemaschine oder Equipment über „+ Asset“ an.</p>'}</div>
+      <div class="space-y-2">${sorted.map(a => saAssetCardHtml(a, true)).join('') || `<p class="text-xs text-zinc-500 text-center py-6">${typeof t === 'function' ? t('sa.emptyAssets') : 'Noch keine Assets vorhanden. Lege dein Fahrrad, VW Up, Kaffeemaschine oder Equipment über „+ Asset“ an.'}</p>`}</div>
     </div>`;
 }
 
@@ -1155,7 +1155,7 @@ function saAssetCardHtml(a, inline = false) {
     <div id="saAsset_${id}" class="rounded-2xl border ${retired ? 'border-zinc-800 bg-zinc-950/60 opacity-75' : maint.due ? 'border-cyan-500/50 bg-zinc-900/90' : a.id === saFocusId ? 'border-sky-400/70 bg-zinc-900/90' : 'border-border bg-zinc-900/90'} p-3 space-y-2">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <div class="text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary && !retired ? ' <span class="text-[10px] text-sky-300 font-bold">★ primär</span>' : ''}</div>
+          <div class="text-sm font-semibold text-white truncate">${invEsc(a.name)}${a.isPrimary && !retired ? ` <span class="text-[10px] text-sky-300 font-bold">${typeof t === 'function' ? t('sa.primaryBadge') : '★ primär'}</span>` : ''}</div>
           <div class="text-[10px] text-zinc-500">${invEsc(a.category)} · ${saOwnershipType(a) === 'owned' ? 'gekauft ' + invEsc(a.purchaseDate) + ' · ' + invEur(a.purchasePrice) : 'seit ' + invEsc(a.purchaseDate)}${retired ? ' · inaktiv' : ''}</div>
         </div>
         <div class="text-right shrink-0">
@@ -1169,14 +1169,14 @@ function saAssetCardHtml(a, inline = false) {
       ${a.targetLifeUnits > 0 ? `
         <div>
           <div class="h-1.5 rounded-full bg-zinc-800 overflow-hidden"><div class="h-full ${warn ? 'bg-cyan-400' : 'bg-sky-400'}" style="width:${pct}%"></div></div>
-          <div class="mt-0.5 text-[10px] ${warn ? 'text-cyan-300' : 'text-zinc-500'}">${pct}% von ${saFmtUnits(a, a.targetLifeUnits)}${warn ? ' – bald ersetzen' : ''}</div>
+          <div class="mt-0.5 text-[10px] ${warn ? 'text-cyan-300' : 'text-zinc-500'}">${pct}% von ${saFmtUnits(a, a.targetLifeUnits)}${warn ? (typeof t === 'function' ? t('sa.replaceSoon') : ' – bald ersetzen') : ''}</div>
         </div>` : ''}
       <div class="flex flex-wrap gap-1.5">
         ${retired ? '' : `<button type="button" onclick="${openFn}('usage','${id}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 text-[11px] font-semibold">+ ${uSing}</button>`}
-        ${retired ? '' : `<button type="button" onclick="saSetPrimary('${id}', ${inline})" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">Primär</button>`}
-        <button type="button" onclick="${openFn}('form','${id}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">Bearbeiten</button>
+        ${retired ? '' : `<button type="button" onclick="saSetPrimary('${id}', ${inline})" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">${typeof t === 'function' ? t('sa.btnPrimary') : 'Primär'}</button>`}
+        <button type="button" onclick="${openFn}('form','${id}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">${typeof t === 'function' ? t('sa.btnEdit') : 'Bearbeiten'}</button>
         <button type="button" onclick="saToggleRetire('${id}', ${inline})" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">${retired ? 'Reaktivieren' : 'Ausmustern'}</button>
-        <button type="button" onclick="saDeleteAsset('${id}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">Löschen</button>
+        <button type="button" onclick="saDeleteAsset('${id}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">${typeof t === 'function' ? t('sa.btnDelete') : 'Löschen'}</button>
       </div>
     </div>`;
 }
@@ -1194,7 +1194,7 @@ function saRender() {
   if (saView.mode === 'usage') {
     const a = saAssetFind(saView.id);
     if (!a) { saView = { mode: 'list', id: null }; return saRender(); }
-    body = `${head('Nutzung buchen', invEsc(a.name))}
+    body = `${head(typeof t === 'function' ? t('sa.postUsageTitle') : 'Nutzung buchen', invEsc(a.name))}
       <div class="grid grid-cols-2 gap-1.5">
         <label class="text-[10px] text-zinc-500">${saUnitLabel(a.unitType)}
           <input id="saUsageUnits" type="text" inputmode="decimal" value="${a.unitType === 'sessions' || a.unitType === 'uses' ? '1' : ''}" class="${saInputCls()}"></label>
@@ -1202,13 +1202,13 @@ function saRender() {
           <input id="saUsageDate" type="date" value="${getTodayStr()}" class="${saInputCls()}"></label>
       </div>
       <div class="flex gap-2">
-        <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
-        <button type="button" onclick="saSaveUsage('${invEsc(a.id)}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Buchen</button>
+        <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">${typeof t === 'function' ? t('sa.btnCancel') : 'Abbrechen'}</button>
+        <button type="button" onclick="saSaveUsage('${invEsc(a.id)}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('sa.btnBook') : 'Buchen'}</button>
       </div>`;
   } else if (saView.mode === 'categories') {
     saEnsureCategoriesLoaded(true);
     const cats = saAllCategories();
-    const backLabel = saCatReturn && saCatReturn.mode === 'form' ? 'Zurück zum Asset' : (saDirectModal ? 'Schließen' : 'Zurück');
+    const backLabel = saCatReturn && saCatReturn.mode === 'form' ? (typeof t === 'function' ? t('sa.backToAsset') : 'Zurück zum Asset') : (saDirectModal ? (typeof t === 'function' ? t('sa.btnClose') : 'Schließen') : (typeof t === 'function' ? t('sa.btnBack') : 'Zurück'));
     const sourceBadge = saCatSync.source === 'supabase'
       ? '<span class="text-[9px] text-emerald-300">Supabase</span>'
       : (saCatSync.source === 'offline' ? '<span class="text-[9px] text-cyan-300">Offline-Cache</span>' : '<span class="text-[9px] text-zinc-500">Lokal</span>');
@@ -1233,18 +1233,18 @@ function saRender() {
               <div class="flex items-center gap-1 shrink-0">
                 <button type="button" onclick="saStartRenameCategory('${cid}')" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px]">Umbenennen</button>
                 <button type="button" onclick="saUiToggleCategory('${cid}')" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[10px]">${c.isActive ? 'Deaktivieren' : 'Aktivieren'}</button>
-                ${used === 0 ? `<button type="button" onclick="saUiDeleteCategory('${cid}')" title="Ungenutzte Kategorie löschen" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[10px]">Löschen</button>` : ''}
+                ${used === 0 ? `<button type="button" onclick="saUiDeleteCategory('${cid}')" title="${typeof t === 'function' ? t('sa.deleteUnusedCatTitle') : 'Ungenutzte Kategorie löschen'}" class="px-1.5 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[10px]">${typeof t === 'function' ? t('sa.btnDelete') : 'Löschen'}</button>` : ''}
               </div>
             </div>`}
         </div>`;
     }).join('');
-    body = `${head('Equipment-Kategorien', `Selbst pflegbar für Dropdown &amp; Assets · ${sourceBadge}`)}
+    body = `${head(typeof t === 'function' ? t('sa.catsTitle') : 'Equipment-Kategorien', typeof t === 'function' ? t('sa.catsSub', { src: sourceBadge }) : `Selbst pflegbar für Dropdown &amp; Assets · ${sourceBadge}`)}
       <div class="flex items-center gap-1.5">
         <input id="saNewCatName" type="text" placeholder="Neue Kategorie (z. B. Car)" onkeydown="if(event.key==='Enter'){saUiAddCategory();}" class="${saInputCls()} mt-0 flex-1 min-w-0">
         <button type="button" onclick="saUiAddCategory()" class="px-3 py-1.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0">+ Anlegen</button>
       </div>
-      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Kategorien.</p>'}</div>
-      <p class="text-[10px] text-zinc-500">Kategorien mit verknüpften Assets können deaktiviert oder umbenannt werden (Assets werden automatisch aktualisiert).</p>
+      <div class="space-y-1.5 max-h-[50vh] overflow-y-auto pr-0.5">${rows || `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('sa.catsEmpty') : 'Noch keine Kategorien.'}</p>`}</div>
+      <p class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.catsHint') : 'Kategorien mit verknüpften Assets können deaktiviert oder umbenannt werden (Assets werden automatisch aktualisiert).'}</p>
       <button type="button" onclick="saCloseCategories()" class="w-full py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-200 text-xs font-semibold">${backLabel}</button>`;
   } else if (saView.mode === 'form') {
     saEnsureCategoriesLoaded(true);
@@ -1268,7 +1268,7 @@ function saRender() {
         : oType === 'leased'
           ? 'Geleastes Fahrzeug/Gerät mit monatlicher Leasingrate – ohne Anlagenkonto oder AfA.'
           : 'Kurzzeit-/Mietfahrzeug – ohne Anlagenkonto, AfA oder Monatspauschale.';
-    body = `${head(a ? 'Asset bearbeiten' : 'Neues Asset', 'Nutzung, Eigentumstyp, Wartung (PM) &amp; Finanz-Stammdaten.')}
+    body = `${head(a ? (typeof t === 'function' ? t('sa.editAsset') : 'Asset bearbeiten') : (typeof t === 'function' ? t('sa.newAsset') : 'Neues Asset'), typeof t === 'function' ? t('sa.assetFormSub') : 'Nutzung, Eigentumstyp, Wartung (PM) &amp; Finanz-Stammdaten.')}
       <div class="space-y-2 max-h-[60vh] overflow-y-auto pr-0.5">
         <label class="block text-[10px] text-zinc-500">Name<input id="saFName" type="text" value="${invEsc(v.name)}" class="${saInputCls()}"></label>
         <div class="grid grid-cols-2 gap-1.5">
@@ -1282,11 +1282,11 @@ function saRender() {
             <select id="saFUnit" class="${saInputCls()}">${Object.keys(SA_UNIT_LABELS).map(u => `<option value="${u}" ${v.unitType === u ? 'selected' : ''}>${SA_UNIT_LABELS[u]}</option>`).join('')}</select></label>
           <label class="text-[10px] text-zinc-500">Kauf- / Startdatum<input id="saFDate" type="date" value="${invEsc(v.purchaseDate)}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Preis (€)<input id="saFPrice" type="text" inputmode="decimal" value="${v.purchasePrice}" class="${saInputCls()}"></label>
-          <label class="text-[10px] text-zinc-500">Ziel-Lebensdauer (0 = ohne)<input id="saFTarget" type="text" inputmode="decimal" value="${v.targetLifeUnits}" class="${saInputCls()}"></label>
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.targetLifeLabel') : 'Ziel-Lebensdauer (0 = ohne)'}<input id="saFTarget" type="text" inputmode="decimal" value="${v.targetLifeUnits}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Aktueller Stand<input id="saFCur" type="text" inputmode="decimal" value="${v.currentUnits}" class="${saInputCls()}"></label>
         </div>
-        <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
-          <select id="saFReceipt" class="${saInputCls()}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(v.receiptId)}</select></label>
+        <label class="block text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.linkedReceiptLabel') : 'Verknüpfter Bon'}
+          <select id="saFReceipt" class="${saInputCls()}"><option value="">${typeof t === 'function' ? t('sa.noReceiptOpt') : '– kein Bon –'}</option>${saReceiptOptionsHtml(v.receiptId)}</select></label>
         <div class="pt-1 border-t border-zinc-800 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="text-[10px] font-semibold text-zinc-400">Eigentums- / Nutzungstyp &amp; Stash-Kontierung</div>
@@ -1307,7 +1307,7 @@ function saRender() {
           <div id="saFOwnedFields" class="space-y-1.5 ${oType === 'owned' ? '' : 'hidden'}">
             <div class="grid grid-cols-2 gap-1.5">
               <label class="text-[10px] text-zinc-500">Anlagenkonto (Stash)
-                <select id="saFAcc" class="${saInputCls()}"><option value="">– kein Anlagenkonto –</option>${SA_ASSET_ACCOUNTS.map(ac => `<option value="${ac.id}" ${v.assetAccount === ac.id ? 'selected' : ''}>${ac.label}</option>`).join('')}</select></label>
+                <select id="saFAcc" class="${saInputCls()}"><option value="">${typeof t === 'function' ? t('sa.noAssetAccOpt') : '– kein Anlagenkonto –'}</option>${SA_ASSET_ACCOUNTS.map(ac => `<option value="${ac.id}" ${v.assetAccount === ac.id ? 'selected' : ''}>${ac.label}</option>`).join('')}</select></label>
               <label class="text-[10px] text-zinc-500">Monatliche AfA (€)
                 <input id="saFMonthlyDep" type="text" inputmode="decimal" placeholder="z. B. 24,00" value="${v.monthlyDepreciation ?? ''}" class="${saInputCls()}"></label>
             </div>
@@ -1325,20 +1325,20 @@ function saRender() {
           <div class="text-[10px] font-semibold text-zinc-400">Wartungsplan (PM, optional)</div>
           <label class="block text-[10px] text-zinc-500">Wartungsaufgabe (z. B. Entkalken, Kette wachsen)<input id="saFMaintNote" type="text" value="${invEsc(v.maintNote || '')}" class="${saInputCls()}"></label>
           <div class="grid grid-cols-2 gap-1.5">
-            <label class="text-[10px] text-zinc-500">Alle X Tage (0 = aus)<input id="saFMaintDays" type="text" inputmode="numeric" value="${v.maintIntervalDays || ''}" class="${saInputCls()}"></label>
-            <label class="text-[10px] text-zinc-500">Alle X Einheiten (0 = aus)<input id="saFMaintUnits" type="text" inputmode="decimal" value="${v.maintIntervalUnits || ''}" class="${saInputCls()}"></label>
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.everyXDays') : 'Alle X Tage (0 = aus)'}<input id="saFMaintDays" type="text" inputmode="numeric" value="${v.maintIntervalDays || ''}" class="${saInputCls()}"></label>
+            <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.everyXUnits') : 'Alle X Einheiten (0 = aus)'}<input id="saFMaintUnits" type="text" inputmode="decimal" value="${v.maintIntervalUnits || ''}" class="${saInputCls()}"></label>
           </div>
         </div>
       </div>
       <div class="flex gap-2">
-        <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
-        <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
+        <button type="button" onclick="${saDirectModal ? 'closeModal()' : "saShow('list')"}" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">${typeof t === 'function' ? t('sa.btnCancel') : 'Abbrechen'}</button>
+        <button type="button" onclick="saSaveForm('${a ? invEsc(a.id) : ''}')" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${typeof t === 'function' ? t('sa.btnSave') : 'Speichern'}</button>
       </div>`;
   } else {
     saEnsureTcoLoaded(true);
     const sorted = [...state.sportAssets].sort((x, y) => (!saIsActiveAsset(x)) - (!saIsActiveAsset(y)) || String(y.purchaseDate).localeCompare(String(x.purchaseDate)));
     body = `${head('Equipment', 'Laufleistung, Nutzung &amp; TCO / AfA / Pauschalen')}
-    <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || '<p class="text-xs text-zinc-500">Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.</p>'}</div>
+    <div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${sorted.map(saAssetCardHtml).join('') || `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('sa.emptyEquipTag') : 'Noch kein Equipment. Scanne einen Bon mit Tag „Gear“ oder lege es manuell an.'}</p>`}</div>
     <button type="button" onclick="saShow('form')" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Equipment anlegen</button>`;
   }
   openModal(`<div class="space-y-3">${body}</div>`);
@@ -1434,7 +1434,7 @@ function saUiToggleCategory(id) {
 function saUiDeleteCategory(id) {
   const res = saDeleteCategory(id);
   if (!res.ok) { if (typeof showToast === 'function') showToast(res.error); return; }
-  if (typeof showToast === 'function') showToast('✓ Kategorie gelöscht');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('sa.catDeleted') : '✓ Kategorie gelöscht');
   saRender();
 }
 
@@ -1444,11 +1444,11 @@ function saSaveUsage(id) {
   const a = saAssetFind(id);
   if (!a) return;
   const units = saNum(saVal('saUsageUnits'));
-  if (!(units > 0)) { showToast('Bitte einen Wert > 0 eingeben.'); return; }
+  if (!(units > 0)) { showToast(typeof t === 'function' ? t('sa.valPositive') : 'Bitte einen Wert > 0 eingeben.'); return; }
   saPostUsage(a, units, { date: saVal('saUsageDate') || getTodayStr(), label: 'Manuelle Buchung' });
   saveState();
   render();
-  showToast(`✓ ${saFmtUnits(a, units)} auf ${a.name} gebucht`);
+  showToast(typeof t === 'function' ? t('sa.usageBooked', { units: saFmtUnits(a, units), name: a.name }) : `✓ ${saFmtUnits(a, units)} auf ${a.name} gebucht`);
   if (saDirectModal) { saDirectModal = false; closeModal(); } else saShow('list');
 }
 
@@ -1456,7 +1456,7 @@ function saChecked(id, fallback = true) { const el = document.getElementById(id)
 
 function saSaveForm(id) {
   const name = saVal('saFName').trim();
-  if (!name) { showToast('Bitte einen Namen eingeben.'); return; }
+  if (!name) { showToast(typeof t === 'function' ? t('sa.nameRequired') : 'Bitte einen Namen eingeben.'); return; }
   const ownershipType = SA_OWNERSHIP_IDS.includes(saVal('saFOwnership')) ? saVal('saFOwnership') : 'owned';
   const isOwned = ownershipType === 'owned';
   const hasFlatFee = ownershipType === 'shared' || ownershipType === 'leased';
@@ -1536,10 +1536,10 @@ function saDeleteAsset(id) {
   const a = saAssetFind(id);
   if (!a) return;
   showConfirmDialog({
-    title: 'Equipment löschen?',
+    title: typeof t === 'function' ? t('sa.delEquipTitle') : 'Equipment löschen?',
     message: a.name,
-    detail: 'Das Asset und seine Nutzungsbuchungen werden entfernt. Zum Behalten lieber „Ausmustern“ verwenden.',
-    confirmLabel: 'Löschen', danger: true,
+    detail: typeof t === 'function' ? t('sa.delEquipDetail') : 'Das Asset und seine Nutzungsbuchungen werden entfernt. Zum Behalten lieber „Ausmustern“ verwenden.',
+    confirmLabel: typeof t === 'function' ? t('sa.btnDelete') : 'Löschen', danger: true,
     onConfirm: () => {
       state.sportAssets = state.sportAssets.filter(x => x.id !== id);
       state.sportDocuments = (state.sportDocuments || []).filter(d => d.assetId !== id);
@@ -1555,7 +1555,7 @@ function saSetTab(t) { saTab = t; saView = { mode: 'list', id: null }; saRender(
 
 // ---------- Supplements-Tab ----------
 function saSuppHtml() {
-  if (typeof invEnabled !== 'function' || !invEnabled()) return '<p class="text-xs text-cyan-300">Supplements nutzen die Food-Bestandslogik – bitte zuerst die Warenwirtschaft aktivieren.</p>';
+  if (typeof invEnabled !== 'function' || !invEnabled()) return `<p class="text-xs text-cyan-300">${typeof t === 'function' ? t('sa.suppNeedInv') : 'Supplements nutzen die Food-Bestandslogik – bitte zuerst die Warenwirtschaft aktivieren.'}</p>`;
   const items = saSupplementItems().sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const others = Object.values(state.inventory || {}).filter(it => it && !(it.supplement === true || it.sportDose)).sort((a, b) => String(a.name).localeCompare(String(b.name)));
   const rows = items.map(it => {
@@ -1569,20 +1569,20 @@ function saSuppHtml() {
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0"><div class="text-sm font-semibold text-white truncate">${invEsc(it.name)}</div>
             <div class="text-[10px] text-zinc-500">Ø ${invEur(per100)} / 100 ${u}${dose.grams > 0 ? ' · ' + invEur(per100 * dose.grams / 100) + ' je Portion' : ''}</div></div>
-          <div class="text-right shrink-0"><div class="text-xs font-bold ${low ? 'text-cyan-300' : 'text-white'}">${invRound(it.currentGrams, 0)} ${u}</div>${low ? '<div class="text-[10px] text-cyan-400">⚠ wird knapp</div>' : ''}</div>
+          <div class="text-right shrink-0"><div class="text-xs font-bold ${low ? 'text-cyan-300' : 'text-white'}">${invRound(it.currentGrams, 0)} ${u}</div>${low ? `<div class="text-[10px] text-cyan-400">${typeof t === 'function' ? t('sa.lowWarn') : '⚠ wird knapp'}</div>` : ''}</div>
         </div>
         <div class="grid grid-cols-3 gap-1.5">
           <label class="text-[10px] text-zinc-500">Dosis (${u})<input type="text" inputmode="decimal" value="${dose.grams || ''}" onchange="saSetDose('${k}', 'grams', this.value)" class="${saInputCls()}"></label>
-          <label class="text-[10px] text-zinc-500">Auslöser<select onchange="saSetDose('${k}', 'trigger', this.value)" class="${saInputCls()}"><option value="workout" ${dose.trigger === 'workout' ? 'selected' : ''}>Workout</option><option value="creatine" ${dose.trigger === 'creatine' ? 'selected' : ''}>Kreatin-Routine</option></select></label>
+          <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.triggerLabel') : 'Auslöser'}<select onchange="saSetDose('${k}', 'trigger', this.value)" class="${saInputCls()}"><option value="workout" ${dose.trigger === 'workout' ? 'selected' : ''}>${typeof t === 'function' ? t('sa.triggerWorkout') : 'Workout'}</option><option value="creatine" ${dose.trigger === 'creatine' ? 'selected' : ''}>${typeof t === 'function' ? t('sa.triggerCreatine') : 'Kreatin-Routine'}</option></select></label>
           <label class="text-[10px] text-zinc-500">Warnung ab (${u})<input type="text" inputmode="decimal" value="${it.minThresholdGrams || ''}" onchange="saSetMin('${k}', this.value)" class="${saInputCls()}"></label>
         </div>
-        <button type="button" onclick="saUnflagSupp('${k}')" class="text-[10px] text-zinc-500 hover:text-rose-300">Nicht mehr als Supplement führen</button>
+        <button type="button" onclick="saUnflagSupp('${k}')" class="text-[10px] text-zinc-500 hover:text-rose-300">${typeof t === 'function' ? t('sa.unflagSupp') : 'Nicht mehr als Supplement führen'}</button>
       </div>`;
   }).join('');
   return `
-    <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Supplements. Bon-Positionen mit Tag „Supplement“ erscheinen hier automatisch – oder füge einen Lagerartikel hinzu.</p>'}</div>
+    <div class="space-y-2 max-h-[46vh] overflow-y-auto pr-0.5">${rows || `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('sa.emptySupps') : 'Noch keine Supplements. Bon-Positionen mit Tag „Supplement“ erscheinen hier automatisch – oder füge einen Lagerartikel hinzu.'}</p>`}</div>
     ${others.length ? `<div class="flex gap-1.5"><select id="saSuppAdd" class="${saInputCls()} flex-1 min-w-0">${others.map(it => `<option value="${invEsc(it.foodId)}">${invEsc(it.name)}</option>`).join('')}</select>
-      <button type="button" onclick="saFlagSupp()" class="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0">+ Hinzufügen</button></div>` : ''}`;
+      <button type="button" onclick="saFlagSupp()" class="px-3 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold shrink-0">${typeof t === 'function' ? t('sa.btnAdd') : '+ Hinzufügen'}</button></div>` : ''}`;
 }
 
 function saSetDose(key, field, value) {
@@ -1669,8 +1669,8 @@ function saReverseImport(docId) {
     title: 'Import stornieren?',
     message: `${b.label} · ${b.addedIds.length} neu, ${b.updatedPrev.length} aktualisiert`,
     detail: b.kind === 'weight'
-      ? 'Neu angelegte Körperdaten-Einträge werden entfernt, überschriebene Tage auf den alten Stand gesetzt. Nachträgliche Änderungen an diesen Tagen gehen verloren.'
-      : 'Neu angelegte Einheiten werden gelöscht, überschriebene Einheiten auf den alten Stand gesetzt. Asset-Kilometer und Supplement-Verbrauch werden zurückgebucht. Nachträgliche Änderungen an diesen Einheiten gehen verloren.',
+      ? (typeof t === 'function' ? t('sa.revImportWeight') : 'Neu angelegte Körperdaten-Einträge werden entfernt, überschriebene Tage auf den alten Stand gesetzt. Nachträgliche Änderungen an diesen Tagen gehen verloren.')
+      : (typeof t === 'function' ? t('sa.revImportWorkout') : 'Neu angelegte Einheiten werden gelöscht, überschriebene Einheiten auf den alten Stand gesetzt. Asset-Kilometer und Supplement-Verbrauch werden zurückgebucht. Nachträgliche Änderungen an diesen Einheiten gehen verloren.'),
     confirmLabel: 'Stornieren', danger: true,
     onConfirm: () => {
       if (b.kind === 'weight') {
@@ -1717,7 +1717,7 @@ function saImportsHtml() {
       </div>
       ${b.isReversed ? '' : `<button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 text-[11px] font-semibold shrink-0">↺ Storno</button>`}
     </div>`).join('');
-  return `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${rows || '<p class="text-xs text-zinc-500">Noch keine Importe seit Aktivierung des Moduls.</p>'}</div>`;
+  return `<div class="space-y-2 max-h-[52vh] overflow-y-auto pr-0.5">${rows || `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('sa.emptyImports') : 'Noch keine Importe seit Aktivierung des Moduls.'}</p>`}</div>`;
 }
 
 // ---------- Verknüpfung Equipment ↔ Bon ↔ Finanz-Beleg ----------
@@ -1734,16 +1734,16 @@ function saReceiptOptionsHtml(selectedId) {
 }
 
 function saReceiptLinkHtml(a) {
-  if (!a.receiptId) return '<div class="text-[10px] text-zinc-600">Kein Bon verknüpft</div>';
+  if (!a.receiptId) return `<div class="text-[10px] text-zinc-600">${typeof t === 'function' ? t('sa.noReceiptLinked') : 'Kein Bon verknüpft'}</div>`;
   const p = saPurchase(a.receiptId);
-  if (!p) return '<div class="text-[10px] text-zinc-600">Bon nicht mehr vorhanden</div>';
+  if (!p) return `<div class="text-[10px] text-zinc-600">${typeof t === 'function' ? t('sa.receiptMissing') : 'Bon nicht mehr vorhanden'}</div>`;
   const gear = saGearAmount(p);
   return `<button type="button" onclick="saOpenReceipt('${invEsc(p.id)}')" class="text-left text-[11px] text-sky-300 underline inline-flex items-center gap-1">${uiIcon('receipt', 'w-3 h-3 shrink-0')}<span>${invEsc(p.store)} · ${invEsc(p.date)} · ${invEur(p.totalAmount)}${gear !== null ? ' (Gear ' + invEur(gear) + ')' : ''}</span></button>`;
 }
 
 // Bon im Einkaufsarchiv öffnen (aufgeklappt)
 function saOpenReceipt(purId) {
-  if (typeof invEnabled !== 'function' || !invEnabled() || typeof openInventoryModal !== 'function') { showToast('Bon-Archiv benötigt die aktive Warenwirtschaft.'); return; }
+  if (typeof invEnabled !== 'function' || !invEnabled() || typeof openInventoryModal !== 'function') { showToast(typeof t === 'function' ? t('sa.archiveNeedInv') : 'Bon-Archiv benötigt die aktive Warenwirtschaft.'); return; }
   invArchiveQ = ''; invArchiveMonth = ''; invArchiveOpenId = purId; invTab = 'archive';
   openInventoryModal('archive', { captureBack: true });
 }
@@ -1767,7 +1767,7 @@ function saPurchaseFinanceHtml(p) {
     </div>`).join('');
   return `
     <div class="mt-2 rounded-xl bg-zinc-950/70 border border-sky-500/20 p-2 space-y-1">
-      ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split</div>${split}` : ''}
+      ${p.splits ? `<div class="text-[9px] uppercase tracking-wide text-zinc-500">${typeof t === 'function' ? t('sa.finDocHeader', { cur: invEsc(p.header ? p.header.currency : 'EUR') }) : `Finanz-Beleg ${invEsc(p.header ? p.header.currency : 'EUR')} · Konto-Split`}</div>${split}` : ''}
       ${assets.length || recs.length ? `<div class="flex flex-wrap items-center gap-1 pt-1">${assets.map(a => `<button type="button" onclick="saOpenAsset('${invEsc(a.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold inline-flex items-center gap-1">${uiIcon('shirt', 'w-3 h-3')}<span>${invEsc(a.name)}</span></button>`).join('')}${recs.map(r => `<button type="button" onclick="sfOpenModal('${invEsc(r.id)}')" class="px-2 py-0.5 rounded-lg bg-sky-500/15 text-sky-200 text-[10px] font-semibold inline-flex items-center gap-1">${uiIcon('stethoscope', 'w-3 h-3')}<span>${invEsc(r.title)}</span></button>`).join('')}</div>` : ''}
     </div>`;
 }
@@ -1781,6 +1781,6 @@ function saRenderImportHint(source) {
   return `
       <div class="flex items-center justify-between gap-2 text-[11px] text-zinc-400 bg-zinc-900/70 border border-border rounded-xl px-3 py-2">
         <span class="min-w-0 truncate">Letzter ${invEsc(source)}-Import: ${d}.${m}.${y} · ${b.addedIds.length} neu · ${b.updatedPrev.length} aktualisiert</span>
-        <button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 font-semibold shrink-0">↺ Rückgängig</button>
+        <button type="button" onclick="saReverseImport('${invEsc(b.docId)}')" class="px-2 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 text-sky-200 font-semibold shrink-0">${typeof t === 'function' ? t('sa.btnUndo') : '↺ Rückgängig'}</button>
       </div>`;
 }
