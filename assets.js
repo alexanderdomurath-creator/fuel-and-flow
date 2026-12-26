@@ -1285,8 +1285,19 @@ function saRender() {
           <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.targetLifeLabel') : 'Ziel-Lebensdauer (0 = ohne)'}<input id="saFTarget" type="text" inputmode="decimal" value="${v.targetLifeUnits}" class="${saInputCls()}"></label>
           <label class="text-[10px] text-zinc-500">Aktueller Stand<input id="saFCur" type="text" inputmode="decimal" value="${v.currentUnits}" class="${saInputCls()}"></label>
         </div>
-        <label class="block text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.linkedReceiptLabel') : 'Verknüpfter Bon'}
-          <select id="saFReceipt" class="${saInputCls()}"><option value="">${typeof t === 'function' ? t('sa.noReceiptOpt') : '– kein Bon –'}</option>${saReceiptOptionsHtml(v.receiptId)}</select></label>
+        <div class="space-y-1">
+          <label for="saFReceipt" class="block text-[10px] text-zinc-500">${typeof t === 'function' ? t('sa.linkedReceiptLabel') : 'Verknüpfter Bon'}</label>
+          <div class="flex items-center gap-1.5">
+            <select id="saFReceipt" class="${saInputCls()} mt-0 flex-1 min-w-0"><option value="">${typeof t === 'function' ? t('sa.noReceiptOpt') : '– kein Bon –'}</option>${saReceiptOptionsHtml(v.receiptId)}</select>
+            <input id="saFReceiptUploadInput" type="file" accept="image/*,application/pdf" class="hidden" onchange="saUploadAssetReceipt(this)">
+            <button type="button" id="saFReceiptUploadBtn" onclick="saTriggerReceiptUpload()" ${saReceiptUploading ? 'disabled' : ''} class="shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 disabled:cursor-wait border border-border text-[11px] font-semibold text-sky-300 transition whitespace-nowrap">
+              ${saReceiptUploading
+                ? `<span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-sky-300/30 border-t-sky-300 animate-spin" aria-hidden="true"></span><span>${typeof t === 'function' ? t('sa.uploadingReceipt') : 'Lädt…'}</span>`
+                : `${typeof uiIcon === 'function' ? uiIcon('paperclip', 'w-3.5 h-3.5 shrink-0') : '📎'}<span>${typeof t === 'function' ? t('sa.uploadReceiptBtn') : 'Beleg hochladen'}</span>`}
+            </button>
+          </div>
+          <div id="saFReceiptUploadMsg" class="${saReceiptUploadError ? 'text-[10px] text-rose-400' : 'hidden text-[10px]'}">${saReceiptUploadError ? invEsc(saReceiptUploadError) : ''}</div>
+        </div>
         <div class="pt-1 border-t border-zinc-800 space-y-1.5">
           <div class="flex items-center justify-between gap-2">
             <div class="text-[10px] font-semibold text-zinc-400">Eigentums- / Nutzungstyp &amp; Stash-Kontierung</div>
@@ -1344,7 +1355,134 @@ function saRender() {
   openModal(`<div class="space-y-3">${body}</div>`);
 }
 
-function saShow(mode, id = null) { saView = { mode, id }; saRender(); }
+let saReceiptUploading = false;
+let saReceiptUploadError = '';
+
+function saShow(mode, id = null) {
+  saReceiptUploadError = '';
+  saView = { mode, id };
+  saRender();
+}
+
+function saTriggerReceiptUpload() {
+  if (saReceiptUploading) return;
+  const inp = document.getElementById('saFReceiptUploadInput');
+  if (inp) inp.click();
+}
+
+function saSetReceiptUploadUi({ uploading = false, error = '', success = '' } = {}) {
+  saReceiptUploading = !!uploading;
+  saReceiptUploadError = error || '';
+  const btn = document.getElementById('saFReceiptUploadBtn');
+  if (btn) {
+    btn.disabled = saReceiptUploading;
+    btn.innerHTML = saReceiptUploading
+      ? `<span class="inline-block w-3.5 h-3.5 rounded-full border-2 border-sky-300/30 border-t-sky-300 animate-spin" aria-hidden="true"></span><span>${typeof t === 'function' ? t('sa.uploadingReceipt') : 'Lädt…'}</span>`
+      : `${typeof uiIcon === 'function' ? uiIcon('paperclip', 'w-3.5 h-3.5 shrink-0') : '📎'}<span>${typeof t === 'function' ? t('sa.uploadReceiptBtn') : 'Beleg hochladen'}</span>`;
+  }
+  const msgEl = document.getElementById('saFReceiptUploadMsg');
+  if (msgEl) {
+    if (error) {
+      msgEl.className = 'text-[10px] text-rose-400';
+      msgEl.textContent = error;
+    } else if (success) {
+      msgEl.className = 'text-[10px] text-emerald-400';
+      msgEl.textContent = success;
+    } else {
+      msgEl.className = 'hidden text-[10px]';
+      msgEl.textContent = '';
+    }
+  }
+}
+
+async function saUploadAssetReceipt(inputEl) {
+  const file = inputEl && inputEl.files && inputEl.files[0];
+  if (!file || saReceiptUploading) return;
+  if (inputEl) inputEl.value = '';
+
+  if (typeof invPrepareReceiptFile !== 'function' || typeof dmsUploadDocument !== 'function') {
+    const err = typeof t === 'function' ? t('sa.receiptUploadUnavailable') : 'Beleg-Upload ist aktuell nicht verfügbar.';
+    saSetReceiptUploadUi({ uploading: false, error: err });
+    if (typeof showToast === 'function') showToast(err);
+    return;
+  }
+
+  const hasCustomDms = typeof dmsConfig === 'function' && dmsConfig().provider === 'custom' && Boolean(dmsConfig().endpoint);
+  if (!hasCustomDms && typeof flSession === 'function' && !flSession()) {
+    const err = typeof t === 'function' ? t('sa.receiptUploadNeedLogin') : 'Bitte zuerst in Stash / Finance-Link anmelden, um Belege hochzuladen.';
+    saSetReceiptUploadUi({ uploading: false, error: err });
+    if (typeof showToast === 'function') showToast(err);
+    return;
+  }
+
+  saSetReceiptUploadUi({ uploading: true, error: '', success: '' });
+  try {
+    const prepared = await invPrepareReceiptFile(file);
+    if (!prepared || !prepared.base64) {
+      throw new Error(typeof t === 'function' ? t('sa.receiptUploadErr', { msg: 'Keine Datei-Daten' }) : 'Beleg-Upload fehlgeschlagen: Keine Datei-Daten');
+    }
+
+    const purId = 'pur_' + Date.now() + '_' + Math.floor(Math.random() * 1000);
+    const dateStr = (saVal('saFDate') || '').trim() || getTodayStr();
+    const assetName = (saVal('saFName') || '').trim();
+    const fallbackStore = String(file.name || '').replace(/\.[^.]+$/, '').trim() || 'Beleg-Upload';
+    const storeName = assetName || fallbackStore;
+    const totalAmount = Math.max(0, invRound(saNum(saVal('saFPrice')), 2));
+
+    const dmsRef = await dmsUploadDocument({
+      base64: prepared.base64,
+      mimeType: prepared.mimeType || file.type || (prepared.isPdf ? 'application/pdf' : 'image/jpeg'),
+      fileName: prepared.fileName || file.name || (prepared.isPdf ? 'beleg.pdf' : 'beleg.jpg'),
+      size: prepared.fileSize || file.size || Math.round((prepared.base64.length * 3) / 4),
+      docKey: purId,
+      dateStr
+    });
+
+    const splitItems = totalAmount > 0 ? [{ totalPrice: totalAmount, accountTag: 'SPORT_GEAR', taxRate: null }] : [];
+    const saMeta = (typeof saEnabled === 'function' && saEnabled())
+      ? saBuildReceiptMeta({ store: storeName, date: dateStr, totalAmount }, splitItems, purId)
+      : null;
+    const splitTotals = typeof invSplitTotals === 'function'
+      ? invSplitTotals([], totalAmount)
+      : { totalAmount, stockFood: 0, directFood: 0, other: totalAmount };
+
+    const purchaseRecord = {
+      id: purId,
+      ...(saMeta ? { header: saMeta.header, splits: saMeta.splits } : {}),
+      date: dateStr,
+      store: storeName,
+      totalAmount: splitTotals.totalAmount,
+      foodAmount: 0,
+      splitTotals,
+      items: [],
+      dmsRef,
+      createdAt: new Date().toISOString()
+    };
+
+    if (!Array.isArray(state.purchases)) state.purchases = [];
+    state.purchases.push(purchaseRecord);
+    if (typeof saveState === 'function') saveState();
+
+    // Dropdown sofort aktualisieren & neuen Beleg auswählen – ohne andere Formularfelder zu berühren
+    const sel = document.getElementById('saFReceipt');
+    if (sel) {
+      const noOptLabel = typeof t === 'function' ? t('sa.noReceiptOpt') : '– kein Bon –';
+      sel.innerHTML = `<option value="">${noOptLabel}</option>${saReceiptOptionsHtml(purId)}`;
+      sel.value = purId;
+    }
+
+    const okMsg = typeof t === 'function' ? t('sa.receiptUploaded') : '✓ Beleg hochgeladen & ausgewählt';
+    saSetReceiptUploadUi({ uploading: false, success: okMsg });
+    if (typeof showToast === 'function') showToast(okMsg);
+  } catch (e) {
+    const rawMsg = typeof emberCaptureNormalizeError === 'function'
+      ? emberCaptureNormalizeError(e)
+      : (e && e.message ? e.message : String(e));
+    const err = typeof t === 'function' ? t('sa.receiptUploadErr', { msg: rawMsg }) : `Beleg-Upload fehlgeschlagen: ${rawMsg}`;
+    saSetReceiptUploadUi({ uploading: false, error: err });
+    if (typeof showToast === 'function') showToast(err);
+  }
+}
 
 function saCaptureFormDraft() {
   if (typeof document === 'undefined' || !document.getElementById('saFName')) return null;
@@ -1729,7 +1867,12 @@ function saGearAmount(p) {
 }
 
 function saReceiptOptionsHtml(selectedId) {
-  const list = [...(state.purchases || [])].sort((a, b) => String(b.date).localeCompare(String(a.date))).slice(0, 40);
+  const all = [...(state.purchases || [])].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const list = all.slice(0, 40);
+  if (selectedId && !list.some(p => p.id === selectedId)) {
+    const sel = all.find(p => p.id === selectedId);
+    if (sel) list.unshift(sel);
+  }
   return list.map(p => `<option value="${invEsc(p.id)}" ${p.id === selectedId ? 'selected' : ''}>${invEsc(p.date)} · ${invEsc(p.store)} · ${invEur(p.totalAmount)}</option>`).join('');
 }
 
