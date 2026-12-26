@@ -829,17 +829,33 @@ function sfDerive(p) {
     if (guest) buckets.GUEST = invRound((buckets.GUEST || 0) + guest, 2);
   });
   const sum = Object.values(buckets).reduce((s, v) => s + v, 0);
-  const rest = invRound((Number(p.totalAmount) || 0) - sum, 2);
+  const tip = Math.max(0, invRound(Number(p.tip_amount ?? p.tipAmount) || 0, 2));
+  const total = invRound(Number(p.totalAmount) || 0, 2);
+  const rest = invRound(total - tip - sum, 2);
   if (Math.abs(rest) >= 0.005) buckets.OTHER = invRound((buckets.OTHER || 0) + rest, 2);
-  return {
-    header: { id: p.id, merchant: p.store, date: p.date, totalAmount: invRound(Number(p.totalAmount) || 0, 2), currency: 'EUR', imageRef: '' },
-    splits: Object.keys(buckets).filter(t => Math.abs(buckets[t]) >= 0.005).map(t => ({
-      accountTag: t,
-      grossAmount: buckets[t],
-      netAmount: buckets[t],
+  const splits = Object.keys(buckets).filter(t => Math.abs(buckets[t]) >= 0.005).map(t => ({
+    accountTag: t,
+    grossAmount: buckets[t],
+    netAmount: buckets[t],
+    taxRate: null,
+    ...(t === 'DIRECT_FOOD' ? { costObjectId: null, needsCostAssignment: true } : {})
+  }));
+  if (tip > 0) {
+    splits.push({
+      accountTag: 'DIRECT_FOOD',
+      accountId: '4510',
+      description: 'Trinkgeld',
+      grossAmount: tip,
+      netAmount: tip,
       taxRate: null,
-      ...(t === 'DIRECT_FOOD' ? { costObjectId: null, needsCostAssignment: true } : {})
-    }))
+      isTip: true,
+      costObjectId: null,
+      needsCostAssignment: true
+    });
+  }
+  return {
+    header: { id: p.id, merchant: p.store, date: p.date, totalAmount: total, ...(tip > 0 ? { tip_amount: tip } : {}), currency: 'EUR', imageRef: '' },
+    splits
   };
 }
 
@@ -968,6 +984,7 @@ function sfBuildExport(month, includeLegacy) {
     const activeSplits = hasCustom ? p.finAllocations : src.splits;
     headers.push({
       ...src.header,
+      tip_amount: Math.max(0, invRound(Number(p.tip_amount ?? p.tipAmount ?? (src.header && src.header.tip_amount)) || 0, 2)),
       linkedAssetIds: (state.sportAssets || []).filter(a => a.receiptId === p.id).map(a => a.id),
       linkedRecordIds: sfRecordsFor(p.id).map(r => r.id),
       tagged: !!p.header,
@@ -1015,14 +1032,14 @@ function sfExportDo(kind) {
   if (!ex.headers.length) { showToast('Keine Bons im gewählten Zeitraum.'); return; }
   const tag = sfExportMonth || 'alle';
   if (kind === 'json') sfDownload(`ember-belege-${tag}.json`, JSON.stringify({ exportedAt: new Date().toISOString(), receipt_headers: ex.headers, receipt_splits: ex.splits }, null, 2), 'application/json');
-  else if (kind === 'headers') sfDownload(`receipt_headers-${tag}.csv`, sfCsv(ex.headers, ['id', 'merchant', 'date', 'totalAmount', 'currency', 'imageRef', 'linkedAssetIds', 'linkedRecordIds']), 'text/csv');
+  else if (kind === 'headers') sfDownload(`receipt_headers-${tag}.csv`, sfCsv(ex.headers, ['id', 'merchant', 'date', 'totalAmount', 'tip_amount', 'currency', 'imageRef', 'linkedAssetIds', 'linkedRecordIds']), 'text/csv');
   else sfDownload(`receipt_splits-${tag}.csv`, sfCsv(ex.splits, ['id', 'receiptId', 'accountTag', 'accountId', 'costObjectId', 'grossAmount', 'netAmount', 'taxRate', 'description']), 'text/csv');
 }
 
 const SF_SQL = `-- Tabellen für die Finanz-App (Schema-Vorschlag, RLS-Policy an fuel_sync anpassen)
 create table if not exists public.receipt_headers (
   sync_key text not null, id text not null,
-  merchant text, receipt_date date, total_amount numeric(10,2), currency text default 'EUR', image_ref text,
+  merchant text, receipt_date date, total_amount numeric(10,2), tip_amount numeric(10,2) default 0, currency text default 'EUR', image_ref text,
   linked_asset_ids jsonb, linked_record_ids jsonb, updated_at timestamptz default now(),
   primary key (sync_key, id));
 create table if not exists public.receipt_splits (
@@ -1189,11 +1206,11 @@ function sfOpenAlloc(id) {
       const tag = s.accountTag || 'OTHER';
       return {
         accountTag: tag,
-        accountId: typeof flAccountFor === 'function' ? flAccountFor(tag) : '',
+        accountId: s.accountId || (typeof flAccountFor === 'function' ? flAccountFor(tag) : ''),
         costObjectId: typeof flCostObjectFor === 'function' ? flCostObjectFor(tag) : '',
         grossAmount: invRound(Number(s.grossAmount) || 0, 2),
         taxRate: s.taxRate ?? null,
-        description: '',
+        description: s.description || '',
         lineItemIndices: []
       };
     });

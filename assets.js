@@ -609,9 +609,10 @@ function saBuildReceiptMeta(d, items, purId) {
     });
     sum = invRound(sum + gross, 2);
   });
-  const total = invRound(Number(d.totalAmount) || 0, 2) || sum;
-  const rest = invRound(total - sum, 2);
-  if (Math.abs(rest) >= 0.005) { // Rundung/nicht erkannte Zeilen → OTHER, damit Σ Splits = Bon-Summe
+  const baseTotal = invRound(Number(d.totalAmount) || 0, 2) || sum;
+  const tip = Math.max(0, invRound(Number(d.tip_amount ?? d.tipAmount) || 0, 2));
+  const rest = invRound(baseTotal - sum, 2);
+  if (Math.abs(rest) >= 0.005) { // Rundung/nicht erkannte Zeilen → OTHER, damit Σ Artikel-Splits = Artikelsumme
     const k = 'OTHER|';
     const b = buckets.get(k) || { accountTag: 'OTHER', taxRate: null, grossAmount: 0 };
     b.grossAmount = invRound(b.grossAmount + rest, 2);
@@ -624,8 +625,22 @@ function saBuildReceiptMeta(d, items, purId) {
     taxRate: b.taxRate,
     ...(b.accountTag === 'DIRECT_FOOD' ? { costObjectId: null, needsCostAssignment: true } : {})
   }));
+  if (tip > 0) {
+    splits.push({
+      accountTag: 'DIRECT_FOOD',
+      accountId: '4510',
+      description: 'Trinkgeld',
+      grossAmount: tip,
+      netAmount: tip,
+      taxRate: null,
+      isTip: true,
+      costObjectId: null,
+      needsCostAssignment: true
+    });
+  }
+  const total = invRound(baseTotal + tip, 2);
   return {
-    header: { id: purId, merchant: d.store, date: d.date, totalAmount: total, currency: 'EUR', imageRef: '' },
+    header: { id: purId, merchant: d.store, date: d.date, totalAmount: total, ...(tip > 0 ? { tip_amount: tip } : {}), currency: 'EUR', imageRef: '' },
     splits
   };
 }
@@ -1904,7 +1919,7 @@ function saPurchaseFinanceHtml(p) {
   if (!p.splits && !assets.length && !recs.length) return '';
   const split = (p.splits || []).map(s => `
     <div class="flex items-center justify-between gap-2 text-[10px] py-0.5">
-      <span class="text-sky-300 font-semibold">${(SA_TAGS[s.accountTag] || SA_TAGS.OTHER).label}</span>
+      <span class="text-sky-300 font-semibold">${s.description ? invEsc(s.description) : (SA_TAGS[s.accountTag] || SA_TAGS.OTHER).label}</span>
       <span class="text-zinc-400">netto ${invEur(s.netAmount)}${s.taxRate === null || s.taxRate === undefined ? '' : ' · ' + s.taxRate + '% MwSt'}</span>
       <span class="text-white font-semibold">${invEur(s.grossAmount)}</span>
     </div>`).join('');

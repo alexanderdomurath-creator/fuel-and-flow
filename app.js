@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-607';
+const APP_VERSION = 'v20261226-609';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2302,6 +2302,10 @@ function normalizeInventoryState(obj) {
     if (p.dmsRef && typeof dmsNormalizeRef === 'function') {
       const norm = dmsNormalizeRef(p.dmsRef);
       if (norm) p.dmsRef = norm; else delete p.dmsRef;
+    }
+    if (p.tip_amount !== undefined || p.tipAmount !== undefined) {
+      const rawTip = Number(p.tip_amount ?? p.tipAmount);
+      p.tip_amount = Number.isFinite(rawTip) && rawTip > 0 ? Math.round(rawTip * 100) / 100 : 0;
     }
     if (p.excludedFromEmber === true && !p.excludedAt) p.excludedAt = p.deleted_at || new Date().toISOString();
     if (p.deleted_at && !p.excludedFromEmber) p.excludedFromEmber = true;

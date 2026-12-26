@@ -2289,8 +2289,22 @@ function invIsEatOutStore(store) {
   return /b[äa]e?ck|caf[eé]|coffee|kaffee|bistro|mensa|imbiss|snack|kantine|starbucks|subway|konditor|to go/i.test(String(store || ''));
 }
 
-// Split-Summen: stockFood + directFood + nonFood === totalAmount (Rest/Rundung/nicht erkannte Zeilen landen in nonFood)
-function invSplitTotals(items, totalAmount) {
+function invTipValue(v) {
+  const n = invNum(v, 0);
+  return Math.max(0, invRound(n, 2));
+}
+
+function invPurchaseTip(p) {
+  return invTipValue(p && (p.tip_amount ?? p.tipAmount));
+}
+
+function invFmtDec(n) {
+  const v = invRound(Number(n) || 0, 2);
+  return v.toFixed(2).replace('.', ',');
+}
+
+// Split-Summen: stockFood + directFood + nonFood === baseTotal (ohne Trinkgeld), totalAmount === baseTotal + tipAmount
+function invSplitTotals(items, totalAmount, tipAmount = 0) {
   let stock = 0, direct = 0, non = 0, guest = 0;
   (items || []).forEach(it => {
     const v = Number(it.totalPrice) || 0;
@@ -2303,16 +2317,26 @@ function invSplitTotals(items, totalAmount) {
     else non += v;
   });
   stock = invRound(stock, 2); direct = invRound(direct, 2); non = invRound(non, 2); guest = invRound(guest, 2);
-  let total = invRound(Number(totalAmount) || 0, 2);
+  const tip = invTipValue(tipAmount);
+  let baseTotal = invRound(Number(totalAmount) || 0, 2);
   let adjustment = 0;
-  if (total > 0) {
-    const nonFood = invRound(total - stock - direct - guest, 2);
+  if (baseTotal > 0) {
+    const nonFood = invRound(baseTotal - stock - direct - guest, 2);
     adjustment = invRound(nonFood - non, 2);
     non = nonFood;
   } else {
-    total = invRound(stock + direct + non + guest, 2);
+    baseTotal = invRound(stock + direct + non + guest, 2);
   }
-  return { stockFood: stock, directFood: direct, nonFood: non, ...(guest > 0 ? { guestAmount: guest } : {}), totalAmount: total, ...(Math.abs(adjustment) >= 0.005 ? { adjustment } : {}) };
+  const total = invRound(baseTotal + tip, 2);
+  return {
+    stockFood: stock,
+    directFood: direct,
+    nonFood: non,
+    ...(guest > 0 ? { guestAmount: guest } : {}),
+    ...(tip > 0 ? { tipAmount: tip } : {}),
+    totalAmount: total,
+    ...(Math.abs(adjustment) >= 0.005 ? { adjustment } : {})
+  };
 }
 
 // „Für Dritte / eingeladen“: Anteil (0–100 %) einer Direktverzehr-Position, den eine andere Person verzehrt hat.
@@ -2733,6 +2757,7 @@ function invBuildDraft(data) {
     store: String(data.store || '').trim() || 'Unbekannt',
     date,
     totalAmount: invRound(invNum(data.totalAmount, 0), 2),
+    tip_amount: invTipValue(data.tip_amount ?? data.tipAmount),
     isAwayOrGastro,
     archiveToDms: typeof dmsConfig === 'function' ? dmsConfig().autoArchive : true,
     items
@@ -2740,8 +2765,77 @@ function invBuildDraft(data) {
   if (isAwayOrGastro) invApplyReceiptAwayMode(invDraft, true);
 }
 
+function invDraftItemsSubtotal() {
+  if (!invDraft || !Array.isArray(invDraft.items)) return 0;
+  return invRound(invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0), 2);
+}
+
+function invDraftBaseTotal() {
+  if (!invDraft) return 0;
+  const sub = invRound(Number(invDraft.totalAmount) || 0, 2);
+  return sub > 0 ? sub : invDraftItemsSubtotal();
+}
+
+function invDraftGrandTotal() {
+  if (!invDraft) return 0;
+  return invRound(invDraftBaseTotal() + invTipValue(invDraft.tip_amount), 2);
+}
+
 function invDraftSplit() {
-  return invSplitTotals(invDraft.items, invDraft.totalAmount);
+  return invSplitTotals(invDraft.items, invDraft.totalAmount, invDraft.tip_amount);
+}
+
+function invTipQuickTargets(base) {
+  const b = invRound(Number(base) || 0, 2);
+  if (b <= 0) return [];
+  const next1 = Math.ceil(b + 0.001);
+  const next5 = Math.ceil((b + 0.001) / 5) * 5;
+  const next10 = Math.ceil((b + 0.001) / 10) * 10;
+  return [...new Set([next1, next5, next10])].filter(t => t > b && invRound(t - b, 2) >= 0.1).slice(0, 3);
+}
+
+function invSyncTipInputs() {
+  if (!invDraft) return;
+  const tip = invTipValue(invDraft.tip_amount);
+  const paid = invDraftGrandTotal();
+  if (typeof document !== 'undefined' && document && typeof document.getElementById === 'function') {
+    const tipEl = document.getElementById('invDraftTip');
+    const paidEl = document.getElementById('invDraftPaidTotal');
+    if (tipEl && document.activeElement !== tipEl) tipEl.value = tip > 0 ? invFmtDec(tip) : '';
+    if (paidEl && document.activeElement !== paidEl) paidEl.value = paid > 0 ? invFmtDec(paid) : '';
+  }
+  invUpdateDraftSum();
+}
+
+function invDraftSetTip(val) {
+  if (!invDraft) return;
+  const raw = invNum(val, 0);
+  if (raw < 0 && typeof showToast === 'function') showToast('Trinkgeld darf nicht negativ sein.');
+  invDraft.tip_amount = Math.max(0, invRound(raw, 2));
+  invSyncTipInputs();
+}
+
+function invDraftSetPaidTotal(val) {
+  if (!invDraft) return;
+  const raw = String(val ?? '').trim();
+  if (!raw) {
+    invDraft.tip_amount = 0;
+    invSyncTipInputs();
+    return;
+  }
+  const paid = invRound(invNum(raw, 0), 2);
+  const base = invDraftBaseTotal();
+  const diff = invRound(paid - base, 2);
+  if (diff < 0 && typeof showToast === 'function') showToast('Zahlbetrag ist kleiner als die Artikelsumme – Trinkgeld auf 0,00 € gesetzt.');
+  invDraft.tip_amount = Math.max(0, diff);
+  invSyncTipInputs();
+}
+
+function invDraftRoundTip(target) {
+  if (!invDraft) return;
+  const t = invRound(Number(target) || 0, 2);
+  invDraft.tip_amount = Math.max(0, invRound(t - invDraftBaseTotal(), 2));
+  invSyncTipInputs();
 }
 
 function invLinkSelectHtml(i, it) {
@@ -2892,8 +2986,8 @@ function invRenderReview() {
           <input type="date" value="${invEsc(invDraft.date)}" onchange="invDraft.date = this.value || getTodayStr()"
             class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
         </label>
-        <label class="text-[10px] text-zinc-500">Summe (€)
-          <input type="text" inputmode="decimal" value="${invDraft.totalAmount}" onchange="invDraft.totalAmount = invRound(invNum(this.value), 2)"
+        <label class="text-[10px] text-zinc-500">Artikelsumme (€)
+          <input type="text" inputmode="decimal" value="${invDraft.totalAmount}" onchange="invDraft.totalAmount = Math.max(0, invRound(invNum(this.value), 2)); invSyncTipInputs();"
             class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
         </label>
       </div>
@@ -2922,6 +3016,22 @@ function invRenderReview() {
         </div>
       </details>
       <div class="sticky -bottom-5 z-10 -mx-5 px-5 pt-2.5 pb-4 bg-card/95 backdrop-blur-sm border-t border-border space-y-2">
+        <div class="rounded-xl bg-zinc-900/80 border border-border p-2 space-y-1.5">
+          <div class="grid grid-cols-2 gap-1.5">
+            <label class="text-[10px] text-zinc-400">Trinkgeld (€)
+              <input type="text" id="invDraftTip" inputmode="decimal" placeholder="0,00" value="${invTipValue(invDraft.tip_amount) > 0 ? invFmtDec(invDraft.tip_amount) : ''}" oninput="invDraftSetTip(this.value)" onchange="invDraftSetTip(this.value); this.value = invTipValue(invDraft.tip_amount) > 0 ? invFmtDec(invDraft.tip_amount) : ''"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+            </label>
+            <label class="text-[10px] text-zinc-400">Gezahlter Gesamtbetrag (€)
+              <input type="text" id="invDraftPaidTotal" inputmode="decimal" placeholder="${invFmtDec(invDraftBaseTotal())}" value="${invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''}" onchange="invDraftSetPaidTotal(this.value); this.value = invDraftGrandTotal() > 0 ? invFmtDec(invDraftGrandTotal()) : ''"
+                class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white font-semibold focus:outline-none focus:border-cyan-500" />
+            </label>
+          </div>
+          ${(() => {
+            const targets = invTipQuickTargets(invDraftBaseTotal());
+            return targets.length ? `<div class="flex items-center gap-1 flex-wrap"><span class="text-[10px] text-zinc-500 mr-0.5">Aufrunden:</span>${targets.map(t => `<button type="button" onclick="invDraftRoundTip(${t})" class="px-2 py-0.5 rounded-md bg-zinc-950 hover:bg-zinc-800 border border-zinc-800 text-[10px] font-semibold text-cyan-300 transition">${invFmtDec(t)} €</button>`).join('')}</div>` : '';
+          })()}
+        </div>
         <div id="invDraftSum" class="text-[11px] text-zinc-400 text-center"></div>
         <button type="button" onclick="invSaveDraft()"
           class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
@@ -2938,12 +3048,19 @@ function invRenderReview() {
 }
 
 function invUpdateDraftSum() {
+  if (typeof document === 'undefined' || !document || typeof document.getElementById !== 'function') return;
   const el = document.getElementById('invDraftSum');
   if (!el || !invDraft) return;
   const sp = invDraftSplit();
-  const itemsSum = invDraft.items.reduce((s, it) => s + (Number(it.totalPrice) || 0), 0);
+  const baseTotal = invDraftBaseTotal();
+  const tip = invTipValue(invDraft.tip_amount);
+  const grandTotal = invRound(baseTotal + tip, 2);
+  const itemsSum = invDraftItemsSubtotal();
   const diff = Math.abs(itemsSum - invDraft.totalAmount);
-  el.innerHTML = `Lager: <b class="text-cyan-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-sky-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b> | Gesamt: <b class="text-white">${invEur(sp.totalAmount)}</b>${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-cyan-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
+  const tipRow = tip > 0
+    ? `<div class="text-zinc-300 mb-0.5">Zwischensumme: <b class="text-white">${invEur(baseTotal)}</b> + Trinkgeld: <b class="text-cyan-300">${invEur(tip)}</b> = Zahlbetrag: <b class="text-emerald-400">${invEur(grandTotal)}</b></div>`
+    : '';
+  el.innerHTML = `${tipRow}Lager: <b class="text-cyan-400">${invEur(sp.stockFood)}</b> | Direkt: <b class="text-sky-300">${invEur(sp.directFood)}</b> | ${sp.guestAmount ? `Dritte: <b class="text-sky-300">${invEur(sp.guestAmount)}</b> | ` : ''}Sonstiges: <b class="text-zinc-200">${invEur(sp.nonFood)}</b>${tip > 0 ? '' : ` | Gesamt: <b class="text-white">${invEur(grandTotal)}</b>`}${diff > 0.05 && invDraft.totalAmount > 0 ? `<div class="text-cyan-400">Positionen (${invEur(itemsSum)}) weichen ${invEur(diff)} von der Bon-Summe ab – die Differenz zählt zu Sonstiges.</div>` : ''}`;
 }
 
 function invDraftToggleDeposit(i) {
@@ -3285,8 +3402,9 @@ function invSaveDraft(force = false) {
     });
   }
 
-  const split = invSplitTotals(items, d.totalAmount);
-  const saMeta = (typeof saEnabled === 'function' && saEnabled()) ? saBuildReceiptMeta(d, items, purId) : null;
+  const tip = invTipValue(d.tip_amount);
+  const split = invSplitTotals(items, d.totalAmount, tip);
+  const saMeta = (typeof saEnabled === 'function' && saEnabled()) ? saBuildReceiptMeta({ ...d, tip_amount: tip }, items, purId) : null;
   const assetsCreated = saMeta ? saCreateAssetsFromReceipt(items, purId, d.date) : 0;
   const recordsCreated = saMeta && typeof sfCreateRecordsFromReceipt === 'function' ? sfCreateRecordsFromReceipt(items, purId, d.date) : 0;
   const purchaseRecord = {
@@ -3297,6 +3415,7 @@ function invSaveDraft(force = false) {
     date: d.date,
     store: d.store,
     ...(d.isAwayOrGastro ? { isAwayOrGastro: true } : {}),
+    tip_amount: tip,
     totalAmount: split.totalAmount,
     foodAmount: invRound(split.stockFood + split.directFood, 2),
     splitTotals: split,
@@ -3823,6 +3942,91 @@ function invDeleteItem(key) {
 }
 
 // --- Archiv ---
+function invOpenTipEdit(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  const oldTip = invPurchaseTip(p);
+  const baseTotal = Math.max(0, invRound((Number(p.totalAmount) || 0) - oldTip, 2));
+  const targets = invTipQuickTargets(baseTotal);
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div>
+          <h3 class="text-base font-semibold text-white">Trinkgeld bearbeiten</h3>
+          <p class="text-[11px] text-zinc-400">${invEsc(p.store || '')} · ${invEsc(p.date || '')} · Artikelsumme ${invEur(baseTotal)}</p>
+        </div>
+        <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="text-[10px] text-zinc-400">Trinkgeld (€)
+          <input type="text" id="invEditTipInput" inputmode="decimal" value="${oldTip > 0 ? invFmtDec(oldTip) : ''}" placeholder="0,00"
+            oninput="invEditTipSync(${baseTotal}, 'tip')"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
+        </label>
+        <label class="text-[10px] text-zinc-400">Gezahlter Gesamtbetrag (€)
+          <input type="text" id="invEditPaidInput" inputmode="decimal" value="${invFmtDec(invRound(baseTotal + oldTip, 2))}"
+            oninput="invEditTipSync(${baseTotal}, 'paid')"
+            class="mt-0.5 w-full px-2.5 py-2 rounded-xl bg-zinc-950 border border-zinc-800 text-xs text-white font-semibold focus:outline-none focus:border-cyan-500" />
+        </label>
+      </div>
+      ${targets.length ? `<div class="flex items-center gap-1.5 flex-wrap"><span class="text-[10px] text-zinc-500">Aufrunden:</span>${targets.map(t => `<button type="button" onclick="document.getElementById('invEditPaidInput').value='${invFmtDec(t)}'; invEditTipSync(${baseTotal}, 'paid');" class="px-2.5 py-1 rounded-lg bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300">${invFmtDec(t)} €</button>`).join('')}</div>` : ''}
+      <div id="invEditTipSummary" class="text-[11px] text-zinc-300 bg-zinc-900/70 border border-border rounded-xl p-2.5 text-center">
+        Zwischensumme: <b class="text-white">${invEur(baseTotal)}</b> + Trinkgeld: <b class="text-cyan-300">${invEur(oldTip)}</b> = <b class="text-emerald-400">${invEur(invRound(baseTotal + oldTip, 2))}</b>
+      </div>
+      <p class="text-[10px] text-zinc-500">Keine Auswirkung auf Kalorien, Makros oder Lagerbestand. In Stash wird das Trinkgeld als eigene Position „Trinkgeld“ auf 4510 – Essen gebucht.</p>
+      <div class="flex gap-2">
+        <button type="button" onclick="closeModal()" class="flex-1 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-300">Abbrechen</button>
+        <button type="button" onclick="invSaveTipEdit('${invEsc(p.id)}')" class="flex-1 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs">Speichern</button>
+      </div>
+    </div>
+  `);
+}
+
+function invEditTipSync(baseTotal, source) {
+  const tipEl = document.getElementById('invEditTipInput');
+  const paidEl = document.getElementById('invEditPaidInput');
+  const sumEl = document.getElementById('invEditTipSummary');
+  if (!tipEl || !paidEl) return;
+  let tip = 0;
+  if (source === 'paid') {
+    const paid = invRound(invNum(paidEl.value, 0), 2);
+    tip = Math.max(0, invRound(paid - baseTotal, 2));
+    tipEl.value = tip > 0 ? invFmtDec(tip) : '';
+  } else {
+    tip = Math.max(0, invRound(invNum(tipEl.value, 0), 2));
+    paidEl.value = invFmtDec(invRound(baseTotal + tip, 2));
+  }
+  if (sumEl) {
+    sumEl.innerHTML = `Zwischensumme: <b class="text-white">${invEur(baseTotal)}</b> + Trinkgeld: <b class="text-cyan-300">${invEur(tip)}</b> = <b class="text-emerald-400">${invEur(invRound(baseTotal + tip, 2))}</b>`;
+  }
+}
+
+function invSaveTipEdit(id) {
+  const p = (state.purchases || []).find(x => x && x.id === id);
+  if (!p) return;
+  const tipEl = document.getElementById('invEditTipInput');
+  const oldTip = invPurchaseTip(p);
+  const newTip = Math.max(0, invRound(invNum(tipEl ? tipEl.value : 0, 0), 2));
+  const baseTotal = Math.max(0, invRound((Number(p.totalAmount) || 0) - oldTip, 2));
+  const grandTotal = invRound(baseTotal + newTip, 2);
+  p.tip_amount = newTip;
+  p.totalAmount = grandTotal;
+  p.splitTotals = invSplitTotals(p.items || [], baseTotal, newTip);
+  if (typeof saBuildReceiptMeta === 'function') {
+    const meta = saBuildReceiptMeta({ store: p.store, date: p.date, totalAmount: baseTotal, tip_amount: newTip }, p.items || [], p.id);
+    p.header = meta.header;
+    p.splits = meta.splits;
+  }
+  if (p.finDocId && p.finStatus !== 'cleared' && oldTip !== newTip) {
+    p.finPendingResync = true;
+  }
+  saveState();
+  closeModal();
+  if (typeof invArchiveRefresh === 'function') invArchiveRefresh();
+  if (typeof sfRenderExport === 'function') sfRenderExport();
+  if (typeof showToast === 'function') showToast(`Trinkgeld gespeichert: ${invEur(newTip)} (Gesamt ${invEur(grandTotal)})`);
+}
+
 function invArchiveRefresh() {
   const el = document.getElementById('invArchiveList');
   if (el) el.innerHTML = invArchiveRowsHtml();
@@ -3896,13 +4100,14 @@ function invArchiveRowsHtml() {
           <div class="text-sm font-bold text-white shrink-0">${invEur(p.totalAmount)}</div>
         </summary>
         <div class="mt-2">${rows}
-          ${(() => { const sp = invPurchaseSplit(p); const cells = [[_t('inv.splitStock'), sp.stockFood, 'text-cyan-400'], [_t('inv.splitDirect'), sp.directFood, 'text-sky-300'], ...(sp.guestAmount ? [[_t('inv.splitGuest'), sp.guestAmount, 'text-sky-300']] : []), [_t('inv.splitOther'), sp.nonFood, 'text-zinc-200'], [_t('inv.splitTotal'), sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
+          ${(() => { const sp = invPurchaseSplit(p); const tip = invPurchaseTip(p); const cells = [[_t('inv.splitStock'), sp.stockFood, 'text-cyan-400'], [_t('inv.splitDirect'), sp.directFood, 'text-sky-300'], ...(sp.guestAmount ? [[_t('inv.splitGuest'), sp.guestAmount, 'text-sky-300']] : []), ...(tip > 0 ? [['Trinkgeld', tip, 'text-cyan-300']] : []), [_t('inv.splitOther'), sp.nonFood, 'text-zinc-200'], [_t('inv.splitTotal'), sp.totalAmount, 'text-white']]; return `<div class="mt-2 rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 grid ${cells.length > 5 ? 'grid-cols-6' : cells.length > 4 ? 'grid-cols-5' : 'grid-cols-4'} gap-1 text-center">
             ${cells.map(([l, v, c]) => `<div><div class="text-[9px] uppercase tracking-wide text-zinc-500">${l}</div><div class="text-[11px] font-semibold ${c}">${invEur(v)}</div></div>`).join('')}
           </div>`; })()}
           ${typeof saPurchaseFinanceHtml === 'function' ? saPurchaseFinanceHtml(p) : ''}
           <div class="mt-2 flex items-center justify-between gap-2 flex-wrap">
             <div class="flex items-center gap-2 flex-wrap">
               <button type="button" onclick="invDeletePurchase('${invEsc(p.id)}')" class="text-[11px] text-rose-400 hover:text-rose-300">${_t('inv.delPurchase')}</button>
+              ${p.finStatus !== 'cleared' ? `<button type="button" onclick="invOpenTipEdit('${invEsc(p.id)}')" class="px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[11px] text-cyan-300 inline-flex items-center gap-1">Trinkgeld${invPurchaseTip(p) > 0 ? ` (${invEur(invPurchaseTip(p))})` : ''}</button>` : ''}
               ${p.dmsRef && typeof dmsOpenPreview === 'function'
                 ? `<button type="button" onclick="const p=state.purchases.find(x=>x.id==='${invEsc(p.id)}'); if(p&&p.dmsRef) dmsOpenPreview(p.dmsRef, p.store)" class="px-2 py-0.5 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-[11px] font-semibold text-sky-300 inline-flex items-center gap-1">${uiIcon('file', 'w-3 h-3')}<span>${_t('inv.openOriginal')}</span></button>`
                 : (typeof dmsIsQueuedForPurchase === 'function' && dmsIsQueuedForPurchase(p.id)
