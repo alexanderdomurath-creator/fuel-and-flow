@@ -15,6 +15,11 @@ const SF_TYPES = {
   CHECKUP: 'Check-up',
   OTHER: 'Sonstiges'
 };
+function sfTypeLabel(k) {
+  const keys = { LACTATE: 'fe.typeLactate', VO2MAX: 'fe.typeVo2max', PHYSIO: 'fe.typePhysio', CHECKUP: 'fe.typeCheckup', OTHER: 'fe.typeOther' };
+  const key = keys[k] || 'fe.typeOther';
+  return typeof t === 'function' ? t(key) : (SF_TYPES[k] || SF_TYPES.OTHER);
+}
 const SF_MAX_PDF_BYTES = 1500000;
 const SF_BODY_WINDOW_DAYS = 21;
 
@@ -45,11 +50,13 @@ function sfBodyLine(dateStr) {
   if (!b) return '';
   const w = b.w;
   const diff = sfDayDiff(w.date, dateStr);
-  const when = diff === 0 ? 'am selben Tag' : (Math.abs(diff) + ' T ' + (diff < 0 ? 'davor' : 'danach'));
+  const when = diff === 0
+    ? (typeof t === 'function' ? t('fe.sameDay') : 'am selben Tag')
+    : (typeof t === 'function' ? t(diff < 0 ? 'fe.daysBefore' : 'fe.daysAfter', { n: Math.abs(diff) }) : (Math.abs(diff) + ' T ' + (diff < 0 ? 'davor' : 'danach')));
   const parts = [`${Number(w.weight).toFixed(1)} kg`];
   if (Number(w.bodyFat) > 0) parts.push(`${Number(w.bodyFat).toFixed(1)} % KFA`);
-  if (Number(w.muscle) > 0) parts.push(`${Number(w.muscle).toFixed(1)} kg Muskel`);
-  return `${parts.join(' · ')} <span class="text-zinc-600">(${w.source === 'fitdays' ? 'FitDays' : 'Messung'}, ${when})</span>`;
+  if (Number(w.muscle) > 0) parts.push(typeof t === 'function' ? t('fe.muscle', { v: Number(w.muscle).toFixed(1) }) : `${Number(w.muscle).toFixed(1)} kg Muskel`);
+  return `${parts.join(' · ')} <span class="text-zinc-600">(${w.source === 'fitdays' ? 'FitDays' : (typeof t === 'function' ? t('fe.measurement') : 'Messung')}, ${when})</span>`;
 }
 
 function sfRecordsFor(purId) {
@@ -97,7 +104,7 @@ function sfReadAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const fr = new FileReader();
     fr.onload = () => resolve(String(fr.result));
-    fr.onerror = () => reject(fr.error || new Error('Datei nicht lesbar'));
+    fr.onerror = () => reject(fr.error || new Error(typeof t === 'function' ? t('fe.fileUnreadable') : 'Datei nicht lesbar'));
     fr.readAsDataURL(file);
   });
 }
@@ -109,7 +116,7 @@ async function sfHandleFiles(ev) {
     try {
       let dataUrl, mime;
       if (file.type === 'application/pdf' || /\.pdf$/i.test(file.name)) {
-        if (file.size > SF_MAX_PDF_BYTES) { showToast(`PDF „${file.name}“ ist zu groß (max. ${Math.round(SF_MAX_PDF_BYTES / 1000)} KB) – bitte als Foto ablegen.`); continue; }
+        if (file.size > SF_MAX_PDF_BYTES) { showToast(typeof t === 'function' ? t('fe.pdfTooLarge', { name: file.name, kb: Math.round(SF_MAX_PDF_BYTES / 1000) }) : `PDF „${file.name}“ ist zu groß (max. ${Math.round(SF_MAX_PDF_BYTES / 1000)} KB) – bitte als Foto ablegen.`); continue; }
         dataUrl = await sfReadAsDataUrl(file);
         mime = 'application/pdf';
       } else {
@@ -119,7 +126,7 @@ async function sfHandleFiles(ev) {
       }
       sfDraftFiles.push({ id: 'ph_' + Date.now() + '_' + Math.floor(Math.random() * 100000), name: file.name, mime, dataUrl });
     } catch (e) {
-      showToast(`„${file.name}“ konnte nicht verarbeitet werden.`);
+      showToast(typeof t === 'function' ? t('fe.fileProcessErr', { name: file.name }) : `„${file.name}“ konnte nicht verarbeitet werden.`);
     }
   }
   sfCaptureForm();
@@ -129,7 +136,7 @@ async function sfHandleFiles(ev) {
 function sfOpenFile(recId, photoId) {
   const rec = (state.sportRecords || []).find(r => r.id === recId);
   const p = rec && (rec.photos || []).find(x => x.id === photoId);
-  if (!p || !p.dataUrl) { showToast('Anhang wird noch geladen …'); return; }
+  if (!p || !p.dataUrl) { showToast(typeof t === 'function' ? t('fe.attLoading') : 'Anhang wird noch geladen …'); return; }
   try {
     const [head, b64] = p.dataUrl.split(',');
     const bin = atob(b64);
@@ -138,7 +145,7 @@ function sfOpenFile(recId, photoId) {
     const url = URL.createObjectURL(new Blob([bytes], { type: p.mime || head.slice(5, head.indexOf(';')) }));
     window.open(url, '_blank', 'noopener');
     setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (e) { showToast('Anhang konnte nicht geöffnet werden.'); }
+  } catch (e) { showToast(typeof t === 'function' ? t('fe.attOpenErr') : 'Anhang konnte nicht geöffnet werden.'); }
 }
 
 // ---------- Karte im Körperdaten-Bereich ----------
@@ -152,19 +159,19 @@ function sfRenderRecordsCard() {
         <div class="min-w-0 text-xs font-semibold text-white truncate">${invEsc(r.title)}</div>
         <div class="text-[10px] text-zinc-500 shrink-0">${invEsc(r.date)}</div>
       </div>
-      <div class="text-[10px] text-sky-300 inline-flex items-center gap-1">${SF_TYPES[r.type] || SF_TYPES.OTHER}${(r.photos || []).length ? ` · ${uiIcon('paperclip', 'w-3 h-3')}<span>${r.photos.length}</span>` : ''}${r.receiptId ? ` · ${uiIcon('receipt', 'w-3 h-3')}` : ''}</div>
+      <div class="text-[10px] text-sky-300 inline-flex items-center gap-1">${sfTypeLabel(r.type)}${(r.photos || []).length ? ` · ${uiIcon('paperclip', 'w-3 h-3')}<span>${r.photos.length}</span>` : ''}${r.receiptId ? ` · ${uiIcon('receipt', 'w-3 h-3')}` : ''}</div>
       ${sfBodyLine(r.date) ? `<div class="text-[10px] text-zinc-400 mt-0.5">${sfBodyLine(r.date)}</div>` : ''}
     </button>`).join('');
   return `
     <section id="sec-dash-records" class="bg-card border border-sky-500/30 rounded-3xl p-4 space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('stethoscope', 'w-4 h-4 text-sky-400')}<span>Diagnostik &amp; Check-ups</span></h2>
+        <h2 class="text-sm font-semibold text-white inline-flex items-center gap-1.5">${uiIcon('stethoscope', 'w-4 h-4 text-sky-400')}<span>${typeof t === 'function' ? t('fe.cardTitle') : 'Diagnostik &amp; Check-ups'}</span></h2>
         <div class="flex gap-1.5">
-          ${list.length > 4 ? `<button type="button" onclick="sfOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">Alle (${list.length})</button>` : ''}
-          <button type="button" onclick="sfOpenForm()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold">+ Beleg</button>
+          ${list.length > 4 ? `<button type="button" onclick="sfOpenModal()" class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs text-zinc-200 border border-border">${typeof t === 'function' ? t('fe.allCount', { n: list.length }) : `Alle (${list.length})`}</button>` : ''}
+          <button type="button" onclick="sfOpenForm()" class="px-2.5 py-1.5 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/40 text-sky-200 text-xs font-semibold">${typeof t === 'function' ? t('fe.addRecord') : '+ Beleg'}</button>
         </div>
       </div>
-      ${rows ? `<div class="space-y-2">${rows}</div>` : '<p class="text-xs text-zinc-500">Laktattest, VO₂max, Physio oder Check-up als Foto/PDF ablegen – verknüpft mit deinen Körperdaten.</p>'}
+      ${rows ? `<div class="space-y-2">${rows}</div>` : `<p class="text-xs text-zinc-500">${typeof t === 'function' ? t('fe.cardEmpty') : 'Laktattest, VO₂max, Physio oder Check-up als Foto/PDF ablegen – verknüpft mit deinen Körperdaten.'}</p>`}
     </section>`;
 }
 
@@ -201,41 +208,43 @@ function sfRender() {
   if (sfView.mode === 'form') {
     const d = sfView.draft;
     const inp = saInputCls();
-    body = `${head(sfView.id ? 'Beleg bearbeiten' : 'Neuer Diagnostik-Beleg', 'Fotos werden komprimiert, PDFs bis 1,5 MB direkt abgelegt.')}
+    const _t = typeof t === 'function' ? t : (k, p) => k;
+    body = `${head(sfView.id ? _t('fe.editRecordTitle') : _t('fe.newRecordTitle'), _t('fe.formSub'))}
       <div class="space-y-2">
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Datum<input id="sfFDate" type="date" value="${invEsc(d.date)}" class="${inp}"></label>
-          <label class="text-[10px] text-zinc-500">Art<select id="sfFType" class="${inp}">${Object.keys(SF_TYPES).map(k => `<option value="${k}" ${k === d.type ? 'selected' : ''}>${SF_TYPES[k]}</option>`).join('')}</select></label>
+          <label class="text-[10px] text-zinc-500">${_t('fe.lblDate')}<input id="sfFDate" type="date" value="${invEsc(d.date)}" class="${inp}"></label>
+          <label class="text-[10px] text-zinc-500">${_t('fe.lblType')}<select id="sfFType" class="${inp}">${Object.keys(SF_TYPES).map(k => `<option value="${k}" ${k === d.type ? 'selected' : ''}>${sfTypeLabel(k)}</option>`).join('')}</select></label>
         </div>
-        <label class="block text-[10px] text-zinc-500">Titel<input id="sfFTitle" type="text" value="${invEsc(d.title)}" placeholder="z. B. Laktattest Stufentest" class="${inp}"></label>
+        <label class="block text-[10px] text-zinc-500">${_t('fe.lblTitle')}<input id="sfFTitle" type="text" value="${invEsc(d.title)}" placeholder="${invEsc(_t('fe.phTitle'))}" class="${inp}"></label>
         <div class="grid grid-cols-2 gap-1.5">
-          <label class="text-[10px] text-zinc-500">Anbieter<input id="sfFProv" type="text" value="${invEsc(d.provider)}" class="${inp}"></label>
-          <label class="text-[10px] text-zinc-500">Kosten (€)<input id="sfFAmount" type="text" inputmode="decimal" value="${invEsc(d.amount)}" class="${inp}"></label>
+          <label class="text-[10px] text-zinc-500">${_t('fe.lblProvider')}<input id="sfFProv" type="text" value="${invEsc(d.provider)}" class="${inp}"></label>
+          <label class="text-[10px] text-zinc-500">${_t('fe.lblCost')}<input id="sfFAmount" type="text" inputmode="decimal" value="${invEsc(d.amount)}" class="${inp}"></label>
         </div>
-        <label class="block text-[10px] text-zinc-500">Notizen / Ergebnis<textarea id="sfFNotes" rows="2" class="${inp}">${invEsc(d.notes)}</textarea></label>
-        <label class="block text-[10px] text-zinc-500">Verknüpfter Bon
-          <select id="sfFReceipt" class="${inp}"><option value="">– kein Bon –</option>${saReceiptOptionsHtml(d.receiptId)}</select></label>
+        <label class="block text-[10px] text-zinc-500">${_t('fe.lblNotes')}<textarea id="sfFNotes" rows="2" class="${inp}">${invEsc(d.notes)}</textarea></label>
+        <label class="block text-[10px] text-zinc-500">${_t('fe.lblLinkedReceipt')}
+          <select id="sfFReceipt" class="${inp}"><option value="">${_t('fe.noReceipt')}</option>${saReceiptOptionsHtml(d.receiptId)}</select></label>
         <div class="space-y-1.5">
-          <div class="text-[10px] text-zinc-500">Anhänge (Foto oder PDF)</div>
+          <div class="text-[10px] text-zinc-500">${_t('fe.lblAttachments')}</div>
           ${sfDraftFiles.length ? `<div class="flex flex-wrap gap-1.5">${sfDraftFiles.map((p, i) => `
-            <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')} ${invEsc(p.name || 'Anhang')}
+            <span class="px-2 py-1 rounded-lg bg-zinc-800 text-[11px] text-zinc-200 inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')} ${invEsc(p.name || _t('fe.attachment'))}
               <button type="button" onclick="sfCaptureForm(); sfDraftFiles.splice(${i}, 1); sfRender()" class="text-zinc-500 hover:text-rose-300">✕</button></span>`).join('')}</div>` : ''}
           ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
             key: 'sf_diag_attachments',
             allowPdf: true,
             multiple: true,
             compact: true,
-            ariaLabel: 'Diagnostik-Beleg per Kamera, Galerie oder PDF hinzufügen',
+            ariaLabel: _t('fe.ariaAddDiag'),
             onFiles: (files, ev) => sfHandleFiles(ev)
-          }) : `<label class="inline-flex px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">+ Foto / PDF
+          }) : `<label class="inline-flex px-2 py-1 rounded-lg bg-sky-500/15 border border-dashed border-sky-500/40 text-[11px] text-sky-200 cursor-pointer">${_t('fe.addFileBtn')}
             <input type="file" multiple accept="image/*,application/pdf,.pdf" class="hidden" onchange="sfHandleFiles(event)"></label>`}
         </div>
       </div>
       <div class="flex gap-2">
-        <button type="button" onclick="sfOpenModal()" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">Abbrechen</button>
-        <button type="button" onclick="sfSave()" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">Speichern</button>
+        <button type="button" onclick="sfOpenModal()" class="flex-1 py-2 rounded-2xl bg-zinc-900 border border-border text-zinc-300 text-xs font-semibold">${_t('fe.cancel')}</button>
+        <button type="button" onclick="sfSave()" class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold">${_t('fe.save')}</button>
       </div>`;
   } else {
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     const list = [...state.sportRecords].sort((a, b) => String(b.date).localeCompare(String(a.date)));
     const rows = list.map(r => {
       const bon = r.receiptId ? saReceiptLinkHtml({ receiptId: r.receiptId }) : '';
@@ -245,23 +254,23 @@ function sfRender() {
         <div class="rounded-2xl border ${r.id === sfView.id ? 'border-sky-400/70' : 'border-border'} bg-zinc-900/90 p-3 space-y-1.5">
           <div class="flex items-start justify-between gap-2">
             <div class="min-w-0"><div class="text-sm font-semibold text-white truncate">${invEsc(r.title)}</div>
-              <div class="text-[10px] text-zinc-500">${invEsc(r.date)} · <span class="text-sky-300">${SF_TYPES[r.type] || SF_TYPES.OTHER}</span>${r.provider ? ' · ' + invEsc(r.provider) : ''}</div></div>
+              <div class="text-[10px] text-zinc-500">${invEsc(r.date)} · <span class="text-sky-300">${sfTypeLabel(r.type)}</span>${r.provider ? ' · ' + invEsc(r.provider) : ''}</div></div>
             ${Number(r.amount) > 0 ? `<div class="text-xs font-bold text-white shrink-0">${invEur(r.amount)}</div>` : ''}
           </div>
-          ${sfBodyLine(r.date) ? `<div class="text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('scale', 'w-3.5 h-3.5 text-zinc-400')}<span>${sfBodyLine(r.date)}</span></div>` : '<div class="text-[10px] text-zinc-600">Keine Körperdaten in ±' + SF_BODY_WINDOW_DAYS + ' Tagen</div>'}
+          ${sfBodyLine(r.date) ? `<div class="text-[11px] text-zinc-300 inline-flex items-center gap-1">${uiIcon('scale', 'w-3.5 h-3.5 text-zinc-400')}<span>${sfBodyLine(r.date)}</span></div>` : `<div class="text-[10px] text-zinc-600">${_t('fe.noBodyData', { d: SF_BODY_WINDOW_DAYS })}</div>`}
           ${r.notes ? `<div class="text-[11px] text-zinc-400 whitespace-pre-line">${invEsc(r.notes)}</div>` : ''}
           ${bon}
           <div class="flex flex-wrap gap-1.5">
-            ${(r.photos || []).map(p => `<button type="button" onclick="sfOpenFile('${invEsc(r.id)}', '${invEsc(p.id)}')" class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 text-[11px] inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')}<span>${invEsc(p.name || 'Anhang')}</span></button>`).join('')}
-            <button type="button" onclick="sfOpenForm('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">Bearbeiten</button>
-            <button type="button" onclick="sfDelete('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">Löschen</button>
+            ${(r.photos || []).map(p => `<button type="button" onclick="sfOpenFile('${invEsc(r.id)}', '${invEsc(p.id)}')" class="px-2 py-1 rounded-lg bg-sky-500/15 text-sky-200 text-[11px] inline-flex items-center gap-1">${p.mime === 'application/pdf' ? uiIcon('file', 'w-3 h-3') : uiIcon('image', 'w-3 h-3')}<span>${invEsc(p.name || _t('fe.attachment'))}</span></button>`).join('')}
+            <button type="button" onclick="sfOpenForm('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-[11px]">${_t('fe.edit')}</button>
+            <button type="button" onclick="sfDelete('${invEsc(r.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-rose-500/30 text-rose-300 text-[11px]">${_t('fe.delete')}</button>
           </div>
         </div>
       </div>`;
     }).join('');
-    body = `${head('Diagnostik &amp; Check-ups', 'Zeitstrahl mit dem nächsten FitDays-Körperdatenpunkt')}
-      <div class="space-y-2 max-h-[58vh] overflow-y-auto pr-0.5 border-l border-sky-500/30 ml-1">${rows || '<p class="text-xs text-zinc-500 pl-4">Noch keine Belege.</p>'}</div>
-      <button type="button" onclick="sfOpenForm()" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">+ Beleg ablegen</button>`;
+    body = `${head(_t('fe.cardTitle'), _t('fe.modalSub'))}
+      <div class="space-y-2 max-h-[58vh] overflow-y-auto pr-0.5 border-l border-sky-500/30 ml-1">${rows || `<p class="text-xs text-zinc-500 pl-4">${_t('fe.emptyList')}</p>`}</div>
+      <button type="button" onclick="sfOpenForm()" class="w-full py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold text-xs transition">${_t('fe.addRecordLong')}</button>`;
   }
   openModal(`<div class="space-y-3">${body}</div>`);
   if (sfView.mode === 'list' && sfView.id) setTimeout(() => { const el = document.querySelector('.border-sky-400\\/70'); if (el && el.scrollIntoView) el.scrollIntoView({ block: 'center' }); }, 50);
@@ -270,7 +279,7 @@ function sfRender() {
 function sfSave() {
   sfCaptureForm();
   const d = sfView.draft;
-  if (!String(d.title).trim()) { showToast('Bitte einen Titel eingeben.'); return; }
+  if (!String(d.title).trim()) { showToast(typeof t === 'function' ? t('fe.errTitleRequired') : 'Bitte einen Titel eingeben.'); return; }
   sfEnsure();
   const now = new Date().toISOString();
   const fields = {
@@ -290,7 +299,7 @@ function sfDelete(id) {
   const r = (state.sportRecords || []).find(x => x.id === id);
   if (!r) return;
   showConfirmDialog({
-    title: 'Beleg löschen?', message: r.title, detail: 'Der Beleg und seine Anhänge werden dauerhaft entfernt.', confirmLabel: 'Löschen', danger: true,
+    title: typeof t === 'function' ? t('fe.delTitle') : 'Beleg löschen?', message: r.title, detail: typeof t === 'function' ? t('fe.delDetail') : 'Der Beleg und seine Anhänge werden dauerhaft entfernt.', confirmLabel: typeof t === 'function' ? t('fe.delete') : 'Löschen', danger: true,
     onConfirm: () => {
       state.sportRecords = state.sportRecords.filter(x => x.id !== id);
       if (typeof markDeletedId === 'function') markDeletedId(id);
@@ -337,7 +346,7 @@ function sfGetReceiptPreviewInfo(p) {
         kind: 'url',
         url: safe,
         isPdf: /\.pdf(\?|$)/i.test(safe),
-        fileName: String(p.fileName || p.store || 'Beleg'),
+        fileName: String(p.fileName || p.store || (typeof t === 'function' ? t('fe.receipt') : 'Beleg')),
         dmsRef: null
       };
     }
@@ -352,7 +361,7 @@ function sfGetReceiptPreviewInfo(p) {
         kind: 'dms',
         url: directDmsUrl,
         isPdf,
-        fileName: String(ref.fileName || (p.store ? `${p.store}` : 'Originalbeleg')),
+        fileName: String(ref.fileName || (p.store ? `${p.store}` : (typeof t === 'function' ? t('fe.originalReceipt') : 'Originalbeleg'))),
         dmsRef: ref
       };
     }
@@ -374,7 +383,7 @@ function sfStashExternalDocUrl(p) {
   return `${base}${sep}doc=${encodeURIComponent(String(p.finDocId))}`;
 }
 
-function sfCopyText(text, label = 'Kopiert') {
+function sfCopyText(text, label = (typeof t === 'function' ? t('fe.copied') : 'Kopiert')) {
   const val = String(text || '');
   if (!val) return;
   const done = () => { if (typeof showToast === 'function') showToast(`${label}: ${val}`); };
@@ -412,15 +421,15 @@ function sfRenderLightboxShell(title, innerHtml, footerHtml = '') {
   overlay.className = 'fixed inset-0 z-[120] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4';
   overlay.setAttribute('role', 'dialog');
   overlay.setAttribute('aria-modal', 'true');
-  overlay.setAttribute('aria-label', title || 'Belegvorschau');
+  overlay.setAttribute('aria-label', title || (typeof t === 'function' ? t('fe.previewTitle') : 'Belegvorschau'));
   overlay.addEventListener('click', ev => {
     if (ev.target === overlay) sfCloseReceiptLightbox();
   });
   overlay.innerHTML = `
     <div class="relative w-full max-w-3xl max-h-[90vh] flex flex-col rounded-2xl bg-zinc-950 border border-zinc-700/80 shadow-2xl overflow-hidden">
       <div class="shrink-0 flex items-center justify-between gap-2 px-4 py-3 border-b border-zinc-800 bg-zinc-900/95">
-        <div class="text-sm font-semibold text-white truncate">${invEsc(title || 'Belegvorschau')}</div>
-        <button type="button" onclick="event.stopPropagation(); sfCloseReceiptLightbox()" aria-label="Großansicht schließen" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold shrink-0">✕</button>
+        <div class="text-sm font-semibold text-white truncate">${invEsc(title || (typeof t === 'function' ? t('fe.previewTitle') : 'Belegvorschau'))}</div>
+        <button type="button" onclick="event.stopPropagation(); sfCloseReceiptLightbox()" aria-label="${invEsc(typeof t === 'function' ? t('fe.closeLightbox') : 'Großansicht schließen')}" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs font-semibold shrink-0">✕</button>
       </div>
       <div id="sfLightboxBody" class="flex-1 min-h-0 overflow-auto p-3 flex items-center justify-center bg-zinc-950">
         ${innerHtml}
@@ -438,9 +447,10 @@ async function sfOpenReceiptLightbox(purId) {
   const p = (state.purchases || []).find(x => x && x.id === purId);
   if (!p) return;
   const info = sfGetReceiptPreviewInfo(p);
-  const title = `${p.date || ''} · ${p.store || (p.header && p.header.merchant) || 'Beleg'}`.replace(/^\s*·\s*/, '');
+  const _t = typeof t === 'function' ? t : (k) => k;
+  const title = `${p.date || ''} · ${p.store || (p.header && p.header.merchant) || _t('fe.receipt')}`.replace(/^\s*·\s*/, '');
   if (info.kind === 'none') {
-    if (typeof showToast === 'function') showToast('Kein Belegbild oder DMS-Scan vorhanden.');
+    if (typeof showToast === 'function') showToast(_t('fe.noPreview'));
     return;
   }
   if (info.kind === 'url') {
@@ -450,7 +460,7 @@ async function sfOpenReceiptLightbox(purId) {
       sfRenderLightboxShell(
         title,
         `<iframe src="${invEsc(safeUrl)}" class="w-full h-[68vh] rounded-xl bg-zinc-900" title="${invEsc(title)}"></iframe>`,
-        `<a href="${invEsc(safeUrl)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">In neuem Tab öffnen ↗</a>`
+        `<a href="${invEsc(safeUrl)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">${_t('fe.openNewTab')}</a>`
       );
     } else {
       sfRenderLightboxShell(
@@ -472,17 +482,17 @@ async function sfOpenReceiptLightbox(purId) {
       sfRenderLightboxShell(
         title,
         `<img src="${invEsc(safeCached)}" alt="${invEsc(info.fileName)}" class="max-w-full max-h-[75vh] object-contain rounded-xl" />`,
-        `<a href="${invEsc(safeCached)}" download="${invEsc(info.fileName)}" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">Herunterladen</a>`
+        `<a href="${invEsc(safeCached)}" download="${invEsc(info.fileName)}" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold">${_t('fe.download')}</a>`
       );
       return;
     }
   }
-  sfRenderLightboxShell(title, `<div class="py-10 text-xs text-zinc-400">Originalbeleg wird aus dem DMS geladen …</div>`);
+  sfRenderLightboxShell(title, `<div class="py-10 text-xs text-zinc-400">${_t('fe.dmsLoading')}</div>`);
   try {
-    if (typeof dmsFetchBlobUrl !== 'function') throw new Error('DMS-Vorschau nicht verfügbar.');
+    if (typeof dmsFetchBlobUrl !== 'function') throw new Error(_t('fe.dmsUnavailable'));
     const loaded = await dmsFetchBlobUrl(info.dmsRef);
     const safeUrl = sfSafePreviewUrl(loaded && loaded.blobUrl);
-    if (!safeUrl) throw new Error('Ungültige Vorschau-URL.');
+    if (!safeUrl) throw new Error(_t('fe.invalidPreviewUrl'));
     sfDmsThumbCache.set(purId, { url: safeUrl, mimeType: loaded.mimeType, fileName: loaded.fileName || info.fileName, isPdf: false, error: '', loading: false, revoke: loaded.revoke });
     const body = document.getElementById('sfLightboxBody');
     if (body) {
@@ -491,7 +501,7 @@ async function sfOpenReceiptLightbox(purId) {
   } catch (e) {
     const body = document.getElementById('sfLightboxBody');
     if (body) {
-      body.innerHTML = `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-300">${invEsc((e && e.message) || 'Beleg konnte nicht geladen werden.')}</div>`;
+      body.innerHTML = `<div class="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-300">${invEsc((e && e.message) || _t('fe.loadErr'))}</div>`;
     }
   }
 }
@@ -518,6 +528,7 @@ async function sfLoadInlineDmsPreview(purId) {
 }
 
 function sfRenderReceiptPreviewBox(p, infoInput) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const info = infoInput || sfGetReceiptPreviewInfo(p);
   const purId = p ? String(p.id || '') : '';
   const hasAttach = typeof dmsPickAndAttach === 'function';
@@ -525,8 +536,8 @@ function sfRenderReceiptPreviewBox(p, infoInput) {
   if (info.kind === 'none') {
     return `<div class="rounded-xl bg-zinc-950/70 border border-dashed border-zinc-700/80 p-3 flex flex-col items-center justify-center text-center gap-1.5 min-h-[108px]">
       <div class="text-zinc-500">${typeof uiIcon === 'function' ? uiIcon('file', 'w-5 h-5') : '📄'}</div>
-      <div class="text-[10px] text-zinc-400">Kein Scan / Foto vorhanden</div>
-      ${hasAttach ? `<button type="button" data-receipt-id="${invEsc(purId)}" data-date="${invEsc(p && p.date || '')}" data-doc-ids="${invEsc(JSON.stringify(docIds))}" onclick="event.stopPropagation(); sfAttachFromPreview(this)" class="mt-0.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] font-semibold text-sky-300 transition">Beleg anhängen</button>` : ''}
+      <div class="text-[10px] text-zinc-400">${_t('fe.noScan')}</div>
+      ${hasAttach ? `<button type="button" data-receipt-id="${invEsc(purId)}" data-date="${invEsc(p && p.date || '')}" data-doc-ids="${invEsc(JSON.stringify(docIds))}" onclick="event.stopPropagation(); sfAttachFromPreview(this)" class="mt-0.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-[10px] font-semibold text-sky-300 transition">${_t('fe.attachReceipt')}</button>` : ''}
     </div>`;
   }
   if (info.kind === 'url') {
@@ -535,12 +546,12 @@ function sfRenderReceiptPreviewBox(p, infoInput) {
       return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/80 p-3 flex flex-col items-center justify-center gap-1.5 min-h-[108px] transition cursor-pointer">
         <span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold">PDF</span>
         <span class="text-[10px] text-zinc-200 truncate max-w-full">${invEsc(info.fileName)}</span>
-        <span class="text-[9px] text-sky-300">Klicken zum Vergrößern ↗</span>
+        <span class="text-[9px] text-sky-300">${_t('fe.clickZoom')}</span>
       </button>`;
     }
-    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="Belegbild vergrößern">
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="${invEsc(_t('fe.zoomAria'))}">
       <img src="${invEsc(safeUrl)}" alt="${invEsc(info.fileName)}" loading="lazy" class="w-full h-28 object-cover object-top" />
-      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">Vergrößern ↗</span>
+      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">${_t('fe.zoom')}</span>
     </button>`;
   }
   // DMS
@@ -548,26 +559,26 @@ function sfRenderReceiptPreviewBox(p, infoInput) {
     return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-sky-500/35 p-3 flex flex-col items-center justify-center gap-1.5 min-h-[108px] transition cursor-pointer">
       <span class="px-2 py-0.5 rounded-md bg-rose-500/20 border border-rose-500/35 text-rose-300 text-[10px] font-bold">DMS · PDF</span>
       <span class="text-[10px] text-zinc-200 truncate max-w-full">${invEsc(info.fileName)}</span>
-      <span class="text-[9px] text-sky-300">Originalbeleg öffnen ↗</span>
+      <span class="text-[9px] text-sky-300">${_t('fe.openOrig')}</span>
     </button>`;
   }
   const cached = sfDmsThumbCache.get(purId);
   if (cached && cached.url) {
     const safeCached = sfSafePreviewUrl(cached.url);
-    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="DMS-Beleg vergrößern">
+    return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="group relative w-full rounded-xl bg-zinc-950 border border-zinc-700/80 overflow-hidden block cursor-pointer hover:border-sky-400/60 transition" aria-label="${invEsc(_t('fe.dmsZoomAria'))}">
       <img src="${invEsc(safeCached)}" alt="${invEsc(info.fileName)}" class="w-full h-28 object-cover object-top" />
-      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">DMS · Vergrößern ↗</span>
+      <span class="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-md bg-black/75 text-[9px] text-zinc-100 font-medium">${_t('fe.dmsZoom')}</span>
     </button>`;
   }
   if (cached && cached.error) {
     return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-zinc-700/80 p-3 flex flex-col items-center justify-center gap-1 min-h-[108px] transition cursor-pointer">
-      <span class="text-[10px] text-zinc-300 font-medium">DMS-Beleg verknüpft</span>
+      <span class="text-[10px] text-zinc-300 font-medium">${_t('fe.dmsLinked')}</span>
       <span class="text-[9px] text-zinc-500 truncate max-w-full">${invEsc(info.fileName)}</span>
-      <span class="text-[9px] text-sky-300">In Lightbox öffnen ↗</span>
+      <span class="text-[9px] text-sky-300">${_t('fe.openLightbox')}</span>
     </button>`;
   }
   return `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="w-full rounded-xl bg-zinc-950/80 hover:bg-zinc-900 border border-sky-500/30 p-3 flex flex-col items-center justify-center gap-1 min-h-[108px] transition cursor-pointer">
-    <span class="text-[10px] text-sky-300 font-medium">DMS-Vorschau wird geladen …</span>
+    <span class="text-[10px] text-sky-300 font-medium">${_t('fe.dmsPreviewLoading')}</span>
     <span class="text-[9px] text-zinc-500 truncate max-w-full">${invEsc(info.fileName)}</span>
   </button>`;
 }
@@ -590,7 +601,7 @@ function sfJumpToStash(purId) {
     return;
   }
   if (p.finDocId) {
-    sfCopyText(p.finDocId, 'Stash-Beleg-ID kopiert');
+    sfCopyText(p.finDocId, typeof t === 'function' ? t('fe.stashIdCopied') : 'Stash-Beleg-ID kopiert');
     if (typeof sfOpenAlloc === 'function') sfOpenAlloc(purId);
     return;
   }
@@ -602,7 +613,7 @@ function sfHandoverToStash(purId) {
   if (!id) return;
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) {
-    if (typeof showToast === 'function') showToast('Beleg wurde nicht gefunden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.receiptNotFound') : 'Beleg wurde nicht gefunden.');
     return;
   }
   if (typeof flSession === 'function' && !flSession() && typeof flOpenAuthModal === 'function') {
@@ -612,7 +623,7 @@ function sfHandoverToStash(purId) {
   if (typeof flPostSingle === 'function') {
     return flPostSingle(id);
   }
-  if (typeof showToast === 'function') showToast('Stash-Anbindung (finance-link.js) ist nicht verfügbar.');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.flUnavailable') : 'Stash-Anbindung (finance-link.js) ist nicht verfügbar.');
 }
 
 function sfOpenReceiptDetail(purId) {
@@ -628,6 +639,7 @@ function sfOpenReceiptDetail(purId) {
 }
 
 function sfRenderReceiptDetailsHtml(h, pur, st) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const purId = String(h.id || '');
   const info = sfGetReceiptPreviewInfo(pur);
   const finDocId = pur && pur.finDocId ? String(pur.finDocId) : '';
@@ -645,48 +657,48 @@ function sfRenderReceiptDetailsHtml(h, pur, st) {
         <div class="min-w-0 space-y-2">
           <div class="grid grid-cols-2 gap-1.5 text-[10px]">
             <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
-              <div class="text-zinc-500">Händler</div>
+              <div class="text-zinc-500">${_t('fe.merchant')}</div>
               <div class="text-zinc-200 font-medium truncate" title="${invEsc(h.merchant || 'Bon')}">${invEsc(h.merchant || 'Bon')}</div>
             </div>
             <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
-              <div class="text-zinc-500">Datum · Betrag</div>
+              <div class="text-zinc-500">${_t('fe.dateAmount')}</div>
               <div class="text-zinc-100 font-semibold tabular-nums truncate">${invEsc(h.date || '–')} · ${invEur(h.totalAmount)}</div>
             </div>
             <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
-              <div class="text-zinc-500">Beleg-ID (ember)</div>
+              <div class="text-zinc-500">${_t('fe.receiptIdLbl')}</div>
               <div class="flex items-center gap-1 min-w-0">
                 <span class="font-mono text-zinc-200 truncate" title="${invEsc(purId)}">${invEsc(purId)}</span>
-                <button type="button" data-copy="${invEsc(purId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, 'Beleg-ID kopiert')" title="Beleg-ID kopieren" class="text-zinc-400 hover:text-sky-300 shrink-0">⧉</button>
+                <button type="button" data-copy="${invEsc(purId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, '${invEsc(_t('fe.idCopied'))}')" title="${invEsc(_t('fe.copyIdTitle'))}" class="text-zinc-400 hover:text-sky-300 shrink-0">⧉</button>
               </div>
             </div>
             <div class="rounded-lg bg-zinc-900/90 border border-zinc-800/80 px-2 py-1.5 min-w-0">
-              <div class="text-zinc-500">Stash-Referenz</div>
+              <div class="text-zinc-500">${_t('fe.stashRef')}</div>
               ${hasStashRef
                 ? `<div class="flex items-center gap-1 min-w-0">
                     <span class="font-mono text-emerald-300 truncate" title="${invEsc(finDocId)}">${invEsc(finDocId)}</span>
-                    <button type="button" data-copy="${invEsc(finDocId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, 'Stash-ID kopiert')" title="Stash-Referenz kopieren" class="text-zinc-400 hover:text-emerald-300 shrink-0">⧉</button>
+                    <button type="button" data-copy="${invEsc(finDocId)}" onclick="event.stopPropagation(); sfCopyText(this.dataset.copy, '${invEsc(_t('fe.stashIdCopied'))}')" title="${invEsc(_t('fe.copyStashRef'))}" class="text-zinc-400 hover:text-emerald-300 shrink-0">⧉</button>
                   </div>`
-                : `<span class="text-zinc-500">Noch nicht verknüpft</span>`}
+                : `<span class="text-zinc-500">${_t('fe.notLinked')}</span>`}
             </div>
           </div>
           <div class="flex flex-wrap items-center gap-1.5 text-[10px]">
-            ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" class="px-1.5 py-0.5 rounded-md border font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-zinc-400">Lokal (ember)</span>`}
+            ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" class="px-1.5 py-0.5 rounded-md border font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-zinc-400">${_t('fe.localEmber')}</span>`}
             <span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-400 tabular-nums">${h.splitCount || 0} Split${h.splitCount === 1 ? '' : 's'}</span>
-            ${pur && pur.finPostedAt ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 truncate">Gebucht: ${invEsc(String(pur.finPostedAt).slice(0, 10))}</span>` : ''}
+            ${pur && pur.finPostedAt ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-zinc-800 text-zinc-500 truncate">${_t('fe.bookedOn', { d: invEsc(String(pur.finPostedAt).slice(0, 10)) })}</span>` : ''}
           </div>
           ${handoverErr ? `<div role="alert" class="rounded-lg bg-rose-500/15 border border-rose-500/35 px-2.5 py-1.5 text-[10px] text-rose-200 leading-snug">⚠ ${invEsc(handoverErr)}</div>` : ''}
           <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
             ${hasStashRef
-              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold shrink-0 transition" title="${extUrl ? 'In Stash im neuen Tab öffnen' : 'Stash-Beleg-ID kopieren & Ansicht öffnen'}">In Stash öffnen ↗</button>`
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[10px] font-semibold shrink-0 transition" title="${invEsc(extUrl ? _t('fe.openInStashTabTitle') : _t('fe.openInStashCopyTitle'))}">${_t('fe.openInStash')}</button>`
               : (pur && pur.finSkipped
-                ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfRestoreToQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold shrink-0 transition">Wieder in Queue</button>`
-                : `<button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled aria-busy="true"' : ''} onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition disabled:opacity-50 disabled:cursor-wait">${isHandoverBusy ? '⏳ Übergabe…' : 'An Stash übergeben'}</button>
-                   <button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled' : ''} onclick="event.stopPropagation(); sfConfirmDiscardFromQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-semibold shrink-0 transition disabled:opacity-40" title="Beleg aus der Stash-Sync-Queue verwerfen (ember-Daten bleiben erhalten)">Aus Queue entfernen</button>`)}
+                ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfRestoreToQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-[10px] font-semibold shrink-0 transition">${_t('fe.restoreQueue')}</button>`
+                : `<button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled aria-busy="true"' : ''} onclick="event.stopPropagation(); sfHandoverToStash(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold shrink-0 transition disabled:opacity-50 disabled:cursor-wait">${isHandoverBusy ? _t('fe.handoverBusy') : _t('fe.handoverBtn')}</button>
+                   <button type="button" data-receipt-id="${invEsc(purId)}" ${isHandoverBusy ? 'disabled' : ''} onclick="event.stopPropagation(); sfConfirmDiscardFromQueue(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-[10px] font-semibold shrink-0 transition disabled:opacity-40" title="${invEsc(_t('fe.discardQueueTitle'))}">${_t('fe.discardQueue')}</button>`)}
             ${docIds.length || hasStashRef
-              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptDetail(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200 text-[10px] font-semibold shrink-0 transition">Beleg-Detail öffnen</button>`
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptDetail(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-200 text-[10px] font-semibold shrink-0 transition">${_t('fe.openDetail')}</button>`
               : ''}
             ${info.kind !== 'none'
-              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-white text-[10px] font-semibold shrink-0 transition">Vorschau vergrößern</button>`
+              ? `<button type="button" data-receipt-id="${invEsc(purId)}" onclick="event.stopPropagation(); sfOpenReceiptLightbox(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-zinc-300 hover:text-white text-[10px] font-semibold shrink-0 transition">${_t('fe.enlargePreview')}</button>`
               : ''}
           </div>
         </div>
@@ -727,7 +739,7 @@ function sfCloneAllocLine(l) {
 function sfGetReceiptLineItems(p) {
   const items = Array.isArray(p && p.items) ? p.items : [];
   return items.map((it, idx) => {
-    const name = String((it && (it.name || it.rawName)) || `Artikel ${idx + 1}`).trim();
+    const name = String((it && (it.name || it.rawName)) || (typeof t === 'function' ? t('fe.itemN', { n: idx + 1 }) : `Artikel ${idx + 1}`)).trim();
     const rawName = String((it && it.rawName) || '').trim();
     const quantity = Number(it && it.quantity) > 0 ? Number(it.quantity) : 1;
     const unit = String((it && (it.unitLabel || it.unit)) || '').trim();
@@ -764,7 +776,7 @@ function sfAllocBuildItemsNote(line, receiptItems) {
     if (!n) continue;
     const nextLen = len + (names.length ? 2 : 0) + n.length;
     if (names.length > 0 && nextLen > 85) {
-      names.push(`+${items.length - i} weitere`);
+      names.push(typeof t === 'function' ? t('fe.plusMore', { n: items.length - i }) : `+${items.length - i} weitere`);
       break;
     }
     names.push(n);
@@ -773,18 +785,19 @@ function sfAllocBuildItemsNote(line, receiptItems) {
   return names.join(', ');
 }
 function sfAllocTagBadgeLabel(it) {
-  if (it.isDeposit || it.accountTag === 'DEPOSIT') return 'Pfand';
+  const _t = typeof t === 'function' ? t : (k) => k;
+  if (it.isDeposit || it.accountTag === 'DEPOSIT') return _t('fe.tagDeposit');
   const map = {
-    FOOD_STOCK: 'Vorrat',
-    DIRECT_FOOD: 'Direkt',
-    SUPPLEMENT_STOCK: 'Supp',
-    FUEL: 'Sprit',
-    SPORT_GEAR: 'Gear',
-    SPORT_EVENT: 'Event',
-    MEDICAL_DIAGNOSTIC: 'Med',
-    GUEST: 'Gäste'
+    FOOD_STOCK: _t('fe.tagStock'),
+    DIRECT_FOOD: _t('fe.tagDirect'),
+    SUPPLEMENT_STOCK: _t('fe.tagSupp'),
+    FUEL: _t('fe.tagFuel'),
+    SPORT_GEAR: _t('fe.tagGear'),
+    SPORT_EVENT: _t('fe.tagEvent'),
+    MEDICAL_DIAGNOSTIC: _t('fe.tagMed'),
+    GUEST: _t('fe.tagGuest')
   };
-  return map[it.accountTag] || it.category || 'Sonst.';
+  return map[it.accountTag] || it.category || _t('fe.tagOther');
 }
 let sfAllocEdit = sfAllocEmptyState();
 
@@ -1029,26 +1042,28 @@ create policy rs_sync on public.receipt_splits
 --   from receipt_headers h where h.total_amount = :betrag and h.receipt_date between :datum::date - 3 and :datum::date + 3;`;
 
 function sfCopySql() {
-  const done = () => showToast('SQL-Schema kopiert');
+  const done = () => showToast(typeof t === 'function' ? t('fe.sqlCopied') : 'SQL-Schema kopiert');
   if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(SF_SQL).then(done, () => sfDownload('finance-schema.sql', SF_SQL, 'text/plain'));
   else sfDownload('finance-schema.sql', SF_SQL, 'text/plain');
 }
 
 function sfPushConfirm() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
-  if (!ex.headers.length) { showToast('Keine Bons im gewählten Zeitraum.'); return; }
+  if (!ex.headers.length) { showToast(_t('fe.noReceiptsPeriod')); return; }
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
-  if (!cfg || !cfg.syncKey) { showToast('Cloud-Sync ist nicht eingerichtet (Sync-Key fehlt).'); return; }
+  if (!cfg || !cfg.syncKey) { showToast(_t('fe.noSyncKey')); return; }
   showConfirmDialog({
-    title: 'An Supabase senden?',
-    message: `${ex.headers.length} Bons · ${ex.splits.length} Splits`,
-    detail: 'Händler, Datum und Beträge werden in die Tabellen receipt_headers und receipt_splits deines Supabase-Projekts geschrieben. Bereits vorhandene Einträge werden aktualisiert, gelöschte Bons nicht entfernt.',
-    confirmLabel: 'Senden',
+    title: _t('fe.pushTitle'),
+    message: _t('fe.pushMsg', { h: ex.headers.length, s: ex.splits.length }),
+    detail: _t('fe.pushDetail'),
+    confirmLabel: _t('fe.send'),
     onConfirm: () => sfPush(ex, cfg)
   });
 }
 
 async function sfPush(ex, cfg) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const base = cfg.url.replace(/\/$/, '') + '/rest/v1/';
   const post = async (table, rows) => {
     const res = await fetch(`${base}${table}?on_conflict=sync_key,id`, {
@@ -1058,16 +1073,16 @@ async function sfPush(ex, cfg) {
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
-      throw new Error(res.status === 404 ? `Tabelle ${table} fehlt – bitte das SQL-Schema ausführen.` : (err.message || `HTTP ${res.status}`));
+      throw new Error(res.status === 404 ? _t('fe.missingTable', { t: table }) : (err.message || `HTTP ${res.status}`));
     }
   };
   try {
-    showToast('Sende Belege …');
+    showToast(_t('fe.sending'));
     await post('receipt_headers', ex.headers.map(h => ({ sync_key: cfg.syncKey, id: h.id, merchant: h.merchant, receipt_date: h.date, total_amount: h.totalAmount, currency: h.currency, image_ref: h.imageRef || '', linked_asset_ids: h.linkedAssetIds, linked_record_ids: h.linkedRecordIds, updated_at: new Date().toISOString() })));
     await post('receipt_splits', ex.splits.map(s => ({ sync_key: cfg.syncKey, id: s.id, receipt_id: s.receiptId, account_tag: s.accountTag, gross_amount: s.grossAmount, net_amount: s.netAmount, tax_rate: s.taxRate })));
-    showToast(`✓ ${ex.headers.length} Bons an Supabase gesendet`);
+    showToast(_t('fe.sentCount', { n: ex.headers.length }));
   } catch (e) {
-    showToast('Senden fehlgeschlagen: ' + (e && e.message ? e.message : 'Fehler'));
+    showToast(_t('fe.sendErr', { err: e && e.message ? e.message : 'Fehler' }));
   }
 }
 
@@ -1203,8 +1218,8 @@ function sfAllocUpdateSum(totalAmount) {
     const ok = Math.abs(diff) < 0.01;
     el.className = `text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}`;
     el.textContent = ok
-      ? `Summe: ${invEur(sum)} ✓`
-      : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`;
+      ? (typeof t === 'function' ? t('fe.sumOk', { s: invEur(sum) }) : `Summe: ${invEur(sum)} ✓`)
+      : (typeof t === 'function' ? t('fe.sumDiff', { s: invEur(sum), sgn: diff > 0 ? '+' : '', d: invEur(diff) }) : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`);
   }
   if (saveBtn) saveBtn.disabled = Math.abs(diff) >= 0.01;
 }
@@ -1238,7 +1253,7 @@ function sfAllocOpenCoPicker(idx) {
     currentId: line.costObjectId || '',
     currentAccountId: line.accountId || '',
     showAccountSelect: true,
-    title: `Kontierung Position ${idx + 1}`,
+    title: typeof t === 'function' ? t('fe.allocPosTitle', { n: idx + 1 }) : `Kontierung Position ${idx + 1}`,
     onSelect: ({ costObjectId, accountId }) => {
       line.costObjectId = costObjectId || '';
       if (accountId) {
@@ -1374,7 +1389,7 @@ function sfAllocApplyToAll(sourceIdx, mode = 'all') {
   const src = lines[sourceIdx];
   if (!src || lines.length < 2) return;
   if (!src.accountId) {
-    if (typeof showToast === 'function') showToast('Bitte zuerst ein Konto für diese Position wählen.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.selectAccFirst') : 'Bitte zuerst ein Konto für diese Position wählen.');
     return;
   }
   if (typeof flValidateKontierung === 'function') {
@@ -1399,15 +1414,18 @@ function sfAllocApplyToAll(sourceIdx, mode = 'all') {
   });
   if (!changed) {
     if (typeof showToast === 'function') {
-      showToast(mode === 'empty' ? 'Keine leeren Positionen vorhanden.' : 'Keine weiteren Positionen geändert.');
+      showToast(mode === 'empty'
+        ? (typeof t === 'function' ? t('fe.noEmptyPos') : 'Keine leeren Positionen vorhanden.')
+        : (typeof t === 'function' ? t('fe.noOtherChanged') : 'Keine weiteren Positionen geändert.'));
     }
     return;
   }
   sfAllocEdit.prevLines = snapshot;
   sfRenderExport();
   if (typeof showToast === 'function') {
-    const noteHint = sfAllocEdit.copyNote ? ' (inkl. Hinweis)' : '';
-    showToast(`✓ Kontierung${noteHint} auf ${changed} weitere ${changed === 1 ? 'Position' : 'Positionen'} übernommen`);
+    const _t = typeof t === 'function' ? t : (k, p) => k;
+    const noteHint = sfAllocEdit.copyNote ? _t('fe.noteHint') : '';
+    showToast(_t('fe.appliedToOthers', { note: noteHint, n: changed, w: changed === 1 ? _t('fe.posSg') : _t('fe.posPl') }));
   }
 }
 
@@ -1416,7 +1434,7 @@ function sfAllocUndoBulk() {
   sfAllocEdit.lines = sfAllocEdit.prevLines.map(sfCloneAllocLine);
   sfAllocEdit.prevLines = null;
   sfRenderExport();
-  if (typeof showToast === 'function') showToast('↺ Übernahme rückgängig gemacht');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.bulkUndone') : '↺ Übernahme rückgängig gemacht');
 }
 
 const SF_FORBIDDEN_SUMMARY_ACCOUNTS = new Set(['1000', '1100', '1300', '1400', '1900', '2000', '2100', '4300', '4400', '4500', '4600', '4700']);
@@ -1548,11 +1566,12 @@ function sfAllocEvaluateHistoryForLine(p, line, history, validAccMap, receiptIte
   const isDeposit = !(p && p.isAwayOrGastro) && !line.depositSuppressed && (line.accountTag === 'DEPOSIT' || assignedItems.some(it => it.isDeposit) || /\bpfand\b|leergut/.test(noteLow));
   if (isDeposit && sfAllocIsValidAccount('1320', validAccMap)) {
     const acc = validAccMap.get('1320');
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     return {
       autoApply: true,
       accountId: '1320',
-      reason: `Pfand/Einlage → 1320 ${acc ? acc.name : 'Pfandguthaben'}`,
-      source: 'Regel'
+      reason: _t('fe.depositRule', { name: acc ? acc.name : _t('fe.depositCredit') }),
+      source: _t('fe.srcRule')
     };
   }
 
@@ -1637,7 +1656,7 @@ function sfAllocUndoAutoApply(idx) {
   delete line._autoApply;
   line._autoApplyLocked = true;
   sfRenderExport();
-  if (typeof showToast === 'function') showToast(`↺ Auto-Kontierung für Position ${idx + 1} zurückgenommen`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.autoUndone', { n: idx + 1 }) : `↺ Auto-Kontierung für Position ${idx + 1} zurückgenommen`);
 }
 
 function sfAllocMatchHistory(p, lines, history, validAccMap, receiptItems) {
@@ -1663,7 +1682,7 @@ async function sfAllocSuggestWithAi(id) {
   const validAccMap = new Map(accounts.filter(a => !SF_FORBIDDEN_SUMMARY_ACCOUNTS.has(String(a.id))).map(a => [String(a.id), a]));
 
   if (!validAccMap.size) {
-    if (typeof showToast === 'function') showToast('Bitte zuerst bei Stash anmelden, um Konten zu laden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.loginForAccounts') : 'Bitte zuerst bei Stash anmelden, um Konten zu laden.');
     return;
   }
 
@@ -1673,7 +1692,7 @@ async function sfAllocSuggestWithAi(id) {
     .filter(({ l }) => l && !l.accountId && !l._autoApply);
 
   if (!openPositions.length) {
-    if (typeof showToast === 'function') showToast('Alle Positionen sind bereits kontiert.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.allAllocated') : 'Alle Positionen sind bereits kontiert.');
     return;
   }
 
@@ -1692,9 +1711,10 @@ async function sfAllocSuggestWithAi(id) {
       sfAllocEdit.suggestions = { ...(sfAllocEdit.suggestions || {}), ...fallbackSuggestions };
       const cnt = Object.keys(fallbackSuggestions).length;
       if (typeof showToast === 'function') {
+        const _t = typeof t === 'function' ? t : (k, p) => k;
         showToast(cnt
-          ? `Kein Gemini-Key – ${cnt} ${cnt === 1 ? 'Vorschlag' : 'Vorschläge'} aus Historie geladen`
-          : 'Kein Gemini-Key und keine passenden historischen Buchungen gefunden.');
+          ? _t('fe.noGeminiHist', { n: cnt, w: cnt === 1 ? _t('fe.sugSg') : _t('fe.sugPl') })
+          : _t('fe.noGeminiNoHist'));
       }
       return;
     }
@@ -1792,9 +1812,10 @@ async function sfAllocSuggestWithAi(id) {
     sfAllocEdit.suggestions = validated;
     const count = openPositions.filter(({ idx }) => Boolean(validated[idx])).length;
     if (typeof showToast === 'function') {
-      if (rejectedCount && !count) showToast('KI-Vorschläge enthielten ungültige Konten und wurden verworfen.');
-      else if (count) showToast(`✓ ${count} Sachkonto-${count === 1 ? 'Vorschlag' : 'Vorschläge'} geladen`);
-      else showToast('Keine passenden Sachkonto-Vorschläge gefunden.');
+      const _t = typeof t === 'function' ? t : (k, p) => k;
+      if (rejectedCount && !count) showToast(_t('fe.aiInvalidAccs'));
+      else if (count) showToast(_t('fe.aiLoaded', { n: count, w: count === 1 ? _t('fe.sugSg') : _t('fe.sugPl') }));
+      else showToast(_t('fe.aiNone'));
     }
   } catch (err) {
     if (sfAllocEdit.id !== id) return;
@@ -1802,9 +1823,10 @@ async function sfAllocSuggestWithAi(id) {
     sfAllocEdit.suggestions = { ...(sfAllocEdit.suggestions || {}), ...fallbackSuggestions };
     const cnt = Object.keys(fallbackSuggestions).length;
     if (typeof showToast === 'function') {
+      const _t = typeof t === 'function' ? t : (k, p) => k;
       showToast(cnt
-        ? `KI-Anfrage fehlgeschlagen – ${cnt} ${cnt === 1 ? 'Vorschlag' : 'Vorschläge'} aus Historie geladen`
-        : `KI-Vorschläge fehlgeschlagen: ${err?.message || 'Unbekannter Fehler'}`);
+        ? _t('fe.aiErrHist', { n: cnt, w: cnt === 1 ? _t('fe.sugSg') : _t('fe.sugPl') })
+        : _t('fe.aiErr', { err: err?.message || 'Error' }));
     }
   } finally {
     if (sfAllocEdit.id === id) sfAllocEdit.aiLoading = false;
@@ -1824,7 +1846,7 @@ function sfAllocApplySuggestion(idx) {
   delete line._autoApply;
   delete sfAllocEdit.suggestions[idx];
   sfRenderExport();
-  if (typeof showToast === 'function') showToast(`✓ Sachkonto für Position ${idx + 1} übernommen`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.sugApplied', { n: idx + 1 }) : `✓ Sachkonto für Position ${idx + 1} übernommen`);
 }
 
 function sfAllocApplyAllSuggestions() {
@@ -1844,12 +1866,15 @@ function sfAllocApplyAllSuggestions() {
     applied++;
   });
   if (!applied) {
-    if (typeof showToast === 'function') showToast('Keine offenen Positionen für Vorschläge vorhanden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.noOpenForSug') : 'Keine offenen Positionen für Vorschläge vorhanden.');
     return;
   }
   sfAllocEdit.prevLines = snapshot;
   sfRenderExport();
-  if (typeof showToast === 'function') showToast(`✓ ${applied} offene ${applied === 1 ? 'Position' : 'Positionen'} aus Vorschlägen übernommen`);
+  if (typeof showToast === 'function') {
+    const _t = typeof t === 'function' ? t : (k, p) => k;
+    showToast(_t('fe.allSugApplied', { n: applied, w: applied === 1 ? _t('fe.posSg') : _t('fe.posPl') }));
+  }
 }
 
 function sfAllocSave(id, totalAmount) {
@@ -1858,7 +1883,7 @@ function sfAllocSave(id, totalAmount) {
   const lines = (sfAllocEdit.lines || []).filter(l => Math.abs(Number(l.grossAmount) || 0) >= 0.005);
   const sum = invRound(lines.reduce((s, l) => s + (Number(l.grossAmount) || 0), 0), 2);
   if (Math.abs(totalAmount - sum) >= 0.01) {
-    showToast(`Summe (${invEur(sum)}) muss dem Bonbetrag (${invEur(totalAmount)}) entsprechen.`);
+    showToast(typeof t === 'function' ? t('fe.sumMustMatch', { s: invEur(sum), t: invEur(totalAmount) }) : `Summe (${invEur(sum)}) muss dem Bonbetrag (${invEur(totalAmount)}) entsprechen.`);
     return;
   }
   if (typeof flValidateKontierung === 'function') {
@@ -1910,7 +1935,7 @@ function sfRemovePurchase(id, mode = 'exclude') {
   const docIds = [...new Set([...(p.docId ? [p.docId] : []), ...(Array.isArray(p.materialDocIds) ? p.materialDocIds : [])])];
   if (typeof invDocFind === 'function' && typeof invReverseDocument === 'function') {
     docIds.map(invDocFind).filter(Boolean).forEach(dc => {
-      if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: `Storno ${dc.docId}: Bon entfernt (${p.store || ''} ${p.date || ''})` });
+      if (!dc.isReversed) invReverseDocument(dc.docId, { save: false, label: typeof t === 'function' ? t('fe.revLabel', { id: dc.docId, store: p.store || '', date: p.date || '' }) : `Storno ${dc.docId}: Bon entfernt (${p.store || ''} ${p.date || ''})` });
     });
   }
   Object.keys(state.logs || {}).forEach(dk => {
@@ -1940,25 +1965,25 @@ function sfRemovePurchase(id, mode = 'exclude') {
   if (typeof render === 'function') render();
   sfRenderExport();
   if (typeof showToast === 'function') {
-    showToast(mode === 'delete' ? '✓ Bon komplett gelöscht' : '✓ Bon aus ember ausgeschlossen');
+    const _t = typeof t === 'function' ? t : (k) => k;
+    showToast(mode === 'delete' ? _t('fe.receiptDeleted') : _t('fe.receiptExcluded'));
   }
 }
 
 function sfConfirmRemovePurchase(id) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return;
   const merchant = (p.header && p.header.merchant) || p.store || 'Bon';
   const info = `${p.date || ''} · ${merchant} · ${invEur(p.totalAmount)}`;
-  const stashNote = p.finDocId
-    ? ' „Aus ember ausschließen“ blendet den Bon dauerhaft aus ember aus, lässt den verknüpften Beleg in Stash aber unangetastet. „Komplett löschen“ entfernt ihn inklusive Stash-Storno.'
-    : ' „Aus ember ausschließen“ blendet den Bon dauerhaft aus ember aus (inkl. Sync). „Komplett löschen“ entfernt ihn vollständig.';
+  const stashNote = p.finDocId ? _t('fe.rmStashNote') : _t('fe.rmLocalNote');
   showConfirmDialog({
-    title: 'Bon aus ember entfernen?',
+    title: _t('fe.rmTitle'),
     message: info,
-    detail: 'Verknüpfte ember-Lager-/Verbrauchsbelege werden ggf. storniert.' + stashNote,
-    altLabel: 'Aus ember ausschließen',
-    confirmLabel: 'Komplett löschen',
-    cancelLabel: 'Abbrechen',
+    detail: _t('fe.rmDetail') + stashNote,
+    altLabel: _t('fe.excludeBtn'),
+    confirmLabel: _t('fe.deleteFullBtn'),
+    cancelLabel: _t('fe.cancel'),
     danger: true,
     onAlt: () => sfRemovePurchase(id, 'exclude'),
     onConfirm: () => sfRemovePurchase(id, 'delete')
@@ -1966,10 +1991,11 @@ function sfConfirmRemovePurchase(id) {
 }
 
 function sfDiscardFromQueue(id) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return false;
   if (p.finDocId && p.finStatus !== 'reversed') {
-    if (typeof showToast === 'function') showToast('⚠ Bereits in Stash gebuchte Belege können nicht verworfen werden.');
+    if (typeof showToast === 'function') showToast(_t('fe.cantDiscardBooked'));
     return false;
   }
   const nowIso = new Date().toISOString();
@@ -1979,7 +2005,7 @@ function sfDiscardFromQueue(id) {
   if (sfAllocEdit && sfAllocEdit.id === id) sfAllocEdit = sfAllocEmptyState();
   saveState();
   sfRenderExport();
-  if (typeof showToast === 'function') showToast('✓ Aus Stash-Sync-Queue entfernt');
+  if (typeof showToast === 'function') showToast(_t('fe.removedQueue'));
   return true;
 }
 
@@ -1991,25 +2017,26 @@ function sfRestoreToQueue(id) {
   p.updatedAt = new Date().toISOString();
   saveState();
   sfRenderExport();
-  if (typeof showToast === 'function') showToast('✓ Wieder in Stash-Sync-Queue eingereiht');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.restoredQueue') : '✓ Wieder in Stash-Sync-Queue eingereiht');
   return true;
 }
 
 function sfConfirmDiscardFromQueue(id) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) return;
   if (p.finDocId && p.finStatus !== 'reversed') {
-    if (typeof showToast === 'function') showToast('⚠ Bereits in Stash gebuchte Belege können nicht verworfen werden.');
+    if (typeof showToast === 'function') showToast(_t('fe.cantDiscardBooked'));
     return;
   }
   const merchant = (p.header && p.header.merchant) || p.store || 'Bon';
   const info = `${p.date || ''} · ${merchant} · ${invEur(p.totalAmount)}`;
   showConfirmDialog({
-    title: 'Aus Sync-Queue entfernen?',
+    title: _t('fe.discardTitle'),
     message: info,
-    detail: 'Der Beleg wird dauerhaft als übersprungen markiert und nicht an Stash übergeben (auch nicht auf 1320 Pfandguthaben). Bereits fest verbuchte Belege und Stamm-Items in ember bleiben vollständig erhalten.',
-    confirmLabel: 'Verwerfen',
-    cancelLabel: 'Abbrechen',
+    detail: _t('fe.discardDetail'),
+    confirmLabel: _t('fe.discardBtn'),
+    cancelLabel: _t('fe.cancel'),
     danger: true,
     onConfirm: () => sfDiscardFromQueue(id)
   });
@@ -2029,7 +2056,7 @@ function sfSaveMerchantBlocklist(raw) {
   else delete state.settings.emberMerchantBlocklist;
   saveState();
   sfRenderExport();
-  if (typeof showToast === 'function') showToast('✓ Händler-Guardrail gespeichert');
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fe.guardrailSaved') : '✓ Händler-Guardrail gespeichert');
 }
 
 function sfRenderAllocEditor(p) {
@@ -2054,33 +2081,34 @@ function sfRenderAllocEditor(p) {
   });
   const assignedCount = itemOwnerMap.size;
   const hasSnapshot = Boolean(stEval && stEval.hasStashSnapshot);
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const lockedIncompleteBanner = (locked && stEval && !stEval.splitsComplete)
     ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-2 text-[11px] text-cyan-200 space-y-1">
-        <div class="font-semibold">⚠ Kontierung in Stash noch unvollständig (bereits gebucht – keine Doppelbuchung)</div>
-        <div>${invEsc(stEval.incompleteReasons.join(' · ') || 'Mindestens eine Position hat kein gültiges Sachkonto oder keine erforderliche Kostenstelle.')}</div>
-        ${loggedIn && typeof flSyncStatus === 'function' ? `<button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? 'Prüfe …' : 'Jetzt mit Stash abgleichen'}</button>` : ''}
+        <div class="font-semibold">${_t('fe.incompleteHdr')}</div>
+        <div>${invEsc(stEval.incompleteReasons.join(' · ') || _t('fe.incompleteFallback'))}</div>
+        ${loggedIn && typeof flSyncStatus === 'function' ? `<button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? _t('fe.checking') : _t('fe.syncNowStash')}</button>` : ''}
       </div>`
     : '';
   const lockedSnapshotHint = (locked && loggedIn && !hasSnapshot && typeof flSyncStatus === 'function')
     ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800 px-2.5 py-1.5 text-[10px] text-zinc-400 flex items-center justify-between gap-2">
-        <span>Zeigt lokalen Stand – Stash-Positionen wurden noch nicht frisch geladen.</span>
-        <button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-sky-300 hover:text-sky-200 underline shrink-0 disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>
+        <span>${_t('fe.localStandHint')}</span>
+        <button type="button" onclick="flSyncStatus()" ${typeof flState !== 'undefined' && flState.syncingStatus ? 'disabled' : ''} class="text-sky-300 hover:text-sky-200 underline shrink-0 disabled:opacity-40">${typeof flState !== 'undefined' && flState.syncingStatus ? _t('fe.checking') : _t('fe.syncStatus')}</button>
       </div>`
     : '';
   return `<div class="rounded-2xl bg-zinc-900/95 border border-sky-500/40 p-3 space-y-2.5">
     <div class="flex items-start justify-between gap-2">
       <div class="min-w-0">
-        <div class="text-xs font-semibold text-white truncate">Kontierungsaufteilung: ${invEsc(p.date)} · ${invEsc(p.store || 'Bon')}</div>
-        <div class="text-[11px] text-zinc-400">Bonbetrag: <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ` · <span class="text-cyan-300">bereits in Stash gebucht (nur Ansicht)</span>${stEval && stEval.label ? ` · <span class="text-zinc-300">${invEsc(stEval.label)}</span>` : ''}` : ''}</div>
+        <div class="text-xs font-semibold text-white truncate">${_t('fe.allocTitle', { d: invEsc(p.date), s: invEsc(p.store || 'Bon') })}</div>
+        <div class="text-[11px] text-zinc-400">${_t('fe.receiptTotal')} <span class="text-white font-semibold">${invEur(total)}</span>${locked ? ` · <span class="text-cyan-300">${_t('fe.lockedReadOnly')}</span>${stEval && stEval.label ? ` · <span class="text-zinc-300">${invEsc(stEval.label)}</span>` : ''}` : ''}</div>
       </div>
-      <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">← Zurück</button>
+      <button type="button" onclick="sfAllocCancel()" class="text-[11px] text-zinc-400 hover:text-white shrink-0 px-2 py-1">${_t('fe.back')}</button>
     </div>
     ${lockedIncompleteBanner}
     ${lockedSnapshotHint}
-    ${!loggedIn ? '<div class="text-[11px] text-cyan-300 bg-zinc-950/70 border border-cyan-500/30 rounded-xl p-2">Für Konten &amp; Kontierungsobjekte aus Stash bitte unten anmelden.</div>' : ''}
+    ${!loggedIn ? `<div class="text-[11px] text-cyan-300 bg-zinc-950/70 border border-cyan-500/30 rounded-xl p-2">${_t('fe.loginForCo')}</div>` : ''}
     ${receiptItems.length ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800/90 overflow-hidden">
       <button type="button" onclick="sfAllocToggleReceiptItems()" class="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:bg-zinc-900/80 transition">
-        <span class="font-medium truncate">🧾 Bon-Positionen (${receiptItems.length}) · ${assignedCount}/${receiptItems.length} zugeordnet</span>
+        <span class="font-medium truncate">${_t('fe.receiptItemsHdr', { n: receiptItems.length, a: assignedCount })}</span>
         <span class="text-zinc-400 shrink-0">${sfAllocEdit.showReceiptItems ? '▴' : '▾'}</span>
       </button>
       ${sfAllocEdit.showReceiptItems ? `<div class="border-t border-zinc-800/80 max-h-36 overflow-y-auto divide-y divide-zinc-800/50 px-2.5 py-1">
@@ -2093,7 +2121,7 @@ function sfRenderAllocEditor(p) {
               <span class="shrink-0 px-1 rounded ${it.isDeposit ? 'bg-cyan-500/20 text-cyan-300' : 'bg-zinc-800 text-zinc-400'}">${invEsc(sfAllocTagBadgeLabel(it))}</span>
             </div>
             <div class="flex items-center gap-2 shrink-0">
-              ${owner !== undefined ? `<span class="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300 font-semibold">Pos. ${owner + 1}</span>` : '<span class="text-[9px] text-zinc-500">offen</span>'}
+              ${owner !== undefined ? `<span class="text-[9px] px-1 rounded bg-sky-500/20 text-sky-300 font-semibold">Pos. ${owner + 1}</span>` : `<span class="text-[9px] text-zinc-500">${_t('fe.open')}</span>`}
               <span class="font-mono ${it.totalPrice < 0 ? 'text-emerald-300' : 'text-zinc-200'}">${invEur(it.totalPrice)}</span>
             </div>
           </div>`;
@@ -2103,16 +2131,16 @@ function sfRenderAllocEditor(p) {
     ${!locked ? `<div class="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-400">
       <div class="flex flex-wrap items-center gap-2">
         <button type="button" onclick="sfAllocSuggestWithAi('${invEsc(p.id)}')" ${sfAllocEdit.aiLoading ? 'disabled' : ''} class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-sky-500/40 bg-sky-500/15 hover:bg-sky-500/25 text-sky-200 font-semibold disabled:opacity-50 transition">
-          ${sfAllocEdit.aiLoading ? '<span class="inline-block w-3 h-3 border-2 border-sky-300 border-t-transparent rounded-full animate-spin"></span><span>KI prüft …</span>' : '<span>✨ KI-Vorschläge laden</span>'}
+          ${sfAllocEdit.aiLoading ? `<span class="inline-block w-3 h-3 border-2 border-sky-300 border-t-transparent rounded-full animate-spin"></span><span>${_t('fe.aiChecking')}</span>` : `<span>${_t('fe.aiLoad')}</span>`}
         </button>
-        ${lines.some((l, i) => !l.accountId && sfAllocEdit.suggestions && sfAllocEdit.suggestions[i]) ? `<button type="button" onclick="sfAllocApplyAllSuggestions()" class="px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold transition">Alle offenen übernehmen</button>` : ''}
+        ${lines.some((l, i) => !l.accountId && sfAllocEdit.suggestions && sfAllocEdit.suggestions[i]) ? `<button type="button" onclick="sfAllocApplyAllSuggestions()" class="px-2 py-1 rounded-lg border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 font-semibold transition">${_t('fe.applyAllOpen')}</button>` : ''}
       </div>
       <div class="flex flex-wrap items-center gap-2">
         ${lines.length > 1 || receiptItems.length > 0 ? `<label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
           <input type="checkbox" ${sfAllocEdit.copyNote ? 'checked' : ''} onchange="sfAllocToggleCopyNote(this.checked)" class="accent-sky-400 rounded">
-          <span>Hinweis mit übernehmen</span>
+          <span>${_t('fe.copyNoteLbl')}</span>
         </label>` : ''}
-        ${Array.isArray(sfAllocEdit.prevLines) ? `<button type="button" onclick="sfAllocUndoBulk()" class="text-[11px] text-sky-300 hover:text-sky-200 underline">↺ Übernahme rückgängig</button>` : ''}
+        ${Array.isArray(sfAllocEdit.prevLines) ? `<button type="button" onclick="sfAllocUndoBulk()" class="text-[11px] text-sky-300 hover:text-sky-200 underline">${_t('fe.undoBulk')}</button>` : ''}
       </div>
     </div>` : ''}
     <div class="space-y-2 max-h-[34vh] overflow-y-auto pr-0.5">
@@ -2132,26 +2160,26 @@ function sfRenderAllocEditor(p) {
         const coControl = typeof flCoPickerButtonHtml === 'function'
           ? flCoPickerButtonHtml({ selectedId: l.costObjectId, disabled: locked, onclick: `sfAllocOpenCoPicker(${idx})` })
           : (costObjs.length ? `<select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'costObjectId', this.value)" class="${inp}">
-            <option value="">– Kein Objekt –</option>
+            <option value="">${_t('fe.noObject')}</option>
             ${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === String(l.costObjectId || '') ? 'selected' : ''}>${invEsc(coLabel(o))}</option>`).join('')}
           </select>` : '');
         return `<div class="rounded-xl bg-zinc-950/80 border ${kCheck.ok ? 'border-zinc-800' : 'border-rose-500/50'} p-2 space-y-1.5">
         <div class="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
           <div class="flex items-center gap-1.5 min-w-0">
             <span class="text-[10px] font-semibold text-zinc-400">Position ${idx + 1}</span>
-            ${autoUndo ? `<button type="button" onclick="sfAllocUndoAutoApply(${idx})" title="${invEsc(autoUndo.sourceReason || 'Auto-Kontierung rückgängig machen')}" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-semibold transition">Undo ${invEsc(autoUndo.autoAppliedAccount)} ×</button>` : ''}
+            ${autoUndo ? `<button type="button" onclick="sfAllocUndoAutoApply(${idx})" title="${invEsc(autoUndo.sourceReason || _t('fe.undoAutoTitle'))}" class="inline-flex items-center gap-1 text-[10px] px-1.5 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 font-semibold transition">Undo ${invEsc(autoUndo.autoAppliedAccount)} ×</button>` : ''}
           </div>
           <div class="flex flex-wrap items-center gap-2">
             ${!locked && receiptItems.length ? `<button type="button" onclick="sfAllocToggleItemPicker(${idx})" class="text-[10px] px-1.5 py-0.5 rounded border ${pickerOpen ? 'border-sky-400 bg-sky-500/20 text-sky-200' : 'border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-300'} transition">Items (${assignedItems.length})</button>` : ''}
-            ${!locked && lines.length > 1 ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'all')" title="${hasSourceAcc ? 'Konto &amp; Zuordnung auf alle anderen Positionen übernehmen' : 'Bitte zuerst ein Konto wählen'}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-sky-300 hover:text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed transition">Auf alle</button>` : ''}
-            ${!locked && lines.length > 1 && hasEmptyTarget ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'empty')" title="${hasSourceAcc ? 'Konto &amp; Zuordnung nur auf leere Positionen übernehmen' : 'Bitte zuerst ein Konto wählen'}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition">Auf leere</button>` : ''}
-            ${!locked && !ok ? `<button type="button" onclick="sfAllocFillRest(${idx}, ${total})" class="text-[10px] text-sky-300 hover:text-sky-200 underline">Rest übernehmen</button>` : ''}
+            ${!locked && lines.length > 1 ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'all')" title="${hasSourceAcc ? _t('fe.applyAllTitle') : _t('fe.pickAccFirstTitle')}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-sky-300 hover:text-sky-200 disabled:opacity-40 disabled:cursor-not-allowed transition">${_t('fe.applyAll')}</button>` : ''}
+            ${!locked && lines.length > 1 && hasEmptyTarget ? `<button type="button" ${hasSourceAcc ? '' : 'disabled'} onclick="sfAllocApplyToAll(${idx}, 'empty')" title="${hasSourceAcc ? _t('fe.applyEmptyTitle') : _t('fe.pickAccFirstTitle')}" class="text-[10px] px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-300 hover:text-white disabled:opacity-40 disabled:cursor-not-allowed transition">${_t('fe.applyEmpty')}</button>` : ''}
+            ${!locked && !ok ? `<button type="button" onclick="sfAllocFillRest(${idx}, ${total})" class="text-[10px] text-sky-300 hover:text-sky-200 underline">${_t('fe.fillRest')}</button>` : ''}
             ${!locked && lines.length > 1 ? `<button type="button" onclick="sfAllocRemoveLine(${idx})" class="text-[11px] text-zinc-500 hover:text-rose-300">✕</button>` : ''}
           </div>
         </div>
         <div class="grid ${costObjs.length || loggedIn ? 'grid-cols-2' : 'grid-cols-1'} gap-1.5">
           <select ${locked ? 'disabled' : ''} onchange="sfAllocSet(${idx}, 'accountId', this.value); sfRenderExport()" class="${inp}">
-            <option value="">– Konto wählen –</option>
+            <option value="">${_t('fe.selectAccount')}</option>
             ${l.accountId && !accounts.some(a => String(a.id) === String(l.accountId)) ? `<option value="${invEsc(l.accountId)}" selected>${invEsc(l.accountId)}</option>` : ''}
             ${accounts.map(a => `<option value="${invEsc(a.id)}" ${String(a.id) === String(l.accountId || '') ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}
           </select>
@@ -2160,18 +2188,18 @@ function sfRenderAllocEditor(p) {
         ${!kCheck.ok ? `<div class="text-[10px] text-rose-300">${invEsc(kCheck.errors.join(' '))}</div>` : ''}
         ${kCheck.warnings.length ? `<div class="text-[10px] text-cyan-300">${invEsc(kCheck.warnings.join(' '))}</div>` : ''}
         <div class="grid grid-cols-3 gap-1.5">
-          <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="Betrag €">
-          <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="Verwendungszweck / Hinweis (optional)">
+          <input type="number" step="0.01" ${locked ? 'disabled' : ''} value="${Number(l.grossAmount || 0).toFixed(2)}" oninput="sfAllocSet(${idx}, 'grossAmount', this.value, ${total})" class="${inp}" placeholder="${invEsc(_t('fe.phAmount'))}">
+          <input type="text" ${locked ? 'disabled' : ''} value="${invEsc(l.description || '')}" oninput="sfAllocSet(${idx}, 'description', this.value)" class="${inp} col-span-2" placeholder="${invEsc(_t('fe.phPurpose'))}">
         </div>
         ${assignedItems.length ? `<div class="flex flex-wrap items-center gap-1 pt-0.5">
           ${assignedItems.map(it => `<span class="inline-flex items-center gap-1 max-w-[180px] px-1.5 py-0.5 rounded-md bg-zinc-900 border ${it.isDeposit ? 'border-cyan-500/40 text-cyan-200' : 'border-zinc-700/80 text-zinc-300'} text-[10px]" title="${invEsc(it.name)} · ${invEur(it.totalPrice)}"><span class="truncate">${invEsc(it.name)}</span><span class="font-mono shrink-0 ${it.totalPrice < 0 ? 'text-emerald-300' : 'text-zinc-400'}">${invEur(it.totalPrice)}</span>${!locked ? `<button type="button" onclick="sfAllocToggleLineItem(${idx}, ${it.idx}, false)" class="text-zinc-500 hover:text-rose-300 shrink-0">×</button>` : ''}</span>`).join('')}
-          ${!locked && Math.abs(assignedSum - (Number(l.grossAmount) || 0)) >= 0.01 ? `<button type="button" onclick="sfAllocUseItemsAmount(${idx})" class="text-[10px] text-sky-300 hover:text-sky-200 underline ml-1">Betrag = ${invEur(assignedSum)}</button>` : ''}
-          ${!locked && !String(l.description || '').trim() ? `<button type="button" onclick="sfAllocApplyItemsNote(${idx})" class="text-[10px] text-zinc-400 hover:text-sky-300 underline ml-1">→ Hinweis</button>` : ''}
+          ${!locked && Math.abs(assignedSum - (Number(l.grossAmount) || 0)) >= 0.01 ? `<button type="button" onclick="sfAllocUseItemsAmount(${idx})" class="text-[10px] text-sky-300 hover:text-sky-200 underline ml-1">${_t('fe.amountEq', { v: invEur(assignedSum) })}</button>` : ''}
+          ${!locked && !String(l.description || '').trim() ? `<button type="button" onclick="sfAllocApplyItemsNote(${idx})" class="text-[10px] text-zinc-400 hover:text-sky-300 underline ml-1">${_t('fe.toNote')}</button>` : ''}
         </div>` : ''}
         ${pickerOpen ? `<div class="rounded-lg bg-zinc-900/95 border border-sky-500/35 p-2 space-y-1 max-h-36 overflow-y-auto">
           <div class="flex items-center justify-between text-[10px] text-zinc-400 pb-0.5">
-            <span>Bon-Positionen zuordnen</span>
-            <button type="button" onclick="sfAllocToggleItemPicker(${idx})" class="text-sky-300 hover:text-sky-200">Fertig</button>
+            <span>${_t('fe.assignItems')}</span>
+            <button type="button" onclick="sfAllocToggleItemPicker(${idx})" class="text-sky-300 hover:text-sky-200">${_t('fe.done')}</button>
           </div>
           ${receiptItems.map(it => {
             const isChecked = (l.lineItemIndices || []).includes(it.idx);
@@ -2194,22 +2222,22 @@ function sfRenderAllocEditor(p) {
             </div>
             ${sug.reason ? `<div class="text-zinc-400 truncate" title="${invEsc(sug.reason)}">${invEsc(sug.reason)}</div>` : ''}
           </div>
-          <button type="button" onclick="sfAllocApplySuggestion(${idx})" class="shrink-0 px-2 py-1 rounded-md bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold transition">Übernehmen</button>
+          <button type="button" onclick="sfAllocApplySuggestion(${idx})" class="shrink-0 px-2 py-1 rounded-md bg-sky-400 hover:bg-sky-300 text-zinc-950 font-semibold transition">${_t('fe.apply')}</button>
         </div>` : ''}
       </div>`;
       }).join('')}
     </div>
     <div class="flex items-center justify-between gap-2 pt-1">
-      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}">${ok ? `Summe: ${invEur(sum)} ✓` : `Summe: ${invEur(sum)} · Differenz: ${diff > 0 ? '+' : ''}${invEur(diff)}`}</div>
-      ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">+ Split hinzufügen</button>` : ''}
+      <div id="sfAllocSumInfo" class="text-[11px] font-semibold ${ok ? 'text-cyan-300' : 'text-cyan-300'}">${ok ? _t('fe.sumOk', { s: invEur(sum) }) : _t('fe.sumDiff', { s: invEur(sum), sgn: diff > 0 ? '+' : '', d: invEur(diff) })}</div>
+      ${!locked ? `<button type="button" onclick="sfAllocAddLine(${total})" class="text-[11px] text-sky-300 hover:text-sky-200 font-semibold">${_t('fe.addSplit')}</button>` : ''}
     </div>
     ${!locked ? `<div class="flex flex-wrap gap-2">
-      ${p.finAllocations && p.finAllocations.length ? `<button type="button" onclick="sfAllocReset('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Zurücksetzen</button>` : ''}
+      ${p.finAllocations && p.finAllocations.length ? `<button type="button" onclick="sfAllocReset('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">${_t('fe.reset')}</button>` : ''}
       ${p.finSkipped
-        ? `<button type="button" onclick="sfRestoreToQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">Wieder einreihen</button>`
-        : `<button type="button" onclick="sfConfirmDiscardFromQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold" title="Offenen Beleg aus der Stash-Sync-Queue entfernen, ohne ihn zu verbuchen">Verwerfen</button>`}
-      <button type="button" onclick="sfAllocCancel()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Abbrechen</button>
-      <button id="sfAllocSaveBtn" type="button" onclick="sfAllocSave('${invEsc(p.id)}', ${total})" ${ok ? '' : 'disabled'} class="flex-1 min-w-[140px] py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">Aufteilung speichern</button>
+        ? `<button type="button" onclick="sfRestoreToQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/40 text-emerald-300 text-xs font-semibold">${_t('fe.requeue')}</button>`
+        : `<button type="button" onclick="sfConfirmDiscardFromQueue('${invEsc(p.id)}')" class="px-3 py-2 rounded-2xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/35 text-rose-300 text-xs font-semibold" title="${invEsc(_t('fe.discardTitleShort'))}">${_t('fe.discardBtn')}</button>`}
+      <button type="button" onclick="sfAllocCancel()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">${_t('fe.cancel')}</button>
+      <button id="sfAllocSaveBtn" type="button" onclick="sfAllocSave('${invEsc(p.id)}', ${total})" ${ok ? '' : 'disabled'} class="flex-1 min-w-[140px] py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${_t('fe.saveAlloc')}</button>
     </div>` : ''}
   </div>`;
 }
@@ -2270,40 +2298,41 @@ function sfRenderExport() {
   const segOn = `${segBase} bg-sky-400 text-zinc-950`;
   const segOff = `${segBase} text-zinc-400 hover:text-white`;
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const tabs = [
-    { id: 'receipts', label: 'Belege & Buchung' },
-    { id: 'co2', label: 'CO2-Ledger' },
-    { id: 'assets_dms', label: 'Anlagen & DMS' },
-    { id: 'export', label: 'Export & Sync' }
+    { id: 'receipts', label: _t('fe.tabReceipts') },
+    { id: 'co2', label: _t('fe.tabCo2') },
+    { id: 'assets_dms', label: _t('fe.tabAssetsDms') },
+    { id: 'export', label: _t('fe.tabExport') }
   ];
   const activeTab = tabs.some(t => t.id === sfExportTab) ? sfExportTab : 'receipts';
   const tabCls = id => id === activeTab
     ? 'px-3 py-2 rounded-xl text-xs font-semibold bg-sky-400 text-zinc-950 text-center transition cursor-pointer truncate'
     : 'px-3 py-2 rounded-xl text-xs font-medium bg-zinc-900/90 hover:bg-zinc-800 border border-border text-zinc-300 hover:text-white text-center transition cursor-pointer truncate';
 
-  const tabBarHtml = `<div role="tablist" aria-label="Finanz-Export Bereiche" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+  const tabBarHtml = `<div role="tablist" aria-label="${invEsc(_t('fe.ariaTabs'))}" class="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
     ${tabs.map(t => `<button type="button" role="tab" aria-selected="${t.id === activeTab ? 'true' : 'false'}" onclick="sfSetExportTab('${t.id}')" class="${tabCls(t.id)}">${t.label}</button>`).join('')}
   </div>`;
 
   const filterBarHtml = `<div class="rounded-2xl bg-zinc-900/70 border border-border p-3 space-y-2">
     <div class="flex flex-wrap items-center gap-2">
-      <select aria-label="Zeitraum" onchange="sfExportMonth = this.value; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${saInputCls()} flex-1 min-w-[140px] !py-1.5 text-xs">
-        <option value="">Alle Monate</option>
+      <select aria-label="${invEsc(_t('fe.ariaPeriod'))}" onchange="sfExportMonth = this.value; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${saInputCls()} flex-1 min-w-[140px] !py-1.5 text-xs">
+        <option value="">${_t('fe.allMonths')}</option>
         ${months.map(m => `<option value="${m}" ${m === sfExportMonth ? 'selected' : ''}>${m.slice(5)}/${m.slice(0, 4)}</option>`).join('')}
       </select>
       <div class="inline-flex items-center rounded-xl bg-zinc-950 border border-border p-0.5 shrink-0">
-        <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">Alle${curExportSum ? ` (${nonZeroHeaders.length})` : ''}</button>
-        <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">Nicht in Stash${curExportSum ? ` (${curExportSum.pendingBooking})` : ''}</button>
+        <button type="button" onclick="sfExportStatus = 'all'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'all' ? segOn : segOff}">${_t('fe.filterAll')}${curExportSum ? ` (${nonZeroHeaders.length})` : ''}</button>
+        <button type="button" onclick="sfExportStatus = 'unbooked'; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="${sfExportStatus === 'unbooked' ? segOn : segOff}">${_t('fe.filterUnbooked')}${curExportSum ? ` (${curExportSum.pendingBooking})` : ''}</button>
       </div>
     </div>
     <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] text-zinc-300">
       <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
         <input type="checkbox" ${sfExportHideZero ? 'checked' : ''} onchange="sfExportHideZero = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
-        <span>0,00 € ausblenden${zeroHiddenCount ? ` (${zeroHiddenCount})` : ''}</span>
+        <span>${_t('fe.hideZero')}${zeroHiddenCount ? ` (${zeroHiddenCount})` : ''}</span>
       </label>
       <label class="inline-flex items-center gap-1.5 cursor-pointer select-none">
         <input type="checkbox" ${sfExportLegacy ? 'checked' : ''} onchange="sfExportLegacy = this.checked; sfAllocEdit = { id: null, lines: [] }; sfRenderExport()" class="accent-sky-400">
-        <span>ältere Bons</span>
+        <span>${_t('fe.legacyReceipts')}</span>
       </label>
     </div>
   </div>`;
@@ -2311,7 +2340,7 @@ function sfRenderExport() {
   const summaryCardHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
     <div class="flex items-baseline justify-between gap-2">
       <div class="text-xs text-zinc-400 min-w-0">
-        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> Bons · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">(${zeroHiddenCount} à 0,00 € ausgeblendet)</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">· ${guardrailHiddenCount} Fremd-Beleg${guardrailHiddenCount === 1 ? '' : 'e'} ausgeblendet</span>` : ''}${otherMonthOpenCount ? ` <button type="button" onclick="sfExportMonth=''; sfRenderExport()" class="text-[10px] text-cyan-300 hover:underline">· ${otherMonthOpenCount} offen in anderen Monaten</button>` : ''}
+        <span class="font-semibold text-zinc-200">${visibleHeaders.length}</span> ${_t('fe.receipts')} · <span class="font-semibold text-zinc-200">${visibleSplits.length}</span> Splits${zeroHiddenCount ? ` <span class="text-[10px] text-zinc-500">${_t('fe.zeroHidden', { n: zeroHiddenCount })}</span>` : ''}${guardrailHiddenCount ? ` <span class="text-[10px] text-sky-400/90">${_t('fe.extHidden', { n: guardrailHiddenCount, sfx: guardrailHiddenCount === 1 ? '' : (typeof getLang === 'function' && getLang() === 'en' ? 's' : 'e') })}</span>` : ''}${otherMonthOpenCount ? ` <button type="button" onclick="sfExportMonth=''; sfRenderExport()" class="text-[10px] text-cyan-300 hover:underline">${_t('fe.openOtherMonths', { n: otherMonthOpenCount })}</button>` : ''}
       </div>
       <div class="text-base font-bold text-white tabular-nums shrink-0">${invEur(total)}</div>
     </div>
@@ -2340,19 +2369,19 @@ function sfRenderExport() {
           <div role="button" tabindex="0" aria-expanded="${isExpanded ? 'true' : 'false'}" data-sf-toggle="${invEsc(h.id)}" data-receipt-id="${invEsc(h.id)}" onclick="sfToggleReceiptExpand(this.dataset.receiptId)" onkeydown="sfReceiptExpandKeydown(event, this.dataset.receiptId)" class="min-w-0 flex-1 space-y-0.5 cursor-pointer select-none focus:outline-none focus-visible:ring-1 focus-visible:ring-sky-400/70 rounded-lg">
             <div class="flex items-center gap-1.5 min-w-0">
               <span data-sf-chevron="${invEsc(h.id)}" class="text-zinc-500 text-[10px] shrink-0 w-3 text-center">${isExpanded ? '▾' : '▸'}</span>
-              <span class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ' <span class="text-zinc-500 font-normal">(ohne Tags)</span>'}</span>
+              <span class="truncate text-zinc-200 font-medium">${invEsc(h.date)} · ${invEsc(h.merchant || 'Bon')}${h.tagged ? '' : ` <span class="text-zinc-500 font-normal">${_t('fe.noTags')}</span>`}</span>
             </div>
             <div class="flex flex-wrap items-center gap-1 pl-4">
-              ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" title="Info zu diesem Stash-Status" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
-              ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || 'Kontierung unvollständig')}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:brightness-110 transition cursor-pointer">⚠ Kontierung unvollständig</button>` : ''}
+              ${st ? `<button type="button" data-status="${invEsc(st.status)}" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp(this.dataset.status)" title="${invEsc(_t('fe.statusInfoTitle'))}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold ${st.cls} hover:brightness-110 transition cursor-pointer">${invEsc(st.label)}</button>` : ''}
+              ${st && st.bookedInStash && !st.splitsComplete ? `<button type="button" onclick="event.stopPropagation(); if (typeof flShowStatusHelp === 'function') flShowStatusHelp('incomplete')" title="${invEsc((st.incompleteReasons || []).join(' · ') || _t('fe.incompleteBadge'))}" class="px-1.5 py-0.5 rounded-md border text-[9px] font-semibold bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:brightness-110 transition cursor-pointer">${_t('fe.incompleteBadge')}</button>` : ''}
               ${h.hasCustomAlloc ? `<span class="px-1.5 py-0.5 rounded-md bg-sky-500/15 text-sky-300 text-[9px] font-semibold">${h.splitCount} Splits</span>` : ''}
             </div>
           </div>
           <div class="flex items-center gap-1.5 shrink-0">
             <span class="text-white font-semibold tabular-nums">${invEur(h.totalAmount)}</span>
-            ${hasStashRef ? `<button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-1.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[10px] font-semibold shrink-0" title="In Stash öffnen" aria-label="In Stash öffnen">↗</button>` : ''}
-            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfOpenAlloc(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="Kontierung aufteilen">${hasStashRef ? 'Ansehen' : 'Aufteilen'}</button>
-            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfConfirmRemovePurchase(this.dataset.receiptId)" class="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-rose-500/20 border border-zinc-700/70 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-[10px] font-semibold shrink-0" title="Bon aus ember entfernen oder ausschließen" aria-label="Bon entfernen">✕</button>
+            ${hasStashRef ? `<button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfJumpToStash(this.dataset.receiptId)" class="px-1.5 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-300 text-[10px] font-semibold shrink-0" title="${invEsc(_t('fe.openStashTitle'))}" aria-label="${invEsc(_t('fe.openStashTitle'))}">↗</button>` : ''}
+            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfOpenAlloc(this.dataset.receiptId)" class="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700/70 text-sky-300 text-[10px] font-semibold shrink-0" title="${invEsc(_t('fe.splitTitle'))}">${hasStashRef ? _t('fe.view') : _t('fe.split')}</button>
+            <button type="button" data-receipt-id="${invEsc(h.id)}" onclick="event.stopPropagation(); sfConfirmRemovePurchase(this.dataset.receiptId)" class="px-2 py-1 rounded-lg bg-zinc-800/80 hover:bg-rose-500/20 border border-zinc-700/70 hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 text-[10px] font-semibold shrink-0" title="${invEsc(_t('fe.removeTitle'))}" aria-label="${invEsc(_t('fe.removeAria'))}">✕</button>
           </div>
         </div>
         <div data-sf-panel="${invEsc(h.id)}" class="${isExpanded ? '' : 'hidden'}">
@@ -2360,8 +2389,8 @@ function sfRenderExport() {
         </div>
       </div>`;
     }).join('') : `<div class="p-4 text-center space-y-2">
-      <p class="text-xs text-zinc-400">Keine Bons für die aktuelle Filterauswahl.</p>
-      <button type="button" onclick="sfResetExportFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold">Filter zurücksetzen (Alle anzeigen)</button>
+      <p class="text-xs text-zinc-400">${_t('fe.emptyFilter')}</p>
+      <button type="button" onclick="sfResetExportFilters()" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold">${_t('fe.resetFilters')}</button>
     </div>`}
   </div>`;
 
@@ -2372,21 +2401,21 @@ function sfRenderExport() {
 
   const co2Enabled = typeof isModuleEnabled !== 'function' || isModuleEnabled('co2');
   const co2TabHtml = !co2Enabled
-    ? `<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">Das Modul CO2-Ledger ist in den Einstellungen deaktiviert.</div>`
+    ? `<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">${_t('fe.co2Disabled')}</div>`
     : `${typeof co2Section === 'function' ? co2Section(ex) : ''}
       ${typeof co2OpenCorrectionModal === 'function' ? `
       <button type="button" onclick="co2OpenCorrectionModal()" class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-semibold inline-flex items-center justify-center gap-1.5">
-        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>CO2e-Korrekturlauf (Vorschau / Dry-Run)</span>
+        ${uiIcon('wrench', 'w-3.5 h-3.5')}<span>${_t('fe.co2CorrBtn')}</span>
       </button>` : ''}`;
 
   const assetsDmsTabHtml = typeof flRenderAssetsDmsSection === 'function'
     ? flRenderAssetsDmsSection()
-    : '<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">Anlagen- und DMS-Funktionen nicht geladen.</div>';
+    : `<div class="rounded-2xl bg-zinc-900/90 border border-border p-4 text-xs text-zinc-400">${_t('fe.assetsDmsMissing')}</div>`;
 
   const exportTabHtml = `<div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 space-y-3">
     <div>
-      <div class="text-xs font-semibold text-white">Rohdaten-Export &amp; Supabase-Tabellen</div>
-      <p class="text-[11px] text-zinc-400 mt-0.5">Aktueller Exportumfang: <span class="text-zinc-200 font-semibold">${ex.headers.length}</span> Bons, <span class="text-zinc-200 font-semibold">${ex.splits.length}</span> Splits (${sfExportMonth ? `${sfExportMonth.slice(5)}/${sfExportMonth.slice(0, 4)}` : 'Alle Monate'}).</p>
+      <div class="text-xs font-semibold text-white">${_t('fe.rawExportTitle')}</div>
+      <p class="text-[11px] text-zinc-400 mt-0.5">${_t('fe.rawExportScope', { h: ex.headers.length, s: ex.splits.length, p: sfExportMonth ? `${sfExportMonth.slice(5)}/${sfExportMonth.slice(0, 4)}` : _t('fe.allMonths') })}</p>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
       <button type="button" onclick="sfExportDo('json')" class="${btn}">JSON</button>
@@ -2394,26 +2423,26 @@ function sfRenderExport() {
       <button type="button" onclick="sfExportDo('splits')" class="${btn}">Splits CSV</button>
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 border-t border-zinc-800/80">
-      <button type="button" onclick="sfCopySql()" class="${btn}">SQL-Schema kopieren</button>
-      <button type="button" onclick="sfPushConfirm()" class="py-2.5 px-3 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/40 text-sky-200 text-xs font-semibold text-center">An Supabase senden</button>
+      <button type="button" onclick="sfCopySql()" class="${btn}">${_t('fe.copySql')}</button>
+      <button type="button" onclick="sfPushConfirm()" class="py-2.5 px-3 rounded-2xl bg-sky-400/20 hover:bg-sky-400/30 border border-sky-400/40 text-sky-200 text-xs font-semibold text-center">${_t('fe.pushSupabase')}</button>
     </div>
   </div>
   <div class="rounded-2xl bg-zinc-900/90 border border-border p-3.5 space-y-2.5">
     <div class="flex items-center justify-between gap-2">
       <div>
-        <div class="text-xs font-semibold text-white">Händler-Guardrail (Fremd-Belege)</div>
-        <p class="text-[11px] text-zinc-400 mt-0.5">Blendet offensichtliche Nicht-ember-Belege (z. B. DB Fernverkehr AG) in der Bon-Auswertung aus.</p>
+        <div class="text-xs font-semibold text-white">${_t('fe.guardrailTitle')}</div>
+        <p class="text-[11px] text-zinc-400 mt-0.5">${_t('fe.guardrailSub')}</p>
       </div>
       <label class="inline-flex items-center gap-1.5 text-xs text-zinc-200 cursor-pointer shrink-0">
         <input type="checkbox" ${sfIsMerchantGuardrailEnabled() ? 'checked' : ''} onchange="sfToggleMerchantGuardrail(this.checked)" class="accent-sky-400">
-        <span>Aktiv</span>
+        <span>${_t('fe.active')}</span>
       </label>
     </div>
     <div class="space-y-1.5">
-      <textarea id="sfGuardrailList" rows="2" placeholder="Komma- oder zeilengetrennt, z. B. db fernverkehr, deutsche bahn" class="w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-sky-400/60">${invEsc(sfGetBlockedMerchantPatterns().join(', '))}</textarea>
+      <textarea id="sfGuardrailList" rows="2" placeholder="${invEsc(_t('fe.guardrailPh'))}" class="w-full bg-zinc-950 border border-border rounded-xl px-2.5 py-1.5 text-[11px] text-zinc-200 focus:outline-none focus:border-sky-400/60">${invEsc(sfGetBlockedMerchantPatterns().join(', '))}</textarea>
       <div class="flex items-center justify-between gap-2">
-        <span class="text-[10px] text-zinc-500">Legitime Supermärkte/Drogerien bleiben unberührt.</span>
-        <button type="button" onclick="sfSaveMerchantBlocklist(document.getElementById('sfGuardrailList').value)" class="px-3 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold shrink-0">Liste speichern</button>
+        <span class="text-[10px] text-zinc-500">${_t('fe.guardrailHint')}</span>
+        <button type="button" onclick="sfSaveMerchantBlocklist(document.getElementById('sfGuardrailList').value)" class="px-3 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-[11px] text-sky-300 font-semibold shrink-0">${_t('fe.saveList')}</button>
       </div>
     </div>
   </div>`;
@@ -2431,11 +2460,11 @@ function sfRenderExport() {
 
   const flFooter = typeof flFooterHtml === 'function' ? flFooterHtml(ex) : '';
   const defaultCloseFooter = `<div class="flex items-center justify-end gap-2">
-    <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Schließen</button>
+    <button type="button" onclick="closeModal()" class="w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${_t('fe.close')}</button>
   </div>`;
   const receiptsFallbackFooter = `<div class="flex items-center gap-2">
-    <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold shrink-0">Schließen</button>
-    <button type="button" onclick="sfPushConfirm()" class="flex-1 min-w-0 py-2.5 px-3 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold text-center leading-tight">An Supabase senden</button>
+    <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold shrink-0">${_t('fe.close')}</button>
+    <button type="button" onclick="sfPushConfirm()" class="flex-1 min-w-0 py-2.5 px-3 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold text-center leading-tight">${_t('fe.pushSupabase')}</button>
   </div>`;
   const activeFooterHtml = activeTab === 'receipts'
     ? (flFooter || receiptsFallbackFooter)
@@ -2447,10 +2476,10 @@ function sfRenderExport() {
       <div class="shrink-0 px-4 sm:px-6 pt-4 pb-3 border-b border-border bg-card space-y-3">
         <div class="flex items-start justify-between gap-2">
           <div class="min-w-0">
-            <h3 class="text-base font-semibold text-white">Finanz-Export</h3>
-            <p class="text-[11px] text-zinc-400 truncate">Bon-Header &amp; Konto-Splits (Matching: Betrag + Datum ±3 Tage)</p>
+            <h3 class="text-base font-semibold text-white">${_t('fe.modalTitle')}</h3>
+            <p class="text-[11px] text-zinc-400 truncate">${_t('fe.modalHeaderSub')}</p>
           </div>
-          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2.5 py-1 shrink-0 rounded-lg hover:bg-zinc-800/70">✕</button>
+          <button type="button" onclick="closeModal()" aria-label="${invEsc(_t('fe.close'))}" class="text-zinc-400 hover:text-white px-2.5 py-1 shrink-0 rounded-lg hover:bg-zinc-800/70">✕</button>
         </div>
         ${tabBarHtml}
       </div>

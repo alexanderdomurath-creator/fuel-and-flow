@@ -98,7 +98,7 @@ function flMarkSessionExpired(reasonText) {
   flState.loadFailed = false;
   flState.statusLoaded = false;
   flState.authStatus = 'expired';
-  flState.authError = reasonText || 'Sitzung abgelaufen – bitte neu anmelden.';
+  flState.authError = reasonText || (typeof t === 'function' ? t('fl.sessionExpired') : 'Sitzung abgelaufen – bitte neu anmelden.');
   if (typeof co2State !== 'undefined') {
     co2State.factors = null;
     co2State.costObjects = null;
@@ -106,7 +106,7 @@ function flMarkSessionExpired(reasonText) {
   }
   if (!_flExpiredNotified) {
     _flExpiredNotified = true;
-    if (typeof showToast === 'function') showToast('Stash-Sitzung abgelaufen – bitte neu anmelden.');
+    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fl.sessionExpiredToast') : 'Stash-Sitzung abgelaufen – bitte neu anmelden.');
   }
   flRefreshVisibleAuthUi();
 }
@@ -119,12 +119,13 @@ function flUpdateBackupModalStatus() {
   const loggedIn = Boolean(s && (s.access_token || s.refresh_token));
   const expired = !loggedIn && flState.authStatus === 'expired';
   const esc = typeof invEsc === 'function' ? invEsc : (v => String(v || ''));
+  const _t = typeof t === 'function' ? t : (k) => k;
   const label = loggedIn
-    ? `✓ Angemeldet${s.email ? ` (${esc(s.email)})` : ''}`
-    : (expired ? '⚠ Sitzung abgelaufen' : 'Nicht angemeldet');
+    ? `${_t('fl.loggedIn')}${s.email ? ` (${esc(s.email)})` : ''}`
+    : (expired ? _t('fl.expiredShort') : _t('fl.notLoggedIn'));
   const btn = loggedIn
-    ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">Abmelden</button>`
-    : `<button type="button" onclick="flOpenAuthModal(${expired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${expired ? 'Stash neu anmelden' : 'Bei Stash anmelden'}</button>`;
+    ? `<button type="button" onclick="flLogout()" class="text-[10px] text-zinc-400 hover:text-white underline">${_t('fl.logout')}</button>`
+    : `<button type="button" onclick="flOpenAuthModal(${expired ? "'expired'" : "''"})" class="px-2 py-0.5 rounded-lg bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[10px] font-semibold">${expired ? _t('fl.reloginBtn') : _t('fl.loginBtn')}</button>`;
   row.innerHTML = `<span>Finance-Link (Stash):</span><span class="flex items-center gap-2"><span class="${loggedIn ? 'text-cyan-400' : (expired ? 'text-cyan-300' : 'text-zinc-500')}">${label}</span>${btn}</span>`;
 }
 
@@ -146,7 +147,7 @@ function flRefreshVisibleAuthUi() {
 async function flAuth(body, grant) {
   const cfg = flCfg();
   if (!cfg.url || !cfg.anonKey) {
-    const e = new Error('Supabase-Konfiguration fehlt.');
+    const e = new Error(typeof t === 'function' ? t('fl.supaMissing') : 'Supabase-Konfiguration fehlt.');
     e.isConfigError = true;
     throw e;
   }
@@ -155,7 +156,7 @@ async function flAuth(body, grant) {
   });
   const j = await res.json().catch(() => ({}));
   if (!res.ok || !j.access_token) {
-    const e = new Error(j.error_description || j.msg || j.message || `Anmeldung fehlgeschlagen (HTTP ${res.status})`);
+    const e = new Error(j.error_description || j.msg || j.message || (typeof t === 'function' ? t('fl.loginFailedHttp', { s: res.status }) : `Anmeldung fehlgeschlagen (HTTP ${res.status})`));
     e.status = res.status;
     e.code = j.error || j.error_code || '';
     throw e;
@@ -174,29 +175,30 @@ async function flAuth(body, grant) {
 // gültiges Access-Token (bei Bedarf erneuert, Single-Flight bei parallelen Requests)
 let _flRefreshPromise = null;
 async function flRefreshSession(force = false) {
+  const _t = typeof t === 'function' ? t : (k) => k;
   const s = flSession();
   if (!s) {
     flState.authStatus = flState.authStatus === 'expired' ? 'expired' : 'signed_out';
-    throw new Error('Nicht angemeldet.');
+    throw new Error(_t('fl.notLoggedInErr'));
   }
   if (!force && !flIsSessionExpired(s, 60)) {
     flState.authStatus = 'authenticated';
     return s;
   }
   if (!s.refresh_token) {
-    flMarkSessionExpired('Sitzung abgelaufen – bitte neu anmelden.');
-    throw new Error('Sitzung abgelaufen – bitte neu anmelden.');
+    flMarkSessionExpired(_t('fl.sessionExpired'));
+    throw new Error(_t('fl.sessionExpired'));
   }
   if (typeof navigator !== 'undefined' && navigator.onLine === false) {
     flState.authStatus = 'offline';
-    throw new Error('Offline – Sitzung kann erst bei Verbindung erneuert werden.');
+    throw new Error(_t('fl.offlineRefreshErr'));
   }
   if (!_flRefreshPromise) {
     _flRefreshPromise = flAuth({ refresh_token: s.refresh_token }, 'refresh_token')
       .catch(e => {
         if (flIsAuthRejection(e)) {
-          flMarkSessionExpired('Sitzung abgelaufen – bitte neu anmelden.');
-          throw new Error('Sitzung abgelaufen – bitte neu anmelden.');
+          flMarkSessionExpired(_t('fl.sessionExpired'));
+          throw new Error(_t('fl.sessionExpired'));
         }
         flState.authStatus = 'network_error';
         throw e;
@@ -343,7 +345,7 @@ function flOnPurchaseDeleted(p) {
     q.push({ id: p.id, finDocId: String(p.finDocId), hash: 'ember:' + p.id, label: [p.date, p.store, typeof invEur === 'function' ? invEur(p.totalAmount) : p.totalAmount].filter(Boolean).join(' · '), at: new Date().toISOString(), status: 'pending', note: '' });
     flQueueSet(q);
     if (flSession()) setTimeout(() => flProcessReversals(true).catch(() => {}), 0); // ohne Anmeldung bleibt es vorgemerkt
-    else if (typeof showToast === 'function') showToast('Stash-Beleg wird storniert, sobald du dich im Finanz-Export anmeldest.');
+    else if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('fl.reversalPendingToast') : 'Stash-Beleg wird storniert, sobald du dich im Finanz-Export anmeldest.');
   } catch (e) { /* Löschen in Amber darf nie an Finance scheitern */ }
 }
 
@@ -379,7 +381,7 @@ function flOnConsumptionDocReversed(origDoc, revDoc) {
       id: origDoc.docId,
       finDocId: String(origDoc.finDocId),
       hash: `ember_cons:${origDoc.docId}`,
-      label: `Storno ${origDoc.docId}: ${origDoc.referenceLabel || 'Verbrauch'}`,
+      label: typeof t === 'function' ? t('fl.revLabel', { id: origDoc.docId, lbl: origDoc.referenceLabel || t('fl.consumption') }) : `Storno ${origDoc.docId}: ${origDoc.referenceLabel || 'Verbrauch'}`,
       at: new Date().toISOString(),
       status: 'pending',
       note: ''
@@ -411,7 +413,7 @@ async function flProcessReversals(auto = false) {
       if (!doc || doc.status === 'reversed') { e.status = 'done'; done++; continue; }  // nie angelegt oder schon storniert
       if (doc.status !== 'open') {
         e.status = 'blocked'; blocked++;
-        e.note = 'Bereits mit einem Bankumsatz ausgeglichen – bitte in Stash prüfen und dort stornieren.';
+        e.note = typeof t === 'function' ? t('fl.clearedBlockedNote') : 'Bereits mit einem Bankumsatz ausgeglichen – bitte in Stash prüfen und dort stornieren.';
         continue;
       }
       await flRest('rpc/fin_reverse_document', { method: 'POST', body: { p_doc_id: doc.id } });
@@ -422,13 +424,14 @@ async function flProcessReversals(auto = false) {
   }
   flQueueSet(q.filter(e => e.status !== 'done'));
   saveState();
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const parts = [];
-  if (done) parts.push(`${done} Beleg(e) in Stash storniert`);
-  if (blocked) parts.push(`${blocked} blockiert (schon ausgeglichen)`);
-  if (failed) parts.push(`${failed} fehlgeschlagen (${firstErr})`);
+  if (done) parts.push(_t('fl.revDone', { n: done }));
+  if (blocked) parts.push(_t('fl.revBlocked', { n: blocked }));
+  if (failed) parts.push(_t('fl.revFailed', { n: failed, err: firstErr }));
   const text = parts.join(' · ');
   if (typeof showToast === 'function' && text) showToast('Finance: ' + text);
-  if (!auto) flMsg(text || 'Nichts zu stornieren.', failed > 0 || blocked > 0);
+  if (!auto) flMsg(text || _t('fl.nothingReverse'), failed > 0 || blocked > 0);
   else if (text) { flState.msg = text; flState.msgErr = failed > 0 || blocked > 0; } // kein Re-Render: der Export-Dialog ist evtl. nicht offen
 }
 
@@ -464,16 +467,17 @@ async function flLogin(opts = {}) {
   const email = (emailEl ? emailEl.value : '') || '';
   const pw = (pwEl ? pwEl.value : '') || '';
   flState.email = email.trim();
-  if (!flState.email || !pw) return flMsg('Bitte E-Mail und Passwort eingeben.', true);
+  const _t = typeof t === 'function' ? t : (k, p) => k;
+  if (!flState.email || !pw) return flMsg(_t('fl.enterEmailPw'), true);
   flState.busy = true;
   const btn = document.getElementById(fromModal ? 'flModalLoginBtn' : 'flLoginBtn');
-  if (btn) { btn.disabled = true; btn.textContent = '⏳ Anmeldung läuft…'; }
-  flSetProgress('Anmeldung bei Stash läuft…');
+  if (btn) { btn.disabled = true; btn.textContent = _t('fl.loggingIn'); }
+  flSetProgress(_t('fl.loggingInStash'));
   try {
     await flAuth({ email: flState.email, password: pw }, 'password');
     flState.loadFailed = false;
     if (typeof co2State !== 'undefined') co2State.loadFailed = false;
-    flSetProgress('Stammdaten werden geladen…');
+    flSetProgress(_t('fl.loadingMaster'));
     await Promise.allSettled([
       flLoadAccounts(true),
       typeof co2LoadMeta === 'function' ? co2LoadMeta(true).catch(() => {}) : Promise.resolve()
@@ -482,14 +486,14 @@ async function flLogin(opts = {}) {
     flState.msgErr = false;
   } catch (e) {
     flState.busy = false;
-    return flMsg(e.message || 'Anmeldung fehlgeschlagen', true);
+    return flMsg(e.message || _t('fl.loginFailed'), true);
   }
   flState.busy = false;
   if (fromModal) {
     flState.authModalOpen = false;
     flState.authModalReason = '';
     if (typeof closeModal === 'function') closeModal();
-    if (typeof showToast === 'function') showToast(`✓ Angemeldet als ${flState.email}`);
+    if (typeof showToast === 'function') showToast(_t('fl.loggedInAs', { email: flState.email }));
   } else if (typeof sfRenderExport === 'function') {
     sfRenderExport();
   }
@@ -536,22 +540,23 @@ function flOpenAuthModal(reason = '') {
 
 function flRenderAuthModal() {
   if (typeof openModal !== 'function') return;
+  const _t = typeof t === 'function' ? t : (k) => k;
   const isExpired = flState.authModalReason === 'expired' || flState.authStatus === 'expired';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
   const esc = typeof invEsc === 'function' ? invEsc : (s => String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;'));
   openModal(`
     <div id="flAuthModalRoot" class="space-y-3">
       <div class="flex items-center justify-between gap-2">
-        <h3 class="text-base font-semibold text-white">${isExpired ? 'Sitzung erneuern (Stash)' : 'Bei Stash anmelden'}</h3>
-        <button type="button" onclick="flState.authModalOpen=false; closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-1">✕</button>
+        <h3 class="text-base font-semibold text-white">${isExpired ? _t('fl.renewTitle') : _t('fl.loginBtn')}</h3>
+        <button type="button" onclick="flState.authModalOpen=false; closeModal()" aria-label="${esc(_t('fe.close'))}" class="text-zinc-400 hover:text-white px-1">✕</button>
       </div>
-      ${isExpired ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-3 py-2 text-[11px] text-cyan-200">${esc(flState.authError || 'Deine Stash-Sitzung ist abgelaufen. Bitte melde dich erneut an.')}</div>` : ''}
-      <p class="text-[11px] text-zinc-400">Melde dich mit deinem Stash-/Supabase-Konto an. Das Passwort wird nicht gespeichert, nur die Sitzung auf diesem Gerät.</p>
+      ${isExpired ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-3 py-2 text-[11px] text-cyan-200">${esc(flState.authError || _t('fl.authExpiredDefault'))}</div>` : ''}
+      <p class="text-[11px] text-zinc-400">${_t('fl.authDesc')}</p>
       <div class="space-y-2">
-        <input id="flModalEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${esc(flState.email)}"
+        <input id="flModalEmail" type="email" autocomplete="username" placeholder="${esc(_t('fl.phEmail'))}" value="${esc(flState.email)}"
           onkeydown="if(event.key==='Enter'){ const p=document.getElementById('flModalPw'); if(p) p.focus(); }"
           ${flState.busy ? 'disabled' : ''} class="${inp}">
-        <input id="flModalPw" type="password" autocomplete="current-password" placeholder="Passwort"
+        <input id="flModalPw" type="password" autocomplete="current-password" placeholder="${esc(_t('fl.phPassword'))}"
           onkeydown="if(event.key==='Enter') flLogin({ fromModal: true })"
           ${flState.busy ? 'disabled' : ''} class="${inp}">
       </div>
@@ -559,9 +564,9 @@ function flRenderAuthModal() {
       <div class="flex gap-2 pt-1">
         <button id="flModalLoginBtn" type="button" onclick="flLogin({ fromModal: true })" ${flState.busy ? 'disabled' : ''}
           class="flex-1 py-2.5 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">
-          ${flState.busy ? '⏳ Anmeldung läuft…' : (isExpired ? 'Erneut anmelden' : 'Anmelden')}
+          ${flState.busy ? _t('fl.loggingIn') : (isExpired ? _t('fl.relogin') : _t('fl.login'))}
         </button>
-        <button type="button" onclick="flState.authModalOpen=false; closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">Abbrechen</button>
+        <button type="button" onclick="flState.authModalOpen=false; closeModal()" class="px-4 py-2.5 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-medium">${_t('fe.cancel')}</button>
       </div>
     </div>
   `);
@@ -625,7 +630,7 @@ function flEvaluatePurchaseStatus(p, header = null, splits = null) {
     if (snapLines !== null) {
       if (!snapLines.length) {
         missingAccountCount = 1;
-        incompleteReasons.push('Keine Aufwands-/Split-Positionen in Stash gefunden');
+        incompleteReasons.push(typeof t === 'function' ? t('fl.noStashItems') : 'Keine Aufwands-/Split-Positionen in Stash gefunden');
       } else {
         snapLines.forEach(line => {
           const accId = String(line.account_id || line.accountId || '').trim();
@@ -672,11 +677,13 @@ function flEvaluatePurchaseStatus(p, header = null, splits = null) {
     });
   }
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
+  const _sfx = n => n === 1 ? '' : (typeof getLang === 'function' && getLang() === 'en' ? 's' : 'en');
   if (missingAccountCount > 0 && !incompleteReasons.length) {
-    incompleteReasons.push(`${missingAccountCount} Position${missingAccountCount === 1 ? '' : 'en'} ohne gültiges Konto`);
+    incompleteReasons.push(_t('fl.missingAccCount', { n: missingAccountCount, sfx: _sfx(missingAccountCount) }));
   }
   if (missingCostObjectCount > 0) {
-    incompleteReasons.push(`${missingCostObjectCount} Position${missingCostObjectCount === 1 ? '' : 'en'} ohne erforderliche Kostenstelle`);
+    incompleteReasons.push(_t('fl.missingCoCount', { n: missingCostObjectCount, sfx: _sfx(missingCostObjectCount) }));
   }
   const splitsComplete = missingAccountCount === 0 && missingCostObjectCount === 0;
   const isPendingBooking = !bookedInStash && !reversed && !skipped && !zeroAmount && eligible;
@@ -686,22 +693,22 @@ function flEvaluatePurchaseStatus(p, header = null, splits = null) {
   let status = 'none', label = '', cls = '';
   if (!p.finDocId) {
     if (skipped) {
-      status = 'skipped'; label = '⊘ Übersprungen (Stash)'; cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
+      status = 'skipped'; label = _t('fl.stSkipped'); cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
     } else if (!zeroAmount && eligible) {
-      status = 'unbooked'; label = '○ Nicht in Stash'; cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
+      status = 'unbooked'; label = _t('fl.stUnbooked'); cls = 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80';
     }
   } else if (reversed) {
-    status = 'reversed'; label = '↺ Storniert (Stash)'; cls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
+    status = 'reversed'; label = _t('fl.stReversed'); cls = 'bg-rose-500/15 text-rose-300 border-rose-500/30';
   } else if (p.finStatus === 'cleared') {
-    status = 'cleared'; label = '✓ Ausgeglichen (Stash)'; cls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
+    status = 'cleared'; label = _t('fl.stCleared'); cls = 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30';
   } else if (p.finStatus === 'open') {
     if (overdue) {
-      status = 'open'; label = `${age}T offen (1900)`; cls = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35';
+      status = 'open'; label = _t('fl.stOpenOverdue', { d: age }); cls = 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35';
     } else {
-      status = 'open'; label = 'Offen (1900)'; cls = 'bg-sky-500/15 text-sky-300 border-sky-500/30';
+      status = 'open'; label = _t('fl.stOpen'); cls = 'bg-sky-500/15 text-sky-300 border-sky-500/30';
     }
   } else {
-    status = 'unknown'; label = '✓ Gebucht (Stash)'; cls = 'bg-zinc-800 text-zinc-300 border-zinc-700';
+    status = 'unknown'; label = _t('fl.stBooked'); cls = 'bg-zinc-800 text-zinc-300 border-zinc-700';
   }
 
   return {
@@ -780,55 +787,56 @@ function flSyncStatusFromArchive() {
 
 function flShowStatusHelp(focusStatus = '') {
   if (typeof openModal !== 'function') return;
+  const _t = typeof t === 'function' ? t : (k) => k;
   const items = [
     {
       key: 'unbooked',
-      badge: '○ Nicht in Stash',
+      badge: _t('fl.stUnbooked'),
       cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80',
-      why: 'Der Bon ist in Ember gespeichert, aber noch nicht als Beleg nach Stash übertragen.',
-      next: 'Unten auf „Finanz-Export (Bons & Konto-Splits)“ tippen, bei Stash anmelden und „Bons als offene Belege buchen“ ausführen. (Falls bereits auf einem anderen Gerät gebucht: „↻ Stash“ klicken.)'
+      why: _t('fl.helpUnbookedWhy'),
+      next: _t('fl.helpUnbookedNext')
     },
     {
       key: 'incomplete',
-      badge: '⚠ Kontierung unvollständig',
+      badge: _t('fl.helpIncompleteBadge'),
       cls: 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35',
-      why: 'Der Beleg ist bereits in Stash gebucht (keine Doppelbuchung), aber mindestens eine Split-Position hat noch kein gültiges Sachkonto oder keine erforderliche Kostenstelle.',
-      next: 'Die fehlende Kontierung direkt in Stash nachtragen und danach hier auf „Status abgleichen“ tippen.'
+      why: _t('fl.helpIncompleteWhy'),
+      next: _t('fl.helpIncompleteNext')
     },
     {
       key: 'open',
-      badge: 'Offen (1900)',
+      badge: _t('fl.stOpen'),
       cls: 'bg-sky-500/15 text-sky-300 border-sky-500/30',
-      why: 'Der Beleg ist in Stash gebucht (Aufwand an 1900 Verrechnung Ember), aber noch mit keiner Bankabbuchung verknüpft. Nach > 14 Tagen erscheint „⚠ …T offen (1900)“.',
-      next: 'In Stash den Bank-Import durchführen bzw. den Umsatz zuordnen. Stash gleicht passende Abbuchungen (Betrag ±0,05 €, Datum ±4 Tage) automatisch gegen 1900 aus (bei Barzahlung in Stash gegen Kasse ausgleichen).'
+      why: _t('fl.helpOpenWhy'),
+      next: _t('fl.helpOpenNext')
     },
     {
       key: 'cleared',
-      badge: '✓ Ausgeglichen (Stash)',
+      badge: _t('fl.stCleared'),
       cls: 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30',
-      why: 'Der Beleg wurde in Stash vollständig mit einem Bankumsatz (oder einer Zahlung) ausgeglichen.',
-      next: 'Nichts zu tun – der Vorgang ist abgeschlossen. Hinweis: Ausgeglichene Belege werden beim Löschen in Ember nicht automatisch in Stash storniert.'
+      why: _t('fl.helpClearedWhy'),
+      next: _t('fl.helpClearedNext')
     },
     {
       key: 'reversed',
-      badge: '↺ Storniert (Stash)',
+      badge: _t('fl.stReversed'),
       cls: 'bg-rose-500/15 text-rose-300 border-rose-500/30',
-      why: 'Der Beleg wurde in Stash storniert (z. B. nach Löschen eines offenen Bons oder direkt in Stash).',
-      next: 'Endstatus – kein weiterer Abgleich nötig.'
+      why: _t('fl.helpReversedWhy'),
+      next: _t('fl.helpReversedNext')
     },
     {
       key: 'unknown',
-      badge: '✓ Gebucht (Stash)',
+      badge: _t('fl.stBooked'),
       cls: 'bg-zinc-800 text-zinc-300 border-zinc-700',
-      why: 'Der Bon hat eine Stash-Beleg-ID, der aktuelle Status wurde auf diesem Gerät aber noch nicht abgerufen.',
-      next: 'Auf „↻ Stash“ tippen (oder im Finanz-Export anmelden), um den aktuellen Status zu laden.'
+      why: _t('fl.helpUnknownWhy'),
+      next: _t('fl.helpUnknownNext')
     },
     {
       key: 'skipped',
-      badge: '⊘ Übersprungen (Stash)',
+      badge: _t('fl.stSkipped'),
       cls: 'bg-zinc-800/80 text-zinc-400 border-zinc-700/80',
-      why: 'Der Bon wurde als übersprungen markiert und wird nicht an Stash übertragen.',
-      next: 'Nur informativ.'
+      why: _t('fl.helpSkippedWhy'),
+      next: _t('fl.helpSkippedNext')
     }
   ];
   const loggedIn = !!flSession();
@@ -836,25 +844,25 @@ function flShowStatusHelp(focusStatus = '') {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div>
-          <h3 class="text-base font-semibold text-white">Stash-Status erklärt</h3>
-          <p class="text-[11px] text-zinc-400">Was die Badges bei deinen Einkäufen bedeuten und was als Nächstes passiert.</p>
+          <h3 class="text-base font-semibold text-white">${_t('fl.helpTitle')}</h3>
+          <p class="text-[11px] text-zinc-400">${_t('fl.helpSub')}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
-      ${!loggedIn ? '<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-2 text-[11px] text-cyan-200">Du bist auf diesem Gerät aktuell nicht bei Stash angemeldet. Über den Finanz-Export kannst du dich anmelden und Bons übertragen/abgleichen.</div>' : ''}
+      ${!loggedIn ? `<div class="rounded-xl bg-cyan-500/10 border border-cyan-500/30 px-2.5 py-2 text-[11px] text-cyan-200">${_t('fl.helpLoggedOut')}</div>` : ''}
       <div class="space-y-2 max-h-[55vh] overflow-y-auto pr-0.5">
         ${items.map(it => {
           const active = focusStatus && it.key === focusStatus;
           return `<div class="rounded-2xl border p-2.5 space-y-1 ${active ? 'border-sky-400/70 bg-sky-500/10' : 'border-border bg-zinc-900/90'}">
             <div><span class="inline-block px-1.5 py-0.5 rounded-md border text-[10px] font-semibold ${it.cls}">${invEsc(it.badge)}</span></div>
-            <p class="text-[11px] text-zinc-300"><span class="text-zinc-400 font-semibold">Warum:</span> ${invEsc(it.why)}</p>
-            <p class="text-[11px] text-zinc-300"><span class="text-sky-300 font-semibold">Nächster Schritt:</span> ${invEsc(it.next)}</p>
+            <p class="text-[11px] text-zinc-300"><span class="text-zinc-400 font-semibold">${_t('fl.why')}</span> ${invEsc(it.why)}</p>
+            <p class="text-[11px] text-zinc-300"><span class="text-sky-300 font-semibold">${_t('fl.nextStep')}</span> ${invEsc(it.next)}</p>
           </div>`;
         }).join('')}
       </div>
       <div class="flex gap-2">
-        ${typeof sfOpenExportModal === 'function' ? '<button type="button" onclick="closeModal(); sfOpenExportModal()" class="flex-1 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">📤 Finanz-Export öffnen</button>' : ''}
-        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Schließen</button>
+        ${typeof sfOpenExportModal === 'function' ? `<button type="button" onclick="closeModal(); sfOpenExportModal()" class="flex-1 py-2 rounded-2xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold">${_t('fl.openExport')}</button>` : ''}
+        <button type="button" onclick="closeModal()" class="px-4 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${_t('fe.close')}</button>
       </div>
     </div>
   `);
@@ -876,7 +884,7 @@ function flDateDiffDays(a, b) {
 async function flSyncStatus(silent = false, opts = {}) {
   if (flState.syncingStatus || !flSession()) return;
   const candidates = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && !p.finSkipped && (p.finDocId || Number(p.totalAmount) > 0));
-  if (!candidates.length) { flState.statusLoaded = true; if (!silent) flMsg('Noch keine Bons vorhanden.'); return; }
+  if (!candidates.length) { flState.statusLoaded = true; if (!silent) flMsg(typeof t === 'function' ? t('fl.noReceiptsYet') : 'Noch keine Bons vorhanden.'); return; }
   flState.syncingStatus = true;
   flUpdateArchiveStashBtn();
   if (!silent) sfRenderExport();
@@ -1054,17 +1062,18 @@ async function flSyncStatus(silent = false, opts = {}) {
     if (missingDmsPurs.length) {
       flSyncDmsBatch(missingDmsPurs).catch(err => console.warn('DMS-Ref-Nachsync fehlgeschlagen:', err && err.message ? err.message : err));
     }
-    const aParts = [`${arch.cleared} ausgeglichen`, `${arch.open} offen (1900)`];
-    if (arch.reversed) aParts.push(`${arch.reversed} storniert`);
-    if (tot.incomplete) aParts.push(`${tot.incomplete} unvollst. Kontierung`);
+    const _t = typeof t === 'function' ? t : (k, p) => k;
+    const aParts = [_t('fl.stSumCleared', { n: arch.cleared }), _t('fl.stSumOpen1900', { n: arch.open })];
+    if (arch.reversed) aParts.push(_t('fl.stSumReversed', { n: arch.reversed }));
+    if (tot.incomplete) aParts.push(_t('fl.stSumIncomplete', { n: tot.incomplete }));
     const eParts = [];
-    if (eat.cleared) eParts.push(`${eat.cleared} ausgeglichen`);
-    if (eat.open) eParts.push(`${eat.open} offen`);
-    if (eat.reversed) eParts.push(`${eat.reversed} storniert`);
+    if (eat.cleared) eParts.push(_t('fl.stSumCleared', { n: eat.cleared }));
+    if (eat.open) eParts.push(_t('fl.stSumOpen', { n: eat.open }));
+    if (eat.reversed) eParts.push(_t('fl.stSumReversed', { n: eat.reversed }));
     let statusText = eParts.length
-      ? `Stash (Einkäufe): ${aParts.join(' · ')} · Direktverzehr: ${eParts.join(', ')}`
-      : `Stash-Status: ${aParts.join(' · ')}`;
-    if (itemsFetchFailed) statusText += ' · ⚠ Kontierungen nicht vollständig geladen';
+      ? _t('fl.stTextBoth', { a: aParts.join(' · '), e: eParts.join(', ') })
+      : _t('fl.stTextOne', { a: aParts.join(' · ') });
+    if (itemsFetchFailed) statusText += _t('fl.stItemsFail');
     if (!silent) {
       flMsg(statusText, tot.overdue > 0 || tot.incomplete > 0 || itemsFetchFailed);
     } else if (changed) {
@@ -1075,8 +1084,8 @@ async function flSyncStatus(silent = false, opts = {}) {
     }
     if (changed && typeof invArchiveRefresh === 'function') invArchiveRefresh();
   } catch (e) {
-    if (!silent) flMsg('Status-Abgleich fehlgeschlagen: ' + (e.message || e), true);
-    else if (opts && opts.toast && typeof showToast === 'function') showToast('Stash-Abgleich fehlgeschlagen: ' + (e.message || e));
+    if (!silent) flMsg(typeof t === 'function' ? t('fl.syncFail', { err: e.message || e }) : ('Status-Abgleich fehlgeschlagen: ' + (e.message || e)), true);
+    else if (opts && opts.toast && typeof showToast === 'function') showToast(typeof t === 'function' ? t('fl.archiveSyncFail', { err: e.message || e }) : ('Stash-Abgleich fehlgeschlagen: ' + (e.message || e)));
   } finally {
     flState.syncingStatus = false;
     flUpdateArchiveStashBtn();
@@ -1104,8 +1113,9 @@ async function flLoadAccounts(silent = false) {
     }
   } catch (e) {
     flState.accounts = null; flState.loadFailed = true;
-    if (!silent) return flMsg('Konten laden fehlgeschlagen: ' + (e.message || e), true);
-    flState.msg = 'Konten laden fehlgeschlagen: ' + (e.message || e); flState.msgErr = true;
+    const _eMsg = typeof t === 'function' ? t('fl.loadAccFail', { err: e.message || e }) : ('Konten laden fehlgeschlagen: ' + (e.message || e));
+    if (!silent) return flMsg(_eMsg, true);
+    flState.msg = _eMsg; flState.msgErr = true;
   } finally { flState.loading = false; }
   if (!silent) sfRenderExport();
 }
@@ -1138,23 +1148,24 @@ function flAllAllocatableAccounts() {
 }
 
 function flValidateKontierung({ accountId = '', costObjectId = '' } = {}) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const errors = [];
   const warnings = [];
   const accs = flState.accounts || [];
   const acc = accountId ? accs.find(a => String(a.id) === String(accountId)) : null;
   if (accountId) {
     if (flIsSummaryAccount(acc || accountId)) {
-      errors.push(`Konto ${accountId} ist ein Sammelkonto und darf nicht direkt bebucht werden.`);
+      errors.push(_t('fl.summaryAccErr', { id: accountId }));
     } else if (accs.length && !acc) {
-      errors.push(`Konto ${accountId} ist in Stash nicht aktiv oder unbekannt.`);
+      errors.push(_t('fl.inactiveAccErr', { id: accountId }));
     }
   }
   if (costObjectId) {
     const co = (flState.costObjects || []).find(o => String(o.id) === String(costObjectId));
     if (co) {
-      if (co.status === 'CLOSED') warnings.push(`Kontierungsobjekt „${co.code} · ${co.name}“ ist abgeschlossen.`);
+      if (co.status === 'CLOSED') warnings.push(_t('fl.coClosedWarn', { code: co.code, name: co.name }));
       if (co.type === 'INTERNAL_ORDER' && !co.parent_cost_object_id) {
-        warnings.push(`Innenauftrag „${co.code}“ hat noch keine zugeordnete Kostenstelle.`);
+        warnings.push(_t('fl.coNoParentWarn', { code: co.code }));
       }
     }
   }
@@ -1256,17 +1267,18 @@ function flBuildItems(header, splits, idempotencyKey = '') {
     if (maxItem) maxItem.amount = r2(maxItem.amount + diff);
     else list.push({ acc: flAccountFor('OTHER'), costObjId: flCostObjectFor('OTHER'), descPart: '', amount: diff });
   }
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const items = list.filter(b => Math.abs(b.amount) >= 0.005).map((b, idx) => ({
     account_id: b.acc,
     ...(b.costObjId ? { cost_object_id: b.costObjId } : {}),
     amount: b.amount,
-    description: b.descPart ? `${header.merchant || 'Kassenbon'} – ${b.descPart}` : `${header.merchant || 'Kassenbon'} – Ember-Bon`,
+    description: b.descPart ? `${header.merchant || _t('fl.receiptWord')} – ${b.descPart}` : _t('fl.emberReceiptDesc', { m: header.merchant || _t('fl.receiptWord') }),
     ...(idempotencyKey ? { line_idempotency_key: `${idempotencyKey}:L${idx + 1}:D:${b.acc}` } : {})
   }));
   items.push({
     account_id: FL_CLEARING_ACCOUNT,
     amount: -total,
-    description: `Kassenbon ${header.merchant || ''} (Ember)`.trim(),
+    description: _t('fl.clearingDesc', { m: header.merchant || '' }).trim(),
     ...(idempotencyKey ? { line_idempotency_key: `${idempotencyKey}:L${items.length + 1}:C:${FL_CLEARING_ACCOUNT}` } : {})
   });
   return items;
@@ -1422,9 +1434,10 @@ async function flPool(items, concurrency, worker) {
 // Bereits gebuchte Bons ohne Positionen nachtragen (idempotent über document_id,line_no, ohne Duplikate)
 async function flBackfillLines() {
   if (flState.busy) return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const todo = (state.purchases || []).filter(p => p && !p.excludedFromEmber && !p.deleted_at && p.finDocId && p.finStatus !== 'reversed' && !p.finLinesAt && (p.items || []).length);
-  if (!todo.length) return flMsg('Alle gebuchten Bons haben ihre Positionen in Stash.');
-  flState.busy = true; flMsg(`Trage Positionen nach 0/${todo.length} …`);
+  if (!todo.length) return flMsg(_t('fl.allHaveLines'));
+  flState.busy = true; flMsg(_t('fl.backfillProgress', { i: 0, n: todo.length }));
   const seenDocIds = new Set();
   let ok = 0, skipped = 0, fail = 0;
   for (const p of todo) {
@@ -1442,13 +1455,13 @@ async function flBackfillLines() {
     } else {
       fail++;
     }
-    flState.msg = `Trage Positionen nach ${ok + skipped + fail}/${todo.length} …`; sfRenderExport();
+    flState.msg = _t('fl.backfillProgress', { i: ok + skipped + fail, n: todo.length }); sfRenderExport();
   }
   flState.busy = false;
   if (ok || skipped) saveState();
-  const parts = [`${ok} Bons nachgetragen`];
-  if (skipped) parts.push(`${skipped} bereits im Lauf abgedeckt`);
-  if (fail) parts.push(`${fail} fehlgeschlagen (Tabelle fin_receipt_lines in Stash vorhanden? supabase/receipt-lines.sql ausführen)`);
+  const parts = [_t('fl.backfillOk', { n: ok })];
+  if (skipped) parts.push(_t('fl.backfillSkip', { n: skipped }));
+  if (fail) parts.push(_t('fl.backfillFail', { n: fail }));
   flMsg(parts.join(' · '), fail > 0);
 }
 
@@ -1471,31 +1484,32 @@ function flPending(ex) {
 }
 
 async function flPostSingle(purId) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const id = String(purId || '').trim();
-  if (!id) return { ok: false, error: 'Keine Beleg-ID übergeben.' };
+  if (!id) return { ok: false, error: _t('fl.noReceiptId') };
   if (!(flState.handoverBusyIds instanceof Set)) flState.handoverBusyIds = new Set();
   if (!flState.handoverErrors || typeof flState.handoverErrors !== 'object') flState.handoverErrors = {};
-  if (flState.busy || flState.handoverBusyIds.has(id)) return { ok: false, error: 'Übergabe läuft bereits.' };
+  if (flState.busy || flState.handoverBusyIds.has(id)) return { ok: false, error: _t('fl.handoverRunning') };
 
   const p = (state.purchases || []).find(x => x && x.id === id);
   if (!p) {
-    const msg = `Beleg ${id} wurde nicht gefunden.`;
+    const msg = _t('fl.receiptNotFound', { id });
     if (typeof showToast === 'function') showToast('Finance: ' + msg);
     return { ok: false, error: msg };
   }
   if (!flSession()) {
     if (typeof flOpenAuthModal === 'function') flOpenAuthModal('');
-    return { ok: false, error: 'Bitte zuerst bei Stash anmelden.' };
+    return { ok: false, error: _t('fl.loginFirst') };
   }
   if (p.finDocId && p.finStatus !== 'reversed' && !p.finPendingResync) {
     delete flState.handoverErrors[id];
     if (typeof sfRenderExport === 'function') sfRenderExport();
-    if (typeof showToast === 'function') showToast('Beleg ist bereits in Stash verknüpft.');
+    if (typeof showToast === 'function') showToast(_t('fl.alreadyLinked'));
     return { ok: true, alreadyBooked: true, docId: p.finDocId };
   }
 
   const failHandover = (errMsg) => {
-    const clean = String(errMsg || 'Unbekannter Fehler bei der Übergabe.');
+    const clean = String(errMsg || _t('fl.unknownHandoverErr'));
     flState.handoverErrors[id] = clean;
     if (typeof sfExpandedReceiptIds !== 'undefined' && sfExpandedReceiptIds && typeof sfExpandedReceiptIds.add === 'function') {
       sfExpandedReceiptIds.add(id);
@@ -1522,27 +1536,27 @@ async function flPostSingle(purId) {
     }
     const hasAcc = accId => (flState.accounts || []).some(a => String(a.id) === String(accId));
     if (!flState.accounts || !flState.accounts.length) {
-      result = failHandover('Stash-Konten konnten nicht geladen werden. Bitte Verbindung prüfen und erneut versuchen.');
+      result = failHandover(_t('fl.accLoadErrRetry'));
       return result;
     }
     if (!hasAcc(FL_CLEARING_ACCOUNT)) {
-      result = failHandover(`Konto ${FL_CLEARING_ACCOUNT} (Verrechnung Ember) fehlt in Stash.`);
+      result = failHandover(_t('fl.clearingMissing', { id: FL_CLEARING_ACCOUNT }));
       return result;
     }
 
     const ex = sfBuildExport('', true);
     const h = (ex.headers || []).find(x => x && x.id === id);
     if (!h) {
-      result = failHandover('Beleg ist nicht für die Stash-Übergabe freigegeben oder ausgeschlossen.');
+      result = failHandover(_t('fl.notEligible'));
       return result;
     }
     if (Math.abs(Number(h.totalAmount) || 0) < 0.005) {
-      result = failHandover('Belege mit 0,00 € können nicht an Stash übergeben werden.');
+      result = failHandover(_t('fl.zeroErr'));
       return result;
     }
     const hSplits = (ex.splits || []).filter(s => s && s.receiptId === h.id);
     if (!hSplits.length) {
-      result = failHandover('Keine gültigen Splits für diesen Beleg vorhanden.');
+      result = failHandover(_t('fl.noSplits'));
       return result;
     }
 
@@ -1557,16 +1571,16 @@ async function flPostSingle(purId) {
       } else {
         const accObj = (flState.accounts || []).find(a => String(a.id) === String(acc));
         if (flIsSummaryAccount(accObj || acc) && !summaryErr) {
-          summaryErr = `Konto ${acc} ist ein Sammelkonto und kann nicht direkt bebucht werden.`;
+          summaryErr = _t('fl.summaryAccErr', { id: acc });
         }
       }
     });
     if (missingTags.size) {
-      result = failHandover('Bitte zuerst Konten zuordnen: ' + [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '));
+      result = failHandover(_t('fl.assignAccFirst', { tags: [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', ') }));
       return result;
     }
     if (missingCustomAcc) {
-      result = failHandover('Mindestens eine Kontierungsaufteilung hat kein gültiges Konto.');
+      result = failHandover(_t('fl.invalidAllocAcc'));
       return result;
     }
     if (summaryErr) {
@@ -1656,7 +1670,7 @@ async function flPostSingle(purId) {
     if (typeof co2SyncPurchases === 'function') {
       await co2SyncPurchases([p], { silent: true }).catch(() => {});
     }
-    const label = dup ? 'Beleg war bereits in Stash vorhanden und wurde verknüpft.' : `Beleg an Stash übergeben (${h.merchant || id}).`;
+    const label = dup ? _t('fl.singleDup') : _t('fl.singleOk', { m: h.merchant || id });
     flState.msg = label;
     flState.msgErr = false;
     if (typeof showToast === 'function') showToast(`✓ ${label}`);
@@ -1673,11 +1687,12 @@ async function flPostSingle(purId) {
 
 async function flPostAll() {
   if (flState.busy) return;
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
   const pending = flPending(ex);
-  if (!pending.length) return flMsg('Alle Bons im Zeitraum sind bereits gebucht.');
+  if (!pending.length) return flMsg(_t('fl.allBookedPeriod'));
   const hasAcc = id => (flState.accounts || []).some(a => a.id === id);
-  if (!hasAcc(FL_CLEARING_ACCOUNT)) return flMsg(`Konto ${FL_CLEARING_ACCOUNT} (Verrechnung Ember) fehlt in Stash.`, true);
+  if (!hasAcc(FL_CLEARING_ACCOUNT)) return flMsg(_t('fl.clearingMissing', { id: FL_CLEARING_ACCOUNT }), true);
   const pendingIds = new Set(pending.map(h => h.id));
   const pendingSplits = ex.splits.filter(s => pendingIds.has(s.receiptId));
   const missingTags = new Set();
@@ -1691,18 +1706,18 @@ async function flPostAll() {
     } else {
       const accObj = (flState.accounts || []).find(a => String(a.id) === String(acc));
       if (flIsSummaryAccount(accObj || acc) && !summaryErr) {
-        summaryErr = `Konto ${acc} ist ein Sammelkonto und kann nicht direkt bebucht werden.`;
+        summaryErr = _t('fl.summaryAccErr', { id: acc });
       }
     }
   });
-  if (missingTags.size) return flMsg('Bitte zuerst Konten zuordnen: ' + [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', '), true);
-  if (missingCustomAcc) return flMsg('Mindestens eine Kontierungsaufteilung hat kein gültiges Konto.', true);
+  if (missingTags.size) return flMsg(_t('fl.assignAccFirst', { tags: [...missingTags].map(t => (SA_TAGS[t] || SA_TAGS.OTHER).label).join(', ') }), true);
+  if (missingCustomAcc) return flMsg(_t('fl.invalidAllocAcc'), true);
   if (summaryErr) return flMsg(summaryErr, true);
 
   const byId = new Map((state.purchases || []).map(p => [p.id, p]));
   let ok = 0, dup = 0, fail = 0, firstErr = '';
   const freshForLines = [];
-  flState.busy = true; flMsg(`Buche 0/${pending.length} …`);
+  flState.busy = true; flMsg(_t('fl.postingProgress', { i: 0, n: pending.length }));
   try {
     await flToken();
     const merchantMap = await flResolveMerchants(pending.map(h => h.merchant));
@@ -1772,21 +1787,21 @@ async function flPostAll() {
       } catch (e) {
         fail++; if (!firstErr) firstErr = `${h.date} ${h.merchant || ''}: ${e.message || e}`;
       }
-      flSetProgress(`Buche ${ok + dup + fail}/${pending.length} …`);
+      flSetProgress(_t('fl.postingProgress', { i: ok + dup + fail, n: pending.length }));
     });
     if (freshForLines.length) {
-      flSetProgress(`Sende Positionen (${freshForLines.length} Belege) …`);
+      flSetProgress(_t('fl.sendingLines', { n: freshForLines.length }));
       await flPostLinesBatch(freshForLines);
     }
     const dmsPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId && p.finDocId !== 'vorhanden' && p.dmsRef);
     if (dmsPurs.length) {
-      flSetProgress(`Übertrage DMS-Belegreferenzen (${dmsPurs.length}) …`);
+      flSetProgress(_t('fl.sendingDms', { n: dmsPurs.length }));
       const dmsOk = await flSyncDmsBatch(dmsPurs).catch(err => {
         console.warn('DMS-Belegreferenzen konnten nicht übertragen werden:', err && err.message ? err.message : err);
         return 0;
       });
       if (dmsOk < dmsPurs.length && typeof showToast === 'function') {
-        showToast(`⚠ ${dmsPurs.length - dmsOk} DMS-Belegreferenz(en) konnten nicht nach Stash übertragen werden (wird beim nächsten Sync nachgeholt).`);
+        showToast(_t('fl.dmsPartialWarn', { n: dmsPurs.length - dmsOk }));
       }
     }
     if (ok + dup) saveState();
@@ -1794,7 +1809,7 @@ async function flPostAll() {
     if (typeof co2SyncPurchases === 'function') {
       const syncedPurs = pending.map(h => byId.get(h.id)).filter(p => p && p.finDocId);
       if (syncedPurs.length) {
-        flSetProgress('Synchronisiere CO₂-Ledger …');
+        flSetProgress(_t('fl.syncingCo2'));
         await co2SyncPurchases(syncedPurs, { silent: true }).catch(() => {});
       }
     }
@@ -1804,9 +1819,9 @@ async function flPostAll() {
     flState.busy = false;
   }
   const parts = [];
-  if (ok) parts.push(`${ok} gebucht`); if (dup) parts.push(`${dup} bereits vorhanden`); if (fail) parts.push(`${fail} fehlgeschlagen (${firstErr})`);
-  flMsg(parts.join(' · ') || 'Nichts zu tun.', fail > 0);
-  if (typeof showToast === 'function') showToast(fail ? 'Finance: ' + parts.join(' · ') : `✓ ${ok + dup} Bons ins Finance-Modul gebucht`);
+  if (ok) parts.push(_t('fl.postedCnt', { n: ok })); if (dup) parts.push(_t('fl.dupCnt', { n: dup })); if (fail) parts.push(_t('fl.failCnt', { n: fail, err: firstErr }));
+  flMsg(parts.join(' · ') || _t('fl.nothingToDo'), fail > 0);
+  if (typeof showToast === 'function') showToast(fail ? 'Finance: ' + parts.join(' · ') : _t('fl.bookedToast', { n: ok + dup }));
 }
 
 function flLegacyOpenToUpgrade(ex) {
@@ -1823,18 +1838,19 @@ async function flUpgradeOpenLegacy() {
   if (!flState.statusLoaded && flSession()) {
     await flSyncStatus(true).catch(() => {});
   }
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
   const list = flLegacyOpenToUpgrade(ex);
   if (!list.length) {
-    flMsg('Keine offenen Alt-Bons zum Auffrischen im Zeitraum.');
+    flMsg(_t('fl.noLegacyOpen'));
     sfRenderExport();
     return;
   }
   showConfirmDialog({
-    title: 'Offene Alt-Bons auf v2 auffrischen?',
-    message: `${list.length} offene${list.length === 1 ? 'r' : ''} Bon${list.length === 1 ? '' : 's'}`,
-    detail: 'Jeder ausgewählte offene Bon wird in Stash atomar storniert (v1) und mit aktuellen Splits, Kostenstellen/Innenaufträgen sowie Belegverknüpfung als v2 neu gebucht. Bereits mit der Bank ausgeglichene Belege bleiben unberührt.',
-    confirmLabel: 'Jetzt auffrischen',
+    title: _t('fl.upgradeTitle'),
+    message: _t('fl.upgradeMsg', { n: list.length, sfx1: list.length === 1 ? 'r' : '', sfx2: list.length === 1 ? '' : 's' }),
+    detail: _t('fl.upgradeDetail'),
+    confirmLabel: _t('fl.upgradeConfirm'),
     onConfirm: async () => {
       list.forEach(p => {
         const curVer = Math.max(1, Number(p.documentVersion) || 1);
@@ -1851,15 +1867,16 @@ async function flUpgradeOpenLegacy() {
 }
 
 function flPostConfirm() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const ex = sfBuildExport(sfExportMonth, sfExportLegacy);
   const pending = flPending(ex);
-  if (!pending.length) return flMsg('Alle Bons im Zeitraum sind bereits gebucht.');
+  if (!pending.length) return flMsg(_t('fl.allBookedPeriod'));
   const total = pending.reduce((s, h) => s + (Number(h.totalAmount) || 0), 0);
   showConfirmDialog({
-    title: 'Ins Finance-Modul buchen?',
+    title: _t('fl.postTitle'),
     message: `${pending.length} Bons · ${invEur(total)}`,
-    detail: 'Jeder Bon wird in Stash als offener Beleg gebucht (Soll Aufwandskonten, Haben 1900). Der nächste Bank-Import gleicht ihn mit der Abbuchung aus. Gebuchte Belege lassen sich nur in Stash stornieren.',
-    confirmLabel: 'Buchen',
+    detail: _t('fl.postDetail'),
+    confirmLabel: _t('fl.postConfirm'),
     onConfirm: () => flPostAll()
   });
 }
@@ -1868,11 +1885,12 @@ function flPostConfirm() {
 function flQueueHtml() {
   const q = flQueue();
   if (!q.length) return '';
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const wait = q.filter(e => e.status !== 'blocked');
   return `<div class="rounded-xl bg-zinc-950/70 border border-cyan-500/30 p-2 space-y-1">
-    <div class="text-[11px] font-semibold text-cyan-300">Stornos in Stash (${q.length})</div>
-    ${q.map(e => `<div class="flex items-start justify-between gap-2 text-[10px]"><span class="text-zinc-300 min-w-0"><span class="block truncate">${invEsc(e.label)}</span>${e.status === 'blocked' ? `<span class="block text-cyan-300">${invEsc(e.note)}</span>` : '<span class="block text-zinc-500">wartet auf Stornierung</span>'}</span>${e.status === 'blocked' ? `<button type="button" onclick="flDiscardReversal('${invEsc(e.id)}')" class="text-zinc-500 hover:text-white shrink-0">Verwerfen</button>` : ''}</div>`).join('')}
-    ${wait.length ? `<button type="button" onclick="flProcessReversals()" class="w-full py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-[11px] font-semibold">Jetzt in Stash stornieren</button>` : ''}
+    <div class="text-[11px] font-semibold text-cyan-300">${_t('fl.reversalsTitle', { n: q.length })}</div>
+    ${q.map(e => `<div class="flex items-start justify-between gap-2 text-[10px]"><span class="text-zinc-300 min-w-0"><span class="block truncate">${invEsc(e.label)}</span>${e.status === 'blocked' ? `<span class="block text-cyan-300">${invEsc(e.note)}</span>` : `<span class="block text-zinc-500">${_t('fl.waitingReversal')}</span>`}</span>${e.status === 'blocked' ? `<button type="button" onclick="flDiscardReversal('${invEsc(e.id)}')" class="text-zinc-500 hover:text-white shrink-0">${_t('fl.discard')}</button>` : ''}</div>`).join('')}
+    ${wait.length ? `<button type="button" onclick="flProcessReversals()" class="w-full py-1.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-[11px] font-semibold">${_t('fl.reverseNow')}</button>` : ''}
   </div>`;
 }
 
@@ -1993,19 +2011,20 @@ function flBuildAssetSyncRow(a) {
 }
 
 async function flSyncAssets(fromInline = false) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   if (flState.busy) {
-    if (typeof showToast === 'function') showToast('Anlagen-Sync läuft bereits …');
+    if (typeof showToast === 'function') showToast(_t('fl.assetSyncBusy'));
     return;
   }
   const list = flDepreciableAssets();
   if (!list.length) {
-    if (typeof showToast === 'function') showToast('Keine aktiven Equipments für den Sync vorhanden.');
-    if (!fromInline) flMsg('Keine aktiven Equipments für den Sync vorhanden.');
+    if (typeof showToast === 'function') showToast(_t('fl.noActiveAssets'));
+    if (!fromInline) flMsg(_t('fl.noActiveAssets'));
     return;
   }
   flState.busy = true;
-  if (!fromInline) flMsg(`Synchronisiere ${list.length} Equipment(s) …`);
-  else if (typeof showToast === 'function') showToast(`Synchronisiere ${list.length} Equipment(s) nach Stash …`);
+  if (!fromInline) flMsg(_t('fl.syncingAssets', { n: list.length }));
+  else if (typeof showToast === 'function') showToast(_t('fl.syncingAssetsStash', { n: list.length }));
   const syncedNames = [];
   const failed = [];
   try {
@@ -2022,12 +2041,13 @@ async function flSyncAssets(fromInline = false) {
       }
     }
     if (failed.length) {
-      const errTxt = `${syncedNames.length}/${list.length} synchronisiert · Fehler: ${failed.join(' | ')}`;
+      const errTxt = _t('fl.assetSyncErr', { ok: syncedNames.length, n: list.length, err: failed.join(' | ') });
       if (typeof showToast === 'function') showToast(errTxt);
       if (!fromInline) { flState.msg = errTxt; flState.msgErr = true; }
       else { flState.msg = errTxt; flState.msgErr = true; }
     } else {
-      const okTxt = `✓ ${syncedNames.length} Gerät${syncedNames.length === 1 ? '' : 'e'} nach Stash synchronisiert (${syncedNames.join(', ')})`;
+      const sfx = syncedNames.length === 1 ? '' : (typeof getLang === 'function' && getLang() === 'en' ? 's' : 'e');
+      const okTxt = _t('fl.assetSyncOk', { n: syncedNames.length, sfx, names: syncedNames.join(', ') });
       if (typeof showToast === 'function') showToast(okTxt);
       if (!fromInline) { flState.msg = okTxt; flState.msgErr = false; }
       else { flState.msg = okTxt; flState.msgErr = false; }
@@ -2066,21 +2086,22 @@ function flCloseMapPanel() {
 
 function flRenderBookingSection(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const s = flSession();
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
   const msg = `<div id="flStatusMsg" class="text-[11px] ${flState.msg ? (flState.msgErr ? 'text-cyan-300' : 'text-cyan-300') : 'hidden'}">${flState.msg ? invEsc(flState.msg) : ''}</div>`;
-  const head = '<div class="text-xs font-semibold text-white">Ins Finance-Modul (Stash) buchen</div>';
+  const head = `<div class="text-xs font-semibold text-white">${_t('fl.bookCardTitle')}</div>`;
   if (!s) {
     const expiredBanner = flState.authStatus === 'expired'
-      ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-1.5 text-[11px] text-cyan-200">${invEsc(flState.authError || 'Sitzung abgelaufen – bitte neu anmelden.')}</div>`
+      ? `<div class="rounded-xl bg-cyan-500/15 border border-cyan-500/35 px-2.5 py-1.5 text-[11px] text-cyan-200">${invEsc(flState.authError || _t('fl.sessionExpired'))}</div>`
       : '';
     return `<div class="${box}">${head}
       ${expiredBanner}
-      <p class="text-[10px] text-zinc-500">Melde dich mit dem Konto an, das du auch in Stash nutzt. Das Passwort wird nicht gespeichert, nur die Sitzung (nur dieses Gerät).</p>
-      <input id="flEmail" type="email" autocomplete="username" placeholder="E-Mail" value="${invEsc(flState.email)}" onkeydown="if(event.key==='Enter'){ const p=document.getElementById('flPw'); if(p) p.focus(); }" ${flState.busy ? 'disabled' : ''} class="${inp}">
-      <input id="flPw" type="password" autocomplete="current-password" placeholder="Passwort" onkeydown="if(event.key==='Enter') flLogin()" ${flState.busy ? 'disabled' : ''} class="${inp}">
-      <button id="flLoginBtn" type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">${flState.busy ? '⏳ Anmeldung läuft…' : (flState.authStatus === 'expired' ? 'Erneut anmelden' : 'Anmelden')}</button>
+      <p class="text-[10px] text-zinc-500">${_t('fl.loginHint')}</p>
+      <input id="flEmail" type="email" autocomplete="username" placeholder="${invEsc(_t('fl.phEmail'))}" value="${invEsc(flState.email)}" onkeydown="if(event.key==='Enter'){ const p=document.getElementById('flPw'); if(p) p.focus(); }" ${flState.busy ? 'disabled' : ''} class="${inp}">
+      <input id="flPw" type="password" autocomplete="current-password" placeholder="${invEsc(_t('fl.phPassword'))}" onkeydown="if(event.key==='Enter') flLogin()" ${flState.busy ? 'disabled' : ''} class="${inp}">
+      <button id="flLoginBtn" type="button" onclick="flLogin()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-50">${flState.busy ? _t('fl.loggingIn') : (flState.authStatus === 'expired' ? _t('fl.relogin') : _t('fl.login'))}</button>
       ${msg}</div>`;
   }
   if (!flState.accounts && !flState.loading && !flState.loadFailed) { flState.loading = true; setTimeout(() => flLoadAccounts(), 0); }
@@ -2097,30 +2118,30 @@ function flRenderBookingSection(ex) {
     if (info.overdue) overdueList.push({ p, age: info.age });
   });
   const statusSummary = done ? [
-    stCounts.cleared ? `<span class="text-emerald-300">✓ ${stCounts.cleared} ausgeglichen</span>` : '',
-    stCounts.open ? `<span class="text-sky-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${stCounts.open} offen (1900)</span></span>` : '',
-    stCounts.incomplete ? `<span class="text-cyan-300 font-semibold">⚠ ${stCounts.incomplete} unvollst. Kontierung</span>` : '',
-    stCounts.reversed ? `<span class="text-rose-300">↺ ${stCounts.reversed} storniert</span>` : '',
-    stCounts.unknown ? `<span class="text-zinc-400">${stCounts.unknown} Status ungeprüft</span>` : ''
+    stCounts.cleared ? `<span class="text-emerald-300">✓ ${_t('fl.stSumCleared', { n: stCounts.cleared })}</span>` : '',
+    stCounts.open ? `<span class="text-sky-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${_t('fl.stSumOpen1900', { n: stCounts.open })}</span></span>` : '',
+    stCounts.incomplete ? `<span class="text-cyan-300 font-semibold">⚠ ${_t('fl.stSumIncomplete', { n: stCounts.incomplete })}</span>` : '',
+    stCounts.reversed ? `<span class="text-rose-300">↺ ${_t('fl.stSumReversed', { n: stCounts.reversed })}</span>` : '',
+    stCounts.unknown ? `<span class="text-zinc-400">${_t('fl.statusUnchecked', { n: stCounts.unknown })}</span>` : ''
   ].filter(Boolean).join(' · ') : '';
   const overdueHtml = overdueList.length ? `<div class="rounded-xl bg-zinc-950/70 border border-cyan-500/30 p-2 space-y-1">
-    <div class="text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>${overdueList.length} Bon${overdueList.length > 1 ? 's' : ''} seit &gt; 14 Tagen offen auf 1900</span></div>
-    <p class="text-[10px] text-zinc-400">Barzahlung oder Bank-CSV in Stash noch nicht importiert?</p>
+    <div class="text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1">${uiIcon('alert', 'w-3.5 h-3.5 shrink-0')}<span>${_t('fl.overdueTitle', { n: overdueList.length, sfx: overdueList.length > 1 ? 's' : '' })}</span></div>
+    <p class="text-[10px] text-zinc-400">${_t('fl.overdueSub')}</p>
     ${overdueList.slice(0, 5).map(({ p, age }) => `<div class="flex justify-between gap-2 text-[10px] text-zinc-300"><span class="truncate">${invEsc(p.date)} · ${invEsc(p.store || '')} (${age}T)</span><span class="shrink-0 font-semibold">${invEur(p.totalAmount)}</span></div>`).join('')}
-    ${overdueList.length > 5 ? `<div class="text-[10px] text-zinc-500">… und ${overdueList.length - 5} weitere</div>` : ''}
+    ${overdueList.length > 5 ? `<div class="text-[10px] text-zinc-500">${_t('fl.andMore', { n: overdueList.length - 5 })}</div>` : ''}
   </div>` : '';
   const tags = flState.accounts ? [...new Set(ex.splits.map(x => x.accountTag))] : [];
   const missingAccounts = tags.filter(t => !flAccountFor(t)).length;
   const configuredAccounts = tags.length - missingAccounts;
   let mapBadgeHtml = '';
   if (flState.loadFailed) {
-    mapBadgeHtml = '<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-[10px] font-medium text-rose-300">Konten-Fehler</span>';
+    mapBadgeHtml = `<span class="px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/35 text-[10px] font-medium text-rose-300">${_t('fl.accErrBadge')}</span>`;
   } else if (flState.accounts && tags.length) {
     mapBadgeHtml = missingAccounts > 0
-      ? `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300" title="${missingAccounts} Standard-Konto nicht zugewiesen">${configuredAccounts}/${tags.length} Konten</span>`
-      : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-[10px] text-zinc-400" title="Alle Standard-Konten zugewiesen">${configuredAccounts}/${tags.length} Konten</span>`;
+      ? `<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300" title="${invEsc(_t('fl.accMissingTitle', { n: missingAccounts }))}">${_t('fl.accCountBadge', { ok: configuredAccounts, n: tags.length })}</span>`
+      : `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800/80 border border-zinc-700/70 text-[10px] text-zinc-400" title="${invEsc(_t('fl.accAllTitle'))}">${_t('fl.accCountBadge', { ok: configuredAccounts, n: tags.length })}</span>`;
   }
-  let mapHtml = flState.loadFailed ? '<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">Konten erneut laden</button>' : '<div class="text-[11px] text-zinc-500">Lade Konten …</div>';
+  let mapHtml = flState.loadFailed ? `<button type="button" onclick="flState.loadFailed = false; sfRenderExport()" class="text-[11px] text-sky-300 underline text-left">${_t('fl.reloadAccounts')}</button>` : `<div class="text-[11px] text-zinc-500">${_t('fl.loadingAccounts')}</div>`;
   if (flState.accounts) {
     const costObjs = flActiveCostObjects();
     mapHtml = tags.map(t => {
@@ -2130,42 +2151,43 @@ function flRenderBookingSection(ex) {
       const coBtn = typeof flCoPickerButtonHtml === 'function'
         ? flCoPickerButtonHtml({
           selectedId: curCo,
-          onclick: `flOpenCoPicker({ mode: 'tag', tag: '${invEsc(t)}', currentId: '${invEsc(curCo)}', currentAccountId: '${invEsc(cur)}', showAccountSelect: true, title: 'Kontierung: ${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}' })`
+          onclick: `flOpenCoPicker({ mode: 'tag', tag: '${invEsc(t)}', currentId: '${invEsc(curCo)}', currentAccountId: '${invEsc(cur)}', showAccountSelect: true, title: '${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}' })`
         })
-        : `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Kontierungsobjekt"><option value="">– Kein Objekt –</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>`;
+        : `<select onchange="flSetCostObjectMap('${t}', this.value)" class="${inp} !py-1.5" title="${invEsc(_t('fl.stdCoTitle'))}"><option value="">${_t('fe.noObject')}</option>${costObjs.map(o => `<option value="${invEsc(o.id)}" ${String(o.id) === curCo ? 'selected' : ''}>${invEsc(flCostObjectLabel(o))}</option>`).join('')}</select>`;
       return `<div class="space-y-1">
         <div class="text-[11px] font-medium text-sky-300">${invEsc((SA_TAGS[t] || SA_TAGS.OTHER).label)}</div>
         <div class="grid ${costObjs.length || flSession() ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'} gap-1.5">
-          <select onchange="flSetMap('${t}', this.value)" class="${inp} !py-1.5" title="Standard-Konto"><option value="">– Konto wählen –</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select>
+          <select onchange="flSetMap('${t}', this.value)" class="${inp} !py-1.5" title="${invEsc(_t('fl.stdAccTitle'))}"><option value="">${_t('fe.selectAccount')}</option>${opts.map(a => `<option value="${invEsc(a.id)}" ${a.id === cur ? 'selected' : ''}>${invEsc(a.id)} ${invEsc(a.name)}</option>`).join('')}</select>
           ${costObjs.length || flSession() ? coBtn : ''}
         </div>
       </div>`;
     }).join('');
   }
   return `<div class="${box}">
-    <div class="flex flex-wrap items-center justify-between gap-2">${head}<div class="flex items-center gap-2">${mapBadgeHtml}<span class="text-[10px] text-zinc-500">Konto: Profil &amp; Sync</span><button id="flMapToggleBtn" type="button" onclick="flToggleMapPanel(event)" aria-label="Standard-Konten &amp; Objekte konfigurieren" aria-expanded="${flState.mapOpen ? 'true' : 'false'}" aria-controls="flMapPanel" title="Standard-Konten &amp; Objekte konfigurieren" class="w-7 h-7 rounded-xl border ${flState.mapOpen ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-zinc-800 hover:bg-zinc-700 border-border text-zinc-300 hover:text-white'} inline-flex items-center justify-center transition shrink-0">${typeof uiIcon === 'function' ? uiIcon('gear', 'w-3.5 h-3.5') : '⚙'}</button></div></div>
+    <div class="flex flex-wrap items-center justify-between gap-2">${head}<div class="flex items-center gap-2">${mapBadgeHtml}<span class="text-[10px] text-zinc-500">${_t('fl.accountProfileSync')}</span><button id="flMapToggleBtn" type="button" onclick="flToggleMapPanel(event)" aria-label="${invEsc(_t('fl.cfgMapAria'))}" aria-expanded="${flState.mapOpen ? 'true' : 'false'}" aria-controls="flMapPanel" title="${invEsc(_t('fl.cfgMapAria'))}" class="w-7 h-7 rounded-xl border ${flState.mapOpen ? 'bg-sky-500/20 border-sky-400/50 text-sky-200' : 'bg-zinc-800 hover:bg-zinc-700 border-border text-zinc-300 hover:text-white'} inline-flex items-center justify-center transition shrink-0">${typeof uiIcon === 'function' ? uiIcon('gear', 'w-3.5 h-3.5') : '⚙'}</button></div></div>
     <div id="flMapPanel" class="${flState.mapOpen ? '' : 'hidden'} rounded-xl bg-zinc-950/70 border border-zinc-800/90 p-2.5 space-y-2.5">
       <div class="flex items-center justify-between gap-2 pb-1.5 border-b border-zinc-800/80">
-        <span class="text-[11px] font-semibold text-zinc-200">Standard-Konten &amp; Objekte</span>
-        <button type="button" onclick="flCloseMapPanel()" aria-label="Standard-Konten &amp; Objekte schließen" class="text-[10px] text-zinc-400 hover:text-white px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition">✕</button>
+        <span class="text-[11px] font-semibold text-zinc-200">${_t('fl.stdMapTitle')}</span>
+        <button type="button" onclick="flCloseMapPanel()" aria-label="${invEsc(_t('fl.closeMapAria'))}" class="text-[10px] text-zinc-400 hover:text-white px-1.5 py-0.5 rounded-md hover:bg-zinc-800 transition">✕</button>
       </div>
       ${mapHtml}
     </div>
-    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${sum.pendingBooking} nicht in Stash · ${done} gebucht${sum.incompleteSplits ? ` · <span class="text-cyan-300">${sum.incompleteSplits} unvollst.</span>` : ''}</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? 'Prüfe …' : 'Status abgleichen'}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="Was bedeuten die Stash-Status?" aria-label="Info zu Stash-Status" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
+    <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 pt-1 border-t border-zinc-800/80"><span>${_t('fl.statusLine', { p: sum.pendingBooking, d: done })}${sum.incompleteSplits ? _t('fl.incompleteShort', { n: sum.incompleteSplits }) : ''}</span><span class="flex items-center gap-2">${done ? `<button type="button" onclick="flSyncStatus()" ${flState.syncingStatus ? 'disabled' : ''} class="text-[10px] text-sky-300 hover:text-sky-200 underline disabled:opacity-40">${flState.syncingStatus ? _t('fe.checking') : _t('fe.syncStatus')}</button>` : ''}<button type="button" onclick="flShowStatusHelp()" title="${invEsc(_t('fl.statusHelpTitle'))}" aria-label="${invEsc(_t('fl.statusHelpAria'))}" class="w-5 h-5 rounded-md bg-zinc-800 hover:bg-zinc-700 border border-border text-[10px] font-semibold text-zinc-300 hover:text-white inline-flex items-center justify-center">ⓘ</button></span></div>
     ${statusSummary ? `<div class="text-[10px] flex flex-wrap gap-x-2 gap-y-0.5">${statusSummary}</div>` : ''}
     ${overdueHtml}
     ${flQueueHtml()}
     ${(() => {
       const legacyOpen = flLegacyOpenToUpgrade(ex);
       return legacyOpen.length
-        ? `<button type="button" onclick="flUpgradeOpenLegacy()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-[11px] font-medium disabled:opacity-40">Offene Alt-Bons auf v2 auffrischen (${legacyOpen.length})</button>`
+        ? `<button type="button" onclick="flUpgradeOpenLegacy()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-sky-500/35 bg-sky-500/10 hover:bg-sky-500/20 text-sky-200 text-[11px] font-medium disabled:opacity-40">${_t('fl.upgradeBtn', { n: legacyOpen.length })}</button>`
         : '';
     })()}
-    ${(state.purchases || []).some(p => p && !p.excludedFromEmber && !p.deleted_at && p.finDocId && p.finStatus !== 'reversed' && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">Positionen gebuchter Bons nach Stash nachtragen</button>` : ''}
+    ${(state.purchases || []).some(p => p && !p.excludedFromEmber && !p.deleted_at && p.finDocId && p.finStatus !== 'reversed' && !p.finLinesAt && (p.items || []).length) ? `<button type="button" onclick="flBackfillLines()" ${flState.busy ? 'disabled' : ''} class="w-full py-2 rounded-xl border border-border text-zinc-300 hover:text-white text-[11px] font-medium disabled:opacity-40">${_t('fl.backfillBtn')}</button>` : ''}
     ${msg}</div>`;
 }
 
 function flRenderAssetsDmsSection() {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const box = 'rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5';
   const inp = 'w-full bg-zinc-950 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-400/60';
   const s = flSession();
@@ -2174,10 +2196,10 @@ function flRenderAssetsDmsSection() {
   const assetsHtml = `<div class="${box}">
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div class="min-w-0">
-        <div class="text-xs font-semibold text-white">Anlagen (FI-AA)${assets.length ? `: ${assets.length} Asset${assets.length === 1 ? '' : 's'}` : ''}</div>
-        <div class="text-[11px] text-zinc-400">${assets.length ? `Monatliche AfA: <span class="text-zinc-200 font-semibold">${invEur(afaSum)}</span>` : 'Keine aktiven Equipments vorhanden.'}</div>
+        <div class="text-xs font-semibold text-white">${_t('fl.assetsTitle')}${assets.length ? `: ${assets.length} Asset${assets.length === 1 ? '' : 's'}` : ''}</div>
+        <div class="text-[11px] text-zinc-400">${assets.length ? `${_t('fl.monthlyAfa')} <span class="text-zinc-200 font-semibold">${invEur(afaSum)}</span>` : _t('fl.noActiveAssetsShort')}</div>
       </div>
-      ${assets.length ? `<button type="button" onclick="${s ? 'flSyncAssets()' : "flOpenAuthModal('')"}" ${flState.busy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40">${s ? 'Nach Stash syncen' : 'Bei Stash anmelden'}</button>` : ''}
+      ${assets.length ? `<button type="button" onclick="${s ? 'flSyncAssets()' : "flOpenAuthModal('')"}" ${flState.busy ? 'disabled' : ''} class="px-3 py-2 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-xs font-semibold shrink-0 disabled:opacity-40">${s ? _t('fl.syncToStash') : _t('fl.loginBtn')}</button>` : ''}
     </div>
     ${flState.msg ? `<div class="text-[11px] text-cyan-300">${invEsc(flState.msg)}</div>` : ''}
   </div>`;
@@ -2186,17 +2208,17 @@ function flRenderAssetsDmsSection() {
   const dmsQueueLen = typeof dmsPendingQueue === 'function' ? dmsPendingQueue().length : 0;
   const dmsHtml = `<div class="${box}">
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <div class="text-xs font-semibold text-white">DMS-Belegarchiv (Originalbelege)</div>
-      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${dmsQueueLen} nachladen</span></button>` : '<span class="text-[11px] text-emerald-400">✓ Synchron</span>'}
+      <div class="text-xs font-semibold text-white">${_t('fl.dmsTitle')}</div>
+      ${dmsQueueLen ? `<button type="button" onclick="if(typeof dmsFlushQueue==='function') dmsFlushQueue()" class="px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1">${uiIcon('hourglass', 'w-3 h-3')}<span>${_t('fl.dmsRetryCount', { n: dmsQueueLen })}</span></button>` : `<span class="text-[11px] text-emerald-400">${_t('fl.dmsSynced')}</span>`}
     </div>
     <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-      <select aria-label="DMS-Speicherziel" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-2">
-        <option value="supabase" ${dmsCfg.provider === 'supabase' ? 'selected' : ''}>Supabase Storage (dms-receipts)</option>
-        <option value="custom" ${dmsCfg.provider === 'custom' ? 'selected' : ''}>Externer DMS-Endpunkt</option>
+      <select aria-label="${invEsc(_t('fl.dmsTargetAria'))}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({provider: this.value}); sfRenderExport()" class="${inp} !py-2">
+        <option value="supabase" ${dmsCfg.provider === 'supabase' ? 'selected' : ''}>${_t('fl.dmsSupabase')}</option>
+        <option value="custom" ${dmsCfg.provider === 'custom' ? 'selected' : ''}>${_t('fl.dmsCustom')}</option>
       </select>
       <label class="flex items-center gap-2 px-3 py-2 rounded-xl bg-zinc-950 border border-border text-zinc-300 cursor-pointer">
         <input type="checkbox" ${dmsCfg.autoArchive !== false ? 'checked' : ''} onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({autoArchive: this.checked})" class="accent-cyan-500">
-        <span>Auto-Archiv</span>
+        <span>${_t('fl.dmsAutoArchive')}</span>
       </label>
     </div>
     ${dmsCfg.provider === 'custom' ? `<input type="url" placeholder="https://dms.example.com/upload" value="${invEsc(dmsCfg.endpoint)}" onchange="if(typeof dmsSetConfig==='function') dmsSetConfig({endpoint: this.value.trim()})" class="${inp}">` : ''}
@@ -2211,20 +2233,21 @@ function flSection(ex) {
 
 function flFooterHtml(ex) {
   if (typeof isModuleEnabled === 'function' && !isModuleEnabled('finance')) return '';
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const s = flSession();
   if (!s) return '';
   const sum = flSummarizeExportStatus(ex);
   const pending = flPending(ex);
   const coBtn = flState.accounts
-    ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: 'Kostenstellen & Innenaufträge' })" class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-semibold shrink-0 whitespace-nowrap">Innenaufträge</button>`
+    ? `<button type="button" onclick="flOpenCoPicker({ mode: 'browse', title: '${invEsc(_t('fl.coTitle'))}' })" class="px-3 py-2.5 rounded-2xl bg-sky-500/15 hover:bg-sky-500/25 border border-sky-500/35 text-sky-200 text-xs font-semibold shrink-0 whitespace-nowrap">${_t('fl.internalOrders')}</button>`
     : '';
-  let postLabel = 'Alles in Stash gebucht';
+  let postLabel = _t('fl.footerAllBooked');
   if (pending.length) {
-    postLabel = `Ins Finance-Modul (Stash) buchen (${pending.length})`;
+    postLabel = _t('fl.footerPostCount', { n: pending.length });
   } else if (sum.incompleteSplits > 0) {
-    postLabel = `Alle gebucht · ${sum.incompleteSplits} unvollständig`;
+    postLabel = _t('fl.footerIncomplete', { n: sum.incompleteSplits });
   } else if (sum.clearingOpen1900 > 0) {
-    postLabel = `Alles in Stash gebucht (${sum.clearingOpen1900}× offen 1900)`;
+    postLabel = _t('fl.footerOpen1900', { n: sum.clearingOpen1900 });
   }
   return `<div class="flex flex-wrap sm:flex-nowrap items-stretch gap-2">
     ${coBtn}
@@ -2459,24 +2482,39 @@ function flCoThumbHtml(enriched, size = 'sm') {
   return `<span class="${dim} bg-gradient-to-br ${p.grad} border border-white/10 inline-flex items-center justify-center shrink-0">${p.icon}</span>`;
 }
 
+const FL_CO_PRESET_KEYS = {
+  travel: 'fl.presetTravel', housing: 'fl.presetHousing', sport: 'fl.presetSport', event: 'fl.presetEvent',
+  project: 'fl.presetProject', mobility: 'fl.presetMobility', health: 'fl.presetHealth', default: 'fl.presetDefault'
+};
+function flCoPresetLabel(k) {
+  const key = FL_CO_PRESET_KEYS[k] || 'fl.presetDefault';
+  return typeof t === 'function' ? t(key) : ((FL_CO_PRESETS[k] && FL_CO_PRESETS[k].label) || 'Standard');
+}
+function flCoStatusLabel(k) {
+  const map = { ACTIVE: 'fl.coStatusActive', PLANNED: 'fl.coStatusPlanned', CLOSED: 'fl.coStatusClosed' };
+  const key = map[k] || 'fl.coStatusActive';
+  return typeof t === 'function' ? t(key) : ((FL_CO_STATUS_META[k] && FL_CO_STATUS_META[k].label) || 'Aktiv');
+}
+
 function flCoBannerHtml(enriched, heightCls = 'h-32') {
   const p = (enriched && enriched.preset) || FL_CO_PRESETS.default;
+  const pLbl = flCoPresetLabel(enriched && (enriched.presetKey || enriched.image_preset));
   const imgUrl = enriched && (enriched.imageUrl || enriched.image_url || '').trim();
   return `<div class="relative ${heightCls} w-full rounded-2xl overflow-hidden bg-gradient-to-br ${p.grad} border border-zinc-800 flex items-center justify-center">
     ${imgUrl ? `<img src="${flEsc(imgUrl)}" alt="${flEsc(enriched.name || 'Detailbild')}" class="w-full h-full object-cover" onerror="this.style.display='none';var fb=this.parentElement.querySelector('[data-co-fallback]');if(fb)fb.classList.remove('hidden');var err=this.parentElement.querySelector('[data-co-imgerr]');if(err)err.classList.remove('hidden');">` : ''}
     <div data-co-fallback class="${imgUrl ? 'hidden' : ''} flex flex-col items-center justify-center gap-1 text-center px-3">
       <span class="text-3xl leading-none">${p.icon}</span>
-      <span class="text-[11px] font-medium text-zinc-200">${flEsc(p.label)}</span>
+      <span class="text-[11px] font-medium text-zinc-200">${flEsc(pLbl)}</span>
     </div>
-    <div data-co-imgerr class="hidden absolute bottom-2 left-2 right-2 px-2 py-1 rounded-lg bg-zinc-950/85 border border-cyan-500/40 text-[10px] text-cyan-200 text-center">Bild-URL nicht ladbar – Preset-Fallback aktiv</div>
+    <div data-co-imgerr class="hidden absolute bottom-2 left-2 right-2 px-2 py-1 rounded-lg bg-zinc-950/85 border border-cyan-500/40 text-[10px] text-cyan-200 text-center">${typeof t === 'function' ? t('fl.coImgFallback') : 'Bild-URL nicht ladbar – Preset-Fallback aktiv'}</div>
   </div>`;
 }
 
 function flCoPickerButtonHtml({ selectedId = '', onclick = '', disabled = false } = {}) {
   const obj = selectedId ? (flState.costObjects || []).find(o => String(o.id) === String(selectedId)) : null;
   const enr = obj ? flCoEnrich(obj) : null;
-  const label = enr ? flCostObjectLabel(enr) : '– Kein Objekt (wählen / neu) –';
-  return `<button type="button" ${disabled ? 'disabled' : ''} onclick="${onclick}" class="w-full bg-zinc-950 hover:bg-zinc-900 border border-border rounded-xl px-2.5 py-1.5 text-xs text-left flex items-center gap-2 transition disabled:opacity-50" title="Kontierungsobjekt suchen, anlegen oder bearbeiten">
+  const label = enr ? flCostObjectLabel(enr) : (typeof t === 'function' ? t('fl.coNonePick') : '– Kein Objekt (wählen / neu) –');
+  return `<button type="button" ${disabled ? 'disabled' : ''} onclick="${onclick}" class="w-full bg-zinc-950 hover:bg-zinc-900 border border-border rounded-xl px-2.5 py-1.5 text-xs text-left flex items-center gap-2 transition disabled:opacity-50" title="${flEsc(typeof t === 'function' ? t('fl.coPickerBtnTitle') : 'Kontierungsobjekt suchen, anlegen oder bearbeiten')}">
     ${flCoThumbHtml(enr, 'sm')}
     <span class="min-w-0 flex-1 truncate ${enr ? 'text-white' : 'text-zinc-400'}">${flEsc(label)}</span>
     <span class="text-[10px] text-sky-300 shrink-0 font-semibold">🔍</span>
@@ -2503,11 +2541,12 @@ async function flLoadCoUsage(force = false) {
 }
 
 async function flUploadCoImage(file) {
-  if (!file) throw new Error('Keine Datei gewählt.');
-  if (typeof flToken !== 'function' || typeof flCfg !== 'function') throw new Error('Finance-Link-Auth nicht verfügbar.');
+  const _t = typeof t === 'function' ? t : (k, p) => k;
+  if (!file) throw new Error(_t('fl.coNoFile'));
+  if (typeof flToken !== 'function' || typeof flCfg !== 'function') throw new Error(_t('fl.coAuthMissing'));
   const token = await flToken();
   const supa = flCfg();
-  if (!supa.url || !supa.anonKey) throw new Error('Supabase-Konfiguration fehlt.');
+  if (!supa.url || !supa.anonKey) throw new Error(_t('fl.supaMissing'));
   let uid = '';
   try {
     const parts = String(token || '').split('.');
@@ -2516,7 +2555,7 @@ async function flUploadCoImage(file) {
       uid = JSON.parse(atob(b64)).sub || '';
     }
   } catch (e) {}
-  if (!uid) throw new Error('Nutzer-ID im Auth-Token nicht gefunden.');
+  if (!uid) throw new Error(_t('fl.coUidMissing'));
 
   let blob = file;
   let mime = file.type || 'image/jpeg';
@@ -2551,9 +2590,9 @@ async function flUploadCoImage(file) {
     const errJson = await res.json().catch(() => ({}));
     const msg = (errJson && (errJson.message || errJson.error)) || `HTTP ${res.status}`;
     if (/bucket|not found|404/i.test(msg) || res.status === 404) {
-      throw new Error(`Storage-Bucket „${FL_CO_BUCKET}“ nicht gefunden – bitte Bild-URL eingeben oder Preset wählen.`);
+      throw new Error(_t('fl.coBucketMissing', { b: FL_CO_BUCKET }));
     }
-    throw new Error(`Upload fehlgeschlagen (${msg})`);
+    throw new Error(_t('fl.coUploadFailed', { msg }));
   }
   // Öffentliche URL prüfen, sonst signierte URL anfordern
   const publicUrl = `${supa.url}/storage/v1/object/public/${FL_CO_BUCKET}/${encodedPath}`;
@@ -2574,28 +2613,29 @@ async function flUploadCoImage(file) {
 }
 
 async function flSaveCostObject(form, editId = null) {
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   const name = String(form.name || '').trim();
-  if (!name) throw new Error('Bitte eine Bezeichnung für den Innenauftrag eingeben.');
+  if (!name) throw new Error(_t('fl.coNameReq'));
   const parentId = String(form.parent_cost_object_id || '').trim();
-  if (!parentId) throw new Error('Bitte eine zugeordnete Kostenstelle auswählen.');
+  if (!parentId) throw new Error(_t('fl.coParentReq'));
   const from = String(form.valid_from || '').trim() || null;
   const to = String(form.valid_to || '').trim() || null;
-  if (from && to && to < from) throw new Error('„Gültig bis“ darf nicht vor „Gültig ab“ liegen.');
+  if (from && to && to < from) throw new Error(_t('fl.coDateErr'));
 
   const budgetRaw = String(form.total_budget == null ? '' : form.total_budget).replace(',', '.').trim();
   let totalBudget = null;
   if (budgetRaw !== '') {
     totalBudget = Number(budgetRaw);
-    if (!Number.isFinite(totalBudget) || totalBudget < 0) throw new Error('Budget bitte als gültige Zahl ≥ 0 eingeben.');
+    if (!Number.isFinite(totalBudget) || totalBudget < 0) throw new Error(_t('fl.coBudgetErr'));
     totalBudget = Math.round(totalBudget * 100) / 100;
   }
 
   const rawCode = String(form.code || '').trim().toUpperCase();
   const isCreate = !editId;
   if (isCreate && rawCode) {
-    if (!FL_CO_CODE_RE.test(rawCode)) throw new Error('Auftragsnummer/-code: 2–40 Zeichen (A–Z, 0–9, „-“, „_“).');
+    if (!FL_CO_CODE_RE.test(rawCode)) throw new Error(_t('fl.coCodeErr'));
     const dup = (flState.costObjects || []).find(o => String(o.code || '').toUpperCase() === rawCode);
-    if (dup) throw new Error(`Nummer/Code „${rawCode}“ existiert bereits (${dup.name}).`);
+    if (dup) throw new Error(_t('fl.coCodeDup', { code: rawCode, name: dup.name }));
   }
 
   const extraFields = {
@@ -2635,7 +2675,7 @@ async function flSaveCostObject(form, editId = null) {
       break;
     } catch (e) {
       const msg = String(e && e.message || '');
-      if (e && e.code === '23505') throw new Error(`Auftragsnummer „${payload.code || rawCode}“ ist bereits vergeben.`);
+      if (e && e.code === '23505') throw new Error(_t('fl.coCodeTaken', { code: payload.code || rawCode }));
       if (isCreate && e && e.code === '23502' && !payload.code && !usedFallbackNumber) {
         usedFallbackNumber = true;
         payload = { ...payload, code: String(flNextInternalOrderNumberHint()) };
@@ -2652,7 +2692,7 @@ async function flSaveCostObject(form, editId = null) {
     }
   }
 
-  if (!saved || !saved.id) throw new Error('Speichern hat keinen Datensatz zurückgegeben.');
+  if (!saved || !saved.id) throw new Error(_t('fl.coSaveNoRow'));
   // Zusatzfelder lokal sichern, falls DB-Spalten noch nicht migriert wurden
   if (usedFallbackColumns) flCoSaveLocalMeta(saved.id, extraFields);
   const merged = { ...saved, ...(usedFallbackColumns ? extraFields : {}) };
@@ -2669,7 +2709,7 @@ function flOpenCoPicker(opts = {}) {
   flCoPickerState.mode = opts.mode || 'browse';
   flCoPickerState.tag = opts.tag || '';
   flCoPickerState.splitIdx = Number.isInteger(opts.splitIdx) ? opts.splitIdx : -1;
-  flCoPickerState.title = opts.title || 'Kostenstellen & Innenaufträge';
+  flCoPickerState.title = opts.title || (typeof t === 'function' ? t('fl.coTitle') : 'Kostenstellen & Innenaufträge');
   flCoPickerState.showAccountSelect = !!opts.showAccountSelect;
   flCoPickerState.accountId = opts.currentAccountId || '';
   flCoPickerState.selectedId = opts.currentId || '';
@@ -2778,7 +2818,7 @@ async function flCoHandleUpload(input) {
   try {
     const res = await flUploadCoImage(file);
     flCoPickerState.form.image_url = res.url;
-    flCoPickerState.infoMsg = '✓ Bild hochgeladen und verknüpft.';
+    flCoPickerState.infoMsg = typeof t === 'function' ? t('fl.coImgUploaded') : '✓ Bild hochgeladen und verknüpft.';
   } catch (e) {
     flCoPickerState.errMsg = e.message || String(e);
   } finally {
@@ -2798,11 +2838,12 @@ async function flCoSubmitForm() {
     flCoPickerState.selectedId = String(saved.id);
     flCoPickerState.view = 'list';
     flCoPickerState.editId = null;
+    const _t = typeof t === 'function' ? t : (k, p) => k;
     if (usedFallbackColumns) {
       flCoPickerState.sqlHintOpen = true;
-      flCoPickerState.infoMsg = `✓ Innenauftrag ${saved.code} gespeichert (Zusatzfelder lokal gepuffert – SQL-Migration optional).`;
+      flCoPickerState.infoMsg = _t('fl.coSavedFallback', { code: saved.code });
     } else {
-      flCoPickerState.infoMsg = `✓ Innenauftrag ${saved.code} · ${saved.name} in Stash gespeichert.`;
+      flCoPickerState.infoMsg = _t('fl.coSaved', { code: saved.code, name: saved.name });
     }
     if (flCoPickerState.assignAfterSave && flCoPickerState.mode !== 'browse') {
       flCoApplySelection(String(saved.id));
@@ -2854,97 +2895,98 @@ function flRenderCoPicker() {
   const accounts = flAllAllocatableAccounts();
   const kCheck = flValidateKontierung({ accountId: flCoPickerState.accountId, costObjectId: selObj ? selObj.id : '' });
 
+  const _t = typeof t === 'function' ? t : (k, p) => k;
   let bodyHtml = '';
   if (flCoPickerState.view === 'form' && flCoPickerState.form) {
     const f = flCoPickerState.form;
     const isEdit = !!flCoPickerState.editId;
     const nextHint = flNextInternalOrderNumberHint();
-    const previewObj = { ...f, preset: FL_CO_PRESETS[f.image_preset] || FL_CO_PRESETS.default, imageUrl: f.image_url };
+    const previewObj = { ...f, preset: FL_CO_PRESETS[f.image_preset] || FL_CO_PRESETS.default, presetKey: f.image_preset, imageUrl: f.image_url };
     bodyHtml = `<div class="space-y-3 max-h-[72vh] overflow-y-auto pr-0.5">
       <div class="flex items-center justify-between gap-2">
-        <div class="text-xs font-semibold text-sky-300">${isEdit ? `Innenauftrag bearbeiten (${flEsc(f.code)})` : '+ Neuen Innenauftrag in Stash anlegen'}</div>
-        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="text-[11px] text-zinc-400 hover:text-white">← Zurück zur Liste</button>
+        <div class="text-xs font-semibold text-sky-300">${isEdit ? _t('fl.coEditHdr', { code: flEsc(f.code) }) : _t('fl.coNewHdr')}</div>
+        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="text-[11px] text-zinc-400 hover:text-white">${_t('fl.coBackList')}</button>
       </div>
       ${flCoBannerHtml(previewObj, 'h-28')}
       <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Bezeichnung *</label>
-          <input id="coFormName" type="text" value="${flEsc(f.name)}" oninput="flCoFormSet('name', this.value)" placeholder="z. B. Sommerurlaub Italien 2026" class="${inp}">
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblName')}</label>
+          <input id="coFormName" type="text" value="${flEsc(f.name)}" oninput="flCoFormSet('name', this.value)" placeholder="${flEsc(_t('fl.coPhName'))}" class="${inp}">
         </div>
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Zugeordnete Kostenstelle *</label>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblParent')}</label>
           <select onchange="flCoFormSet('parent_cost_object_id', this.value)" class="${inp}">
-            <option value="">– Kostenstelle wählen –</option>
+            <option value="">${_t('fl.coPickParent')}</option>
             ${ksts.map(k => `<option value="${flEsc(k.id)}" ${String(k.id) === String(f.parent_cost_object_id) ? 'selected' : ''}>${flEsc(k.code)} · ${flEsc(k.name)}</option>`).join('')}
           </select>
         </div>
       </div>
       <div class="grid grid-cols-2 sm:grid-cols-3 gap-2">
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">${isEdit ? 'Auftragsnummer (fest)' : `Auftragsnummer (auto: ~${nextHint})`}</label>
-          <input type="text" ${isEdit ? 'disabled' : ''} value="${flEsc(f.code)}" oninput="flCoFormSet('code', this.value.toUpperCase())" placeholder="${isEdit ? '' : 'Leer = Auto (ab 10001)'}" class="${inp} font-mono uppercase disabled:opacity-60">
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${isEdit ? _t('fl.coLblCodeFixed') : _t('fl.coLblCodeAuto', { n: nextHint })}</label>
+          <input type="text" ${isEdit ? 'disabled' : ''} value="${flEsc(f.code)}" oninput="flCoFormSet('code', this.value.toUpperCase())" placeholder="${isEdit ? '' : flEsc(_t('fl.coPhCodeAuto'))}" class="${inp} font-mono uppercase disabled:opacity-60">
         </div>
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Status</label>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblStatus')}</label>
           <select onchange="flCoFormSet('status', this.value)" class="${inp}">
-            <option value="ACTIVE" ${f.status === 'ACTIVE' ? 'selected' : ''}>Aktiv</option>
-            <option value="PLANNED" ${f.status === 'PLANNED' ? 'selected' : ''}>Geplant</option>
-            <option value="CLOSED" ${f.status === 'CLOSED' ? 'selected' : ''}>Abgeschlossen</option>
+            <option value="ACTIVE" ${f.status === 'ACTIVE' ? 'selected' : ''}>${_t('fl.coStatusActive')}</option>
+            <option value="PLANNED" ${f.status === 'PLANNED' ? 'selected' : ''}>${_t('fl.coStatusPlanned')}</option>
+            <option value="CLOSED" ${f.status === 'CLOSED' ? 'selected' : ''}>${_t('fl.coStatusClosed')}</option>
           </select>
         </div>
         <div class="col-span-2 sm:col-span-1 flex items-end pb-1">
           <label class="flex items-center gap-2 text-[11px] text-zinc-200 cursor-pointer">
             <input type="checkbox" ${f.is_statistical !== false ? 'checked' : ''} onchange="flCoFormSet('is_statistical', this.checked)" class="accent-sky-400">
-            <span>Statistischer Auftrag</span>
+            <span>${_t('fl.coStatistical')}</span>
           </label>
         </div>
       </div>
       <div>
-        <label class="text-[10px] text-zinc-400 block mb-1">Detailbild-Preset (Fallback)</label>
+        <label class="text-[10px] text-zinc-400 block mb-1">${_t('fl.coLblPreset')}</label>
         <div class="flex flex-wrap gap-1.5">
-          ${Object.entries(FL_CO_PRESETS).map(([k, p]) => `<button type="button" onclick="flCoFormSet('image_preset', '${k}')" class="px-2 py-1 rounded-xl border text-[11px] flex items-center gap-1 transition ${f.image_preset === k ? 'border-sky-400 bg-sky-500/20 text-white font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600'}"><span>${p.icon}</span><span>${flEsc(p.label)}</span></button>`).join('')}
+          ${Object.entries(FL_CO_PRESETS).map(([k, p]) => `<button type="button" onclick="flCoFormSet('image_preset', '${k}')" class="px-2 py-1 rounded-xl border text-[11px] flex items-center gap-1 transition ${f.image_preset === k ? 'border-sky-400 bg-sky-500/20 text-white font-semibold' : 'border-zinc-800 bg-zinc-950 text-zinc-300 hover:border-zinc-600'}"><span>${p.icon}</span><span>${flEsc(flCoPresetLabel(k))}</span></button>`).join('')}
         </div>
       </div>
       <div class="space-y-1.5">
         <div class="flex items-center justify-between gap-2">
-          <label class="text-[10px] text-zinc-400">Detailbild-URL (optional, Vorrang vor Preset)</label>
-          ${flCoPickerState.uploading ? `<span class="text-[10px] text-sky-300 font-semibold">⏳ Lade hoch…</span>` : ''}
+          <label class="text-[10px] text-zinc-400">${_t('fl.coLblImgUrl')}</label>
+          ${flCoPickerState.uploading ? `<span class="text-[10px] text-sky-300 font-semibold">${_t('fl.coUploading')}</span>` : ''}
         </div>
         ${typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
           key: 'fl_co_image',
           allowPdf: false,
           compact: true,
           disabled: !!flCoPickerState.uploading,
-          ariaLabel: 'Detailbild für Innenauftrag wählen',
+          ariaLabel: _t('fl.coUploadAria'),
           onFiles: (files, ev) => flCoHandleUpload(ev.target)
         }) : `<label class="inline-flex text-[10px] px-2 py-0.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 border border-zinc-700 text-sky-300 cursor-pointer font-semibold ${flCoPickerState.uploading ? 'opacity-50 pointer-events-none' : ''}">
-          ${flCoPickerState.uploading ? '⏳ Lade hoch…' : '📷 Bild hochladen'}
+          ${flCoPickerState.uploading ? _t('fl.coUploading') : _t('fl.coUploadBtn')}
           <input type="file" accept="image/jpeg,image/png,image/webp" class="hidden" onchange="flCoHandleUpload(this)">
         </label>`}
-        <input type="url" value="${flEsc(f.image_url)}" onchange="flCoFormSet('image_url', this.value.trim())" placeholder="https://… (oder oben hochladen)" class="${inp}">
+        <input type="url" value="${flEsc(f.image_url)}" onchange="flCoFormSet('image_url', this.value.trim())" placeholder="${flEsc(_t('fl.coPhImgUrl'))}" class="${inp}">
       </div>
       <div class="grid grid-cols-3 gap-2">
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Budget € (opt.)</label>
-          <input type="number" step="0.01" min="0" value="${flEsc(f.total_budget)}" oninput="flCoFormSet('total_budget', this.value)" placeholder="z. B. 1500" class="${inp}">
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblBudget')}</label>
+          <input type="number" step="0.01" min="0" value="${flEsc(f.total_budget)}" oninput="flCoFormSet('total_budget', this.value)" placeholder="${flEsc(_t('fl.coPhBudget'))}" class="${inp}">
         </div>
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Gültig ab</label>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblFrom')}</label>
           <input type="date" value="${flEsc(f.valid_from)}" onchange="flCoFormSet('valid_from', this.value)" class="${inp}">
         </div>
         <div>
-          <label class="text-[10px] text-zinc-400 block mb-0.5">Gültig bis</label>
+          <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblTo')}</label>
           <input type="date" value="${flEsc(f.valid_to)}" onchange="flCoFormSet('valid_to', this.value)" class="${inp}">
         </div>
       </div>
       <div>
-        <label class="text-[10px] text-zinc-400 block mb-0.5">Beschreibung / Notiz (optional)</label>
-        <input type="text" value="${flEsc(f.description)}" oninput="flCoFormSet('description', this.value)" placeholder="Kurze Notiz zum Projekt oder zur Reise" class="${inp}">
+        <label class="text-[10px] text-zinc-400 block mb-0.5">${_t('fl.coLblDesc')}</label>
+        <input type="text" value="${flEsc(f.description)}" oninput="flCoFormSet('description', this.value)" placeholder="${flEsc(_t('fl.coPhDesc'))}" class="${inp}">
       </div>
-      ${flCoPickerState.mode !== 'browse' ? `<label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer"><input type="checkbox" ${flCoPickerState.assignAfterSave ? 'checked' : ''} onchange="flCoPickerState.assignAfterSave=this.checked" class="accent-sky-400"><span>Nach dem Speichern direkt für aktuelle Kontierung übernehmen</span></label>` : ''}
+      ${flCoPickerState.mode !== 'browse' ? `<label class="flex items-center gap-2 text-[11px] text-zinc-300 cursor-pointer"><input type="checkbox" ${flCoPickerState.assignAfterSave ? 'checked' : ''} onchange="flCoPickerState.assignAfterSave=this.checked" class="accent-sky-400"><span>${_t('fl.coAssignAfter')}</span></label>` : ''}
       <div class="flex gap-2 pt-1">
-        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">Abbrechen</button>
-        <button type="button" onclick="flCoSubmitForm()" ${flCoPickerState.saving || flCoPickerState.uploading ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${flCoPickerState.saving ? '⏳ Speichere…' : (isEdit ? 'Änderungen speichern' : 'Innenauftrag anlegen')}</button>
+        <button type="button" onclick="flCoPickerState.view='list';flCoPickerState.errMsg='';flRenderCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${_t('fe.cancel')}</button>
+        <button type="button" onclick="flCoSubmitForm()" ${flCoPickerState.saving || flCoPickerState.uploading ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${flCoPickerState.saving ? _t('fl.coSaving') : (isEdit ? _t('fl.coSaveChanges') : _t('fl.coCreateBtn'))}</button>
       </div>
     </div>`;
   } else {
@@ -2952,19 +2994,19 @@ function flRenderCoPicker() {
     const stMeta = selObj ? (FL_CO_STATUS_META[selObj.status] || FL_CO_STATUS_META.ACTIVE) : null;
     bodyHtml = `<div class="space-y-2.5">
       <div class="grid grid-cols-1 sm:grid-cols-12 gap-1.5">
-        <input type="search" value="${flEsc(flCoPickerState.query)}" oninput="flCoPickerState.query=this.value;flRenderCoPicker()" placeholder="Suchen nach Nr., Bezeichnung, Kostenstelle…" class="${inp} sm:col-span-5">
+        <input type="search" value="${flEsc(flCoPickerState.query)}" oninput="flCoPickerState.query=this.value;flRenderCoPicker()" placeholder="${flEsc(_t('fl.coSearchPh'))}" class="${inp} sm:col-span-5">
         <select onchange="flCoPickerState.parentFilter=this.value;flRenderCoPicker()" class="${inp} sm:col-span-4">
-          <option value="">Alle Kostenstellen</option>
+          <option value="">${_t('fl.coAllParents')}</option>
           ${ksts.map(k => `<option value="${flEsc(k.id)}" ${String(k.id) === flCoPickerState.parentFilter ? 'selected' : ''}>${flEsc(k.code)} · ${flEsc(k.name)}</option>`).join('')}
         </select>
         <select onchange="flCoPickerState.statusFilter=this.value;flRenderCoPicker()" class="${inp} sm:col-span-3">
-          <option value="OPEN" ${flCoPickerState.statusFilter === 'OPEN' ? 'selected' : ''}>Aktiv &amp; Geplant</option>
-          <option value="ALL" ${flCoPickerState.statusFilter === 'ALL' ? 'selected' : ''}>Alle Status</option>
+          <option value="OPEN" ${flCoPickerState.statusFilter === 'OPEN' ? 'selected' : ''}>${_t('fl.coFilterOpen')}</option>
+          <option value="ALL" ${flCoPickerState.statusFilter === 'ALL' ? 'selected' : ''}>${_t('fl.coFilterAllStatus')}</option>
         </select>
       </div>
       <div class="flex flex-wrap items-center gap-1.5">
-        ${[['ALL', 'Alle'], ['INTERNAL_ORDER', 'Innenaufträge'], ['COST_CENTER', 'Kostenstellen']].map(([t, l]) => `<button type="button" onclick="flCoPickerState.typeFilter='${t}';flRenderCoPicker()" class="px-2.5 py-1 rounded-xl text-[11px] border transition ${flCoPickerState.typeFilter === t ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'}">${l}</button>`).join('')}
-        <span class="ml-auto text-[10px] text-zinc-500">${list.length} Treffer</span>
+        ${[['ALL', _t('fl.coTypeAll')], ['INTERNAL_ORDER', _t('fl.coTypeOrders')], ['COST_CENTER', _t('fl.coTypeCenters')]].map(([t, l]) => `<button type="button" onclick="flCoPickerState.typeFilter='${t}';flRenderCoPicker()" class="px-2.5 py-1 rounded-xl text-[11px] border transition ${flCoPickerState.typeFilter === t ? 'bg-sky-500/20 border-sky-400 text-sky-200 font-semibold' : 'bg-zinc-950 border-zinc-800 text-zinc-400 hover:text-white'}">${l}</button>`).join('')}
+        <span class="ml-auto text-[10px] text-zinc-500">${_t('fl.coHits', { n: list.length })}</span>
       </div>
       <div class="grid grid-cols-1 md:grid-cols-12 gap-2.5">
         <div class="md:col-span-6 space-y-1 max-h-[38vh] overflow-y-auto pr-0.5">
@@ -2979,15 +3021,15 @@ function flRenderCoPicker() {
                   <span class="text-xs font-semibold text-white truncate">${flEsc(o.name)}</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-1 mt-0.5 text-[10px] text-zinc-400">
-                  <span class="px-1.5 py-0 rounded border ${sm.cls}">${flEsc(sm.label)}</span>
-                  <span>${o.isOrder ? (o.isStatistical ? 'IA · Statistisch' : 'IA') : 'KST'}</span>
+                  <span class="px-1.5 py-0 rounded border ${sm.cls}">${flEsc(flCoStatusLabel(o.status))}</span>
+                  <span>${o.isOrder ? (o.isStatistical ? _t('fl.coOrderStat') : 'IA') : 'KST'}</span>
                   ${o.parent ? `<span class="truncate">· ${flEsc(o.parent.code)}</span>` : ''}
                 </div>
               </div>
             </button>`;
           }).join('') : `<div class="rounded-2xl border border-zinc-800 bg-zinc-950/70 p-4 text-center space-y-2">
-            <div class="text-xs text-zinc-400">Keine passenden Kostenstellen oder Innenaufträge gefunden.</div>
-            <button type="button" onclick="flCoStartCreate(${JSON.stringify(flCoPickerState.query || '')})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold">+ ${flCoPickerState.query ? `„${flEsc(flCoPickerState.query)}“ als ` : ''}neuen Innenauftrag anlegen</button>
+            <div class="text-xs text-zinc-400">${_t('fl.coEmpty')}</div>
+            <button type="button" onclick="flCoStartCreate(${JSON.stringify(flCoPickerState.query || '')})" class="px-3 py-1.5 rounded-xl bg-sky-500/20 hover:bg-sky-500/30 border border-sky-500/40 text-sky-200 text-[11px] font-semibold">${flCoPickerState.query ? _t('fl.coCreateWithQuery', { q: flEsc(flCoPickerState.query) }) : _t('fl.coCreateNewShort')}</button>
           </div>`}
         </div>
         <div class="md:col-span-6 rounded-2xl bg-zinc-950/80 border border-zinc-800 p-2.5 space-y-2">
@@ -2998,35 +3040,35 @@ function flRenderCoPicker() {
                 <div class="text-[11px] font-mono text-sky-300">${flEsc(selObj.code)}</div>
                 <div class="text-sm font-semibold text-white leading-tight">${flEsc(selObj.name)}</div>
               </div>
-              ${selObj.isOrder ? `<button type="button" onclick="flCoStartEdit('${flEsc(selObj.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-sky-300 font-semibold shrink-0">✎ Bearbeiten</button>` : ''}
+              ${selObj.isOrder ? `<button type="button" onclick="flCoStartEdit('${flEsc(selObj.id)}')" class="px-2 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] text-sky-300 font-semibold shrink-0">${_t('fl.coEditBtn')}</button>` : ''}
             </div>
             <div class="flex flex-wrap gap-1 text-[10px]">
-              <span class="px-1.5 py-0.5 rounded border ${stMeta.cls}">${flEsc(stMeta.label)}</span>
-              <span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-300">${selObj.isOrder ? (selObj.isStatistical ? 'Innenauftrag · Statistisch' : 'Innenauftrag') : 'Kostenstelle'}</span>
+              <span class="px-1.5 py-0.5 rounded border ${stMeta.cls}">${flEsc(flCoStatusLabel(selObj.status))}</span>
+              <span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-300">${selObj.isOrder ? (selObj.isStatistical ? _t('fl.coOrderStatLong') : _t('fl.coOrderLong')) : _t('fl.coCenterLong')}</span>
               ${selObj.parent ? `<span class="px-1.5 py-0.5 rounded border border-zinc-700 bg-zinc-900 text-zinc-300">KST: ${flEsc(selObj.parent.code)} · ${flEsc(selObj.parent.name)}</span>` : ''}
             </div>
             ${selObj.description ? `<p class="text-[11px] text-zinc-300">${flEsc(selObj.description)}</p>` : ''}
             <div class="grid grid-cols-2 gap-1.5 text-[10px] text-zinc-400">
               <div class="rounded-lg bg-zinc-900/80 px-2 py-1"><span class="block text-zinc-500">Budget</span><span class="text-white font-semibold">${selObj.total_budget != null ? flFmtEur(selObj.total_budget) : (selObj.monthly_budget != null ? `${flFmtEur(selObj.monthly_budget)}/M` : (selObj.annual_budget != null ? `${flFmtEur(selObj.annual_budget)}/J` : '–'))}</span></div>
-              <div class="rounded-lg bg-zinc-900/80 px-2 py-1"><span class="block text-zinc-500">Gebucht in Stash</span><span class="text-white font-semibold">${u ? `${u.count} Pos. · ${flFmtEur(u.sum)}` : '–'}</span></div>
+              <div class="rounded-lg bg-zinc-900/80 px-2 py-1"><span class="block text-zinc-500">${_t('fl.coBookedInStash')}</span><span class="text-white font-semibold">${u ? `${u.count} Pos. · ${flFmtEur(u.sum)}` : '–'}</span></div>
             </div>
-            ${(selObj.valid_from || selObj.valid_to) ? `<div class="text-[10px] text-zinc-400">Zeitraum: ${flEsc(selObj.valid_from || '…')} bis ${flEsc(selObj.valid_to || '…')}</div>` : ''}
-          ` : '<div class="text-xs text-zinc-500 py-8 text-center">Links ein Kontierungsobjekt auswählen oder neu anlegen.</div>'}
+            ${(selObj.valid_from || selObj.valid_to) ? `<div class="text-[10px] text-zinc-400">${_t('fl.coPeriod', { f: flEsc(selObj.valid_from || '…'), t: flEsc(selObj.valid_to || '…') })}</div>` : ''}
+          ` : `<div class="text-xs text-zinc-500 py-8 text-center">${_t('fl.coPickLeftHint')}</div>`}
         </div>
       </div>
       ${flCoPickerState.showAccountSelect ? `<div class="rounded-xl bg-zinc-950/70 border border-zinc-800 p-2 space-y-1">
-        <label class="text-[10px] text-zinc-400 block">Sachkonto / Unterkonto (ohne Sammelkonten 1300/1900/4500)</label>
+        <label class="text-[10px] text-zinc-400 block">${_t('fl.coAccountLbl')}</label>
         <select onchange="flCoPickerState.accountId=this.value;flCoPickerState.errMsg='';flRenderCoPicker()" class="${inp}">
-          <option value="">– Konto wählen –</option>
+          <option value="">${_t('fe.selectAccount')}</option>
           ${accounts.map(a => `<option value="${flEsc(a.id)}" ${String(a.id) === String(flCoPickerState.accountId) ? 'selected' : ''}>${flEsc(a.id)} ${flEsc(a.name)}</option>`).join('')}
         </select>
       </div>` : ''}
       ${!kCheck.ok ? `<div class="text-[11px] text-rose-300 bg-rose-500/10 border border-rose-500/30 rounded-xl px-2.5 py-1.5">${flEsc(kCheck.errors.join(' '))}</div>` : ''}
       ${kCheck.warnings.length ? `<div class="text-[11px] text-cyan-300 bg-cyan-500/10 border border-cyan-500/30 rounded-xl px-2.5 py-1.5">${flEsc(kCheck.warnings.join(' '))}</div>` : ''}
       <div class="flex flex-wrap gap-2 pt-1">
-        ${flCoPickerState.mode !== 'browse' ? `<button type="button" onclick="flCoApplySelection('')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">Kein Objekt</button>` : ''}
-        <button type="button" onclick="flCloseCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${flCoPickerState.mode === 'browse' ? 'Schließen' : 'Abbrechen'}</button>
-        ${flCoPickerState.mode !== 'browse' && selObj ? `<button type="button" onclick="flCoApplySelection('${flEsc(selObj.id)}')" ${!kCheck.ok ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">✓ Auswählen &amp; Kontieren</button>` : ''}
+        ${flCoPickerState.mode !== 'browse' ? `<button type="button" onclick="flCoApplySelection('')" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-xs font-semibold">${_t('fe.noObject')}</button>` : ''}
+        <button type="button" onclick="flCloseCoPicker()" class="px-3 py-2 rounded-2xl bg-zinc-800 hover:bg-zinc-700 text-zinc-200 text-xs font-semibold">${flCoPickerState.mode === 'browse' ? _t('fe.close') : _t('fe.cancel')}</button>
+        ${flCoPickerState.mode !== 'browse' && selObj ? `<button type="button" onclick="flCoApplySelection('${flEsc(selObj.id)}')" ${!kCheck.ok ? 'disabled' : ''} class="flex-1 py-2 rounded-2xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-semibold disabled:opacity-40">${_t('fl.coSelectApply')}</button>` : ''}
       </div>
     </div>`;
   }
@@ -3035,10 +3077,10 @@ function flRenderCoPicker() {
     <div class="flex items-center justify-between gap-2">
       <div class="min-w-0">
         <h3 class="text-sm sm:text-base font-semibold text-white truncate">${flEsc(flCoPickerState.title)}</h3>
-        <p class="text-[10px] text-zinc-400">Suche nach Kostenstellen &amp; Innenaufträgen · Neuanlage ab Nr. ${flNextInternalOrderNumberHint()} (Stash-Nummernkreis)</p>
+        <p class="text-[10px] text-zinc-400">${_t('fl.coPickerSub', { n: flNextInternalOrderNumberHint() })}</p>
       </div>
       <div class="flex items-center gap-1.5 shrink-0">
-        ${flCoPickerState.view === 'list' ? `<button type="button" onclick="flCoStartCreate()" class="px-2.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[11px] font-semibold">+ Neuer Innenauftrag</button>` : ''}
+        ${flCoPickerState.view === 'list' ? `<button type="button" onclick="flCoStartCreate()" class="px-2.5 py-1.5 rounded-xl bg-sky-400 hover:bg-sky-300 text-zinc-950 text-[11px] font-semibold">${_t('fl.coNewBtn')}</button>` : ''}
         <button type="button" onclick="flCloseCoPicker()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
     </div>
@@ -3046,7 +3088,7 @@ function flRenderCoPicker() {
     ${flCoPickerState.infoMsg ? `<div class="rounded-xl bg-emerald-500/15 border border-emerald-500/40 px-2.5 py-1.5 text-[11px] text-emerald-200">${flEsc(flCoPickerState.infoMsg)}</div>` : ''}
     ${flCoPickerState.sqlHintOpen ? `<div class="rounded-xl bg-zinc-950 border border-cyan-500/35 p-2.5 space-y-1.5">
       <div class="flex items-center justify-between gap-2 text-[11px] text-cyan-200 font-semibold">
-        <span>Hinweis: Optionale SQL-Erweiterung für Supabase (Stash)</span>
+        <span>${_t('fl.coSqlHint')}</span>
         <button type="button" onclick="flCoPickerState.sqlHintOpen=false;flRenderCoPicker()" class="text-zinc-400 hover:text-white">✕</button>
       </div>
       <pre class="text-[10px] text-zinc-300 bg-zinc-900 rounded-lg p-2 overflow-x-auto select-all">${flEsc(FL_CO_SQL_MIGRATION)}</pre>
