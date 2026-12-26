@@ -16,12 +16,12 @@
   const AI_PROVIDER_DEFAULTS = {
     gemini: {
       id: 'gemini',
-      label: 'Google Gemini',
+      label: 'Google Gemini (Empfohlen · Free Tier)',
       model: 'gemini-2.5-flash',
       placeholder: 'AIza…',
       portalUrl: 'https://aistudio.google.com/apikey',
       portalName: 'Google AI Studio',
-      billingNote: 'Google bietet in der Regel ein kostenloses Free Tier (mit Ratenlimits) für Gemini API-Keys. Für höhere Limits ist Billing optional aktivierbar.',
+      billingNote: 'Kostenlos nutzbar: Google bietet für Gemini API-Keys ein kostenloses Free Tier (mit fairen Tages-/Minutenlimits) – in der Regel ohne Kreditkarte und ohne Abo. Billing ist nur optional für sehr hohe Limits nötig.',
       browserNote: 'Direkter Browser-Aufruf wird von Google unterstützt.'
     },
     anthropic: {
@@ -355,18 +355,27 @@
   }
 
   function aiRenderHowToDetails() {
-    const items = Object.values(AI_PROVIDER_DEFAULTS).map(p => `
-      <details class="rounded-xl bg-zinc-950/70 border border-zinc-800 px-3 py-2 text-[11px] text-zinc-300">
-        <summary class="cursor-pointer font-semibold text-zinc-100 select-none">${p.label} – Kurzanleitung</summary>
+    const items = Object.values(AI_PROVIDER_DEFAULTS).map(p => {
+      const isFree = p.id === 'gemini';
+      const step1Extra = isFree
+        ? ' Mit normalem Google-Konto anmelden → „Create API key“ klicken → Key kopieren (i. d. R. sofort kostenlos aktiv).'
+        : ' öffnen → neuen API-Key generieren und kopieren.';
+      return `
+      <details class="rounded-xl bg-zinc-950/70 border ${isFree ? 'border-emerald-500/30' : 'border-zinc-800'} px-3 py-2 text-[11px] text-zinc-300" ${isFree ? 'open' : ''}>
+        <summary class="cursor-pointer font-semibold ${isFree ? 'text-emerald-300' : 'text-zinc-100'} select-none">${p.label} – Kurzanleitung</summary>
         <div class="mt-2 space-y-1.5 leading-relaxed text-zinc-400">
-          <p><strong class="text-zinc-200">1. Key erstellen:</strong> <a href="${p.portalUrl}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 underline decoration-dotted hover:text-cyan-300">${p.portalName}</a> öffnen → neuen API-Key generieren und kopieren.</p>
-          <p><strong class="text-zinc-200">2. Billing vs. Abo:</strong> ${p.billingNote}</p>
+          <p><strong class="text-zinc-200">1. Key erstellen:</strong> <a href="${p.portalUrl}" target="_blank" rel="noopener noreferrer" class="text-cyan-400 underline decoration-dotted hover:text-cyan-300">${p.portalName}</a>${step1Extra}</p>
+          <p><strong class="text-zinc-200">2. Kosten / Billing vs. Abo:</strong> ${p.billingNote}</p>
           <p><strong class="text-zinc-200">3. Hinweis Browser-Aufruf:</strong> ${p.browserNote}</p>
         </div>
       </details>
-    `).join('');
+    `;
+    }).join('');
     return `
       <div class="space-y-1.5 pt-1">
+        <div class="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 text-[11px] text-emerald-200 leading-relaxed">
+          💡 <strong>Tipp für den Start:</strong> Wenn du keinen eigenen OpenAI- oder Claude-API-Key mit Prepaid-Guthaben hast, nutze einfach den <strong>kostenlosen Google-Gemini-Key</strong> (Free Tier in Google AI Studio).
+        </div>
         ${items}
         <p class="text-[10px] text-zinc-500 leading-relaxed pt-0.5">
           🔒 <strong class="text-zinc-400">Datenschutz:</strong> Dein API-Key wird ausschließlich lokal in diesem Browser (<code class="text-zinc-400">localStorage</code>, getrennt je Konto) gespeichert – niemals im Git-Repository oder für andere Nutzer sichtbar. Beim Logout wird er entfernt.

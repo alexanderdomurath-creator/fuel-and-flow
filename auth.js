@@ -275,8 +275,8 @@
     emberCloseAuthOverlay();
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const modeTitle = {
-      login: 'Mit Ember & Stash anmelden',
-      signup: 'Neues Konto erstellen',
+      login: 'Bei Ember anmelden',
+      signup: 'Neues Ember-Konto erstellen',
       magic: 'Per Magic Link anmelden',
       reset: 'Passwort zurücksetzen'
     }[_authMode];
@@ -324,7 +324,7 @@
             Ohne Login testen (Sandbox-Demo)
           </button>
           <p class="text-[10px] text-zinc-500 text-center mt-2 leading-relaxed">
-            Ein Konto für <strong class="text-zinc-400">ember</strong> und <strong class="text-zinc-400">Stash</strong> · geschützt durch Supabase Auth &amp; RLS.
+            <strong class="text-zinc-400">ember</strong> funktioniert komplett standalone · <strong class="text-zinc-400">Stash</strong> ist optional mit demselben Konto nutzbar.
           </p>
         </div>
       </div>
@@ -380,7 +380,7 @@
     return `
       <div class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2">
         <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-white">Supabase-Konto (ember &amp; Stash)</span>
+          <span class="text-xs font-semibold text-white">Ember-Konto <span class="text-zinc-400 font-normal">(Stash optional)</span></span>
           <span class="text-[11px] font-medium ${sess && sess.access_token ? 'text-emerald-400' : (isDemo ? 'text-cyan-300' : 'text-zinc-400')}">
             ${sess && sess.access_token ? '✓ Angemeldet' : (isDemo ? 'Sandbox-Demo' : 'Nicht angemeldet')}
           </span>
@@ -396,7 +396,7 @@
           </div>
         ` : `
           <p class="text-[11px] text-zinc-400 leading-relaxed">
-            Melde dich mit demselben Konto wie in <strong class="text-zinc-200">Stash</strong> an. Dein bisheriger Sync-Key bleibt als Migrations-Fallback vorerst erhalten.
+            Nutze <strong class="text-zinc-200">ember</strong> komplett standalone mit deinem eigenen Konto. Falls du <strong class="text-zinc-200">Stash</strong> ebenfalls verwendest, gilt optional dasselbe Login.
           </p>
           <div class="flex gap-1.5">
             <button type="button" onclick="emberOpenAuthOverlay({ allowClose: true })"
