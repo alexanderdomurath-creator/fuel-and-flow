@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-572';
+const APP_VERSION = 'v20261226-573';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -2257,6 +2257,29 @@ function normalizeInventoryState(obj) {
   if (!obj || typeof obj !== 'object') return obj;
   obj.settings = (obj.settings && typeof obj.settings === 'object' && !Array.isArray(obj.settings)) ? obj.settings : {};
   obj.settings.inventoryEnabled = obj.settings.inventoryEnabled === true;
+  obj.settings.snackFavoritesSort = obj.settings.snackFavoritesSort === 'recent' ? 'recent' : 'frequency';
+  obj.snackFavorites = Array.isArray(obj.snackFavorites)
+    ? obj.snackFavorites.filter(f => f && typeof f === 'object' && String(f.name || '').trim()).map(f => {
+      const nsRaw = String(f.nutriScore || '').trim().toLowerCase();
+      const nutriScore = ['a', 'b', 'c', 'd', 'e'].includes(nsRaw) ? nsRaw : null;
+      const useCount = Math.max(0, Math.round(Number(f.useCount) || 0));
+      return {
+        id: String(f.id || ('sf_' + (f.barcode ? String(f.barcode).replace(/\D/g, '') : String(f.name).toLowerCase().replace(/[^a-z0-9]+/g, '_')))),
+        barcode: String(f.barcode || '').replace(/\D/g, ''),
+        name: String(f.name || '').trim(),
+        defaultGrams: Math.max(1, Math.round(Number(f.defaultGrams) || (f.unit === 'ml' ? 250 : 100))),
+        unit: f.unit === 'ml' ? 'ml' : 'g',
+        kcal100: Math.max(0, Math.round(Number(f.kcal100) || 0)),
+        p100: Math.max(0, Math.round((Number(f.p100) || 0) * 10) / 10),
+        c100: Math.max(0, Math.round((Number(f.c100) || 0) * 10) / 10),
+        f100: Math.max(0, Math.round((Number(f.f100) || 0) * 10) / 10),
+        nutriScore,
+        useCount,
+        lastUsedAt: f.lastUsedAt ? String(f.lastUsedAt) : null,
+        updatedAt: f.updatedAt ? String(f.updatedAt) : null
+      };
+    })
+    : [];
   if (obj.settings.merchantGuardrailEnabled === undefined) obj.settings.merchantGuardrailEnabled = true;
   if (Array.isArray(obj.settings.emberMerchantBlocklist)) {
     obj.settings.emberMerchantBlocklist = obj.settings.emberMerchantBlocklist.map(s => String(s || '').trim()).filter(Boolean);
@@ -2898,6 +2921,13 @@ function mergeCloudStates(localSt, remoteSt) {
   merged.placeLabels = plMerged;
   merged.recipes = mergeByKey(primary.recipes, secondary.recipes, r => r.id).filter(r => !isDeleted(r.id));
   merged.snacks = mergeByKey(primary.snacks, secondary.snacks, s => s.id).filter(s => !isDeleted(s.id));
+  const sfKey = f => (f && f.barcode ? `bc:${String(f.barcode).replace(/\D/g, '')}` : `id:${f && f.id}`);
+  merged.snackFavorites = mergeByKey(primary.snackFavorites || [], secondary.snackFavorites || [], sfKey)
+    .filter(f => f && !isDeleted(f.id) && !(f.barcode && isDeleted('sf_bc_' + f.barcode)));
+  merged.settings = {
+    ...(merged.settings || {}),
+    snackFavoritesSort: ((primary.settings && primary.settings.snackFavoritesSort) || (secondary.settings && secondary.settings.snackFavoritesSort)) === 'recent' ? 'recent' : 'frequency'
+  };
   merged.shoppingList = mergeByKey(primary.shoppingList, secondary.shoppingList, it => it.id).filter(it => !isDeleted(it.id));
   const shopHistMap = new Map();
   [...(secondary.shoppingHistory || []), ...(primary.shoppingHistory || [])].forEach(it => {
@@ -8373,15 +8403,49 @@ function showToast(message) {
   if (!el) {
     el = document.createElement('div');
     el.id = 'app-toast';
-    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-2xl bg-cyan-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-cyan-500/30 transition-opacity duration-200 max-w-[90vw] text-center pointer-events-none';
+    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10050] px-4 py-2.5 rounded-2xl bg-cyan-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-cyan-500/30 transition-opacity duration-200 max-w-[92vw] text-center pointer-events-none';
     document.body.appendChild(el);
   }
+  el.style.pointerEvents = 'none';
   el.textContent = message;
   el.style.opacity = '1';
   clearTimeout(appToastTimer);
   appToastTimer = setTimeout(() => {
     el.style.opacity = '0';
   }, 2400);
+}
+
+let appUndoToastAction = null;
+function showUndoToast(message, undoLabel, onUndo, durationMs = 5000) {
+  let el = document.getElementById('app-toast');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'app-toast';
+    el.className = 'fixed bottom-20 left-1/2 -translate-x-1/2 z-[10050] px-4 py-2.5 rounded-2xl bg-cyan-500 text-zinc-950 font-semibold text-xs shadow-2xl shadow-cyan-500/30 transition-opacity duration-200 max-w-[92vw] text-center pointer-events-none';
+    document.body.appendChild(el);
+  }
+  appUndoToastAction = typeof onUndo === 'function' ? onUndo : null;
+  el.style.pointerEvents = 'auto';
+  el.innerHTML = `<div class="flex items-center justify-center gap-3">
+    <span class="truncate max-w-[60vw]">${escapeHtmlAttr(message)}</span>
+    <button type="button" onclick="triggerUndoToastAction()" class="shrink-0 px-2.5 py-1 rounded-xl bg-zinc-950/90 hover:bg-zinc-900 text-cyan-300 font-bold text-[11px] transition">${escapeHtmlAttr(undoLabel || 'Rückgängig')}</button>
+  </div>`;
+  el.style.opacity = '1';
+  clearTimeout(appToastTimer);
+  appToastTimer = setTimeout(() => {
+    el.style.opacity = '0';
+    el.style.pointerEvents = 'none';
+    appUndoToastAction = null;
+  }, durationMs);
+}
+
+function triggerUndoToastAction() {
+  const fn = appUndoToastAction;
+  appUndoToastAction = null;
+  const el = document.getElementById('app-toast');
+  if (el) { el.style.opacity = '0'; el.style.pointerEvents = 'none'; }
+  clearTimeout(appToastTimer);
+  if (fn) fn();
 }
 
 let rldDialogCtx = null;
@@ -25326,7 +25390,30 @@ const BARCODE_SOURCES = [
   { host: 'world.openbeautyfacts.org', kind: 'nonfood', label: 'Open Beauty Facts' },
   { host: 'world.openproductsfacts.org', kind: 'nonfood', label: 'Open Products Facts' }
 ];
-const BARCODE_FIELDS = 'code,product_name,product_name_de,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,categories,categories_tags,categories_hierarchy,nutriments';
+const BARCODE_FIELDS = 'code,product_name,product_name_de,generic_name,brands,quantity,product_quantity,product_quantity_unit,serving_size,serving_quantity,categories,categories_tags,categories_hierarchy,nutriments,nutriscore_grade';
+
+function normalizeNutriScore(raw) {
+  const s = String(raw || '').trim().toLowerCase();
+  return ['a', 'b', 'c', 'd', 'e'].includes(s) ? s : null;
+}
+
+const NUTRI_SCORE_STYLES = {
+  a: 'bg-[#038141] text-white border-[#026433]',
+  b: 'bg-[#85bb2f] text-zinc-950 border-[#6c9a22]',
+  c: 'bg-[#fecb02] text-zinc-950 border-[#d6a900]',
+  d: 'bg-[#ee8100] text-white border-[#c46a00]',
+  e: 'bg-[#e63e11] text-white border-[#b9300b]'
+};
+
+function renderNutriScoreBadge(grade, compact = false) {
+  const g = normalizeNutriScore(grade);
+  if (!g) return '';
+  const cls = NUTRI_SCORE_STYLES[g] || '';
+  if (compact) {
+    return `<span title="Nutri-Score ${g.toUpperCase()}" aria-label="Nutri-Score ${g.toUpperCase()}" class="inline-flex items-center justify-center w-5 h-5 rounded-md border text-[10px] font-black leading-none shrink-0 ${cls}">${g.toUpperCase()}</span>`;
+  }
+  return `<span title="Nutri-Score ${g.toUpperCase()}" aria-label="Nutri-Score ${g.toUpperCase()}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-extrabold tracking-wide leading-none shrink-0 ${cls}"><span>Nutri-Score</span><span class="text-xs font-black">${g.toUpperCase()}</span></span>`;
+}
 
 async function fetchBarcodeSource(src, code, signal) {
   const res = await fetch(`https://${src.host}/api/v2/product/${encodeURIComponent(code)}.json?fields=${BARCODE_FIELDS}`, { signal });
@@ -25374,6 +25461,7 @@ function makeScannedFood(o) {
     unit: info.unit, beverageKind: info.beverageKind, presets: info.presets,
     defaultAmount: info.defaultAmount, servingGrams: info.servingAmount,
     ean: String(o.ean || ''), packGrams: pack,
+    nutriScore: normalizeNutriScore(o.nutriScore),
     nonFood: !!o.nonFood, source: o.source || '', manual: !!o.manual, incomplete: !!o.incomplete
   };
 }
@@ -25413,13 +25501,32 @@ function buildScannedFoodFromHit(hit, ean) {
   const unitInfo = detectScannedProductUnitInfo(p);
   return makeScannedFood({
     ...common, kcal100: kcal >= 0 ? kcal : 0, p100: pr, c100: ca, f100: fa,
+    nutriScore: normalizeNutriScore(p.nutriscore_grade),
     unit: unitInfo.unit, unitInfo, pack: Number(p.product_quantity) || 0
   });
 }
 
-// Eigener Stamm (Materialstamm): vom Nutzer gepflegte Artikel mit dieser EAN (1:n), funktioniert auch offline
+// Eigener Stamm (Schnellzugriff-Favoriten & Materialstamm): funktioniert auch offline
 function barcodeLocalLookup(variants, ean) {
   try {
+    const fav = ensureSnackFavorites().find(x => x && x.barcode && variants.includes(eanClean(x.barcode)));
+    if (fav && fav.kcal100 > 0) {
+      const f = makeScannedFood({
+        name: fav.name, ean: fav.barcode || ean, nonFood: false, unit: fav.unit === 'ml' ? 'ml' : 'g',
+        source: 'Favoriten',
+        kcal100: fav.kcal100, p100: fav.p100, c100: fav.c100, f100: fav.f100,
+        nutriScore: fav.nutriScore,
+        unitInfo: {
+          unit: fav.unit === 'ml' ? 'ml' : 'g',
+          beverageKind: fav.unit === 'ml' ? 'drink' : null,
+          presets: fav.unit === 'ml' ? [200, 250, 330, 500, 1000] : [50, 100, 150, 250, 500],
+          defaultAmount: Math.max(1, Math.round(Number(fav.defaultGrams) || (fav.unit === 'ml' ? 250 : 100))),
+          servingAmount: Math.max(1, Math.round(Number(fav.defaultGrams) || 0)) || null
+        }
+      });
+      f.incomplete = false;
+      return f;
+    }
     const m = typeof matByBarcode === 'function'
       ? matByBarcode(ean)
       : (state.materials || []).find(x => x && x.materialType === 'RAW' && x.barcode && variants.includes(String(x.barcode)));
@@ -25804,7 +25911,13 @@ function renderScannedFoodPanel() {
   const isMl = currentScannedFood.unit === 'ml';
   const nameEl = document.getElementById('scannedFoodName');
   const baseEl = document.getElementById('scannedFoodBaseMacros');
+  const nsEl = document.getElementById('scannedFoodNutriScore');
   if (nameEl) nameEl.textContent = currentScannedFood.name;
+  if (nsEl) {
+    const nsHtml = !isNonFood ? renderNutriScoreBadge(currentScannedFood.nutriScore, false) : '';
+    nsEl.innerHTML = nsHtml;
+    nsEl.classList.toggle('hidden', !nsHtml);
+  }
   if (baseEl) {
     baseEl.textContent = isNonFood
       ? `Non-Food (keine Nährwerte)${currentScannedFood.source ? ' · ' + currentScannedFood.source : ''}${currentScannedFood.packGrams > 0 ? ' · Packung ' + formatScannedAmountLabel(currentScannedFood.packGrams, currentScannedFood.unit) : ''}`
@@ -25877,6 +25990,18 @@ function renderScannedFoodPanel() {
   const isSnackCtx = !isNonFood && barcodeScanContext === 'snack';
   const isDirectCtx = !isNonFood && barcodeScanContext === 'direct';
   document.getElementById('btnAddScannedToDirect')?.classList.toggle('hidden', !isDirectCtx);
+
+  const favWrap = document.getElementById('scannedSaveFavoriteWrap');
+  const favToggle = document.getElementById('scannedSaveFavoriteToggle');
+  if (favWrap && favToggle) {
+    const showFav = !isNonFood && (isDirectCtx || isSnackCtx);
+    favWrap.classList.toggle('hidden', !showFav);
+    if (showFav) {
+      const ean = eanClean(currentScannedFood.ean || '');
+      const exists = ean && ensureSnackFavorites().some(x => eanClean(x.barcode) === ean);
+      favToggle.checked = !!exists;
+    }
+  }
 
   if (recipeBtn) {
     if (isRecipeCtx && !isStockCtx) recipeBtn.classList.remove('hidden');
@@ -25987,6 +26112,7 @@ function confirmScannedFood(target) {
     if (!confirmPastDayEdit(state.selectedDate, () => confirmScannedFood('direct'), {
       onSwitchToday: () => confirmScannedFood('direct')
     })) return;
+    const saveAsFav = !!document.getElementById('scannedSaveFavoriteToggle')?.checked;
     const linkedD = typeof recipeItemLinkedRecords === 'function' ? recipeItemLinkedRecords(currentScannedFood) : { mat: null, inv: null };
     const pieceD = typeof uwResolvePieceWeight === 'function'
       ? uwResolvePieceWeight({ item: currentScannedFood, material: linkedD.mat, invItem: linkedD.inv, name: currentScannedFood.name, unit })
@@ -25994,21 +26120,48 @@ function confirmScannedFood(target) {
     const usD = Number(currentScannedFood.unit_weight_g || currentScannedFood.unitSize) || pieceD.unitWeightG || 0;
     const dUnit = pieceD.isPieceGood && usD > 0 ? pieceD.pieceUnit : unit;
     const dAmt = pieceD.isPieceGood && usD > 0 ? Math.max(0.25, Math.round((g / usD) * 100) / 100) : g;
-    // Direktverzehr: sofort mit exakten Barcode-Nährwerten loggen, Beleg (Bon) wird später verknüpft
-    const entry = typeof invLogDirectFromBarcode === 'function'
+    // Direktverzehr: wenn Warenwirtschaft aktiv -> invLogDirectFromBarcode, sonst direkter Log-Eintrag
+    let entry = typeof invLogDirectFromBarcode === 'function'
       ? invLogDirectFromBarcode(currentScannedFood, dAmt, dUnit, state.selectedDate, usD)
       : null;
+    if (!entry && typeof ensureDayLog === 'function') {
+      const log = ensureDayLog(state.selectedDate || getTodayStr());
+      entry = {
+        id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+        name: `${currentScannedFood.name} (${amtLabel})`,
+        kcal: Math.round((Number(currentScannedFood.kcal100) || 0) * factor),
+        p: scannedRound1((Number(currentScannedFood.p100) || 0) * factor),
+        c: scannedRound1((Number(currentScannedFood.c100) || 0) * factor),
+        f: scannedRound1((Number(currentScannedFood.f100) || 0) * factor),
+        directGrams: g,
+        ...(currentScannedFood.ean ? { ean: String(currentScannedFood.ean) } : {})
+      };
+      log.entries.push(entry);
+      saveState();
+    }
+    if (saveAsFav) {
+      upsertSnackFavorite({
+        barcode: currentScannedFood.ean,
+        name: currentScannedFood.name,
+        defaultGrams: g,
+        unit,
+        kcal100: currentScannedFood.kcal100,
+        p100: currentScannedFood.p100,
+        c100: currentScannedFood.c100,
+        f100: currentScannedFood.f100,
+        nutriScore: currentScannedFood.nutriScore
+      }, { markUsed: true });
+    }
     closeBarcodeModal();
-    if (entry) {
-      render();
-      if (typeof showToast === 'function') showToast(`„${currentScannedFood.name}“ (${amtLabel}) geloggt · Bon später nachreichen`);
-    } else if (typeof showToast === 'function') {
-      showToast('Direktverzehr nicht gespeichert (Inventar-Modul aus?)');
+    render();
+    if (entry && typeof showToast === 'function') {
+      showToast(`„${currentScannedFood.name}“ (${amtLabel}) geloggt${saveAsFav ? ' · als Favorit gespeichert' : ''}`);
     }
     return;
   }
 
   if (target === 'snack') {
+    const saveAsFav = !!document.getElementById('scannedSaveFavoriteToggle')?.checked;
     const saved = addSnackItem({
       name: currentScannedFood.name,
       grams: g,
@@ -26019,10 +26172,23 @@ function confirmScannedFood(target) {
       f100: currentScannedFood.f100,
       ean: currentScannedFood.ean
     });
+    if (saveAsFav) {
+      upsertSnackFavorite({
+        barcode: currentScannedFood.ean,
+        name: currentScannedFood.name,
+        defaultGrams: g,
+        unit,
+        kcal100: currentScannedFood.kcal100,
+        p100: currentScannedFood.p100,
+        c100: currentScannedFood.c100,
+        f100: currentScannedFood.f100,
+        nutriScore: currentScannedFood.nutriScore
+      }, { markUsed: false });
+    }
     closeBarcodeModal();
     render();
     if (saved && typeof showToast === 'function') {
-      showToast(`🍫 „${saved.name}“ (${amtLabel}) gespeichert — per + in die Bilanz loggen`);
+      showToast(`🍫 „${saved.name}“ (${amtLabel}) gespeichert${saveAsFav ? ' · als Favorit gemerkt' : ''} — per + in die Bilanz loggen`);
     }
     return;
   }
@@ -29543,6 +29709,374 @@ function openCaptureHub() {
     </div>`);
 }
 
+// ---------- SCHNELLZUGRIFF-FAVORITEN (BARCODE / DIREKTVERZEHR) ----------
+const SNACK_FAV_SEARCH_THRESHOLD = 6;
+let snackFavSearchQuery = '';
+let lastSnackFavUndoCtx = null;
+
+function ensureSnackFavorites() {
+  if (!state.snackFavorites || !Array.isArray(state.snackFavorites)) state.snackFavorites = [];
+  if (!state.settings || typeof state.settings !== 'object') state.settings = {};
+  if (state.settings.snackFavoritesSort !== 'recent' && state.settings.snackFavoritesSort !== 'frequency') {
+    state.settings.snackFavoritesSort = 'frequency';
+  }
+  return state.snackFavorites;
+}
+
+function getSnackFavoritesSort() {
+  ensureSnackFavorites();
+  return state.settings.snackFavoritesSort === 'recent' ? 'recent' : 'frequency';
+}
+
+function setSnackFavoritesSort(mode) {
+  ensureSnackFavorites();
+  state.settings.snackFavoritesSort = mode === 'recent' ? 'recent' : 'frequency';
+  saveState();
+  openCaptureDirectHub();
+}
+
+function setSnackFavoritesSearch(val) {
+  snackFavSearchQuery = String(val || '');
+  const listEl = document.getElementById('snackFavListWrap');
+  if (listEl) {
+    listEl.innerHTML = renderSnackFavoritesListHtml();
+  }
+  const clearBtn = document.getElementById('snackFavSearchClear');
+  if (clearBtn) clearBtn.classList.toggle('hidden', !snackFavSearchQuery);
+}
+
+function clearSnackFavoritesSearch() {
+  snackFavSearchQuery = '';
+  const inp = document.getElementById('snackFavSearchInput');
+  if (inp) { inp.value = ''; inp.focus(); }
+  setSnackFavoritesSearch('');
+}
+
+function upsertSnackFavorite(data, opts = {}) {
+  const list = ensureSnackFavorites();
+  const barcode = eanClean(data.barcode || data.ean || '');
+  const name = String(data.name || '').trim();
+  if (!name) return null;
+  const normName = name.toLowerCase();
+  const unit = data.unit === 'ml' ? 'ml' : 'g';
+  const defaultGrams = Math.max(1, Math.round(Number(data.defaultGrams || data.grams) || (unit === 'ml' ? 250 : 100)));
+  const nutriScore = normalizeNutriScore(data.nutriScore);
+  const now = new Date().toISOString();
+
+  let existing = barcode
+    ? list.find(f => eanClean(f.barcode) === barcode)
+    : list.find(f => !f.barcode && String(f.name || '').trim().toLowerCase() === normName);
+
+  if (existing) {
+    existing.name = name;
+    existing.barcode = barcode || existing.barcode || '';
+    existing.defaultGrams = defaultGrams;
+    existing.unit = unit;
+    existing.kcal100 = Math.max(0, Math.round(Number(data.kcal100) || 0));
+    existing.p100 = scannedRound1(data.p100);
+    existing.c100 = scannedRound1(data.c100);
+    existing.f100 = scannedRound1(data.f100);
+    existing.nutriScore = nutriScore !== null ? nutriScore : (existing.nutriScore || null);
+    if (opts.markUsed) {
+      existing.useCount = Math.max(0, Math.round(Number(existing.useCount) || 0)) + 1;
+      existing.lastUsedAt = now;
+    }
+    existing.updatedAt = now;
+  } else {
+    existing = {
+      id: 'sf_' + (barcode || (Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+      barcode,
+      name,
+      defaultGrams,
+      unit,
+      kcal100: Math.max(0, Math.round(Number(data.kcal100) || 0)),
+      p100: scannedRound1(data.p100),
+      c100: scannedRound1(data.c100),
+      f100: scannedRound1(data.f100),
+      nutriScore,
+      useCount: opts.markUsed ? 1 : 0,
+      lastUsedAt: opts.markUsed ? now : null,
+      updatedAt: now
+    };
+    list.push(existing);
+  }
+  saveState();
+  return existing;
+}
+
+function getSortedFilteredSnackFavorites() {
+  const list = ensureSnackFavorites().slice();
+  if (list.length < SNACK_FAV_SEARCH_THRESHOLD) snackFavSearchQuery = '';
+  const sortMode = getSnackFavoritesSort();
+  list.sort((a, b) => {
+    const uA = Number(a.useCount) || 0;
+    const uB = Number(b.useCount) || 0;
+    const tA = a.lastUsedAt ? parseSyncTs(a.lastUsedAt) : 0;
+    const tB = b.lastUsedAt ? parseSyncTs(b.lastUsedAt) : 0;
+    if (sortMode === 'recent') {
+      return (tB - tA) || (uB - uA) || String(a.name).localeCompare(String(b.name), 'de');
+    }
+    return (uB - uA) || (tB - tA) || String(a.name).localeCompare(String(b.name), 'de');
+  });
+  const q = snackFavSearchQuery.trim().toLowerCase();
+  if (!q) return list;
+  return list.filter(f =>
+    String(f.name || '').toLowerCase().includes(q) ||
+    (f.barcode && String(f.barcode).includes(q))
+  );
+}
+
+function renderSnackFavoritesListHtml() {
+  const all = ensureSnackFavorites();
+  const filtered = getSortedFilteredSnackFavorites();
+  if (!all.length) {
+    return `<div class="rounded-xl bg-zinc-900/40 border border-dashed border-border px-3 py-2.5 text-[11px] text-zinc-500 text-center">Noch keine Favoriten – scanne einen Barcode und aktiviere „Als Schnellzugriff-Favorit speichern“.</div>`;
+  }
+  if (!filtered.length) {
+    return `<div class="rounded-xl bg-zinc-900/40 border border-border px-3 py-2.5 text-[11px] text-zinc-400 text-center">Keine Treffer für „${escapeHtmlAttr(snackFavSearchQuery.trim())}“.</div>`;
+  }
+  return `<div class="space-y-1.5 max-h-56 overflow-y-auto pr-0.5">${filtered.map(fav => {
+    const g = Math.max(1, Math.round(Number(fav.defaultGrams) || 100));
+    const unit = fav.unit === 'ml' ? 'ml' : 'g';
+    const kcal = Math.round((Number(fav.kcal100) || 0) * (g / 100));
+    const nsBadge = renderNutriScoreBadge(fav.nutriScore, true);
+    const idAttr = escapeHtmlAttr(fav.id);
+    const uses = Math.max(0, Math.round(Number(fav.useCount) || 0));
+    return `
+      <div role="button" tabindex="0" onclick="quickLogSnackFavorite('${idAttr}')"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();quickLogSnackFavorite('${idAttr}');}"
+        class="flex items-center gap-2 rounded-xl bg-zinc-900/70 hover:bg-zinc-800/90 active:scale-[0.99] border border-border hover:border-cyan-500/40 px-3 py-2 cursor-pointer transition">
+        ${nsBadge}
+        <div class="min-w-0 flex-1">
+          <div class="text-xs font-semibold text-white truncate">${escapeHtmlAttr(fav.name)}</div>
+          <div class="text-[10px] text-zinc-400 truncate">${formatScannedAmountLabel(g, unit)} · <span class="text-cyan-300 font-semibold">${kcal} kcal</span>${uses > 0 ? ` · ${uses}×` : ''}</div>
+        </div>
+        <button type="button" onclick="event.stopPropagation(); openEditSnackFavoriteModal('${idAttr}')" title="Favorit bearbeiten" aria-label="Favorit bearbeiten"
+          class="w-7 h-7 shrink-0 rounded-lg bg-zinc-950/60 hover:bg-zinc-700 border border-border text-zinc-400 hover:text-white flex items-center justify-center transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        </button>
+        <button type="button" onclick="event.stopPropagation(); deleteSnackFavorite('${idAttr}')" title="Favorit entfernen" aria-label="Favorit entfernen"
+          class="w-7 h-7 shrink-0 rounded-lg bg-zinc-950/60 hover:bg-rose-500/20 border border-border hover:border-rose-500/40 text-zinc-400 hover:text-rose-300 flex items-center justify-center transition">
+          ${uiIcon('x', 'w-3.5 h-3.5')}
+        </button>
+      </div>`;
+  }).join('')}</div>`;
+}
+
+function renderSnackFavoritesSection() {
+  const all = ensureSnackFavorites();
+  const sortMode = getSnackFavoritesSort();
+  if (all.length < SNACK_FAV_SEARCH_THRESHOLD) snackFavSearchQuery = '';
+  const showSearch = all.length >= SNACK_FAV_SEARCH_THRESHOLD;
+  const sortBtnCls = (active) => active
+    ? 'px-2 py-1 rounded-lg text-[10px] font-semibold bg-cyan-400 text-zinc-950 transition'
+    : 'px-2 py-1 rounded-lg text-[10px] font-semibold text-zinc-400 hover:text-white transition';
+  return `
+    <div class="pt-2 border-t border-border space-y-2">
+      <div class="flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <span class="text-xs font-semibold text-zinc-200">Schnellzugriff-Favoriten</span>
+          ${all.length ? `<span class="text-[10px] text-zinc-500">(${all.length})</span>` : ''}
+        </div>
+        ${all.length > 1 ? `<div class="inline-flex items-center bg-zinc-950 border border-border rounded-xl p-0.5">
+          <button type="button" onclick="setSnackFavoritesSort('frequency')" class="${sortBtnCls(sortMode === 'frequency')}">Häufigkeit</button>
+          <button type="button" onclick="setSnackFavoritesSort('recent')" class="${sortBtnCls(sortMode === 'recent')}">Zuletzt genutzt</button>
+        </div>` : ''}
+      </div>
+      ${showSearch ? `<div class="relative flex items-center">
+        <span class="pointer-events-none absolute left-2.5 text-zinc-500 flex items-center">${uiIcon('search', 'w-3.5 h-3.5')}</span>
+        <input id="snackFavSearchInput" type="search" value="${escapeHtmlAttr(snackFavSearchQuery)}" oninput="setSnackFavoritesSearch(this.value)"
+          placeholder="Favoriten filtern (Name oder EAN)…" autocomplete="off"
+          class="w-full pl-8 pr-8 py-1.5 rounded-xl bg-zinc-950 border border-border text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-400" />
+        <button id="snackFavSearchClear" type="button" onclick="clearSnackFavoritesSearch()" aria-label="Suche zurücksetzen"
+          class="${snackFavSearchQuery ? '' : 'hidden'} absolute right-2 w-5 h-5 rounded-md text-zinc-400 hover:text-white flex items-center justify-center">
+          ${uiIcon('x', 'w-3 h-3')}
+        </button>
+      </div>` : ''}
+      <div id="snackFavListWrap">${renderSnackFavoritesListHtml()}</div>
+      ${all.length ? '<p class="text-[10px] text-zinc-500">1-Tap bucht sofort die gespeicherte Standard-Portion (inkl. Rückgängig-Toast).</p>' : ''}
+    </div>`;
+}
+
+function quickLogSnackFavorite(favId) {
+  const fav = ensureSnackFavorites().find(f => f.id === favId);
+  if (!fav) return;
+  const dateStr = state.selectedDate || getTodayStr();
+  const unit = fav.unit === 'ml' ? 'ml' : 'g';
+  const g = Math.max(1, Math.round(Number(fav.defaultGrams) || (unit === 'ml' ? 250 : 100)));
+  const factor = g / 100;
+  const amtLabel = formatScannedAmountLabel(g, unit);
+
+  const prevUseCount = Math.max(0, Math.round(Number(fav.useCount) || 0));
+  const prevLastUsedAt = fav.lastUsedAt || null;
+
+  let entry = null;
+  if (typeof invLogDirectFromBarcode === 'function' && typeof invEnabled === 'function' && invEnabled()) {
+    entry = invLogDirectFromBarcode({
+      name: fav.name,
+      ean: fav.barcode || '',
+      kcal100: fav.kcal100,
+      p100: fav.p100,
+      c100: fav.c100,
+      f100: fav.f100,
+      unit
+    }, g, unit, dateStr, 0);
+  }
+  if (!entry) {
+    const log = ensureDayLog(dateStr);
+    entry = {
+      id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
+      name: `${fav.name} (${amtLabel})`,
+      kcal: Math.round((Number(fav.kcal100) || 0) * factor),
+      p: scannedRound1((Number(fav.p100) || 0) * factor),
+      c: scannedRound1((Number(fav.c100) || 0) * factor),
+      f: scannedRound1((Number(fav.f100) || 0) * factor),
+      directGrams: g,
+      ...(fav.barcode ? { ean: String(fav.barcode) } : {})
+    };
+    log.entries.push(entry);
+  }
+
+  fav.useCount = prevUseCount + 1;
+  fav.lastUsedAt = new Date().toISOString();
+  fav.updatedAt = fav.lastUsedAt;
+  lastSnackFavUndoCtx = {
+    favId: fav.id,
+    entryId: entry.id,
+    dateStr,
+    prevUseCount,
+    prevLastUsedAt,
+    name: fav.name
+  };
+
+  saveState();
+  render();
+  if (document.getElementById('snackFavListWrap')) {
+    const listEl = document.getElementById('snackFavListWrap');
+    if (listEl) listEl.innerHTML = renderSnackFavoritesListHtml();
+  }
+  showUndoToast(`✓ ${fav.name} (${amtLabel}) gebucht`, 'Rückgängig', undoLastSnackFavoriteLog, 5000);
+}
+
+function undoLastSnackFavoriteLog() {
+  const ctx = lastSnackFavUndoCtx;
+  if (!ctx) return;
+  lastSnackFavUndoCtx = null;
+  const log = state.logs && state.logs[ctx.dateStr];
+  if (log && Array.isArray(log.entries)) {
+    const removed = log.entries.find(e => e && e.id === ctx.entryId);
+    if (removed && typeof invRevertEntry === 'function') invRevertEntry(removed);
+    log.entries = log.entries.filter(e => e && e.id !== ctx.entryId);
+    if (typeof alcAutoSync === 'function') alcAutoSync(log);
+    markDeletedId(ctx.entryId);
+  }
+  const fav = ensureSnackFavorites().find(f => f.id === ctx.favId);
+  if (fav) {
+    fav.useCount = ctx.prevUseCount;
+    fav.lastUsedAt = ctx.prevLastUsedAt;
+    fav.updatedAt = new Date().toISOString();
+  }
+  saveState();
+  render();
+  if (document.getElementById('snackFavListWrap')) {
+    const listEl = document.getElementById('snackFavListWrap');
+    if (listEl) listEl.innerHTML = renderSnackFavoritesListHtml();
+  }
+  showToast(`Rückgängig gemacht: ${ctx.name}`);
+}
+
+function deleteSnackFavorite(favId, reopenHub = true) {
+  const list = ensureSnackFavorites();
+  const fav = list.find(f => f.id === favId);
+  if (!fav) return;
+  markDeletedId(fav.id);
+  if (fav.barcode) markDeletedId('sf_bc_' + eanClean(fav.barcode));
+  state.snackFavorites = list.filter(f => f.id !== favId);
+  if (state.snackFavorites.length < SNACK_FAV_SEARCH_THRESHOLD) snackFavSearchQuery = '';
+  saveState();
+  if (reopenHub) openCaptureDirectHub();
+  showToast(`Favorit „${fav.name}“ entfernt`);
+}
+
+function openEditSnackFavoriteModal(favId) {
+  const fav = ensureSnackFavorites().find(f => f.id === favId);
+  if (!fav) return;
+  const idAttr = escapeHtmlAttr(fav.id);
+  const inp = 'mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-cyan-400';
+  const unit = fav.unit === 'ml' ? 'ml' : 'g';
+  openModal(`
+    <div class="space-y-3">
+      <div class="flex items-start justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button type="button" onclick="openCaptureDirectHub()" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
+          <div>
+            <h3 class="text-base font-semibold text-white">Favorit bearbeiten</h3>
+            <p class="text-[11px] text-zinc-400">${fav.barcode ? `EAN ${escapeHtmlAttr(fav.barcode)} · ` : ''}${fav.useCount || 0}× genutzt</p>
+          </div>
+        </div>
+        <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
+      </div>
+      <label class="block text-[11px] text-zinc-400">Name
+        <input id="sfEditName" type="text" value="${escapeHtmlAttr(fav.name)}" class="${inp}" />
+      </label>
+      <div class="grid grid-cols-3 gap-2">
+        <label class="text-[11px] text-zinc-400">Standard-Portion
+          <input id="sfEditGrams" type="number" inputmode="numeric" min="1" max="5000" value="${Math.max(1, Math.round(Number(fav.defaultGrams) || 100))}" class="${inp}" />
+        </label>
+        <label class="text-[11px] text-zinc-400">Einheit
+          <select id="sfEditUnit" class="${inp}">
+            <option value="g" ${unit === 'g' ? 'selected' : ''}>g</option>
+            <option value="ml" ${unit === 'ml' ? 'selected' : ''}>ml</option>
+          </select>
+        </label>
+        <label class="text-[11px] text-zinc-400">Nutri-Score
+          <select id="sfEditNutri" class="${inp}">
+            <option value="" ${!fav.nutriScore ? 'selected' : ''}>–</option>
+            ${['a', 'b', 'c', 'd', 'e'].map(g => `<option value="${g}" ${fav.nutriScore === g ? 'selected' : ''}>${g.toUpperCase()}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="grid grid-cols-4 gap-2">
+        <label class="text-[11px] text-zinc-400">kcal / 100
+          <input id="sfEditKcal" type="number" inputmode="decimal" min="0" value="${Math.round(Number(fav.kcal100) || 0)}" class="${inp}" />
+        </label>
+        <label class="text-[11px] text-zinc-400">P (g)
+          <input id="sfEditP" type="number" inputmode="decimal" step="0.1" min="0" value="${scannedRound1(fav.p100)}" class="${inp}" />
+        </label>
+        <label class="text-[11px] text-zinc-400">KH (g)
+          <input id="sfEditC" type="number" inputmode="decimal" step="0.1" min="0" value="${scannedRound1(fav.c100)}" class="${inp}" />
+        </label>
+        <label class="text-[11px] text-zinc-400">F (g)
+          <input id="sfEditF" type="number" inputmode="decimal" step="0.1" min="0" value="${scannedRound1(fav.f100)}" class="${inp}" />
+        </label>
+      </div>
+      <div class="flex gap-2 pt-1">
+        <button type="button" onclick="deleteSnackFavorite('${idAttr}', true)" class="px-3.5 py-2.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-300 text-xs font-semibold transition">Entfernen</button>
+        <button type="button" onclick="saveEditedSnackFavorite('${idAttr}')" class="flex-1 py-2.5 rounded-xl bg-cyan-400 hover:bg-cyan-300 text-zinc-950 text-xs font-semibold transition">Speichern</button>
+      </div>
+    </div>`);
+}
+
+function saveEditedSnackFavorite(favId) {
+  const fav = ensureSnackFavorites().find(f => f.id === favId);
+  if (!fav) return;
+  const name = String(document.getElementById('sfEditName')?.value || '').trim();
+  if (!name) { showToast('Bitte einen Namen eingeben.'); return; }
+  fav.name = name;
+  fav.defaultGrams = Math.max(1, Math.round(Number(document.getElementById('sfEditGrams')?.value) || 100));
+  fav.unit = document.getElementById('sfEditUnit')?.value === 'ml' ? 'ml' : 'g';
+  fav.nutriScore = normalizeNutriScore(document.getElementById('sfEditNutri')?.value);
+  fav.kcal100 = Math.max(0, Math.round(Number(document.getElementById('sfEditKcal')?.value) || 0));
+  fav.p100 = Math.max(0, scannedRound1(document.getElementById('sfEditP')?.value));
+  fav.c100 = Math.max(0, scannedRound1(document.getElementById('sfEditC')?.value));
+  fav.f100 = Math.max(0, scannedRound1(document.getElementById('sfEditF')?.value));
+  fav.updatedAt = new Date().toISOString();
+  // useCount, lastUsedAt und barcode bleiben unverändert erhalten
+  saveState();
+  openCaptureDirectHub();
+  showToast(`✓ „${fav.name}“ aktualisiert`);
+}
+
 function openCaptureDirectHub() {
   const inv = typeof invEnabled === 'function' && invEnabled();
   const aiOn = isModuleEnabled('ai');
@@ -29560,7 +30094,17 @@ function openCaptureDirectHub() {
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
       ${inv && typeof invRenderModePills === 'function' ? invRenderModePills('openCaptureDirectHub()') : ''}
-      <div class="space-y-2">
+      <button type="button" onclick="captureHubGo('directBarcode')"
+        class="w-full flex items-center gap-3 text-left rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 px-3.5 py-3 transition">
+        <span class="text-cyan-400 shrink-0">${uiIcon('barcode', 'w-5 h-5')}</span>
+        <span class="min-w-0 flex-1">
+          <span class="block text-[13px] font-semibold text-white">Barcode scannen</span>
+          <span class="block text-[11px] text-cyan-200/80">Nährwerte &amp; Nutri-Score laden · direkt buchen</span>
+        </span>
+        <span class="text-cyan-400 shrink-0">${uiIcon('chevron', 'w-4 h-4')}</span>
+      </button>
+      ${renderSnackFavoritesSection()}
+      <div class="space-y-2 pt-1">
         ${captureHubOptionBtn('zap', 'Foto / Scan (ohne Lager)', 'Unbekannter Artikel per Foto, Text oder Sprache · 1-Tap Privat', "captureHubGo('quickAdhoc')")}
         ${receiptsOn ? captureHubOptionBtn('receipt', 'Bonerfassung', 'Bild oder Dokumente wie PDF', "captureHubGo('directReceipt')") : ''}
         ${aiOn ? captureHubOptionBtn('camera', 'Bildanalyse per KI', 'Kamera oder Galerie (Mahlzeit / Teller)', "captureHubGo('meal')") : ''}
@@ -29571,6 +30115,7 @@ function openCaptureDirectHub() {
 }
 
 function captureHubGo(kind) {
+  if (kind === 'directBarcode') { closeModal(); openBarcodeModal('direct'); return; }
   if (kind === 'mealLog') { openMealLogModal(); return; }
   if (kind === 'quickAdhoc') { closeModal(); openQuickAdhocModal(); return; }
   if (kind === 'directReceipt') { openReceiptScanModal('direct'); return; }
