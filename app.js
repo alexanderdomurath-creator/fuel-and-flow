@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-619';
+const APP_VERSION = 'v20261228-620';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -14552,7 +14552,7 @@ const RECIPE_DETAIL_SECTION_DEFAULTS = {
   ingredients: true,
   steps: false,
   info: false,
-  photos: false,
+  photos: true,
   links: false
 };
 let recipeDetailSectionState = {};
@@ -14804,11 +14804,45 @@ function addRecipeToTodayPlanFromDetail(recipeId, scale = 1) {
   showToast(`📅 „${rec.name} (${formatRecipeScaleLabel(mult)})“ für heute eingeplant`);
 }
 
-async function handleRecipePhotoUpload(event, recipeId) {
+function renderRecipePhotoControlsHtml(targetId, opts = {}) {
+  const isEditing = !!opts.isEditing;
+  const compact = !!opts.compact;
+  const statusId = opts.statusId || (isEditing ? 'recipe-editor-photo-status' : 'recipe-photo-upload-status');
+  const qId = String(targetId || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const editArg = isEditing ? 'true' : 'false';
+  const tr = (k, fb) => (typeof t === 'function' ? (t(k) !== k ? t(k) : fb) : fb);
+  const camLabel = tr('recipePhoto.camera', 'Kamera');
+  const galLabel = tr('recipePhoto.gallery', 'Galerie / Datei');
+  const padCls = compact ? 'min-h-[38px] py-1.5 px-2.5 text-[11px]' : 'min-h-[44px] py-2 px-3 text-xs';
+  return `
+    <div class="flex gap-2">
+      <label class="flex-1 flex items-center justify-center gap-1.5 ${padCls} rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border font-medium text-zinc-200 cursor-pointer transition">
+        ${uiIcon('camera', 'w-4 h-4 text-cyan-400 shrink-0')}<span>${escapeHtmlAttr(camLabel)}</span>
+        <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${qId}', ${editArg})" class="hidden" />
+      </label>
+      <label class="flex-1 flex items-center justify-center gap-1.5 ${padCls} rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border font-medium text-zinc-200 cursor-pointer transition">
+        ${uiIcon('image', 'w-4 h-4 text-zinc-300 shrink-0')}<span>${escapeHtmlAttr(galLabel)}</span>
+        <input type="file" accept="image/*" multiple onchange="handleRecipePhotoUpload(event, '${qId}', ${editArg})" class="hidden" />
+      </label>
+    </div>
+    ${opts.omitStatus ? '' : `<div id="${escapeHtmlAttr(statusId)}" class="text-[11px] text-zinc-500 empty:hidden"></div>`}
+  `;
+}
+
+function deleteEditingRecipePhoto(photoId) {
+  if (!editingRecipe || !Array.isArray(editingRecipe.photos)) return;
+  editingRecipe.photos = editingRecipe.photos.filter(p => p && p.id !== photoId);
+  render();
+  showToast('Foto entfernt');
+}
+
+async function handleRecipePhotoUpload(event, recipeId, isEditing = false) {
   const input = event?.target;
   const files = input?.files ? Array.from(input.files) : [];
   if (!files.length) return;
-  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  const rec = isEditing
+    ? editingRecipe
+    : (state.recipes || []).find(r => r.id === recipeId);
   if (!rec) return;
   if (!Array.isArray(rec.photos)) rec.photos = [];
   const MAX_PHOTOS = 6;
@@ -14820,16 +14854,19 @@ async function handleRecipePhotoUpload(event, recipeId) {
   }
 
   const toProcess = files.slice(0, remaining);
-  const statusEl = document.getElementById('recipe-photo-upload-status');
+  const statusId = isEditing ? 'recipe-editor-photo-status' : 'recipe-photo-upload-status';
+  const statusEl = document.getElementById(statusId) || document.getElementById('recipe-photo-upload-status');
   if (statusEl) {
-    statusEl.textContent = '⏳ Foto wird komprimiert…';
+    statusEl.textContent = toProcess.length > 1
+      ? `⏳ ${toProcess.length} Fotos werden komprimiert…`
+      : '⏳ Foto wird komprimiert…';
     statusEl.className = 'text-[11px] text-zinc-400';
   }
 
   let added = 0;
   try {
     for (let i = 0; i < toProcess.length; i++) {
-      const prepared = await prepareAiPhotoFile(toProcess[i], 720, 0.72);
+      const prepared = await prepareAiPhotoFile(toProcess[i], 1280, 0.8, { preferWebp: true });
       if (prepared && prepared.previewUrl) {
         rec.photos.unshift({
           id: 'rph_' + (Date.now() + i) + '_' + Math.floor(Math.random() * 1000),
@@ -14840,23 +14877,26 @@ async function handleRecipePhotoUpload(event, recipeId) {
       }
     }
     if (added > 0) {
-      try {
-        await flushPhotosToIdb(state);
-        persistStateLocal();
-      } catch (quotaErr) {
-        rec.photos.splice(0, added);
-        showToast('Speicherplatz voll – bitte zuerst ältere Rezeptfotos entfernen.');
-        render();
-        return;
+      if (!isEditing) {
+        try {
+          await flushPhotosToIdb(state);
+          persistStateLocal();
+        } catch (quotaErr) {
+          rec.photos.splice(0, added);
+          showToast('Speicherplatz voll – bitte zuerst ältere Rezeptfotos entfernen.');
+          render();
+          return;
+        }
+        saveState();
       }
-      saveState();
       render();
       showToast(added === 1 ? '📸 Foto zum Rezept hinzugefügt' : `📸 ${added} Fotos zum Rezept hinzugefügt`);
     }
   } catch (err) {
-    showToast(`Foto-Fehler: ${err?.message || 'Konnte nicht geladen werden'}`);
+    const msg = err?.message || 'Konnte nicht geladen werden';
+    showToast(`Foto-Fehler: ${msg}`);
     if (statusEl) {
-      statusEl.textContent = `Fehler: ${err?.message || 'Unbekannter Fehler'}`;
+      statusEl.textContent = `Fehler: ${msg}`;
       statusEl.className = 'text-[11px] text-rose-400';
     }
   } finally {
@@ -15741,26 +15781,7 @@ function renderRecipeDetailPage(rec) {
               </div>
             `}
 
-            ${canAddMorePhotos ? (typeof emberCaptureRenderBar === 'function' ? emberCaptureRenderBar({
-              key: `recipe_photo_${rec.id}`,
-              allowPdf: false,
-              multiple: true,
-              compact: true,
-              ariaLabel: 'Rezeptfoto aufnehmen oder wählen',
-              onFiles: (files, ev) => handleRecipePhotoUpload(ev, rec.id)
-            }) : `
-              <div class="flex gap-2">
-                <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-                  ${uiIcon('camera')}<span>Kamera</span>
-                  <input type="file" accept="image/*" capture="environment" onchange="handleRecipePhotoUpload(event, '${q(rec.id)}')" class="hidden" />
-                </label>
-                <label class="flex-1 flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 cursor-pointer transition">
-                  ${uiIcon('image')}<span>Foto auswählen</span>
-                  <input type="file" accept="image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif" multiple onchange="handleRecipePhotoUpload(event, '${q(rec.id)}')" class="hidden" />
-                </label>
-              </div>
-            `) : ''}
-            <div id="recipe-photo-upload-status" class="text-[11px] text-zinc-500 empty:hidden"></div>
+            ${canAddMorePhotos ? renderRecipePhotoControlsHtml(rec.id, { isEditing: false, statusId: 'recipe-photo-upload-status' }) : ''}
           </div>
         ` : ''}
       </section>
@@ -16558,6 +16579,33 @@ function renderRecipesTab() {
           ` : ''}
         </div>
 
+        <!-- Fotos im Rezept-Editor -->
+        ${(() => {
+          const editPhotos = getRecipePhotos(editingRecipe);
+          const canAdd = editPhotos.length < 6;
+          return `
+            <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
+              <div class="flex items-center justify-between gap-2">
+                <span class="text-xs font-medium text-zinc-300 inline-flex items-center gap-1.5">${uiIcon('camera', 'w-3.5 h-3.5 text-zinc-400')}<span>Fotos (${editPhotos.length}/6)</span></span>
+              </div>
+              ${editPhotos.length > 0 ? `
+                <div class="grid grid-cols-3 gap-2">
+                  ${editPhotos.map(ph => `
+                    <div class="relative aspect-square rounded-xl overflow-hidden bg-zinc-900 border border-border">
+                      <img src="${ph.dataUrl}" alt="${escapeHtmlAttr(editingRecipe.name || 'Rezept')}" class="w-full h-full object-cover" />
+                      <button type="button" onclick="deleteEditingRecipePhoto('${String(ph.id).replace(/'/g, "\\'")}')" title="Foto entfernen" aria-label="Foto entfernen"
+                        class="absolute top-1 right-1 w-6 h-6 rounded-lg bg-black/70 hover:bg-rose-500/85 text-zinc-200 text-xs flex items-center justify-center transition">✕</button>
+                    </div>
+                  `).join('')}
+                </div>
+              ` : `
+                <p class="text-[11px] text-zinc-500">Noch keine Fotos hinterlegt – direkt per Kamera aufnehmen oder aus der Galerie wählen.</p>
+              `}
+              ${canAdd ? renderRecipePhotoControlsHtml(editingRecipe.id || '__new__', { isEditing: true, statusId: 'recipe-editor-photo-status' }) : ''}
+            </div>
+          `;
+        })()}
+
         <!-- Bewertung & Tags im Rezept-Editor -->
         <div class="rounded-2xl bg-zinc-950/70 border border-border p-3 space-y-2.5">
           ${typeof recipeEditorFavRowHtml === 'function' ? recipeEditorFavRowHtml(editingRecipe) : ''}
@@ -17271,6 +17319,7 @@ function renderRecipeExpandedPanelHtml(rec) {
                 ` : ''}
               </div>
             ` : ''}
+            ${photos.length < 6 ? renderRecipePhotoControlsHtml(rec.id, { isEditing: false, compact: true, statusId: 'recipe-card-photo-status-' + rec.id }) : ''}
 
             ${rec.summary ? `<p class="text-xs text-zinc-300 leading-relaxed">${escapeHtmlAttr(rec.summary)}</p>` : ''}
 
@@ -23131,6 +23180,9 @@ function saveEditedRecipe(asCopy) {
       removedOldMat = state.materials.length < beforeMatLen;
       if (typeof markDeletedId === 'function') markDeletedId(convertFromMatId);
     }
+  }
+  if (Array.isArray(cleanRec.photos) && cleanRec.photos.length && typeof flushPhotosToIdb === 'function') {
+    flushPhotosToIdb(state).catch(() => {});
   }
   const savedOk = saveState();
   if (!savedOk) {
@@ -29720,7 +29772,7 @@ function readFileAsDataUrl(file) {
   });
 }
 
-function compressDrawableToJpeg(source, srcW, srcH, maxDim = 1024, quality = 0.8) {
+function compressDrawableToJpeg(source, srcW, srcH, maxDim = 1024, quality = 0.8, opts = {}) {
   let w = srcW;
   let h = srcH;
   if (!w || !h) throw new Error('Ungültige Bildgröße.');
@@ -29734,21 +29786,39 @@ function compressDrawableToJpeg(source, srcW, srcH, maxDim = 1024, quality = 0.8
   const ctx = canvas.getContext('2d');
   if (!ctx) throw new Error('Canvas-Kontext nicht verfügbar.');
   ctx.drawImage(source, 0, 0, w, h);
-  const dataUrl = canvas.toDataURL('image/jpeg', quality);
+  let mimeType = 'image/jpeg';
+  let dataUrl = '';
+  if (opts && opts.preferWebp) {
+    try {
+      const webpUrl = canvas.toDataURL('image/webp', quality);
+      if (webpUrl && webpUrl.startsWith('data:image/webp')) {
+        dataUrl = webpUrl;
+        mimeType = 'image/webp';
+      }
+    } catch (e) {}
+  }
+  if (!dataUrl) {
+    dataUrl = canvas.toDataURL('image/jpeg', quality);
+    mimeType = 'image/jpeg';
+  }
   const parts = dataUrl.split(',');
   if (!parts[1] || parts[1].length < 32) {
     throw new Error('Bildkomprimierung ergab leere Daten.');
   }
-  return { base64: parts[1], mimeType: 'image/jpeg', previewUrl: dataUrl };
+  return { base64: parts[1], mimeType, previewUrl: dataUrl };
 }
 
-async function prepareAiPhotoFile(file, maxDim = 1024, quality = 0.8) {
-  // 1. Schneller, speicherschonender Weg über createImageBitmap (ideal für große Smartphone-Kamerafotos)
+async function prepareAiPhotoFile(file, maxDim = 1024, quality = 0.8, opts = {}) {
+  // 1. Schneller, speicherschonender Weg über createImageBitmap mit EXIF-Orientierung
   if (typeof createImageBitmap === 'function') {
     let bitmap = null;
     try {
-      bitmap = await createImageBitmap(file);
-      return compressDrawableToJpeg(bitmap, bitmap.width, bitmap.height, maxDim, quality);
+      try {
+        bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+      } catch (orientErr) {
+        bitmap = await createImageBitmap(file);
+      }
+      return compressDrawableToJpeg(bitmap, bitmap.width, bitmap.height, maxDim, quality, opts);
     } catch (e) {
       // Fallback unten nutzen
     } finally {
@@ -29769,7 +29839,7 @@ async function prepareAiPhotoFile(file, maxDim = 1024, quality = 0.8) {
         el.onerror = () => { clearTimeout(timer); reject(new Error('Bildformat konnte nicht dekodiert werden.')); };
         el.src = objUrl;
       });
-      return compressDrawableToJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxDim, quality);
+      return compressDrawableToJpeg(img, img.naturalWidth || img.width, img.naturalHeight || img.height, maxDim, quality, opts);
     } catch (e) {
       // Fallback 3 unten nutzen (z. B. HEIC/HEIF auf manchen Browsern)
     } finally {
