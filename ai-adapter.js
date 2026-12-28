@@ -12,12 +12,27 @@
 
   const AI_CFG_PREFIX = 'ember_ai_config_v2';
   const LEGACY_GEMINI_KEY = 'fuel_and_flow_gemini_key';
+  const GEMINI_CUSTOM_VALUE = '__custom__';
+  const GEMINI_MODEL_OPTIONS = [
+    { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Schnell · Standard)' },
+    { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Allzweck)' },
+    { value: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen (Allround · Free Tier)' },
+    { value: 'gemini-helium', label: 'Gemini Helium (Standard-Multimodal)' },
+    { value: 'gemini-4-neon', label: 'Gemini 4 Neon (Stark · Paid API)' },
+    { value: 'gemini-4-carbon', label: 'Gemini 4 Carbon (Reasoning · Paid API)' },
+    { value: GEMINI_CUSTOM_VALUE, label: 'Eigenes Modell (manuelle ID)…' }
+  ];
+
+  function _isKnownGeminiModel(model) {
+    const m = String(model || '').trim();
+    return Boolean(m && GEMINI_MODEL_OPTIONS.some(o => o.value !== GEMINI_CUSTOM_VALUE && o.value === m));
+  }
 
   const AI_PROVIDER_DEFAULTS = {
     gemini: {
       id: 'gemini',
       label: 'Google Gemini (Empfohlen · Free Tier)',
-      model: 'gemini-2.5-flash',
+      model: 'gemini-3.5-flash-lite',
       placeholder: 'AIza…',
       portalUrl: 'https://aistudio.google.com/apikey',
       portalName: 'Google AI Studio',
@@ -418,6 +433,12 @@
     const cfg = getAiConfig();
     const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
     const def = AI_PROVIDER_DEFAULTS[cfg.provider] || AI_PROVIDER_DEFAULTS.gemini;
+    const isGemini = cfg.provider === 'gemini';
+    const isCustomGemini = isGemini && !_isKnownGeminiModel(cfg.model);
+    const selectedGeminiOption = isCustomGemini ? GEMINI_CUSTOM_VALUE : (isGemini ? cfg.model : def.model);
+    const showCustomInput = !isGemini || isCustomGemini;
+    const customInputValue = isGemini ? (isCustomGemini ? cfg.model : '') : cfg.model;
+    const customPlaceholder = isGemini ? 'z. B. gemini-2.5-flash' : def.model;
     return `
       <div id="aiByokCard" class="rounded-2xl bg-zinc-900/90 border border-border p-3 space-y-2.5">
         <div class="flex items-center justify-between gap-2">
@@ -437,8 +458,13 @@
             <option value="anthropic" ${cfg.provider === 'anthropic' ? 'selected' : ''}>Anthropic Claude</option>
             <option value="openai" ${cfg.provider === 'openai' ? 'selected' : ''}>OpenAI ChatGPT</option>
           </select>
-          <input id="aiByokModel" type="text" value="${esc(cfg.model)}" placeholder="${esc(def.model)}"
-            class="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs font-mono text-white" />
+          <select id="aiByokGeminiModel" onchange="aiOnGeminiModelChange()"
+            class="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs text-white ${isGemini ? '' : 'hidden'}">
+            ${GEMINI_MODEL_OPTIONS.map(o => `<option value="${esc(o.value)}" ${selectedGeminiOption === o.value ? 'selected' : ''}>${esc(o.label)}</option>`).join('')}
+          </select>
+          <input id="aiByokModel" type="text" value="${esc(customInputValue)}" placeholder="${esc(customPlaceholder)}"
+            oninput="aiOnCustomModelInput()"
+            class="px-3 py-2 rounded-xl bg-zinc-950 border border-zinc-700 focus:border-cyan-500 focus:outline-none text-xs font-mono text-white ${showCustomInput ? '' : 'hidden'} ${isCustomGemini ? 'sm:col-span-2' : ''}" />
         </div>
 
         <div class="flex gap-1.5">
@@ -462,25 +488,107 @@
     `;
   }
 
+  function _syncModelControlsLayout(provider, geminiVal) {
+    const gemEl = document.getElementById('aiByokGeminiModel');
+    const mdlEl = document.getElementById('aiByokModel');
+    const isGemini = _normalizeProvider(provider) === 'gemini';
+    const isCustomGemini = isGemini && geminiVal === GEMINI_CUSTOM_VALUE;
+    if (gemEl) gemEl.classList.toggle('hidden', !isGemini);
+    if (mdlEl) {
+      mdlEl.classList.toggle('hidden', isGemini && !isCustomGemini);
+      mdlEl.classList.toggle('sm:col-span-2', isCustomGemini);
+    }
+  }
+
+  function _resolveSelectedModel() {
+    const provEl = document.getElementById('aiByokProvider');
+    const gemEl = document.getElementById('aiByokGeminiModel');
+    const mdlEl = document.getElementById('aiByokModel');
+    const provider = _normalizeProvider(provEl?.value || 'gemini');
+    if (provider === 'gemini' && gemEl) {
+      if (gemEl.value === GEMINI_CUSTOM_VALUE) {
+        const customModel = String(mdlEl?.value || '').trim();
+        return { provider, model: customModel, isCustomEmpty: !customModel };
+      }
+      return { provider, model: String(gemEl.value || '').trim(), isCustomEmpty: false };
+    }
+    return { provider, model: String(mdlEl?.value || '').trim(), isCustomEmpty: false };
+  }
+
+  function _persistModelIfConfigured(provider, model) {
+    const cleanModel = String(model || '').trim();
+    if (!cleanModel) return;
+    const keyEl = document.getElementById('aiByokKey');
+    const apiKey = String(keyEl?.value || '').trim();
+    if (!apiKey) return;
+    setAiConfig({ provider, model: cleanModel, apiKey });
+  }
+
+  function aiOnGeminiModelChange() {
+    const gemEl = document.getElementById('aiByokGeminiModel');
+    const mdlEl = document.getElementById('aiByokModel');
+    if (!gemEl) return;
+    const val = gemEl.value;
+    _syncModelControlsLayout('gemini', val);
+    if (val === GEMINI_CUSTOM_VALUE) {
+      if (mdlEl) {
+        mdlEl.placeholder = 'z. B. gemini-2.5-flash';
+        mdlEl.focus();
+      }
+      // Keine leere Modell-ID beim Umschalten auf __custom__ persistieren
+      return;
+    }
+    _persistModelIfConfigured('gemini', val);
+  }
+
+  function aiOnCustomModelInput() {
+    const { provider, model, isCustomEmpty } = _resolveSelectedModel();
+    if (isCustomEmpty || !model) return;
+    _persistModelIfConfigured(provider, model);
+  }
+
   function aiOnProviderChange() {
     const provEl = document.getElementById('aiByokProvider');
+    const gemEl = document.getElementById('aiByokGeminiModel');
     const mdlEl = document.getElementById('aiByokModel');
     const keyEl = document.getElementById('aiByokKey');
     if (!provEl) return;
-    const def = AI_PROVIDER_DEFAULTS[_normalizeProvider(provEl.value)];
-    if (mdlEl) mdlEl.value = def.model;
+    const provider = _normalizeProvider(provEl.value);
+    const def = AI_PROVIDER_DEFAULTS[provider];
+    if (provider === 'gemini') {
+      const nextVal = _isKnownGeminiModel(def.model) ? def.model : GEMINI_CUSTOM_VALUE;
+      if (gemEl) gemEl.value = nextVal;
+      if (mdlEl) {
+        mdlEl.value = nextVal === GEMINI_CUSTOM_VALUE ? def.model : '';
+        mdlEl.placeholder = 'z. B. gemini-2.5-flash';
+      }
+      _syncModelControlsLayout('gemini', nextVal);
+    } else {
+      if (mdlEl) {
+        mdlEl.value = def.model;
+        mdlEl.placeholder = def.model;
+      }
+      _syncModelControlsLayout(provider, '');
+    }
     if (keyEl) keyEl.placeholder = def.placeholder;
   }
 
   function aiSaveSettingsCard() {
-    const provEl = document.getElementById('aiByokProvider');
-    const mdlEl = document.getElementById('aiByokModel');
     const keyEl = document.getElementById('aiByokKey');
     const msgEl = document.getElementById('aiByokMsg');
     const stEl = document.getElementById('aiByokStatus');
+    const { provider, model, isCustomEmpty } = _resolveSelectedModel();
+    if (isCustomEmpty) {
+      if (msgEl) {
+        msgEl.classList.remove('hidden');
+        msgEl.className = 'text-[11px] text-amber-300';
+        msgEl.textContent = 'Bitte zuerst eine eigene Gemini-Modell-ID eingeben.';
+      }
+      return;
+    }
     const cfg = setAiConfig({
-      provider: provEl?.value || 'gemini',
-      model: mdlEl?.value || '',
+      provider,
+      model,
       apiKey: keyEl?.value || ''
     });
     if (typeof setCentralGeminiApiKey === 'function' && cfg.provider === 'gemini') {
@@ -500,14 +608,21 @@
   }
 
   async function aiTestSettingsCard() {
-    const provEl = document.getElementById('aiByokProvider');
-    const mdlEl = document.getElementById('aiByokModel');
     const keyEl = document.getElementById('aiByokKey');
     const msgEl = document.getElementById('aiByokMsg');
     const btn = document.getElementById('aiByokTestBtn');
+    const { provider, model, isCustomEmpty } = _resolveSelectedModel();
+    if (isCustomEmpty) {
+      if (msgEl) {
+        msgEl.classList.remove('hidden');
+        msgEl.className = 'text-[11px] text-amber-300';
+        msgEl.textContent = 'Bitte zuerst eine eigene Gemini-Modell-ID eingeben.';
+      }
+      return;
+    }
     const overrideConfig = {
-      provider: provEl?.value || 'gemini',
-      model: mdlEl?.value || '',
+      provider,
+      model,
       apiKey: keyEl?.value || ''
     };
     if (!overrideConfig.apiKey.trim()) {
@@ -601,6 +716,7 @@
   }
 
   root.AI_PROVIDER_DEFAULTS = AI_PROVIDER_DEFAULTS;
+  root.GEMINI_MODEL_OPTIONS = GEMINI_MODEL_OPTIONS;
   root.getAiConfig = getAiConfig;
   root.setAiConfig = setAiConfig;
   root.clearAiConfig = clearAiConfig;
@@ -614,6 +730,8 @@
   root.aiRenderHowToDetails = aiRenderHowToDetails;
   root.aiRenderSettingsCard = aiRenderSettingsCard;
   root.aiOnProviderChange = aiOnProviderChange;
+  root.aiOnGeminiModelChange = aiOnGeminiModelChange;
+  root.aiOnCustomModelInput = aiOnCustomModelInput;
   root.aiSaveSettingsCard = aiSaveSettingsCard;
   root.aiTestSettingsCard = aiTestSettingsCard;
   root.aiClearSettingsCard = aiClearSettingsCard;
