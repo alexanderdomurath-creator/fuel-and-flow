@@ -275,7 +275,7 @@ function getActiveSmartReminders(nowDate = new Date()) {
         title: kcalToday === 0 ? 'Noch keine Mahlzeiten geloggt' : 'Tagesbilanz ergänzen',
         body: `${kcalToday.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} / ${target.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal erfasst – noch ${Math.max(0, remKcal).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal im Bedarf.`,
         actionsHtml: `
-          <button type="button" onclick="state.selectedDate='${today}'; closeModal(); openQuickLogModal();"
+          <button type="button" onclick="state.selectedDate='${today}'; closeModal(); openCaptureDirectHub('${today}');"
             class="px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-[11px] font-semibold transition">+ Mahlzeit</button>
           <button type="button" onclick="closeModal(); openVoiceQuickLogModal();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-[11px] font-semibold transition">Einsprechen</button>
@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-612';
+const APP_VERSION = 'v20261228-613';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -9114,7 +9114,7 @@ function renderFoodTodaySummaryCard() {
       </div>
       ${renderGroupedMealEntries(log)}
 
-      <button type="button" onclick="openQuickLogModal()"
+      <button type="button" onclick="openCaptureDirectHub('${dateStr}')"
         class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
         ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(dateStr)} erfassen</span>
       </button>
@@ -10187,7 +10187,7 @@ function openRestbudgetMatcherModal(dateStr = state.selectedDate) {
           Lege im Food-Tab ein schnelles Rezept oder einen Snack an — dann schlägt dir der Matcher sie hier direkt offline vor.
         </p>
         <div class="flex justify-center gap-2 pt-1">
-          <button type="button" onclick="closeModal(); openQuickLogModal();" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold transition">
+          <button type="button" onclick="closeModal(); openCaptureDirectHub('${state.selectedDate || getTodayStr()}');" class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-semibold transition">
             + Mahlzeit loggen
           </button>
           <button type="button" onclick="closeModal(); switchTab('food');" class="px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">
@@ -13527,7 +13527,7 @@ function renderDashboard() {
 
       ${renderGroupedMealEntries(log)}
 
-      <button type="button" onclick="openQuickLogModal()"
+      <button type="button" onclick="openCaptureDirectHub('${state.selectedDate || getTodayStr()}')"
         class="w-full py-3.5 sm:py-2.5 px-4 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold text-sm sm:text-xs flex items-center justify-center gap-2 transition">
         ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(state.selectedDate)} erfassen</span>
       </button>
@@ -23402,6 +23402,8 @@ function closeModal() {
   if (typeof stopMealPlanVoiceStreamOnly === 'function') stopMealPlanVoiceStreamOnly();
   if (typeof stopRecipeAiAssistantStreamOnly === 'function') stopRecipeAiAssistantStreamOnly();
   if (typeof coachMicStop === 'function') coachMicStop();
+  directLogTargetDate = null;
+  vqlTargetDate = null;
   const box = document.getElementById('modal-box');
   if (box) box.className = MODAL_BOX_DEFAULT_CLS;
   document.getElementById('modal-backdrop').classList.add('hidden');
@@ -23503,9 +23505,6 @@ function showAlertDialog(message) {
   });
 }
 if (typeof window !== 'undefined') window.alert = showAlertDialog;
-
-let quickLogActiveTab = 'quick'; // 'quick' | 'recipes' | 'manual'
-let quickLogSnapshotCache = {};
 
 function getPreviousDateStr(dateStr = state.selectedDate) {
   const parts = String(dateStr || getTodayStr()).split('-').map(Number);
@@ -24159,319 +24158,6 @@ function renderMealLogModal() {
       ${bodyHtml}
     </div>
   `);
-}
-
-function getTopFrequentMeals(limit = 6) {
-  const map = new Map();
-  const entriesByDate = Object.entries(state.logs || {})
-    .filter(([ds, l]) => ds && l && Array.isArray(l.entries) && l.entries.length > 0)
-    .sort((a, b) => b[0].localeCompare(a[0]))
-    .slice(0, 60);
-
-  entriesByDate.forEach(([dateStr, dayLog]) => {
-    (dayLog.entries || []).forEach(e => {
-      if (!e || !e.name) return;
-      const cleanName = String(e.name).trim();
-      if (!cleanName) return;
-      const key = (e.recipeId ? `rec:${e.recipeId}` : `name:${cleanName.toLowerCase()}`);
-      const prev = map.get(key);
-      if (!prev) {
-        map.set(key, {
-          name: cleanName,
-          recipeId: e.recipeId || null,
-          kcal: Math.round(Number(e.kcal) || 0),
-          p: Math.round((Number(e.p) || 0) * 10) / 10,
-          c: Math.round((Number(e.c) || 0) * 10) / 10,
-          f: Math.round((Number(e.f) || 0) * 10) / 10,
-          count: 1,
-          lastDate: dateStr
-        });
-      } else {
-        prev.count += 1;
-        if (dateStr > prev.lastDate) {
-          prev.lastDate = dateStr;
-          prev.kcal = Math.round(Number(e.kcal) || 0);
-          prev.p = Math.round((Number(e.p) || 0) * 10) / 10;
-          prev.c = Math.round((Number(e.c) || 0) * 10) / 10;
-          prev.f = Math.round((Number(e.f) || 0) * 10) / 10;
-        }
-      }
-    });
-  });
-
-  return [...map.values()]
-    .sort((a, b) => b.count - a.count || b.lastDate.localeCompare(a.lastDate))
-    .slice(0, limit);
-}
-
-function logQuickSnapshotEntry(snapKey) {
-  const item = quickLogSnapshotCache[snapKey];
-  if (!item) return;
-  if (!confirmPastDayEdit(state.selectedDate, () => logQuickSnapshotEntry(snapKey), {
-    onSwitchToday: () => logQuickSnapshotEntry(snapKey)
-  })) return;
-  const log = ensureDayLog(state.selectedDate);
-  log.entries.push({
-    id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
-    ...(item.recipeId ? { recipeId: item.recipeId } : {}),
-    name: item.name,
-    kcal: Math.round(Number(item.kcal) || 0),
-    p: Math.round((Number(item.p) || 0) * 10) / 10,
-    c: Math.round((Number(item.c) || 0) * 10) / 10,
-    f: Math.round((Number(item.f) || 0) * 10) / 10
-  });
-  const hasInvSrc = Array.isArray(item.inv) || Array.isArray(item.invItems);
-  if (hasInvSrc && typeof invRebookDuplicate === 'function') {
-    // Eintrag stammt von gestern und trägt Buchungsdaten → exakt diese Mengen erneut buchen
-    invRebookDuplicate(log.entries[log.entries.length - 1], item);
-  }
-  if (item.recipeId) {
-    const rec = (state.recipes || []).find(r => r.id === item.recipeId);
-    if (rec) {
-      if (!hasInvSrc) {
-      const mm = /\((\d+(?:[.,]\d+)?)x\)\s*$/.exec(String(item.name || ''));
-      invHook(log, invRecipeItems(rec, mm ? Number(mm[1].replace(',', '.')) : 1));
-      }
-      rec.eatenCount = getRecipeEatenCount(rec);
-    }
-  }
-  saveState();
-  closeModal();
-  render();
-  if (typeof showToast === 'function') {
-    showToast(`✓ „${item.name}“ hinzugefügt`);
-  }
-}
-
-function copyAllYesterdayEntries() {
-  const yStr = getPreviousDateStr(state.selectedDate);
-  const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
-  if (!yEntries.length) return;
-  if (!confirmPastDayEdit(state.selectedDate, () => copyAllYesterdayEntries(), {
-    onSwitchToday: () => copyAllYesterdayEntries()
-  })) return;
-  const log = ensureDayLog(state.selectedDate);
-  const now = Date.now();
-  yEntries.forEach((e, idx) => {
-    const copy = {
-      id: `ent_${now}_y_${idx}_${Math.floor(Math.random() * 1000)}`,
-      ...(e.recipeId ? { recipeId: e.recipeId } : {}),
-      name: e.name,
-      kcal: Math.round(Number(e.kcal) || 0),
-      p: Math.round((Number(e.p) || 0) * 10) / 10,
-      c: Math.round((Number(e.c) || 0) * 10) / 10,
-      f: Math.round((Number(e.f) || 0) * 10) / 10
-    };
-    log.entries.push(copy);
-    // Warenwirtschaft: Verbrauch des Originals erneut vom Bestand buchen
-    if (typeof invRebookDuplicate === 'function') invRebookDuplicate(copy, e);
-  });
-  saveState();
-  closeModal();
-  render();
-  if (typeof showToast === 'function') {
-    showToast(`✓ ${yEntries.length} ${yEntries.length === 1 ? 'Mahlzeit' : 'Mahlzeiten'} von gestern übernommen`);
-  }
-}
-
-function openQuickLogModal(tabOverride = null) {
-  if (tabOverride && ['quick', 'recipes', 'manual'].includes(tabOverride)) {
-    quickLogActiveTab = tabOverride;
-  } else if (!['quick', 'recipes', 'manual'].includes(quickLogActiveTab)) {
-    quickLogActiveTab = 'quick';
-  }
-
-  quickLogSnapshotCache = {};
-  const yStr = getPreviousDateStr(state.selectedDate);
-  const yEntries = Array.isArray(state.logs?.[yStr]?.entries) ? state.logs[yStr].entries : [];
-  const topMeals = getTopFrequentMeals(6);
-  const snacks = typeof ensureSnacksArray === 'function' ? ensureSnacksArray().slice(0, 6) : [];
-  const recipes = Array.isArray(state.recipes) ? state.recipes : [];
-
-  const regSnap = (prefix, idx, obj) => {
-    const k = `${prefix}_${idx}`;
-    quickLogSnapshotCache[k] = obj;
-    return k;
-  };
-
-  let bodyHtml = '';
-  if (quickLogActiveTab === 'quick') {
-    const yHtml = yEntries.length > 0 ? `
-      <div class="space-y-1.5">
-        <div class="flex items-center justify-between gap-2">
-          <span class="text-xs font-semibold text-zinc-300">Gestern (${formatDisplayDate(yStr)})</span>
-          <button type="button" onclick="copyAllYesterdayEntries()"
-            class="px-2.5 py-1 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold transition">
-            Alle (${yEntries.length}) übernehmen
-          </button>
-        </div>
-        <div class="space-y-1.5">
-          ${yEntries.map((e, i) => {
-            const k = regSnap('y', i, e);
-            return `
-              <div class="flex items-center justify-between gap-2 bg-zinc-900/90 border border-border rounded-2xl px-3 py-2 text-xs">
-                <div class="min-w-0">
-                  <div class="font-medium text-white truncate">${escapeHtmlAttr(e.name)}</div>
-                  <div class="text-[11px] text-zinc-400">${Math.round(e.kcal || 0)} kcal · P ${e.p || 0}g</div>
-                </div>
-                <button type="button" onclick="logQuickSnapshotEntry('${k}')"
-                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-bold text-xs transition">
-                  + Loggen
-                </button>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    ` : '';
-
-    const topHtml = topMeals.length > 0 ? `
-      <div class="space-y-1.5">
-        <div class="text-xs font-semibold text-zinc-300">Top-Mahlzeiten (häufig geloggt)</div>
-        <div class="space-y-1.5">
-          ${topMeals.map((m, i) => {
-            const k = regSnap('top', i, m);
-            return `
-              <div class="flex items-center justify-between gap-2 bg-zinc-900/80 border border-border rounded-2xl px-3 py-2 text-xs">
-                <div class="min-w-0">
-                  <div class="flex items-center gap-1.5">
-                    <span class="font-medium text-white truncate">${escapeHtmlAttr(m.name)}</span>
-                    ${m.count > 1 ? `<span class="px-1.5 py-0.5 rounded-md bg-zinc-800 text-[10px] text-zinc-400 shrink-0">${m.count}×</span>` : ''}
-                  </div>
-                  <div class="text-[11px] text-zinc-400">${m.kcal} kcal · P ${m.p}g</div>
-                </div>
-                <button type="button" onclick="logQuickSnapshotEntry('${k}')"
-                  class="shrink-0 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-cyan-500 hover:text-zinc-950 border border-border text-cyan-300 font-semibold text-xs transition">
-                  + Loggen
-                </button>
-              </div>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    ` : '';
-
-    const snacksHtml = snacks.length > 0 ? `
-      <div class="space-y-1.5">
-        <div class="text-xs font-semibold text-zinc-300">Schnellerfassung</div>
-        <div class="flex flex-wrap gap-1.5">
-          ${snacks.map(s => {
-            const g = Math.max(1, Number(s.grams) || 50);
-            const kcal = Math.round((Number(s.kcal100) || 0) * (g / 100));
-            return `
-              <button type="button" onclick="logSnackToDay('${s.id}'); closeModal();"
-                class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 transition">
-                + ${escapeHtmlAttr(s.name)} <span class="text-zinc-500">${kcal} kcal</span>
-              </button>
-            `;
-          }).join('')}
-        </div>
-      </div>
-    ` : '';
-
-    bodyHtml = (yHtml || topHtml || snacksHtml)
-      ? `<div class="space-y-3.5">${yHtml}${topHtml}${snacksHtml}</div>`
-      : `<div class="rounded-2xl bg-zinc-900/60 border border-border p-4 text-center space-y-2">
-           <div class="text-xs text-zinc-300 font-medium">Noch keine gespeicherten Mahlzeiten von gestern oder Favoriten.</div>
-           <p class="text-[11px] text-zinc-500">Wähle oben <strong>Rezepte</strong> oder <strong>Manuell</strong>, oder scanne direkt per Barcode / KI.</p>
-         </div>`;
-  } else if (quickLogActiveTab === 'recipes') {
-    bodyHtml = recipes.length > 0 ? `
-      <div class="space-y-2">
-        ${recipes.map(rec => {
-          const tot = calcRecipeTotals(rec);
-          return `
-            <div class="flex items-center justify-between gap-2 bg-zinc-900 border border-border rounded-2xl p-3 text-xs">
-              <div class="min-w-0">
-                <div class="font-medium text-white truncate">${escapeHtmlAttr(rec.name)}</div>
-                <div class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g</div>
-              </div>
-              <div class="flex items-center gap-1 shrink-0">
-                <button type="button" onclick="logRecipeToDay('${rec.id}', 0.5)" title="Halbe Portion loggen"
-                  class="px-2 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-300 font-semibold text-[11px] transition">½×</button>
-                <button type="button" onclick="logRecipeToDay('${rec.id}', 1)"
-                  class="px-3 py-1.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold transition">Loggen</button>
-              </div>
-            </div>
-          `;
-        }).join('')}
-      </div>
-    ` : `<p class="text-xs text-zinc-500 text-center py-4">Noch keine eigenen Rezepte angelegt.</p>`;
-  } else {
-    bodyHtml = `
-      <form onsubmit="event.preventDefault(); submitQuickManualEntry();" class="space-y-2.5">
-        <input id="ql-name" type="text" autocomplete="off" data-lpignore="true" placeholder="Bezeichnung (z. B. Skyr mit Beeren)" class="w-full px-3 py-2.5 rounded-xl bg-zinc-900 border border-border text-xs text-white focus:outline-none focus:border-cyan-500" />
-        <div class="grid grid-cols-4 gap-2">
-          <input id="ql-kcal" type="number" inputmode="numeric" placeholder="kcal" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
-          <input id="ql-p" type="number" inputmode="decimal" step="0.1" placeholder="P (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
-          <input id="ql-c" type="number" inputmode="decimal" step="0.1" placeholder="C (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
-          <input id="ql-f" type="number" inputmode="decimal" step="0.1" placeholder="F (g)" class="px-2.5 py-2 rounded-xl bg-zinc-900 border border-border text-xs text-white text-center" />
-        </div>
-        <button type="submit" class="w-full py-2.5 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">
-          ✓ Eintrag speichern
-        </button>
-      </form>
-    `;
-  }
-
-  openModal(`
-    <div class="space-y-3.5">
-      <div class="flex items-center justify-between gap-2">
-        <div>
-          <h3 class="text-base font-semibold text-white">Mahlzeit eintragen</h3>
-          <p class="text-[11px] text-zinc-400">${formatDisplayDate(state.selectedDate)}</p>
-        </div>
-        <div class="flex items-center gap-1.5">
-          <button type="button" onclick="closeModal(); openBarcodeModal('log');" title="Barcode scannen"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition">
-            ${uiIcon('barcode', 'w-3.5 h-3.5')}<span>Scan</span>
-          </button>
-          <button type="button" onclick="closeModal(); openAiMealModal();" title="Mahlzeit per KI analysieren"
-            class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sky-300 text-[11px] font-semibold inline-flex items-center gap-1 transition">
-            ${uiIcon('sparkles', 'w-3.5 h-3.5')}<span>KI</span>
-          </button>
-          <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
-        </div>
-      </div>
-
-      <!-- 3-Tab Switcher -->
-      <div class="grid grid-cols-3 gap-1 bg-zinc-900 border border-border rounded-xl p-1">
-        ${[
-          { id: 'quick', label: 'Schnell' },
-          { id: 'recipes', label: `Rezepte (${recipes.length})` },
-          { id: 'manual', label: 'Manuell' }
-        ].map(t => `
-          <button type="button" onclick="openQuickLogModal('${t.id}')"
-            class="py-1.5 rounded-lg text-[11px] font-semibold transition ${
-              quickLogActiveTab === t.id
-                ? 'bg-cyan-500 text-zinc-950'
-                : 'text-zinc-400 hover:text-white'
-            }">${escapeHtmlAttr(t.label)}</button>
-        `).join('')}
-      </div>
-
-      ${bodyHtml}
-    </div>
-  `);
-}
-
-function submitQuickManualEntry() {
-  if (!confirmPastDayEdit(state.selectedDate, () => submitQuickManualEntry(), {
-    onSwitchToday: () => submitQuickManualEntry()
-  })) return;
-  const name = document.getElementById('ql-name').value.trim() || 'Mahlzeit';
-  const kcal = Number(document.getElementById('ql-kcal').value) || 0;
-  const p = Number(document.getElementById('ql-p').value) || 0;
-  const c = Number(document.getElementById('ql-c').value) || 0;
-  const f = Number(document.getElementById('ql-f').value) || 0;
-  const log = ensureDayLog(state.selectedDate);
-  const qEntry = { id: 'ent_' + Date.now(), name, kcal, p, c, f };
-  log.entries.push(qEntry);
-  invHookManualEntry(log, qEntry);
-  saveState();
-  closeModal();
-  render();
-  if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
 }
 
 function openWeightModal() {
@@ -25865,6 +25551,7 @@ let scannerRafId = null;
 let scannerTorchOn = false;
 let currentScannedFood = null;
 let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack' | 'stock'
+let barcodeTargetDate = null;
 
 function parseLiquidVolumeMl(raw) {
   const s = String(raw || '').trim().toLowerCase();
@@ -25964,7 +25651,8 @@ function detectScannedProductUnitInfo(product) {
   };
 }
 
-async function openBarcodeModal(mode = 'auto') {
+async function openBarcodeModal(mode = 'auto', targetDate = null) {
+  barcodeTargetDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate)) ? targetDate : null;
   if (mode === 'snack') {
     barcodeScanContext = 'snack';
   } else if (mode === 'direct') {
@@ -26010,6 +25698,7 @@ function dismissBarcodeModal() {
 }
 
 function closeBarcodeModal() {
+  barcodeTargetDate = null;
   stopBarcodeCamera();
   const modal = document.getElementById('barcodeModal');
   if (modal) modal.classList.add('hidden');
@@ -26813,11 +26502,12 @@ function confirmScannedFood(target) {
     const dUnit = pieceD.isPieceGood && usD > 0 ? pieceD.pieceUnit : unit;
     const dAmt = pieceD.isPieceGood && usD > 0 ? Math.max(0.25, Math.round((g / usD) * 100) / 100) : g;
     // Direktverzehr: wenn Warenwirtschaft aktiv -> invLogDirectFromBarcode, sonst direkter Log-Eintrag
+    const directDateStr = barcodeTargetDate || state.selectedDate || getTodayStr();
     let entry = typeof invLogDirectFromBarcode === 'function'
-      ? invLogDirectFromBarcode(currentScannedFood, dAmt, dUnit, state.selectedDate, usD)
+      ? invLogDirectFromBarcode(currentScannedFood, dAmt, dUnit, directDateStr, usD)
       : null;
     if (!entry && typeof ensureDayLog === 'function') {
-      const log = ensureDayLog(state.selectedDate || getTodayStr());
+      const log = ensureDayLog(directDateStr);
       entry = {
         id: 'ent_' + Date.now() + '_' + Math.floor(Math.random() * 1000),
         name: `${currentScannedFood.name} (${amtLabel})`,
@@ -26912,10 +26602,11 @@ function confirmScannedFood(target) {
     return;
   }
 
-  if (!confirmPastDayEdit(state.selectedDate, () => confirmScannedFood(target), {
+  const logDateStr = barcodeTargetDate || state.selectedDate || getTodayStr();
+  if (!barcodeTargetDate && !confirmPastDayEdit(logDateStr, () => confirmScannedFood(target), {
     onSwitchToday: () => confirmScannedFood(target)
   })) return;
-  const log = ensureDayLog(state.selectedDate);
+  const log = ensureDayLog(logDateStr);
   const linkedL = typeof recipeItemLinkedRecords === 'function' ? recipeItemLinkedRecords(currentScannedFood) : { mat: null, inv: null };
   const pieceL = typeof uwResolvePieceWeight === 'function'
     ? uwResolvePieceWeight({ item: currentScannedFood, material: linkedL.mat, invItem: linkedL.inv, name: currentScannedFood.name, unit })
@@ -29485,6 +29176,7 @@ function openGeminiQuotaModal(q) {
   document.body.appendChild(overlay);
 }
 let aiParsedMeal = null;
+let aiMealTargetDate = null;
 let aiSelectedImageBase64 = null;
 let aiSelectedImageMime = 'image/jpeg';
 let aiSelectedImageDataUrl = null;
@@ -29584,7 +29276,8 @@ function resetAiMealModalState() {
   if (mealPreview) mealPreview.innerHTML = '';
 }
 
-function openAiMealModal(source) {
+function openAiMealModal(source, targetDate = null) {
+  aiMealTargetDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate)) ? targetDate : null;
   let modal = document.getElementById('aiMealModal');
   if (!modal) {
     modal = document.createElement('div');
@@ -29678,6 +29371,7 @@ function openAiMealModal(source) {
 }
 
 function closeAiMealModal() {
+  aiMealTargetDate = null;
   cancelAiMealAnalysis(true);
   resetAiMealModalState();
   const modal = document.getElementById('aiMealModal');
@@ -30235,10 +29929,11 @@ function saveAiMealAsRecipe() {
 
 function saveAiMealToLog(asSingleEntry) {
   if (!aiParsedMeal || !aiParsedMeal.items.length) return;
-  if (!confirmPastDayEdit(state.selectedDate, () => saveAiMealToLog(asSingleEntry), {
+  const targetDateStr = aiMealTargetDate || state.selectedDate || getTodayStr();
+  if (!aiMealTargetDate && !confirmPastDayEdit(targetDateStr, () => saveAiMealToLog(asSingleEntry), {
     onSwitchToday: () => saveAiMealToLog(asSingleEntry)
   })) return;
-  const log = ensureDayLog(state.selectedDate);
+  const log = ensureDayLog(targetDateStr);
   const now = Date.now();
   // Mit Preis/Bon: Direktverzehr (Einkaufsbeleg + Materialbeleg ohne Lagerabgang), Einträge verweisen auf den Bon
   const direct = typeof invAiDirectActive === 'function' && invAiDirectActive();
@@ -30280,7 +29975,7 @@ function saveAiMealToLog(asSingleEntry) {
     const made = log.entries.slice(firstNew);
     const purId = invAiDirectPost({
       name: aiParsedMeal.mealName || 'KI-Mahlzeit',
-      logDate: state.selectedDate,
+      logDate: targetDateStr,
       grams: aiParsedMeal.items.reduce((s, it) => s + (Number(it.grams) || 0), 0),
       kcal: aiParsedMeal.items.reduce((s, it) => s + (Number(it.kcal) || 0), 0),
       p: aiParsedMeal.items.reduce((s, it) => s + (Number(it.p) || 0), 0),
@@ -30311,6 +30006,11 @@ let vqlRecTimer = null;
 let vqlRecSeconds = 0;
 let vqlAbortController = null;
 let vqlDraft = null;
+let vqlTargetDate = null;
+function getVqlTargetDate() {
+  if (vqlTargetDate && /^\d{4}-\d{2}-\d{2}$/.test(vqlTargetDate)) return vqlTargetDate;
+  return state.selectedDate || getTodayStr();
+}
 
 function stopVoiceQuickLogStreamOnly() {
   clearInterval(vqlRecTimer);
@@ -30349,6 +30049,11 @@ function saveVqlGeminiKey() {
 }
 
 // ---------- ZENTRALER ERFASSEN-EINSTIEG ----------
+let directLogTargetDate = null;
+function getDirectLogTargetDate() {
+  if (directLogTargetDate && /^\d{4}-\d{2}-\d{2}$/.test(directLogTargetDate)) return directLogTargetDate;
+  return getTodayStr();
+}
 // Entschlacktes +-Menü mit 4 Hauptoptionen: Direktverzehr, Bon nacherfassen, Ember Coach, Bon für Wareneingang.
 function captureHubOptionBtn(icon, title, sub, fn, badge = 0) {
   return `
@@ -30414,7 +30119,7 @@ function setSnackFavoritesSort(mode) {
   ensureSnackFavorites();
   state.settings.snackFavoritesSort = mode === 'recent' ? 'recent' : 'frequency';
   saveState();
-  openCaptureDirectHub();
+  openCaptureDirectHub(null, { keepTarget: true, keepMode: true });
 }
 
 function setSnackFavoritesSearch(val) {
@@ -30583,7 +30288,7 @@ function renderSnackFavoritesSection() {
 function quickLogSnackFavorite(favId) {
   const fav = ensureSnackFavorites().find(f => f.id === favId);
   if (!fav) return;
-  const dateStr = state.selectedDate || getTodayStr();
+  const dateStr = directLogTargetDate || state.selectedDate || getTodayStr();
   const unit = fav.unit === 'ml' ? 'ml' : 'g';
   const g = Math.max(1, Math.round(Number(fav.defaultGrams) || (unit === 'ml' ? 250 : 100)));
   const factor = g / 100;
@@ -30676,7 +30381,7 @@ function deleteSnackFavorite(favId, reopenHub = true) {
   state.snackFavorites = list.filter(f => f.id !== favId);
   if (state.snackFavorites.length < SNACK_FAV_SEARCH_THRESHOLD) snackFavSearchQuery = '';
   saveState();
-  if (reopenHub) openCaptureDirectHub();
+  if (reopenHub) openCaptureDirectHub(null, { keepTarget: true, keepMode: true });
   showToast(`Favorit „${fav.name}“ entfernt`);
 }
 
@@ -30690,7 +30395,7 @@ function openEditSnackFavoriteModal(favId) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-2">
-          <button type="button" onclick="openCaptureDirectHub()" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
+          <button type="button" onclick="openCaptureDirectHub(null, { keepTarget: true, keepMode: true })" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
           <div>
             <h3 class="text-base font-semibold text-white">Favorit bearbeiten</h3>
             <p class="text-[11px] text-zinc-400">${fav.barcode ? `EAN ${escapeHtmlAttr(fav.barcode)} · ` : ''}${fav.useCount || 0}× genutzt</p>
@@ -30755,11 +30460,20 @@ function saveEditedSnackFavorite(favId) {
   fav.updatedAt = new Date().toISOString();
   // useCount, lastUsedAt und barcode bleiben unverändert erhalten
   saveState();
-  openCaptureDirectHub();
+  openCaptureDirectHub(null, { keepTarget: true, keepMode: true });
   showToast(`✓ „${fav.name}“ aktualisiert`);
 }
 
-function openCaptureDirectHub() {
+function openCaptureDirectHub(targetDate = null, opts = {}) {
+  if (!opts.keepTarget) {
+    directLogTargetDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate))
+      ? targetDate
+      : getTodayStr();
+  }
+  const activeDate = getDirectLogTargetDate();
+  if (!opts.keepMode && typeof invSetConsumptionMode === 'function' && typeof invConsumptionMode === 'function' && invConsumptionMode() !== 'HOME') {
+    invSetConsumptionMode('HOME', null, { silent: true });
+  }
   const inv = typeof invEnabled === 'function' && invEnabled();
   const aiOn = isModuleEnabled('ai');
   const receiptsOn = inv && isModuleEnabled('receipts');
@@ -30770,12 +30484,12 @@ function openCaptureDirectHub() {
           <button type="button" onclick="openCaptureHub()" aria-label="Zurück" class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
           <div>
             <h3 class="text-base font-semibold text-white">Direktverzehr</h3>
-            <p class="text-[11px] text-zinc-400">Erfassungsart wählen · Standard: Privat</p>
+            <p class="text-[11px] text-zinc-400">Erfassungsart wählen · <strong class="text-zinc-200">${formatDisplayDate(activeDate)}</strong> · Standard: Privat</p>
           </div>
         </div>
         <button type="button" onclick="closeModal()" aria-label="Schließen" class="text-zinc-400 hover:text-white px-2 py-1">${uiIcon('x', 'w-4 h-4')}</button>
       </div>
-      ${inv && typeof invRenderModePills === 'function' ? invRenderModePills('openCaptureDirectHub()') : ''}
+      ${inv && typeof invRenderModePills === 'function' ? invRenderModePills('openCaptureDirectHub(null, { keepTarget: true, keepMode: true })') : ''}
       <button type="button" onclick="captureHubGo('directBarcode')"
         class="w-full flex items-center gap-3 text-left rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 px-3.5 py-3 transition">
         <span class="text-cyan-400 shrink-0">${uiIcon('barcode', 'w-5 h-5')}</span>
@@ -30797,17 +30511,18 @@ function openCaptureDirectHub() {
 }
 
 function captureHubGo(kind) {
-  if (kind === 'directBarcode') { closeModal(); openBarcodeModal('direct'); return; }
+  const targetDate = getDirectLogTargetDate();
+  if (kind === 'directBarcode') { closeModal(); openBarcodeModal('direct', targetDate); return; }
   if (kind === 'mealLog') { openMealLogModal(); return; }
-  if (kind === 'quickAdhoc') { closeModal(); openQuickAdhocModal(); return; }
+  if (kind === 'quickAdhoc') { closeModal(); openQuickAdhocModal(targetDate); return; }
   if (kind === 'directReceipt') { openReceiptScanModal('direct'); return; }
   if (kind === 'linkReceipt') { openReceiptScanModal('link'); return; }
   if (kind === 'stockReceipt') { openReceiptScanModal('stock'); return; }
   if (kind === 'receipt') { openReceiptScanModal('stock'); return; }
   closeModal();
-  if (kind === 'meal') openAiMealModal();
-  else if (kind === 'voice') openVoiceQuickLogModal('voice');
-  else if (kind === 'text') openVoiceQuickLogModal('text');
+  if (kind === 'meal') openAiMealModal(undefined, targetDate);
+  else if (kind === 'voice') openVoiceQuickLogModal('voice', targetDate);
+  else if (kind === 'text') openVoiceQuickLogModal('text', targetDate);
   else if (kind === 'coach') openCoachModal();
 }
 
@@ -31029,7 +30744,8 @@ function parseQuickAdhocTextLocally(rawText) {
   };
 }
 
-function openQuickAdhocModal() {
+function openQuickAdhocModal(targetDate = null) {
+  qaState.targetDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate)) ? targetDate : null;
   qaStopVoice();
   if (qaState.abortCtrl) { try { qaState.abortCtrl.abort(); } catch (e) {} qaState.abortCtrl = null; }
   qaState.draft = null;
@@ -31054,7 +30770,7 @@ function openQuickAdhocModal() {
     <div class="w-full max-w-md max-h-[92vh] overflow-y-auto rounded-t-3xl sm:rounded-3xl bg-card border border-border p-4 sm:p-5 space-y-3 shadow-2xl">
       <div class="flex items-start justify-between gap-2">
         <div class="flex items-center gap-2">
-          <button type="button" onclick="closeQuickAdhocModal(); openCaptureDirectHub();" aria-label="Zurück"
+          <button type="button" onclick="const _d = qaState.targetDate; closeQuickAdhocModal(); openCaptureDirectHub(_d, { keepMode: true });" aria-label="Zurück"
             class="text-zinc-400 hover:text-white px-2 py-1 rounded-lg bg-zinc-900 border border-border text-xs">←</button>
           <div>
             <h3 class="text-base font-semibold text-white flex items-center gap-1.5">
@@ -31120,6 +30836,7 @@ function closeQuickAdhocModal() {
   if (qaState.abortCtrl) { try { qaState.abortCtrl.abort(); } catch (e) {} qaState.abortCtrl = null; }
   qaState.busy = false;
   qaState.saving = false;
+  qaState.targetDate = null;
   const modal = document.getElementById('quickAdhocModal');
   if (modal) modal.style.display = 'none';
 }
@@ -31565,8 +31282,9 @@ function renderQuickAdhocReview() {
 function saveQuickAdhocEntry() {
   const d = qaState.draft;
   if (!d || qaState.saving || qaState.savedIds.has(d.clientId)) return;
+  const qaDateStr = qaState.targetDate || state.selectedDate || getTodayStr();
   const saveAction = () => saveQuickAdhocEntry();
-  if (!confirmPastDayEdit(state.selectedDate, saveAction, { onSwitchToday: saveAction })) return;
+  if (!qaState.targetDate && !confirmPastDayEdit(qaDateStr, saveAction, { onSwitchToday: saveAction })) return;
 
   qaState.saving = true;
   const btn = document.getElementById('qaSaveBtn');
@@ -31586,7 +31304,7 @@ function saveQuickAdhocEntry() {
     const deposit = d.mode === 'HOME' ? rawDeposit : 0;
     const baseName = String(d.displayName || d.productName || 'Ad-hoc Artikel').trim();
     const labelAmt = `${count > 1 ? `${count}× ` : ''}${qaFmtSize(size, unit)}`;
-    const dateStr = state.selectedDate || getTodayStr();
+    const dateStr = qaDateStr;
     const invOn = typeof invEnabled === 'function' && invEnabled();
 
     let createdMat = null;
@@ -31728,13 +31446,15 @@ function saveQuickAdhocEntry() {
   }
 }
 
-function openVoiceQuickLogModal(focusMode = 'voice') {
+function openVoiceQuickLogModal(focusMode = 'voice', targetDate = null) {
   stopVoiceQuickLogStreamOnly();
   vqlDraft = null;
+  vqlTargetDate = (targetDate && /^\d{4}-\d{2}-\d{2}$/.test(targetDate)) ? targetDate : null;
   vqlSpeechFinalText = '';
   vqlSpeechInterimText = '';
   const savedKey = (localStorage.getItem(GEMINI_KEY_STORAGE) || '').trim();
   const isTextMode = focusMode === 'text';
+  const vqlDateStr = getVqlTargetDate();
 
   openModal(`
     <div class="space-y-4">
@@ -31744,7 +31464,7 @@ function openVoiceQuickLogModal(focusMode = 'voice') {
             <span class="w-7 h-7 rounded-xl bg-cyan-500/20 border border-cyan-500/40 text-cyan-400 inline-flex items-center justify-center">${VQL_MIC_SVG}</span>
             <span>${isTextMode ? 'Texteingabe (KI-Analyse)' : 'Sprach-Quick-Log'}</span>
           </h3>
-          <p class="text-[11px] text-zinc-400 mt-0.5">Mahlzeiten & Habits für <strong class="text-zinc-200">${formatDisplayDate(state.selectedDate)}</strong> ${isTextMode ? 'als Freitext eingeben' : 'einsprechen'}</p>
+          <p class="text-[11px] text-zinc-400 mt-0.5">Mahlzeiten & Habits für <strong class="text-zinc-200">${formatDisplayDate(vqlDateStr)}</strong> ${isTextMode ? 'als Freitext eingeben' : 'einsprechen'}</p>
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -32295,7 +32015,7 @@ function renderVoiceQuickLogPreview() {
     <div class="rounded-2xl bg-zinc-950 border border-sky-500/35 p-3.5 space-y-3">
       <div class="flex items-center justify-between gap-2">
         <span class="text-xs font-semibold text-white">Vorschau vor dem Speichern</span>
-        <span class="text-[11px] text-zinc-400">${formatDisplayDate(state.selectedDate)}</span>
+        <span class="text-[11px] text-zinc-400">${formatDisplayDate(getVqlTargetDate())}</span>
       </div>
 
       ${vqlDraft.transcript ? `
@@ -32358,10 +32078,11 @@ function renderVoiceQuickLogPreview() {
 
 function applyVoiceQuickLogDraft() {
   if (!vqlDraft) return;
-  if (!confirmPastDayEdit(state.selectedDate, () => applyVoiceQuickLogDraft(), {
+  const targetDateStr = getVqlTargetDate();
+  if (!vqlTargetDate && !confirmPastDayEdit(targetDateStr, () => applyVoiceQuickLogDraft(), {
     onSwitchToday: () => applyVoiceQuickLogDraft()
   })) return;
-  const log = ensureDayLog(state.selectedDate);
+  const log = ensureDayLog(targetDateStr);
   const now = Date.now();
   let mealCount = 0;
   let habitCount = 0;
@@ -32401,10 +32122,10 @@ function applyVoiceQuickLogDraft() {
       const rKey = h.target.slice(8);
       if (Object.prototype.hasOwnProperty.call(log.routines, rKey)) {
         log.routines[rKey] = h.value === 'yes';
-        if (typeof saSyncRoutine === 'function') saSyncRoutine(state.selectedDate);
-        if (typeof nfSyncHabit === 'function') nfSyncHabit(rKey, state.selectedDate);
-        if (typeof hiSyncHabit === 'function') hiSyncHabit(rKey, state.selectedDate);
-        if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(rKey, state.selectedDate);
+        if (typeof saSyncRoutine === 'function') saSyncRoutine(targetDateStr);
+        if (typeof nfSyncHabit === 'function') nfSyncHabit(rKey, targetDateStr);
+        if (typeof hiSyncHabit === 'function') hiSyncHabit(rKey, targetDateStr);
+        if (typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(rKey, targetDateStr);
         habitCount++;
       }
     } else if (h.target.startsWith('custom:')) {
@@ -32412,9 +32133,9 @@ function applyVoiceQuickLogDraft() {
       const ch = getCustomHabitById(cId);
       if (ch) {
         log.customHabits[cId] = ch.type === 'avoid' ? h.value : (h.value === 'yes');
-        if (ch.type !== 'avoid' && typeof nfSyncHabit === 'function') nfSyncHabit(cId, state.selectedDate);
-        if (ch.type !== 'avoid' && typeof hiSyncHabit === 'function') hiSyncHabit(cId, state.selectedDate);
-        if (ch.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(cId, state.selectedDate);
+        if (ch.type !== 'avoid' && typeof nfSyncHabit === 'function') nfSyncHabit(cId, targetDateStr);
+        if (ch.type !== 'avoid' && typeof hiSyncHabit === 'function') hiSyncHabit(cId, targetDateStr);
+        if (ch.type !== 'avoid' && typeof invSyncCreatineHabit === 'function') invSyncCreatineHabit(cId, targetDateStr);
         habitCount++;
       }
     }

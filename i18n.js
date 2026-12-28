@@ -7635,7 +7635,6 @@
     // + Mahlzeit Quick-Log
     'Schnell': 'Rápido',
     'Manuell': 'Manual',
-    'Top-Mahlzeiten (häufig geloggt)': 'Comidas frecuentes',
     'Schnellerfassung': 'Captura rápida',
     'Info zu Schnellerfassung': 'Info sobre Captura rápida',
     'Foto per KI': 'Foto con IA',
@@ -7643,7 +7642,6 @@
     'Scan': 'Escanear',
     'KI': 'IA',
     '✓ Eintrag speichern': '✓ Guardar entrada',
-    'Noch keine gespeicherten Mahlzeiten von gestern oder Favoriten.': 'Aún no hay comidas de ayer ni favoritas.',
     'Noch keine eigenen Rezepte angelegt.': 'Aún no has creado recetas.',
 
     // Profil, Erststart, Beruf & Tagesziele
@@ -7968,7 +7966,6 @@
     'Heute loggen': 'Registrar hoy',
     'Rezept anpassen': 'Editar receta',
     'Rezept löschen': 'Eliminar receta',
-    'Mahlzeit eintragen': 'Registrar comida',
     'Aus deinen Rezepten': 'De tus recetas',
     'Loggen': 'Registrar',
     'Schnelleingabe': 'Entrada rápida',

@@ -1570,7 +1570,7 @@ function dashRenderCalorieMacroVisualCard(ctx) {
       <section id="sec-dash-macros" class="telemetry-card rounded-3xl p-3 sm:p-5 space-y-3.5">
         <div class="flex items-center justify-between gap-2">
           <h2 class="text-xs sm:text-[13px] font-bold uppercase tracking-[0.06em] text-zinc-100">${escapeHtmlAttr(t('dash.macrosConsumed'))}</h2>
-          <button type="button" onclick="openQuickLogModal()" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 whitespace-nowrap transition">${escapeHtmlAttr(t('dash.logBtn'))}</button>
+          <button type="button" onclick="openCaptureDirectHub()" class="text-[11px] font-semibold text-cyan-300 hover:text-cyan-200 whitespace-nowrap transition">${escapeHtmlAttr(t('dash.logBtn'))}</button>
         </div>
 
         <!-- Stacked Macro Distribution Bar: Makro-Identität bleibt stets eindeutig (Cyan / Koralle / Blau) -->
@@ -1955,7 +1955,7 @@ function dashRenderSevenDayTrendCard(endDateStr) {
     hasData = series.some(s => s.kcal > 0);
     emptyIcon = 'flame';
     emptyTitle = t('dash.emptyCalories');
-    emptyBtn = `<button type="button" onclick="openQuickLogModal()" class="px-2.5 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[11px] font-semibold transition">${escapeHtmlAttr(t('dash.logMealBtn'))}</button>`;
+    emptyBtn = `<button type="button" onclick="openCaptureDirectHub()" class="px-2.5 py-1 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-300 text-[11px] font-semibold transition">${escapeHtmlAttr(t('dash.logMealBtn'))}</button>`;
 
     if (hasData) {
       const maxY = Math.ceil(Math.max(2400, ...series.map(s => Math.max(s.kcal, s.goal, s.expectedKcal || 0))) / 400) * 400;

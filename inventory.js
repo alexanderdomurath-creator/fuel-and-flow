@@ -1013,7 +1013,7 @@ function invOutsideMode() {
   return invConsumptionMode() === 'OUTSIDE';
 }
 
-function invSetConsumptionMode(mode, afterFn) {
+function invSetConsumptionMode(mode, afterFn, opts = {}) {
   const m = ['HOME', 'OUTSIDE', 'COMPANY'].includes(mode) ? mode : 'HOME';
   try {
     const until = String(Date.now() + INV_OUTSIDE_HOURS * 3600 * 1000);
@@ -1029,13 +1029,15 @@ function invSetConsumptionMode(mode, afterFn) {
       localStorage.removeItem(INV_OUTSIDE_KEY);
     }
   } catch (e) {}
-  const msg = m === 'COMPANY'
-    ? `🏢 Firma-zahlt-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
-    : (m === 'OUTSIDE'
-      ? `🍽️ Auswärts-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege ohne Wert`
-      : '🏠 Privat / Zuhause (Standard) – Verbrauch wird vom Lager gebucht');
-  if (typeof showToast === 'function') showToast(msg);
-  if (typeof render === 'function') render();
+  if (!opts.silent) {
+    const msg = m === 'COMPANY'
+      ? `🏢 Firma-zahlt-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege mit 0 €`
+      : (m === 'OUTSIDE'
+        ? `🍽️ Auswärts-Modus (${INV_OUTSIDE_HOURS} h) – kein Lagerabgang, Belege ohne Wert`
+        : '🏠 Privat / Zuhause (Standard) – Verbrauch wird vom Lager gebucht');
+    if (typeof showToast === 'function') showToast(msg);
+    if (typeof render === 'function') render();
+  }
   if (typeof afterFn === 'function') afterFn();
 }
 
