@@ -1424,9 +1424,9 @@ function invRenderItemPage() {
               </select>
             </label>
             <label class="text-[10px] text-zinc-500">${typeof t === 'function' ? t('lg.adjFracLbl') : 'Entsorgungsweg (Scope 3.5)'}
-              <select onchange="invAdjSetDraft('${jsKey}', 'fraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-                <option value="worm" ${d.fraction === 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjWorm') : '🪱 Wurmkiste'}</option>
-                <option value="residual" ${d.fraction !== 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjResidual') : '🗑️ Restmüll'}</option>
+              <select data-icon-select onchange="invAdjSetDraft('${jsKey}', 'fraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
+                <option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${d.fraction === 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjWorm') : 'Wurmkiste'}</option>
+                <option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${d.fraction !== 'worm' ? 'selected' : ''}>${typeof t === 'function' ? t('lg.adjResidual') : 'Restmüll'}</option>
               </select>
             </label>
           </div>
@@ -1553,11 +1553,11 @@ function invRenderItemPage() {
                 class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
             </label>
             <label class="text-[10px] text-zinc-500">Verpackungs-Fraktion
-              <select onchange="invSetMaster('${key}', 'packWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-                <option value="recycling" ${(it.packWasteFraction || 'recycling') === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
-                <option value="paper" ${it.packWasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
-                <option value="residual" ${it.packWasteFraction === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
-                <option value="worm" ${it.packWasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
+              <select data-icon-select onchange="invSetMaster('${key}', 'packWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
+                <option value="recycling" data-icon="wasteRecycling" data-icon-color="#6BB896" ${(it.packWasteFraction || 'recycling') === 'recycling' ? 'selected' : ''}>Gelber Sack / Glas</option>
+                <option value="paper" data-icon="wastePaper" data-icon-color="#CBD5E1" ${it.packWasteFraction === 'paper' ? 'selected' : ''}>Altpapier</option>
+                <option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${it.packWasteFraction === 'residual' ? 'selected' : ''}>Restmüll</option>
+                <option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${it.packWasteFraction === 'worm' ? 'selected' : ''}>Wurmkiste</option>
               </select>
             </label>
           </div>
@@ -1567,11 +1567,11 @@ function invRenderItemPage() {
                 class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500" />
             </label>
             <label class="text-[10px] text-zinc-500">Abfall-Fraktion
-              <select onchange="invSetMaster('${key}', 'prepWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
-                <option value="residual" ${(it.prepWasteFraction || 'residual') === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
-                <option value="worm" ${it.prepWasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
-                <option value="recycling" ${it.prepWasteFraction === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
-                <option value="paper" ${it.prepWasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
+              <select data-icon-select onchange="invSetMaster('${key}', 'prepWasteFraction', this.value)" class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-white focus:outline-none focus:border-cyan-500">
+                <option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${(it.prepWasteFraction || 'residual') === 'residual' ? 'selected' : ''}>Restmüll</option>
+                <option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${it.prepWasteFraction === 'worm' ? 'selected' : ''}>Wurmkiste</option>
+                <option value="recycling" data-icon="wasteRecycling" data-icon-color="#6BB896" ${it.prepWasteFraction === 'recycling' ? 'selected' : ''}>Gelber Sack / Glas</option>
+                <option value="paper" data-icon="wastePaper" data-icon-color="#CBD5E1" ${it.prepWasteFraction === 'paper' ? 'selected' : ''}>Altpapier</option>
               </select>
             </label>
           </div>

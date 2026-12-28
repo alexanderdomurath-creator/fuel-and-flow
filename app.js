@@ -14,7 +14,7 @@ const UI_ICONS = {
   sliders: '<line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="12" r="2"/><circle cx="10" cy="18" r="2"/>',
   camera: '<path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5Z"/><circle cx="12" cy="13" r="3.5"/>',
   image: '<rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="1.5"/><path d="m21 15-5-5L5 21"/>',
-  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
+  trash: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
   dumbbell: '<path d="M6.5 6.5v11"/><path d="M17.5 6.5v11"/><path d="M3.5 9v6"/><path d="M20.5 9v6"/><path d="M6.5 12h11"/>',
   activity: '<polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/>',
   user: '<circle cx="12" cy="7" r="4"/><path d="M5.5 21a6.5 6.5 0 0 1 13 0"/>',
@@ -113,7 +113,11 @@ const UI_ICONS = {
   smartphone: '<rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a13.5 13.5 0 0 0 0 18"/><path d="M12 3a13.5 13.5 0 0 1 0 18"/>',
   grip: '<line x1="6" y1="9" x2="18" y2="9"/><line x1="6" y1="15" x2="18" y2="15"/>',
-  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 11v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2"/><path d="M20 18v2"/>'
+  sofa: '<path d="M20 9V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v3"/><path d="M2 11v5a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5a2 2 0 0 0-4 0v2H6v-2a2 2 0 0 0-4 0Z"/><path d="M4 18v2"/><path d="M20 18v2"/>',
+  wasteResidual: '<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><line x1="10" y1="11" x2="10" y2="17"/><line x1="14" y1="11" x2="14" y2="17"/>',
+  wasteWorm: '<rect x="4" y="13" width="16" height="8" rx="1.5"/><path d="M2.5 13h19"/><path d="M8.5 17h7"/><path d="M11 13c0-2-2.2-2.1-2.2-4.1 0-1.9 2.2-2.1 2.2-4 0-1.1.9-1.9 2-1.9 1.1 0 1.9.8 1.9 1.8"/>',
+  wasteRecycling: '<path d="M6.4 7.8 4.8 4.8c1.1-.5 2.3-.5 3.2 0 .9-.5 2.1-.5 3.2 0L9.6 7.8"/><path d="M6.4 7.8h3.2"/><path d="M6.4 7.8C4.1 9 3 11.6 3 15.2 3 18.8 4.8 21 8 21s5-2.2 5-5.8c0-3.6-1.1-6.2-3.4-7.4"/><path d="M16.5 3h2.8"/><path d="M16.8 3v4l-1.5 2.5V20a1 1 0 0 0 1 1h3.2a1 1 0 0 0 1-1V9.5L19 7V3"/>',
+  wastePaper: '<path d="M14 2H6.5A1.5 1.5 0 0 0 5 3.5v13A1.5 1.5 0 0 0 6.5 18h9a1.5 1.5 0 0 0 1.5-1.5V5.5L14 2Z"/><path d="M13.5 2v4H17"/><path d="M8.5 10h5"/><path d="M8.5 13.5h5"/><path d="M8 18v1.5A1.5 1.5 0 0 0 9.5 21h9a1.5 1.5 0 0 0 1.5-1.5V7.5A1.5 1.5 0 0 0 18.5 6H17"/>'
 };
 
 const EMOJI_TO_UI_ICON = {
@@ -121,8 +125,8 @@ const EMOJI_TO_UI_ICON = {
   '☕': 'cup', '📱': 'smartphone', '💊': 'pill', '🚶': 'footprints', '🥗': 'leaf',
   '🧠': 'brain', '✨': 'sparkles', '⭐': 'star', '🧴': 'droplet', '🚿': 'shower',
   '🍷': 'wine', '💨': 'wind', '🚬': 'wind', '⚡': 'zap', '📊': 'chart',
-  '🗑️': 'trash', '🗑': 'trash', '🪱': 'leaf', '♻️': 'recycle', '♻': 'recycle',
-  '📄': 'file', '🛋️': 'sofa', '🛋': 'sofa', '🍳': 'pot', '🌱': 'leaf',
+  '🗑️': 'wasteResidual', '🗑': 'wasteResidual', '🪱': 'wasteWorm', '♻️': 'wasteRecycling', '♻': 'wasteRecycling',
+  '📄': 'wastePaper', '🛋️': 'sofa', '🛋': 'sofa', '🍳': 'pot', '🌱': 'leaf',
   '🚗': 'car', '🚲': 'bike', '🚴': 'bike', '🚆': 'train', '✈️': 'plane', '✈': 'plane',
   '🏠': 'home', '🍽️': 'utensils', '🍽': 'utensils', '🧽': 'sparkles', '🧺': 'box',
   '🧪': 'flask', '🩺': 'stethoscope', '🎽': 'shirt', '👟': 'footprints', '🏃': 'activity',
@@ -144,11 +148,23 @@ const EMOJI_TO_UI_ICON = {
   '🎛️': 'sliders', '🎛': 'sliders', '👁️': 'eye', '👁': 'eye', '📂': 'folder'
 };
 
+const UI_ICON_COLORS = {
+  wasteResidual: '#CBD5E1',
+  wasteWorm: '#D98A8C',
+  wasteRecycling: '#6BB896',
+  wastePaper: '#CBD5E1'
+};
+
 function uiIcon(name, cls = 'w-3.5 h-3.5 shrink-0') {
   const path = UI_ICONS[name];
   if (!path) return '';
-  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
+  return `<svg class="${cls}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${path}</svg>`;
 }
+
+window.UI_ICONS = UI_ICONS;
+window.UI_ICON_COLORS = UI_ICON_COLORS;
+window.EMOJI_TO_UI_ICON = EMOJI_TO_UI_ICON;
+window.uiIcon = uiIcon;
 
 function uiIconToken(token, cls = 'w-3.5 h-3.5 shrink-0') {
   const t = String(token || '').trim();
@@ -1288,7 +1304,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-620';
+const APP_VERSION = 'v20261228-621';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -17065,12 +17081,12 @@ function renderRecipesTab() {
                     class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
                 </label>
                 <label class="text-[10px] text-zinc-500">Fraktion
-                  <select onchange="editingRecipe.wasteFraction = this.value; render();"
+                  <select data-icon-select onchange="editingRecipe.wasteFraction = this.value; render();"
                     class="mt-0.5 w-full px-2 py-1.5 rounded-lg bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500">
-                    <option value="residual" ${(editingRecipe.wasteFraction || 'residual') === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>
-                    <option value="worm" ${editingRecipe.wasteFraction === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option>
-                    <option value="recycling" ${editingRecipe.wasteFraction === 'recycling' ? 'selected' : ''}>♻️ Gelber Sack / Glas</option>
-                    <option value="paper" ${editingRecipe.wasteFraction === 'paper' ? 'selected' : ''}>📄 Altpapier</option>
+                    <option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${(editingRecipe.wasteFraction || 'residual') === 'residual' ? 'selected' : ''}>Restmüll</option>
+                    <option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${editingRecipe.wasteFraction === 'worm' ? 'selected' : ''}>Wurmkiste</option>
+                    <option value="recycling" data-icon="wasteRecycling" data-icon-color="#6BB896" ${editingRecipe.wasteFraction === 'recycling' ? 'selected' : ''}>Gelber Sack / Glas</option>
+                    <option value="paper" data-icon="wastePaper" data-icon-color="#CBD5E1" ${editingRecipe.wasteFraction === 'paper' ? 'selected' : ''}>Altpapier</option>
                   </select>
                 </label>
               </div>
@@ -20756,7 +20772,7 @@ function clearAllShoppingItems() {
       saveState();
       render();
       openShoppingListModal();
-      showToast('🗑️ Einkaufsliste geleert');
+      showToast('Einkaufsliste geleert');
     }
   });
 }
@@ -23822,7 +23838,11 @@ function showConfirmDialog({ title, message = '', detail = '', confirmLabel = 'B
       </div>
     </div>`;
   const q = sel => overlay.querySelector(sel);
-  if (icon === '⚠️' || !icon) icon = uiIcon(danger ? 'alert' : 'info', `w-6 h-6 ${danger ? 'text-rose-400' : 'text-cyan-400'}`);
+  if (icon === '⚠️' || !icon) {
+    icon = uiIcon(danger ? 'alert' : 'info', `w-6 h-6 ${danger ? 'text-rose-400' : 'text-cyan-400'}`);
+  } else if (!String(icon).startsWith('<svg') && typeof EMOJI_TO_UI_ICON === 'object' && EMOJI_TO_UI_ICON[String(icon).trim()]) {
+    icon = uiIcon(EMOJI_TO_UI_ICON[String(icon).trim()], `w-6 h-6 ${danger ? 'text-rose-400' : 'text-cyan-400'}`);
+  }
   if (String(icon).startsWith('<svg')) q('[data-cd-icon]').innerHTML = icon; else q('[data-cd-icon]').textContent = icon;
   q('[data-cd-title]').textContent = title || '';
   q('[data-cd-message]').textContent = message;

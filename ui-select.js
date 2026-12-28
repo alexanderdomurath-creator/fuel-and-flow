@@ -14,15 +14,25 @@
     font:inherit;color:#f1f5f9;-webkit-overflow-scrolling:touch}
   .ffsel-opt{display:flex;align-items:center;justify-content:space-between;gap:.75rem;padding:.55rem .7rem;border-radius:10px;
     font-size:.8125rem;line-height:1.25;cursor:pointer;color:#e2e8f0;user-select:none}
+  .ffsel-opt-main{display:flex;align-items:center;gap:10px;min-width:0}
+  .ffsel-opt-ico{width:18px;height:18px;flex:none;display:inline-flex;align-items:center;justify-content:center;color:var(--ffsel-ico,#CBD5E1)}
+  .ffsel-opt-ico svg{width:18px;height:18px;display:block}
   .ffsel-opt:hover,.ffsel-opt.ffsel-active{background:#1c2530}
   .ffsel-opt.ffsel-selected{color:#67e8f9;font-weight:600}
+  .ffsel-opt.ffsel-selected .ffsel-opt-ico{color:var(--ffsel-ico,#67e8f9)}
   .ffsel-opt.ffsel-disabled{opacity:.4;cursor:default}
   .ffsel-group{padding:.5rem .7rem .2rem;font-size:.625rem;letter-spacing:.06em;text-transform:uppercase;color:#64748b}
   .ffsel-check{width:.9rem;height:.9rem;flex:none;color:#22d3ee}
+  .ffsel-wrap{position:relative;display:block;width:100%}
+  .ffsel-trigger-icon{position:absolute;left:.6rem;top:50%;transform:translateY(-50%);width:18px;height:18px;
+    display:inline-flex;align-items:center;justify-content:center;pointer-events:none;z-index:1;color:var(--ffsel-ico,#CBD5E1)}
+  .ffsel-trigger-icon svg{width:18px;height:18px;display:block}
+  select.ffsel-has-icon{padding-left:2.2rem !important}
   html.light .ffsel-menu{background:#fff;border-color:#e2e8f0;color:#151c24;box-shadow:0 12px 32px rgba(24,24,27,.18)}
   html.light .ffsel-opt{color:#1c2530}
   html.light .ffsel-opt:hover,html.light .ffsel-opt.ffsel-active{background:#f1f5f9}
   html.light .ffsel-opt.ffsel-selected{color:#0369a1}
+  html.light .ffsel-opt-ico,html.light .ffsel-trigger-icon{color:var(--ffsel-ico-light,var(--ffsel-ico,#475569))}
   html.light .ffsel-group{color:#64748b}
   `;
   const st = document.createElement('style');
@@ -33,6 +43,68 @@
   let owner = null;
   let items = [];   // { el, opt }
   let active = -1;
+
+  const LIGHT_ICON_MAP = { '#cbd5e1': '#475569', '#d98a8c': '#b55d60', '#6bb896': '#2e7d5b' };
+
+  function getOptionIconSpec(opt) {
+    if (!opt) return null;
+    const iconName = opt.getAttribute && opt.getAttribute('data-icon');
+    if (!iconName) return null;
+    const color = opt.getAttribute('data-icon-color') || (window.UI_ICON_COLORS && window.UI_ICON_COLORS[iconName]) || '#CBD5E1';
+    const lightColor = LIGHT_ICON_MAP[String(color).toLowerCase()] || color;
+    const svg = typeof window.uiIcon === 'function'
+      ? window.uiIcon(iconName, 'w-[18px] h-[18px] shrink-0')
+      : '';
+    return svg ? { iconName, color, lightColor, svg } : null;
+  }
+
+  function hasIconOptions(sel) {
+    if (!sel || sel.multiple || sel.size > 1) return false;
+    if (sel.hasAttribute('data-icon-select')) return true;
+    return !!sel.querySelector('option[data-icon]');
+  }
+
+  function syncTriggerIcon(sel) {
+    if (!hasIconOptions(sel)) return;
+    let wrap = sel.parentElement && sel.parentElement.classList && sel.parentElement.classList.contains('ffsel-wrap')
+      ? sel.parentElement
+      : null;
+    if (!wrap) {
+      wrap = document.createElement('span');
+      wrap.className = 'ffsel-wrap';
+      if (sel.classList.contains('mt-0.5')) {
+        wrap.classList.add('mt-0.5');
+        sel.classList.remove('mt-0.5');
+      }
+      if (sel.parentNode) sel.parentNode.insertBefore(wrap, sel);
+      wrap.appendChild(sel);
+    }
+    sel.classList.add('ffsel-has-icon');
+    let iconEl = wrap.querySelector('.ffsel-trigger-icon');
+    if (!iconEl) {
+      iconEl = document.createElement('span');
+      iconEl.className = 'ffsel-trigger-icon';
+      iconEl.setAttribute('aria-hidden', 'true');
+      wrap.insertBefore(iconEl, sel);
+    }
+    const selOpt = sel.options && sel.selectedIndex >= 0 ? sel.options[sel.selectedIndex] : null;
+    const spec = getOptionIconSpec(selOpt);
+    if (spec) {
+      iconEl.style.setProperty('--ffsel-ico', spec.color);
+      iconEl.style.setProperty('--ffsel-ico-light', spec.lightColor);
+      iconEl.innerHTML = spec.svg;
+      iconEl.style.display = '';
+    } else {
+      iconEl.innerHTML = '';
+      iconEl.style.display = 'none';
+      sel.classList.remove('ffsel-has-icon');
+    }
+  }
+
+  function syncAllTriggerIcons(root) {
+    const scope = root && root.querySelectorAll ? root : document;
+    scope.querySelectorAll('select[data-icon-select], select:has(option[data-icon])').forEach(syncTriggerIcon);
+  }
 
   function close() {
     if (menu) { menu.remove(); menu = null; }
@@ -53,8 +125,11 @@
     close();
     if (sel.value !== opt.value) {
       sel.value = opt.value;
+      syncTriggerIcon(sel);
       sel.dispatchEvent(new Event('input', { bubbles: true }));
       sel.dispatchEvent(new Event('change', { bubbles: true }));
+    } else {
+      syncTriggerIcon(sel);
     }
     try { sel.focus({ preventScroll: true }); } catch (e) {}
   }
@@ -92,9 +167,26 @@
       el.className = 'ffsel-opt' + (isSel ? ' ffsel-selected' : '') + (opt.disabled ? ' ffsel-disabled' : '');
       el.setAttribute('role', 'option');
       el.setAttribute('aria-selected', String(isSel));
-      const label = document.createElement('span');
-      label.textContent = opt.textContent;
-      el.appendChild(label);
+      const spec = getOptionIconSpec(opt);
+      if (spec) {
+        const main = document.createElement('span');
+        main.className = 'ffsel-opt-main';
+        const ico = document.createElement('span');
+        ico.className = 'ffsel-opt-ico';
+        ico.setAttribute('aria-hidden', 'true');
+        ico.style.setProperty('--ffsel-ico', spec.color);
+        ico.style.setProperty('--ffsel-ico-light', spec.lightColor);
+        ico.innerHTML = spec.svg;
+        const label = document.createElement('span');
+        label.textContent = opt.textContent;
+        main.appendChild(ico);
+        main.appendChild(label);
+        el.appendChild(main);
+      } else {
+        const label = document.createElement('span');
+        label.textContent = opt.textContent;
+        el.appendChild(label);
+      }
       if (isSel) el.insertAdjacentHTML('beforeend', check);
       el.addEventListener('mousedown', e => e.preventDefault());
       el.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); choose(opt); });
@@ -174,6 +266,23 @@
 
   // Menü schließen, wenn sich das Layout ändert (Scroll außerhalb, Resize, Re-Render des Feldes)
   window.addEventListener('resize', close);
+  document.addEventListener('change', e => {
+    if (e.target && e.target.tagName === 'SELECT') syncTriggerIcon(e.target);
+  }, true);
+  let moTimer = null;
+  const scheduleSync = () => {
+    if (moTimer) return;
+    moTimer = setTimeout(() => { moTimer = null; syncAllTriggerIcons(document); }, 0);
+  };
+  if (typeof MutationObserver !== 'undefined') {
+    const mo = new MutationObserver(scheduleSync);
+    const startMo = () => {
+      if (document.body) mo.observe(document.body, { childList: true, subtree: true });
+      syncAllTriggerIcons(document);
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', startMo);
+    else startMo();
+  }
   window.addEventListener('scroll', e => { if (menu && !(e.target && e.target.closest && e.target.closest('.ffsel-menu'))) close(); }, true);
   window.addEventListener('popstate', close);
   if (typeof MutationObserver !== 'undefined') {

@@ -4815,9 +4815,9 @@ function invOpenWasteModal(key) {
       ${(() => {
         const defFrac = typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual';
         return `<label class="block text-[10px] text-zinc-500">Entsorgungsweg (Scope 3.5)
-          <select id="invWasteFraction" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500">
-            <option value="worm" ${defFrac === 'worm' ? 'selected' : ''}>🪱 Wurmkiste (0,03 kg CO₂e/kg)</option>
-            <option value="residual" ${defFrac === 'residual' ? 'selected' : ''}>🗑️ Restmüll (0,35 kg CO₂e/kg)</option>
+          <select id="invWasteFraction" data-icon-select class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500">
+            <option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${defFrac === 'worm' ? 'selected' : ''}>Wurmkiste (0,03 kg CO₂e/kg)</option>
+            <option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${defFrac === 'residual' ? 'selected' : ''}>Restmüll (0,35 kg CO₂e/kg)</option>
           </select>
         </label>`;
       })()}
@@ -5350,10 +5350,10 @@ function invOpenStockOutForm(prefill) {
           </select>
         </label>
         <label class="text-[10px] text-zinc-500">Entsorgungsweg
-          <select id="invSoWasteFraction" class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500">
+          <select id="invSoWasteFraction" data-icon-select class="mt-0.5 w-full px-2 py-2 rounded-lg bg-zinc-900 border border-border text-sm text-white focus:outline-none focus:border-cyan-500">
             ${(() => {
               const df = it && typeof wlClassifySpoilageFraction === 'function' ? wlClassifySpoilageFraction(it) : 'residual';
-              return `<option value="worm" ${df === 'worm' ? 'selected' : ''}>🪱 Wurmkiste</option><option value="residual" ${df === 'residual' ? 'selected' : ''}>🗑️ Restmüll</option>`;
+              return `<option value="worm" data-icon="wasteWorm" data-icon-color="#D98A8C" ${df === 'worm' ? 'selected' : ''}>Wurmkiste</option><option value="residual" data-icon="wasteResidual" data-icon-color="#CBD5E1" ${df === 'residual' ? 'selected' : ''}>Restmüll</option>`;
             })()}
           </select>
         </label>

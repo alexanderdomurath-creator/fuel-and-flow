@@ -22,7 +22,8 @@ const WL_FRACTIONS = {
     id: 'residual',
     label: 'Restmüll',
     short: 'Restmüll',
-    icon: 'trash',
+    icon: 'wasteResidual',
+    iconColor: '#CBD5E1',
     activityType: 'waste_residual',
     defaultFactor: 0.35, // kg CO2e/kg (Müllverbrennung, ~1,2 kg pro 35L-Beutel)
     accountId: '4350',
@@ -37,7 +38,8 @@ const WL_FRACTIONS = {
     id: 'worm',
     label: 'Wurmkiste',
     short: 'Wurmkiste',
-    icon: 'leaf',
+    icon: 'wasteWorm',
+    iconColor: '#D98A8C',
     activityType: 'waste_worm',
     defaultFactor: 0.03, // kg CO2e/kg (aerobe Wurmkompostierung ohne Abtransport)
     accountId: '4900',
@@ -52,7 +54,8 @@ const WL_FRACTIONS = {
     id: 'recycling',
     label: 'Gelber Sack / Glas',
     short: 'Gelber/Glas',
-    icon: 'recycle',
+    icon: 'wasteRecycling',
+    iconColor: '#6BB896',
     activityType: 'waste_recycling',
     defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung, 0,02–0,05)
     accountId: '4350',
@@ -67,7 +70,8 @@ const WL_FRACTIONS = {
     id: 'paper',
     label: 'Altpapier',
     short: 'Altpapier',
-    icon: 'file',
+    icon: 'wastePaper',
+    iconColor: '#CBD5E1',
     activityType: 'waste_paper',
     defaultFactor: 0.03, // kg CO2e/kg (Logistik/Sortierung)
     accountId: '4350',
@@ -83,6 +87,7 @@ const WL_FRACTIONS = {
     label: 'Sperrmüll / E-Schrott',
     short: 'Sperrmüll',
     icon: 'sofa',
+    iconColor: '#CBD5E1',
     activityType: 'waste_bulky',
     defaultFactor: 0.50, // kg CO2e/kg (Pauschale 0,35–0,80)
     accountId: '4350',
@@ -1061,7 +1066,7 @@ function wlRenderQuickBar(opts = {}) {
       <div class="rounded-2xl bg-zinc-950/70 border border-border p-2.5 space-y-2 ${fid === 'bulky' ? 'sm:col-span-2' : ''}">
         <div class="flex items-center justify-between gap-1.5">
           <div class="flex items-center gap-1.5 min-w-0">
-            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 shrink-0 text-cyan-400')}<span class="truncate">${invEsc(def.label)}</span></span>
+            <span class="text-xs font-semibold text-white truncate inline-flex items-center gap-1.5"><span class="inline-flex shrink-0" style="color:${def.iconColor || 'currentColor'}">${uiIcon(def.icon, 'w-[18px] h-[18px] shrink-0')}</span><span class="truncate">${invEsc(def.label)}</span></span>
             ${fid === 'paper' ? `<button type="button" onclick="wlOpenPaperHintModal()" title="${typeof t === 'function' ? t('wl.estWeightTitle') : 'Gewicht ohne Waage schätzen'}" aria-label="${typeof t === 'function' ? t('wl.estWeightAria') : 'Gewicht schätzen'}" class="w-4 h-4 rounded-full border border-zinc-700 text-[9px] font-semibold text-zinc-400 hover:text-white hover:border-zinc-500 flex items-center justify-center shrink-0 transition">i</button>` : ''}
           </div>
           <span id="wl-weight-badge-${fid}" class="px-1.5 py-0.5 rounded-md border border-border bg-zinc-900 text-[10px] text-zinc-300 font-semibold shrink-0" title="${grossKg !== null && offsetKg > 0 ? `Menge ${grossKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kg − ${offsetKg.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { maximumFractionDigits: 2 })} kg direkt gebucht` : ''}">${badgeText}</span>
@@ -1152,7 +1157,7 @@ function wlOpenConfigModal() {
           return `
             <div class="rounded-2xl bg-zinc-900/85 border border-border p-3 space-y-2">
               <div class="flex items-center justify-between gap-2">
-                <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5">${uiIcon(def.icon, 'w-3.5 h-3.5 text-cyan-400')}<span>${invEsc(def.label)}</span></span>
+                <span class="text-xs font-semibold text-white inline-flex items-center gap-1.5"><span class="inline-flex shrink-0" style="color:${def.iconColor || 'currentColor'}">${uiIcon(def.icon, 'w-[18px] h-[18px] shrink-0')}</span><span>${invEsc(def.label)}</span></span>
                 <span class="text-[10px] text-zinc-400">Kto ${def.accountId} · KST ${def.costCenter}</span>
               </div>
               <div class="grid grid-cols-2 gap-2 text-[11px]">
@@ -1307,7 +1312,7 @@ function wlOpenHistoryModal() {
             <div class="rounded-xl bg-zinc-900/75 border border-border p-2.5 text-xs space-y-1 ${l.isReversed ? 'opacity-50' : ''}">
               <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-1.5 min-w-0">
-                  <span class="text-zinc-400">${uiIcon(def.icon, 'w-3.5 h-3.5')}</span>
+                  <span class="inline-flex shrink-0" style="color:${def.iconColor || 'currentColor'}">${uiIcon(def.icon, 'w-[18px] h-[18px] shrink-0')}</span>
                   <span class="font-semibold text-white truncate">${invEsc(l.label)}</span>
                   ${b551}${syncBadge}
                 </div>

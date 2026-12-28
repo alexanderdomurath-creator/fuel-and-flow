@@ -580,7 +580,7 @@
     try {
       const ref = await dmsUploadDocument(meta);
       dmsAttachRefToTargets(ref, { purchaseId, docIds });
-      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.archivedToast') : '📄 Originalbeleg im DMS archiviert');
+      if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('dms.archivedToast') : 'Originalbeleg im DMS archiviert');
       if (typeof render === 'function') render();
       return { ok: true, queued: false, dmsRef: ref };
     } catch (e) {
