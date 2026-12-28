@@ -1304,7 +1304,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-623';
+const APP_VERSION = 'v20261228-624';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -8890,10 +8890,100 @@ function rldToggleAllIngredients(checked) {
   rldUpdateLive();
 }
 
+function rldGetItemKey(it, idx) {
+  if (it && it._slotId) return `slot:${it._slotId}:${it._optionId || it.id || it.name || ''}`;
+  return `base:${idx}:${(it && (it.id || it.materialId || it.name)) || ''}`;
+}
+
+function rldBuildIngredientMeta(rec, selectedOptions) {
+  const resolvedItems = resolveRecipeItems(rec, selectedOptions);
+  const selectableIndices = [];
+  let hasMissingMacros = false;
+  resolvedItems.forEach((it, idx) => {
+    const pt = typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L');
+    if (pt !== 'E') {
+      selectableIndices.push(idx);
+      if (pt === 'L' && !rldHasOwnMacros(it)) hasMissingMacros = true;
+    }
+  });
+  return { resolvedItems, selectableIndices, hasMissingMacros };
+}
+
+function rldGetSlots(rec) {
+  if (!rec || !Array.isArray(rec.items)) return [];
+  const out = [];
+  rec.items.forEach((it, idx) => {
+    if (!it || it.type !== 'slot') return;
+    const opts = Array.isArray(it.options) ? it.options.filter(Boolean) : [];
+    if (!opts.length) return;
+    out.push({ it, idx, slotKey: it.id || ('slot_' + idx), opts });
+  });
+  return out;
+}
+
+function rldCaptureStepInputs() {
+  if (!rldDialogCtx) return;
+  const dateEl = document.getElementById('rld-date');
+  if (dateEl && dateEl.value) rldDialogCtx.date = dateEl.value;
+  const hwEl = document.getElementById('rld-handwash');
+  if (hwEl) rldDialogCtx.withHandwash = !!hwEl.checked;
+  const ingBox = document.getElementById('rld-ingredients');
+  if (ingBox) {
+    const excludedKeys = new Set();
+    const allItems = rldDialogCtx.resolvedItems || [];
+    ingBox.querySelectorAll('input[type="checkbox"][data-rld-idx]').forEach(cb => {
+      if (!cb.checked) {
+        const idx = Number(cb.dataset.rldIdx);
+        if (Number.isInteger(idx) && idx >= 0 && allItems[idx]) {
+          excludedKeys.add(rldGetItemKey(allItems[idx], idx));
+        }
+      }
+    });
+    rldDialogCtx.excludedKeys = excludedKeys;
+  }
+}
+
+function rldSelectSlotOption(slotKey, optionId) {
+  if (!rldDialogCtx || !slotKey || !optionId) return;
+  const rec = (state.recipes || []).find(r => r.id === rldDialogCtx.recipeId);
+  if (!rec) return;
+  const prevId = rldDialogCtx.selectedOptions ? rldDialogCtx.selectedOptions[slotKey] : null;
+  rldDialogCtx.selectedOptions = { ...(rldDialogCtx.selectedOptions || {}), [slotKey]: optionId };
+  if (prevId && prevId !== optionId && rldDialogCtx.excludedKeys instanceof Set) {
+    const prefix = `slot:${slotKey}:`;
+    [...rldDialogCtx.excludedKeys].forEach(k => {
+      if (String(k).startsWith(prefix)) rldDialogCtx.excludedKeys.delete(k);
+    });
+  }
+  const meta = rldBuildIngredientMeta(rec, rldDialogCtx.selectedOptions);
+  rldDialogCtx.resolvedItems = meta.resolvedItems;
+  rldDialogCtx.selectableIndices = meta.selectableIndices;
+  rldDialogCtx.hasMissingMacros = meta.hasMissingMacros;
+  rldRenderStep();
+}
+
+function rldGoToStep(step) {
+  if (!rldDialogCtx) return;
+  const rec = (state.recipes || []).find(r => r.id === rldDialogCtx.recipeId);
+  if (!rec) return;
+  rldCaptureStepInputs();
+  if (step === 'variants' && rldDialogCtx.hasSlots) {
+    rldDialogCtx.step = 'variants';
+  } else {
+    const meta = rldBuildIngredientMeta(rec, rldDialogCtx.selectedOptions);
+    rldDialogCtx.resolvedItems = meta.resolvedItems;
+    rldDialogCtx.selectableIndices = meta.selectableIndices;
+    rldDialogCtx.hasMissingMacros = meta.hasMissingMacros;
+    rldDialogCtx.step = 'ingredients';
+  }
+  rldRenderStep();
+}
+
 function rldUpdateLive() {
   if (!rldDialogCtx) return;
   const rec = (state.recipes || []).find(r => r.id === rldDialogCtx.recipeId);
   if (!rec) return;
+  rldCaptureStepInputs();
   const allItems = rldDialogCtx.resolvedItems || [];
   const excludedSet = new Set(rldGetExcludedIndices());
   const selectableIndices = rldDialogCtx.selectableIndices || [];
@@ -8904,7 +8994,7 @@ function rldUpdateLive() {
   const effRec = isPartial ? { ...rec, items: activeItems } : rec;
   const selOpts = isPartial ? null : rldDialogCtx.selectedOptions;
   const tot = calcRecipeTotals(effRec, selOpts);
-  const logDate = document.getElementById('rld-date')?.value || state.selectedDate || getTodayStr();
+  const logDate = rldDialogCtx.date || state.selectedDate || getTodayStr();
   const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(effRec, 1, selOpts, logDate) : null;
   const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(effRec, 1) : null;
 
@@ -8962,44 +9052,108 @@ function rldUpdateLive() {
 
 function rldSubmitLog(scale) {
   if (!rldDialogCtx) return;
-  const logDate = document.getElementById('rld-date')?.value || state.selectedDate || getTodayStr();
-  const hw = !!document.getElementById('rld-handwash')?.checked;
+  rldCaptureStepInputs();
+  const logDate = rldDialogCtx.date || state.selectedDate || getTodayStr();
+  const hw = !!rldDialogCtx.withHandwash;
   const excludedIndices = rldGetExcludedIndices();
   const selectableCount = (rldDialogCtx.selectableIndices || []).length;
   if (selectableCount > 0 && excludedIndices.length >= selectableCount) return;
   logRecipeToDay(rldDialogCtx.recipeId, scale, {
     date: logDate,
     withHandwash: hw,
-    selectedOptions: rldDialogCtx.selectedOptions || undefined,
+    selectedOptions: rldDialogCtx.hasSlots && rldDialogCtx.selectedOptions ? { ...rldDialogCtx.selectedOptions } : undefined,
     ...(excludedIndices.length > 0 ? { excludedIndices } : {})
   });
 }
 
-function openRecipeLogDialog(recipeId, defaultScale = 1) {
-  const rec = (state.recipes || []).find(r => r.id === recipeId);
+function rldRenderStep() {
+  if (!rldDialogCtx) return;
+  const rec = (state.recipes || []).find(r => r.id === rldDialogCtx.recipeId);
   if (!rec) return;
-  const hasSlots = recipeHasSlots(rec);
-  const selectedOptions = hasSlots ? getRecipeDetailSelectedOptions(rec) : null;
-  const resolvedItems = resolveRecipeItems(rec, selectedOptions);
-  const selectableIndices = [];
-  let hasMissingMacros = false;
-  resolvedItems.forEach((it, idx) => {
-    const pt = typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L');
-    if (pt !== 'E') {
-      selectableIndices.push(idx);
-      if (pt === 'L' && !rldHasOwnMacros(it)) hasMissingMacros = true;
-    }
-  });
-  rldDialogCtx = { recipeId: rec.id, selectedOptions, resolvedItems, selectableIndices };
+  const q = s => String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  const { hasSlots, step, defaultScale, selectedOptions, date, withHandwash } = rldDialogCtx;
+  const slots = hasSlots ? rldGetSlots(rec) : [];
 
-  const tot = calcRecipeTotals(rec, selectedOptions);
-  const defDate = state.selectedDate || getTodayStr();
-  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, 1, selectedOptions, defDate) : null;
-  const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(rec, 1) : null;
+  if (step === 'variants' && slots.length > 0) {
+    const tot = calcRecipeTotals(rec, selectedOptions);
+    const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(rec, 1, selectedOptions, date) : null;
+    const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(rec, 1) : null;
+    const extraParts = [];
+    if (co2 && co2.totalKg > 0) extraParts.push(`${co2.totalKg.toFixed(2).replace('.', ',')} kg CO₂e`);
+    if (costSplit && costSplit.materialCostEur > 0) extraParts.push(`~${costSplit.materialCostEur.toFixed(2).replace('.', ',')} €`);
+    const extraText = extraParts.length ? ` · ${extraParts.join(' · ')}` : '';
+    openModal(`
+      <div class="space-y-3.5">
+        <div class="flex items-start justify-between gap-2">
+          <div class="min-w-0">
+            <div class="flex items-center gap-2">
+              <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
+              <span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 shrink-0">Schritt 1/2</span>
+            </div>
+            <p id="rld-summary" class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g${extraText} (je 1×)</p>
+          </div>
+          <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
+        </div>
+        <div class="space-y-3 rounded-2xl bg-zinc-900/55 border border-border p-3">
+          <div class="flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+            ${uiIcon('sliders', 'w-3.5 h-3.5 text-cyan-400 shrink-0')}
+            <span>Varianten für diesen Log wählen</span>
+          </div>
+          ${slots.map(({ it, slotKey, opts }) => {
+            const activeId = (selectedOptions && selectedOptions[slotKey]) || it.defaultOptionId || (opts[0] && opts[0].id);
+            return `
+              <div class="space-y-1.5">
+                <div class="text-[11px] font-medium text-zinc-400">${escapeHtmlAttr(it.slotName || 'Variante')}</div>
+                <div class="flex flex-col gap-1.5" role="radiogroup" aria-label="${escapeHtmlAttr(it.slotName || 'Variante')}">
+                  ${opts.map(opt => {
+                    const isActive = opt.id === activeId;
+                    const qty = Math.round((Number(opt.grams ?? opt.amount) || 0) * 10) / 10;
+                    const unit = typeof recipeItemUnit === 'function' ? recipeItemUnit(opt) : (opt.unit || 'g');
+                    const effG = typeof recipeItemEffectiveGrams === 'function' ? recipeItemEffectiveGrams(opt) : (Number(opt.grams ?? opt.amount) || 0);
+                    const optKcal = Math.round((Number(opt.kcal100) || 0) * (effG / 100));
+                    return `
+                      <button type="button" role="radio" aria-checked="${isActive ? 'true' : 'false'}"
+                        onclick="rldSelectSlotOption('${q(slotKey)}','${q(opt.id)}')"
+                        class="w-full flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-left text-xs transition ${isActive ? 'bg-cyan-500/15 border-cyan-500/60 text-white font-semibold' : 'bg-zinc-950/60 hover:bg-zinc-900 border-border text-zinc-300'}">
+                        <span class="flex items-center gap-2 min-w-0">
+                          <span class="w-3.5 h-3.5 rounded-full border flex items-center justify-center shrink-0 ${isActive ? 'border-cyan-400 bg-cyan-500' : 'border-zinc-600'}">
+                            ${isActive ? '<span class="w-1.5 h-1.5 rounded-full bg-zinc-950"></span>' : ''}
+                          </span>
+                          <span class="truncate">${escapeHtmlAttr(opt.name || 'Option')}</span>
+                        </span>
+                        <span class="text-[10px] shrink-0 ${isActive ? 'text-cyan-300' : 'text-zinc-400'}">${qty} ${escapeHtmlAttr(unit)}${optKcal > 0 ? ` · ${optKcal} kcal` : ''}</span>
+                      </button>`;
+                  }).join('')}
+                </div>
+              </div>`;
+          }).join('')}
+        </div>
+        <div class="flex items-center gap-2 pt-0.5">
+          <button type="button" onclick="closeModal()"
+            class="px-3.5 py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">Abbrechen</button>
+          <button type="button" onclick="rldGoToStep('ingredients')"
+            class="flex-1 py-2.5 px-4 rounded-2xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 text-xs font-bold transition">Weiter · Zutaten prüfen →</button>
+        </div>
+      </div>`);
+    return;
+  }
+
+  const { resolvedItems, selectableIndices, hasMissingMacros } = rldDialogCtx;
+  const excludedKeys = rldDialogCtx.excludedKeys instanceof Set ? rldDialogCtx.excludedKeys : new Set();
+  const activeItems = resolvedItems.filter((it, idx) => !excludedKeys.has(rldGetItemKey(it, idx)));
+  const isPartial = activeItems.length !== resolvedItems.length;
+  const effRec = isPartial ? { ...rec, items: activeItems } : rec;
+  const effSelOpts = isPartial ? null : selectedOptions;
+  const tot = calcRecipeTotals(effRec, effSelOpts);
+  const co2 = typeof co2CalcRecipeTotal === 'function' ? co2CalcRecipeTotal(effRec, 1, effSelOpts, date) : null;
+  const costSplit = typeof calculateRecipeCostSplit === 'function' ? calculateRecipeCostSplit(effRec, 1) : null;
   const extraParts = [];
   if (co2 && co2.totalKg > 0) extraParts.push(`${co2.totalKg.toFixed(2).replace('.', ',')} kg CO₂e`);
   if (costSplit && costSplit.materialCostEur > 0) extraParts.push(`~${costSplit.materialCostEur.toFixed(2).replace('.', ',')} €`);
   const extraText = extraParts.length ? ` · ${extraParts.join(' · ')}` : '';
+  const chosenSlotChips = hasSlots
+    ? resolvedItems.filter(it => it && it._slotId).map(it => `${it._slotName}: ${it.name}`).filter(Boolean)
+    : [];
 
   const scales = [0.5, 1, 1.5, 2];
   if (!scales.includes(defaultScale) && defaultScale > 0) scales.unshift(defaultScale);
@@ -9007,8 +9161,12 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
     <div class="space-y-3.5">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
+          <div class="flex items-center gap-2">
+            <h3 class="text-base font-semibold text-white truncate">${escapeHtmlAttr(rec.name)}</h3>
+            ${hasSlots ? '<span class="px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-[10px] font-semibold text-cyan-300 shrink-0">Schritt 2/2</span>' : ''}
+          </div>
           <p id="rld-summary" class="text-[11px] text-zinc-400">${Math.round(tot.kcal)} kcal · P ${Math.round(tot.p)}g · C ${Math.round(tot.c)}g · F ${Math.round(tot.f)}g${extraText} (je 1×)</p>
+          ${chosenSlotChips.length ? `<div class="flex flex-wrap gap-1 mt-1">${chosenSlotChips.map(lbl => `<span class="px-1.5 py-0.5 rounded-md bg-zinc-900 border border-cyan-500/30 text-[10px] text-cyan-300">${escapeHtmlAttr(lbl)}</span>`).join('')}</div>` : ''}
         </div>
         <button type="button" onclick="closeModal()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
       </div>
@@ -9021,7 +9179,7 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Gestern</button>
           <button type="button" onclick="document.getElementById('rld-date').value='${getPastDateStr(2)}'; rldUpdateLive();"
             class="px-2.5 py-1.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200">Vorgestern</button>
-          <input id="rld-date" type="date" value="${escapeHtmlAttr(defDate)}" onchange="rldUpdateLive()"
+          <input id="rld-date" type="date" value="${escapeHtmlAttr(date)}" onchange="rldUpdateLive()"
             class="flex-1 min-w-[8.5rem] px-2.5 py-1.5 rounded-xl bg-zinc-950 border border-zinc-700 text-xs text-white focus:outline-none focus:border-cyan-500" />
         </div>
       </div>
@@ -9038,6 +9196,8 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
         <div id="rld-ingredients" class="max-h-40 overflow-y-auto space-y-1 pr-0.5">
           ${selectableIndices.map(idx => {
             const it = resolvedItems[idx];
+            const key = rldGetItemKey(it, idx);
+            const checked = !excludedKeys.has(key);
             const pt = typeof recipePosType === 'function' ? recipePosType(it) : ((it && it.posType) || 'L');
             const qty = Math.round((Number(it.grams) || 0) * 10) / 10;
             const unit = typeof recipeItemUnit === 'function' ? recipeItemUnit(it) : (it.unit || 'g');
@@ -9048,11 +9208,11 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
               ? 'Verbrauch'
               : (missingM ? 'keine Nährwerte' : `${itemKcal} kcal`);
             return `
-              <label data-rld-row="${idx}" class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-zinc-950/60 hover:bg-zinc-900/90 border border-border/60 text-xs cursor-pointer transition">
+              <label data-rld-row="${idx}" class="flex items-center justify-between gap-2 px-2 py-1.5 rounded-xl bg-zinc-950/60 hover:bg-zinc-900/90 border border-border/60 text-xs cursor-pointer transition ${checked ? '' : 'opacity-50 line-through'}">
                 <span class="flex items-center gap-2 min-w-0">
-                  <input type="checkbox" checked data-rld-idx="${idx}" onchange="rldUpdateLive()" class="accent-cyan-500 rounded shrink-0" />
+                  <input type="checkbox" ${checked ? 'checked' : ''} data-rld-idx="${idx}" onchange="rldUpdateLive()" class="accent-cyan-500 rounded shrink-0" />
                   <span class="text-zinc-200 truncate">${escapeHtmlAttr(it.name || 'Zutat')}</span>
-                  ${it._slotName ? `<span class="text-[9px] text-zinc-500 shrink-0">(${escapeHtmlAttr(it._slotName)})</span>` : ''}
+                  ${it._slotName ? `<span class="text-[9px] text-cyan-300/90 shrink-0">(${escapeHtmlAttr(it._slotName)})</span>` : ''}
                 </span>
                 <span class="text-[10px] shrink-0 ${missingM ? 'text-amber-300' : 'text-zinc-400'}">${qty} ${escapeHtmlAttr(unit)} · ${metaText}</span>
               </label>`;
@@ -9063,7 +9223,7 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
       </div>` : ''}
       ${typeof hhLogHandwashForMeal === 'function' ? `
       <label class="flex items-center gap-2 text-xs text-zinc-300 cursor-pointer">
-        <input id="rld-handwash" type="checkbox" class="accent-cyan-500 rounded" />
+        <input id="rld-handwash" type="checkbox" ${withHandwash ? 'checked' : ''} onchange="rldCaptureStepInputs()" class="accent-cyan-500 rounded" />
         <span class="inline-flex items-center gap-1.5">${uiIcon('sparkles', 'w-3.5 h-3.5 text-cyan-400 shrink-0')}<span>Handspülen direkt mitbuchen (Spülmittel &amp; CO₂e)</span></span>
       </label>` : ''}
       <div class="space-y-1.5">
@@ -9077,7 +9237,37 @@ function openRecipeLogDialog(recipeId, defaultScale = 1) {
             </button>`).join('')}
         </div>
       </div>
+      ${hasSlots ? `
+      <div class="pt-0.5">
+        <button type="button" onclick="rldGoToStep('variants')"
+          class="w-full py-2 px-3 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-300 transition">← Zurück zu Varianten</button>
+      </div>` : ''}
     </div>`);
+  if (isPartial) rldUpdateLive();
+}
+
+function openRecipeLogDialog(recipeId, defaultScale = 1) {
+  const rec = (state.recipes || []).find(r => r.id === recipeId);
+  if (!rec) return;
+  const slots = rldGetSlots(rec);
+  const hasSlots = slots.length > 0;
+  const selectedOptions = hasSlots ? { ...getRecipeDetailSelectedOptions(rec) } : null;
+  const meta = rldBuildIngredientMeta(rec, selectedOptions);
+  const defDate = state.selectedDate || getTodayStr();
+  rldDialogCtx = {
+    recipeId: rec.id,
+    defaultScale,
+    hasSlots,
+    step: hasSlots ? 'variants' : 'ingredients',
+    selectedOptions,
+    date: defDate,
+    withHandwash: false,
+    excludedKeys: new Set(),
+    resolvedItems: meta.resolvedItems,
+    selectableIndices: meta.selectableIndices,
+    hasMissingMacros: meta.hasMissingMacros
+  };
+  rldRenderStep();
 }
 
 function calculateRecipeOverhead(recipe, factor = 1) {
