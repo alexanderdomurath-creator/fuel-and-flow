@@ -2483,14 +2483,17 @@ async function matEanSave(id, opts = {}) {
     }
     return;
   }
+  let touched = false;
   if (code) {
     const res = matAddEan(m.id, code);
     if (!res.ok) { say(res.reason); return; }
+  } else if (m.barcode === '' || (typeof m.barcode === 'string' && !m.barcode.trim())) {
+    m.barcode = null;
+    touched = true;
   }
   const nameErr = matRename(m, nameVal, { allowDuplicate: !!opts.allowDupName });
   if (nameErr) { say(nameErr); return; }
   matEanStop();
-  let touched = false;
   const linkedIt = matInvItem(m);
   if (m.materialType === 'RAW' && baseEl && brandEl) {
     const nextBase = baseEl.value.trim() || null;
@@ -2599,9 +2602,12 @@ async function matEanSave(id, opts = {}) {
   }
   saveState();
   if (typeof matMirrorSaveSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
-    const syncRes = await matMirrorSaveSingle(m);
+    const syncRes = await matMirrorSaveSingle(m, { mode: 'update' });
     if (syncRes && syncRes.isUniqueViolation) {
-      say('Speichern in Supabase blockiert: Barcode/EAN oder Artikelnummer ist bereits vergeben (Constraint 23505).');
+      const msg = syncRes.userMessage || (typeof matMirrorFormat23505Message === 'function'
+        ? matMirrorFormat23505Message(syncRes, m)
+        : `Speichern in Supabase blockiert (Constraint 23505): ${syncRes.details || syncRes.error || 'Eindeutigkeitsverletzung'}`);
+      say(msg);
       return;
     }
   }

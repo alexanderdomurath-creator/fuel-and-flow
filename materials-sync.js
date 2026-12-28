@@ -181,7 +181,7 @@ function matMirrorBuildRows() {
       ...(Number(m.unit_weight_g) > 0 ? { unit_weight_g: mirrorNum(m.unit_weight_g) } : {}),
       ...(Number(m.unit_volume_ml) > 0 ? { unit_volume_ml: mirrorNum(m.unit_volume_ml) } : {}),
       ...(m.unitLabel ? { unit_label: String(m.unitLabel) } : {}),
-      barcode: m.barcode || null, recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
+      barcode: mirrorCleanBarcode(m.barcode), recipe_id: m.recipeId || null, inv_key: m.invKey || null, aliases: Array.isArray(m.aliases) ? m.aliases : [],
       ...(phType ? { storage_type: phType } : {}),
       ...(phLoc ? { storage_location: phLoc } : {}),
       ...(phIng ? { active_ingredient: phIng } : {}),
@@ -295,6 +295,38 @@ const mirrorStoreKey = cfg => 'state:' + mirrorHash(`${cfg.url}|${cfg.syncKey}`)
 // ---------- HTTP ----------
 function mirrorBase(cfg) { return cfg.url.replace(/\/$/, '') + '/rest/v1/'; }
 
+const mirrorCleanBarcode = v => {
+  const s = String(v ?? '').trim();
+  return s ? s : null;
+};
+
+function matMirrorFormat23505Message(err, m) {
+  const msg = String((err && err.message) || '');
+  const details = String((err && err.details) || '');
+  const hint = String((err && err.hint) || '');
+  const hay = `${msg} ${details} ${hint}`.toLowerCase();
+  if (hay.includes('materials_barcode_unique_idx') || hay.includes('barcode')) {
+    const bc = m && m.barcode ? String(m.barcode).trim() : '';
+    return bc
+      ? `Barcode/EAN „${bc}“ ist bereits vergeben (Constraint materials_barcode_unique_idx).`
+      : 'Barcode/EAN ist bereits bei einem anderen Artikel vergeben (Constraint materials_barcode_unique_idx).';
+  }
+  if (hay.includes('materials_article_no_unique_idx') || hay.includes('article_no')) {
+    const no = m && m.articleNo ? String(m.articleNo) : '';
+    return no
+      ? `Artikelnummer „${no}“ ist bereits vergeben (Constraint materials_article_no_unique_idx).`
+      : 'Artikelnummer ist bereits vergeben (Constraint materials_article_no_unique_idx).';
+  }
+  if (hay.includes('materials_user_id_id_uidx')) {
+    return 'Eintrag konnte wegen Konflikt auf (user_id, id) nicht gespeichert werden (Constraint materials_user_id_id_uidx).';
+  }
+  if (hay.includes('materials_pkey')) {
+    return 'Eintrag konnte wegen Konflikt auf (sync_key, id) nicht gespeichert werden (Constraint materials_pkey).';
+  }
+  const extra = details || msg || 'Eindeutigkeitsverletzung';
+  return `Speichern in Supabase blockiert (Constraint 23505): ${extra}`;
+}
+
 async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
   const res = await fetchSyncWithTimeout(mirrorBase(cfg) + path, {
     method,
@@ -305,6 +337,7 @@ async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
     const err = await res.json().catch(() => ({}));
     const e = new Error(err.message || `HTTP ${res.status}`);
     e.status = res.status; e.code = err.code || '';
+    e.details = err.details || ''; e.hint = err.hint || ''; e.rawError = err;
     e.missing = res.status === 404 || e.code === 'PGRST205' || e.code === '42P01' || e.code === 'PGRST204' || e.code === '42703'; // Tabelle oder Spalte fehlt
     e.isUniqueViolation = e.code === '23505';
     throw e;
@@ -316,9 +349,11 @@ async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
   return null;
 }
 
-// Einzelnen Stammsatz direkt spiegeln und serverseitiges article_no / updated_at übernehmen (.select()-Äquivalent).
-// Gibt { ok, row?, error?, code?, isUniqueViolation? } zurück.
-async function matMirrorSaveSingle(m) {
+// Einzelnen Stammsatz sauber per .update() (PATCH) bzw. bei Neuanlage per .insert() (POST) speichern
+// und serverseitiges article_no / updated_at übernehmen (.select().single()-Äquivalent).
+// Unveränderliche/eindeutige Schlüsselspalten (id, sync_key, user_id, article_no) werden beim Update strikt ausgeschlossen.
+// Gibt { ok, mode?, row?, error?, details?, hint?, code?, isUniqueViolation?, userMessage? } zurück.
+async function matMirrorSaveSingle(m, opts = {}) {
   if (!m || !matIsUuid(m.id)) return { ok: false, skipped: true };
   if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: false, skipped: true };
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
@@ -326,12 +361,9 @@ async function matMirrorSaveSingle(m) {
   try {
     const built = matMirrorBuildRows().materials.find(r => r.id === m.id);
     if (!built) return { ok: false, skipped: true };
-    const payload = { sync_key: cfg.syncKey, ...built };
-    const data = await mirrorRequest(cfg, 'POST', 'materials?on_conflict=sync_key,id', [payload], {
-      'Prefer': 'resolution=merge-duplicates,return=representation'
-    });
-    const row = Array.isArray(data) ? data[0] : data;
-    if (row) {
+    const cleanBc = mirrorCleanBarcode(built.barcode);
+    const applyRowToLocal = row => {
+      if (!row) return;
       if (row.article_no !== undefined && row.article_no !== null && Number(row.article_no) > 0) {
         m.articleNo = Number(row.article_no);
       }
@@ -340,11 +372,54 @@ async function matMirrorSaveSingle(m) {
         const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
         if (inv) inv.lastUpdated = m.updatedAt;
       }
+      if (row.barcode !== undefined) {
+        m.barcode = mirrorCleanBarcode(row.barcode);
+      }
       if (typeof saveState === 'function') saveState();
+    };
+    const doInsert = async () => {
+      const insertPayload = { sync_key: cfg.syncKey, ...built, barcode: cleanBc };
+      delete insertPayload.user_id;
+      delete insertPayload.article_no; // DB-Sequence vergibt article_no automatisch
+      const insData = await mirrorRequest(cfg, 'POST', 'materials', insertPayload, {
+        'Prefer': 'return=representation'
+      });
+      const insRow = Array.isArray(insData) ? insData[0] : insData;
+      applyRowToLocal(insRow);
+      return { ok: true, mode: 'insert', row: insRow };
+    };
+    if (opts.mode === 'insert') {
+      return await doInsert();
     }
-    return { ok: true, row };
+    const updatePayload = { ...built, barcode: cleanBc };
+    delete updatePayload.id;
+    delete updatePayload.sync_key;
+    delete updatePayload.user_id;
+    delete updatePayload.article_no;
+    const path = `materials?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=eq.${encodeURIComponent(m.id)}`;
+    const data = await mirrorRequest(cfg, 'PATCH', path, updatePayload, {
+      'Prefer': 'return=representation'
+    });
+    const rows = Array.isArray(data) ? data : (data ? [data] : []);
+    if (!rows.length) {
+      // Besteht lokal, aber noch nicht in public.materials → gezielte Neuanlage per INSERT (kein UPSERT)
+      return await doInsert();
+    }
+    const row = rows[0];
+    applyRowToLocal(row);
+    return { ok: true, mode: 'update', row };
   } catch (e) {
-    return { ok: false, error: e && e.message ? e.message : 'Fehler', code: (e && e.code) || '', isUniqueViolation: !!(e && e.isUniqueViolation) };
+    console.error('matMirrorSaveSingle Supabase-Fehler:', e && e.rawError ? e.rawError : e);
+    const isUnique = !!(e && e.isUniqueViolation);
+    return {
+      ok: false,
+      error: e && e.message ? e.message : 'Fehler',
+      details: (e && e.details) || '',
+      hint: (e && e.hint) || '',
+      code: (e && e.code) || '',
+      isUniqueViolation: isUnique,
+      userMessage: isUnique ? matMirrorFormat23505Message(e, m) : (e && e.message ? e.message : 'Fehler beim Speichern in Supabase')
+    };
   }
 }
 
