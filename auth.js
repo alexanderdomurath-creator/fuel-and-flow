@@ -104,10 +104,27 @@
     return (s && (s.email || (s.user && s.user.email))) ? String(s.email || s.user.email) : '';
   }
 
+  function _decodeJwtExp(token) {
+    try {
+      const parts = String(token || '').split('.');
+      if (parts.length !== 3) return 0;
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(atob(padded));
+      const exp = Number(payload && payload.exp);
+      return Number.isFinite(exp) && exp > 0 ? exp : 0;
+    } catch (e) {
+      return 0;
+    }
+  }
+
   function emberAuthIsExpired(s, skewSec = 90) {
     const sess = s || _readSessionRaw();
     if (!sess || !sess.access_token) return true;
-    const exp = Number(sess.expires_at);
+    let exp = Number(sess.expires_at);
+    if (!Number.isFinite(exp) || exp <= 0) {
+      exp = _decodeJwtExp(sess.access_token);
+    }
     if (!Number.isFinite(exp) || exp <= 0) return false;
     return (exp - Math.floor(Date.now() / 1000)) < skewSec;
   }
@@ -138,15 +155,24 @@
     return json;
   }
 
-  async function emberAuthEnsureFreshToken() {
+  async function emberAuthEnsureFreshToken(opts = {}) {
+    const force = Boolean(opts && opts.force);
     const s = _readSessionRaw();
     if (!s || !s.access_token) return '';
-    if (!emberAuthIsExpired(s)) return s.access_token;
-    if (!s.refresh_token) return s.access_token;
+    if (!force && !emberAuthIsExpired(s)) return s.access_token;
+    if (!s.refresh_token) {
+      if (force || emberAuthIsExpired(s, 0)) {
+        _saveSession(null);
+        return '';
+      }
+      return s.access_token;
+    }
     if (_refreshPromise) return _refreshPromise;
     _refreshPromise = (async () => {
       try {
-        const refreshed = await _authFetch('token?grant_type=refresh_token', { refresh_token: s.refresh_token });
+        const latest = _readSessionRaw() || s;
+        const refreshToken = latest.refresh_token || s.refresh_token;
+        const refreshed = await _authFetch('token?grant_type=refresh_token', { refresh_token: refreshToken });
         const saved = _saveSession(refreshed);
         return saved ? saved.access_token : '';
       } catch (e) {
@@ -355,6 +381,7 @@
         } else {
           emberCloseAuthOverlay();
           if (typeof showToast === 'function') showToast('✓ Konto erstellt & angemeldet');
+          if (typeof pullStateFromCloud === 'function') pullStateFromCloud(false).catch(() => {});
         }
       } else if (_authMode === 'magic') {
         await emberAuthMagicLink(email);

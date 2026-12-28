@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-613';
+const APP_VERSION = 'v20261228-614';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -3382,11 +3382,13 @@ function updateOfflineBanner() {
 
   let banner = document.getElementById('offlineSyncBanner');
   const pendingAgeMs = syncMeta.pendingSince ? Date.now() - parseSyncTs(syncMeta.pendingSince) : 0;
-  // Erst nach mehrfachem Fehlschlag (>= 3 stille Retries) oder langem Rückstand (> 5 min) sichtbar machen
+  // Erst nach mehrfachem Fehlschlag (>= 3 stille Retries) oder langem Rückstand (> 5 min) sichtbar machen;
+  // abgelaufene Sitzung sofort anzeigen, damit der Nutzer direkt neu anmelden kann.
   const stale = pending && hasCloudCfg && pendingAgeMs > 5 * 60000;
   const failedRepeatedly = pending && hasCloudCfg && lastSyncStatusErr && syncRetryAttempt >= 3;
+  const authBlocked = !offline && hasCloudCfg && syncAuthExpired;
   const noKey = !offline && !hasCloudCfg;
-  if (!offline && !noKey && !(failedRepeatedly || stale)) {
+  if (!offline && !noKey && !authBlocked && !(failedRepeatedly || stale)) {
     if (banner) banner.remove();
     syncPopoverOpen = false;
     return;
@@ -3403,14 +3405,23 @@ function updateOfflineBanner() {
   const countTxt = syncMeta.pendingCount > 0
     ? `${syncMeta.pendingCount} Änderung${syncMeta.pendingCount === 1 ? '' : 'en'} lokal vorgemerkt`
     : 'Alle Eingaben werden lokal gespeichert';
-  const tone = noKey ? 'rose' : 'amber';
-  const icon = noKey ? uiIcon('alert', 'w-3.5 h-3.5 shrink-0') : (offline ? uiIcon('radio', 'w-3.5 h-3.5 shrink-0') : uiIcon('cloud', 'w-3.5 h-3.5 shrink-0'));
-  const badgeTxt = noKey ? 'Kein Sync' : (offline ? 'Offline' : (syncMeta.pendingCount > 0 ? String(syncMeta.pendingCount) : '!'));
+  const tone = (noKey || authBlocked) ? 'rose' : 'amber';
+  const icon = (noKey || authBlocked) ? uiIcon('alert', 'w-3.5 h-3.5 shrink-0') : (offline ? uiIcon('radio', 'w-3.5 h-3.5 shrink-0') : uiIcon('cloud', 'w-3.5 h-3.5 shrink-0'));
+  const badgeTxt = noKey ? 'Kein Sync' : (offline ? 'Offline' : (authBlocked ? (syncMeta.pendingCount > 0 ? String(syncMeta.pendingCount) : 'Login') : (syncMeta.pendingCount > 0 ? String(syncMeta.pendingCount) : '!')));
   let detail;
   if (noKey) {
     detail = `<div><strong>Cloud-Sync nicht eingerichtet.</strong> Dieses Gerät wird nicht mit anderen abgeglichen.</div>
       <div class="flex gap-1.5 mt-2"><button type="button" onclick="openSyncInfoModal()" class="underline">Warum?</button>
       <button type="button" onclick="openBackupModal()" class="px-2 py-0.5 rounded-lg bg-rose-500/25 text-rose-100 font-semibold">Einrichten</button></div>`;
+  } else if (authBlocked) {
+    const cnt = syncMeta.pendingCount || 0;
+    const msg = cnt > 0
+      ? `<strong>Sitzung abgelaufen</strong> – bitte neu anmelden, um ${cnt} lokale Änderung${cnt === 1 ? '' : 'en'} zu senden.`
+      : '<strong>Sitzung abgelaufen</strong> – bitte neu anmelden, um den Cloud-Sync fortzusetzen.';
+    detail = `<div>${msg}</div>
+      <div class="flex gap-1.5 mt-2">
+        <button type="button" onclick="openSyncReLogin()" class="px-2.5 py-1 rounded-lg bg-rose-500/30 hover:bg-rose-500/40 text-rose-100 font-semibold">Neu anmelden</button>
+      </div>`;
   } else if (offline) {
     detail = `<div><strong>Offline-Modus</strong> · ${countTxt} – Auto-Merge sobald wieder online.</div>`;
   } else {
@@ -3430,9 +3441,31 @@ function updateOfflineBanner() {
 }
 
 let syncPopoverOpen = false;
+let syncAuthExpired = false;
 function toggleSyncPopover() {
   syncPopoverOpen = !syncPopoverOpen;
   updateOfflineBanner();
+}
+function openSyncReLogin() {
+  syncPopoverOpen = false;
+  updateOfflineBanner();
+  const cnt = (syncMeta && syncMeta.pendingCount) || 0;
+  const reason = cnt > 0
+    ? `Deine Sitzung ist abgelaufen. Bitte melde dich erneut an, um ${cnt} lokale Änderung${cnt === 1 ? '' : 'en'} zu synchronisieren.`
+    : 'Deine Sitzung ist abgelaufen. Bitte melde dich erneut an, um den Cloud-Sync fortzusetzen.';
+  if (typeof emberOpenAuthOverlay === 'function') {
+    emberOpenAuthOverlay({ allowClose: true, reason });
+  } else if (typeof openBackupModal === 'function') {
+    openBackupModal();
+  }
+}
+if (typeof emberAuthOnStateChange === 'function') {
+  emberAuthOnStateChange((event) => {
+    if (event === 'SIGNED_IN') {
+      syncAuthExpired = false;
+      updateOfflineBanner();
+    }
+  });
 }
 
 function setSyncStatusText(msg, isError = false, modeOverride = null) {
@@ -3453,8 +3486,10 @@ function setSyncStatusText(msg, isError = false, modeOverride = null) {
   updateOfflineBanner();
 }
 
-function buildSyncHeaders(cfg, extra = {}) {
-  const userJwt = (typeof emberAuthGetAccessToken === 'function') ? emberAuthGetAccessToken() : '';
+function buildSyncHeaders(cfg, extra = {}, tokenOverride = null) {
+  const userJwt = tokenOverride !== null
+    ? String(tokenOverride || '')
+    : ((typeof emberAuthGetAccessToken === 'function') ? emberAuthGetAccessToken() : '');
   const headers = {
     'apikey': cfg.anonKey,
     ...(cfg.syncKey ? { 'x-sync-key': cfg.syncKey } : {}),
@@ -3466,6 +3501,115 @@ function buildSyncHeaders(cfg, extra = {}) {
     headers['Authorization'] = `Bearer ${cfg.anonKey}`;
   }
   return headers;
+}
+
+function isJwtAuthError(status, msg = '', code = '') {
+  const s = Number(status) || 0;
+  if (s === 401) return true;
+  const c = String(code || '').toUpperCase();
+  if (c === 'PGRST301' || c === 'PGRST302' || c === 'PGRST303') return true;
+  return /jwt\s*expired|invalid\s*jwt|pgrst301|not\s*authenticated/i.test(String(msg || ''));
+}
+
+function createSyncAuthExpiredError(message = '') {
+  const cnt = (syncMeta && syncMeta.pendingCount) || 0;
+  const err = new Error(
+    message || (cnt > 0
+      ? `Sitzung abgelaufen – bitte neu anmelden, um ${cnt} lokale Änderung${cnt === 1 ? '' : 'en'} zu senden`
+      : 'Sitzung abgelaufen – bitte neu anmelden')
+  );
+  err.status = 401;
+  err.isAuthExpired = true;
+  return err;
+}
+
+function handleSyncAuthExpired(op = 'sync', method = 'GET') {
+  syncAuthExpired = true;
+  clearTimeout(syncRetryTimer);
+  syncRetryTimer = null;
+  const err = createSyncAuthExpiredError();
+  recordSyncDiagnostic({
+    op,
+    table: 'fuel_sync',
+    method,
+    status: 401,
+    durationMs: 0,
+    error: err.message
+  });
+  setSyncStatusText(err.message, true);
+  return err;
+}
+
+async function ensureFreshSyncToken(force = false) {
+  const hasAuthApi = typeof emberAuthEnsureFreshToken === 'function';
+  if (!hasAuthApi) return { ok: true, token: '' };
+  const hadSession = typeof emberAuthGetSession === 'function' && Boolean(emberAuthGetSession());
+  if (!hadSession) return { ok: true, token: '' };
+  const token = await emberAuthEnsureFreshToken({ force });
+  if (token) return { ok: true, token };
+  const stillHasSession = typeof emberAuthGetSession === 'function' && Boolean(emberAuthGetSession());
+  return { ok: false, expired: !stillHasSession, token: '' };
+}
+
+async function fetchFuelSyncWithAuthRetry(url, fetchOpts = {}, timeoutMs = SYNC_FETCH_TIMEOUT_MS, meta = null, cfg = null) {
+  const resolvedCfg = cfg || getSyncConfig();
+  const extraHeaders = fetchOpts.extraHeaders || {};
+  const baseOpts = { ...fetchOpts };
+  delete baseOpts.extraHeaders;
+
+  const authCheck = await ensureFreshSyncToken(false);
+  if (!authCheck.ok) {
+    if (authCheck.expired) throw createSyncAuthExpiredError();
+    const transientErr = new Error('Token-Aktualisierung vorübergehend nicht möglich');
+    transientErr.status = 0;
+    throw transientErr;
+  }
+
+  let res = await fetchSyncWithTimeout(
+    url,
+    { ...baseOpts, headers: buildSyncHeaders(resolvedCfg, extraHeaders, authCheck.token || null) },
+    timeoutMs,
+    meta
+  );
+
+  if (res.ok) {
+    syncAuthExpired = false;
+    return res;
+  }
+
+  let errBody = {};
+  try { errBody = await res.clone().json(); } catch (e) {}
+  const errMsg = errBody.message || errBody.error_description || errBody.msg || '';
+  const errCode = errBody.code || '';
+
+  if (isJwtAuthError(res.status, errMsg, errCode)) {
+    const hasSession = typeof emberAuthGetSession === 'function' && Boolean(emberAuthGetSession());
+    if (!hasSession) throw createSyncAuthExpiredError();
+    // Genau EIN automatischer Force-Refresh + einmaliger Retry
+    const retryAuth = await ensureFreshSyncToken(true);
+    if (!retryAuth.ok || !retryAuth.token) {
+      if (retryAuth.expired || !retryAuth.token) throw createSyncAuthExpiredError();
+    }
+    res = await fetchSyncWithTimeout(
+      url,
+      { ...baseOpts, headers: buildSyncHeaders(resolvedCfg, extraHeaders, retryAuth.token) },
+      timeoutMs,
+      meta
+    );
+    if (res.ok) {
+      syncAuthExpired = false;
+      return res;
+    }
+    let retryErrBody = {};
+    try { retryErrBody = await res.clone().json(); } catch (e) {}
+    const retryMsg = retryErrBody.message || retryErrBody.error_description || retryErrBody.msg || '';
+    const retryCode = retryErrBody.code || '';
+    if (isJwtAuthError(res.status, retryMsg, retryCode)) {
+      throw createSyncAuthExpiredError();
+    }
+  }
+
+  return res;
 }
 
 function parseSyncTs(ts) {
@@ -3597,6 +3741,7 @@ async function syncNowWithMerge() {
   clearTimeout(syncRetryTimer);
   syncRetryTimer = null;
   const pullRes = await pullStateFromCloud(false);
+  if (pullRes && pullRes.reason === 'auth_expired') return;
   const alreadyPushed = pullRes && (pullRes.action === 'merged' || pullRes.action === 'pushed_initial');
   if (!alreadyPushed && hasPendingLocalPush && !isAppOffline()) {
     await pushStateToCloud(false, false);
@@ -3653,21 +3798,19 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
     // Konflikt-Schutz (Pull-before-Push): Prüfen ob ein anderes Gerät zwischenzeitlich geschrieben hat
     if (!useKeepalive && !showAlert && lastRemoteTimestamp) {
       try {
-        const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
+        const headRes = await fetchFuelSyncWithAuthRetry(`${baseUrl}&select=updated_at`, {
           method: 'GET',
-          cache: 'no-store',
-          headers: buildSyncHeaders(cfg)
-        }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_before_push', table: 'fuel_sync' });
+          cache: 'no-store'
+        }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_before_push', table: 'fuel_sync' }, cfg);
         if (headRes.ok) {
           const headRows = await headRes.json();
           const remoteHeadTs = headRows?.[0]?.updated_at || '';
           if (remoteHeadTs && parseSyncTs(remoteHeadTs) > parseSyncTs(lastRemoteTimestamp)) {
             setSyncStatusText('Konflikt erkannt – führe Cloud-Daten zusammen…');
-            const fullRes = await fetchSyncWithTimeout(`${baseUrl}&select=payload,updated_at`, {
+            const fullRes = await fetchFuelSyncWithAuthRetry(`${baseUrl}&select=payload,updated_at`, {
               method: 'GET',
-              cache: 'no-store',
-              headers: buildSyncHeaders(cfg)
-            }, SYNC_PULL_TIMEOUT_MS, { op: 'conflict_pull', table: 'fuel_sync' });
+              cache: 'no-store'
+            }, SYNC_PULL_TIMEOUT_MS, { op: 'conflict_pull', table: 'fuel_sync' }, cfg);
             if (fullRes.ok) {
               const fullRows = await fullRes.json();
               const remotePayload = fullRows?.[0]?.payload;
@@ -3681,6 +3824,12 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
           }
         }
       } catch (e) {
+        if (e && e.isAuthExpired) {
+          setPendingLocalPush(true);
+          handleSyncAuthExpired('head_before_push', 'GET');
+          if (showAlert) alert('⚠️ ' + e.message);
+          return;
+        }
         // Bei Timeout/Netzwerkfehler beim Vorab-Check unten normal weiter bzw. als Fehler abfangen
         recordSyncDiagnostic({
           op: 'head_before_push',
@@ -3720,15 +3869,23 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
             ? `Sende erneut (${attempt}/${maxAttempts}, ${payloadKB} KB)…`
             : `Sende in Cloud (${payloadKB} KB)…`
         );
-        const res = await fetchSyncWithTimeout(`${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync`, {
-          method: 'POST',
-          keepalive: safeKeepalive,
-          headers: buildSyncHeaders(cfg, {
-            'Content-Type': 'application/json',
-            'Prefer': 'resolution=merge-duplicates,return=minimal'
-          }),
-          body: bodyStr
-        }, pushTimeoutMs, { op: 'push', table: 'fuel_sync', payloadKB });
+        const pushHeaders = {
+          'Content-Type': 'application/json',
+          'Prefer': 'resolution=merge-duplicates,return=minimal'
+        };
+        const res = safeKeepalive
+          ? await fetchSyncWithTimeout(`${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync`, {
+              method: 'POST',
+              keepalive: true,
+              headers: buildSyncHeaders(cfg, pushHeaders),
+              body: bodyStr
+            }, pushTimeoutMs, { op: 'push', table: 'fuel_sync', payloadKB })
+          : await fetchFuelSyncWithAuthRetry(`${cfg.url.replace(/\/$/, '')}/rest/v1/fuel_sync`, {
+              method: 'POST',
+              keepalive: false,
+              extraHeaders: pushHeaders,
+              body: bodyStr
+            }, pushTimeoutMs, { op: 'push', table: 'fuel_sync', payloadKB }, cfg);
         if (!res.ok) {
           const errBody = await res.json().catch(() => ({}));
           const httpErr = new Error(errBody.message || `HTTP ${res.status}`);
@@ -3771,6 +3928,7 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
           isTimeout: Boolean(err && err.isTimeout),
           error: err && err.message ? err.message : 'Unbekannter Fehler'
         });
+        if (err && err.isAuthExpired) break;
         if (attempt < maxAttempts && !isAppOffline() && isTransientSyncError(err)) {
           const backoffMs = (attempt === 1 ? 1500 : 4000) + Math.round(Math.random() * 500);
           await sleepMs(backoffMs);
@@ -3785,6 +3943,9 @@ async function pushStateToCloud(useKeepalive = false, showAlert = false) {
       setPendingLocalPush(true);
       if (isAppOffline()) {
         setSyncStatusText(`Offline · lokal gespeichert (${syncMeta.pendingCount} offen)`, false, 'offline');
+      } else if (lastAttemptErr.isAuthExpired) {
+        handleSyncAuthExpired('push', 'POST');
+        if (showAlert) alert('⚠️ ' + lastAttemptErr.message);
       } else {
         const diagTxt = formatSyncDiagnosticSummary(lastSyncDiagnostics);
         setSyncStatusText(`Push-Fehler: ${lastAttemptErr.message}`, true);
@@ -3837,11 +3998,10 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     // Bei normalem Hintergrund-Check oder Pending-Push erst winzigen Zeitstempel prüfen (~40 Bytes).
     // Spart den kompletten MB-Download, wenn sich in der Cloud seit dem letzten Sync nichts geändert hat!
     if (!forceOverwrite && !fromLogin && lastRemoteTimestamp) {
-      const headRes = await fetchSyncWithTimeout(`${baseUrl}&select=updated_at`, {
+      const headRes = await fetchFuelSyncWithAuthRetry(`${baseUrl}&select=updated_at`, {
         method: 'GET',
-        cache: 'no-store',
-        headers: buildSyncHeaders(cfg)
-      }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_check', table: 'fuel_sync' });
+        cache: 'no-store'
+      }, SYNC_HEAD_TIMEOUT_MS, { op: 'head_check', table: 'fuel_sync' }, cfg);
       if (headRes.ok) {
         const headRows = await headRes.json();
         const headTs = headRows && headRows.length ? headRows[0].updated_at : '';
@@ -3858,11 +4018,10 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
       }
     }
 
-    const res = await fetchSyncWithTimeout(`${baseUrl}&select=payload,updated_at`, {
+    const res = await fetchFuelSyncWithAuthRetry(`${baseUrl}&select=payload,updated_at`, {
       method: 'GET',
-      cache: 'no-store',
-      headers: buildSyncHeaders(cfg)
-    }, SYNC_PULL_TIMEOUT_MS, { op: 'pull', table: 'fuel_sync' });
+      cache: 'no-store'
+    }, SYNC_PULL_TIMEOUT_MS, { op: 'pull', table: 'fuel_sync' }, cfg);
     if (!res.ok) {
       const errBody = await res.json().catch(() => ({}));
       throw new Error(errBody.message || `HTTP ${res.status}`);
@@ -4009,6 +4168,12 @@ async function pullStateFromCloud(forceOverwrite = false, opts = {}) {
     if (isAppOffline()) {
       const cnt = syncMeta.pendingCount;
       setSyncStatusText(cnt > 0 ? `Offline · lokal gespeichert (${cnt} offen)` : 'Offline · lokal gespeichert', false, 'offline');
+    } else if (err && err.isAuthExpired) {
+      handleSyncAuthExpired('pull', 'GET');
+      if (forceOverwrite || fromLogin) {
+        alert('⚠️ ' + err.message);
+      }
+      return { ok: false, reason: 'auth_expired', message: err.message };
     } else {
       recordSyncDiagnostic({
         op: 'pull',
