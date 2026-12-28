@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-610';
+const APP_VERSION = 'v20261228-611';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25705,6 +25705,19 @@ function openBackupModal() {
                 class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
               <input id="sync-anon" type="password" value="${cfg.anonKey}" placeholder="Anon / Public Key"
                 class="w-full px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 text-xs text-zinc-300" />
+              <div class="flex gap-1.5">
+                <input id="sync-secret" type="password" value="${escapeHtmlAttr(cfg.syncKey || '')}" placeholder="Sync-Key (für Cloud-Tabellen / RLS)"
+                  onkeydown="if(event.key==='Enter') saveSyncSettings()"
+                  class="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg bg-zinc-950 border border-zinc-800 focus:border-cyan-500 focus:outline-none text-xs text-zinc-300" />
+                <button type="button" title="Sync-Key anzeigen / verbergen" aria-label="Sync-Key anzeigen oder verbergen"
+                  onclick="const i=document.getElementById('sync-secret'); i.type = i.type==='password' ? 'text' : 'password'"
+                  class="px-2.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 flex items-center justify-center">${uiIcon('eye', 'w-3.5 h-3.5')}</button>
+              </div>
+              <button id="syncSaveBtn" type="button" onclick="saveSyncSettings()"
+                class="w-full py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/35 text-cyan-200 font-semibold text-xs disabled:opacity-50">
+                ${cfg.syncKey ? 'Sync speichern &amp; starten' : 'Sync-Key speichern'}
+              </button>
+              <div id="syncStatusLabel" class="text-[11px] text-zinc-400 min-h-[1rem]"></div>
             </div>
           </details>
         </div>
