@@ -985,6 +985,76 @@ function matMirrorCopySql() {
   else fallback();
 }
 
+// Supabase-Fallback für Barcode-Direktsprung: sucht zuerst in public.material_eans, dann in public.materials.
+// Übernimmt einen Treffer direkt in den lokalen Cache (state.materials / state.materialEans).
+async function matMirrorLookupByEan(rawEan) {
+  const clean = typeof matEanClean === 'function' ? matEanClean(rawEan) : String(rawEan || '').replace(/\D/g, '');
+  if (!clean) return null;
+  if (typeof isAppOffline === 'function' && isAppOffline()) return null;
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : null;
+  if (!cfg || !cfg.syncKey) return null;
+  const vars = typeof matEanVariants === 'function' ? matEanVariants(clean) : [clean];
+  if (!vars.length) return null;
+  const inList = `(${vars.map(v => encodeURIComponent(v)).join(',')})`;
+  const sk = encodeURIComponent(cfg.syncKey);
+  const headers = { Prefer: 'return=representation' };
+  let row = null;
+  try {
+    const eanRows = await mirrorRequest(cfg, 'GET', `material_eans?sync_key=eq.${sk}&ean=in.${inList}&select=material_id,ean&limit=1`, undefined, headers);
+    if (Array.isArray(eanRows) && eanRows[0] && eanRows[0].material_id) {
+      const mRows = await mirrorRequest(cfg, 'GET', `materials?sync_key=eq.${sk}&id=eq.${encodeURIComponent(eanRows[0].material_id)}&deleted_at=is.null&limit=1`, undefined, headers);
+      if (Array.isArray(mRows) && mRows[0]) row = mRows[0];
+    }
+  } catch (_) {}
+  if (!row) {
+    try {
+      const mRows = await mirrorRequest(cfg, 'GET', `materials?sync_key=eq.${sk}&barcode=in.${inList}&deleted_at=is.null&limit=1`, undefined, headers);
+      if (Array.isArray(mRows) && mRows[0]) row = mRows[0];
+    } catch (_) {}
+  }
+  if (!row || !row.id) return null;
+  if (typeof matEnsureState === 'function') matEnsureState();
+  let local = (state.materials || []).find(x => x && x.id === row.id) || null;
+  if (!local) {
+    const unit = row.base_unit === 'ml' ? 'ml' : (row.base_unit || 'g');
+    const rec = {
+      id: row.id,
+      ...(row.article_no != null ? { articleNo: Number(row.article_no) } : {}),
+      key: row.key || (typeof matSlug === 'function' ? matSlug(row.name || clean) : clean),
+      name: String(row.name || 'Artikel'),
+      materialType: row.material_type === 'RECIPE' ? 'RECIPE' : 'RAW',
+      baseUnit: unit,
+      yieldQuantity: Number(row.yield_quantity) || 100,
+      macrosPerYield: {
+        kcal: Number(row.kcal_per_yield) || 0,
+        protein: Number(row.protein_per_yield) || 0,
+        carbs: Number(row.carbs_per_yield) || 0,
+        fat: Number(row.fat_per_yield) || 0
+      },
+      movingAvgPrice: Number(row.moving_avg_price) || 0,
+      stockQuantity: Number(row.stock_quantity) || 0,
+      ...(Number(row.unit_weight_g) > 0 ? { unit_weight_g: Number(row.unit_weight_g) } : {}),
+      ...(Number(row.unit_volume_ml) > 0 ? { unit_volume_ml: Number(row.unit_volume_ml) } : {}),
+      ...(row.unit_label ? { unitLabel: String(row.unit_label) } : {}),
+      barcode: row.barcode || clean,
+      recipeId: row.recipe_id || null,
+      invKey: row.inv_key || null,
+      aliases: Array.isArray(row.aliases) ? row.aliases : [],
+      createdAt: row.created_at || new Date().toISOString(),
+      updatedAt: row.updated_at || new Date().toISOString()
+    };
+    state.materials.push(rec);
+    local = rec;
+  } else if (!local.barcode && (row.barcode || clean)) {
+    local.barcode = row.barcode || clean;
+  }
+  if (typeof matAddEan === 'function' && (!local.barcode || !vars.includes(matEanClean(local.barcode)))) {
+    matAddEan(local.id, clean);
+  }
+  if (typeof saveState === 'function') saveState();
+  return local;
+}
+
 // Start: letzten Stand anzeigen und (falls aktiv) abgleichen; bei wiederkehrendem Empfang erneut
 document.addEventListener('DOMContentLoaded', async () => {
   try {

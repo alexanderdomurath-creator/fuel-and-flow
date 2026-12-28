@@ -1128,6 +1128,199 @@ const INV_MOVE_LABELS = {
 
 let invItemBackStack = [];
 
+function invOpenItemForMaterial(mat) {
+  if (!mat) return;
+  if (typeof invEnsureState === 'function') invEnsureState();
+  let it = typeof matInvItem === 'function' ? matInvItem(mat) : null;
+  if (!it) {
+    const key = mat.invKey || (typeof matSlug === 'function' ? matSlug(mat.name) : String(mat.id));
+    if (!state.inventory) state.inventory = {};
+    if (!state.inventory[key]) {
+      const unit = typeof invNormUnit === 'function' ? invNormUnit(mat.baseUnit) : (mat.baseUnit === 'ml' ? 'ml' : 'g');
+      state.inventory[key] = {
+        foodId: key,
+        name: String(mat.name || 'Artikel'),
+        unit,
+        currentGrams: Number(mat.stockQuantity) > 0 ? Number(mat.stockQuantity) : 0,
+        totalValue: 0,
+        avgPricePer100g: 0,
+        minThresholdGrams: 0,
+        nonFood: !!mat.nonFood,
+        ...(mat.unitLabel ? { unitLabel: mat.unitLabel } : {}),
+        ...(Number(mat.unit_weight_g) > 0 ? { unit_weight_g: Number(mat.unit_weight_g) } : {}),
+        ...(Number(mat.unit_volume_ml) > 0 ? { unit_volume_ml: Number(mat.unit_volume_ml) } : {}),
+        lastUpdated: new Date().toISOString()
+      };
+    }
+    if (!mat.invKey) { mat.invKey = key; mat.updatedAt = new Date().toISOString(); }
+    if (typeof saveState === 'function') saveState();
+    it = state.inventory[key];
+  }
+  if (it && it.foodId) invOpenItem(it.foodId);
+}
+
+// ---------- Quick-Bestandsbuchung (Zugang + / Abgang -) ----------
+const INV_QUICK_QTY_KEY = 'ember_inv_quick_qty_v1';
+let invQuickReason = {};
+
+function invQuickLoadMap() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(INV_QUICK_QTY_KEY) || '{}');
+    return raw && typeof raw === 'object' ? raw : {};
+  } catch (_) { return {}; }
+}
+
+function invQuickSaveQty(key, qty) {
+  try {
+    const m = invQuickLoadMap();
+    m[key] = qty;
+    localStorage.setItem(INV_QUICK_QTY_KEY, JSON.stringify(m));
+  } catch (_) {}
+}
+
+function invQuickDefaultQty(it, u) {
+  const m = invQuickLoadMap();
+  if (Number(m[it.foodId]) > 0) return Number(m[it.foodId]);
+  if (Number(it.defaultServingSize) > 0) return Number(it.defaultServingSize);
+  const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(u);
+  if (isDisc) return 1;
+  return u === 'ml' ? 250 : 100;
+}
+
+function invQuickStepSize(u, cur) {
+  const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(u);
+  if (isDisc) return 1;
+  return cur <= 25 ? 5 : (u === 'ml' ? 50 : 25);
+}
+
+function invQuickStep(key, dir) {
+  const it = state.inventory && state.inventory[key];
+  const inp = document.getElementById('invQuickQtyInput');
+  if (!it || !inp) return;
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const isDisc = typeof invIsDiscreteUnit === 'function' && invIsDiscreteUnit(u);
+  const cur = Math.max(0, parseFloat(String(inp.value || '').replace(',', '.')) || 0);
+  const step = invQuickStepSize(u, cur);
+  const next = Math.max(isDisc ? 1 : 1, Math.round((cur + dir * step) * 100) / 100);
+  inp.value = String(next);
+}
+
+function invQuickSetReason(key, val) {
+  invQuickReason[key] = val;
+}
+
+function invQuickReverseDoc(docId, key) {
+  if (!docId || typeof invReverseDocument !== 'function') return;
+  const res = invReverseDocument(docId, { label: 'Quick-Buchung rückgängig' });
+  if (!res || !res.ok) {
+    if (typeof showToast === 'function') showToast((res && res.errors && res.errors[0]) || 'Storno nicht möglich.');
+    return;
+  }
+  if (typeof render === 'function') render();
+  if (typeof showToast === 'function') showToast('↺ Buchung rückgängig gemacht');
+}
+
+function invQuickBook(key, dir) {
+  const it = state.inventory && state.inventory[key];
+  if (!it) return;
+  if (typeof postMaterialDocument !== 'function') {
+    if (typeof showToast === 'function') showToast('Buchungs-Engine nicht geladen.');
+    return;
+  }
+  if (typeof invEnabled === 'function' && !invEnabled()) {
+    if (typeof showToast === 'function') showToast('Warenwirtschaft ist deaktiviert.');
+    return;
+  }
+  const u = typeof invNormUnit === 'function' ? invNormUnit(it.unit) : (it.unit === 'ml' ? 'ml' : 'g');
+  const inp = document.getElementById('invQuickQtyInput');
+  const qty = parseFloat(String((inp && inp.value) || '').replace(',', '.'));
+  if (!(qty > 0) || !Number.isFinite(qty)) {
+    if (typeof showToast === 'function') showToast('Bitte eine gültige Menge > 0 eingeben.');
+    return;
+  }
+  const reasonSel = document.getElementById('invQuickReasonSelect');
+  const chosen = (reasonSel && reasonSel.value) || invQuickReason[key] || (dir > 0 ? 'GR_PURCHASE' : 'GI_CONSUMPTION');
+  const movementType = chosen === 'INV_ADJUSTMENT'
+    ? 'INV_ADJUSTMENT'
+    : (dir > 0 ? 'GR_PURCHASE' : 'GI_CONSUMPTION');
+  const signedQty = dir > 0 ? qty : -qty;
+  const curStock = Math.max(0, Number(it.currentGrams) || 0);
+  if (dir < 0 && qty > curStock + 0.0005) {
+    if (typeof showToast === 'function') {
+      showToast(`Abgang verhindert: nur ${invFmtGrams(curStock, u)} auf Lager.`);
+    }
+    return;
+  }
+  const labels = {
+    GR_PURCHASE: 'Quick-Zugang',
+    GI_CONSUMPTION: 'Quick-Abgang',
+    INV_ADJUSTMENT: dir > 0 ? 'Quick-Korrektur (+)' : 'Quick-Korrektur (−)'
+  };
+  const res = postMaterialDocument({
+    movementType,
+    postingDate: typeof getTodayStr === 'function' ? getTodayStr() : new Date().toISOString().slice(0, 10),
+    referenceId: 'quick_' + Date.now(),
+    referenceLabel: `${labels[movementType] || 'Quick-Buchung'}: ${it.name}`,
+    strictStock: true,
+    save: true,
+    items: [{
+      foodId: it.foodId,
+      foodName: it.name,
+      unit: u,
+      quantityGrams: signedQty
+    }]
+  });
+  if (!res || !res.ok || !res.doc) {
+    const errMsg = (res && res.errors && res.errors[0]) || 'Buchung fehlgeschlagen.';
+    if (typeof showToast === 'function') showToast(errMsg);
+    return;
+  }
+  invQuickSaveQty(key, qty);
+  const newStockTxt = invFmtGrams(Number(it.currentGrams) || 0, u);
+  const msg = `${dir > 0 ? '+' : '−'}${invFmtGrams(qty, u)} gebucht · Bestand: ${newStockTxt}`;
+  if (typeof render === 'function') render();
+  if (typeof showUndoToast === 'function') {
+    showUndoToast(msg, 'Rückgängig', () => invQuickReverseDoc(res.doc.docId, key), 6500);
+  } else if (typeof showToast === 'function') {
+    showToast(msg);
+  }
+}
+
+function invQuickBarHtml(it, u, key, jsKey) {
+  const defQty = invQuickDefaultQty(it, u);
+  const curReason = invQuickReason[it.foodId] || '';
+  const stockTxt = typeof invFmtStock === 'function' ? invFmtStock(it) : invFmtGrams(it.currentGrams || 0, u);
+  return `
+    <section class="rounded-2xl bg-card border border-cyan-500/30 p-3.5 space-y-2.5">
+      <div class="flex items-center justify-between gap-2">
+        <div class="text-xs font-semibold text-white">Schnellbuchung · Bestand: <span class="text-cyan-300">${stockTxt}</span></div>
+        <button type="button" onclick="openBarcodeModal('material_jump')" class="px-2.5 py-1 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-[11px] font-semibold text-cyan-300 inline-flex items-center gap-1 shrink-0 transition">
+          ${uiIcon('barcode', 'w-3.5 h-3.5')}<span>Nächster Scan</span>
+        </button>
+      </div>
+      <div class="flex items-center gap-1.5">
+        <button type="button" onclick="invQuickStep('${jsKey}', -1)" aria-label="Menge verringern" class="w-10 h-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">−</button>
+        <div class="flex-1 flex items-center gap-1 bg-zinc-950 border border-border focus-within:border-cyan-500 rounded-xl px-3 h-10 min-w-0">
+          <input id="invQuickQtyInput" type="number" inputmode="decimal" min="0.01" step="any" value="${invEsc(String(defQty))}"
+            class="w-full bg-transparent text-sm font-bold text-white text-center focus:outline-none min-w-0" />
+          <span class="text-xs font-semibold text-zinc-400 shrink-0">${invEsc(u)}</span>
+        </div>
+        <button type="button" onclick="invQuickStep('${jsKey}', 1)" aria-label="Menge erhöhen" class="w-10 h-10 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-sm font-bold text-zinc-200 shrink-0 transition">+</button>
+        <select id="invQuickReasonSelect" onchange="invQuickSetReason('${jsKey}', this.value)" aria-label="Buchungsgrund"
+          class="h-10 bg-zinc-950 border border-border rounded-xl px-2 text-[11px] text-zinc-200 focus:outline-none focus:border-cyan-500 shrink-0">
+          <option value="" ${curReason === '' ? 'selected' : ''}>Standard</option>
+          <option value="GR_PURCHASE" ${curReason === 'GR_PURCHASE' ? 'selected' : ''}>Einkauf</option>
+          <option value="GI_CONSUMPTION" ${curReason === 'GI_CONSUMPTION' ? 'selected' : ''}>Verbrauch</option>
+          <option value="INV_ADJUSTMENT" ${curReason === 'INV_ADJUSTMENT' ? 'selected' : ''}>Korrektur</option>
+        </select>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <button type="button" onclick="invQuickBook('${jsKey}', 1)" class="py-2.5 px-3 rounded-xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-500/45 text-emerald-200 text-xs font-bold transition">+ Zugang</button>
+        <button type="button" onclick="invQuickBook('${jsKey}', -1)" class="py-2.5 px-3 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/40 text-rose-200 text-xs font-bold transition">− Abgang</button>
+      </div>
+    </section>`;
+}
+
 function invOpenItem(key, returnView = null) {
   if (!state.inventory || !state.inventory[key]) return;
   const apply = () => {
@@ -1351,6 +1544,7 @@ function invRenderItemPage() {
           : `<button type="button" onclick="invOpenItemEan('${key}')" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/40 text-cyan-300 font-semibold">${typeof t === 'function' ? t('lg.btnAddEan') : '+ EAN hinzufügen'}</button>`) : ''}
       </div>
       ${typeof phItemQuickBarHtml === 'function' ? phItemQuickBarHtml(it) : ''}
+      ${invQuickBarHtml(it, u, key, jsKey)}
       ${nutrCardHtml}
       ${typeof matPriceRenderDetailCard === 'function' && mat ? matPriceRenderDetailCard(mat, it) : ''}
       <div class="grid grid-cols-2 gap-2.5">

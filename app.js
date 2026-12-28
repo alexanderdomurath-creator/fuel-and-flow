@@ -1304,7 +1304,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-621';
+const APP_VERSION = 'v20261228-622';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -25946,7 +25946,10 @@ let scannerStream = null;
 let scannerRafId = null;
 let scannerTorchOn = false;
 let currentScannedFood = null;
-let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack' | 'stock'
+let barcodeScanContext = 'default'; // 'default' | 'recipe' | 'snack' | 'stock' | 'stock_out' | 'material' | 'material_jump'
+let barcodeJumpLock = false;
+let barcodeJumpLastCode = '';
+let barcodeJumpLastAt = 0;
 let barcodeTargetDate = null;
 
 function parseLiquidVolumeMl(raw) {
@@ -26059,6 +26062,8 @@ async function openBarcodeModal(mode = 'auto', targetDate = null) {
     barcodeScanContext = 'stock_out';
   } else if (mode === 'material') {
     barcodeScanContext = 'material';
+  } else if (mode === 'material_jump') {
+    barcodeScanContext = 'material_jump';
   } else if (mode === 'recipe' || (mode === 'auto' && typeof editingRecipe !== 'undefined' && editingRecipe)) {
     barcodeScanContext = 'recipe';
   } else {
@@ -26095,6 +26100,7 @@ function dismissBarcodeModal() {
 
 function closeBarcodeModal() {
   barcodeTargetDate = null;
+  barcodeJumpLock = false;
   stopBarcodeCamera();
   const modal = document.getElementById('barcodeModal');
   if (modal) modal.classList.add('hidden');
@@ -26480,6 +26486,40 @@ async function lookupBarcodeProduct(rawEan) {
   if (!ean) { say('Bitte eine gültige EAN eingeben.'); return; }
   const variants = eanVariants(ean);
 
+  // Direktsprung in Artikelstamm (lokaler Cache -> Supabase-Fallback -> Fallback-Dialog)
+  if (barcodeScanContext === 'material_jump') {
+    const now = Date.now();
+    if (barcodeJumpLock || (ean === barcodeJumpLastCode && (now - barcodeJumpLastAt) < 1800)) return;
+    barcodeJumpLock = true;
+    barcodeJumpLastCode = ean;
+    barcodeJumpLastAt = now;
+    try {
+      say(`Prüfe Artikelstamm für EAN ${ean}…`);
+      let hit = typeof matByBarcode === 'function' ? matByBarcode(ean) : null;
+      if (!hit && typeof matMirrorLookupByEan === 'function' && !(typeof isAppOffline === 'function' && isAppOffline())) {
+        say(`Suche EAN ${ean} in Supabase (public.materials)…`);
+        try { hit = await matMirrorLookupByEan(ean); } catch (_) { hit = null; }
+      }
+      if (hit) {
+        closeBarcodeModal();
+        if (typeof invOpenItemForMaterial === 'function') {
+          invOpenItemForMaterial(hit);
+        } else if (typeof matEanOpen === 'function') {
+          matEanOpen(hit.id);
+        }
+        if (typeof showToast === 'function') {
+          showToast(`📦 ${hit.name}${hit.barcode ? ' (' + ean + ')' : ''}`);
+        }
+        return;
+      }
+      const isOff = typeof isAppOffline === 'function' && isAppOffline();
+      scannerJumpFallbackOpen(ean, isOff);
+    } finally {
+      setTimeout(() => { barcodeJumpLock = false; }, 600);
+    }
+    return;
+  }
+
   // Materialstamm-Neuanlage (BL-16): zuerst gegen material_eans (1:n) prüfen, sonst OFF v2 abfragen
   if (barcodeScanContext === 'material') {
     if (!eanIsValid(ean)) {
@@ -26529,6 +26569,95 @@ async function lookupBarcodeProduct(rawEan) {
     ? `Kein Produkt für EAN ${ean} in Open Food/Beauty/Products Facts.${eanIsValid(ean) ? '' : ' Prüfziffer stimmt nicht – Tippfehler?'}`
     : 'Keine Verbindung zu den Produktdatenbanken – du kannst das Produkt trotzdem von Hand anlegen.';
   scannerManualOpen(ean, local ? { name: local.name, nonFood: local.nonFood, unit: local.unit, f: local } : {}, why);
+}
+
+// ---------- Fallback bei unbekanntem Barcode (Direktsprung-Modus) ----------
+let scannerJumpFallbackEan = '';
+
+function scannerJumpFallbackOpen(ean, isOffline) {
+  scannerJumpFallbackEan = ean;
+  const card = document.getElementById('scannerManualCard');
+  if (!card) {
+    const s = document.getElementById('scannerStatus');
+    if (s) s.textContent = `Kein Artikel für EAN ${ean} gefunden.`;
+    return;
+  }
+  document.getElementById('scannerCamWrapper')?.classList.add('hidden');
+  document.getElementById('scannedFoodPanel')?.classList.add('hidden');
+  document.getElementById('btnRescanBarcode')?.classList.remove('hidden');
+  const reason = isOffline
+    ? `Offline: EAN ${ean} nicht im lokalen Artikelstamm gefunden.`
+    : `Kein Artikel für EAN ${ean} im Artikelstamm gefunden.`;
+  const s = document.getElementById('scannerStatus');
+  if (s) s.textContent = reason;
+  const esc = v => escapeHtmlAttr(String(v == null ? '' : v));
+  card.innerHTML = `
+    <div class="text-xs font-semibold text-cyan-300">${esc(reason)}</div>
+    <p class="text-[11px] text-zinc-400">Lege einen neuen Artikel mit vorausgefüllter EAN <span class="font-mono text-zinc-200">${esc(ean)}</span> an oder ordne den Barcode einem bestehenden Artikel zu.</p>
+    <div class="flex gap-2">
+      <button type="button" onclick="scannerJumpCreateNew()" class="flex-1 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-zinc-950 font-semibold text-xs transition">+ Neuen Artikel anlegen</button>
+      <button type="button" onclick="restartBarcodeScan()" class="px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 border border-border text-zinc-200 text-xs font-semibold transition">↻ Scan</button>
+    </div>
+    <div class="pt-2 border-t border-zinc-800 space-y-1.5">
+      <div class="text-[11px] font-semibold text-zinc-300">Bestehendem Artikel zuordnen</div>
+      <input id="sjAssignSearch" type="search" autocomplete="off" oninput="scannerJumpFilterAssign(this.value)" placeholder="Artikelname suchen…"
+        class="w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 focus:outline-none focus:border-cyan-500" />
+      <div id="sjAssignList" class="max-h-44 overflow-y-auto space-y-1"></div>
+    </div>`;
+  card.classList.remove('hidden');
+  scannerJumpFilterAssign('');
+}
+
+function scannerJumpFilterAssign(query) {
+  const list = document.getElementById('sjAssignList');
+  if (!list) return;
+  const q = String(query || '').trim().toLowerCase();
+  const mats = (state.materials || [])
+    .filter(m => m && m.materialType === 'RAW' && !m.deleted_at)
+    .filter(m => !q || String(m.name || '').toLowerCase().includes(q) || String(m.brand || '').toLowerCase().includes(q))
+    .sort((a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'de'))
+    .slice(0, 15);
+  if (!mats.length) {
+    list.innerHTML = `<div class="text-[11px] text-zinc-500 px-2 py-2">Kein passender Artikel gefunden.</div>`;
+    return;
+  }
+  const esc = v => escapeHtmlAttr(String(v == null ? '' : v));
+  list.innerHTML = mats.map(m => {
+    const eanHint = m.barcode ? ` · EAN ${esc(m.barcode)}` : '';
+    return `<button type="button" onclick="scannerJumpAssignTo('${esc(m.id)}')" class="w-full text-left px-2.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs text-zinc-200 flex items-center justify-between gap-2 transition">
+      <span class="truncate font-medium">${esc(m.name)}</span>
+      <span class="text-[10px] text-zinc-500 shrink-0">${esc(m.baseUnit || 'g')}${eanHint}</span>
+    </button>`;
+  }).join('');
+}
+
+function scannerJumpAssignTo(materialId) {
+  const ean = scannerJumpFallbackEan;
+  if (!ean || typeof matAddEan !== 'function' || typeof matById !== 'function') return;
+  const m = matById(materialId);
+  if (!m) return;
+  const res = matAddEan(m.id, ean);
+  if (!res || !res.ok) {
+    if (typeof showToast === 'function') showToast((res && res.reason) || 'EAN konnte nicht zugeordnet werden.');
+    return;
+  }
+  if (typeof saveState === 'function') saveState();
+  closeBarcodeModal();
+  if (typeof invOpenItemForMaterial === 'function') invOpenItemForMaterial(m);
+  else if (typeof matEanOpen === 'function') matEanOpen(m.id);
+  if (typeof showToast === 'function') showToast(`✓ EAN ${ean} zu „${m.name}“ zugeordnet`);
+}
+
+function scannerJumpCreateNew() {
+  const ean = scannerJumpFallbackEan;
+  if (!ean) return;
+  closeBarcodeModal();
+  if (typeof matOpenNewFromEanModal === 'function' && typeof matBuildDraftFromBarcodeHits === 'function') {
+    const isOff = typeof isAppOffline === 'function' && isAppOffline();
+    matOpenNewFromEanModal(matBuildDraftFromBarcodeHits({ hits: [], networkOk: !isOff }, ean));
+  } else if (typeof matStartEanCreate === 'function') {
+    matStartEanCreate();
+  }
 }
 
 // ---------- Manuelle Ergänzung (nicht gefunden / unvollständig) ----------
@@ -27133,6 +27262,7 @@ document.addEventListener('keydown', (e) => {
 const HEADER_PINS_STORAGE_KEY = 'fuel_and_flow_header_pins_v1';
 const HEADER_PINS_MODE_KEY = 'fuel_and_flow_header_pins_mode_v1';
 const HEADER_PIN_ITEMS = [
+  { id: 'scan', label: 'Barcode-Scan', hint: 'Direkt in Artikelstamm springen', icon: 'barcode', action: "openBarcodeModal('material_jump')" },
   { id: 'backup', label: 'Backup & Sync', hint: 'Mit Sync-Status-Punkt', icon: 'cloud', action: 'openBackupModal()' },
   { id: 'info', label: 'Wie sichere ich meine Daten?', hint: 'Hilfe zu Sync-Key & Backup', icon: 'info', action: 'openSyncInfoModal()' },
   { id: 'theme', label: 'Hell / Dunkel', hint: 'Design umschalten', icon: 'theme', action: 'toggleAppTheme()' },
