@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-615';
+const APP_VERSION = 'v20261228-616';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -1837,9 +1837,12 @@ function getAllHeatmapHabitItems() {
       name: 'Sport',
       tabId: 'sport',
       kind: 'sport',
-      readOnly: true,
-      getState: (_log, dateStr) => (hasLoggedWorkoutOn(dateStr) ? 'good' : 'open'),
-      getLabel: st => (st === 'good' ? 'Absolviert' : 'Kein Training')
+      getState: (log, dateStr) => {
+        const st = getSportHabitValue(log, dateStr);
+        return st === 'done' ? 'good' : (st === 'missed' ? 'bad' : 'open');
+      },
+      getLabel: st => (st === 'good' ? 'Absolviert' : (st === 'bad' ? 'Nicht erfüllt' : 'Offen')),
+      getMeta: (log, dateStr) => resolveSportHabit(log, dateStr)
     });
   }
   if (cfg.categories.routine) {
@@ -2049,11 +2052,12 @@ let lastAutoTodayDate = getTodayStr();
 function syncTodaySelectionIfRollover() {
   const nowToday = getTodayStr();
   if (nowToday !== lastAutoTodayDate) {
-    if (state && state.selectedDate === lastAutoTodayDate) {
+    lastAutoTodayDate = nowToday;
+    if (typeof reconcileSportHabits === 'function') reconcileSportHabits({ todayStr: nowToday });
+    if (state && state.selectedDate !== nowToday) {
       state.selectedDate = nowToday;
       if (typeof render === 'function') render();
     }
-    lastAutoTodayDate = nowToday;
     return true;
   }
   return false;
@@ -3052,6 +3056,20 @@ function mergeCloudStates(localSt, remoteSt) {
     const waterQuickMl = Math.min(waterMl, Math.max(0, Math.round(Number(wqSrc) || 0)));
     mergedLogs[dateKey] = { ...sLog, ...pLog, entries, badHabits, routines, customHabits, ...(waterMl > 0 || typeof pLog.waterMl === 'number' ? { waterMl } : {}), ...(waterQuickMl > 0 ? { waterQuickMl } : {}) };
     delete mergedLogs[dateKey].sportDone; // Altlast: Flag wird nicht mehr verwendet
+    {
+      const pSport = normalizeSportHabitEntry(pLog.sportHabit);
+      const sSport = normalizeSportHabitEntry(sLog.sportHabit);
+      if (pSport && sSport) {
+        if (pSport.manual && !sSport.manual) mergedLogs[dateKey].sportHabit = pSport;
+        else if (sSport.manual && !pSport.manual) mergedLogs[dateKey].sportHabit = sSport;
+        else if (parseSyncTs(sSport.updatedAt) > parseSyncTs(pSport.updatedAt)) mergedLogs[dateKey].sportHabit = sSport;
+        else mergedLogs[dateKey].sportHabit = pSport;
+      } else if (pSport || sSport) {
+        mergedLogs[dateKey].sportHabit = pSport || sSport;
+      } else {
+        delete mergedLogs[dateKey].sportHabit;
+      }
+    }
   });
   merged.logs = mergedLogs;
 
@@ -5514,7 +5532,9 @@ function deleteCustomHabit(habitId) {
 }
 
 function toggleCombinedHabitDayItem(itemId, dateStr) {
-  if (itemId === 'alcohol' || itemId === 'cigarettes' || itemId === 'vape') {
+  if (itemId === 'sport') {
+    cycleSportHabitDay(dateStr);
+  } else if (itemId === 'alcohol' || itemId === 'cigarettes' || itemId === 'vape') {
     cycleBadHabitDay(itemId, dateStr);
   } else if (itemId.startsWith('routine:')) {
     toggleHeatmapRoutineDay(itemId.slice(8), dateStr);
@@ -5545,6 +5565,12 @@ function openCombinedHabitDayModal(dateStr) {
         ${items.map(it => {
           const st = it.getState(log, dateStr);
           const lbl = it.getLabel(st);
+          const meta = typeof it.getMeta === 'function' ? it.getMeta(log, dateStr) : null;
+          const srcTag = meta && meta.manual
+            ? '(manuell)'
+            : (meta && (meta.source === 'auto_activity' || meta.source === 'auto_missed')
+              ? '(auto)'
+              : (it.auto ? '(auto)' : ''));
           const rowCls = st === 'good'
             ? 'bg-cyan-500/15 border-cyan-500/45 text-cyan-200'
             : (st === 'bad'
@@ -5561,7 +5587,7 @@ function openCombinedHabitDayModal(dateStr) {
               class="w-full p-2.5 rounded-2xl border flex items-center justify-between gap-2 text-left transition ${rowCls} ${disabled ? 'opacity-80 cursor-default' : 'hover:brightness-110'}">
               <div class="flex items-center gap-2 min-w-0">
                 <span class="shrink-0 text-zinc-300">${renderHabitIcon(it.icon, 'w-4 h-4')}</span>
-                <span class="text-xs font-medium truncate">${escapeHtmlAttr(it.name)}${it.auto ? ' <span class="text-[10px] text-zinc-400">(auto)</span>' : ''}</span>
+                <span class="text-xs font-medium truncate">${escapeHtmlAttr(it.name)}${srcTag ? ` <span class="text-[10px] text-zinc-400">${srcTag}</span>` : ''}</span>
               </div>
               <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold shrink-0 ${badgeCls}">${lbl}</span>
             </button>
@@ -8207,6 +8233,160 @@ function hasLoggedWorkoutOn(dateStr) {
   return Array.isArray(state.workouts) && state.workouts.some(w => w && w.date === dateStr);
 }
 
+const SPORT_HABIT_BACKFILL_DAYS = 56; // 8 Wochen rückwirkend
+let _sportHabitLastReconcileToday = '';
+
+function normalizeSportHabitEntry(raw) {
+  if (!raw) return null;
+  if (raw === 'done' || raw === 'missed') {
+    return { status: raw, manual: false, source: raw === 'done' ? 'auto_activity' : 'auto_missed' };
+  }
+  if (typeof raw !== 'object') return null;
+  const status = raw.status === 'done' ? 'done' : (raw.status === 'missed' ? 'missed' : null);
+  const manual = raw.manual === true;
+  if (!status && !manual) return null;
+  const source = manual
+    ? 'manual'
+    : (raw.source === 'auto_activity' || raw.source === 'auto_missed'
+      ? raw.source
+      : (status === 'done' ? 'auto_activity' : 'auto_missed'));
+  const entry = { status, manual, source };
+  if (raw.updatedAt) entry.updatedAt = raw.updatedAt;
+  return entry;
+}
+
+// Single Source of Truth für das Sport-Habit:
+// 1. Manueller Override (gewinnt immer über Automatik)
+// 2. Getrackte Aktivität am Kalendertag -> 'done'
+// 3. Vergangener Tag (< heute) ohne Aktivität -> 'missed'
+// 4. Heutiger/zukünftiger Tag ohne Aktivität -> null (offen)
+function resolveSportHabit(log, dateStr, todayStr = getTodayStr()) {
+  const entry = normalizeSportHabitEntry(log && log.sportHabit);
+  if (entry && entry.manual && (entry.status === 'done' || entry.status === 'missed')) {
+    return { status: entry.status, manual: true, source: 'manual' };
+  }
+  if (dateStr && hasLoggedWorkoutOn(dateStr)) {
+    return { status: 'done', manual: false, source: 'auto_activity' };
+  }
+  if (dateStr && todayStr && dateStr < todayStr) {
+    return { status: 'missed', manual: false, source: 'auto_missed' };
+  }
+  return { status: null, manual: false, source: 'open' };
+}
+
+function getSportHabitValue(log, dateStr) {
+  return resolveSportHabit(log, dateStr).status;
+}
+
+function getSportHabitSourceLabel(info) {
+  if (!info) return 'Offen';
+  if (info.manual) return info.status === 'done' ? 'Absolviert (manuell)' : 'Nicht erfüllt (manuell)';
+  if (info.source === 'auto_activity') return 'Absolviert (auto)';
+  if (info.source === 'auto_missed') return 'Nicht erfüllt (auto)';
+  return 'Offen';
+}
+
+function setSportHabitOverride(dateStr, status) {
+  if (!dateStr) return;
+  const log = ensureDayLog(dateStr);
+  if (status === 'done' || status === 'missed') {
+    log.sportHabit = {
+      status,
+      manual: true,
+      source: 'manual',
+      updatedAt: new Date().toISOString()
+    };
+  } else {
+    delete log.sportHabit;
+  }
+  saveState();
+  render();
+}
+
+function cycleSportHabitDay(dateStr) {
+  if (!dateStr) return;
+  const todayStr = getTodayStr();
+  if (dateStr > todayStr) return;
+  const log = state.logs[dateStr] || null;
+  const cur = resolveSportHabit(log, dateStr, todayStr);
+  const hasWorkout = hasLoggedWorkoutOn(dateStr);
+  const isPast = dateStr < todayStr;
+  if (!cur.manual) {
+    // Auto 'done' -> manuell 'missed'; Auto 'missed' -> manuell 'done'; Heute offen -> manuell 'done'
+    setSportHabitOverride(dateStr, cur.status === 'done' ? 'missed' : 'done');
+  } else if (cur.status === 'done') {
+    // Vergangener Tag oder mit Workout: direkt zurück auf Automatik; heute ohne Workout: über 'missed' zu offen
+    if (hasWorkout || isPast) setSportHabitOverride(dateStr, null);
+    else setSportHabitOverride(dateStr, 'missed');
+  } else {
+    // Manuell 'missed' -> zurück auf Automatik
+    setSportHabitOverride(dateStr, null);
+  }
+}
+
+// Idempotenter Rückwärts-Abgleich (Backfill):
+// Überschreibt niemals manuelle Overrides (manual === true) und erweitert getFirstLogDateStr() nicht künstlich.
+function reconcileSportHabits(options = {}) {
+  if (!state || typeof state !== 'object') return 0;
+  if (!state.logs || typeof state.logs !== 'object') state.logs = {};
+  const todayStr = options.todayStr || getTodayStr();
+  const lookbackDays = Number.isFinite(options.lookbackDays) ? Math.max(0, options.lookbackDays) : SPORT_HABIT_BACKFILL_DAYS;
+  const existingFirst = getFirstLogDateStr();
+  const dateSet = new Set();
+
+  const baseDate = new Date(todayStr + 'T12:00:00');
+  for (let i = 1; i <= lookbackDays; i++) {
+    const dt = new Date(baseDate.getTime());
+    dt.setDate(dt.getDate() - i);
+    const ds = formatDateStr(dt);
+    if (existingFirst && ds >= existingFirst) dateSet.add(ds);
+  }
+  if (state.logs[todayStr] || hasLoggedWorkoutOn(todayStr)) dateSet.add(todayStr);
+
+  Object.keys(state.logs).forEach(dk => {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(dk) && dk <= todayStr) dateSet.add(dk);
+  });
+  (state.workouts || []).forEach(w => {
+    if (w && /^\d{4}-\d{2}-\d{2}$/.test(w.date) && w.date <= todayStr) dateSet.add(w.date);
+  });
+
+  let changed = 0;
+  dateSet.forEach(ds => {
+    const existingLog = state.logs[ds];
+    const existingEntry = normalizeSportHabitEntry(existingLog && existingLog.sportHabit);
+    if (existingEntry && existingEntry.manual) return;
+
+    const resolved = resolveSportHabit(existingLog, ds, todayStr);
+    if (resolved.status === 'done' || resolved.status === 'missed') {
+      if (!existingEntry || existingEntry.status !== resolved.status || existingEntry.source !== resolved.source || existingEntry.manual !== false) {
+        if (!state.logs[ds]) {
+          state.logs[ds] = {
+            entries: [],
+            badHabits: { cigarettes: null, vape: null, alcohol: null },
+            routines: { creatine: null, skincare: null, sertraline: null, shower: null },
+            customHabits: {}
+          };
+        }
+        state.logs[ds].sportHabit = {
+          status: resolved.status,
+          manual: false,
+          source: resolved.source
+        };
+        changed++;
+      }
+    } else if (existingEntry) {
+      delete state.logs[ds].sportHabit;
+      changed++;
+    }
+  });
+
+  _sportHabitLastReconcileToday = todayStr;
+  if (changed > 0 && options.persist !== false && typeof saveState === 'function') {
+    saveState();
+  }
+  return changed;
+}
+
 // ---------- KORRELATIONS-INSIGHTS ENGINE (v2: Workouts, Makros, Körperwerte & Routinen) ----------
 function computeHabitInsights() {
   const days30 = getLastNDays(30);
@@ -8272,7 +8452,7 @@ function computeHabitInsights() {
   days30.forEach(d => {
     const log = state.logs[d.dateStr] || null;
     const hasWorkout = workoutDates.has(d.dateStr);
-    const hasSport = hasWorkout;
+    const hasSport = getSportHabitValue(log, d.dateStr) === 'done';
 
     if (hasSport) {
       totalSportDays30++;
@@ -21376,7 +21556,10 @@ function renderSearchTab() {
 
 function toggleHabitMatrixCell(itemId, dateStr) {
   if (!itemId || !dateStr) return;
-  if (itemId === 'sport') return;
+  if (itemId === 'sport') {
+    cycleSportHabitDay(dateStr);
+    return;
+  }
   if (itemId.startsWith('routine:')) {
     toggleHeatmapRoutineDay(itemId.slice(8), dateStr);
   } else if (itemId.startsWith('custom:')) {
@@ -21387,6 +21570,10 @@ function toggleHabitMatrixCell(itemId, dateStr) {
 }
 
 function renderHabitsTab() {
+  const _todayReconcile = getTodayStr();
+  if (_sportHabitLastReconcileToday !== _todayReconcile) {
+    reconcileSportHabits({ todayStr: _todayReconcile });
+  }
   const weekDays = getHabitsWeekDays(habitsWeekOffset);
   const activeWeekDays = weekDays.filter(d => !d.isFuture);
   const activeDayCount = activeWeekDays.length || 1;
@@ -21446,8 +21633,10 @@ function renderHabitsTab() {
           else open++;
         }
       } else if (metricKey === 'sport') {
-        if (hasLoggedWorkoutOn(d.dateStr)) clean++;
-        else consumed++;
+        const st = getSportHabitValue(log, d.dateStr);
+        if (st === 'done') clean++;
+        else if (st === 'missed') consumed++;
+        else open++;
       } else if (metricKey === 'routine') {
         const st = getCombinedRoutineStatus(log, d.dateStr);
         if (st === 'yes') clean++;
@@ -21516,6 +21705,8 @@ function renderHabitsTab() {
           let statusIcon = '?';
           let clickHandler = '';
           let readOnlyTile = false;
+          let manualDot = false;
+          let sportTitleSuffix = '';
 
           if (metricKey === 'all') {
             const states = allHabitItems.map(it => ({ it, st: it.getState(log, d.dateStr) }));
@@ -21579,13 +21770,20 @@ function renderHabitsTab() {
             }
             clickHandler = `cycleCustomHabitDay('${customHabit.id}', '${d.dateStr}')`;
           } else if (metricKey === 'sport') {
-            // Nur lesend: grün = Einheit geloggt, rot = nicht erfasst (kein manuelles Umschalten)
-            const done = hasLoggedWorkoutOn(d.dateStr);
-            tileStyle = done
-              ? 'bg-cyan-500/20 border-cyan-500/55 text-cyan-300'
-              : 'bg-rose-500/25 border-rose-500/60 text-rose-300';
-            statusIcon = done ? '✓' : '✕';
-            readOnlyTile = true;
+            const info = resolveSportHabit(log, d.dateStr, todayIso);
+            if (info.status === 'done') {
+              tileStyle = 'bg-cyan-500/20 border-cyan-500/55 text-cyan-300 hover:bg-cyan-500/30';
+              statusIcon = '✓';
+            } else if (info.status === 'missed') {
+              tileStyle = 'bg-rose-500/25 border-rose-500/60 text-rose-300 hover:bg-rose-500/35';
+              statusIcon = '✕';
+            } else {
+              tileStyle = 'bg-zinc-900 border-border text-zinc-400 hover:border-zinc-700 hover:text-zinc-200';
+              statusIcon = '·';
+            }
+            manualDot = info.manual;
+            sportTitleSuffix = ' · ' + getSportHabitSourceLabel(info);
+            clickHandler = `cycleSportHabitDay('${d.dateStr}')`;
           } else if (metricKey === 'routine') {
             const st = getCombinedRoutineStatus(log, d.dateStr);
             if (st === 'yes') {
@@ -21644,9 +21842,10 @@ function renderHabitsTab() {
           const isToday = d.dateStr === todayIso;
           return `
             <button ${readOnlyTile ? 'disabled' : `onclick="${clickHandler}"`}
-              title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}.${readOnlyTile ? (tileStyle.includes('emerald') ? ' · Einheit geloggt' : ' · nicht erfasst') : ''}"
+              title="${isToday ? 'Heute · ' : ''}${d.weekdayShort}, ${d.dayNum}.${d.monthNum}.${sportTitleSuffix}"
               class="relative ${compact ? 'py-2.5 px-1 min-h-[60px]' : 'py-3 px-1 sm:py-3.5 min-h-[72px] sm:min-h-[80px]'} rounded-2xl border text-center transition flex flex-col items-center justify-center ${tileStyle} ${isToday ? 'ring-2 ring-sky-400 ring-offset-1 ring-offset-zinc-950 shadow-[0_0_12px_rgba(56,189,248,0.45)] z-10' : ''}">
               ${isToday ? '<span class="absolute -top-1 -right-1 w-2.5 h-2.5 rounded-full bg-sky-400 ring-2 ring-zinc-950"></span>' : ''}
+              ${manualDot ? '<span title="Manuell gesetzt" class="absolute bottom-1 right-1.5 w-1.5 h-1.5 rounded-full bg-amber-300"></span>' : ''}
               <div class="text-[11px] sm:text-xs leading-none ${isToday ? 'font-bold text-white' : 'opacity-85'}">${isToday ? 'Heute' : `${d.dayNum}.${d.monthNum}`}</div>
               <div class="text-base sm:text-lg font-bold mt-1.5 leading-none">${statusIcon}</div>
             </button>
@@ -21671,7 +21870,9 @@ function renderHabitsTab() {
     if (selectedHeatmapMetric === 'sport') {
       return `
         <span class="flex items-center gap-1 text-cyan-300"><span class="w-2 h-2 rounded-full bg-cyan-500"></span> Absolviert</span>
-        <span class="flex items-center gap-1 text-cyan-300"><span class="w-2 h-2 rounded-full bg-cyan-400"></span> Nicht erfasst</span>
+        <span class="flex items-center gap-1 text-rose-300"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Nicht erfüllt</span>
+        <span class="flex items-center gap-1 text-zinc-400"><span class="w-2 h-2 rounded-full bg-zinc-500"></span> Offen</span>
+        <span class="flex items-center gap-1 text-amber-300"><span class="w-1.5 h-1.5 rounded-full bg-amber-300"></span> Manuell</span>
       `;
     }
     return `
@@ -21823,9 +22024,12 @@ function renderHabitsTab() {
                     const sym = it.kind === 'avoid'
                       ? (st === 'good' ? '✕' : (st === 'bad' ? '✓' : '·'))
                       : (st === 'good' ? '✓' : (st === 'bad' ? '✕' : '·'));
+                    const meta = typeof it.getMeta === 'function' ? it.getMeta(log, d.dateStr) : null;
+                    const srcLabel = meta ? getSportHabitSourceLabel(meta) : it.getLabel(st);
+                    const manualMark = meta && meta.manual ? '<span class="absolute -bottom-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-amber-300 ring-1 ring-zinc-950"></span>' : '';
                     return `<button type="button" ${it.readOnly ? 'disabled' : `onclick="toggleHabitMatrixCell('${escapeHtmlAttr(it.id)}', '${d.dateStr}')"`}
-                      title="${escapeHtmlAttr(it.name)} · ${d.dayNum}.${d.monthNum}. · ${escapeHtmlAttr(it.getLabel(st))}"
-                      class="w-7 h-7 rounded-full border text-[11px] font-bold flex items-center justify-center transition ${cls} ${isToday ? 'ring-1 ring-cyan-400' : ''} ${it.readOnly ? 'cursor-default' : ''}">${sym}</button>`;
+                      title="${escapeHtmlAttr(it.name)} · ${d.dayNum}.${d.monthNum}. · ${escapeHtmlAttr(srcLabel)}"
+                      class="relative w-7 h-7 rounded-full border text-[11px] font-bold flex items-center justify-center transition ${cls} ${isToday ? 'ring-1 ring-cyan-400' : ''} ${it.readOnly ? 'cursor-default' : ''}">${sym}${manualMark}</button>`;
                   }).join('')}
                 </div>
               `).join('')}
@@ -28916,6 +29120,7 @@ function maybeRunFirstStartOnboarding() {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
+  try { reconcileSportHabits(); } catch (e) { console.warn('Sport-Habit-Abgleich Fehler', e); }
   bindBackToTopButton();
   if (typeof DemoStorage !== 'undefined' && DemoStorage.isActive()) {
     DemoStorage.ensureSeedLoaded().catch(e => console.warn('Demo-Seed Fehler', e));
