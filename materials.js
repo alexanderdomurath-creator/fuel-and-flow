@@ -30,6 +30,18 @@ function matFormatArticleNo(mOrNo) {
   return n !== null ? String(n) : '–';
 }
 
+function matSyncBadgeHtml(m) {
+  if (!m || !m._syncStatus) return '';
+  if (m._syncStatus === 'pending') {
+    return `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 text-[10px] font-semibold" title="Änderung wird synchronisiert, sobald wieder Verbindung besteht">Ausstehend</span>`;
+  }
+  if (m._syncStatus === 'error') {
+    const msg = m._syncError ? String(m._syncError) : 'Synchronisierung fehlgeschlagen';
+    return `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-rose-500/15 border border-rose-500/40 text-rose-300 text-[10px] font-semibold" title="${typeof invEsc === 'function' ? invEsc(msg) : msg}">Sync-Fehler</span>`;
+  }
+  return '';
+}
+
 function matFormatUpdatedAt(iso) {
   if (!iso) return '–';
   const d = new Date(iso);
@@ -67,6 +79,7 @@ function matEnsureArticleNos(st = state) {
     return ta.localeCompare(tb) || String(a.id || '').localeCompare(String(b.id || ''));
   });
   ordered.forEach(m => {
+    if (m._awaitingServerArticleNo || (m._syncStatus === 'pending' && m.articleNo === null)) return;
     const n = matNormalizeArticleNo(m.articleNo);
     if (n !== null && !used.has(n)) {
       used.add(n);
@@ -475,7 +488,8 @@ function matCreate(fields) {
   const uSz = wG || vMl || _matPosNum(fields.unitSize);
   const m = {
     id: fields.id,
-    articleNo: matNormalizeArticleNo(fields.articleNo ?? fields.article_no) || matNextArticleNo(state),
+    articleNo: fields.articleNo === null ? null : (matNormalizeArticleNo(fields.articleNo ?? fields.article_no) || matNextArticleNo(state)),
+    ...(fields._awaitingServerArticleNo ? { _awaitingServerArticleNo: true } : {}),
     key: fields.key || '',
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
@@ -1523,6 +1537,7 @@ function matDirRows() {
 
   return allRows
     .filter(({ m, it }) => {
+      if (m && m.deleted_at) return false;
       if (it && typeof invIsActiveItem === 'function' && !invIsActiveItem(it)) return false;
       const stock = it ? Number(it.currentGrams) || 0 : 0;
       const min = it ? (typeof phMinStock === 'function' ? phMinStock(it) : (Number(it.minThresholdGrams) || 0)) : 0;
@@ -1756,6 +1771,7 @@ function matDirRowsHtml() {
             <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
               ${isRec ? `<span class="shrink-0 px-1.5 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/35 text-cyan-300 text-[10px] font-semibold">${typeof t === 'function' ? t('mat.badgeRecipe') : 'Rezept'}</span>` : ''}
               <span class="text-xs font-semibold text-white truncate">${invEsc(m.name)}</span>
+              ${matSyncBadgeHtml(m)}
               ${isPharm && phBadges ? `<span class="inline-flex items-center gap-1 flex-wrap">${phBadges}</span>` : ''}
             </div>
             <div class="text-[11px] text-zinc-400 truncate mt-0.5">${summarySubline}</div>
@@ -2306,7 +2322,9 @@ function matEanOpen(id, opts) {
               <span>${invEsc(matFormatArticleNo(m))}</span>
               ${matFormatArticleNo(m) !== '–' ? `<button type="button" onclick="matCopyArticleNo('${invEsc(matFormatArticleNo(m))}')" title="Artikelnummer kopieren" class="text-zinc-400 hover:text-cyan-300 leading-none">⧉</button>` : ''}
             </span>
+            ${matSyncBadgeHtml(m)}
           </div>
+          ${m._syncStatus === 'error' && m._syncError ? `<div class="mt-1.5 px-2.5 py-1.5 rounded-xl bg-rose-500/10 border border-rose-500/35 text-[11px] text-rose-300">⚠ ${invEsc(m._syncError)}</div>` : ''}
           <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('mat.editSub') : 'Name eindeutig halten – bei mehreren Marken die Marke im Namen führen.'}</p>
         </div>
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -2601,19 +2619,24 @@ async function matEanSave(id, opts = {}) {
     if (linkedIt) linkedIt.lastUpdated = nowIso;
   }
   saveState();
+  let syncQueued = false;
   if (typeof matMirrorSaveSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
     const syncRes = await matMirrorSaveSingle(m, { mode: 'update' });
-    if (syncRes && syncRes.isUniqueViolation) {
+    if (syncRes && (syncRes.hardError || syncRes.isUniqueViolation)) {
       const msg = syncRes.userMessage || (typeof matMirrorFormat23505Message === 'function'
         ? matMirrorFormat23505Message(syncRes, m)
-        : `Speichern in Supabase blockiert (Constraint 23505): ${syncRes.details || syncRes.error || 'Eindeutigkeitsverletzung'}`);
+        : `Speichern in Supabase blockiert: ${syncRes.details || syncRes.error || 'Fehler'}`);
       say(msg);
       return;
     }
+    if (syncRes && syncRes.queued) syncQueued = true;
   }
   closeModal();
   render();
-  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.toastSaved', { name: m.name }) : `✓ „${m.name}“ (${matFormatArticleNo(m)}) gespeichert`);
+  if (typeof showToast === 'function') {
+    if (syncQueued) showToast(`✓ „${m.name}“ lokal gespeichert (Ausstehend)`);
+    else showToast(typeof t === 'function' ? t('mat.toastSaved', { name: m.name }) : `✓ „${m.name}“ (${matFormatArticleNo(m)}) gespeichert`);
+  }
 }
 
 function matEanRemove(id, ean) {
@@ -2643,6 +2666,23 @@ async function matDeleteRaw(id) {
     if (!cur || cur.materialType !== 'RAW') return;
     matEanStop();
     try { await matBackupState('pre-delete'); } catch (e) {}
+    let delRes = null;
+    if (typeof matMirrorDeleteSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
+      delRes = await matMirrorDeleteSingle(cur);
+      if (delRes && delRes.ok === false && delRes.hardError) {
+        const msg = delRes.userMessage || delRes.details || delRes.error || 'Löschen in Supabase blockiert';
+        if (typeof showToast === 'function') showToast(`⚠ ${msg}`);
+        return;
+      }
+    }
+    if (delRes && delRes.queued) {
+      // Offline/temporärer Fehler: cur.deleted_at und _syncStatus='pending' sind gesetzt (optimistisch ausgeblendet)
+      saveState();
+      closeModal();
+      render();
+      if (typeof showToast === 'function') showToast(`✓ „${cur.name}“ zum Löschen vorgemerkt (Ausstehend)`);
+      return;
+    }
     (state.materialEans || []).filter(e => e && e.materialId === cur.id).forEach(e => {
       if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
     });
@@ -2652,7 +2692,10 @@ async function matDeleteRaw(id) {
     saveState();
     closeModal();
     render();
-    if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.toastDeleted', { name: cur.name }) : `✓ Artikel „${cur.name}“ aus dem Artikelstamm entfernt`);
+    if (typeof showToast === 'function') {
+      if (delRes && delRes.droppedInsert) showToast(`✓ Artikel „${cur.name}“ entfernt (war noch nicht synchronisiert)`);
+      else showToast(typeof t === 'function' ? t('mat.toastDeleted', { name: cur.name }) : `✓ Artikel „${cur.name}“ aus dem Artikelstamm entfernt`);
+    }
   };
   if (typeof showConfirmDialog === 'function') {
     showConfirmDialog({

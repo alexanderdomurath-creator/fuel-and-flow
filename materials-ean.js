@@ -515,7 +515,7 @@ async function matNewEanAiEstimate() {
   }
 }
 
-function matNewFromEanSave() {
+async function matNewFromEanSave() {
   const val = id => String(document.getElementById(id)?.value || '').trim();
   const num = id => {
     const v = parseFloat(val(id).replace(',', '.'));
@@ -556,8 +556,11 @@ function matNewFromEanSave() {
     : { kcal: 0, protein: 0, carbs: 0, fat: 0 };
 
   const key = matSlug(name);
+  const mirrorOn = typeof matMirrorEnabled === 'function' && matMirrorEnabled() && typeof matMirrorSaveSingle === 'function';
+  const newId = mirrorOn && typeof matOutboxNewUuid === 'function' ? matOutboxNewUuid() : matUuid('material:' + key);
   const m = matCreate({
-    id: matUuid('material:' + key),
+    id: newId,
+    ...(mirrorOn ? { articleNo: null, _awaitingServerArticleNo: true } : {}),
     key,
     name,
     brand: val('matNewBrand') || null,
@@ -571,10 +574,24 @@ function matNewFromEanSave() {
     ...(packSize > 0 ? { unitSize: packSize } : {})
   });
   if (typeof matAddEan === 'function') matAddEan(m.id, ean);
+  let syncQueued = false;
+  if (mirrorOn) {
+    const syncRes = await matMirrorSaveSingle(m, { mode: 'insert' });
+    if (syncRes && syncRes.hardError) {
+      state.materialEans = (state.materialEans || []).filter(e => !(e && e.materialId === m.id));
+      state.materials = (state.materials || []).filter(x => !(x && x.id === m.id));
+      if (typeof saveState === 'function') saveState();
+      return fail(syncRes.userMessage || syncRes.details || syncRes.error || 'Speichern in Supabase blockiert');
+    }
+    if (syncRes && syncRes.queued) syncQueued = true;
+  }
   if (typeof saveState === 'function') saveState();
   if (typeof closeModal === 'function') closeModal();
   if (typeof render === 'function') render();
   if (typeof matDirRefresh === 'function') matDirRefresh();
-  if (typeof showToast === 'function') showToast(`✓ „${m.name}“ angelegt (EAN ${ean})`);
+  if (typeof showToast === 'function') {
+    if (syncQueued) showToast(`✓ „${m.name}“ lokal angelegt (Ausstehend · EAN ${ean})`);
+    else showToast(`✓ „${m.name}“ (${typeof matFormatArticleNo === 'function' ? matFormatArticleNo(m) : '–'}) angelegt (EAN ${ean})`);
+  }
   return m;
 }

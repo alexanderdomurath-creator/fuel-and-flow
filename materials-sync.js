@@ -17,6 +17,8 @@ const MIRROR_DB = 'fuel_and_flow_mirror';
 const MIRROR_STORE = 'kv';
 const MIRROR_TABLES = ['materials', 'material_eans', 'bom_items', 'material_documents', 'material_document_items'];
 const MIRROR_CHUNK = 200;
+const MAT_OUTBOX_KEY = 'materials_pending_updates';
+let matOutboxFlushing = false;
 
 const MIRROR_SQL = `-- Relationaler Spiegel für Ember: Materialstamm, Stücklisten, Materialbelege
 -- Einseitig: die App schreibt per Upsert und liest nie zurück. Mandant = sync_key (wie bei fuel_sync und receipt_headers).
@@ -151,7 +153,7 @@ function matFindByInvKey(key, name) {
 
 function matMirrorBuildRows() {
   matEnsureState();
-  const mats = state.materials.filter(m => m && matIsUuid(m.id));
+  const mats = state.materials.filter(m => m && matIsUuid(m.id) && !m.deleted_at);
   const matIds = new Set(mats.map(m => m.id));
   const rows = { materials: [], material_eans: [], bom_items: [], material_documents: [], material_document_items: [] };
 
@@ -349,77 +351,478 @@ async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
   return null;
 }
 
+// ---------- Offline-Outbox (public.materials: insert, update, delete) ----------
+const MAT_OUTBOX_HARD_CODES = new Set(['23505', '23503', '42501', '23502', '23514', '22P02']);
+
+function matOutboxLoad() {
+  try {
+    if (typeof localStorage === 'undefined') return [];
+    const raw = localStorage.getItem(MAT_OUTBOX_KEY);
+    if (!raw) return [];
+    const arr = JSON.parse(raw);
+    return Array.isArray(arr) ? arr.filter(x => x && x.id && x.sync_key && x.op) : [];
+  } catch (e) {
+    return [];
+  }
+}
+
+function matOutboxSave(queue) {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    if (!queue || !queue.length) localStorage.removeItem(MAT_OUTBOX_KEY);
+    else localStorage.setItem(MAT_OUTBOX_KEY, JSON.stringify(queue));
+  } catch (e) {
+    console.warn('matOutboxSave fehlgeschlagen:', e);
+  }
+}
+
+function matOutboxCount() {
+  return matOutboxLoad().length;
+}
+
+function matOutboxPendingIds(syncKey) {
+  const q = matOutboxLoad();
+  return new Set(q.filter(e => !syncKey || e.sync_key === syncKey).map(e => e.id));
+}
+
+function matOutboxIsHardError(err) {
+  if (!err) return false;
+  const code = String(err.code || '').trim();
+  if (code && MAT_OUTBOX_HARD_CODES.has(code)) return true;
+  const status = Number(err.status || 0);
+  if (status >= 400 && status < 500 && status !== 429 && status !== 408) return true;
+  return false;
+}
+
+function matOutboxIsRetryableError(err) {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return true;
+  if (typeof isAppOffline === 'function' && isAppOffline()) return true;
+  if (!err) return false;
+  if (matOutboxIsHardError(err)) return false;
+  const status = Number(err.status || 0);
+  if (status >= 500 || status === 429 || status === 408 || status === 0) return true;
+  const name = String(err.name || '').toLowerCase();
+  const msg = String(err.message || '').toLowerCase();
+  if (name === 'aborterror' || name === 'typeerror') return true;
+  if (msg.includes('failed to fetch') || msg.includes('networkerror') || msg.includes('load failed') || msg.includes('timeout') || msg.includes('timed out') || msg.includes('aborted')) {
+    return true;
+  }
+  return false;
+}
+
+function matOutboxCleanPayload(op, raw) {
+  if (op === 'delete') {
+    return { deleted_at: (raw && raw.deleted_at) ? String(raw.deleted_at) : new Date().toISOString() };
+  }
+  const p = raw && typeof raw === 'object' ? { ...raw } : {};
+  delete p.id;
+  delete p.sync_key;
+  delete p.user_id;
+  delete p.article_no;
+  if (Object.prototype.hasOwnProperty.call(p, 'barcode')) {
+    p.barcode = mirrorCleanBarcode(p.barcode);
+  }
+  return p;
+}
+
+function matOutboxFormatErrorMessage(err, m) {
+  if (err && (err.isUniqueViolation || err.code === '23505')) {
+    return matMirrorFormat23505Message(err, m);
+  }
+  const code = err && err.code ? String(err.code) : '';
+  const details = err && err.details ? String(err.details) : '';
+  const msg = err && err.message ? String(err.message) : 'Fehler beim Speichern in Supabase';
+  if (details && !msg.includes(details)) return code ? `${msg} (${code}): ${details}` : `${msg}: ${details}`;
+  return code && !msg.includes(code) ? `${msg} (${code})` : msg;
+}
+
+function matOutboxRemove(syncKey, id) {
+  const q = matOutboxLoad();
+  const next = q.filter(e => !(e.sync_key === syncKey && e.id === id));
+  if (next.length !== q.length) matOutboxSave(next);
+}
+
+// Deduplizierung / Merge für (sync_key, id):
+// - update auf update -> payload zusammenführen (ein update)
+// - update auf insert -> Änderungen in bestehenden insert mergen (ein insert)
+// - delete auf insert -> beide ersatzlos entfernen (Artikel war nie auf dem Server)
+// - delete auf update -> update durch delete ersetzen
+function matOutboxEnqueue({ op, sync_key, id, payload, client_updated_at }) {
+  const ts = client_updated_at || new Date().toISOString();
+  const clean = matOutboxCleanPayload(op, payload);
+  const queue = matOutboxLoad();
+  const idx = queue.findIndex(e => e.sync_key === sync_key && e.id === id);
+
+  if (idx === -1) {
+    const entry = { op, sync_key, id, payload: clean, client_updated_at: ts };
+    queue.push(entry);
+    matOutboxSave(queue);
+    return { queued: true, droppedInsert: false, entry };
+  }
+
+  const cur = queue[idx];
+  if (op === 'update' && cur.op === 'update') {
+    cur.payload = matOutboxCleanPayload('update', { ...(cur.payload || {}), ...clean });
+    cur.client_updated_at = ts;
+    matOutboxSave(queue);
+    return { queued: true, droppedInsert: false, entry: cur };
+  }
+  if (op === 'update' && cur.op === 'insert') {
+    cur.payload = matOutboxCleanPayload('insert', { ...(cur.payload || {}), ...clean });
+    cur.client_updated_at = ts;
+    matOutboxSave(queue);
+    return { queued: true, droppedInsert: false, entry: cur };
+  }
+  if (op === 'delete' && cur.op === 'insert') {
+    queue.splice(idx, 1);
+    matOutboxSave(queue);
+    return { queued: false, droppedInsert: true, entry: null };
+  }
+  if (op === 'delete' && (cur.op === 'update' || cur.op === 'delete')) {
+    const entry = { op: 'delete', sync_key, id, payload: clean, client_updated_at: ts };
+    queue[idx] = entry;
+    matOutboxSave(queue);
+    return { queued: true, droppedInsert: false, entry };
+  }
+  const entry = { op, sync_key, id, payload: clean, client_updated_at: ts };
+  queue[idx] = entry;
+  matOutboxSave(queue);
+  return { queued: true, droppedInsert: false, entry };
+}
+
+function matOutboxApplyServerRow(m, row) {
+  if (!m) return;
+  if (row) {
+    if (row.article_no !== undefined && row.article_no !== null && Number(row.article_no) > 0) {
+      m.articleNo = Number(row.article_no);
+    }
+    if (row.updated_at) {
+      m.updatedAt = String(row.updated_at);
+      const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+      if (inv) inv.lastUpdated = m.updatedAt;
+    }
+    if (row.barcode !== undefined) {
+      m.barcode = mirrorCleanBarcode(row.barcode);
+    }
+  }
+  delete m._syncStatus;
+  delete m._syncError;
+  delete m._awaitingServerArticleNo;
+}
+
+function matOutboxNewUuid() {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof matUuid4 === 'function') return matUuid4();
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
+    const r = (Math.random() * 16) | 0;
+    return (c === 'x' ? r : (r & 0x3) | 0x8).toString(16);
+  });
+}
+
+function matOutboxFinalizeLocalDelete(id) {
+  (state.materialEans || []).filter(e => e && e.materialId === id).forEach(e => {
+    if (e.id && typeof markDeletedId === 'function') markDeletedId(e.id);
+  });
+  state.materialEans = (state.materialEans || []).filter(e => !(e && e.materialId === id));
+  state.materials = (state.materials || []).filter(x => !(x && x.id === id));
+  if (typeof markDeletedId === 'function') markDeletedId(id);
+}
+
 // Einzelnen Stammsatz sauber per .update() (PATCH) bzw. bei Neuanlage per .insert() (POST) speichern
 // und serverseitiges article_no / updated_at übernehmen (.select().single()-Äquivalent).
-// Unveränderliche/eindeutige Schlüsselspalten (id, sync_key, user_id, article_no) werden beim Update strikt ausgeschlossen.
-// Gibt { ok, mode?, row?, error?, details?, hint?, code?, isUniqueViolation?, userMessage? } zurück.
+// Bei Offline / temporärem Fehler wird der Vorgang dedupliziert in materials_pending_updates eingereiht.
+// Harte Fehler (z. B. 23505, 23503, 42501) werden NICHT gequeuet und sofort gemeldet.
 async function matMirrorSaveSingle(m, opts = {}) {
   if (!m || !matIsUuid(m.id)) return { ok: false, skipped: true };
   if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: false, skipped: true };
   const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
-  if (!cfg || !cfg.syncKey || (typeof isAppOffline === 'function' && isAppOffline())) return { ok: false, skipped: true };
+  if (!cfg || !cfg.syncKey) return { ok: false, skipped: true };
+
+  const mode = opts.mode === 'insert' ? 'insert' : 'update';
+  const built = matMirrorBuildRows().materials.find(r => r.id === m.id);
+  if (!built) return { ok: false, skipped: true };
+  const cleanPayload = matOutboxCleanPayload(mode, built);
+  const nowIso = new Date().toISOString();
+
+  // Offline: direkt in Outbox einreihen
+  if ((typeof navigator !== 'undefined' && navigator.onLine === false) || (typeof isAppOffline === 'function' && isAppOffline())) {
+    if (mode === 'insert') {
+      m.articleNo = null;
+      m._awaitingServerArticleNo = true;
+    }
+    m._syncStatus = 'pending';
+    delete m._syncError;
+    matOutboxEnqueue({ op: mode, sync_key: cfg.syncKey, id: m.id, payload: cleanPayload, client_updated_at: nowIso });
+    if (typeof saveState === 'function') saveState();
+    matMirrorUpdateStatusUi();
+    return { ok: true, queued: true, offline: true, mode };
+  }
+
+  // Wenn für diesen Artikel bereits ein lokaler insert in der Queue liegt, Update dort einmergen und direkt flushen
+  const existing = matOutboxLoad().find(e => e.sync_key === cfg.syncKey && e.id === m.id);
+  if (mode === 'update' && existing && existing.op === 'insert') {
+    m._syncStatus = 'pending';
+    delete m._syncError;
+    matOutboxEnqueue({ op: 'update', sync_key: cfg.syncKey, id: m.id, payload: cleanPayload, client_updated_at: nowIso });
+    if (typeof saveState === 'function') saveState();
+    await flushMaterialsOutbox();
+    const after = typeof matById === 'function' ? matById(m.id) : null;
+    if (after && after._syncStatus === 'error') {
+      return { ok: false, hardError: true, userMessage: after._syncError || 'Fehler beim Synchronisieren' };
+    }
+    return { ok: true, queued: !!(after && after._syncStatus === 'pending'), mode: 'insert' };
+  }
+
   try {
-    const built = matMirrorBuildRows().materials.find(r => r.id === m.id);
-    if (!built) return { ok: false, skipped: true };
-    const cleanBc = mirrorCleanBarcode(built.barcode);
-    const applyRowToLocal = row => {
-      if (!row) return;
-      if (row.article_no !== undefined && row.article_no !== null && Number(row.article_no) > 0) {
-        m.articleNo = Number(row.article_no);
-      }
-      if (row.updated_at) {
-        m.updatedAt = String(row.updated_at);
-        const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
-        if (inv) inv.lastUpdated = m.updatedAt;
-      }
-      if (row.barcode !== undefined) {
-        m.barcode = mirrorCleanBarcode(row.barcode);
-      }
-      if (typeof saveState === 'function') saveState();
-    };
     const doInsert = async () => {
-      const insertPayload = { sync_key: cfg.syncKey, ...built, barcode: cleanBc };
+      const insertPayload = { ...cleanPayload, id: m.id, sync_key: cfg.syncKey };
       delete insertPayload.user_id;
       delete insertPayload.article_no; // DB-Sequence vergibt article_no automatisch
       const insData = await mirrorRequest(cfg, 'POST', 'materials', insertPayload, {
         'Prefer': 'return=representation'
       });
       const insRow = Array.isArray(insData) ? insData[0] : insData;
-      applyRowToLocal(insRow);
+      matOutboxApplyServerRow(m, insRow);
+      matOutboxRemove(cfg.syncKey, m.id);
+      if (typeof saveState === 'function') saveState();
+      matMirrorUpdateStatusUi();
       return { ok: true, mode: 'insert', row: insRow };
     };
-    if (opts.mode === 'insert') {
+    if (mode === 'insert') {
       return await doInsert();
     }
-    const updatePayload = { ...built, barcode: cleanBc };
-    delete updatePayload.id;
-    delete updatePayload.sync_key;
-    delete updatePayload.user_id;
-    delete updatePayload.article_no;
     const path = `materials?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=eq.${encodeURIComponent(m.id)}`;
-    const data = await mirrorRequest(cfg, 'PATCH', path, updatePayload, {
+    const data = await mirrorRequest(cfg, 'PATCH', path, cleanPayload, {
       'Prefer': 'return=representation'
     });
     const rows = Array.isArray(data) ? data : (data ? [data] : []);
     if (!rows.length) {
-      // Besteht lokal, aber noch nicht in public.materials → gezielte Neuanlage per INSERT (kein UPSERT)
       return await doInsert();
     }
     const row = rows[0];
-    applyRowToLocal(row);
+    matOutboxApplyServerRow(m, row);
+    matOutboxRemove(cfg.syncKey, m.id);
+    if (typeof saveState === 'function') saveState();
+    matMirrorUpdateStatusUi();
     return { ok: true, mode: 'update', row };
   } catch (e) {
     console.error('matMirrorSaveSingle Supabase-Fehler:', e && e.rawError ? e.rawError : e);
-    const isUnique = !!(e && e.isUniqueViolation);
+    if (matOutboxIsHardError(e)) {
+      const isUnique = !!(e && (e.isUniqueViolation || e.code === '23505'));
+      return {
+        ok: false,
+        hardError: true,
+        error: e && e.message ? e.message : 'Fehler',
+        details: (e && e.details) || '',
+        hint: (e && e.hint) || '',
+        code: (e && e.code) || '',
+        isUniqueViolation: isUnique,
+        userMessage: matOutboxFormatErrorMessage(e, m)
+      };
+    }
+    if (matOutboxIsRetryableError(e)) {
+      if (mode === 'insert') {
+        m.articleNo = null;
+        m._awaitingServerArticleNo = true;
+      }
+      m._syncStatus = 'pending';
+      delete m._syncError;
+      matOutboxEnqueue({ op: mode, sync_key: cfg.syncKey, id: m.id, payload: cleanPayload, client_updated_at: nowIso });
+      if (typeof saveState === 'function') saveState();
+      matMirrorUpdateStatusUi();
+      return {
+        ok: true,
+        queued: true,
+        mode,
+        userMessage: 'Offline/temporärer Fehler – Änderung für späteren Sync vorgemerkt.'
+      };
+    }
     return {
       ok: false,
       error: e && e.message ? e.message : 'Fehler',
       details: (e && e.details) || '',
       hint: (e && e.hint) || '',
       code: (e && e.code) || '',
-      isUniqueViolation: isUnique,
-      userMessage: isUnique ? matMirrorFormat23505Message(e, m) : (e && e.message ? e.message : 'Fehler beim Speichern in Supabase')
+      isUniqueViolation: !!(e && e.isUniqueViolation),
+      userMessage: matOutboxFormatErrorMessage(e, m)
     };
+  }
+}
+
+// Soft-Delete (deleted_at) eines Stammsatzes mit Offline-Outbox:
+// - Löschen eines noch nicht gesyncten insert -> ersatzlos aus Queue entfernen (kein Request!)
+// - Offline/temporärer Fehler -> deleted_at optimistisch setzen & delete in Queue
+// - Harter Fehler -> NICHT queuen, Aufrufer rollt lokal zurück
+async function matMirrorDeleteSingle(m) {
+  if (!m || !matIsUuid(m.id)) return { ok: true, skipped: true };
+  if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: true, skipped: true };
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
+  if (!cfg || !cfg.syncKey) return { ok: true, skipped: true };
+
+  const deletedAt = new Date().toISOString();
+  const existing = matOutboxLoad().find(e => e.sync_key === cfg.syncKey && e.id === m.id);
+  if (existing && existing.op === 'insert') {
+    matOutboxEnqueue({ op: 'delete', sync_key: cfg.syncKey, id: m.id, payload: { deleted_at: deletedAt }, client_updated_at: deletedAt });
+    matMirrorUpdateStatusUi();
+    return { ok: true, droppedInsert: true, deletedAt };
+  }
+
+  if ((typeof navigator !== 'undefined' && navigator.onLine === false) || (typeof isAppOffline === 'function' && isAppOffline())) {
+    m.deleted_at = deletedAt;
+    m._syncStatus = 'pending';
+    delete m._syncError;
+    matOutboxEnqueue({ op: 'delete', sync_key: cfg.syncKey, id: m.id, payload: { deleted_at: deletedAt }, client_updated_at: deletedAt });
+    if (typeof saveState === 'function') saveState();
+    matMirrorUpdateStatusUi();
+    return { ok: true, queued: true, offline: true, deletedAt };
+  }
+
+  try {
+    const path = `materials?sync_key=eq.${encodeURIComponent(cfg.syncKey)}&id=eq.${encodeURIComponent(m.id)}`;
+    const data = await mirrorRequest(cfg, 'PATCH', path, { deleted_at: deletedAt }, {
+      'Prefer': 'return=representation'
+    });
+    matOutboxRemove(cfg.syncKey, m.id);
+    matMirrorUpdateStatusUi();
+    const row = Array.isArray(data) ? data[0] : data;
+    return { ok: true, deletedAt, row };
+  } catch (e) {
+    console.error('matMirrorDeleteSingle Supabase-Fehler:', e && e.rawError ? e.rawError : e);
+    if (matOutboxIsHardError(e)) {
+      return {
+        ok: false,
+        hardError: true,
+        error: e && e.message ? e.message : 'Fehler',
+        details: (e && e.details) || '',
+        hint: (e && e.hint) || '',
+        code: (e && e.code) || '',
+        isUniqueViolation: !!(e && e.isUniqueViolation),
+        userMessage: matOutboxFormatErrorMessage(e, m)
+      };
+    }
+    if (matOutboxIsRetryableError(e)) {
+      m.deleted_at = deletedAt;
+      m._syncStatus = 'pending';
+      delete m._syncError;
+      matOutboxEnqueue({ op: 'delete', sync_key: cfg.syncKey, id: m.id, payload: { deleted_at: deletedAt }, client_updated_at: deletedAt });
+      if (typeof saveState === 'function') saveState();
+      matMirrorUpdateStatusUi();
+      return { ok: true, queued: true, deletedAt };
+    }
+    return {
+      ok: false,
+      error: e && e.message ? e.message : 'Fehler',
+      details: (e && e.details) || '',
+      hint: (e && e.hint) || '',
+      code: (e && e.code) || '',
+      userMessage: matOutboxFormatErrorMessage(e, m)
+    };
+  }
+}
+
+// FIFO-Abarbeitung der Offline-Outbox mit isFlushing-Lock
+async function flushMaterialsOutbox() {
+  if (matOutboxFlushing) return { ok: false, skipped: true, reason: 'busy' };
+  const initialQueue = matOutboxLoad();
+  if (!initialQueue.length) return { ok: true, flushed: 0, remaining: 0, failed: 0 };
+  if ((typeof navigator !== 'undefined' && navigator.onLine === false) || (typeof isAppOffline === 'function' && isAppOffline())) {
+    return { ok: false, skipped: true, reason: 'offline', remaining: initialQueue.length };
+  }
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
+  if (!cfg || !cfg.syncKey) {
+    return { ok: false, skipped: true, reason: 'no_config', remaining: initialQueue.length };
+  }
+
+  matOutboxFlushing = true;
+  let flushed = 0;
+  let failed = 0;
+  let stateChanged = false;
+  try {
+    while (true) {
+      const queue = matOutboxLoad();
+      if (!queue.length) break;
+      const entry = queue[0];
+      const localMat = Array.isArray(state.materials) ? state.materials.find(x => x && x.id === entry.id) : null;
+      try {
+        let resData = null;
+        if (entry.op === 'insert') {
+          const insertPayload = {
+            ...matOutboxCleanPayload('insert', entry.payload),
+            id: entry.id,
+            sync_key: entry.sync_key
+          };
+          delete insertPayload.user_id;
+          delete insertPayload.article_no;
+          resData = await mirrorRequest(cfg, 'POST', 'materials', insertPayload, {
+            'Prefer': 'return=representation'
+          });
+          const row = Array.isArray(resData) ? resData[0] : resData;
+          if (localMat) {
+            matOutboxApplyServerRow(localMat, row);
+            stateChanged = true;
+          }
+        } else if (entry.op === 'update') {
+          const updatePayload = matOutboxCleanPayload('update', entry.payload);
+          const path = `materials?sync_key=eq.${encodeURIComponent(entry.sync_key)}&id=eq.${encodeURIComponent(entry.id)}`;
+          resData = await mirrorRequest(cfg, 'PATCH', path, updatePayload, {
+            'Prefer': 'return=representation'
+          });
+          const row = Array.isArray(resData) ? resData[0] : resData;
+          if (localMat) {
+            matOutboxApplyServerRow(localMat, row);
+            stateChanged = true;
+          }
+        } else if (entry.op === 'delete') {
+          const delAt = (entry.payload && entry.payload.deleted_at) ? String(entry.payload.deleted_at) : new Date().toISOString();
+          const path = `materials?sync_key=eq.${encodeURIComponent(entry.sync_key)}&id=eq.${encodeURIComponent(entry.id)}`;
+          await mirrorRequest(cfg, 'PATCH', path, { deleted_at: delAt }, {
+            'Prefer': 'return=representation'
+          });
+          matOutboxFinalizeLocalDelete(entry.id);
+          stateChanged = true;
+        }
+        // Erfolg: Eintrag entfernen (Queue frisch laden, falls während Request gemerged wurde)
+        const curQueue = matOutboxLoad();
+        const curIdx = curQueue.findIndex(e => e.sync_key === entry.sync_key && e.id === entry.id && e.op === entry.op && e.client_updated_at === entry.client_updated_at);
+        if (curIdx !== -1) curQueue.splice(curIdx, 1);
+        else {
+          const fallbackIdx = curQueue.findIndex(e => e.sync_key === entry.sync_key && e.id === entry.id);
+          if (fallbackIdx !== -1 && curQueue[fallbackIdx].op === entry.op) curQueue.splice(fallbackIdx, 1);
+        }
+        matOutboxSave(curQueue);
+        flushed++;
+      } catch (e) {
+        if (matOutboxIsHardError(e)) {
+          // Harter Fehler (z. B. 23505): nicht endlos neu versuchen, sondern auf _syncStatus='error' setzen
+          const errMsg = matOutboxFormatErrorMessage(e, localMat);
+          const curQueue = matOutboxLoad();
+          const errIdx = curQueue.findIndex(x => x.sync_key === entry.sync_key && x.id === entry.id);
+          if (errIdx !== -1) curQueue.splice(errIdx, 1);
+          matOutboxSave(curQueue);
+          if (localMat) {
+            if (entry.op === 'delete') delete localMat.deleted_at;
+            localMat._syncStatus = 'error';
+            localMat._syncError = errMsg;
+            stateChanged = true;
+          }
+          failed++;
+          if (typeof showToast === 'function') showToast(`⚠ Sync-Fehler (${localMat ? localMat.name : entry.id}): ${errMsg}`);
+          continue;
+        }
+        // Temporärer / Netzwerkfehler: Queue-Reihenfolge beibehalten und abbrechen
+        break;
+      }
+    }
+    if (stateChanged) {
+      if (typeof saveState === 'function') saveState();
+      if (typeof render === 'function') render();
+    }
+    matMirrorUpdateStatusUi();
+    return { ok: failed === 0, flushed, failed, remaining: matOutboxCount() };
+  } finally {
+    matOutboxFlushing = false;
   }
 }
 
@@ -448,7 +851,14 @@ async function matMirrorRun({ force = false } = {}) {
   matMirrorSetStatus('running', 'Gleiche ab …');
   let pushed = 0, total = 0;
   try {
+    if (typeof flushMaterialsOutbox === 'function' && matOutboxCount() > 0) {
+      await flushMaterialsOutbox();
+    }
+    const pendingMatIds = matOutboxPendingIds(cfg.syncKey);
     const rows = matMirrorBuildRows();
+    if (pendingMatIds.size) {
+      rows.materials = rows.materials.filter(r => !pendingMatIds.has(r.id));
+    }
     const skey = mirrorStoreKey(cfg);
     const store = (await mirrorKvGet(skey)) || { hashes: {}, lastOk: null };
     const pendingDocDeletes = [];
@@ -509,7 +919,9 @@ function matMirrorStatusText() {
   const s = matMirrorStatus;
   if (!matMirrorEnabled()) return typeof t === 'function' ? t('ms.statusOff') : 'Aus – lokale Daten werden nicht in Tabellen gespiegelt.';
   const when = s.at ? (typeof t === 'function' ? t('ms.lastSync', { when: new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) }) : ` · letzter Abgleich ${new Date(s.at).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'), { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}`) : '';
-  if (s.state === 'ok') return `${s.message}${s.total ? (typeof t === 'function' ? t('ms.mirroredRows', { total: s.total }) : ` · ${s.total} Zeilen gespiegelt`) : ''}${when}`;
+  const pendCnt = typeof matOutboxCount === 'function' ? matOutboxCount() : 0;
+  const pendTxt = pendCnt ? ` · ${pendCnt} ausstehend` : '';
+  if (s.state === 'ok') return `${s.message}${s.total ? (typeof t === 'function' ? t('ms.mirroredRows', { total: s.total }) : ` · ${s.total} Zeilen gespiegelt`) : ''}${pendTxt}${when}`;
   return (s.message || (typeof t === 'function' ? t('ms.ready') : 'Bereit.')) + when;
 }
 
@@ -580,6 +992,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     const store = cfg.syncKey ? await mirrorKvGet(mirrorStoreKey(cfg)) : null;
     if (store && store.lastOk) matMirrorStatus.at = store.lastOk;
   } catch (e) {}
+  if (typeof flushMaterialsOutbox === 'function' && matOutboxCount() > 0) {
+    flushMaterialsOutbox();
+  }
   matMirrorSchedule(8000);
 });
-if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', () => matMirrorSchedule(2000));
+if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('online', () => {
+  if (typeof flushMaterialsOutbox === 'function') flushMaterialsOutbox();
+  matMirrorSchedule(2000);
+});
