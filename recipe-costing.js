@@ -161,7 +161,8 @@ function rcListChip(rec) {
   const total = (c ? c.cost : 0) + (ov.totalCostEur || 0);
   if (!(total > 0)) return '';
   const approx = c && (!c.complete || c.estimated.length > 0);
-  return ` · ${approx ? '≈ ' : ''}${invEur(total)}/Portion`;
+  const perSuffix = typeof t === 'function' ? t('rc.perPortionChip') : '/Portion';
+  return ` · ${approx ? '≈ ' : ''}${invEur(total)}${perSuffix}`;
 }
 
 function rcRenderCard(rec, scale) {
@@ -247,7 +248,7 @@ function rcRenderCard(rec, scale) {
         <div class="mt-1.5 space-y-1.5">
           ${c.lines.map(l => `
             <div>
-              <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-200 truncate">${escapeHtmlAttr(l.name)} <span class="text-zinc-500">${fmtNum(l.qty, 0)} ${escapeHtmlAttr(l.unit === 'PORTION' ? 'Port.' : l.unit)}</span></span><span class="font-semibold text-white shrink-0">${l.missing ? `<span class="text-cyan-300">${typeof t === 'function' ? t('rc.noPrice') : 'kein Preis'}</span>` : (l.estimated ? '≈ ' : '') + invEur(l.cost)}</span></div>
+              <div class="flex justify-between gap-2 text-[11px]"><span class="text-zinc-200 truncate">${escapeHtmlAttr(l.name)} <span class="text-zinc-500">${fmtNum(l.qty, 0)} ${escapeHtmlAttr(typeof formatRecipeUnitLabel === 'function' ? formatRecipeUnitLabel(l.unit) : (l.unit === 'PORTION' ? 'Port.' : l.unit))}</span></span><span class="font-semibold text-white shrink-0">${l.missing ? `<span class="text-cyan-300">${typeof t === 'function' ? t('rc.noPrice') : 'kein Preis'}</span>` : (l.estimated ? '≈ ' : '') + invEur(l.cost)}</span></div>
               <div class="h-1 rounded bg-zinc-800 mt-0.5 overflow-hidden"><div class="h-full ${l.missing ? 'bg-cyan-400/70' : 'bg-cyan-400/80'}" style="width:${Math.max(2, Math.round(l.cost / maxLine * 100))}%"></div></div>
             </div>`).join('')}
         </div>

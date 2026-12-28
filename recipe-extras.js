@@ -210,8 +210,17 @@ function recipeStockBadgeHtml(rec) {
   const miss = c.missing;
   let label, cls;
   if (!miss.length) { label = typeof t === 'function' ? t('rx.inStockAll') : '100 % vorrätig'; cls = 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'; }
-  else if (miss.length === 1) { label = `1 Zutat fehlt: ${miss[0].name}${miss[0].short ? ' (zu wenig)' : ''}`; cls = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-300'; }
-  else if (miss.length <= 3) { label = `${miss.length} Zutaten fehlen: ${miss.map(m => m.name).join(', ')}`; cls = 'bg-zinc-900 border-border text-zinc-300'; }
+  else if (miss.length === 1) {
+    const base = typeof t === 'function' ? t('recipeCard.stockMissOne', { name: miss[0].name }) : `1 Zutat fehlt: ${miss[0].name}`;
+    const shortTxt = miss[0].short ? ` ${typeof t === 'function' ? t('recipeCard.stockMissShort') : '(zu wenig)'}` : '';
+    label = base + shortTxt;
+    cls = 'bg-cyan-500/10 border-cyan-500/35 text-cyan-300';
+  }
+  else if (miss.length <= 3) {
+    const list = miss.map(m => m.name).join(', ');
+    label = typeof t === 'function' ? t('recipeCard.stockMissFew', { count: miss.length, list }) : `${miss.length} Zutaten fehlen: ${list}`;
+    cls = 'bg-zinc-900 border-border text-zinc-300';
+  }
   else { label = typeof t === 'function' ? t('rx.inStockPartial', { pct: c.pct, miss: miss.length }) : `${c.pct} % vorrätig · ${miss.length} fehlen`; cls = 'bg-zinc-900 border-border text-zinc-400'; }
   return `<div class="inline-flex max-w-full px-2 py-1 rounded-lg border text-[10px] font-semibold ${cls}"><span class="truncate">${escapeHtmlAttr(label)}</span></div>`;
 }
