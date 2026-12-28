@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261226-609';
+const APP_VERSION = 'v20261228-610';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -7883,15 +7883,28 @@ function calcRecipeTotals(recipe, selectedOptions = null) {
   }, { grams: 0, kcal: 0, p: 0, c: 0, f: 0, energyKwh: 0 });
 }
 
-function changeSelectedDate(offsetDays) {
-  const parts = state.selectedDate.split('-').map(Number);
-  const d = new Date(parts[0], parts[1] - 1, parts[2]);
-  d.setDate(d.getDate() + offsetDays);
-  state.selectedDate = formatDateStr(d);
+function setSelectedDate(dateStr) {
+  if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return false;
+  const today = getTodayStr();
+  const clamped = dateStr > today ? today : dateStr;
+  if (state.selectedDate !== clamped) {
+    pastDayUnlockedDate = null;
+  }
+  state.selectedDate = clamped;
   saveState();
   if (typeof persistActiveViewState === 'function') persistActiveViewState('none');
   render();
   if (typeof syncHealthMetricsFromCloud === 'function') syncHealthMetricsFromCloud({ dateStr: state.selectedDate });
+  return true;
+}
+
+function changeSelectedDate(offsetDays) {
+  const base = (state.selectedDate && /^\d{4}-\d{2}-\d{2}$/.test(state.selectedDate))
+    ? state.selectedDate
+    : getTodayStr();
+  const parts = base.split('-').map(Number);
+  const d = new Date(parts[0], parts[1] - 1, parts[2] + (Number(offsetDays) || 0), 12, 0, 0);
+  return setSelectedDate(formatDateStr(d));
 }
 
 function formatDisplayDate(dateStr) {
@@ -9050,7 +9063,9 @@ function renderGroupedMealEntries(log) {
 }
 
 function renderFoodTodaySummaryCard() {
-  const dateStr = state.selectedDate || getTodayStr();
+  const todayStr = getTodayStr();
+  const dateStr = state.selectedDate || todayStr;
+  const isToday = dateStr === todayStr;
   const log = ensureDayLog(dateStr);
   const eaten = Math.round((log.entries || []).reduce((s, e) => s + (Number(e.kcal) || 0), 0));
   const dynGoal = typeof getDynamicCalorieTarget === 'function' ? getDynamicCalorieTarget(dateStr) : null;
@@ -9062,20 +9077,46 @@ function renderFoodTodaySummaryCard() {
     : (diff >= 0
       ? `<span class="text-xs font-semibold text-cyan-400">${diff.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal übrig</span>`
       : `<span class="text-xs font-semibold text-rose-400">+${Math.abs(diff).toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))} kcal drüber</span>`);
+  const [yy, mm, dd] = dateStr.split('-').map(Number);
+  const wdShort = (typeof EmberI18n !== 'undefined' && typeof EmberI18n.getShortWeekdays === 'function')
+    ? EmberI18n.getShortWeekdays()[new Date(yy, mm - 1, dd, 12, 0, 0).getDay()]
+    : (appLang === 'es' ? ['Dom', 'Lun', 'Mar', 'Mié', 'Jue', 'Vie', 'Sáb'] : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'])[new Date(yy, mm - 1, dd, 12, 0, 0).getDay()];
+  const fullShortDate = `${wdShort}, ${String(dd).padStart(2, '0')}.${String(mm).padStart(2, '0')}.${yy}`;
   return `
     <section id="sec-food-today" class="bg-card border border-border rounded-3xl p-4 space-y-2.5">
-      <div class="flex items-baseline justify-between gap-2">
-        <div class="flex items-baseline gap-2 min-w-0">
-          <h2 class="text-sm font-semibold text-white">${formatDisplayDate(dateStr)}</h2>
-          <span class="text-xs text-zinc-400">${eaten.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}${hasHealthGoal ? ` / ${goal.toLocaleString((typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE'))}` : ''} kcal</span>
+      <div class="flex items-center justify-between gap-1.5 min-w-0">
+        <div class="inline-flex items-center gap-0.5 rounded-full bg-zinc-900/90 border border-border p-0.5 min-w-0">
+          <button type="button" onclick="changeSelectedDate(-1)" aria-label="Vorheriger Tag" title="Vorheriger Tag"
+            class="w-7 h-7 shrink-0 flex items-center justify-center rounded-full text-zinc-400 hover:text-white hover:bg-cardHover transition text-sm leading-none">‹</button>
+          <label class="relative inline-flex items-center gap-1.5 px-2 py-1 rounded-full hover:bg-cardHover cursor-pointer min-w-0 transition" title="Beliebiges Datum wählen">
+            <svg class="w-3.5 h-3.5 text-cyan-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/>
+            </svg>
+            <span class="text-xs font-semibold text-white whitespace-nowrap truncate">${escapeHtmlAttr(formatDisplayDate(dateStr))}</span>
+            <span class="hidden sm:inline text-[11px] text-zinc-400 whitespace-nowrap">${escapeHtmlAttr(fullShortDate)}</span>
+            <input type="date" value="${dateStr}" max="${todayStr}" aria-label="Datum auswählen"
+              onchange="if(this.value) setSelectedDate(this.value)"
+              class="absolute inset-0 w-full h-full opacity-0 cursor-pointer" />
+          </label>
+          <button type="button" onclick="changeSelectedDate(1)" aria-label="Nächster Tag" title="Nächster Tag" ${isToday ? 'disabled' : ''}
+            class="w-7 h-7 shrink-0 flex items-center justify-center rounded-full text-sm leading-none transition ${isToday ? 'text-zinc-700 cursor-not-allowed opacity-40' : 'text-zinc-400 hover:text-white hover:bg-cardHover'}">›</button>
         </div>
+        ${!isToday ? `
+          <button type="button" onclick="setSelectedDate(getTodayStr())"
+            class="px-2.5 py-1 rounded-full bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-[11px] font-semibold whitespace-nowrap shrink-0 transition">
+            Heute
+          </button>
+        ` : `<span class="text-[11px] text-zinc-500 whitespace-nowrap shrink-0">${escapeHtmlAttr(fullShortDate)}</span>`}
+      </div>
+      <div class="flex items-baseline justify-between gap-2 pt-0.5">
+        <span class="text-xs text-zinc-400 tabular-nums">${eaten.toLocaleString('de-DE')}${hasHealthGoal ? ` / ${goal.toLocaleString('de-DE')}` : ''} kcal</span>
         ${badge}
       </div>
       ${renderGroupedMealEntries(log)}
 
       <button type="button" onclick="openQuickLogModal()"
         class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-semibold text-xs flex items-center justify-center gap-1.5 transition">
-        ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(state.selectedDate)} erfassen</span>
+        ${uiIcon('plus', 'w-4 h-4')}<span>Mahlzeit für ${formatDisplayDate(dateStr)} erfassen</span>
       </button>
     </section>`;
 }
@@ -13130,7 +13171,7 @@ function renderDashboard() {
             return `${wd}, ${String(d).padStart(2, '0')}.${String(m).padStart(2, '0')}.`;
           })()}</span>
         </div>
-        <button onclick="changeSelectedDate(1)" aria-label="Nächster Tag" class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full hover:bg-cardHover text-sm text-zinc-400 hover:text-white transition">›</button>
+        <button onclick="changeSelectedDate(1)" aria-label="Nächster Tag" ${isViewingToday ? 'disabled' : ''} class="w-8 h-8 shrink-0 flex items-center justify-center rounded-full text-sm transition ${isViewingToday ? 'text-zinc-700 cursor-not-allowed opacity-40' : 'hover:bg-cardHover text-zinc-400 hover:text-white'}">›</button>
       </div>
       ${!isViewingToday ? `
         <button type="button" onclick="jumpToDashboardDate(getTodayStr())"

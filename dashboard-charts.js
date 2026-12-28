@@ -147,19 +147,51 @@ function dashGetWeekDates(anchorDateStr) {
   const jsDay = dt.getDay(); // 0=So..6=Sa
   const mondayOffset = jsDay === 0 ? -6 : 1 - jsDay;
   const arr = [];
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 7; i++) {
     const cur = new Date(y, m - 1, d + mondayOffset + i, 12, 0, 0);
     const cy = cur.getFullYear();
     const cm = String(cur.getMonth() + 1).padStart(2, '0');
     const cd = String(cur.getDate()).padStart(2, '0');
     arr.push(`${cy}-${cm}-${cd}`);
   }
-  // Falls Sonntag aktiv ist, zeige Di..So damit der aktive Tag sichtbar bleibt
-  if (!arr.includes(safe)) {
-    arr.shift();
-    arr.push(safe);
-  }
   return arr;
+}
+
+function dashGetIsoWeek(dateStr) {
+  const parts = String(dateStr || '').split('-').map(Number);
+  if (parts.length !== 3 || parts.some(isNaN)) return 1;
+  const d = new Date(Date.UTC(parts[0], parts[1] - 1, parts[2]));
+  const dayNum = d.getUTCDay() || 7;
+  d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+  const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+  return Math.ceil((((d - yearStart) / 86400000) + 1) / 7);
+}
+
+function dashFormatWeekRange(weekDates) {
+  if (!Array.isArray(weekDates) || weekDates.length === 0) return '';
+  const monthsShort = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  const [sy, sm, sd] = weekDates[0].split('-').map(Number);
+  const [ey, em, ed] = weekDates[weekDates.length - 1].split('-').map(Number);
+  if (sm === em && sy === ey) {
+    return `${sd}. – ${ed}. ${monthsShort[em - 1]}`;
+  }
+  if (sy !== ey) {
+    return `${sd}. ${monthsShort[sm - 1]} ${String(sy).slice(-2)} – ${ed}. ${monthsShort[em - 1]} ${String(ey).slice(-2)}`;
+  }
+  return `${sd}. ${monthsShort[sm - 1]} – ${ed}. ${monthsShort[em - 1]}`;
+}
+
+function dashShiftWeek(deltaWeeks) {
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : '';
+  const current = (typeof state !== 'undefined' && state && state.selectedDate) || todayStr;
+  const currentWeek = dashGetWeekDates(todayStr);
+  const shownWeek = dashGetWeekDates(current);
+  if (deltaWeeks > 0 && shownWeek[0] >= currentWeek[0]) {
+    return;
+  }
+  let target = dashShiftDateStr(current, deltaWeeks * 7);
+  if (todayStr && target > todayStr) target = todayStr;
+  dashSelectWeekDate(target);
 }
 
 function dashFormatLongGreetingDate(dateStr) {
@@ -195,7 +227,12 @@ function dashFormatCompactGreetingDate(dateStr) {
 
 function dashSelectWeekDate(dateStr) {
   if (!dateStr || typeof state === 'undefined') return;
-  state.selectedDate = dateStr;
+  if (typeof setSelectedDate === 'function') {
+    setSelectedDate(dateStr);
+    return;
+  }
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : '';
+  state.selectedDate = (todayStr && dateStr > todayStr) ? todayStr : dateStr;
   if (typeof saveState === 'function') saveState();
   if (typeof render === 'function') render();
   if (typeof syncHealthMetricsFromCloud === 'function') {
@@ -283,12 +320,20 @@ function dashBuildSparklineSvg(actualTotal, expectedTotal) {
 }
 
 function dashRenderTelemetryHeaderAndWeek(dateStr) {
-  const safeDate = dateStr || (typeof state !== 'undefined' && state.selectedDate) || (typeof getTodayStr === 'function' ? getTodayStr() : '');
+  const todayStr = typeof getTodayStr === 'function' ? getTodayStr() : '';
+  const yestStr = typeof getPastDateStr === 'function' ? getPastDateStr(1) : dashShiftDateStr(todayStr, -1);
+  const safeDate = dateStr || (typeof state !== 'undefined' && state.selectedDate) || todayStr;
   const prof = typeof getUserProfile === 'function' ? getUserProfile() : {};
   const userName = String(prof.name || '').trim() || 'Alex';
   const photoUrl = typeof getProfilePhotoUrl === 'function' ? getProfilePhotoUrl() : '';
   const streakDays = typeof getAppStreakDays === 'function' ? getAppStreakDays() : 0;
   const weekDates = dashGetWeekDates(safeDate);
+  const currentWeekMonday = dashGetWeekDates(todayStr)[0];
+  const isCurrentWeek = weekDates[0] >= currentWeekMonday;
+  const isTodaySelected = safeDate === todayStr;
+  const isYestSelected = safeDate === yestStr;
+  const isoWeek = dashGetIsoWeek(weekDates[3] || safeDate);
+  const weekRangeLabel = dashFormatWeekRange(weekDates);
   const wdShort = (typeof EmberI18n !== 'undefined' && typeof EmberI18n.getShortWeekdays === 'function')
     ? EmberI18n.getShortWeekdays()
     : ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
@@ -303,10 +348,11 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
     const [y, m, day] = d.split('-').map(Number);
     const wd = wdShort[new Date(y, m - 1, day, 12, 0, 0).getDay()];
     const active = d === safeDate;
-    return `<button type="button" onclick="dashSelectWeekDate('${d}')" aria-pressed="${active ? 'true' : 'false'}"
-      class="telemetry-day-pill flex flex-col items-center justify-center py-2 px-1 rounded-xl ${active ? 'is-active text-white' : 'text-zinc-400 hover:text-zinc-200'}">
-      <span class="text-[11px] font-medium leading-none ${active ? 'text-zinc-200' : 'text-zinc-400'}">${wd}</span>
-      <span class="text-[15px] font-bold leading-none mt-1.5 tabular-nums ${active ? 'text-white' : 'text-zinc-200'}">${day}</span>
+    const isFuture = todayStr && d > todayStr;
+    return `<button type="button" onclick="dashSelectWeekDate('${d}')" aria-pressed="${active ? 'true' : 'false'}" ${isFuture ? 'disabled' : ''}
+      class="telemetry-day-pill flex flex-col items-center justify-center py-1.5 sm:py-2 px-0.5 sm:px-1 rounded-xl min-w-0 ${active ? 'is-active text-white' : (isFuture ? 'text-zinc-700 opacity-40 cursor-not-allowed' : 'text-zinc-400 hover:text-zinc-200')}">
+      <span class="text-[10px] sm:text-[11px] font-medium leading-none ${active ? 'text-zinc-200' : (isFuture ? 'text-zinc-700' : 'text-zinc-400')}">${wd}</span>
+      <span class="text-[13px] sm:text-[15px] font-bold leading-none mt-1 sm:mt-1.5 tabular-nums ${active ? 'text-white' : (isFuture ? 'text-zinc-600' : 'text-zinc-200')}">${day}</span>
     </button>`;
   }).join('');
 
@@ -346,8 +392,25 @@ function dashRenderTelemetryHeaderAndWeek(dateStr) {
           </button>
         </div>
       </div>
-      <div class="grid grid-cols-6 gap-1.5 border-b border-white/[0.08] pb-3">
-        ${dayPills}
+      <div class="space-y-2 border-b border-white/[0.08] pb-3">
+        <div class="flex items-center justify-between gap-2 min-w-0">
+          <span class="text-[11px] font-medium text-zinc-400 truncate tabular-nums">KW ${isoWeek} · ${escapeHtmlAttr(weekRangeLabel)}</span>
+          <div class="flex items-center gap-1.5 shrink-0">
+            <button type="button" onclick="dashSelectWeekDate('${yestStr}')" aria-pressed="${isYestSelected ? 'true' : 'false'}" ${isYestSelected ? 'disabled' : ''}
+              class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition ${isYestSelected ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200 cursor-default' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">Gestern</button>
+            <button type="button" onclick="dashSelectWeekDate('${todayStr}')" aria-pressed="${isTodaySelected ? 'true' : 'false'}" ${isTodaySelected ? 'disabled' : ''}
+              class="px-2.5 py-0.5 rounded-full text-[11px] font-semibold border transition ${isTodaySelected ? 'bg-cyan-500/20 border-cyan-500/40 text-cyan-200 cursor-default' : 'bg-card border-border text-zinc-300 hover:text-white hover:bg-cardHover'}">Heute</button>
+          </div>
+        </div>
+        <div class="flex items-center gap-1">
+          <button type="button" onclick="dashShiftWeek(-1)" aria-label="Vorherige Woche" title="Vorherige Woche (−7 Tage)"
+            class="w-7 h-10 shrink-0 rounded-xl flex items-center justify-center text-zinc-400 hover:text-white hover:bg-white/5 transition text-base leading-none">‹</button>
+          <div class="flex-1 grid grid-cols-7 gap-0.5 sm:gap-1 min-w-0">
+            ${dayPills}
+          </div>
+          <button type="button" onclick="dashShiftWeek(1)" aria-label="Nächste Woche" title="Nächste Woche (+7 Tage)" ${isCurrentWeek ? 'disabled' : ''}
+            class="w-7 h-10 shrink-0 rounded-xl flex items-center justify-center text-base leading-none transition ${isCurrentWeek ? 'text-zinc-700 opacity-35 cursor-not-allowed' : 'text-zinc-400 hover:text-white hover:bg-white/5'}">›</button>
+        </div>
       </div>
     </div>`;
 }
