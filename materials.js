@@ -17,6 +17,96 @@
 const MAT_SCHEMA_VERSION = 3; // 2 = Materialstamm, 3 = UUID-IDs
 const MAT_BACKUP_DB = 'fuel_and_flow_backups';
 const MAT_BACKUP_STORE = 'backups';
+const MAT_ARTICLE_NO_START = 10001;
+
+function matNormalizeArticleNo(v) {
+  const n = Number(v);
+  return Number.isInteger(n) && n > 0 ? n : null;
+}
+
+function matFormatArticleNo(mOrNo) {
+  const raw = (mOrNo && typeof mOrNo === 'object') ? (mOrNo.articleNo ?? mOrNo.article_no) : mOrNo;
+  const n = matNormalizeArticleNo(raw);
+  return n !== null ? String(n) : '–';
+}
+
+function matFormatUpdatedAt(iso) {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return '–';
+  const loc = typeof getAppLocale === 'function' ? getAppLocale() : 'de-DE';
+  return d.toLocaleString(loc, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+}
+
+function matNextArticleNo(st = state) {
+  let max = MAT_ARTICLE_NO_START - 1;
+  ((st && st.materials) || []).forEach(m => {
+    const n = m ? matNormalizeArticleNo(m.articleNo ?? m.article_no) : null;
+    if (n !== null && n > max) max = n;
+  });
+  return max + 1;
+}
+
+// Weist fehlende rein numerische articleNo deterministisch zu und löst seltene Merge-Kollisionen auf.
+function matEnsureArticleNos(st = state) {
+  if (!st || !Array.isArray(st.materials)) return false;
+  let changed = false;
+  const used = new Set();
+  let max = MAT_ARTICLE_NO_START - 1;
+  st.materials.forEach(m => {
+    if (!m) return;
+    const n = matNormalizeArticleNo(m.articleNo ?? m.article_no);
+    if (n !== null) {
+      if (m.articleNo !== n) { m.articleNo = n; changed = true; }
+      if (n > max) max = n;
+    }
+  });
+  const ordered = [...st.materials].filter(Boolean).sort((a, b) => {
+    const ta = String(a.createdAt || '');
+    const tb = String(b.createdAt || '');
+    return ta.localeCompare(tb) || String(a.id || '').localeCompare(String(b.id || ''));
+  });
+  ordered.forEach(m => {
+    const n = matNormalizeArticleNo(m.articleNo);
+    if (n !== null && !used.has(n)) {
+      used.add(n);
+      return;
+    }
+    max = Math.max(max + 1, MAT_ARTICLE_NO_START);
+    while (used.has(max)) max++;
+    m.articleNo = max;
+    used.add(max);
+    changed = true;
+  });
+  return changed;
+}
+
+function matCopyArticleNo(no) {
+  const txt = matFormatArticleNo(no);
+  if (!txt || txt === '–') return;
+  if (typeof navigator !== "undefined" && navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(txt).then(() => {
+      if (typeof showToast === 'function') showToast(`Artikelnummer ${txt} kopiert`);
+    }).catch(() => {});
+  } else if (typeof showToast === "function") {
+    showToast(`Artikelnummer: ${txt}`);
+  }
+}
+
+// Case-insensitive getrimmte Duplikat-Suche für Artikelnamen (Warnung, ohne exceptId)
+function matFindNameDuplicates(name, exceptId = null, st = state) {
+  const clean = String(name || '').trim().toLowerCase();
+  if (!clean) return [];
+  return ((st && st.materials) || []).filter(x => x && x.id !== exceptId && String(x.name || "").trim().toLowerCase() === clean);
+}
+
+// Harte Duplikat-Suche für Barcode/EAN (normalisiert inkl. UPC-A/EAN-13-Varianten, ohne exceptId)
+function matFindBarcodeOwner(rawEan, exceptId = null, st = state) {
+  const clean = matEanClean(rawEan);
+  if (!clean) return null;
+  const owner = matByBarcode(clean, st);
+  return (owner && owner.id !== exceptId) ? owner : null;
+}
 
 function matEnsureState(st = state) {
   if (!Array.isArray(st.materials)) st.materials = [];
@@ -37,6 +127,7 @@ function matEnsureState(st = state) {
       updatedAt: m.updatedAt || nowIso
     });
   });
+  matEnsureArticleNos(st);
   return st;
 }
 
@@ -92,7 +183,7 @@ function matAddEan(materialId, rawEan, st = state) {
   if (!ean || !matEanValid(ean)) return { ok: false, reason: typeof t === 'function' ? t('mat.errInvalidEan') : 'Ungültige EAN (Länge oder Prüfziffer stimmt nicht).' };
   const existing = matByBarcode(ean, st);
   if (existing && existing.id !== m.id) {
-    return { ok: false, reason: typeof t === 'function' ? t('mat.errEanTaken', { name: existing.name }) : `Diese EAN gehört schon zu „${existing.name}“.`, existing };
+    const existingNo = matFormatArticleNo(existing); return { ok: false, reason: `Diese EAN gehört schon zu „${existing.name}“ (${existingNo}).`, existing };
   }
   const already = (st.materialEans || []).find(e => e && e.materialId === m.id && matEanClean(e.ean) === ean);
   const nowIso = new Date().toISOString();
@@ -244,17 +335,29 @@ function matUniqueName(...candidates) {
 
 // Benennt um. Der alte Name bleibt als Alias erhalten, damit Loggen, Rezepte und Bon-Namen weiter auf denselben Stammsatz zeigen.
 // Rückgabe: Fehlertext oder null.
-function matRename(m, newName) {
+function matRename(m, newName, opts = {}) {
   const clean = String(newName || '').trim();
   if (!clean) return typeof t === 'function' ? t('mat.errNameEmpty') : 'Bitte einen Namen eingeben.';
   if (clean === m.name) return null;
-  const clash = matNameClash(clean, m.id);
-  if (clash) return typeof t === 'function' ? t('mat.errNameClash', { name: clash.name }) : `Den Namen gibt es schon: „${clash.name}“. Bitte die Marke oder Sorte ergänzen.`;
+  if (!opts.allowDuplicate) {
+    const clash = matNameClash(clean, m.id);
+    if (clash) {
+      const no = matFormatArticleNo(clash);
+      return `Den Namen gibt es schon: „${clash.name}“ (${no}). Bitte die Marke oder Sorte ergänzen.`;
+    }
+  }
   if (!m.invKey) { const it = matInvItem(m); if (it) m.invKey = it.foodId; } // Lagerverknüpfung vor dem Umbenennen sichern
   const slug = matSlug(clean);
   m.aliases = [...new Set([...(m.aliases || []), matSlug(m.name)])].filter(a => a !== slug);
   m.name = clean;
-  m.updatedAt = new Date().toISOString();
+  const nowIso = new Date().toISOString();
+  m.updatedAt = nowIso;
+  // Verknüpften Lagerartikel sofort mit umbenennen (Referenz foodId/invKey bleibt unverändert!)
+  const linkedIt = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+  if (linkedIt) {
+    linkedIt.name = clean;
+    linkedIt.lastUpdated = nowIso;
+  }
   return null;
 }
 
@@ -372,6 +475,7 @@ function matCreate(fields) {
   const uSz = wG || vMl || _matPosNum(fields.unitSize);
   const m = {
     id: fields.id,
+    articleNo: matNormalizeArticleNo(fields.articleNo ?? fields.article_no) || matNextArticleNo(state),
     key: fields.key || '',
     ...(fields.recipeId ? { recipeId: fields.recipeId } : {}),
     name: String(fields.name || '').trim(),
@@ -1270,6 +1374,29 @@ function matProdConfirm() {
 // ---------- Artikelverzeichnis (Lager-Tab → „Stamm“) ----------
 let matDirQ = '';
 let matDirFilter = 'all'; // all | stock | recipe | nonutr | nobarcode | noprice
+let matDirSort = 'name'; // name | article_asc | article_desc
+function matDirSetSort(v) {
+  matDirSort = ['name', 'article_asc', 'article_desc'].includes(v) ? v : 'name';
+  matDirRefresh();
+}
+function matDirCompareRows(a, b, rawQ) {
+  const qDigits = /^\d+$/.test(rawQ) ? rawQ : '';
+  if (qDigits) {
+    const aExact = String(a.m.articleNo ?? '') === qDigits ? 0 : 1;
+    const bExact = String(b.m.articleNo ?? '') === qDigits ? 0 : 1;
+    if (aExact !== bExact) return aExact - bExact;
+  }
+  if (matDirSort === 'article_asc' || matDirSort === 'article_desc') {
+    const aNo = matNormalizeArticleNo(a.m.articleNo ?? (a.it && a.it.articleNo));
+    const bNo = matNormalizeArticleNo(b.m.articleNo ?? (b.it && b.it.articleNo));
+    if (aNo === null && bNo !== null) return 1;
+    if (aNo !== null && bNo === null) return -1;
+    if (aNo !== null && bNo !== null && aNo !== bNo) {
+      return matDirSort === 'article_asc' ? aNo - bNo : bNo - aNo;
+    }
+  }
+  return String((a.m && a.m.name) || (a.it && a.it.name) || '').localeCompare(String((b.m && b.m.name) || (b.it && b.it.name) || ''), 'de');
+}
 const matDirExpandedIds = new Set();
 
 function matDirOnToggle(rowKey, isOpen) {
@@ -1363,6 +1490,7 @@ function matDirBuildRowFromInv(it) {
 
 function matDirRows() {
   matEnsureState();
+  const rawQ = String(matDirQ || "").trim();
   const q = typeof invNormalizeText === 'function' ? invNormalizeText(matDirQ) : String(matDirQ || '').toLowerCase();
   const matchedInvKeys = new Set();
   const allRows = state.materials.map(m => {
@@ -1382,7 +1510,8 @@ function matDirRows() {
       .filter(({ m, it }) => {
         if (!q) return true;
         const eans = m.id ? matEansOf(m.id) : [];
-        const hay = (it.name || m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + eans.join(' ');
+        const artNoStr = String(m.articleNo ?? '');
+        const hay = artNoStr + ' ' + (it.name || m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + eans.join(' ');
         const normHay = typeof invNormalizeText === 'function' ? invNormalizeText(hay) : hay.toLowerCase();
         return normHay.includes(q);
       });
@@ -1426,11 +1555,12 @@ function matDirRows() {
         ? (invCategoryById(invItemCategory(it)).label || '')
         : '';
       const phMeta = it ? [it.active_ingredient, it.dosage_form, it.strength, it.storage_location].filter(Boolean).join(' ') : '';
-      const hay = (m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + catLabel + ' ' + phMeta + ' ' + eans.join(' ');
+      const artNoStr = String(m.articleNo ?? '');
+      const hay = artNoStr + ' ' + (m.name || '') + ' ' + (m.baseName || '') + ' ' + (m.brand || '') + ' ' + catLabel + ' ' + phMeta + ' ' + eans.join(' ');
       const normHay = typeof invNormalizeText === 'function' ? invNormalizeText(hay) : hay.toLowerCase();
-      return !q || normHay.includes(q);
+      return !q || normHay.includes(q) || (rawQ && artNoStr.includes(rawQ));
     })
-    .sort((a, b) => String(a.m.name || '').localeCompare(String(b.m.name || ''), 'de'));
+    .sort((a, b) => matDirCompareRows(a, b, rawQ));
 }
 
 function matDirRowsHtml() {
@@ -1584,9 +1714,10 @@ function matDirRowsHtml() {
       : (hasMacros
         ? `${Math.round(x.kcal)} kcal · P ${x.protein} · KH ${x.carbs} · F ${x.fat}`
         : (phSub || (m.nonFood ? 'Non-Food' : `<span class="text-cyan-400/90">${typeof t === 'function' ? t('mat.noNutr') : 'keine Nährwerte'}</span>`)));
+    const artNoBadge = matFormatArticleNo(m) !== '–' ? `<span class="font-mono text-zinc-500">${invEsc(matFormatArticleNo(m))}</span> · ` : '';
     const summarySubline = isRec
-      ? `${stockText} · ${typeof t === 'function' ? t('mat.ingCount', { n: matBomOf(m.id).length }) : `${matBomOf(m.id).length} Zutaten`}${hasMacros ? ` · ${Math.round(x.kcal)} kcal` : ''}`
-      : `<span class="${stock > 0 ? (low ? 'text-cyan-300 font-medium' : 'text-zinc-300') : 'text-zinc-500'}">${invEsc(stockText)}</span> · ${shortMacroTxt}`;
+      ? `${artNoBadge}${stockText} · ${typeof t === 'function' ? t('mat.ingCount', { n: matBomOf(m.id).length }) : `${matBomOf(m.id).length} Zutaten`}${hasMacros ? ` · ${Math.round(x.kcal)} kcal` : ''}`
+      : `${artNoBadge}<span class="${stock > 0 ? (low ? 'text-cyan-300 font-medium' : 'text-zinc-300') : 'text-zinc-500'}">${invEsc(stockText)}</span> · ${shortMacroTxt}`;
 
     const fullNutrLine = isRec
       ? `${recInfo ? recInfo + ' · ' : ''}${hasMacros ? `${Math.round(x.kcal)} kcal · P ${x.protein} g · KH ${x.carbs} g · F ${x.fat} g` : `<span class="text-cyan-400">${typeof t === 'function' ? t('mat.noNutr') : 'keine Nährwerte'}</span>`}`
@@ -1650,6 +1781,7 @@ function matDirRowsHtml() {
 }
 
 function matDirRefresh() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
   const el = document.getElementById('matDirList');
   if (el) el.innerHTML = matDirRowsHtml();
   const cnt = document.getElementById('matDirCount');
@@ -1719,7 +1851,7 @@ function matRenderDirectory() {
       <div class="flex items-center gap-1.5">
         <div class="relative flex-1 min-w-0">
           <span class="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 pointer-events-none">${typeof uiIcon === 'function' ? uiIcon('search', 'w-4 h-4') : ''}</span>
-          <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="${typeof t === 'function' ? t('mat.searchPh') : 'Artikel, Wirkstoff, EAN oder Kategorie suchen'}"
+          <input id="matDirSearchInput" type="text" inputmode="search" autocomplete="off" value="${invEsc(matDirQ)}" oninput="matDirSetQ(this.value)" placeholder="${typeof t === 'function' ? t('mat.searchPh') : 'Art.-Nr., Artikel, Wirkstoff, EAN oder Kategorie suchen'}"
             class="w-full bg-card border border-border rounded-2xl pl-9 pr-8 py-2 text-xs sm:text-sm text-white placeholder:text-zinc-500 outline-none focus:border-cyan-500" />
           <button id="matDirClearBtn" type="button" onclick="matDirQ=''; const i=document.getElementById('matDirSearchInput'); if(i){i.value='';i.focus();} matDirRefresh()" aria-label="${typeof t === 'function' ? t('mat.clearSearchAria') : 'Suche leeren'}"
             class="${String(matDirQ || '').trim() ? '' : 'hidden '}absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-full bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white text-xs flex items-center justify-center transition">✕</button>
@@ -1733,7 +1865,15 @@ function matRenderDirectory() {
       ${typeof phDirectoryHeaderHtml === 'function' ? phDirectoryHeaderHtml(matDirFilter) : ''}
       ${matToolsOpen && tools.length ? `<div class="rounded-2xl bg-card border border-border p-3 space-y-2">${tools.join('')}</div>` : ''}
       ${matDirFilter === 'noprice' && typeof matPriceBatchOpen === 'function' ? `<button type="button" onclick="matPriceBatchOpen()" class="w-full py-2.5 px-3 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition">${uiIcon('euro', 'w-4 h-4')}<span>${typeof t === 'function' ? t('mat.btnMassValuation') : 'KI-Preisermittlung &amp; Plausibilität (Massenfunktion)'}</span></button>` : ''}
-      <div id="matDirCount" class="text-[11px] text-zinc-400 px-1">${matDirCountText()}</div>
+      <div class="flex items-center justify-between gap-2 px-1">
+        <div id="matDirCount" class="text-[11px] text-zinc-400 min-w-0 truncate">${matDirCountText()}</div>
+        <select id="matDirSortSelect" onchange="matDirSetSort(this.value)" aria-label="Sortierung"
+          class="shrink-0 bg-card border border-border rounded-xl px-2 py-1 text-[11px] text-zinc-300 outline-none focus:border-cyan-500">
+          <option value="name" ${matDirSort === 'name' ? 'selected' : ''}>Name A–Z</option>
+          <option value="article_asc" ${matDirSort === 'article_asc' ? 'selected' : ''}>Art.-Nr. ↑</option>
+          <option value="article_desc" ${matDirSort === 'article_desc' ? 'selected' : ''}>Art.-Nr. ↓</option>
+        </select>
+      </div>
       <div id="matDirList" class="space-y-1.5">${matDirRowsHtml()}</div>
     </div>`;
 }
@@ -2160,7 +2300,13 @@ function matEanOpen(id, opts) {
     <div class="space-y-3">
       <div class="flex items-start justify-between gap-2">
         <div class="min-w-0">
-          <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('mat.editTitle') : 'Stammsatz bearbeiten'}</h3>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h3 class="text-base font-semibold text-white">${typeof t === 'function' ? t('mat.editTitle') : 'Stammsatz bearbeiten'}</h3>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-mono text-cyan-300" title="Artikelnummer (schreibgeschützt)">
+              <span>${invEsc(matFormatArticleNo(m))}</span>
+              ${matFormatArticleNo(m) !== '–' ? `<button type="button" onclick="matCopyArticleNo('${invEsc(matFormatArticleNo(m))}')" title="Artikelnummer kopieren" class="text-zinc-400 hover:text-cyan-300 leading-none">⧉</button>` : ''}
+            </span>
+          </div>
           <p class="text-[11px] text-zinc-400">${typeof t === 'function' ? t('mat.editSub') : 'Name eindeutig halten – bei mehreren Marken die Marke im Namen führen.'}</p>
         </div>
         <button type="button" onclick="matEanCancel()" class="text-zinc-400 hover:text-white px-2 py-1">✕</button>
@@ -2173,8 +2319,10 @@ function matEanOpen(id, opts) {
       ${m.materialType === 'RAW' && !canDelete ? `<p class="text-[10px] text-zinc-500">${hasStock ? (typeof t === 'function' ? t('mat.noDelStock') : 'Löschen nicht möglich: Es liegt noch Lagerbestand vor.') : (typeof t === 'function' ? t('mat.noDelBom') : 'Löschen nicht möglich: Wird als Zutat in einem Rezept verwendet.')}</p>` : ''}
       <label class="block text-[11px] text-zinc-400">${typeof t === 'function' ? t('mat.lblName') : 'Name'}
         <input id="matNameInput" type="text" autocomplete="off" value="${invEsc(m.name)}" placeholder="${typeof t === 'function' ? t('mat.namePh') : 'z. B. Haferflocken Kölln'}"
+          oninput="matCheckNameDupInput('${invEsc(m.id)}', this.value)"
           class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2.5 text-sm text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
       </label>
+      <div id="matNameDupWarn" class="hidden rounded-xl bg-amber-500/10 border border-amber-500/35 px-3 py-2 text-[11px] text-amber-200 space-y-1.5"></div>
       ${m.materialType === 'RAW' ? `
       <div class="grid grid-cols-2 gap-2">
         <label class="block text-[11px] text-zinc-400">${typeof t === 'function' ? t('mat.lblBaseName') : 'Basis-Artikel'}
@@ -2187,6 +2335,28 @@ function matEanOpen(id, opts) {
               class="min-w-0 flex-1 bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
             <button type="button" onclick="matFillBrandAndBaseFromName()" title="${typeof t === 'function' ? t('mat.autoTitle') : 'Aus Name ableiten'}" class="shrink-0 px-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-300 text-[10px] font-semibold">Auto</button>
           </div>
+        </label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block text-[11px] text-zinc-400">Einheit
+          <select id="matUnitInput" class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-500">
+            ${['g', 'ml', 'Stk', 'Tropfen', 'Hub', 'Blatt', 'WL', 'Tabs', 'Gänge'].map(un => `<option value="${un}" ${(m.baseUnit || 'g') === un ? 'selected' : ''}>${un}</option>`).join('')}
+          </select>
+        </label>
+        <label class="block text-[11px] text-zinc-400">Kategorie
+          <select id="matCategoryInput" class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-2.5 py-2 text-xs text-white outline-none focus:border-cyan-500">
+            ${(typeof invSyncCategories === 'function' ? (invSyncCategories(), INV_CATEGORIES) : []).map(c => `<option value="${invEsc(c.id)}" ${((it && typeof invItemCategory === 'function' ? invItemCategory(it) : (m.category || '')) === c.id) ? 'selected' : ''}>${invEsc(c.label)}</option>`).join('')}
+          </select>
+        </label>
+      </div>
+      <div class="grid grid-cols-2 gap-2">
+        <label class="block text-[11px] text-zinc-400">Packungsgröße (${invEsc(m.baseUnit || 'g')})
+          <input id="matPackSizeInput" type="text" inputmode="decimal" value="${invEsc((it && it.defaultPackSize) || m.pack_size || m.unitSize || '')}" placeholder="z. B. 500"
+            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
+        </label>
+        <label class="block text-[11px] text-zinc-400">Mindestbestand (${invEsc(m.baseUnit || 'g')})
+          <input id="matMinStockInput" type="text" inputmode="decimal" value="${invEsc((it && it.minThresholdGrams) || m.min_stock || '')}" placeholder="z. B. 100"
+            class="mt-1 w-full bg-zinc-900 border border-border rounded-xl px-3 py-2 text-xs text-white placeholder-zinc-500 outline-none focus:border-cyan-500" />
         </label>
       </div>` : ''}
       <label class="block text-[11px] text-zinc-400">${typeof t === 'function' ? t('mat.lblAddEan') : 'EAN / Barcode hinzufügen'}
@@ -2210,6 +2380,10 @@ function matEanOpen(id, opts) {
       </div>
       <button type="button" onclick="matEanScan(false, '${invEsc(refUnit)}')" class="w-full py-2.5 rounded-2xl bg-zinc-900 hover:bg-zinc-800 border border-border text-zinc-200 text-xs font-semibold">${typeof t === 'function' ? t('mat.btnScanCam') : 'Mit Kamera scannen'}</button>
       ${isFoodRaw ? '<div id="matNutrSection"></div>' : ''}
+      <div class="pt-2 border-t border-border flex items-center justify-between gap-2 text-[10px] text-zinc-500">
+        <span>Art.-Nr. <span class="font-mono text-zinc-400">${invEsc(matFormatArticleNo(m))}</span></span>
+        <span>Zuletzt geändert: <span class="text-zinc-400">${invEsc(matFormatUpdatedAt(m.updatedAt || (it && it.lastUpdated)))}</span></span>
+      </div>
     </div>`);
   if (isFoodRaw) matNutrRenderSection();
   if (isFoodRaw && opts && opts.autoLookup && m.barcode) {
@@ -2264,7 +2438,22 @@ function matFillBrandAndBaseFromName() {
   if (guess.brand) brandEl.value = guess.brand;
 }
 
-function matEanSave(id) {
+function matCheckNameDupInput(exceptId, value) {
+  const el = typeof document !== 'undefined' ? document.getElementById('matNameDupWarn') : null;
+  if (!el) return [];
+  const dups = matFindNameDuplicates(value, exceptId);
+  if (!dups.length) {
+    el.classList.add('hidden');
+    el.innerHTML = '';
+    return [];
+  }
+  const list = dups.map(d => `„${invEsc(d.name)}“ (${invEsc(matFormatArticleNo(d))})`).join(', ');
+  el.classList.remove('hidden');
+  el.innerHTML = `<div>⚠ Ein anderer Artikel mit diesem Namen existiert bereits: <b>${list}</b>. Bitte ggf. Marke/Packungsgröße ergänzen oder bewusst trotzdem speichern.</div>`;
+  return dups;
+}
+
+async function matEanSave(id, opts = {}) {
   const m = matById(id);
   if (!m) return;
   const code = matEanClean((document.getElementById('matEanInput') || {}).value || '');
@@ -2273,19 +2462,78 @@ function matEanSave(id) {
   const brandEl = document.getElementById('matBrandInput');
   const status = document.getElementById('matEanStatus');
   const say = msg => { if (status) { status.textContent = msg; status.className = 'text-[11px] text-rose-300 min-h-[1rem]'; } };
+  // Harte Validierung auf doppelte Barcodes/EANs (leere Barcodes sind erlaubt)
+  if (code) {
+    const owner = matFindBarcodeOwner(code, m.id);
+    if (owner) {
+      say(`Dieser Barcode/EAN gehört bereits zu „${owner.name}“ (${matFormatArticleNo(owner)}). Speichern blockiert.`);
+      return;
+    }
+  }
+  // Warnung bei doppeltem Artikelnamen (case-insensitive, getrimmt): Nutzer kann anpassen oder trotzdem speichern
+  const nameDups = matFindNameDuplicates(nameVal, m.id);
+  if (nameDups.length && !opts.allowDupName) {
+    const warnEl = document.getElementById('matNameDupWarn');
+    const list = nameDups.map(d => `„${invEsc(d.name)}“ (${invEsc(matFormatArticleNo(d))})`).join(', ');
+    if (warnEl) {
+      warnEl.classList.remove('hidden');
+      warnEl.innerHTML = `<div>⚠ Artikelname bereits vergeben: <b>${list}</b>.</div>        <div class="flex gap-2 pt-0.5"><button type="button" onclick="matEanSave('${invEsc(m.id)}', { allowDupName: true })" class="px-2.5 py-1 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold text-[11px]">Trotzdem speichern</button>        <button type="button" onclick="const i=document.getElementById('matNameInput'); if(i) i.focus();" class="px-2.5 py-1 rounded-lg bg-zinc-900 border border-border text-zinc-200 text-[11px]">Name anpassen</button></div>`;
+    } else {
+      say(`Warnung: Artikelname existiert bereits (${list}).`);
+    }
+    return;
+  }
   if (code) {
     const res = matAddEan(m.id, code);
     if (!res.ok) { say(res.reason); return; }
   }
-  const nameErr = matRename(m, nameVal);
+  const nameErr = matRename(m, nameVal, { allowDuplicate: !!opts.allowDupName });
   if (nameErr) { say(nameErr); return; }
   matEanStop();
   let touched = false;
+  const linkedIt = matInvItem(m);
   if (m.materialType === 'RAW' && baseEl && brandEl) {
     const nextBase = baseEl.value.trim() || null;
     const nextBrand = brandEl.value.trim() || null;
     if ((m.baseName || null) !== nextBase) { m.baseName = nextBase; touched = true; }
     if ((m.brand || null) !== nextBrand) { m.brand = nextBrand; touched = true; }
+  }
+  const unitEl = document.getElementById('matUnitInput');
+  if (m.materialType === 'RAW' && unitEl && unitEl.value) {
+    if (m.baseUnit !== unitEl.value) {
+      m.baseUnit = unitEl.value;
+      if (linkedIt) { linkedIt.unit = unitEl.value; linkedIt.lastUpdated = new Date().toISOString(); }
+      touched = true;
+    }
+  }
+  const catEl = document.getElementById('matCategoryInput');
+  if (m.materialType === 'RAW' && catEl && catEl.value) {
+    const nextCat = catEl.value;
+    if ((m.category || null) !== nextCat) { m.category = nextCat; touched = true; }
+    if (linkedIt && typeof invSetCategory === 'function') {
+      linkedIt.category = nextCat;
+      linkedIt.lastUpdated = new Date().toISOString();
+    }
+  }
+  const packEl = document.getElementById('matPackSizeInput');
+  if (m.materialType === 'RAW' && packEl) {
+    const pNum = matParseOptNum(packEl.value, 2);
+    if (Number.isNaN(pNum)) { say('Bitte eine gültige positive Zahl für die Packungsgröße eingeben.'); return; }
+    if (pNum !== (m.pack_size ?? null)) { m.pack_size = pNum; touched = true; }
+    if (linkedIt) {
+      if (pNum !== null && pNum > 0) linkedIt.defaultPackSize = pNum; else delete linkedIt.defaultPackSize;
+      linkedIt.lastUpdated = new Date().toISOString();
+    }
+  }
+  const minEl = document.getElementById('matMinStockInput');
+  if (m.materialType === 'RAW' && minEl) {
+    const minNum = matParseOptNum(minEl.value, 2);
+    if (Number.isNaN(minNum)) { say('Bitte eine gültige positive Zahl für den Mindestbestand eingeben.'); return; }
+    if (minNum !== (m.min_stock ?? null)) { m.min_stock = minNum; touched = true; }
+    if (linkedIt) {
+      linkedIt.minThresholdGrams = minNum !== null ? minNum : 0;
+      linkedIt.lastUpdated = new Date().toISOString();
+    }
   }
   const kcalEl = document.getElementById('matKcalInput');
   if (m.materialType === 'RAW' && kcalEl) {
@@ -2344,11 +2592,22 @@ function matEanSave(id) {
       }
     }
   }
-  if (touched) m.updatedAt = new Date().toISOString();
+  if (touched) {
+    const nowIso = new Date().toISOString();
+    m.updatedAt = nowIso;
+    if (linkedIt) linkedIt.lastUpdated = nowIso;
+  }
   saveState();
+  if (typeof matMirrorSaveSingle === 'function' && typeof matMirrorEnabled === 'function' && matMirrorEnabled()) {
+    const syncRes = await matMirrorSaveSingle(m);
+    if (syncRes && syncRes.isUniqueViolation) {
+      say('Speichern in Supabase blockiert: Barcode/EAN oder Artikelnummer ist bereits vergeben (Constraint 23505).');
+      return;
+    }
+  }
   closeModal();
   render();
-  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.toastSaved', { name: m.name }) : `✓ „${m.name}“ gespeichert`);
+  if (typeof showToast === 'function') showToast(typeof t === 'function' ? t('mat.toastSaved', { name: m.name }) : `✓ „${m.name}“ (${matFormatArticleNo(m)}) gespeichert`);
 }
 
 function matEanRemove(id, ean) {

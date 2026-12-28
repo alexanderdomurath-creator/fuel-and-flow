@@ -20,8 +20,10 @@ const MIRROR_CHUNK = 200;
 
 const MIRROR_SQL = `-- Relationaler Spiegel für Ember: Materialstamm, Stücklisten, Materialbelege
 -- Einseitig: die App schreibt per Upsert und liest nie zurück. Mandant = sync_key (wie bei fuel_sync und receipt_headers).
+create sequence if not exists public.materials_article_no_seq as bigint start with 10001 increment by 1 cache 1;
 create table if not exists public.materials (
   sync_key text not null, id uuid not null,
+  article_no bigint not null default nextval('public.materials_article_no_seq'),
   key text, name text not null,
   material_type text not null check (material_type in ('RAW','RECIPE')),
   base_unit text not null, yield_quantity numeric not null default 100,
@@ -29,12 +31,19 @@ create table if not exists public.materials (
   moving_avg_price numeric, stock_quantity numeric,
   unit_weight_g numeric, unit_volume_ml numeric, unit_label text,
   barcode text, recipe_id text, inv_key text, aliases jsonb,
-  created_at timestamptz, updated_at timestamptz, deleted_at timestamptz,
+  created_at timestamptz default now(), updated_at timestamptz default now(), deleted_at timestamptz,
   primary key (sync_key, id));
 alter table public.materials add column if not exists unit_weight_g numeric;
 alter table public.materials add column if not exists unit_volume_ml numeric;
 alter table public.materials add column if not exists unit_label text;
+alter table public.materials add column if not exists article_no bigint;
+alter table public.materials alter column article_no set default nextval('public.materials_article_no_seq');
+create unique index if not exists materials_article_no_unique_idx on public.materials (sync_key, article_no);
 create index if not exists materials_barcode_idx on public.materials (sync_key, barcode);
+create unique index if not exists materials_barcode_unique_idx on public.materials (sync_key, btrim(barcode)) where barcode is not null and btrim(barcode) <> '' and deleted_at is null;
+create or replace function public.set_materials_updated_at() returns trigger language plpgsql as $ begin new.updated_at = now(); return new; end; $;
+drop trigger if exists trg_materials_updated_at on public.materials;
+create trigger trg_materials_updated_at before update on public.materials for each row execute function public.set_materials_updated_at();
 -- Optionale Hausapotheken-/Medikamenten-Felder (idempotent, nullable)
 alter table public.materials add column if not exists storage_type text;
 alter table public.materials add column if not exists storage_location text;
@@ -163,7 +172,9 @@ function matMirrorBuildRows() {
     const phDose = mirrorNum(m.default_dose ?? (inv && inv.default_dose));
     const phUrl = m.leaflet_url || (inv && inv.leaflet_url) || null;
     rows.materials.push({
-      id: m.id, key: m.key || null, name: m.name, material_type: m.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
+      id: m.id,
+      ...(Number.isInteger(Number(m.articleNo)) && Number(m.articleNo) > 0 ? { article_no: Number(m.articleNo) } : {}),
+      key: m.key || null, name: m.name, material_type: m.materialType === 'RECIPE' ? 'RECIPE' : 'RAW',
       base_unit: m.baseUnit || 'g', yield_quantity: mirrorNum(m.yieldQuantity) || 100,
       kcal_per_yield: mirrorNum(x.kcal), protein_per_yield: mirrorNum(x.protein), carbs_per_yield: mirrorNum(x.carbs), fat_per_yield: mirrorNum(x.fat),
       moving_avg_price: mirrorNum(m.movingAvgPrice), stock_quantity: mirrorNum(m.stockQuantity),
@@ -295,7 +306,45 @@ async function mirrorRequest(cfg, method, path, body, extraHeaders = {}) {
     const e = new Error(err.message || `HTTP ${res.status}`);
     e.status = res.status; e.code = err.code || '';
     e.missing = res.status === 404 || e.code === 'PGRST205' || e.code === '42P01' || e.code === 'PGRST204' || e.code === '42703'; // Tabelle oder Spalte fehlt
+    e.isUniqueViolation = e.code === '23505';
     throw e;
+  }
+  const prefer = String(extraHeaders.Prefer || '');
+  if (prefer.includes('return=representation')) {
+    return res.json().catch(() => null);
+  }
+  return null;
+}
+
+// Einzelnen Stammsatz direkt spiegeln und serverseitiges article_no / updated_at übernehmen (.select()-Äquivalent).
+// Gibt { ok, row?, error?, code?, isUniqueViolation? } zurück.
+async function matMirrorSaveSingle(m) {
+  if (!m || !matIsUuid(m.id)) return { ok: false, skipped: true };
+  if (typeof matMirrorEnabled !== 'function' || !matMirrorEnabled()) return { ok: false, skipped: true };
+  const cfg = typeof getSyncConfig === 'function' ? getSyncConfig() : {};
+  if (!cfg || !cfg.syncKey || (typeof isAppOffline === 'function' && isAppOffline())) return { ok: false, skipped: true };
+  try {
+    const built = matMirrorBuildRows().materials.find(r => r.id === m.id);
+    if (!built) return { ok: false, skipped: true };
+    const payload = { sync_key: cfg.syncKey, ...built };
+    const data = await mirrorRequest(cfg, 'POST', 'materials?on_conflict=sync_key,id', [payload], {
+      'Prefer': 'resolution=merge-duplicates,return=representation'
+    });
+    const row = Array.isArray(data) ? data[0] : data;
+    if (row) {
+      if (row.article_no !== undefined && row.article_no !== null && Number(row.article_no) > 0) {
+        m.articleNo = Number(row.article_no);
+      }
+      if (row.updated_at) {
+        m.updatedAt = String(row.updated_at);
+        const inv = m.invKey && state.inventory ? state.inventory[m.invKey] : null;
+        if (inv) inv.lastUpdated = m.updatedAt;
+      }
+      if (typeof saveState === 'function') saveState();
+    }
+    return { ok: true, row };
+  } catch (e) {
+    return { ok: false, error: e && e.message ? e.message : 'Fehler', code: (e && e.code) || '', isUniqueViolation: !!(e && e.isUniqueViolation) };
   }
 }
 

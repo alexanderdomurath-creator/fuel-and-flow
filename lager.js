@@ -1317,6 +1317,7 @@ function invRenderItemPage() {
           class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-medium text-zinc-200 shrink-0">← ${invEsc(typeof getPreviousNavLabel === 'function' ? getPreviousNavLabel('Lager') : ((invItemBackStack.length && invItemBackStack[invItemBackStack.length - 1].label) || 'Lager'))}</button>
         <div class="flex flex-wrap items-center justify-end gap-1.5">
           <button type="button" onclick="invSaveItemMaster('${key}')" class="px-3 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-xs font-semibold text-zinc-950 shrink-0">${typeof t === 'function' ? t('lg.btnSave') : '✓ Sichern'}</button>
+          ${mat && typeof matEanOpen === 'function' ? `<button type="button" onclick="matEanOpen('${invEsc(mat.id)}')" title="Name, Barcode, Einheit, Kategorie &amp; Nährwerte bearbeiten" class="px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 border border-border text-xs font-semibold text-zinc-200 shrink-0">✎ Bearbeiten</button>` : ''}
           ${mat && mat.materialType === 'RAW' && !it.nonFood && !isMedItem && typeof mtrOpen === 'function' ? `<button type="button" onclick="mtrOpen('${invEsc(mat.id)}')" title="In Rezept mit Zutaten umwandeln" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('lg.btnAsRecipe') : '↳ Als Rezept'}</button>` : ''}
           ${mat && mat.materialType === 'RAW' && typeof mdOpenHarmonize === 'function' ? `<button type="button" onclick="mdOpenHarmonize('${invEsc(mat.id)}')" title="Mit anderem Stammsatz zusammenführen" class="px-3 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-xs font-semibold text-cyan-300 shrink-0">${typeof t === 'function' ? t('lg.btnHarmonize') : '⇄ Harmonisieren'}</button>` : ''}
         </div>
@@ -1324,8 +1325,18 @@ function invRenderItemPage() {
       <div class="flex items-center gap-3.5">
         ${invItemAvatar(it, 'w-16 h-16')}
         <div class="min-w-0">
-          <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h2 class="text-lg font-semibold text-white leading-tight">${invEsc(it.name)}</h2>
+            ${typeof matFormatArticleNo === 'function' ? (() => {
+              const artNo = matFormatArticleNo(mat || it);
+              return `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-zinc-900 border border-border text-[11px] font-mono text-cyan-300" title="Artikelnummer (schreibgeschützt)">
+                <span>${invEsc(artNo)}</span>
+                ${artNo !== '–' && typeof matCopyArticleNo === 'function' ? `<button type="button" onclick="matCopyArticleNo('${invEsc(artNo)}')" title="Artikelnummer kopieren" class="text-zinc-400 hover:text-cyan-300 leading-none">⧉</button>` : ''}
+              </span>`;
+            })() : ''}
+          </div>
           <div class="text-xs text-zinc-400 mt-1">${noStock ? (typeof t === 'function' ? t('lg.notStocked') : 'Wird derzeit nicht gelagert') : `${isPharmItem && typeof phFmtQty === 'function' ? phFmtQty(it.currentGrams, it.unit) : invFmtStock(it)} ${typeof t === 'function' ? t('lg.inStockSuffix') : 'auf Lager'}`}${mat && mat.barcode ? ` · EAN ${invEsc(mat.barcode)}` : ''}</div>
+          <div class="text-[10px] text-zinc-500 mt-0.5">Zuletzt geändert: ${typeof matFormatUpdatedAt === 'function' ? invEsc(matFormatUpdatedAt((mat && mat.updatedAt) || it.lastUpdated)) : '–'}</div>
           ${isPharmItem && typeof phRowSublineHtml === 'function' && phRowSublineHtml(it) ? `<div class="text-[11px] text-violet-300 mt-0.5">${phRowSublineHtml(it)}</div>` : ''}
         </div>
       </div>

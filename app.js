@@ -1288,7 +1288,7 @@ function generateAppIconDataUrl(size) {
   return canvas.toDataURL('image/png');
 }
 
-const APP_VERSION = 'v20261228-614';
+const APP_VERSION = 'v20261228-615';
 let appVersionStatus = 'checking'; // 'checking' | 'current' | 'outdated' | 'offline'
 let appRemoteVersion = '';
 let appVersionLastCheckMs = 0;
@@ -22508,6 +22508,8 @@ function openRecipeItemValueHelp() {
       sublabel: isNf ? `Nonfood · Bestand: ${stockTxt}` : `${Math.round(it.nutr?.kcal100 || 0)} kcal/100g · Bestand: ${stockTxt}`,
       badge: isNf ? 'N' : 'L',
       group: isNf ? 'N' : 'L',
+      articleNo: (typeof matForInvKey === 'function' ? (matForInvKey(it.foodId, it.name, it.unit) || {}).articleNo : null) || it.articleNo || null,
+      searchText: String((typeof matForInvKey === 'function' ? (matForInvKey(it.foodId, it.name, it.unit) || {}).articleNo : null) || it.articleNo || ''),
       _item: it
     });
   });
@@ -22521,6 +22523,8 @@ function openRecipeItemValueHelp() {
       sublabel: isNf ? 'Nonfood-Stammsatz' : `${Math.round(x.kcal || 0)} kcal/${m.yieldQuantity || 100}${m.baseUnit || 'g'}`,
       badge: isNf ? 'N' : 'L',
       group: isNf ? 'N' : 'L',
+      articleNo: m.articleNo || null,
+      searchText: String(m.articleNo || ''),
       _mat: m
     });
   });

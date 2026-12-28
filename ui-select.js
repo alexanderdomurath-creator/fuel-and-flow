@@ -278,6 +278,15 @@
         return tokens.every(t => hay.includes(t));
       });
     }
+    function prioritizeExactArticleNo(list) {
+      const q = query.trim();
+      if (!/^\d+$/.test(q)) return list;
+      return [...list].sort((a, b) => {
+        const ae = String(a.articleNo ?? '') === q ? 0 : 1;
+        const be = String(b.articleNo ?? '') === q ? 0 : 1;
+        return ae - be;
+      });
+    }
 
     function renderGroupChips() {
       groupBtns.forEach(btn => {
@@ -290,7 +299,7 @@
     let visibleEntries = [];
     function renderList() {
       renderGroupChips();
-      const matches = filtered();
+      const matches = prioritizeExactArticleNo(filtered());
       const q = query.trim();
       const rows = [];
       visibleEntries = [];
